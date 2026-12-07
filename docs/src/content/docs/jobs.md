@@ -55,6 +55,7 @@ workflows:
 | `runner_platform` | GitHub only: the platform of a `runs-on` cigen can't resolve. See [`image`](#image).                |
 | `github`          | Job keys passed to GitHub untouched: `timeout-minutes`, `if`, `outputs`, `strategy`, `environment`. |
 | `circleci`        | Job keys passed to CircleCI untouched: `resource_class`, `parallelism`, `parameters`.               |
+| `extends`         | [Templates](#templates) whose settings the job starts from: one name or a list.                     |
 
 Any other key is an error that says what to write instead.
 
@@ -387,6 +388,56 @@ because `smoke` does. If the job takes nothing from a job it waits for, put that
 `needs`: it then skips when it passed before. The planner leaves an `always_run` job out of the plan (`cigen plan`
 gives the reason "it sets `always_run`"), and on CircleCI the setup job never looks it up, so the continued config
 always keeps it.
+
+## Templates
+
+When several jobs share settings, but not every job in the workflow does, put the settings in a template and have each
+of those jobs `extends` it:
+
+```yaml
+# cigen.yml
+provider: github
+templates:
+  rails:
+    image: ruby:3.4
+    env: { RAILS_ENV: test, DATABASE_URL: postgres://localhost/test }
+    inputs: ['app/**', 'Gemfile.lock']
+  system:
+    env: { HEADLESS: '1' }
+    inputs: ['spec/system/**']
+    github: { timeout-minutes: 30 }
+workflows:
+  ci:
+    jobs:
+      unit:
+        extends: rails
+        inputs: ['spec/models/**']
+        steps:
+          - run: bundle exec rspec spec/models
+      browser:
+        extends: [rails, system]
+        env: { HEADLESS: '0' }
+        steps:
+          - run: bundle exec rspec spec/system
+```
+
+Define a template under the top-level `templates:`, or as its own file, `.cigen/templates/<name>.yml`. The templates
+merge in the order the job lists them, and then the job's own settings go on top:
+
+| Key                                              | How it merges                                                                                                                                          |
+| ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `env`, `github`, `circleci`, `checkout`          | By key: a later template's value, or the job's, replaces an earlier one's, whole.                                                                      |
+| `image`, `runner_platform`, `always_run`, `skip` | Replaced by a later template's value, or the job's.                                                                                                    |
+| `inputs`, `services`, `after`                    | Joined, never replaced: dropping a template's input would let a job skip when a file it depends on changed.                                            |
+| `modules`, `artifacts`                           | Set in one place only, a template or the job. Their order and entries both matter, so no merge is right for every job: setting them twice is an error. |
+
+`needs`, `matrix` and `steps` stay in each job, and a template that has one is an error. A template can't `extends`
+another: list both in the job. An empty template is an error, and one that no job extends is a warning
+(`unused_template`).
+
+A job is merged before it's checked, hashed or generated, so it's exactly as if it had written every setting itself.
+Changing a template reruns the jobs that extend it, and no other. `cigen explain <job>` lists each setting its
+templates touched, where it came from, and the value it replaced.
 
 ## Services
 

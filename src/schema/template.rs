@@ -1,0 +1,70 @@
+//! Job templates: the settings several jobs share, which a job takes with `extends:`. The
+//! loader merges them into each job before reading it (`crate::config::templates`), so this
+//! type only describes a template's shape for the schema, and where a merged value came from.
+
+use schemars::JsonSchema;
+use serde::Serialize;
+use serde_yaml::{Mapping, Value};
+use std::collections::BTreeMap;
+
+use super::job::OneOrMany;
+use super::module_use::ModuleUse;
+use super::step::Artifact;
+
+/// A job template: the job settings it shares. `needs`, `matrix` and `steps` stay in each job.
+#[derive(JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[allow(dead_code)]
+pub struct JobTemplate {
+    /// Environment variables, merged by name: a job's own (or a later template's) value wins
+    env: Option<BTreeMap<String, serde_json::Value>>,
+    /// Keys passed to the GitHub Actions job, merged by key
+    #[schemars(with = "Option<serde_json::Map<String, serde_json::Value>>")]
+    github: Option<Mapping>,
+    /// Keys passed to the CircleCI job, merged by key
+    #[schemars(with = "Option<serde_json::Map<String, serde_json::Value>>")]
+    circleci: Option<Mapping>,
+    /// Checkout overrides, merged by key
+    checkout: Option<BTreeMap<String, serde_json::Value>>,
+    /// Inputs every job that extends it hashes, added to the job's own
+    #[schemars(with = "Option<OneOrMany>")]
+    inputs: Option<Value>,
+    /// Service containers, added to the job's own
+    services: Option<Vec<String>>,
+    /// Jobs it runs after, added to the job's own
+    #[schemars(with = "Option<OneOrMany>")]
+    after: Option<Value>,
+    /// The image or runner label, which the job's own replaces
+    image: Option<String>,
+    /// GitHub only: the platform when `runs-on` is an expression
+    runner_platform: Option<String>,
+    /// Modules: set in one place only (the template or the job)
+    modules: Option<Vec<ModuleUse>>,
+    /// Artifacts: set in one place only (the template or the job)
+    artifacts: Option<Vec<Artifact>>,
+    /// Run on every push
+    always_run: Option<bool>,
+    /// `in_job` takes the job out of its workflow's planner
+    skip: Option<super::workflow::SkipMode>,
+}
+
+/// A job setting a template touched: its value, where it came from, and the value it replaced.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct TemplateOrigin {
+    /// The setting: `image`, `env.RAILS_ENV`, `inputs`
+    pub key: String,
+    /// Its value, as compact JSON
+    pub value: String,
+    /// Where the value came from: `template rspec`, or `the job`
+    pub from: String,
+    /// The value it replaced, and where that came from
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub replaced: Option<Replaced>,
+}
+
+/// A value an override replaced.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Replaced {
+    pub value: String,
+    pub from: String,
+}

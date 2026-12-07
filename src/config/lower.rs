@@ -20,7 +20,12 @@ const PROVIDERS: &[&str] = &["github", "circleci"];
 /// groups) run on the jobs that parsed.
 pub fn lower(document: &Document) -> Result<CigenConfig, ConfigErrors> {
     // Unknown top-level keys are reported, and the rest is still checked.
-    let (top, mut errors) = parse_all(Value::Mapping(document.root.clone()), document, &[]);
+    // `templates` is read apart: each is merged into its jobs before they're read.
+    let mut root = document.root.clone();
+    let templates = root.shift_remove("templates");
+    let (top, mut errors) = parse_all(Value::Mapping(root), document, &[]);
+    let templates = super::templates::Templates::read(templates, document, &mut errors);
+    let mut extended = BTreeSet::new();
     let Some(top): Option<ConfigDocument> = top else {
         return Err(ConfigErrors(errors));
     };
@@ -123,17 +128,16 @@ pub fn lower(document: &Document) -> Result<CigenConfig, ConfigErrors> {
                 broken.insert(id);
                 continue;
             }
-            // A list of branches is planned (DIRECTION.md): say so at the key, not serde's
-            // "expected a boolean" at the job.
-            if let Some(Value::Sequence(_)) =
-                value.as_mapping().and_then(|job| job.get("always_run"))
-            {
-                let key = [at[0], at[1], at[2], at[3], "always_run"];
-                errors.push(
-                    document
-                        .error_at(ErrorCode::InvalidValue, &key, "`always_run` takes `true` or `false`; a list of branches isn't built yet")
-                        .suggest("Use `true`, which runs the job on every push to any branch."),
-                );
+            let (value, origins) = match templates.apply(value, document, &at) {
+                Ok(merged) => merged,
+                Err(found) => {
+                    errors.extend(found);
+                    broken.insert(id);
+                    continue;
+                }
+            };
+            if let Some(error) = super::always_run::list_value(&value, document, &at) {
+                errors.push(error);
                 broken.insert(id);
                 continue;
             }
@@ -142,6 +146,8 @@ pub fn lower(document: &Document) -> Result<CigenConfig, ConfigErrors> {
                 .is_some_and(|job| job.contains_key("image"));
             match parse::<Job>(value, document, &at) {
                 Ok(mut job) => {
+                    extended.extend(job.extends.iter().cloned());
+                    job.template_origins = origins;
                     job.workflow = Some(name.clone());
                     job.image_written = image_written;
                     job.stage = Some(match id.split_once('/') {
@@ -169,6 +175,7 @@ pub fn lower(document: &Document) -> Result<CigenConfig, ConfigErrors> {
     errors.extend(config.validate(&broken));
     errors.extend(check_cigen_install(&config, &broken));
     errors.extend(check_pass_store(&config, document));
+    config.unused_templates = super::templates::unused(&templates, &extended);
     merge_after(&mut config.jobs);
     let errors: Vec<ConfigError> = errors
         .into_iter()
