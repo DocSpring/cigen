@@ -27,16 +27,17 @@ pub(super) struct PatternHasher {
     /// Each project's submodules and their pins, read once.
     pins: BTreeMap<PathBuf, BTreeMap<PathBuf, String>>,
     /// Each project's files, read once, for checking input case.
-    cases: BTreeMap<PathBuf, crate::pathspec::CaseCheck>,
+    cases: BTreeMap<PathBuf, std::sync::Arc<crate::pathspec::CaseCheck>>,
 }
 
 impl PatternHasher {
     /// The project's files for checking input case, listed once.
     pub(super) fn case_check(&mut self, base_dir: &Path) -> Result<&crate::pathspec::CaseCheck> {
         if !self.cases.contains_key(base_dir) {
+            // In a replay, the one loading the commit's config made (`pathspec::Snapshot`).
             self.cases.insert(
                 base_dir.to_path_buf(),
-                crate::pathspec::CaseCheck::new(base_dir)?,
+                crate::pathspec::CaseCheck::current(base_dir)?,
             );
         }
         Ok(&self.cases[base_dir])
