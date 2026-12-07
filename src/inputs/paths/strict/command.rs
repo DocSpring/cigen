@@ -9,6 +9,7 @@ use super::{
     CHANGES_DIRECTORY, Frame, Kind, Move, Parser, Refusal, Stage, changes_directory_otherwise,
     directory_move, sets_errexit,
 };
+use crate::inputs::paths::ROOT;
 
 /// Where a command is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -174,6 +175,7 @@ impl Parser<'_> {
             self.check_substitutions(&words, &redirects, at)?;
             self.check_background_write(None, &[], &redirects, at)?;
             self.record_written(None, &[], &redirects);
+            self.record_substituted(words.iter().chain(redirects.iter().map(|r| &r.target)), at)?;
             self.moves.push(Move::Command);
             return Ok(());
         };
@@ -241,6 +243,8 @@ impl Parser<'_> {
         }
         self.check_exports(&words, at)?;
         self.check_substitutions(&words, &redirects, at)?;
+        // A substitution's commands run before this one does.
+        self.record_substituted(words.iter().chain(redirects.iter().map(|r| &r.target)), at)?;
         if let Some(why) = self.after_unseen_write(&name) {
             return Err((why, at));
         }
@@ -265,7 +269,10 @@ impl Parser<'_> {
             .iter()
             .map(|word| self.rules.rooted(&word.text))
             .collect();
-        let expanding_arg = words[first + 1..].iter().any(|word| word.expands);
+        // The workspace root before a path (`"$GITHUB_WORKSPACE"`) is no option.
+        let expanding_arg = words[first + 1..]
+            .iter()
+            .any(|word| word.expands && !self.rules.rooted(&word.text).starts_with(ROOT));
         let is_move =
             matches!(name.as_str(), "cd" | "pushd" | "popd") || (self.windows && name == "chdir");
         let step = if matches!(name.as_str(), "exit" | "return") {
@@ -299,16 +306,7 @@ impl Parser<'_> {
         if name == "wait" {
             self.background = false;
         }
-        self.check_background_write(Some(&name), rest, &redirects, at)?;
-        // A function named like a writer (`install() { … }`) runs its body, read already.
-        if !self
-            .functions
-            .iter()
-            .any(|(function, ..)| *function == name)
-        {
-            self.record_writer(&name, rest, at)?;
-        }
-        self.record_written(Some(&name), rest, &redirects);
+        self.record_writes(&name, rest, &redirects, at)?;
         self.moves.push(step);
         Ok(())
     }

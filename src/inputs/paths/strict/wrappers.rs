@@ -74,6 +74,7 @@ const PATHS: &[&str] = &[
     "GOTOOLDIR",
     "GOENV",
     "GIT_DIR",
+    "GIT_COMMON_DIR",
     "GIT_WORK_TREE",
     "GIT_EXEC_PATH",
     "GIT_TEMPLATE_DIR",
@@ -276,6 +277,10 @@ fn flag(piece: &str, rooted: &dyn Fn(&str) -> String) -> bool {
     }
     // Where a compiler finds its own programs, or an interpreter its libraries (`RUBYOPT=-Itools`,
     // `PERL5OPT=-Itools`): only outside the project.
+    // perl's `-Mlib=<dir>` (split from its directory at the `=`) is `-I<dir>`.
+    if ["-Mlib", "-mlib", "-Mblib", "-mblib"].contains(&piece) {
+        return false;
+    }
     for option in ["-B", "-I", "-L"] {
         if let Some(directory) = piece.strip_prefix(option) {
             return !directory.is_empty() && outside(directory, rooted);

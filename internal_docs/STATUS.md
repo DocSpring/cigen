@@ -1367,9 +1367,14 @@ What the code does today, checked against the code in December 2026. Where cigen
    anything but GitHub's runner files, a device or a log or report in the project outside the config directories
    (`strict/written.rs`: an allow-list by extension, so `$RUNNER_TEMP`, `/tmp`, home, scripts and every config file
    count; loops and functions are read again with their writes known, and a function defined before a write isn't
-   called after it) or after a copy, link, move, download, extraction, in-place edit or work-tree git command
-   (`strict/writers.rs`), any of those naming `.git`, `.cargo`, `.bundle`, `.config` or `.husky`, a `git config` or
-   `git -c` key outside a short list that runs nothing (`core.hooksPath`, aliases, pagers), a write while a background
+   called after it; after a log or report, a substitution only when it names that file) or after a copy, link, move,
+   download, extraction, `sort -o`, `uniq IN OUT`, work-tree git command or inline program (`sed`, `awk`, `perl -e`,
+   `python -c` and their kin, which cigen doesn't read and which can write a file: `strict/writers.rs`), any of those
+   naming `.git`, `.cargo`, `.bundle`, `.config` or `.husky`, each read by the program the command runs whatever its
+   spelling (a path, a wrapper such as `env` or `sudo`, the text of `sh -c` or of a command substitution:
+   `strict/unwrap.rs`; a wrapper's option cigen doesn't read is refused), a `git config` or `git -c` key outside a short
+   list that runs nothing (`core.hooksPath`, aliases, pagers), a git option before the subcommand outside a short list
+   (`--git-dir`, `--exec-path`, `--namespace`: `strict/git.rs`), a write to anything but a log while a background
    command may still run, a
    program that runs what it's
    given (`sort --co…`, GNU's abbreviations of `--compress-program`, `find -exec`, `-execdir`, `-ok` or `-okdir`,
@@ -1686,6 +1691,13 @@ What the code does today, checked against the code in December 2026. Where cigen
     some common settings make a job always run though they run nothing from the checkout:
     `NODE_OPTIONS="--require ts-node/register"`, `RUBYOPT=-rbundler/setup`, `CC="ccache gcc"`,
     `tee "$RUNNER_TEMP/x.log"` and any write outside the project, and `export PATH="$HOME/.cargo/bin:$PATH"`.
+    Reading a script stays best-effort, and the declared `inputs` are the contract. Routes still open: a program
+    written in a step's arguments (`python -c`, `perl -e`, `awk`, `sed`) isn't read, so a file it opens or runs isn't
+    hashed (cigen only knows it may write one, and refuses a command after it); a committed symbolic link named like
+    a log (`ci.log` pointing at `Makefile`) takes a write the reader counts as a log; any program cigen doesn't know
+    as a writer (a build tool, a project script) can write a file a later command runs; and a write in one step is
+    not known to the next. `scripts/corpus` measures what a change to the reader costs over checkouts of real
+    projects (jobs that can skip, and why each other one always runs); it isn't run in CI.
 
 ## Next
 

@@ -16,7 +16,6 @@ use super::env_files::ENV_FILES;
 use super::expansions;
 use super::lex::{Redirect, Word};
 use super::programs::runner_file;
-use crate::inputs::paths::ROOT;
 
 /// Why a command after a write that isn't [`harmless`] is refused.
 pub(super) const WRITE: &str = "a command after a write to a file a program may read (anything but a log or report in the project)";
@@ -75,30 +74,31 @@ fn runner_target(word: &Word) -> bool {
             .any(|name| text == format!("${name}") || text == format!("${{{name}}}"))
 }
 
-/// `path`'s parts, with `.` and empty ones dropped and each `..` taking the one before it;
-/// None when a `..` would leave where the path starts.
-fn normalised(path: &str) -> Option<String> {
-    let mut parts: Vec<&str> = Vec::new();
-    for part in path.split('/') {
-        match part {
-            "" | "." => {}
-            ".." => {
-                parts.pop()?;
-            }
-            _ => parts.push(part),
-        }
-    }
-    Some(parts.join("/"))
-}
-
-/// Whether `text` has nothing left to expand or match.
-fn plain(text: &str) -> bool {
-    !text.contains(['$', '`', '*', '?', '[', '{', '~', '\\'])
-}
-
 /// The last part of a path, without a leading `./`.
 fn file_name(text: &str) -> &str {
     text.rsplit('/').next().unwrap_or(text)
+}
+
+/// The files `sort`'s output options name: `-o FILE`, `-oFILE`, a cluster ending in `o`, and
+/// `--output` or any abbreviation of it, with `=FILE` or before FILE.
+fn sort_outputs(args: &[Word]) -> Vec<(&Word, &str)> {
+    let mut outputs = Vec::new();
+    for (index, word) in args.iter().enumerate() {
+        let text = word.text.as_str();
+        let next = || args.get(index + 1).map(|word| (word, word.text.as_str()));
+        let joined = if text.starts_with("--o") {
+            text.split_once('=').map(|(_, file)| file)
+        } else if text.starts_with('-') && !text.starts_with("--") {
+            let Some((_, file)) = text.split_once('o') else {
+                continue;
+            };
+            Some(file).filter(|file| !file.is_empty())
+        } else {
+            continue;
+        };
+        outputs.extend(joined.map(|file| (word, file)).or_else(next));
+    }
+    outputs
 }
 
 impl Parser<'_> {
@@ -117,12 +117,23 @@ impl Parser<'_> {
             .iter()
             .filter_map(|word| word.text.strip_prefix("of=").map(|text| (word, text)))
             .collect();
+        // `sort -o FILE` and `uniq IN OUT` write a file themselves.
+        let filter: Vec<(&Word, &str)> = match name {
+            Some("sort") => sort_outputs(args),
+            Some("uniq") => (args.iter())
+                .filter(|word| word.text == "-" || !word.text.starts_with('-'))
+                .skip(1)
+                .map(|word| (word, word.text.as_str()))
+                .collect(),
+            _ => Vec::new(),
+        };
         // A descriptor (`>&2`) has no target.
         let targets: Vec<(&Word, &str)> = (redirects.iter().filter(|r| r.writes))
             .filter(|r| !r.target.text.is_empty())
             .map(|r| (&r.target, r.target.text.as_str()))
             .chain(tee.map(|word| (word, word.text.as_str())))
             .chain(dd)
+            .chain(filter)
             .collect();
         // A target in the workspace (`"$GITHUB_WORKSPACE/summary.log"`) is a file cigen can name.
         let targets: Vec<(&Word, Option<String>)> = targets
@@ -145,44 +156,6 @@ impl Parser<'_> {
         self.written.extend(written);
     }
 
-    /// The path a write's target `text` (`word`'s, or the part of it after `of=`) names, when
-    /// cigen can name it: a path in the project (from the workspace root, or relative, without
-    /// leaving it), a device, a file in a temporary directory (`/tmp`, `$RUNNER_TEMP`), or one
-    /// directly in the home directory that isn't a dotfile (`$HOME/out.log`). None for any other
-    /// target: one cigen can't see, or an absolute or home path where a program may look for
-    /// itself or its configuration (`/home/runner/.cargo/bin/rustfmt`, `~/.gitconfig`).
-    fn named(&self, word: &Word, text: &str) -> Option<String> {
-        let text = text.trim_matches(['"', '\'']);
-        if text.starts_with("/dev/") && plain(text) {
-            return Some(text.to_string());
-        }
-        let rooted = self.rules.rooted(text);
-        if let Some(rest) = rooted.strip_prefix(ROOT) {
-            return plain(rest).then(|| normalised(rest)).flatten();
-        }
-        let home = ["~/", "$HOME/", "${HOME}/"]
-            .iter()
-            .find_map(|home| text.strip_prefix(home));
-        if let Some(rest) = home {
-            let name = normalised(rest)?;
-            let in_home = !name.contains('/') && !name.starts_with('.') && !name.is_empty();
-            return (plain(rest) && in_home).then(|| format!("~/{name}"));
-        }
-        let temporary = ["$RUNNER_TEMP/", "${RUNNER_TEMP}/", "/tmp/"]
-            .iter()
-            .find_map(|temp| text.strip_prefix(temp).map(|rest| (temp, rest)));
-        if let Some((temp, rest)) = temporary {
-            return plain(rest)
-                .then(|| normalised(rest))
-                .flatten()
-                .map(|rest| format!("{temp}{rest}"));
-        }
-        if word.expands || text.starts_with('/') || !plain(text) {
-            return None;
-        }
-        normalised(text)
-    }
-
     /// Refuses a command substitution after a write: its commands (`out=$(sh gen.sh)`,
     /// `echo "$(make -s)"`, `$(f)`) run as any command does, but the grammar reads only the
     /// text around them.
@@ -195,10 +168,12 @@ impl Parser<'_> {
         if self.written.is_empty() && self.unseen_write.is_none() {
             return Ok(());
         }
+        // After a log or report only, one that doesn't name it runs what it did before.
+        let follows = |text: &str| self.unseen_write.is_some() || self.names_written(text);
         let substitutes = |word: &Word| {
             word.expansions.iter().any(|range| {
                 let text = &word.text[range.clone()];
-                text.starts_with("$(") || text.starts_with('`')
+                (text.starts_with("$(") || text.starts_with('`')) && follows(text)
             })
         };
         if words
@@ -212,8 +187,8 @@ impl Parser<'_> {
     }
 
     /// Refuses a write, while a command sent to the background may still run, to anything but
-    /// GitHub's files and a device: the command may run what the step writes after it in the
-    /// text (`sh gen.sh & printf … > gen.sh`).
+    /// GitHub's files, a device and a log or report: the command may run what the step writes
+    /// after it in the text (`sh gen.sh & printf … > gen.sh`).
     pub(super) fn check_background_write(
         &self,
         name: Option<&str>,
@@ -233,7 +208,8 @@ impl Parser<'_> {
             .map(|r| &r.target)
             .chain(tee)
             .any(|word| {
-                !runner_target(word) && !word.text.trim_matches(['"', '\'']).starts_with("/dev/")
+                let named = self.named(word, &word.text);
+                !runner_target(word) && !named.is_some_and(|path| harmless(&path))
             });
         if writes {
             return Err((
@@ -264,10 +240,6 @@ impl Parser<'_> {
         if self.written.is_empty() || expansions::reads_without_running(name) {
             return false;
         }
-        let names_one = |text: &str| {
-            text.split(|c: char| c.is_whitespace() || ";&|<>()=:,".contains(c))
-                .any(|part| !part.is_empty() && self.written.iter().any(|w| w == file_name(part)))
-        };
         std::iter::once(name)
             .chain(args.iter().map(|word| word.text.as_str()))
             .chain(
@@ -276,6 +248,12 @@ impl Parser<'_> {
                     .filter(|r| r.reads)
                     .map(|r| r.target.text.as_str()),
             )
-            .any(names_one)
+            .any(|text| self.names_written(text))
+    }
+
+    /// Whether some part of `text` is the name of a file the step wrote.
+    fn names_written(&self, text: &str) -> bool {
+        text.split(|c: char| c.is_whitespace() || ";&|<>()=:,\"'`$".contains(c))
+            .any(|part| !part.is_empty() && self.written.iter().any(|w| w == file_name(part)))
     }
 }

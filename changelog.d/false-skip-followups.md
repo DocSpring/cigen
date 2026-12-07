@@ -12,6 +12,13 @@
   makes the job always run outright, as does `git config` or `git -c` with a key that can run a program
   (`core.hooksPath`, an alias). A loop or function is read again with its writes known, since its next pass runs after
   them, and a write while a background command may still run makes the job always run.
+- The write rules read the program a command runs whatever its spelling: by its path (`/bin/cp`), behind `env`, `sudo`,
+  `nice`, `timeout` or `nohup`, or in the text of `sh -c` or a command substitution. `sort -o`, `uniq IN OUT` and an
+  inline program (`sed`, `awk`, `perl -e`, `ruby -e`, `python -c`, `node -e`) count as writes, and a git option before
+  the subcommand other than `-c`, `--no-pager` and a few that change nothing (`--git-dir`, `--exec-path`, `--namespace`)
+  makes the job always run. `git config` may also set `core.autocrlf` and `core.longpaths`, a `safe.directory` set to
+  `"$GITHUB_WORKSPACE"` is read, and after a write to a log a command substitution or a background command no longer
+  makes the job always run.
 - A variable that makes a program run another one or load files (`RUSTC_WRAPPER`, `CC`, `CARGO_TARGET_<triple>_RUNNER`,
   `CARGO_HOME`, `LD_PRELOAD`, `RUSTFLAGS`, `GOFLAGS=-toolexec=…`, `NODE_OPTIONS` and others) set to anything but a
   program by name or a path outside the checkout, or any variable a program can read set to a script, module or

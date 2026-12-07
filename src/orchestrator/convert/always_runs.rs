@@ -36,8 +36,20 @@ const ADVICE: &[(&str, &str)] = &[
         "Write logs and reports to a `.log`, `.out`, `.csv`, `.html` or `.md` file in the project, or to `$GITHUB_OUTPUT` or `$GITHUB_STEP_SUMMARY`, or put the write in a step of its own after the others. Commit any other file instead of writing it: a program can read it without being told (`make` a `Makefile`, git `.git/config`, a variable naming `$RUNNER_TEMP/x`) and run what it names.",
     ),
     (
-        "a copy, link, move, download or in-place edit",
-        "Put the copy, download or edit in a step of its own after the others, or commit what it makes: cigen can't tell what a program runs from what it brings in.",
+        "a copy, link, move, download or extracted archive",
+        "Put the copy, download or extraction in a step of its own after the others, or commit what it makes: cigen can't tell what a program runs from what it brings in.",
+    ),
+    (
+        "a command after an inline program",
+        "Put the `sed`, `awk` or one-line program in a step of its own after the others, or move it into a script file the step names: cigen doesn't read an inline program, which can write a file a later command runs.",
+    ),
+    (
+        "a wrapper's option cigen doesn't read",
+        "Write the wrapper's option with its value joined (`timeout --signal=KILL 30 …`, `sudo -u root …`), or run the command without the wrapper: cigen must see which program runs.",
+    ),
+    (
+        "a git option before its subcommand",
+        "Run git without `--git-dir`, `--work-tree`, `--exec-path` or `--namespace` (`cd` into the repository instead): they point git at files cigen doesn't hash.",
     ),
     (
         "in a directory that configures a program",
@@ -155,7 +167,7 @@ mod tests {
                 "`$APP`",
                 "a variable naming a program another one runs (`RUSTC_WRAPPER=$W/x.sh cargo`)",
                 "a command after a write to a file a program may read (anything but a log or report in the project) (`make`)",
-                "a command after a copy, link, move, download or in-place edit (`make`)",
+                "a command after a copy, link, move, download or extracted archive (`make`)",
             ]),
             "github",
         );
@@ -169,7 +181,7 @@ mod tests {
             "Write each directory as a path in the project, or as `${{ github.workspace }}/<path>`",
             "Set it to a program by name",
             "Write logs and reports to",
-            "Put the copy, download or edit in a step of its own",
+            "Put the copy, download or extraction in a step of its own",
         ] {
             assert!(warning.contains(advice), "{advice}: {warning}");
         }

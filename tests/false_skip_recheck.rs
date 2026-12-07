@@ -9,56 +9,8 @@
 
 mod support;
 
-use cigen_mockci::Outcome;
-use support::fixture_repo::FixtureRepo;
-use support::skip::{TEST_STEP, WORKFLOW, push, simulator};
+use support::breaking::{BROKEN, COMMIT, breaking_reruns, hook_reruns, reruns};
 use support::working_directory::{block_step, editing_the_script_reruns};
-
-fn fixture(command: &str, extra: &[(&str, &str)]) -> FixtureRepo {
-    let repo = FixtureRepo::new();
-    repo.write(
-        ".cigen/config.yml",
-        &format!(
-            "provider: github\nworkflows:\n  ci:\n    jobs:\n      test:\n        \
-             image: rust:latest\n        inputs: ['src/**']\n        steps:\n{}",
-            block_step(command)
-        ),
-    )
-    .write("tools/check.sh", "echo checked\n")
-    .write("src/lib.rs", "pub fn one() {}\n");
-    for (path, text) in extra {
-        repo.write(path, text);
-    }
-    repo.generate();
-    repo
-}
-
-/// Runs the job, writes `broken` (a script that fails) over `path`, and runs again: the job
-/// must do the work again, and fail.
-fn breaking_reruns(command: &str, extra: &[(&str, &str)], path: &str, broken: &str) {
-    let repo = fixture(command, extra);
-    let mut sim = simulator(&repo);
-    let first = sim.run(WORKFLOW, &push(&repo.commit("initial"))).unwrap();
-    let job = first.job("test");
-    assert_eq!(job.result, Outcome::Success, "{first}");
-    assert!(job.ran(TEST_STEP), "{first}");
-    repo.write(path, broken);
-    let run = sim
-        .run(WORKFLOW, &push(&repo.commit("break the script")))
-        .unwrap();
-    let job = run.job("test");
-    assert!(
-        job.ran(TEST_STEP),
-        "false skip: {path} changed\n{command}\n{run}"
-    );
-    assert_eq!(job.result, Outcome::Failure, "{command}\n{run}");
-}
-
-const BROKEN: &str = "echo broken\nexit 1\n";
-
-fn reruns(command: &str) {
-    breaking_reruns(command, &[], "tools/check.sh", BROKEN);
-}
 
 /// N1: a file written outside the project, from text naming a committed script, and handed to a
 /// program through a variable.
@@ -97,18 +49,6 @@ fn a_write_from_another_directory() {
     );
     reruns(
         "pushd .git\nprintf '[alias]\\n\\tcheck = !sh tools/%s\\n' check.sh >> config\npopd\ngit check",
-    );
-}
-
-const HOOK: &str = "#!/bin/sh\nsh tools/check.sh\n";
-const COMMIT: &str = "git -c user.email=a@b -c user.name=a commit --allow-empty -q -m x";
-
-fn hook_reruns(command: &str) {
-    breaking_reruns(
-        &format!("chmod +x hooks/pre-commit\n{command}"),
-        &[("hooks/pre-commit", HOOK)],
-        "hooks/pre-commit",
-        "#!/bin/sh\necho broken\nexit 1\n",
     );
 }
 
@@ -169,19 +109,28 @@ fn a_variable_that_names_a_config_directory() {
 #[test]
 fn a_write_while_a_background_command_runs() {
     breaking_reruns(
-        "sh gen.sh & printf 'sh tools/%s\\n' check.sh > gen.sh\nwait $!",
-        &[("gen.sh", "sh tools/check.sh\n")],
+        "(sleep 1; sh gen.sh) & printf 'sh tools/%s\\n' check.sh > gen.sh\nwait $!",
+        // The committed file runs nothing: the script is reached only through what the step
+        // writes while the background command waits.
+        &[("gen.sh", "true\n")],
         "tools/check.sh",
         BROKEN,
     );
 }
 
-/// Variables named before they're set, appended to or given a default (the nits).
+/// Variables named before they're set, appended to or given a default (the nits). No command
+/// names the script: `make` reaches it through the makefile the variable names, and the test
+/// breaks the script, not the makefile (whose path is in the step's text).
 #[test]
 fn a_variable_named_before_it_is_set() {
-    reruns("export MAKEFILES\nMAKEFILES=tools/ci.mk\nmake all || true\nsh tools/check.sh");
-    reruns("X=tools/check\nX+=.sh\nsh tools/check.sh");
-    reruns("sh \"${X:-tools/check.sh}\"");
+    let makefile = [("tools/ci.mk", "all:\n\tsh tools/check.sh\n")];
+    for command in [
+        "export MAKEFILES\nMAKEFILES=tools/ci.mk\nmake all",
+        "export MAKEFILES=tools/ci\nMAKEFILES+=.mk\nmake all",
+        "export MAKEFILES=\"${M:-tools/ci.mk}\"\nmake all",
+    ] {
+        breaking_reruns(command, &makefile, "tools/check.sh", BROKEN);
+    }
 }
 
 /// What a step commonly writes or sets keeps the job skipping.

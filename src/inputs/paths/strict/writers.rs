@@ -1,5 +1,5 @@
 //! Commands that write files themselves, not through a redirection: a copy, a link, a move, a
-//! download, an archive extracted, an in-place edit, and git's configuration. Any of them can put
+//! download, an archive extracted, an in-place edit, an inline program, and git's configuration. Any of them can put
 //! a committed script where a program runs it unnamed (`cp -r tools/hooks/. .git/hooks/`,
 //! `ln -s tools/cargo .cargo`, `git config core.hooksPath tools/hooks`), and a directory isn't a
 //! file cigen hashes.
@@ -9,9 +9,14 @@
 //! ([`GIT_SAFE_KEYS`]). After any other, every later command but one that runs nothing is
 //! refused, as after a write ([`super::written`]).
 
-use super::lex::Word;
-use super::written::in_config_directory;
-use super::{Parser, Refusal};
+use super::lex::{Redirect, Word};
+use super::written::{WRITE, in_config_directory};
+use super::{Parser, Refusal, programs, unwrap};
+
+/// Words a shell reads before a command (`if cp a b; then …`).
+const KEYWORDS: &[&str] = &[
+    "if", "then", "elif", "else", "while", "until", "do", "!", "{", "time",
+];
 
 /// Programs that write files they name.
 const WRITERS: &[&str] = &[
@@ -20,67 +25,40 @@ const WRITERS: &[&str] = &[
 ];
 
 /// Why a command after one of [`WRITERS`] is refused.
-const WROTE: &str = "a command after a copy, link, move, download or in-place edit";
+const WROTE: &str = "a command after a copy, link, move, download or extracted archive";
 
-/// git keys a `git config` or `git -c` may set: they run nothing.
-const GIT_SAFE_KEYS: &[&str] = &[
-    "user.name",
-    "user.email",
-    "safe.directory",
-    "init.defaultbranch",
-    "push.default",
-    "push.autosetupremote",
-    "pull.rebase",
-    "pull.ff",
-    "fetch.prune",
-    "gc.auto",
-    "http.version",
-    "http.postbuffer",
-    "core.quotepath",
-    "color.ui",
-    "advice.detachedhead",
-];
-
-/// What `git config` does with its arguments: reads, or writes the key it names.
-enum GitConfig {
-    Reads,
-    Writes(String),
-}
+/// Why a command after an inline program is refused.
+const INLINE: &str = "a command after an inline program, which may write a file (`sed`, `awk`, `perl -e`, `python -c`)";
 
 impl Parser<'_> {
     /// Checks the command `name` with `args` for a write it makes itself, and keeps the step
     /// from running anything after one.
-    pub(super) fn record_writer(
-        &mut self,
-        name: &str,
-        args: &[Word],
-        at: usize,
-    ) -> Result<(), Refusal> {
+    fn record_writer(&mut self, name: &str, args: &[Word], at: usize) -> Result<(), Refusal> {
         let writes = match name {
-            "git" => self.git_writes(args, at)?,
-            "sed" | "perl" => args.iter().any(|word| {
-                let text = word.text.as_str();
-                text.starts_with("-i") || text.starts_with("--in-place") || text.starts_with("-pi")
-            }),
+            "git" => self.git_writes(args, at)?.then_some(WROTE),
             // To stdout (`curl -s URL | jq`) or a device (`-o /dev/null`) it writes nothing.
-            "curl" => downloads(args, "--output", 'o', 'O', "--remote-name"),
-            "wget" => {
-                !args.iter().any(|word| word.text == "--spider")
-                    && downloads_always(args, "--output-document", 'O')
-            }
+            "curl" => downloads(args, "--output", 'o', 'O', "--remote-name").then_some(WROTE),
+            "wget" => (!args.iter().any(|word| word.text == "--spider")
+                && downloads_always(args, "--output-document", 'O'))
+            .then_some(WROTE),
             // Creating an archive writes only the archive; extracting writes what's in it.
-            "tar" => args.iter().enumerate().any(|(index, word)| {
-                let text = word.text.as_str();
-                text == "--extract"
-                    || text == "--get"
-                    || (text.starts_with('-') && !text.starts_with("--") && text.contains('x'))
-                    || (index == 0 && !text.starts_with('-') && text.contains('x'))
-            }),
-            name => WRITERS.contains(&name),
+            "tar" => args
+                .iter()
+                .enumerate()
+                .any(|(index, word)| {
+                    let text = word.text.as_str();
+                    text == "--extract"
+                        || text == "--get"
+                        || cluster(text).is_some_and(|letters| letters.contains('x'))
+                        || (index == 0 && !text.starts_with('-') && text.contains('x'))
+                })
+                .then_some(WROTE),
+            name if WRITERS.contains(&name) => Some(WROTE),
+            name => inline_program(name, args).then_some(INLINE),
         };
-        if !writes {
+        let Some(why) = writes else {
             return Ok(());
-        }
+        };
         if self.background {
             return Err((
                 "a write while a command sent to the background may still run (add `wait` first)",
@@ -98,55 +76,190 @@ impl Parser<'_> {
             ));
         }
         if self.unseen_write.is_none() {
-            self.unseen_write = Some(WROTE);
+            self.unseen_write = Some(why);
         }
         Ok(())
     }
 
-    /// Whether a `git` command writes files: `git config` that sets a key, any subcommand that
-    /// changes the work tree (checkout, clone, apply and the rest, which can bring in a script
-    /// cigen didn't hash). `-c` and `--config-env` may set only [`GIT_SAFE_KEYS`].
-    fn git_writes(&self, args: &[Word], at: usize) -> Result<bool, Refusal> {
-        let mut index = 0;
-        while let Some(word) = args.get(index) {
-            let text = word.text.as_str();
-            if text == "-c" || text == "--config-env" {
-                let setting = args.get(index + 1).map(|word| word.text.as_str());
-                check_git_key(setting.unwrap_or_default(), at)?;
-                index += 2;
-            } else if let Some(setting) = text
-                .strip_prefix("--config-env=")
-                .or_else(|| text.strip_prefix("-c").filter(|rest| !rest.is_empty()))
-            {
-                check_git_key(setting, at)?;
-                index += 1;
-            } else if text == "-C" || text == "--git-dir" || text == "--work-tree" {
-                index += 2;
-            } else if text.starts_with('-') {
-                index += 1;
-            } else {
+    /// Applies the write rules to the command `name` with `rest` and `redirects`, reading the
+    /// program a path or a wrapper runs (`/bin/cp`, `env cp`).
+    pub(super) fn record_writes(
+        &mut self,
+        name: &str,
+        rest: &[Word],
+        redirects: &[Redirect],
+        at: usize,
+    ) -> Result<(), Refusal> {
+        let (program, given) =
+            unwrap::unwrapped(name, rest).ok_or(("a wrapper's option cigen doesn't read", at))?;
+        self.check_background_write(Some(program), given, redirects, at)?;
+        // A function named like a writer (`install() { … }`) runs its body, read already.
+        let function = program == name && self.functions.iter().any(|(f, ..)| f == name);
+        if !function {
+            self.record_writer(program, given, at)?;
+        }
+        self.record_written(Some(program), given, redirects);
+        self.record_shell_text(name, rest, at)
+    }
+
+    /// Reads the text a shell runs with `-c` (`sh -c 'cp a b'`) for what it writes, as if its
+    /// commands stood in the step. The text is plain words (`programs`).
+    fn record_shell_text(&mut self, name: &str, args: &[Word], at: usize) -> Result<(), Refusal> {
+        match programs::shell_text(name, args) {
+            Some(script) => self.record_text(script, at),
+            None => Ok(()),
+        }
+    }
+
+    /// Reads the commands of each command substitution in `words` (`$(cp a b)`, `` `sed -i …` ``)
+    /// for what they write: they run as any command of the step does.
+    pub(super) fn record_substituted<'a>(
+        &mut self,
+        words: impl Iterator<Item = &'a Word>,
+        at: usize,
+    ) -> Result<(), Refusal> {
+        for word in words {
+            for range in &word.expansions {
+                let text = &word.text[range.clone()];
+                let body = (text
+                    .strip_prefix("$(")
+                    .and_then(|rest| rest.strip_suffix(')')))
+                .or_else(|| {
+                    text.strip_prefix('`')
+                        .and_then(|rest| rest.strip_suffix('`'))
+                });
+                if let Some(body) = body {
+                    self.record_text(body, at)?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Applies the write rules to text another shell runs (`sh -c`'s, a command substitution's):
+    /// a redirection there writes a file cigen doesn't name, and a writer is one behind any
+    /// wrapper. Splitting at blanks and operators gives each command's first words, which is
+    /// what names the program; a shell with `-c` in it runs text of its own, taken for a write.
+    fn record_text(&mut self, script: &str, at: usize) -> Result<(), Refusal> {
+        let mut unseen = redirects_to_a_file(script);
+        for command in script.split([';', '&', '|', '\n', '(', ')', '`']) {
+            let words: Vec<Word> = command
+                .split_whitespace()
+                .map(|text| text.trim_matches(['"', '\'']))
+                .skip_while(|text| KEYWORDS.contains(text) || text.contains('='))
+                .map(|text| Word {
+                    text: text.to_string(),
+                    literal: true,
+                    expands: false,
+                    assignment: false,
+                    split: false,
+                    expansions: Vec::new(),
+                })
+                .collect();
+            let Some((first, rest)) = words.split_first() else {
+                continue;
+            };
+            unseen |= programs::shell_text(&first.text, rest).is_some();
+            let (program, given) = unwrap::unwrapped(&first.text, rest)
+                .ok_or(("a wrapper's option cigen doesn't read", at))?;
+            self.record_writer(program, given, at)?;
+            self.record_written(Some(program), given, &[]);
+        }
+        if unseen {
+            if self.background {
+                return Err((
+                    "a write while a command sent to the background may still run (add `wait` first)",
+                    at,
+                ));
+            }
+            self.unseen_write.get_or_insert(WRITE);
+        }
+        Ok(())
+    }
+}
+
+/// Whether text another shell runs holds an output redirection to anything but a descriptor
+/// (`2>&1`) or a device (`2>/dev/null`).
+fn redirects_to_a_file(script: &str) -> bool {
+    script.match_indices('>').any(|(at, _)| {
+        let target = script[at + 1..].trim_start_matches(['>', '|', ' ', '\t', '"', '\'']);
+        !target.starts_with('&')
+            && !target.starts_with("/dev/")
+            && !script[at + 1..].starts_with('>')
+    })
+}
+
+/// The letters of a cluster of short options (`-Ei` holds `E` and `i`).
+fn cluster(text: &str) -> Option<&str> {
+    text.strip_prefix('-')
+        .filter(|letters| !letters.is_empty() && !letters.starts_with('-'))
+}
+
+/// Whether `name` with `args` runs a program written in its arguments, which cigen doesn't read
+/// and which can write a file (`sed 'w out'`, `awk '{ print > "out" }'`, `perl -e`,
+/// `python -c`), or edits a file in place (`sed -i`, `perl -pi`).
+fn inline_program(name: &str, args: &[Word]) -> bool {
+    match name {
+        "sed" | "gsed" | "awk" | "gawk" | "mawk" | "nawk" => true,
+        "perl" => option(args, "eEi", "MmIFCxDdV0", ""),
+        "ruby" => option(args, "ei", "rICEKFxTW0", ""),
+        "php" => option(args, "r", "cdfzBRFE", ""),
+        "node" | "nodejs" | "bun" => node_options(args)
+            .any(|text| matches!(text, "-e" | "-p" | "-pe" | "--eval" | "--print")),
+        "deno" => args.first().is_some_and(|word| word.text == "eval"),
+        name => name.starts_with("python") && option(args, "c", "WXQ", "m"),
+    }
+}
+
+/// node's options before its script: every word up to the first that is neither an option nor
+/// the value of one that takes a module (`-r ./x.js`).
+fn node_options(args: &[Word]) -> impl Iterator<Item = &str> {
+    const MODULE: &[&str] = &[
+        "-r",
+        "--require",
+        "--import",
+        "--loader",
+        "-C",
+        "--conditions",
+    ];
+    let texts = move |index: usize| args.get(index).map(|word| word.text.as_str());
+    (0..args.len()).map_while(move |index| {
+        let text = texts(index)?;
+        let value = index > 0 && texts(index - 1).is_some_and(|before| MODULE.contains(&before));
+        (text.starts_with('-') || value).then_some(text)
+    })
+}
+
+/// Whether one of the short options `wanted` stands among `args` before the script: in a
+/// cluster, before a letter that takes the rest as its value (`values`, whose value is the next
+/// word when the cluster ends there). A letter of `ends` takes every word after it for another
+/// program (`python -m`).
+fn option(args: &[Word], wanted: &str, values: &str, ends: &str) -> bool {
+    let mut index = 0;
+    while let Some(text) = args.get(index).map(|word| word.text.as_str()) {
+        index += 1;
+        let Some(letters) = cluster(text) else {
+            if text.starts_with("--") && text.len() > 2 {
+                continue;
+            }
+            return false;
+        };
+        for (at, letter) in letters.char_indices() {
+            if wanted.contains(letter) {
+                return true;
+            }
+            if ends.contains(letter) {
+                return false;
+            }
+            if values.contains(letter) {
+                if at + 1 == letters.len() {
+                    index += 1;
+                }
                 break;
             }
         }
-        let Some(subcommand) = args.get(index).map(|word| word.text.as_str()) else {
-            return Ok(false);
-        };
-        let rest = &args[index + 1..];
-        Ok(match subcommand {
-            "config" => match git_config(rest) {
-                GitConfig::Reads => false,
-                GitConfig::Writes(key) => {
-                    check_git_key(&key, at)?;
-                    false
-                }
-            },
-            // These change the work tree or what's in it.
-            "checkout" | "switch" | "restore" | "reset" | "clone" | "pull" | "merge" | "rebase"
-            | "cherry-pick" | "revert" | "apply" | "am" | "stash" | "worktree" | "submodule"
-            | "sparse-checkout" | "mv" | "init" => true,
-            _ => false,
-        })
     }
+    false
 }
 
 /// Whether `curl` with `args` writes a file: an output option (`long`, or `short` alone or at
@@ -196,58 +309,4 @@ fn outputs<'a>(args: &'a [Word], long: &'a str, short: char) -> impl Iterator<It
 fn harmless_output(target: &str) -> bool {
     let target = target.trim_matches(['"', '\'']);
     target == "-" || (target.starts_with("/dev/") && !target.contains(".."))
-}
-
-/// Refuses a `-c` setting or `git config` key that isn't one of [`GIT_SAFE_KEYS`].
-fn check_git_key(setting: &str, at: usize) -> Result<(), Refusal> {
-    let key = setting
-        .split_once('=')
-        .map_or(setting, |(key, _)| key)
-        .to_ascii_lowercase();
-    if GIT_SAFE_KEYS.contains(&key.as_str()) {
-        Ok(())
-    } else {
-        Err((
-            "a git setting that may run a program (`core.hooksPath`, `alias.*`, a pager)",
-            at,
-        ))
-    }
-}
-
-/// What `git config` with `args` does. Its newer subcommands (`get`, `list`, `set`, `unset`)
-/// and its older options (`--get`, `--list`, `--unset`) both; with neither, one name reads it
-/// and a name and a value set it.
-fn git_config(args: &[Word]) -> GitConfig {
-    let mut positional = Vec::new();
-    let mut reads = false;
-    let mut writes = false;
-    let mut iter = args.iter().map(|word| word.text.as_str());
-    while let Some(text) = iter.next() {
-        match text {
-            "--get" | "--get-all" | "--get-regexp" | "--get-urlmatch" | "--list" | "-l"
-            | "--get-color" | "--get-colorbool" => reads = true,
-            "--unset" | "--unset-all" | "--add" | "--replace-all" | "--remove-section"
-            | "--rename-section" | "-e" | "--edit" => writes = true,
-            "-f" | "--file" | "--blob" | "--type" | "--default" | "--comment" | "--value" => {
-                iter.next();
-            }
-            text if text.starts_with('-') => {}
-            text => positional.push(text),
-        }
-    }
-    match positional.first().copied() {
-        Some("get" | "list") => return GitConfig::Reads,
-        Some("set" | "unset" | "rename-section" | "remove-section" | "edit") => {
-            return GitConfig::Writes(positional.get(1).copied().unwrap_or("").to_string());
-        }
-        _ => {}
-    }
-    if reads && !writes {
-        return GitConfig::Reads;
-    }
-    if writes || positional.len() > 1 {
-        GitConfig::Writes(positional.first().copied().unwrap_or("").to_string())
-    } else {
-        GitConfig::Reads
-    }
 }
