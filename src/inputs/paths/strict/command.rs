@@ -98,8 +98,8 @@ impl Parser<'_> {
 
     /// Assignments, a command word and its arguments, and redirections, in any order after the
     /// assignments.
-    fn simple(&mut self, context: Context) -> Result<(), Refusal> {
-        let restricted = context != Context::Free;
+    fn simple(&mut self, mut context: Context) -> Result<(), Refusal> {
+        let mut restricted = context != Context::Free;
         let at = self.at();
         let start = self.index;
         let mut words: Vec<Word> = Vec::new();
@@ -174,13 +174,25 @@ impl Parser<'_> {
             self.moves.push(Move::Command);
             return Ok(());
         };
-        // `time` runs the command after its options in this shell.
+        // `time` runs the command after its options in this shell, and a `!` there negates it
+        // (`time -p ! cd a`), as one where a command starts does.
         while words[first].text == "time" && words[first].literal {
             first += 1;
             while words
                 .get(first)
                 .is_some_and(|word| word.text.starts_with('-'))
             {
+                first += 1;
+            }
+            if words
+                .get(first)
+                .is_some_and(|word| word.literal && word.text == "!")
+            {
+                if restricted {
+                    return Err(("a `!` after `time` in a pipeline or after `!`", at));
+                }
+                context = Context::Negated;
+                restricted = true;
                 first += 1;
             }
             if first == words.len() {

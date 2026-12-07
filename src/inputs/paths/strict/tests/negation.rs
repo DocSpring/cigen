@@ -35,3 +35,27 @@ fn a_bang_where_a_command_starts_still_negates() {
     // A negated command that doesn't move is read, as before.
     assert_eq!(refused("if ! grep -q x f; then cd a; fi"), None);
 }
+
+/// bash reads a `!` after `time` and its options as negation: the command after it is checked
+/// as the command, and a move there is refused like `! cd a`.
+#[test]
+fn a_bang_after_time_negates() {
+    for text in ["time -p ! cd a", "time -p -- ! cd a"] {
+        let why = refused(text).unwrap_or_else(|| panic!("{text} was read"));
+        assert!(why.contains("after `!`"), "{text}: {why}");
+    }
+    for text in [
+        "time ! cd a",
+        "time -p ! trap '. tools/go.sh' DEBUG",
+        "time -p ! alias src=.",
+        "time -p ! shopt -s expand_aliases",
+        "time -p ! exec sh x",
+        "time -p ! set +e",
+        "true | time -p ! grep -q x f",
+        "! time -p ! grep -q x f",
+    ] {
+        assert!(refused(text).is_some(), "{text} was read");
+    }
+    assert_eq!(refused("time -p ! grep -q x f"), None);
+    assert_eq!(moves("time -p ! grep -q x f"), [Command, End]);
+}
