@@ -1263,6 +1263,9 @@ What the code does today, checked against the code in December 2026. Where cigen
   parameters, a golden fixture (`integration_tests/module_<name>/`) for each provider it supports that mockci's parser
   loads, and actions pinned to commit SHAs; the index is generated from the registry
   (`CIGEN_UPDATE_GOLDEN=1 cargo test --test module_catalogue`).
+- `tests/windows_runners.rs`: a `windows-latest` job skips when its inputs are unchanged, every step cigen generates
+  says `shell: bash`, and a commit that only pins LF in `.gitattributes` reruns the job, since its CRLF checkout's
+  bytes change while no input's blob does (#302; `hashing::files` checks that LF and CRLF text hash differently).
 - Unit tests live beside the code.
 - Generated files (`.github/workflows/`, fixture output) are excluded from prettier so they stay exactly what cigen
   writes. Formatting isn't a CI check: the commit hook formats staged files (rustfmt, prettier, biome) and fixes their
@@ -1287,13 +1290,15 @@ What the code does today, checked against the code in December 2026. Where cigen
    reads it (continued lines joined, CircleCI's `\<<` as `<<` and a template such as `<< parameters.x >>` as a variable;
    `src/inputs/paths/guard.rs`). The grammar is an allow-list: plain commands and literal words, single quotes (under
    bash and sh), double quotes with POSIX escapes, `$NAME`, `$( )` and read-only defaults (`${NAME:-word}`) in
-   arguments, lists, pipes, `if`, subshells, output redirections, `set` with errexit and its kin, `exit`, `cd`, `pushd`
-   and `popd`, and `echo NAME=value` into `$GITHUB_ENV` or `$BASH_ENV` when NAME can't change how a later script starts
-   or moves and the value expands only runner directories (`strict/env_files.rs`). Loops, `case`, `{ }` groups,
-   functions and `&` are read in full and accepted only when nothing inside moves or sets an option
-   (`strict/compound.rs`). It refuses a carriage return, whitespace other than spaces, tabs and newlines and `$[` before
-   it reads anything (`strict/lex.rs`), any here-doc (`strict/lex/redirect.rs`: where its body ends is something bash
-   and a reader can disagree on), a value cigen can't see where it may name a script (`strict/expansions.rs`: a
+   arguments, lists, pipes, `!` before a command that doesn't move or set an option (where a command starts, or after
+   `time` and its options; anywhere else it's an argument, such as `test ! -f x`, read like any other word), `if`,
+   subshells, output redirections, `set` with errexit and its kin, `exit`, `cd`, `pushd` and `popd`, and
+   `echo NAME=value` into `$GITHUB_ENV` or `$BASH_ENV` when NAME can't change how a later script starts or moves and the
+   value expands only runner directories (`strict/env_files.rs`). Loops, `case`, `{ }` groups, functions and `&` are
+   read in full and accepted only when nothing inside moves or sets an option (`strict/compound.rs`). It refuses a
+   carriage return, whitespace other than spaces, tabs and newlines and `$[` before it reads anything (`strict/lex.rs`),
+   any here-doc (`strict/lex/redirect.rs`: where its body ends is something bash and a reader can disagree on),
+   a value cigen can't see where it may name a script (`strict/expansions.rs`: a
    variable, command substitution, template or glob other than the workspace root, or a `$` or backtick in quoted text
    another program may expand, such as `bash -c 'sh $0' x`, anywhere but an assignment, an output target or the
    arguments of a command that runs nothing: `echo`, `printf`, `test`, `[`, `[[`, `true`, `false`, `:`, `exit`,

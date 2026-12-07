@@ -143,7 +143,9 @@ impl Lexer<'_> {
             ('(', Some('(')) => return Err(("an arithmetic command", at)),
             ('(', _) => (op("("), 1),
             (')', _) => (op(")"), 1),
-            ('!', Some(' ' | '\t')) => (op("!"), 1),
+            // `!` negates a pipeline only where a command starts; elsewhere it's an argument
+            // (`test ! -f x`, `find . ! -name x`), which the word below reads.
+            ('!', Some(' ' | '\t')) if starts_a_command(previous) => (op("!"), 1),
             ('<' | '>', _) => return self.redirect(at),
             (digit, Some('<' | '>')) if digit.is_ascii_digit() => {
                 self.index += 1;
@@ -292,3 +294,17 @@ impl Lexer<'_> {
 
 mod expansion;
 mod redirect;
+
+/// Whether a command may start after `previous`: at the start, after a newline or an operator,
+/// or after a keyword that a command follows. A keyword anywhere (`echo then ! x`) counts too,
+/// which only makes the grammar read the `!` as negation and refuse more.
+fn starts_a_command(previous: Option<&Kind>) -> bool {
+    match previous {
+        None | Some(Kind::Newline | Kind::Op(_)) => true,
+        Some(Kind::Word(word)) => matches!(
+            word.text.as_str(),
+            "if" | "then" | "elif" | "else" | "while" | "until" | "do" | "time"
+        ),
+        Some(Kind::Redirect(_)) => false,
+    }
+}
