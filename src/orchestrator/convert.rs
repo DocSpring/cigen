@@ -73,6 +73,7 @@ pub fn config_to_proto(
         provider_config: BTreeMap::new(),
         raw_config_yaml: serialize_value(&Value::Mapping(raw)),
         config_file: config_file.to_string(),
+        act_node: config.act.as_ref().is_some_and(|act| act.node),
         commit_flags: !config.flags.is_empty(),
         cigen_install_job: match &config.cigen_install {
             schema::CigenInstall::Release => String::new(),

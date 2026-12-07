@@ -66,6 +66,10 @@ pub struct ConfigDocument {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub planner: Option<super::PlannerConfig>,
 
+    /// Settings for running the generated GitHub workflows with `act`: `{ node: true }` adds a
+    /// step that installs Node for actions, under `act` only
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub act: Option<super::ActConfig>,
     /// Commit flags: a text in the built commit's subject that makes more run, by name:
     /// `{ run_all: { subject: '[run all]', effect: rerun } }`
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]

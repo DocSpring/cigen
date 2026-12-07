@@ -249,8 +249,19 @@ fn pairs(values: &[String], flag: &str) -> Result<Vec<(String, String)>> {
         .collect()
 }
 
+/// Whether this runs under `act`, which sets `ACT=true` in every step's environment.
+pub(crate) fn under_act() -> bool {
+    std::env::var("ACT").is_ok_and(|value| value == "true")
+}
+
 fn lookups(args: &GithubPlanArgs) -> Result<Lookups> {
     let hits: BTreeMap<String, String> = match &args.store_url {
+        // A local `act` run never reads the shared store, as it skips the cache lookups: every
+        // job runs.
+        Some(_) if under_act() => {
+            println!("cigen plan: under act, the pass store isn't read, so every job runs");
+            BTreeMap::new()
+        }
         Some(url) => {
             let hashes: BTreeMap<String, String> =
                 pairs(&args.store_hashes, "hash")?.into_iter().collect();
