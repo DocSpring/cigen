@@ -142,6 +142,7 @@ option, a missing argument) isn't JSON: it exits 2 with the usage error on stder
 | `workflow_too_large`       | A generated GitHub workflow file over the 512,000 bytes GitHub runs                                                                                 |
 | `misplaced_always_run`     | `always_run` on a step, or on a job with no `inputs`, where it can't change anything (unreleased, on main)                                          |
 | `invalid_flag`             | A commit flag or `run_if_flag` that isn't valid (two flags with one `subject`, `run_if_flag: []`), or flags on GitHub Actions (unreleased, on main) |
+| `invalid_template`         | A [job template](/docs/jobs/#templates) or `extends:` that isn't valid (unreleased, on main)                                                        |
 | `provider_error`           | A provider plugin's own error, with its code in `provider_code`                                                                                     |
 | `error`                    | Any other failure                                                                                                                                   |
 
@@ -158,6 +159,7 @@ A warning doesn't stop the config generating. Its `code` is stable in the same w
 | `flag_subject_overlap` | A commit flag whose `subject` contains another flag's, so every commit that sets it sets the other too ([commit flags](/docs/configuration/#commit-flags)) (unreleased, on main)                                                                                          |
 | `nothing_planned`      | A `skip: planner` workflow whose planner can plan none of its jobs, so every job runs every time; the message gives each job's reason ([checkout options](/docs/skipping/#checkout-options))                                                                              |
 | `symlink_not_followed` | `.github`, `.github/cigen`, `.github/workflows` or `.circleci` is a symlink, so `cigen generate` didn't look in it for files it no longer writes, and removed none there ([the files cigen owns](#the-files-cigen-owns)) (unreleased, on main)                            |
+| `unused_template`      | A [job template](/docs/jobs/#templates) no job `extends` (unreleased, on main)                                                                                                                                                                                            |
 | `untrusted_checkout`   | A workflow that keeps passes in the GitHub Actions cache checks out a pull request's code on a trigger that runs untrusted code (`pull_request_target`, `issue_comment`, `workflow_run`), which could save a pass the default branch trusts ([skipping](/docs/skipping/)) |
 | `workflow_size`        | A GitHub workflow over 90% of the 512,000 bytes GitHub allows a workflow file ([skipping](/docs/skipping/#installing-cigen-on-the-runner))                                                                                                                                |
 
@@ -333,7 +335,9 @@ planned job hashes the Rust manifests its plan resolved (`--rust-channels`) and 
 ## `cigen explain`
 
 Shows what a job's hash covers: each declared input with the files it matches, the inputs cigen derived from the job,
-and the hash. Use it to see why a job ran or skipped, or to check that a new job's `inputs` match the files you meant.
+and the hash. For a job that `extends` [templates](/docs/jobs/#templates), it also lists each setting they touched (unreleased, on main), where
+its value came from, and the value it replaced (`env.HEADLESS = "0" (the job, replacing "1" from template system)`;
+`templates` in JSON). Use it to see why a job ran or skipped, or to check that a new job's `inputs` match the files you meant.
 
 ```sh
 cigen explain test

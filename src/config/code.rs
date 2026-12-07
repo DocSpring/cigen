@@ -116,6 +116,9 @@ error_codes! {
     /// `run_if_flag` naming no flag, a job that needs a flag-gated job without waiting for the
     /// same flags, or flags on a provider that doesn't read them
     InvalidFlag,
+    /// A job template that isn't valid, or an `extends:` that can't take it (an unknown
+    /// template, a key a template can't hold, a list set in two places that can't be merged)
+    InvalidTemplate,
     /// A provider plugin's own error, with its code in `provider_code`
     ProviderError,
     /// Any other failure (the file system, the network)
@@ -184,6 +187,7 @@ mod tests {
         "workflow_too_large",
         "misplaced_always_run",
         "invalid_flag",
+        "invalid_template",
         "provider_error",
         "error",
     ];

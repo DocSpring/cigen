@@ -4,6 +4,7 @@
 //!
 //! - `config.yml` and `config/*.yml`: the top level
 //! - `commands/<name>.yml`: `commands.<name>`
+//! - `templates/<name>.yml`: `templates.<name>`
 //! - `workflows/<name>.yml` or `workflows/<name>/config.yml`: `workflows.<name>`
 //! - `workflows/<name>/jobs/<path>.yml`: `workflows.<name>.jobs.<path>` (nested directories make
 //!   ids like `build/compile`)
@@ -173,6 +174,10 @@ fn read_directory(dir: &Path) -> Result<Document> {
     for file in yaml_files(&dir.join("commands"))? {
         let name = stem(&file)?;
         document.insert(&path(&["commands", &name]), read_value(&file)?, &file)?;
+    }
+    for file in yaml_files(&dir.join("templates"))? {
+        let name = stem(&file)?;
+        document.insert(&path(&["templates", &name]), read_value(&file)?, &file)?;
     }
 
     let workflows_dir = dir.join("workflows");

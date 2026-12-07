@@ -101,6 +101,13 @@ pub struct Job {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub skip: Option<super::workflow::SkipMode>,
 
+    /// Job templates (top-level `templates:`) whose settings the job starts from, in order: a
+    /// later one's value wins, and the job's own wins over all of them. Loading merges them in,
+    /// so the job is hashed as merged; the names alone aren't hashed.
+    #[serde(default, deserialize_with = "one_or_many", skip_serializing)]
+    #[schemars(with = "OneOrMany", transform = readable)]
+    pub extends: Vec<String>,
+
     /// Keys passed untouched to the GitHub Actions job
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(with = "Option<serde_json::Map<String, serde_json::Value>>")]
@@ -110,6 +117,11 @@ pub struct Job {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(with = "Option<serde_json::Map<String, serde_json::Value>>")]
     pub circleci: Option<Mapping>,
+
+    /// Where each setting its templates touched came from (set by the loader), for
+    /// `cigen explain`
+    #[serde(skip)]
+    pub template_origins: Vec<super::template::TemplateOrigin>,
 
     /// Workflow this job belongs to (set by the loader)
     #[serde(skip)]
@@ -170,12 +182,12 @@ impl Job {
 /// A string or a list of strings.
 #[derive(Deserialize, JsonSchema)]
 #[serde(untagged)]
-enum OneOrMany {
+pub(super) enum OneOrMany {
     One(String),
     Many(Vec<String>),
 }
 
-fn one_or_many<'de, D>(deserializer: D) -> Result<Vec<String>, D::Error>
+pub(super) fn one_or_many<'de, D>(deserializer: D) -> Result<Vec<String>, D::Error>
 where
     D: Deserializer<'de>,
 {
@@ -239,3 +251,9 @@ impl From<&str> for MatrixScalar {
 
 #[cfg(test)]
 mod tests;
+
+/// `extends` isn't serialized (so it isn't hashed), which schemars marks `writeOnly`; it's an
+/// ordinary setting in a config file.
+fn readable(schema: &mut schemars::Schema) {
+    schema.remove("writeOnly");
+}

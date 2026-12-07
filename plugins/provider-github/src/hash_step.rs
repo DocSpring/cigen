@@ -70,7 +70,7 @@ impl HashStep<'_> {
         }
         let script = format!(
             concat!(
-                "set -euo pipefail\n",
+                "set -eu\n",
                 "mkdir -p .cigen/skip-cache\n",
                 "mkdir -p .cigen/cache\n",
                 "cigen hash \\\n",
