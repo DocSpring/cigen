@@ -47,6 +47,9 @@ impl WorkflowOrchestrator {
         {
             crate::skip_flow::warn_no_inputs_needs(&config, provider);
         }
+        if providers.iter().any(|provider| provider == "circleci") {
+            crate::skip_flow::warn_circleci_windows(&config);
+        }
         crate::config::warn_case_collisions(&config, project_root);
 
         // 5. Spawn plugins

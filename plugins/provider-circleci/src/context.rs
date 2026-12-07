@@ -68,7 +68,8 @@ pub(crate) fn build_circleci_fragments(
     }
     let mut raw_config: Value = serde_yaml::from_str(&schema.raw_config_yaml)
         .context("Failed to parse raw configuration from schema")?;
-    let triggers = crate::triggers::extract(schema)?;
+    let scheduled_signal = extract_scheduled_signal(&raw_config)?;
+    let triggers = crate::triggers::extract(schema, scheduled_signal)?;
     crate::triggers::add_manual_parameters(&mut raw_config, &triggers)?;
 
     let orbs_without_pipeline_values = extract_pinned_orbs(&raw_config)?;
@@ -76,7 +77,7 @@ pub(crate) fn build_circleci_fragments(
         schema,
         setup_options: extract_setup_options(&raw_config)?,
         checkout: extract_checkout_config(&raw_config),
-        scheduled_signal: extract_scheduled_signal(&raw_config)?,
+        scheduled_signal,
         services: extract_services(&raw_config),
         workflow_conditions: extract_workflow_conditions(schema)?,
         triggers,
