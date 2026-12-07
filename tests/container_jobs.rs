@@ -104,13 +104,12 @@ fn a_container_jobs_hash_step_is_posix_sh() {
         step["run"].as_str().unwrap(),
         concat!(
             "set -eu\n",
-            "mkdir -p .cigen/skip-cache\n",
-            "mkdir -p .cigen/cache\n",
+            "mkdir -p \"${RUNNER_TEMP:-/tmp}/cigen\"\n",
             "cigen hash \\\n",
             "  --job test \\\n",
             "  --base-dir . \\\n",
             "  --output job_hash \\\n",
-            "  --cache .cigen/cache/file-hashes.json\n",
+            "  --cache \"${RUNNER_TEMP:-/tmp}/cigen/file-hashes.json\"\n",
         )
     );
 }

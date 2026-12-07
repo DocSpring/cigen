@@ -1,0 +1,376 @@
+{
+  "$id": "https://raw.githubusercontent.com/DocSpring/cigen/main/schemas/v1/template.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "JobTemplate",
+  "description": "A job template: the job settings it shares. `needs`, `matrix` and `steps` stay in each job.",
+  "type": "object",
+  "properties": {
+    "after": {
+      "description": "Jobs it runs after, added to the job's own",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/OneOrMany"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "always_run": {
+      "description": "Run on every push",
+      "type": [
+        "boolean",
+        "null"
+      ]
+    },
+    "artifacts": {
+      "description": "Artifacts: set in one place only (the template or the job)",
+      "type": [
+        "array",
+        "null"
+      ],
+      "items": {
+        "$ref": "#/$defs/Artifact"
+      }
+    },
+    "checkout": {
+      "description": "Checkout overrides, merged by key",
+      "type": [
+        "object",
+        "null"
+      ],
+      "additionalProperties": true
+    },
+    "circleci": {
+      "description": "Keys passed to the CircleCI job, merged by key",
+      "type": [
+        "object",
+        "null"
+      ],
+      "additionalProperties": true
+    },
+    "env": {
+      "description": "Environment variables, merged by name: a job's own (or a later template's) value wins",
+      "type": [
+        "object",
+        "null"
+      ],
+      "additionalProperties": {
+        "$ref": "#/$defs/EnvValue"
+      }
+    },
+    "github": {
+      "description": "Keys passed to the GitHub Actions job, merged by key",
+      "type": [
+        "object",
+        "null"
+      ],
+      "additionalProperties": true
+    },
+    "image": {
+      "description": "The image or runner label, which the job's own replaces",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "inputs": {
+      "description": "Inputs every job that extends it hashes, added to the job's own",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/OneOrMany"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "modules": {
+      "description": "Modules: set in one place only (the template or the job)",
+      "type": [
+        "array",
+        "null"
+      ],
+      "items": {
+        "$ref": "#/$defs/ModuleUse"
+      }
+    },
+    "runner_platform": {
+      "description": "GitHub only: the platform when `runs-on` is an expression",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "services": {
+      "description": "Service containers, added to the job's own",
+      "type": [
+        "array",
+        "null"
+      ],
+      "items": {
+        "type": "string"
+      }
+    },
+    "skip": {
+      "description": "`in_job` takes the job out of its workflow's planner",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/SkipMode"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "additionalProperties": false,
+  "minProperties": 1,
+  "$defs": {
+    "Artifact": {
+      "description": "Artifact definition",
+      "type": "object",
+      "properties": {
+        "path": {
+          "description": "Glob pattern for artifact paths",
+          "type": "string"
+        },
+        "retention": {
+          "description": "Retention period (e.g., \"7d\", \"30d\")",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "path"
+      ]
+    },
+    "EnvValue": {
+      "description": "An `env` value as the schema allows it: text, a number or a boolean.",
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "number",
+          "format": "double"
+        },
+        {
+          "type": "boolean"
+        }
+      ]
+    },
+    "ModuleUse": {
+      "description": "A module: its name, or a one-key map from its name to its parameters",
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "kache",
+            "node",
+            "playwright",
+            "ruby",
+            "rust",
+            "services"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kache": {
+              "description": "Caches the job's Rust compiles with kache, saved only on one branch, so a cold or broken cache only costs time.",
+              "type": [
+                "object",
+                "null"
+              ],
+              "properties": {
+                "manifest_key": {
+                  "description": "GitHub, with `remote`: kache-action's `manifest-key`, the name of the manifest of what the job compiled, which the next run prefetches; it also turns on kache-action's sharded prefetch and upload (default: none: kache-action's own)"
+                },
+                "remote": {
+                  "description": "an S3-compatible bucket kache shares compiles through: `bucket`, and optionally `region` (`us-east-1`), `endpoint` (`https://` only) and `prefix` (`artifacts`); on GitHub each may be `${{ vars.NAME }}` or `${{ secrets.NAME }}`, and `access_key_secret` and `secret_key_secret` name the secrets holding the keys (`KACHE_S3_ACCESS_KEY`, `KACHE_S3_SECRET_KEY`) (default: none: the store is kept in the CI provider's cache)"
+                },
+                "save_branch": {
+                  "description": "the only branch that saves the kache store; other branches read it (default: `main`)"
+                },
+                "version": {
+                  "description": "a kache release, such as `2.5.0` (default: the release the module pins (`2.5.0`))"
+                },
+                "write_environment": {
+                  "description": "GitHub: the environment holding the remote's write keys, named only on a push to `save_branch`; `null` names none (default: `kache-write`, when `remote` is set)"
+                }
+              },
+              "additionalProperties": false
+            },
+            "node": {
+              "description": "Installs Node and a package manager (npm, pnpm or Yarn), runs a frozen install and caches the package manager's downloads.",
+              "type": [
+                "object",
+                "null"
+              ],
+              "properties": {
+                "cache": {
+                  "description": "cache the package manager's downloads (default: `true`)"
+                },
+                "install": {
+                  "description": "run a frozen install (`npm ci`, `pnpm install --frozen-lockfile`, `yarn install --immutable`) (default: `true`)"
+                },
+                "package_manager": {
+                  "description": "`npm`, `pnpm` or `yarn` (default: `package.json`'s `packageManager`, else the one lockfile present, else an error)"
+                },
+                "path": {
+                  "description": "the directory holding `package.json` and the lockfile (default: `.`)"
+                },
+                "version": {
+                  "description": "a Node version, or `preinstalled` for the Node the image or runner already has (default: what `.nvmrc` or `.node-version` in `path` or the root says, else `package.json`'s `engines.node`, else an error)"
+                }
+              },
+              "additionalProperties": false
+            },
+            "playwright": {
+              "description": "Installs Playwright's browsers and the system packages they need, with the packages' .deb files cached so a slow apt mirror doesn't stall the job.",
+              "type": [
+                "object",
+                "null"
+              ],
+              "properties": {
+                "browsers": {
+                  "description": "the browsers to install: `chromium`, `chromium-headless-shell`, `firefox`, `webkit`, `chrome` or `msedge` (default: `[chromium]`)"
+                },
+                "deb_cache": {
+                  "description": "keep those packages' `.deb` files in the cache (with `system_deps`) (default: `true`)"
+                },
+                "path": {
+                  "description": "the directory whose `package.json` depends on Playwright (default: `.`)"
+                },
+                "save_branch": {
+                  "description": "the branch whose caches other branches fall back to; on GitHub the only one that saves the `.deb` cache (default: `main`)"
+                },
+                "system_deps": {
+                  "description": "install the system packages the browsers need (`--with-deps`) (default: `true`)"
+                }
+              },
+              "additionalProperties": false
+            },
+            "ruby": {
+              "description": "Installs Ruby, runs a frozen `bundle install` and caches the installed gems.",
+              "type": [
+                "object",
+                "null"
+              ],
+              "properties": {
+                "cache": {
+                  "description": "cache the installed gems (default: `true`)"
+                },
+                "install": {
+                  "description": "run `bundle install` with the lockfile frozen (default: `true`)"
+                },
+                "only": {
+                  "description": "install only these Bundler groups (`BUNDLE_ONLY`), such as `[default, test]`; not with `with` or `without` (default: `[]`)"
+                },
+                "path": {
+                  "description": "the directory holding the `Gemfile` (default: `.`)"
+                },
+                "save_branch": {
+                  "description": "on CircleCI, the only branch whose saved gems other branches restore (default: `main`)"
+                },
+                "version": {
+                  "description": "a Ruby version (`3.4.1`, `3.4`, `jruby-9.4`), or `preinstalled` for the Ruby the image or runner already has (default: what `.ruby-version` or `.tool-versions` in `path` or the nearest folder above it says, else an error)"
+                },
+                "with": {
+                  "description": "optional Bundler groups to install too (`BUNDLE_WITH`), such as `[pam_authentication]` (default: `[]`)"
+                },
+                "without": {
+                  "description": "Bundler groups to leave out (`BUNDLE_WITHOUT`), such as `[development]` (default: `[]`)"
+                }
+              },
+              "additionalProperties": false
+            },
+            "rust": {
+              "description": "Installs the Rust toolchain, its components and targets, and caches cargo's downloads and `target/`.",
+              "type": [
+                "object",
+                "null"
+              ],
+              "properties": {
+                "cache": {
+                  "description": "cache the cargo registry, git dependencies and `target/` (default: `true`)"
+                },
+                "components": {
+                  "description": "components to add, such as `[clippy, rustfmt]` (default: `[]`)"
+                },
+                "path": {
+                  "description": "the workspace root, where `Cargo.toml` and `Cargo.lock` are (default: `.`)"
+                },
+                "targets": {
+                  "description": "targets to add, such as `[x86_64-unknown-linux-musl]` (default: `[]`)"
+                },
+                "toolchain": {
+                  "description": "a channel or version; setting it when a toolchain file exists is an error (default: what `rust-toolchain.toml` or `rust-toolchain` names, else `stable`)"
+                }
+              },
+              "additionalProperties": false
+            },
+            "services": {
+              "description": "Runs Postgres, Redis or MySQL beside the job as service containers, waits until each is ready, and sets the variables the job connects with.",
+              "type": [
+                "object",
+                "null"
+              ],
+              "properties": {
+                "database_url": {
+                  "description": "the variable the database's URL goes in, or `false` for none (Rails' parallel tests name a database per worker) (default: DATABASE_URL)"
+                },
+                "mysql": {
+                  "description": "a version (the official image's tag), or `{ version | image, name, env, credentials, port, variables }` (default: none)"
+                },
+                "postgres": {
+                  "description": "a version (the official image's tag), or `{ version | image, name, env, credentials, port, variables }` (default: none)"
+                },
+                "redis": {
+                  "description": "a version (the official image's tag), or `{ version | image, name, env, credentials, port, variables }` (default: none)"
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "additionalProperties": false,
+          "maxProperties": 1,
+          "minProperties": 1
+        }
+      ]
+    },
+    "OneOrMany": {
+      "description": "A string or a list of strings.",
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      ]
+    },
+    "SkipMode": {
+      "description": "How a workflow's jobs skip work that already passed. GitHub Actions only.",
+      "oneOf": [
+        {
+          "description": "Each job looks up its own pass after it starts, and exits early on one",
+          "type": "string",
+          "const": "in_job"
+        },
+        {
+          "description": "A planner job plans the workflow before any job starts, so a skipped job gets no runner",
+          "type": "string",
+          "const": "planner"
+        }
+      ]
+    }
+  }
+}

@@ -120,15 +120,14 @@ pub fn check_pattern(pattern: &str) -> Result<()> {
     check_separators(pattern)
 }
 
-/// Refuses a pattern starting with `!`. In gitignore it's an exclude, but cigen has no excludes
-/// yet, so it would be a pattern of its own that matches nothing while the config reads as if
-/// those files were left out.
+/// Refuses a pattern starting with `!`. In gitignore it's an exclude, but in a list of inputs
+/// it would be a pattern of its own that matches nothing while the config reads as if those
+/// files were left out. Excludes have their own key (#346).
 pub fn check_exclude(pattern: &str) -> Result<()> {
-    if pattern.starts_with('!') {
+    if let Some(rest) = pattern.strip_prefix('!') {
         bail!(
-            "`{pattern}` starts with `!`, which would exclude files in gitignore, but inputs have no \
-             excludes yet (https://github.com/DocSpring/cigen/issues/346): list the paths the job \
-             reads instead, or remove it"
+            "`{pattern}` starts with `!`, which would exclude files in gitignore but matches \
+             nothing here: write the inputs as `{{ include: [...], exclude: ['{rest}'] }}`"
         );
     }
     Ok(())

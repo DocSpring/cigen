@@ -54,3 +54,28 @@ fn sets_always_run(step: &Step) -> bool {
         _ => false,
     }
 }
+
+/// `always_run` given a list at the job at `at` (its path): a list of branches is planned
+/// (DIRECTION.md), so say so at the key, not serde's "expected a boolean" at the job.
+pub(super) fn list_value(
+    job: &serde_yaml::Value,
+    document: &super::layout::Document,
+    at: &[&str],
+) -> Option<ConfigError> {
+    let Some(serde_yaml::Value::Sequence(_)) =
+        job.as_mapping().and_then(|job| job.get("always_run"))
+    else {
+        return None;
+    };
+    let mut key = at.to_vec();
+    key.push("always_run");
+    Some(
+        document
+            .error_at(
+                ErrorCode::InvalidValue,
+                &key,
+                "`always_run` takes `true` or `false`; a list of branches isn't built yet",
+            )
+            .suggest("Use `true`, which runs the job on every push to any branch."),
+    )
+}

@@ -10,7 +10,7 @@ use once_cell::sync::Lazy;
 use regex::Regex;
 use std::path::{Component, Path};
 
-pub(super) use guard::{may_change_directory, normalize, templates_restored};
+pub(super) use guard::{lines_joined, may_change_directory, normalize, templates_restored};
 pub(super) use moves::{Move, Shell, cd_moves};
 pub(super) use shell::{shell_tokens, unquote};
 pub(super) use strict::{strict_moves, wrapper_safe};
