@@ -268,6 +268,11 @@ fn a_gate_kept_off_pull_requests_is_a_warning() {
         warnings("    triggers:\n      pushes: [main]\n      pull_requests: true\n").is_empty()
     );
     assert!(warnings("").is_empty(), "the default runs on pull requests");
+    assert!(
+        warnings("    triggers:\n      schedules:\n        - { name: nightly, cron: '0 3 * * *' }\n      manual: true\n")
+            .is_empty(),
+        "no push starts it, so no branch's commits carry its gate"
+    );
 }
 
 #[test]
