@@ -1,17 +1,13 @@
 use super::*;
 use std::collections::BTreeMap;
-use std::process::Command;
 
-/// A repository with two commits; returns it and the first and second commits.
+/// A repository with two commits; returns it and the first and second commits. Git runs through
+/// [`crate::git::command`], which drops an inherited `GIT_DIR` or `GIT_INDEX_FILE`: inside a
+/// commit hook they'd point these commands at the repository being committed to.
 fn repo() -> (tempfile::TempDir, String, String) {
     let dir = tempfile::tempdir().unwrap();
     let run = |args: &[&str]| {
-        let status = Command::new("git")
-            .arg("-C")
-            .arg(dir.path())
-            .args(args)
-            .status()
-            .unwrap();
+        let status = crate::git::command(dir.path()).args(args).status().unwrap();
         assert!(status.success(), "git {args:?}");
     };
     run(&["init", "-q"]);
@@ -102,9 +98,7 @@ fn the_message_says_whether_a_change_is_staged() {
     let problem = problem_with(dir.path(), on_actions(&second)).unwrap();
     assert!(problem.contains("(first: ` M a.txt`)"), "{problem}");
 
-    let status = Command::new("git")
-        .arg("-C")
-        .arg(dir.path())
+    let status = crate::git::command(dir.path())
         .args(["add", "a.txt"])
         .status()
         .unwrap();

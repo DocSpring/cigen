@@ -4,7 +4,7 @@
 //! producer finds its pass, skips its steps and uploads nothing, so the downloader records
 //! nothing and runs again on the next push (#280). And a downloader behind a producer it can't
 //! read (a GitHub matrix, or one it reaches through another job) never records (known problem
-//! 50). Without this, replay would count those downloaders' next runs as skips (#285).
+//! 51). Without this, replay would count those downloaders' next runs as skips (#285).
 
 use super::commit::Pending;
 use super::model::{Outcome, PassStore};

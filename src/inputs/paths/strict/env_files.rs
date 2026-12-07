@@ -9,6 +9,7 @@ use super::Refusal;
 use super::checks::{DIRECTORY_VARIABLES, STARTUP_VARIABLES};
 use super::lex::Word;
 use super::path_var;
+use super::wrappers;
 
 /// The files, by the variable that names them.
 pub(super) const ENV_FILES: &[&str] = &["GITHUB_ENV", "GITHUB_PATH", "BASH_ENV"];
@@ -68,7 +69,11 @@ pub(super) fn check(
     // `export PATH=…` in the sourced script reads like a `PATH` change in the step.
     let path = match assignment.split_once('=') {
         Some(("PATH", value)) => path_var::safe(value, false, rooted),
-        _ => safe_assignment(assignment, sourced),
+        // A program another one runs must be outside the project too.
+        Some((name, value)) => {
+            wrappers::exported_safe(name, value, rooted) && safe_assignment(assignment, sourced)
+        }
+        None => false,
     };
     if path { Ok(()) } else { Err((REFUSED, at)) }
 }
