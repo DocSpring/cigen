@@ -9,6 +9,9 @@ draft: true
 ---
 
 <!--
+Not for publishing as it stands: it shows job skipping alone, with a neutral result. A case study must show cigen's
+broader benefits (CLAUDE.md, "Docs and website"). Kept as a draft because `tests/docs_examples.rs` runs its configs.
+
 Before publishing:
 - cigen replay must be released (it waits on #14), so readers can run the method themselves.
 - Rerun the replay with the released build and update the table if anything moved.

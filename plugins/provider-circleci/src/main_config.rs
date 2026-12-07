@@ -117,10 +117,25 @@ pub(crate) fn build_workflow_def(
 ) -> Result<Value> {
     let mut workflow_map = Mapping::new();
 
-    if let Some(conditions) = context.workflow_conditions.get(workflow_id)
-        && let Some(when_value) = build_circleci_when(conditions)?
-    {
-        workflow_map.insert(Value::String("when".into()), when_value);
+    let run_when = match context.workflow_conditions.get(workflow_id) {
+        Some(conditions) => build_circleci_when(conditions)?,
+        None => None,
+    };
+    let triggers = context
+        .triggers
+        .get(workflow_id)
+        .map(|triggers| crate::triggers::when(workflow_id, triggers, context.scheduled_signal))
+        .transpose()?;
+    let when = match (triggers, run_when) {
+        (Some(triggers), Some(run_when)) => {
+            let mut and = Mapping::new();
+            and.insert("and".into(), Value::Sequence(vec![triggers, run_when]));
+            Some(Value::Mapping(and))
+        }
+        (triggers, run_when) => triggers.or(run_when),
+    };
+    if let Some(when) = when {
+        workflow_map.insert(Value::String("when".into()), when);
     }
 
     workflow_map.insert(

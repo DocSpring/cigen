@@ -181,7 +181,7 @@ Everything under `workflows.<name>` other than `jobs`:
 
 | Key                      | What it is                                                                                                                                                                               |
 | ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `triggers`               | What starts the workflow: `pushes`, `tags`, `pull_requests`, `schedules` and `manual`. See [triggers](#triggers). GitHub only for now. From 0.2.2 (unreleased).                          |
+| `triggers`               | What starts the workflow: `pushes`, `tags`, `pull_requests`, `schedules` and `manual`. See [triggers](#triggers). CircleCI renders all but `tags`. From 0.2.2 (unreleased).              |
 | `github`                 | GitHub workflow keys, such as `on`, `permissions` and `concurrency`.                                                                                                                     |
 | `circleci`               | CircleCI workflow keys.                                                                                                                                                                  |
 | `run_when`               | CircleCI only: conditions on pipeline parameters (`parameter`, `equals`) that decide whether the workflow runs.                                                                          |
@@ -226,20 +226,46 @@ workflows:
   A list needs at least one pattern without `!`. With only `pushes`, a tag push starts nothing; with only `tags`, a
   branch push starts nothing.
 - **`pull_requests`** is `true` for any base branch, or patterns the base branch must match. It also runs the workflow
-  in [merge queues](/docs/skipping/#merge-queues), as the default does.
+  in [merge queues](/docs/skipping/#merge-queues) into those base branches, as the default does.
 - **`schedules`** each have a `name` and a five-field `cron` in UTC. A [scheduled run](/docs/skipping/#scheduled-runs)
-  runs every job, even ones that passed.
+  runs every job, even ones that passed. GitHub Actions has no name for a schedule, so there the name isn't written
+  anywhere; on CircleCI, the name is what a scheduled pipeline is matched by.
 - **`manual`** lets the workflow be started by hand. With `skip: planner`, a manual run skips what passed unless
   `cigen_force` is ticked.
 
 On GitHub Actions, `triggers:` becomes the workflow's `on:`, so setting `on:` in the workflow's `github:` block too is
 an error: use that block's `on:` for events `triggers:` doesn't name. A pattern or cron that isn't valid, or that
 GitHub's rules leave undefined (`*?`, `***`, `[^a]`), is an error that says what to write (`invalid_triggers`).
-CircleCI doesn't render `triggers:` yet, so a config that generates CircleCI with it is an error too.
+
+On CircleCI, every pipeline runs the setup workflow, and `triggers:` becomes the `when:` of the workflow it continues
+with:
+
+- **`pushes`** match `<< pipeline.git.branch >>`, with the same patterns read in the same order. CircleCI's pipeline
+  says only which branch it builds, so `pushes` runs the workflow on every pipeline for a matching branch that isn't
+  scheduled: one started through the API, or a manual run without `run_<workflow>` too, where GitHub runs it only for a
+  push.
+- **`pull_requests`** runs on every branch: a CircleCI pipeline builds a branch and knows nothing of a pull request's
+  base, so base branches are a warning (`circleci_ignores_pull_request_bases`), and the project's "Only build pull
+  requests" setting decides which branches get pipelines. A pull request from a fork builds `pull/<number>`, which
+  `pull_requests` runs on and `pushes: [main]` doesn't.
+- **`manual`** declares a boolean pipeline parameter, `run_<workflow>`: a pipeline started by hand or through the API
+  with it set runs the workflow on any branch, and skips what passed unless `skip_cache` is set too.
+- **`schedules`** run the workflow in a scheduled pipeline, told apart by the top-level
+  `circleci: { scheduled_pipeline_signal }` ([scheduled runs](/docs/skipping/#scheduled-runs)). With
+  `pipeline.schedule.name`, a schedule runs the workflows that list its name. With `pipeline.trigger.type` (the
+  default), CircleCI says only that a pipeline is scheduled, so every scheduled pipeline runs every workflow with
+  `schedules`, and workflows that list different names are an error. With `none`, `schedules` is an error. A workflow
+  with `triggers:` and no `schedules` never runs in a scheduled pipeline; one without `triggers:` runs in every
+  pipeline, as before. cigen doesn't create the schedule: add it in the project's settings, under the same name, and
+  its timing there is the one that counts (the `cron` is written only for GitHub Actions).
+- **`tags`** aren't rendered on CircleCI yet, so they're an error there.
 
 A workflow's settings are part of each of its jobs' hashes, so changing its triggers runs every job once. A workflow
-with `skip: planner` and triggers that leave out pull requests gets a warning: its `cigen_gate` check never reports
-on a pull request, so as a required check it would block every merge.
+with a gate (on GitHub Actions, one with `skip: planner`; on CircleCI, every workflow) whose triggers leave out pull
+requests gets a warning (`gate_without_pull_requests`) naming its gate (`cigen_gate`, or `cigen_gate_<workflow>` when
+the provider has several): the check never reports on a pull request, so as a required check it would block every
+merge. A workflow no push starts (only `schedules` or `manual`) gets none, and neither does `pushes: ['**']` on
+CircleCI, which runs on a pull request's branch too.
 
 ## Provider blocks
 

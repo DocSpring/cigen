@@ -11,6 +11,9 @@ draft: true
 ---
 
 <!--
+Not for publishing as it stands: it shows job skipping alone, with a neutral result. A case study must show cigen's
+broader benefits (CLAUDE.md, "Docs and website"). Kept as a draft because `tests/docs_examples.rs` runs its configs.
+
 Checked on 5 December 2026 (UTC) with the released cigen 0.2.1: the replay figures are unchanged, and the pinned Node
 versions are still the latest of each line. Stays a draft until publishing is approved.
 -->
