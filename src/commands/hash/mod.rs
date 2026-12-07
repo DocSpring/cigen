@@ -231,6 +231,9 @@ pub fn job_hash(
         pipeline,
     )?;
     file_hasher.save()?;
+    if let Some(job) = config.jobs.get(job_id) {
+        job_hash.templates = job.template_origins.clone();
+    }
     if let Some(provider) = config.providers.first() {
         job_hash.always_runs = cigen::skip_flow::skip_flow(&config, job_id, provider)
             .err()
@@ -242,7 +245,7 @@ pub fn job_hash(
 
 fn file_hasher(base_dir: &Path, cache: Option<&Path>) -> Result<FileHasher> {
     let cache = cache
-        .map(|path| HashCache::load(&resolve_path(base_dir, path)))
+        .map(|path| HashCache::load(&resolve_path(base_dir, path), base_dir))
         .transpose()?;
     Ok(FileHasher::new(cache))
 }

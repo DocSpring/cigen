@@ -75,7 +75,7 @@ fn cigen_state_isnt_an_untracked_file() {
 
 #[test]
 fn the_cigen_an_install_job_builds_isnt_an_untracked_file_either() {
-    // The jobs after an install job download its build to `.cigen/bin`.
+    // The jobs after an install job download its build to `$RUNNER_TEMP/cigen/bin`.
     let repo = FixtureRepo::new();
     repo.write(
         ".cigen/config.yml",

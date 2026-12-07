@@ -15,8 +15,8 @@ pub(crate) const PREPARE_SCRIPT: &str = ".github/cigen/prepare.sh";
 /// The install script for `version`, as every job runs it, inline or from [`INSTALL_SCRIPT`].
 /// `CIGEN_RELEASE_URL` on the runner points it at a mirror of the GitHub releases (same layout:
 /// `<url>/v<version>/cigen-<target>.tar.gz` and its `.sha256`). Every job that runs cigen runs
-/// this or [`prepare_script`] first, so both keep cigen's state out of `git status`
-/// (`cigen::plugin::state_exclude`), whether the job hashes its inputs or not.
+/// this or [`prepare_script`] first. Both keep cigen under `$RUNNER_TEMP/cigen`, outside the
+/// checkout, whether the job hashes its inputs or not.
 fn release_script(version: &str) -> String {
     cigen::plugin::install::release_script(
         version,

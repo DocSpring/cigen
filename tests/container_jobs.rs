@@ -76,3 +76,40 @@ fn a_container_job_skips_and_its_digest_matches_what_it_runs() {
     );
     assert!(!tests_ran(&sim.run(WORKFLOW, &push(&sha)).unwrap()));
 }
+
+/// A container job's hash step runs under the image's `sh` with no `shell:`, so it's POSIX
+/// (#345): `set -o pipefail` fails on a dash older than Debian's 0.5.12-7 (bookworm, Ubuntu
+/// 22.04 and 24.04) with "set: Illegal option -o pipefail", before the job runs anything.
+#[test]
+fn a_container_jobs_hash_step_is_posix_sh() {
+    let repo = FixtureRepo::new();
+    repo.write(".cigen/config.yml", "provider: github\n")
+        .write(
+            ".cigen/workflows/ci/jobs/test.yml",
+            "image: debian:bookworm\ninputs: \"src/**\"\nsteps:\n  - run:\n      name: Run tests\n      command: sh src/test.sh\n",
+        )
+        .write("src/test.sh", "true\n")
+        .generate();
+    let workflow: serde_yaml::Value =
+        serde_yaml::from_str(&std::fs::read_to_string(repo.path().join(WORKFLOW)).unwrap())
+            .unwrap();
+    let step = workflow["jobs"]["test"]["steps"]
+        .as_sequence()
+        .unwrap()
+        .iter()
+        .find(|step| step["id"].as_str() == Some("compute_hash"))
+        .unwrap_or_else(|| panic!("{workflow:?}"));
+    assert!(step.get("shell").is_none(), "{step:?}");
+    assert_eq!(
+        step["run"].as_str().unwrap(),
+        concat!(
+            "set -eu\n",
+            "mkdir -p \"${RUNNER_TEMP:-/tmp}/cigen\"\n",
+            "cigen hash \\\n",
+            "  --job test \\\n",
+            "  --base-dir . \\\n",
+            "  --output job_hash \\\n",
+            "  --cache \"${RUNNER_TEMP:-/tmp}/cigen/file-hashes.json\"\n",
+        )
+    );
+}

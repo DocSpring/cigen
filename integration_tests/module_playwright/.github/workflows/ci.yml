@@ -24,7 +24,7 @@ jobs:
     - name: Compute source hash
       id: compute_hash
       run: |
-        set -euo pipefail
+        set -eu
         mkdir -p "${RUNNER_TEMP:-/tmp}/cigen"
         cigen hash \
           --job cross_browser \
@@ -119,7 +119,7 @@ jobs:
     - name: Compute source hash
       id: compute_hash
       run: |
-        set -euo pipefail
+        set -eu
         mkdir -p "${RUNNER_TEMP:-/tmp}/cigen"
         cigen hash \
           --job e2e \

@@ -221,11 +221,6 @@ impl Cache<'_> {
     }
 }
 
-/// Copies a file or a directory tree to `destination`, which must stay inside `root` (a job's
-/// workspace or directory, or the cache's own store), replacing files that exist there.
-/// Symlinks are copied as symlinks, never followed, as tar does for caches. Nothing is written
-/// through a symlink: a symlink at the destination is replaced, and the destination's nearest
-/// existing ancestor, and each entry's parent, must resolve inside `root`.
 /// mockci's refusal to write through a symlink out of a job's directory: a guard on the
 /// simulator itself, so it fails the run rather than reading as a failed restore.
 #[derive(Debug)]
@@ -239,6 +234,11 @@ impl std::fmt::Display for Escape {
 
 impl std::error::Error for Escape {}
 
+/// Copies a file or a directory tree to `destination`, which must stay inside `root` (a job's
+/// workspace or directory, or the cache's own store), replacing files that exist there.
+/// Symlinks are copied as symlinks, never followed, as tar does for caches. Nothing is written
+/// through a symlink: a symlink at the destination is replaced, and the destination's nearest
+/// existing ancestor, and each entry's parent, must resolve inside `root`.
 pub fn copy_tree(source: &Path, destination: &Path, root: &Path) -> Result<()> {
     let metadata = std::fs::symlink_metadata(source)
         .with_context(|| format!("reading {}", source.display()))?;
