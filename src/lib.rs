@@ -19,6 +19,7 @@ pub mod report;
 pub mod schema;
 pub mod skip_flow;
 pub mod store;
+pub mod templates;
 pub mod unclaimed;
 pub mod untrusted_checkout;
 pub mod workflow_size;

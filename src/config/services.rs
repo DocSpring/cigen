@@ -9,6 +9,7 @@ use super::layout::Document;
 use super::modules::{Checked, Expanded, Instance, job_path, report};
 use crate::modules::{Problem, add_to_job};
 use crate::schema::CigenConfig;
+use crate::schema::added_by;
 use std::collections::{BTreeMap, BTreeSet};
 
 pub fn check(config: &CigenConfig, document: &Document, checked: &Checked) -> Vec<ConfigError> {
@@ -86,12 +87,28 @@ fn undefined(
             if config.services.contains_key(name.as_str()) {
                 continue;
             }
-            let mut path = job_path(&instance.config_id, &instance.job);
-            path.extend(["services".to_string(), index.to_string()]);
-            let problem = Problem::new(
-                &[],
-                format!("service `{name}` isn't defined under the top-level `services`"),
-            );
+            let from = added_by(&instance.job.template_origins, "services", name);
+            let (path, message) = match from {
+                Some(template) => (
+                    vec![
+                        "templates".to_string(),
+                        template.to_string(),
+                        "services".to_string(),
+                    ],
+                    format!(
+                        "template `{template}` (extended by job `{id}`) names service `{name}`, which isn't defined under the top-level `services`"
+                    ),
+                ),
+                None => {
+                    let mut path = job_path(&instance.config_id, &instance.job);
+                    path.extend(["services".to_string(), index.to_string()]);
+                    (
+                        path,
+                        format!("service `{name}` isn't defined under the top-level `services`"),
+                    )
+                }
+            };
+            let problem = Problem::new(&[], message);
             let error = report(
                 document,
                 &path,

@@ -225,6 +225,8 @@ const skipped = run.jobs.filter((job) => job.status === 'skipped').length;
           <li>Efficient checkouts by default: the smallest fetch each job needs</li>
           <li>On self-hosted runners, a local clone that fetches only the missing commits</li>
           <li>An S3-compatible pass store</li>
+          <li>Excludes in inputs: the whole repository but <code>plugins/</code>, in one input</li>
+          <li>Commands' parameters read with every value a call gives, so fewer jobs always run</li>
           <li>A preview that reads past passes, so it says which jobs will skip</li>
           <li>Free hosted pass records on VisualCI, shared across branches</li>
         </ul>

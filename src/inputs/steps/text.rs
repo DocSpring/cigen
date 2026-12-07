@@ -1,10 +1,12 @@
 //! The files one string of a step names, from where its step may be.
 
+use super::parameters::Filled;
 use super::{BACKSLASH, BASH_WITHOUT_ERREXIT, MAX_CDS, Starts, Walk};
 use crate::inputs::paths::{
-    Move, Place, Shell, cd_moves, may_change_directory, normalize, pops_a_link, resolve,
-    shell_tokens, strict_moves, templates_restored, words,
+    Move, Place, Shell, cd_moves, lines_joined, may_change_directory, normalize, pops_a_link,
+    resolve, shell_tokens, strict_moves, templates_restored, words,
 };
+use crate::templates;
 use std::collections::BTreeSet;
 
 impl Walk<'_> {
@@ -13,21 +15,63 @@ impl Walk<'_> {
     /// raw-text check can only refuse it more (a script the grammar reads as not moving, whose
     /// text may move, is refused too). Any other text is data the walker reads for paths.
     pub(super) fn text(&mut self, text: &str, starts: &Starts, script: bool) {
-        // A matrix value GitHub puts in: read the text with each, and count what any names.
-        // A command's parameter, from its default or a call: likewise.
-        if let Some(texts) = super::parameters::instances(text, &self.parameters) {
-            for text in texts {
-                self.text(&text, starts, script);
+        // A command's parameter, from its default or a call: read the text once with each value,
+        // filled by the provider's own single pass, and count what any names.
+        let rules = if self.rules.circleci() {
+            templates::Rules::CircleCi
+        } else {
+            templates::Rules::GitHub
+        };
+        match super::parameters::instances(text, &self.parameters, rules) {
+            Filled::Texts(texts) => {
+                // CircleCI is taken to fill a command's text in one pass, as the GitHub provider
+                // does. Nothing proves it doesn't read a tag a value built (`<` before
+                // `< parameters.x >>`), so such a text is one cigen can't see.
+                let built = (rules == templates::Rules::CircleCi)
+                    .then(|| {
+                        texts.iter().find_map(|text| {
+                            templates::named(text, rules)
+                                .first()
+                                .map(|tag| tag.to_string())
+                        })
+                    })
+                    .flatten();
+                if let Some(tag) = built {
+                    self.unplaced.insert(format!(
+                        "`<< {tag} >>`, a tag a command's parameter builds, which CircleCI may fill again"
+                    ));
+                    return;
+                }
+                for text in texts {
+                    self.text_with_matrix(&text, starts, script, true);
+                }
             }
-            return;
+            Filled::Untouched | Filled::Unknown => {
+                self.text_with_matrix(text, starts, script, false);
+            }
         }
+    }
+
+    /// `text` read once with each matrix value GitHub puts in, in one pass: a value put in is
+    /// not read again. `filled` says the command's parameters are already in.
+    fn text_with_matrix(&mut self, text: &str, starts: &Starts, script: bool, filled: bool) {
         if let Some(texts) = super::matrix::instances(text, &self.matrix) {
             for text in texts {
-                self.text(&text, starts, script);
+                self.read(&text, starts, script, filled);
             }
             return;
         }
-        let normalized = normalize(text, self.rules.circleci());
+        self.read(text, starts, script, filled);
+    }
+
+    /// The files `text` names, read as it stands. Text whose templates are filled already is
+    /// read as written: what is left of `<<` in it is the shell's.
+    fn read(&mut self, text: &str, starts: &Starts, script: bool, filled: bool) {
+        let normalized = if filled {
+            lines_joined(text)
+        } else {
+            normalize(text, self.rules.circleci())
+        };
         let read = |shell: Shell| {
             // Under `lastpipe` the last command of a pipeline runs in this shell.
             let subshell_pipes = shell.subshell_pipes && !normalized.contains("lastpipe");

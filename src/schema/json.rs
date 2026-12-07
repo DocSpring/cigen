@@ -5,7 +5,8 @@
 //! `.cigen/` directory each hold one value from inside that document, so they get the schema
 //! of that value: `workflow.schema.json` for `workflows/<name>.yml` and
 //! `workflows/<name>/config.yml`, `job.schema.json` for `workflows/<name>/jobs/**/*.yml`, and
-//! `command.schema.json` for `commands/<name>.yml`. Only the top level accepts a `$schema`
+//! `command.schema.json` for `commands/<name>.yml`, and `template.schema.json` for
+//! `templates/<name>.yml`. Only the top level accepts a `$schema`
 //! key; point editors at the others by path, or with a
 //! `# yaml-language-server: $schema=<url>` comment.
 //!
@@ -18,6 +19,7 @@ use std::collections::BTreeMap;
 use super::command::CommandDefinition;
 use super::document::{ConfigDocument, WorkflowDocument};
 use super::job::Job;
+use super::template::JobTemplate;
 
 /// Where the schemas are published.
 pub const BASE_URL: &str = "https://raw.githubusercontent.com/DocSpring/cigen/main/schemas/v1";
@@ -37,6 +39,10 @@ pub fn schemas() -> BTreeMap<&'static str, String> {
         (
             "command.schema.json",
             render::<CommandDefinition>("command.schema.json"),
+        ),
+        (
+            "template.schema.json",
+            render::<JobTemplate>("template.schema.json"),
         ),
     ])
 }

@@ -38,10 +38,11 @@ hashes each of its instances, so it reruns when any one of them does. The steps:
 
 Every run step cigen generates says `shell: bash`, and so do the run steps [modules](/docs/modules/) add: GitHub runs a
 step without one with PowerShell on a Windows runner (bash there is Git Bash), and with bash already on Linux and macOS.
-A job with a `container:` is the exception: its steps say no shell, so they run with the container's `sh` and work in
-an image without bash, such as alpine, so they use only POSIX `sh`. Steps you write keep their own shell. On Windows
-the install step runs in Git Bash and installs cigen's Windows build (Arm or x64, from `uname -s`), so from 0.2.1 a
-Windows job skips like any other ([#45](https://github.com/DocSpring/cigen/issues/45)).
+A job with a `container:` is the exception: its steps say no shell, so unless the workflow sets `defaults.run.shell`
+they run with the container's `sh`, and they use only POSIX `sh` so that they work in an image without bash, such as
+alpine. Steps you write keep their own shell. On Windows the install step runs in Git Bash and installs cigen's Windows
+build (Arm or x64, from `uname -s`), so from 0.2.1 a Windows job skips like any other
+([#45](https://github.com/DocSpring/cigen/issues/45)).
 
 The generated steps look like this (trimmed):
 
@@ -897,6 +898,10 @@ but it still has a hash, and what it makes is assumed to follow from it, as for 
   `ruby:3.3` or `ubuntu:24.04`) stops with `set: Illegal option -o pipefail` before the job runs anything. Images on
   Debian trixie (`rust:latest`), alpine and images whose `sh` is bash work. 0.2.2 fixes it: the step is POSIX `sh`
   ([#345](https://github.com/DocSpring/cigen/issues/345)).
+- **Inputs are case-sensitive, and some runners aren't.** A Windows or macOS build opens `README.MD` when git has
+  `README.md`, so an input spelled in another case would match nothing while the build reads the file, and the job
+  would skip when it changed. cigen refuses such an input, naming git's spelling, and warns about files that differ only
+  in case (unreleased, on main). See [letter case](/docs/inputs/#letter-case).
 - **Cache limits.** Markers live in the GitHub Actions cache, so they inherit its rules: scoped by branch, evicted after
   7 days unused or sooner once the repository's cache passes its size limit (10 GB by default, oldest first), one lookup
   per job. Under a merge queue, a changed job runs on the pull request, in the queue and on `main` (see
