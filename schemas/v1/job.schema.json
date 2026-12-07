@@ -27,7 +27,9 @@
         "object",
         "null"
       ],
-      "additionalProperties": true,
+      "additionalProperties": {
+        "$ref": "#/$defs/PassedOnValue"
+      },
       "default": null
     },
     "circleci": {
@@ -36,7 +38,9 @@
         "object",
         "null"
       ],
-      "additionalProperties": true
+      "additionalProperties": {
+        "$ref": "#/$defs/PassedOnValue"
+      }
     },
     "env": {
       "description": "Environment variables: text, numbers or booleans, each passed on as text",
@@ -56,7 +60,9 @@
         "object",
         "null"
       ],
-      "additionalProperties": true
+      "additionalProperties": {
+        "$ref": "#/$defs/PassedOnValue"
+      }
     },
     "image": {
       "description": "Docker image or runner label (e.g. \"rust:latest\", \"ubuntu-latest\")",
@@ -124,6 +130,14 @@
       "items": {
         "$ref": "#/$defs/Step"
       }
+    },
+    "toolchains": {
+      "description": "The toolchains this job uses, each one of go, java, node, php, python, ruby, rust,\nterraform. The job then hashes the lockfiles and pins of only these, its modules' and\nthose whose commands its steps name. You vouch for the list: if a script, hook, alias or\ntool the job runs uses another toolchain (a package script that runs `cargo`), the job\nskips when that toolchain's lockfile changes. Without the key a job hashes every\ntoolchain's.",
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "minItems": 1
     }
   },
   "additionalProperties": false,
@@ -441,6 +455,12 @@
           }
         }
       ]
+    },
+    "PassedOnValue": {
+      "description": "Passed on as written: any value but empty (null)",
+      "not": {
+        "type": "null"
+      }
     },
     "RestoreCacheDefinition": {
       "description": "restore_cache step options",

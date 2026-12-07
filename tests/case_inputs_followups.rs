@@ -138,11 +138,8 @@ fn an_escaped_bang_in_a_class_says_to_move_it() {
     repo.commit("tree");
     let (ok, stderr) = cigen(repo.path(), &["validate"]);
     assert!(!ok, "{stderr}");
-    assert!(
-        stderr.contains("put the `!` later in the class"),
-        "{stderr}"
-    );
-    assert!(!stderr.contains("[!a]"), "{stderr}");
+    assert!(stderr.contains("so write `src/[a!].rs`"), "{stderr}");
+    assert!(!stderr.contains("`src/[!a].rs`"), "{stderr}");
 }
 
 /// 1,000 globs too heavy for one glob set beside the wrong-case `DOCS/guide.md`: the check
@@ -206,6 +203,13 @@ fn a_glob_too_big_to_check_is_an_error() {
         &stderr[..stderr.len().min(300)]
     );
     assert!(stderr.contains("`p/**/{alpha0*"));
+    // The glob is over 300 KB: the error quotes its start and its length.
+    assert!(
+        stderr.contains(&format!("…` ({} bytes)", huge.len())),
+        "{}",
+        &stderr[..stderr.len().min(300)]
+    );
+    assert!(stderr.len() < 2_000, "{} bytes", stderr.len());
     // `hash` fails before the check, listing the glob, and names it there.
     let (ok, stderr) = cigen(repo.path(), &["hash", "--job", "test"]);
     assert!(!ok);
