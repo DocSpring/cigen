@@ -673,7 +673,11 @@ What the code does today, checked against the code in December 2026. Where cigen
     `cigen_unchecked=true`. The entries' outputs merge, one entry's value standing whatever the others wrote, so
     `cigen_passed` is `true` once any entry passed; an entry of a job with modules or action refs whose
     `cigen check-toolchains` fails writes `cigen_unchecked` (`planner::UNCHECKED`, never any other value), and the unit
-    isn't recorded (`tests/github_matrix_planned_checked.rs`). The unit hash has a domain
+    isn't recorded (`tests/github_matrix_planned_checked.rs`). An entry of a matrix whose plan resolves action refs, with
+    or without modules, checks them before its in-job record too (`build_skip_flow`'s `checked`): it hashes with the
+    plan's commits, so otherwise it would save its own pass under a commit it didn't run and skip on it once the plan
+    runs the matrix again (`tests/github_matrix_planned_refs.rs`). "Re-run failed jobs" keeps the outputs of the
+    entries it doesn't re-run (probe run 47933865506, attempt 2), so a `cigen_unchecked` from attempt 1 still stands. The unit hash has a domain
     of its own, the job's digest mixed with `matrix-unit` (`hashing::matrix::unit_hash`), so it never equals an entry's
     hash or the same job's without a matrix: the pass store's keys (`cigen/<scheme>/<generation>/<job>/<hash>`) have no
     room for a namespace. Its entries keep their in-job skip flow, so a job the plan runs (a dependent runs, or an entry

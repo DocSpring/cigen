@@ -485,8 +485,8 @@ skip, give it `skip: in_job`: it then starts on every commit but checks its own 
 out.
 The planner looks up one pass for all its entries, under the job's hash without an entry, which covers the
 `strategy` block as written (axes, `include`, `exclude`, `fail-fast` and `max-parallel`) and the jobs it needs. The
-gate records that pass only when the job succeeded, so only when every entry did, and, for a job with modules, only
-when every entry installed the toolchains its hash covered. When the plan runs the job, each
+gate records that pass only when the job succeeded, so only when every entry did, and, for a job with modules or an
+action by tag or branch, only when every entry installed the toolchains and ran the action commits its hash covered. When the plan runs the job, each
 entry still checks its own pass and skips its steps if it has one, so a rerun after one entry failed runs that entry
 and the ones that didn't finish. The planner leaves the job out, and its entries check their own passes as under
 `skip: in_job`, when:

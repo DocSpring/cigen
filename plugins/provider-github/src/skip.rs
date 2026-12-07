@@ -68,7 +68,8 @@ impl SkipFlow {
 
 /// `job_id` is the job's generated name, which keys its pass markers. The other arguments are
 /// `compute_hash_step`'s. A job with a matrix entry (`matrix`) gets a hash, skip key and
-/// pass marker per entry.
+/// pass marker per entry. `checked` makes the record step check the toolchains and action refs
+/// first even without modules (an entry of a planned matrix whose plan resolves action refs).
 pub(crate) fn build_skip_flow(
     job_id: &str,
     scripts: crate::scripts::StepScripts,
@@ -77,6 +78,7 @@ pub(crate) fn build_skip_flow(
     modules_digest: &str,
     matrix: &Matrix,
     runs_on: &crate::runs_on::RunsOn,
+    checked: bool,
 ) -> SkipFlow {
     let compute_step = HashStep {
         config_id,
@@ -135,9 +137,13 @@ pub(crate) fn build_skip_flow(
 
     // A job with modules records only when the Rust toolchains it installed are the ones its
     // hash covered (`cigen check-toolchains`); the record step says so in `recorded`, and the
-    // save needs it. When they aren't, nothing is saved, and the job runs again next time.
-    let modules = !modules_digest.is_empty();
-    let (check, recorded, saves) = if modules {
+    // save needs it. When they aren't, nothing is saved, and the job runs again next time. An
+    // entry of a planned GitHub matrix whose plan handed it action refs (`checked`) hashes with
+    // the plan's commits, so it checks them the same way before recording its own pass: else
+    // it would save that pass under a commit it didn't run, and skip on it once the plan runs
+    // the matrix again.
+    let checked = !modules_digest.is_empty() || checked;
+    let (check, recorded, saves) = if checked {
         (
             format!("if ! {}; then\n  exit 0\nfi\n", toolchains_checked()),
             "echo 'recorded=true' >> \"$GITHUB_OUTPUT\"\n",
@@ -172,7 +178,7 @@ pub(crate) fn build_skip_flow(
         Value::String("name".into()),
         Value::String("Record job completion".into()),
     );
-    if modules {
+    if checked {
         record_step.insert(
             Value::String("id".into()),
             Value::String(RECORD_STEP.into()),
@@ -239,6 +245,7 @@ mod tests {
             "",
             &Matrix::None,
             &Default::default(),
+            false,
         );
         let with = flow
             .restore_step
@@ -269,6 +276,7 @@ mod tests {
             "",
             &Matrix::None,
             &Default::default(),
+            false,
         );
         let condition = |step: &Mapping| {
             step[&Value::String("if".into())]

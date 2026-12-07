@@ -8,7 +8,7 @@ use crate::runs_on::RunsOn;
 use crate::scripts::step_scripts;
 use crate::services::add_services;
 use crate::setup::{build_checkout_step, install_node_runtime_step};
-use crate::skip::{Matrix, build_skip_flow};
+use crate::skip::Matrix;
 use crate::steps::{apply_condition, apply_step_condition};
 use crate::user_steps::{flat_steps, render_steps};
 use crate::yaml::{map_from_string_map, parse_yaml_value};
@@ -19,11 +19,11 @@ use serde_yaml::{Mapping, Value};
 mod caller;
 mod cigen_steps;
 mod container;
+mod flow;
 mod install;
 mod mapping;
 mod planned_hash;
 use caller::reusable_caller;
-use cigen::planning::condition::{configured_condition, decides_itself};
 use cigen_steps::{passed_step, wait_for_background_steps, with_shell};
 use container::merge_container;
 pub(crate) use install::{cigen_from, install_job};
@@ -127,32 +127,17 @@ pub(crate) fn render_job(
     let skip_flow = if !job.skip_flow || (planned && !planned_matrix) {
         None
     } else {
-        let mut flow = build_skip_flow(
-            &job.id,
+        let flow = flow::Flow {
+            job,
+            jobs,
+            context,
+            planning,
             scripts,
-            &job.config_id,
-            &context.config_flag,
-            &job.modules_digest,
-            &matrix,
-            resolved_runners,
-        );
-        if configured_condition(job)?.is_some_and(|own| decides_itself(&own)) {
-            let behind_one = crate::artifacts::needs_of(job, jobs)
-                .into_iter()
-                .any(|need| {
-                    configured_condition(need)
-                        .ok()
-                        .flatten()
-                        .is_some_and(|own| decides_itself(&own))
-                });
-            if behind_one {
-                flow.never_record();
-            } else {
-                flow.record_only_when_needs_succeeded();
-            }
-        }
-        crate::producers::guard_record(&mut flow, job, jobs, planning);
-        Some(flow)
+            matrix: &matrix,
+            runs_on: resolved_runners,
+            planned_matrix,
+        };
+        Some(flow.build()?)
     };
 
     // Check what dependencies are actually needed
