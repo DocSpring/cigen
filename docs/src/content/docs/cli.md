@@ -766,7 +766,7 @@ cigen replay --last 200 --config ../my-cigen.yml --format json
 ## `cigen analyze`
 
 Reports the CI best practices a repository's GitHub workflows have and miss, with the edits that fix each one, for
-any repository. See [analyze CI](/docs/analyze/) for the rules, the JSON and the baseline.
+any repository (unreleased, on main). See [analyze CI](/docs/analyze/) for the rules, the JSON and the baseline.
 
 ```sh
 cigen analyze --format json

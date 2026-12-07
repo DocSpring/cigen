@@ -3,7 +3,7 @@ use super::{EditOp, all};
 #[test]
 fn every_rule_loads_and_names_its_file() {
     let rules = all().unwrap();
-    assert!(rules.len() >= 5);
+    assert!(rules.len() >= 4);
     let ids: Vec<&str> = rules.iter().map(|rule| rule.id.as_str()).collect();
     let mut sorted = ids.clone();
     sorted.sort();

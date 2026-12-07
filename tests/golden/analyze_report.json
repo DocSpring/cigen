@@ -5,7 +5,6 @@
     "github"
   ],
   "rules": [
-    "checkout-depth",
     "job-timeout",
     "pin-actions",
     "pr-concurrency-cancel",
@@ -18,59 +17,6 @@
   "unreadable": [],
   "unplaced": [],
   "findings": [
-    {
-      "id": "checkout-depth:d9201851099468b9",
-      "rule": "checkout-depth",
-      "version": 2,
-      "title": "<text>",
-      "category": "speed",
-      "cigen": "generates",
-      "impact": "medium",
-      "detection": "static",
-      "confidence": "low",
-      "assurance": "same",
-      "evidence": [
-        {
-          "file": ".github/workflows/ci.yml",
-          "line": 9,
-          "job": "test",
-          "step": 0,
-          "uses": "actions/checkout@v4",
-          "text": "<text>"
-        }
-      ],
-      "edits": [
-        {
-          "op": "remove",
-          "file": ".github/workflows/ci.yml",
-          "path": [
-            "jobs",
-            "test",
-            "steps",
-            0,
-            "with",
-            "fetch-depth"
-          ]
-        }
-      ],
-      "diff": "--- a/.github/workflows/ci.yml\n+++ b/.github/workflows/ci.yml\n@@ -5,7 +5,5 @@\n     runs-on: ubuntu-latest\n     steps:\n       - uses: actions/checkout@v4\n-        with:\n-          fetch-depth: 0\n       - uses: actions/setup-node@v4\n       - run: npm ci && npm test\n",
-      "prompt": "<text>",
-      "why": "<text>",
-      "verify": [
-        {
-          "args": [
-            "cigen",
-            "analyze",
-            "--finding",
-            "checkout-depth:d9201851099468b9"
-          ],
-          "command": "cigen analyze --finding checkout-depth:d9201851099468b9",
-          "expect": "no_findings"
-        }
-      ],
-      "references": "<text>",
-      "new": true
-    },
     {
       "id": "job-timeout:0d9d1a10fc7f2528",
       "rule": "job-timeout",

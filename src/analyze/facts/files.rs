@@ -44,6 +44,15 @@ pub fn workflow_texts(root: &Path) -> Result<(Vec<FileText>, Vec<Unreadable>)> {
     }
     names.sort();
     for name in names {
+        // A control character in a name would reach the terminal raw, and a newline would
+        // forge a diff's headers (`+++ b/...`): cigen neither reads nor writes such a file.
+        if name.chars().any(char::is_control) {
+            unreadable.push(Unreadable {
+                file: format!(".github/workflows/{}", super::super::text::escape(&name)),
+                error: "its name has a control character (a newline, an escape): rename it".into(),
+            });
+            continue;
+        }
         let file = format!(".github/workflows/{name}");
         match read_one(&dir.join(&name), inside) {
             Ok(text) => texts.push((file, text)),
@@ -84,4 +93,29 @@ pub fn writable(root: &Path, file: &str) -> bool {
     let real = path.parent().and_then(|dir| dir.canonicalize().ok());
     matches!((real_root, real), (Some(root), Some(dir)) if dir.starts_with(&root))
         && std::fs::symlink_metadata(&path).is_ok_and(|meta| meta.file_type().is_file())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::writable;
+
+    /// cigen writes only a regular file inside the root: never through a link, or into a
+    /// directory a link leads to.
+    #[cfg(unix)]
+    #[test]
+    fn only_a_regular_file_inside_the_root_is_writable() {
+        let root = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        let workflows = root.path().join(".github/workflows");
+        std::fs::create_dir_all(&workflows).unwrap();
+        std::fs::write(workflows.join("ci.yml"), "on: push\n").unwrap();
+        std::fs::write(outside.path().join("x.yml"), "on: push\n").unwrap();
+        std::os::unix::fs::symlink(outside.path().join("x.yml"), workflows.join("link.yml"))
+            .unwrap();
+        std::os::unix::fs::symlink(outside.path(), root.path().join(".github/out")).unwrap();
+        assert!(writable(root.path(), ".github/workflows/ci.yml"));
+        assert!(!writable(root.path(), ".github/workflows/link.yml"));
+        assert!(!writable(root.path(), ".github/out/x.yml"));
+        assert!(!writable(root.path(), ".github/workflows/missing.yml"));
+    }
 }

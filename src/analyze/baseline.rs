@@ -3,7 +3,7 @@
 //! version: a rule whose logic changes reports its findings as new once.
 
 use super::Finding;
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -25,15 +25,68 @@ pub struct Entry {
 }
 
 /// The baseline at `path`: none when there's no file; any other error is an error, so a
-/// baseline cigen can't read is never overwritten as if it were empty.
-fn load(path: &Path) -> Result<Baseline> {
-    match std::fs::read_to_string(path) {
-        Ok(text) => serde_yaml::from_str(&text)
-            .with_context(|| format!("parsing the baseline {}", path.display())),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Baseline::default()),
-        Err(error) => {
-            Err(error).with_context(|| format!("reading the baseline {}", path.display()))
+/// baseline cigen can't read is never overwritten as if it were empty. Like a workflow file, it
+/// must be a regular file inside `root`, at most the workflow files' size limit.
+fn load(root: &Path, path: &Path) -> Result<Baseline> {
+    let meta = match std::fs::symlink_metadata(path) {
+        Ok(meta) => meta,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            return Ok(Baseline::default());
         }
+        Err(error) => {
+            return Err(error).with_context(|| format!("reading the baseline {}", path.display()));
+        }
+    };
+    check_inside(root, path)?;
+    if !meta.file_type().is_file() {
+        bail!(
+            "the baseline {} isn't a regular file (a link, or a device): cigen reads only regular \
+             files inside the repository",
+            path.display()
+        );
+    }
+    let limit = super::facts::files::MAX_BYTES;
+    if meta.len() > limit {
+        bail!(
+            "the baseline {} is {} bytes, over cigen's limit of {limit}",
+            path.display(),
+            meta.len()
+        );
+    }
+    let text = std::fs::read_to_string(path)
+        .with_context(|| format!("reading the baseline {}", path.display()))?;
+    serde_yaml::from_str(&text).with_context(|| format!("parsing the baseline {}", path.display()))
+}
+
+/// Refuses a baseline path outside `root` (canonical), or one reached through a link that leads
+/// out of it: the nearest part of the path that exists must resolve inside `root`.
+fn check_inside(root: &Path, path: &Path) -> Result<()> {
+    let outside = || {
+        anyhow::anyhow!(
+            "the baseline {} isn't inside the repository (or a link leads out of it): keep it \
+             under {}",
+            path.display(),
+            root.display()
+        )
+    };
+    if !path.starts_with(root) {
+        return Err(outside());
+    }
+    let existing = path
+        .ancestors()
+        .find(|part| std::fs::symlink_metadata(part).is_ok())
+        .ok_or_else(outside)?;
+    // The file itself may be a link (refused as not a regular file); judge its directory.
+    let dir = if existing == path {
+        path.parent().ok_or_else(outside)?
+    } else {
+        existing
+    };
+    let real = dir.canonicalize().map_err(|_| outside())?;
+    if real.starts_with(root) {
+        Ok(())
+    } else {
+        Err(outside())
     }
 }
 
@@ -44,8 +97,8 @@ fn rule_of(id: &str) -> &str {
 
 /// The accepted (fingerprint, rule version) pairs in the baseline at `path`, warning about
 /// entries for rules cigen doesn't have (a typo, or a rule retired since).
-pub fn read(path: &Path, rules: &[String]) -> Result<BTreeSet<(String, u32)>> {
-    let baseline = load(path)?;
+pub fn read(root: &Path, path: &Path, rules: &[String]) -> Result<BTreeSet<(String, u32)>> {
+    let baseline = load(root, path)?;
     let unknown: BTreeSet<&str> = baseline
         .accepted
         .iter()
@@ -73,8 +126,15 @@ pub fn read(path: &Path, rules: &[String]) -> Result<BTreeSet<(String, u32)>> {
 /// The baseline accepting every finding in `findings`, keeping the reasons of entries the file
 /// already had; with `prune`, entries of the rules that `ran` that no finding matches any more
 /// are dropped, and other rules' entries stay.
-pub fn write(path: &Path, findings: &[Finding], prune: bool, ran: &[String]) -> Result<()> {
-    let previous = load(path)?;
+pub fn write(
+    root: &Path,
+    path: &Path,
+    findings: &[Finding],
+    prune: bool,
+    ran: &[String],
+) -> Result<()> {
+    check_inside(root, path)?;
+    let previous = load(root, path)?;
     let mut entries: BTreeSet<Entry> = BTreeSet::new();
     for finding in findings {
         let reason = previous
@@ -110,5 +170,7 @@ pub fn write(path: &Path, findings: &[Finding], prune: bool, ran: &[String]) -> 
     {
         std::fs::create_dir_all(parent)?;
     }
+    // `load` refused a link or a device at `path`, and `check_inside` a directory that leads
+    // out of the repository, so this writes a regular file inside it.
     std::fs::write(path, text).with_context(|| format!("writing {}", path.display()))
 }

@@ -140,12 +140,7 @@ fn a_baseline_hides_accepted_findings_and_fail_on_new_says_so() {
 fn fix_safe_applies_only_high_confidence_edits_that_keep_assurance() {
     let dir = repo();
     // pin-actions is high confidence too, but its pins can't resolve here: leave it out.
-    for rule in [
-        "pr-concurrency-cancel",
-        "setup-cache",
-        "job-timeout",
-        "checkout-depth",
-    ] {
+    for rule in ["pr-concurrency-cancel", "setup-cache", "job-timeout"] {
         let output = cigen(dir.path(), &["--rule", rule, "--fix-safe"]);
         assert!(
             output.status.success(),

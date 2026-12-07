@@ -5,7 +5,7 @@ description: cigen analyze reports the CI best practices a repository has and mi
 
 `cigen analyze` is a linter for CI best practices: not for syntax or formatting, but for the speed, cost and safety
 habits a careful team adds one at a time. It reads a repository's CI (GitHub Actions workflows today), whether or not
-the repository uses cigen, and reports each finding with:
+the repository uses cigen, and reports each finding with (unreleased, on main):
 
 - the evidence: the file, the line and what was found;
 - the edits that fix it, as structured operations and a unified diff;
@@ -36,7 +36,6 @@ that must stay quiet. The rules today:
 | `setup-cache`           | `actions/setup-node` or `actions/setup-python` without its `cache` option        | low        |
 | `pin-actions`           | an action named by a tag or branch, which its owner can move                     | high       |
 | `job-timeout`           | a job without `timeout-minutes` (the default is six hours)                       | low        |
-| `checkout-depth`        | `fetch-depth: 0` in a job where nothing seems to read history                    | low        |
 
 Every finding says whether cigen does the practice out of the box (`"cigen": "generates"`, in the CI it generates) or
 can only recommend it (`"recommends"`).
@@ -44,7 +43,7 @@ can only recommend it (`"recommends"`).
 **Confidence** says whether an agent may apply a finding's edits without judgment. `high` edits fix exactly what was
 found: a rule is `high` only when at least 20 of its findings on real repositories, read by hand, were at least 90%
 right. `low` edits are a starting point: `job-timeout` proposes 30 minutes, which may be too short for a slow job,
-`checkout-depth` can't see a script that reads history, and `setup-cache` can't tell how much a job installs.
+and `setup-cache` can't tell how much a job installs.
 **Assurance** says whether the fix runs fewer checks (`lower`);
 a person decides those. `--fix-safe` applies only `high` confidence edits that keep assurance (`same`).
 
@@ -61,7 +60,6 @@ lines it couldn't place, whose findings carry no edits.
   "schema": 1,
   "providers": ["github"],
   "rules": [
-    "checkout-depth",
     "job-timeout",
     "pin-actions",
     "pr-concurrency-cancel",
@@ -171,11 +169,10 @@ entry to say why it's accepted; rewriting the baseline keeps it.
   symlink or not a regular file, over 1 MiB, not UTF-8, more than one YAML document, or has a job id GitHub would
   refuse; its rules don't run, and `unreadable` says why. CircleCI comes later.
 - A workflow cigen generated (its `DO NOT EDIT` header) gets findings but no edits: an edit there is overwritten, so
-  the prompt says to change the config in `.cigen` and regenerate.
+  the prompt says to change the config the finding's `generated_from` names and regenerate.
 - Rules that need git history (job skipping, path filters) or run history (sharding, merge queues) aren't built yet.
 - A few workflow layouts GitHub accepts are stricter for cigen's position parser (a flow sequence whose `]` sits at
   its key's indent). Rules still run on them, but their findings point at line 1 and carry no edits.
-- `checkout-depth` reads the job's commands and actions, not the scripts they call, so it's low confidence.
 
 ## Contributing a rule
 

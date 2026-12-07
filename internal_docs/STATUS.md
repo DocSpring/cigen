@@ -228,12 +228,16 @@ What the code does today, checked against the code in December 2026. Where cigen
   must parse to the original with exactly that change. An edit inside one job is placed and checked on that job's
   lines alone when no anchor or layout can reach across jobs (`edits/local.rs`), so a report stays linear in the
   number of jobs. A finding whose edits can't all be placed (a flow mapping, CRLF, a workflow cigen generated, two
-  edits to one path) has none, and is low confidence. Five static rules: `pr-concurrency-cancel` and `pin-actions`
-  (high confidence: 20 of 20 hand-read corpus findings right), `setup-cache`, `job-timeout` and `checkout-depth` (low). Findings carry an id (`<rule>:<16 hex>`,
+  edits to one path) has none, and is low confidence. Four static rules: `pr-concurrency-cancel` and `pin-actions`
+  (high confidence: 20 of 20 hand-read corpus findings right), `setup-cache` and `job-timeout` (low); `checkout-depth`
+  was right on none of its corpus findings and waits for a better test (#385). Findings carry an id (`<rule>:<16 hex>`,
   a hash of file, job, step kind and occurrence: no line, no step index, no repository text), evidence with file,
   line, job, step and action, a diff, a prompt, a `verify` (`cigen analyze --finding <id>`, as argv and as a quoted
   command), confidence and assurance, sorted by id; JSON is versioned (`analyze::SCHEMA`). `.cigen/analyze-baseline.yml`
-  accepts (id, rule version) pairs, so only others are `new`; `--prune` drops entries only for the rules that ran.
+  accepts (id, rule version) pairs, so only others are `new`; `--prune` drops entries only for the rules that ran; it's
+  read and written only as a regular file inside the repository, at most 1 MiB (`analyze::baseline`). A workflow
+  file whose name has a control character is unreadable. A generated workflow's source path goes in
+  `generated_from`, never the prompt (`tests/analyze_hostile.rs`).
   `--fix` and `--fix-safe` place every fix before writing, apply those that place and report the rest (exit 1); `pin`
   resolves refs as `cigen hash` does. Rules that need history are listed in `skipped_rules`.
   `cigen replay (<from>..<to> | --last N) [--config <path>] [--repo <dir>] [--workflow <name>] [--no-expiry]

@@ -1,4 +1,4 @@
-//! Whether a job's commands may read git history, for `checkout-depth`: any `git` subcommand but
+//! Whether a job's commands may read git history, for `checkout-depth` (out until #385): any `git` subcommand but
 //! a few that only touch the working tree or the index, a ref in an argument (`origin/main`,
 //! `HEAD~1`, `--since`), or a command that runs a script cigen can't see into (`make`, `npm
 //! run`, `./script`). Erring towards "may read" keeps the rule quiet, never wrong.

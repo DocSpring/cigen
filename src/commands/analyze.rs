@@ -69,7 +69,12 @@ pub fn analyze_command(args: AnalyzeArgs) -> Result<bool> {
         .baseline
         .clone()
         .map(|path| root.join(path))
-        .or_else(|| default.exists().then_some(default.clone()));
+        // `exists` follows links: a dangling link there must still be read (and refused).
+        .or_else(|| {
+            std::fs::symlink_metadata(&default)
+                .is_ok()
+                .then_some(default.clone())
+        });
     let report = analyze::analyze(&Options {
         root: root.clone(),
         rules: args.rules.clone(),
@@ -79,7 +84,7 @@ pub fn analyze_command(args: AnalyzeArgs) -> Result<bool> {
     })?;
     if args.write_baseline {
         let path = baseline_path.unwrap_or(default);
-        baseline::write(&path, &report.findings, args.prune, &report.rules)?;
+        baseline::write(&root, &path, &report.findings, args.prune, &report.rules)?;
         println!(
             "Wrote {} findings to {}",
             report.findings.len(),
@@ -126,7 +131,10 @@ pub fn analyze_command(args: AnalyzeArgs) -> Result<bool> {
             println!("Fixed {id}");
         }
         if !files.is_empty() {
-            println!("Changed {}", files.join(", "));
+            // Names come from the repository: escaped, though cigen writes no file whose name
+            // has a control character.
+            let named: Vec<String> = files.iter().map(|f| analyze::text::escape(f)).collect();
+            println!("Changed {}", named.join(", "));
         }
         for error in &failed {
             eprintln!("Not fixed: {error}");

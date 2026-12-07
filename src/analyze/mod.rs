@@ -10,7 +10,7 @@ mod facts;
 mod findings;
 mod positions;
 pub mod rule;
-mod text;
+pub mod text;
 
 pub use edits::Edit;
 pub use findings::{Evidence, Finding};
@@ -99,7 +99,8 @@ pub fn analyze_rules(all: Vec<rule::Rule>, options: &Options) -> Result<Report> 
         && !read.contains(path)
     {
         bail!(
-            "--path {path} names no workflow file; cigen read {}",
+            "--path {} names no workflow file; cigen read {}",
+            text::escape(path),
             list_or_none(&read)
         );
     }
@@ -126,7 +127,7 @@ pub fn analyze_rules(all: Vec<rule::Rule>, options: &Options) -> Result<Report> 
     let accepted = match &options.baseline {
         Some(path) => {
             let ids: Vec<String> = all.iter().map(|rule| rule.id.clone()).collect();
-            baseline::read(path, &ids)?
+            baseline::read(&options.root, path, &ids)?
         }
         None => Default::default(),
     };
@@ -223,7 +224,13 @@ fn normalise(root: &Path, path: &str) -> Result<String> {
         let real = given.canonicalize().unwrap_or_else(|_| given.to_path_buf());
         real.strip_prefix(&real_root)
             .map(Path::to_path_buf)
-            .map_err(|_| anyhow::anyhow!("--path {path} isn't inside {}", root.display()))?
+            .map_err(|_| {
+                anyhow::anyhow!(
+                    "--path {} isn't inside {}",
+                    text::escape(path),
+                    root.display()
+                )
+            })?
     } else {
         given.to_path_buf()
     };
