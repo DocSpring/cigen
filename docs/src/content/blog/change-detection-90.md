@@ -18,9 +18,9 @@ gate: a job that works out what changed, which other jobs read in an `if:`. 21 r
 
 | How the project decides what runs                                                                                                                                                | Projects |
 | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------: |
-| A gate job or step works out what changed, and other jobs read it in an `if:`                                                                                                    |       31 |
+| A gate job or step works out what changed, and other jobs or steps read it in an `if:`                                                                                           |       31 |
 | GitHub's `paths:` or `paths-ignore:` on a workflow's trigger, which turns whole workflows on or off (in 12 of them only on side workflows such as audits, Docker images or docs) |       33 |
-| A build tool picks the affected projects (Nx, Turbo)                                                                                                                             |        2 |
+| A build tool decides what to rebuild or test (Nx affected, Turbo's remote cache)                                                                                                 |        2 |
 | Tags in the commit message pick the jobs                                                                                                                                         |        1 |
 | Nothing: every CI workflow runs on every push                                                                                                                                    |       21 |
 | CI outside GitHub Actions                                                                                                                                                        |        2 |
@@ -63,7 +63,7 @@ Dockerfile, a test config or a tools folder starts reading something new, and no
 changing too. strapi's list of files that should run every job says it in the maintainers' own words: its comment is
 `# TODO: this needs a lot more in it`
 ([filters.yaml](https://github.com/strapi/strapi/blob/58c1cf7ef906c22edd4870009549a2cbbd2e4b73/.github/filters.yaml#L86-L97)).
-Of 694 non-merge commits in the 60 days to 5 December, none changed only the files it leaves out, so nothing was
+Of 694 non-merge commits from 8 October to 5 December, none changed only the files it leaves out, so nothing was
 skipped because of it.
 
 Here is one drift we found on real commits, and one we read from config and counted.
@@ -72,8 +72,8 @@ Here is one drift we found on real commits, and one we read from config and coun
 
 payload's `tests-unit` job runs only when the `needs_tests` or `needs_visual` filter matches
 ([main.yml L285–L301](https://github.com/payloadcms/payload/blob/977eb1ad3e6f75c65dc743055f6bf429f92c5d8d/.github/workflows/main.yml#L285-L301)).
-`needs_tests` lists `packages/**`, `test/**`, the lockfile, `package.json`, `vitest.config.ts` and some CI paths, and
-neither lists `tools/**`
+`needs_tests` lists `packages/**`, `test/**`, the lockfile, `package.json`, `vitest.config.ts` and some CI paths;
+`needs_visual` lists style, component and snapshot files; neither lists `tools/**`
 ([L64–L74](https://github.com/payloadcms/payload/blob/977eb1ad3e6f75c65dc743055f6bf429f92c5d8d/.github/workflows/main.yml#L64-L74)).
 The unit project the job runs includes `tools/**/*.spec.ts`
 ([vitest.config.ts](https://github.com/payloadcms/payload/blob/977eb1ad3e6f75c65dc743055f6bf429f92c5d8d/vitest.config.ts#L72-L82)).
@@ -107,8 +107,8 @@ server
 
 A fair reading is that immich chose speed here, and that may be the right call. The trouble is that the choice is
 invisible: the config doesn't say the end-to-end tests skip half the code they exercise, and nothing would tell a
-maintainer who didn't already know. Some projects get the same speed with less risk: paperless-ngx filters only pull
-requests and runs everything after merge.
+maintainer who didn't already know. Some projects get fast pull requests with less risk: paperless-ngx filters pull requests
+and runs everything on every push to its main branches.
 
 ## A filter can't tell you what it misses
 
@@ -168,7 +168,7 @@ sidekiq/sidekiq, sveltejs/svelte, tokio-rs/axum, typst/typst, vuejs/core.
 
 A script parsed every GitHub Actions workflow triggered by `push`, `pull_request`, `pull_request_target` or
 `merge_group`, with the local actions and reusable workflows its jobs call. A project is a gate when a job works out
-what changed and another job's or step's `if:` reads its output, then build tool, commit tags, `paths:`, nothing. We
+what changed and another job's or step's `if:` reads its output, then commit tags, build tool, `paths:`, nothing. We
 read the matches by hand and changed 11: four in-job matches that weren't skipping CI work (a changeset check, a publish
 job, a pull request content guard, a backport bot), four in-job skips that were, medusa's docs generator, and lemmy and
 zammad, whose tests run on Woodpecker and GitLab CI. A gate in another repository's action is caught only when its name
