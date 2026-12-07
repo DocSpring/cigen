@@ -25,19 +25,22 @@
 //! - **Modules**: each module's resolved parameters and its steps for every provider, and the
 //!   files it contributes (see `crate::modules`).
 
+mod canonical;
+pub mod families;
 mod images;
 mod named;
+pub mod narrow;
 mod packages;
 mod paths;
 mod steps;
 
 use crate::schema::{CigenConfig, Job};
 use anyhow::{Context, Result, bail};
+pub use canonical::canonical_json;
 pub use packages::PACKAGE_FILES;
 use packages::package_manager;
 pub(crate) use paths::project_path;
 use paths::words;
-use serde::Serialize;
 use serde_json::Value;
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -88,6 +91,8 @@ pub struct Derived {
     pub modules_digest: String,
     /// Pins whose toolchain the hash resolves (see `crate::hashing::floating`).
     pub floating: Vec<crate::hashing::floating::FloatingPin>,
+    /// Which toolchains' lockfiles and pins are among `files`, and why (see [`narrow`]).
+    pub narrowing: narrow::Narrowing,
 }
 
 /// The inputs `job_id` depends on beyond its declared `inputs`. `project_root` is the directory
@@ -138,15 +143,6 @@ pub fn derive(config: &CigenConfig, job_id: &str, project_root: &Path) -> Result
     derived.floating.extend(images::pins(config, job_id, job));
     derived.floating.sort();
     derived.floating.dedup();
-    derived
-        .patterns
-        .extend(PACKAGE_FILES.iter().map(|p| p.to_string()));
-    if let Some(manager) = package_manager(project_root)? {
-        derived
-            .config
-            .push(("package.json:packageManager".to_string(), manager));
-    }
-    derived.config.sort();
 
     let submodules: Vec<String> = crate::pathspec::submodule_pins(project_root)?
         .into_keys()
@@ -173,8 +169,29 @@ pub fn derive(config: &CigenConfig, job_id: &str, project_root: &Path) -> Result
         .extend(named.images.into_iter().map(FloatingPin::image));
     let mut files = named.files;
     files.extend(walk.files);
+    let mut steps: Vec<&crate::schema::Step> = job.steps.iter().collect();
+    steps.extend(
+        commands
+            .iter()
+            .flat_map(|name| &config.commands[name].steps),
+    );
+    let texts = narrow::texts::gather(&steps, &files, project_root)?;
+    derived.narrowing = narrow::choose(job, &texts);
+    // Every `package.json` and the package manager's pin are node's: a job narrowed away from
+    // node runs no package script.
+    if derived.narrowing.includes("node") {
+        derived
+            .patterns
+            .extend(PACKAGE_FILES.iter().map(|p| p.to_string()));
+        if let Some(manager) = package_manager(project_root)? {
+            derived
+                .config
+                .push(("package.json:packageManager".to_string(), manager));
+        }
+    }
+    derived.config.sort();
     for pin in TOOLCHAIN_PINS.iter().chain(LOCKFILES) {
-        if project_root.join(pin).is_file() {
+        if derived.narrowing.hashes(pin) && project_root.join(pin).is_file() {
             files.insert((*pin).to_string());
         }
     }
@@ -262,25 +279,6 @@ fn strings_and_keys(value: &Value, out: &mut BTreeSet<String>) {
             }
         }
         _ => {}
-    }
-}
-
-/// JSON with object keys sorted, so equal values always hash the same.
-pub fn canonical_json(value: &impl Serialize) -> Result<String> {
-    let value = sort_keys(serde_json::to_value(value)?);
-    serde_json::to_string(&value).context("Failed to serialize canonical JSON")
-}
-
-fn sort_keys(value: Value) -> Value {
-    match value {
-        Value::Object(map) => {
-            let mut entries: Vec<(String, Value)> =
-                map.into_iter().map(|(k, v)| (k, sort_keys(v))).collect();
-            entries.sort_by(|a, b| a.0.cmp(&b.0));
-            Value::Object(entries.into_iter().collect())
-        }
-        Value::Array(items) => Value::Array(items.into_iter().map(sort_keys).collect()),
-        other => other,
     }
 }
 

@@ -130,6 +130,14 @@
       "items": {
         "$ref": "#/$defs/Step"
       }
+    },
+    "toolchains": {
+      "description": "The toolchains this job uses, each one of go, java, node, php, python, ruby, rust,\nterraform. The job then hashes the lockfiles and pins of only these, its modules' and\nthose whose commands its steps name. You vouch for the list: if a script, hook, alias or\ntool the job runs uses another toolchain (a package script that runs `cargo`), the job\nskips when that toolchain's lockfile changes. Without the key a job hashes every\ntoolchain's.",
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "minItems": 1
     }
   },
   "additionalProperties": false,
