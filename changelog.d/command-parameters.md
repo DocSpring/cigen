@@ -9,3 +9,4 @@
   with, under CircleCI's rules on CircleCI. Before, it filled the text again after putting a value in, and read
   `\<<` as an escape on GitHub too, so a value that ended in a backslash, built a template, or filled
   `\<< parameters.x >>` inside quotes could hide a script the step runs: the job skipped when that script changed.
+  On CircleCI, a value that builds a tag (`<` before `< parameters.x >>`) makes the job always run.

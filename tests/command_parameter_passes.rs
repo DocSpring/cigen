@@ -2,7 +2,9 @@
 //! GitHub provider's when it generates the step, CircleCI's when it processes the config. The
 //! skip reader reads the step by calling that same pass (`cigen::templates::fill`), so a value
 //! that makes something look like a template, or ends in a backslash, reads as the text that runs
-//! (#354's review: probes b23, b25, b26, b27).
+//! (#354's review: probes b23, b25, b26, b27). The hidden script is written `tools/ch*.sh`, a
+//! glob: the reader refuses it, so the job always runs, but only if the reader reads the text
+//! that runs. A literal path would be hashed however the text was filled, and prove nothing.
 
 mod support;
 
@@ -65,10 +67,10 @@ fn generated(repo: &FixtureRepo) -> String {
 fn an_escaped_template_in_single_quotes_is_filled_on_github() {
     let command = "parameters:\n  extra: { type: string, default: 'y' }\nsteps:\n  \
                    - name: Run tests\n    run: \"echo '\\\\<< parameters.extra >>'\"\n";
-    let calls = "          - deps: { extra: \"a'; sh tools/check.sh; echo 'b\" }\n";
+    let calls = "          - deps: { extra: \"a'; sh tools/ch*.sh; echo 'b\" }\n";
     let repo = repo(calls, command);
     assert!(
-        generated(&repo).contains("sh tools/check.sh"),
+        generated(&repo).contains("sh tools/ch*.sh"),
         "{}",
         generated(&repo)
     );
@@ -97,7 +99,7 @@ fn a_template_a_value_builds_is_not_filled_again() {
     let command = "parameters:\n  a: { type: string, default: '<' }\n  \
                    extra: { type: string, default: 'x' }\nsteps:\n  - name: Run tests\n    \
                    run: |\n      cat << parameters.a >>< parameters.extra >> /dev/null\n      \
-                   : '\n      parameters.extra\n      sh tools/check.sh #'\n";
+                   : '\n      parameters.extra\n      sh tools/ch*.sh #'\n";
     let repo = repo("          - deps\n", command);
     assert!(
         generated(&repo).contains("cat << parameters.extra >> /dev/null"),
@@ -111,13 +113,14 @@ fn a_template_a_value_builds_is_not_filled_again() {
 /// filled too.
 #[test]
 fn a_value_ending_in_a_backslash_escapes_nothing() {
-    let command = "parameters:\n  a: { type: string, default: '' }\n  \
+    // `a` is always `x\`, so every text the reader makes has the backslash before the template.
+    let command = "parameters:\n  a: { type: string, default: 'x\\' }\n  \
                    extra: { type: string, default: 'y' }\nsteps:\n  - name: Run tests\n    \
                    run: \"echo '<< parameters.a >><< parameters.extra >>'\"\n";
-    let calls = "          - deps: { a: 'x\\', extra: \"a'; sh tools/check.sh; echo 'b\" }\n";
+    let calls = "          - deps: { extra: \"a'; sh tools/ch*.sh; echo 'b\" }\n";
     let repo = repo(calls, command);
     assert!(
-        generated(&repo).contains("echo 'x\\a'; sh tools/check.sh"),
+        generated(&repo).contains("echo 'x\\a'; sh tools/ch*.sh"),
         "{}",
         generated(&repo)
     );
@@ -207,4 +210,27 @@ fn circleci_reads_its_own_escape() {
     let escaped = circleci("\"cat \\\\<< parameters.extra >>\"").expect("a here-doc always runs");
     assert!(escaped.contains("here-doc"), "{escaped}");
     assert_eq!(circleci("sh << parameters.extra >>"), None);
+}
+
+/// On CircleCI, a value that builds a tag (`<` before `< parameters.extra >>`) makes a text CircleCI
+/// may read again, which nothing proves it doesn't: the job always runs.
+#[test]
+fn circleci_text_holding_a_tag_after_the_fill_always_runs() {
+    let repo = FixtureRepo::new();
+    repo.write(
+        ".cigen/config.yml",
+        "provider: circleci\nworkflows:\n  ci:\n    jobs:\n      test:\n        \
+         image: rust:latest\n        inputs: ['src/**']\n        steps:\n          - deps\n",
+    )
+    .write(
+        ".cigen/commands/deps.yml",
+        "parameters:\n  a: { type: string, default: '<' }\n  \
+         extra: { type: string, default: tools/check.sh }\nsteps:\n  \
+         - run: \"echo '<< parameters.a >>< parameters.extra >>'\"\n",
+    )
+    .write("tools/check.sh", "echo checking\n")
+    .write("src/lib.rs", "pub fn one() {}\n")
+    .generate();
+    let warning = always_runs_warning(&repo).expect("the job always runs");
+    assert!(warning.contains("parameters.extra"), "{warning}");
 }

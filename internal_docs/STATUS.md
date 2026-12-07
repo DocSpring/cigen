@@ -1237,6 +1237,8 @@ What the code does today, checked against the code in December 2026. Where cigen
   put in is never read again (`src/templates.rs` unit tests). `tests/command_parameter_passes.rs`: a value that
   builds a template, ends in a backslash, or fills an escaped template on GitHub reads as the text that runs, and
   an edit to the script it runs reruns the job; a changed default reruns; a forwarded parameter always runs.
+  CircleCI's single pass isn't proven, so on CircleCI a filled text holding a tag a value built makes the job always
+  run. Those tests write the hidden script as a glob (`tools/ch*.sh`), so they fail if the reader reads other text.
   `tests/module_steps_strict.rs`: the ruby module's own `$GITHUB_ENV` write keeps the job skipping,
   the same write with a value cigen can't read in the job's own step makes it always run, and a module parameter
   holding shell syntax (`without`, `path`, `save_branch`) fails generate. Unit tests: `src/modules/plain_parameters.rs`

@@ -24,6 +24,24 @@ impl Walk<'_> {
         };
         match super::parameters::instances(text, &self.parameters, rules) {
             Filled::Texts(texts) => {
+                // CircleCI is taken to fill a command's text in one pass, as the GitHub provider
+                // does. Nothing proves it doesn't read a tag a value built (`<` before
+                // `< parameters.x >>`), so such a text is one cigen can't see.
+                let built = (rules == templates::Rules::CircleCi)
+                    .then(|| {
+                        texts.iter().find_map(|text| {
+                            templates::named(text, rules)
+                                .first()
+                                .map(|tag| tag.to_string())
+                        })
+                    })
+                    .flatten();
+                if let Some(tag) = built {
+                    self.unplaced.insert(format!(
+                        "`<< {tag} >>`, a tag a command's parameter builds, which CircleCI may fill again"
+                    ));
+                    return;
+                }
                 for text in texts {
                     self.text_with_matrix(&text, starts, script, true);
                 }

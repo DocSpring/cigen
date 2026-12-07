@@ -330,8 +330,10 @@ file an inline `python -c` or `awk` program opens), list it.
   that script, and an argument that holds shell syntax is read as that syntax. cigen reads the text by calling the
   same function the provider fills it with: one pass from left to right over the text as written, so a value put in
   is never read again for templates, and a value ending in a backslash escapes nothing. On GitHub a `\` before `<<`
-  stays and the template after it is filled; on CircleCI, `\<<` is CircleCI's escape and starts no template. Only an
-  argument that holds a template itself (`<< pipeline.parameters.x >>`) is a value cigen can't see, and so, for now,
+  stays and the template after it is filled; on CircleCI, `\<<` is CircleCI's escape and starts no template. On
+  CircleCI, a value that builds a tag (`<` before `< parameters.x >>`) makes the job always run, since nothing shows
+  that CircleCI doesn't fill it again. Only an argument that holds a template itself (`<< pipeline.parameters.x >>`)
+  is a value cigen can't see, and so, for now,
   are one that forwards a calling command's parameter (`- inner: { x: '<< parameters.y >>' }`), a null (`extra: ~`)
   and one that holds a heredoc's `<<`: where such a value may name a script, the job always runs. At most 64
   combinations are read; past that, and for a matrix value from `fromJSON`, an expression, or a key only `include`
