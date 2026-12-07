@@ -45,7 +45,7 @@ pub fn record_command(args: RecordArgs) -> Result<()> {
         .collect::<Result<_>>()?;
     // A pass from a local `act` run, with that machine's tools and secrets, would skip the job in
     // CI. The gate's record step doesn't run under `act` either.
-    if super::plan_github::under_act() {
+    if super::store_env::under_act() {
         println!("cigen record: under act, nothing is recorded in the pass store");
         return Ok(());
     }

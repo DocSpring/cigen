@@ -17,13 +17,15 @@
 mod decide;
 mod linux_only;
 mod outputs;
+mod pairs;
 pub(crate) mod store;
 
 use super::hash::{ToHash, job_hashes};
-use anyhow::{Context, Result, bail};
+use anyhow::{Result, bail};
 use clap::Args;
 use decide::{Lookups, decide};
 use outputs::{handed, summarize, write_outputs};
+use pairs::{edges, pairs};
 use std::collections::BTreeMap;
 use std::path::Path;
 
@@ -240,40 +242,17 @@ fn hashes(
     Ok(outputs)
 }
 
-/// `--<flag> <name>=<value>` flags that give each name one value (`--hash`, `--hit`,
-/// `--always`), so a repeated name is refused.
-fn pairs(values: &[String], flag: &str) -> Result<Vec<(String, String)>> {
-    let mut seen = std::collections::BTreeSet::new();
-    values
-        .iter()
-        .map(|pair| {
-            let (name, value) = pair
-                .split_once('=')
-                .with_context(|| format!("`--{flag} {pair}` should be `<name>=<value>`"))?;
-            anyhow::ensure!(seen.insert(name), "`--{flag}` names `{name}` twice");
-            Ok((name.to_string(), value.to_string()))
-        })
-        .collect()
-}
-
-/// Whether this runs under `act`, which sets `ACT=true` in every step's environment.
-pub(crate) fn under_act() -> bool {
-    std::env::var("ACT").is_ok_and(|value| value == "true")
-}
-
 fn lookups(args: &GithubPlanArgs) -> Result<Lookups> {
+    // Checked first, so a malformed `--hash` is refused under `act` too.
+    let hashes: BTreeMap<String, String> = pairs(&args.store_hashes, "hash")?.into_iter().collect();
     let hits: BTreeMap<String, String> = match &args.store_url {
         // A local `act` run never reads the shared store, as it skips the cache lookups: every
         // job runs.
-        Some(_) if under_act() => {
+        Some(_) if super::store_env::under_act() => {
             println!("cigen plan: under act, the pass store isn't read, so every job runs");
             BTreeMap::new()
         }
-        Some(url) => {
-            let hashes: BTreeMap<String, String> =
-                pairs(&args.store_hashes, "hash")?.into_iter().collect();
-            store::store_hits(url, &args.s3, args.generation, &hashes)
-        }
+        Some(url) => store::store_hits(url, &args.s3, args.generation, &hashes),
         None => pairs(&args.hits, "hit")?.into_iter().collect(),
     };
     let mut lookups = Lookups {
@@ -304,39 +283,4 @@ fn lookups(args: &GithubPlanArgs) -> Result<Lookups> {
         lookups.after.insert((job, after));
     }
     Ok(lookups)
-}
-
-/// `--needs <job>=<need>`, one per edge of the job graph: a job with several needs is named once
-/// for each, so unlike `pairs` a name may repeat (and an edge given twice is the same edge).
-fn edges(values: &[String]) -> Result<Vec<(String, String)>> {
-    values
-        .iter()
-        .map(|pair| {
-            let (job, need) = pair
-                .split_once('=')
-                // Job names hold no `=`, so `c=a=b` is a mistake, not an edge to `a=b`.
-                .filter(|(job, need)| !job.is_empty() && !need.is_empty() && !need.contains('='))
-                .with_context(|| format!("`--needs {pair}` should be `<job>=<a job it needs>`"))?;
-            Ok((job.to_string(), need.to_string()))
-        })
-        .collect()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::edges;
-
-    #[test]
-    fn edges_keeps_every_edge_of_a_job_with_several_needs() {
-        let args = ["c=a", "c=b", "d=c", "c=b"].map(String::from);
-        let pairs = |list: &[(&str, &str)]| -> Vec<(String, String)> {
-            list.iter()
-                .map(|(job, need)| (job.to_string(), need.to_string()))
-                .collect()
-        };
-        assert_eq!(
-            edges(&args).unwrap(),
-            pairs(&[("c", "a"), ("c", "b"), ("d", "c"), ("c", "b")])
-        );
-    }
 }

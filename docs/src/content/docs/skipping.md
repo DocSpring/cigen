@@ -876,8 +876,9 @@ but it still has a hash, and what it makes is assumed to follow from it, as for 
 - **Forcing a rerun** means deleting the job's cache entries, such as with
   `gh cache delete --all` or by key prefix `job-skip-`.
 - **Under `act`**, the restore step is turned off, so every job runs. With a pass store, the planner doesn't read it
-  and the gate records nothing in it (both `cigen plan` and `cigen record` check `ACT`, and the gate's record step has
-  `env.ACT != 'true'`): a pass from a local run, with that machine's tools and secrets, would skip the job in CI.
+  and the gate records nothing in it (`cigen plan --github-decide` and `cigen record` check `ACT`, in any case, and the
+  gate's record step has `env.ACT != 'true'`): a pass from a local run, with that machine's tools and secrets, would
+  skip the job in CI.
 - **Floating channels need the network.** The hash step fetches a floating Rust channel's checksum from
   `static.rust-lang.org`, Node's release index from `nodejs.org`, and the commits of actions by tag or branch from the
   action's server. Without access to them, every job that uses one runs. Under the planner only the plan job needs that
