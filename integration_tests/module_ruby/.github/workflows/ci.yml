@@ -43,10 +43,6 @@ jobs:
     - name: Skip job (cached)
       if: steps.job_skip_cache.outputs.cache-hit == 'true' && github.event_name != 'schedule'
       run: echo 'Job cache hit; skipping remaining steps.' && exit 0
-    - name: Prepare Node runtime for actions
-      if: (env.ACT == 'true') && (steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule')
-      run: |
-        sh "$GITHUB_WORKSPACE/.github/cigen/act-node.sh"
     - name: Set up Ruby
       uses: ruby/setup-ruby@7eaac3fe3108dfb746bef3a3c1a21344d57923c7
       with:
@@ -133,10 +129,6 @@ jobs:
     - name: Skip job (cached)
       if: steps.job_skip_cache.outputs.cache-hit == 'true' && github.event_name != 'schedule'
       run: echo 'Job cache hit; skipping remaining steps.' && exit 0
-    - name: Prepare Node runtime for actions
-      if: (env.ACT == 'true') && (steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule')
-      run: |
-        sh "$GITHUB_WORKSPACE/.github/cigen/act-node.sh"
     - name: Set up Ruby
       uses: ruby/setup-ruby@7eaac3fe3108dfb746bef3a3c1a21344d57923c7
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'

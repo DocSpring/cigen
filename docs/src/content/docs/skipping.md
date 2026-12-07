@@ -81,8 +81,8 @@ Set `CIGEN_RELEASE_URL` on the runner to download from a mirror with the same la
 The script lives in one file that `cigen generate` writes beside the workflows, `.github/cigen/install.sh`, and each job's
 install step runs it from the checkout (`sh "$GITHUB_WORKSPACE/.github/cigen/install.sh" <version>`), so a workflow with
 many jobs stays under GitHub's limit on a workflow file. The step that records a job's pass runs
-`.github/cigen/record.sh` the same way, and so does the step that installs Node under `act`
-(`.github/cigen/act-node.sh`). Commit these files with the workflows; `cigen generate` rewrites them, so a hand edit
+`.github/cigen/record.sh` the same way, and so does the step that installs Node under `act` with
+[`act: { node: true }`](/docs/configuration/#running-locally-with-act) (`.github/cigen/act-node.sh`). Commit these files with the workflows; `cigen generate` rewrites them, so a hand edit
 doesn't survive, and writes only the ones a step runs, with a `.github/cigen/.gitattributes` that keeps their line
 endings LF in every checkout. The install step passes the version it was generated for, and the script fails it when it
 installs another, so a file left from another `cigen generate` stops the job rather than install the wrong cigen.

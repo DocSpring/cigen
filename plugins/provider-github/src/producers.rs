@@ -8,44 +8,12 @@
 use crate::planner::Planning;
 use crate::skip::SkipFlow;
 use anyhow::{Result, bail};
-use cigen::planning::condition::{configured_condition, runs_only_on_failure_or_cancel};
-use cigen::planning::may_pass_on_nothing;
-use cigen::plugin::protocol::{JobDefinition, step::StepType};
+use cigen::plugin::protocol::JobDefinition;
 use serde_yaml::{Mapping, Value};
 
 /// The output that says whether a job with a skip flow in the job ran its steps: `true`, or
 /// `false` when it found its pass and skipped them.
 pub(crate) const RAN_OUTPUT: &str = "cigen_ran";
-
-/// Actions that never upload an artifact; any other action may (a composite or third-party
-/// action can call `actions/upload-artifact` itself).
-const NEVER_UPLOAD: [&str; 4] = [
-    "actions/checkout@",
-    "actions/download-artifact@",
-    "actions/cache",
-    "actions/setup-",
-];
-
-/// Whether `job` may upload artifacts: an action other than those that never do (among them
-/// `actions/upload-artifact`), or a step cigen expands (a command, a step group) that may hold
-/// one. An upload in a script goes unseen.
-pub(crate) fn may_upload(job: &JobDefinition) -> bool {
-    job.steps.iter().any(|step| match &step.step_type {
-        // GitHub reads an action's owner and name in any case.
-        Some(StepType::Uses(uses)) => {
-            let module = uses.module.trim().to_ascii_lowercase();
-            !NEVER_UPLOAD.iter().any(|prefix| module.starts_with(prefix))
-        }
-        Some(StepType::Custom(_)) => true,
-        _ => false,
-    })
-}
-
-/// Whether a job with a skip flow in the job says whether it ran (`RAN_OUTPUT`): one that may
-/// upload, and isn't a GitHub matrix, whose instances share one set of outputs.
-pub(crate) fn reports_ran(job: &JobDefinition) -> bool {
-    may_upload(job) && !job.extra.contains_key("strategy")
-}
 
 /// Adds `RAN_OUTPUT` to a job with skip flow `flow`, when a job in `jobs` reads it.
 pub(crate) fn add_ran_output(
@@ -80,37 +48,15 @@ pub(crate) fn add_ran_output(
     Ok(())
 }
 
-/// The jobs whose `RAN_OUTPUT` must be `true` before `job` records its pass: each job it waits
-/// for, directly or not, that may upload, checks its own pass in the job (a skip flow, and not
-/// planned), and doesn't run only on `failure()` or `cancelled()` (it skips on every green run,
-/// the only kind that records). Empty when none of `job`'s downloads can pass on nothing (or it
-/// downloads nothing). `None` when one of them can't say (a GitHub matrix), so `job` never
-/// records.
+/// The jobs whose `RAN_OUTPUT` must be `true` before `job` records its pass
+/// ([`cigen::planning::producers::producers`]), with `planning`'s planned jobs.
 pub(crate) fn producers<'a>(
     job: &JobDefinition,
     jobs: &'a [JobDefinition],
     planning: Option<&Planning>,
 ) -> Option<Vec<&'a str>> {
-    if !may_pass_on_nothing(job) {
-        return Some(Vec::new());
-    }
-    let mut found = Vec::new();
-    for need in crate::artifacts::needs_of(job, jobs) {
-        let in_job =
-            need.skip_flow && !planning.is_some_and(|planning| planning.is_planned(&need.id));
-        let failure_only = configured_condition(need)
-            .ok()
-            .flatten()
-            .is_some_and(|own| runs_only_on_failure_or_cancel(&own));
-        if !in_job || failure_only || !may_upload(need) {
-            continue;
-        }
-        if !reports_ran(need) {
-            return None;
-        }
-        found.push(need.id.as_str());
-    }
-    Some(found)
+    let is_planned = |id: &str| planning.is_some_and(|planning| planning.is_planned(id));
+    cigen::planning::producers::producers(job, jobs, &is_planned)
 }
 
 /// Lets `job`'s own skip flow record only when every producer it waits for ran its steps. It
@@ -122,8 +68,9 @@ pub(crate) fn guard_record(
     jobs: &[JobDefinition],
     planning: Option<&Planning>,
 ) {
-    match producers(job, jobs, planning) {
-        Some(ids) if ids.iter().all(|id| job.needs.iter().any(|need| need == id)) => {
+    let is_planned = |id: &str| planning.is_some_and(|planning| planning.is_planned(id));
+    match cigen::planning::producers::records_when(job, jobs, &is_planned) {
+        Some(ids) => {
             let clauses: Vec<String> = ids
                 .iter()
                 .map(|id| format!("needs.{id}.outputs.{RAN_OUTPUT} == 'true'"))
@@ -132,6 +79,6 @@ pub(crate) fn guard_record(
                 flow.record_only_when(&clauses.join(" && "));
             }
         }
-        _ => flow.never_record(),
+        None => flow.never_record(),
     }
 }

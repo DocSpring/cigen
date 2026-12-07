@@ -44,11 +44,6 @@ jobs:
       if: steps.job_skip_cache.outputs.cache-hit == 'true' && github.event_name != 'schedule'
       run: echo 'Job cache hit; skipping remaining steps.' && exit 0
       shell: bash
-    - name: Prepare Node runtime for actions
-      if: (env.ACT == 'true') && (steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule')
-      run: |
-        sh "$GITHUB_WORKSPACE/.github/cigen/act-node.sh"
-      shell: bash
     - name: Install Rust toolchain
       run: |
         cd crates/app
@@ -139,11 +134,6 @@ jobs:
       if: steps.job_skip_cache.outputs.cache-hit == 'true' && github.event_name != 'schedule'
       run: echo 'Job cache hit; skipping remaining steps.' && exit 0
       shell: bash
-    - name: Prepare Node runtime for actions
-      if: (env.ACT == 'true') && (steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule')
-      run: |
-        sh "$GITHUB_WORKSPACE/.github/cigen/act-node.sh"
-      shell: bash
     - name: Install Rust toolchain
       run: |
         cigen_rust_install() {
@@ -231,11 +221,6 @@ jobs:
     - name: Skip job (cached)
       if: steps.job_skip_cache.outputs.cache-hit == 'true' && github.event_name != 'schedule'
       run: echo 'Job cache hit; skipping remaining steps.' && exit 0
-      shell: bash
-    - name: Prepare Node runtime for actions
-      if: (env.ACT == 'true') && (steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule')
-      run: |
-        sh "$GITHUB_WORKSPACE/.github/cigen/act-node.sh"
       shell: bash
     - name: Install Rust toolchain
       run: |

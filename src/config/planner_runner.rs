@@ -15,6 +15,16 @@ use crate::schema::{CigenConfig, PlannerConfig, SkipMode};
 pub fn check(config: &CigenConfig) -> Vec<ConfigError> {
     let mut errors = Vec::new();
     let github = config.providers.iter().any(|provider| provider == "github");
+    if config.act.is_some() && !github {
+        errors.push(
+            ConfigError::new(
+                ErrorCode::UnusedAct,
+                "`act:` changes only GitHub Actions workflows, and this config generates none",
+            )
+            .at(&["act"])
+            .suggest("Remove `act:`, or add `github` to `provider`."),
+        );
+    }
     if let Some(planner) = &config.planner {
         errors.extend(check_labels(planner, &["planner", "runs_on"]));
         let planned = config.workflows.values().any(|workflow| {
