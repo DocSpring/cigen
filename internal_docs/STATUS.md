@@ -579,8 +579,7 @@ What the code does today, checked against the code in December 2026. Where cigen
     `src/config/triggers.rs`) is lowered into its `github:` block's `on:` when the config loads (an `on:` there too is
     an error): `pushes` and `tags` to `push.branches`/`tags`, `pull_requests` to `pull_request` (with base branches)
     and `merge_group`, `schedules` to `schedule` crons, `manual` to `workflow_dispatch`. Patterns are checked with
-    `crates/filterpattern`; CircleCI doesn't render `triggers:` yet, so a config that generates CircleCI with it is an
-    error. A `skip: planner` workflow whose triggers leave out pull requests gets a `gate_without_pull_requests`
+    `crates/filterpattern`. `pull_requests` gives `merge_group` the same base branches. A `skip: planner` workflow whose triggers leave out pull requests gets a `gate_without_pull_requests`
     warning from `validate` and `generate`. A scheduled run never skips, and still
     records its pass.
     - The install script, the script that prepares an install job's `cigen-bin`, the record step's script and act's
@@ -655,7 +654,14 @@ What the code does today, checked against the code in December 2026. Where cigen
       step's failure fails the job only at a wait. mockci simulates step groups and background steps (MOCK_CI.md), and
       `tests/github_background_steps.rs` runs a generated job with them end to end.
   - `plugins/provider-circleci`: CircleCI config with a setup workflow and the continuation orb that skips jobs which
-    already passed with the same inputs. The setup job (`setup_job.rs`, on `cimg/base`) installs the cigen release that
+    already passed with the same inputs. A workflow's `triggers:` (`triggers.rs`, sent as `WorkflowDefinition.triggers_yaml`)
+    becomes its `when:` in `main.yml`: `pushes` as `matches` on `<< pipeline.git.branch >>` combined in order with
+    `and`/`or`/`not`, `pull_requests` as any branch (a base-branch list is a `circleci_ignores_pull_request_bases`
+    warning), `manual` as a declared boolean parameter `run_<workflow>`, all `and` any `run_when`; `tags` and
+    `schedules` are `invalid_triggers` on CircleCI for now. `pushes` selects every pipeline on a matching branch,
+    scheduled, API and manual ones without `run_<workflow>` included (extra runs, never a skip; PR 4 of #36 keeps
+    scheduled pipelines out). A workflow whose triggers leave out pull requests gets the `gate_without_pull_requests`
+    warning, naming `cigen_gate_<workflow>` when there are several workflows, unless its `pushes` is `'**'`. The setup job (`setup_job.rs`, on `cimg/base`) installs the cigen release that
     generated the config, runs `cigen plan --hash-dir`, looks up each job's pass marker with `restore_cache`
     (`passes.rs`; with `pass_store: { url }`, `cigen plan --store-url` looks them all up in one request with the
     pipeline's V3 OIDC token instead, every job hands its hash to `cigen_gate` through the workspace, and the gate
@@ -744,7 +750,7 @@ What the code does today, checked against the code in December 2026. Where cigen
 - `crates/filterpattern/tests/github_docs.rs`: GitHub's filter patterns (`*`, `**`, `?`, `+`, `[...]`, `!` and `\`), checked
   against every example in GitHub's filter pattern cheat sheet; what it leaves undefined (`*?`, `***`, `!!`, `[^a]`,
   `a-Z`) is an error. `**` crosses line breaks (`(?s:.*)`, the same in Rust and Java), and `**/` may match nothing only
-  where a path part starts. mockci's branch filters use the crate, and so will `triggers:` (#36).
+  where a path part starts. mockci's branch filters, replay and `triggers:` (#36) use the crate.
 - `tests/skip_scenarios.rs`: end-to-end skip tests. Each generates a GitHub workflow for a throwaway repository, runs
   it in mockci (`crates/mockci`, a GitHub Actions and CircleCI simulator with cache models, whose checkout on a
   `windows-*` runner has CRLF text from `core.autocrlf=true`; see [MOCK_CI.md](MOCK_CI.md)), changes
@@ -837,6 +843,10 @@ What the code does today, checked against the code in December 2026. Where cigen
 - `tests/skip_untrusted_triggers.rs`: under `issue_comment`, `pull_request_target` and `workflow_run` a job runs and
   skips on a pass but never records one, so a later push to `main` still runs; `schedule` and `workflow_dispatch`
   record.
+- `tests/circleci_triggers.rs`: `triggers:` on CircleCI, rendered as the workflow's `when:` and run in mockci: a push
+  runs the workflow only on branches its patterns select (`!` included), a manual run's parameter runs it on any
+  branch, `pull_requests` runs it on every branch, a changed input runs its job, no `when` holds a quoted boolean
+  (CircleCI counts `'false'` as true), `tags` and `schedules` are errors, and base branches a warning.
 - `tests/workflow_triggers.rs`: `triggers:` rendered as GitHub's `on:`, run in mockci (with its tag push and
   `workflow_dispatch` events): pushes and tags start runs only where the patterns select them, `!` included; a
   scheduled run runs every job; a manual run skips unless `cigen_force` is set; a changed input runs its jobs under
