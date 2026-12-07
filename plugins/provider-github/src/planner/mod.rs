@@ -195,9 +195,15 @@ impl<'a> Planning<'a> {
                 );
             }
         }
+        // A GitHub matrix records one pass for all its entries, under its unit hash.
+        let hash = if cigen::planning::runs_github_matrix(job) {
+            crate::hash_step::UNIT_OUTPUT
+        } else {
+            "job_hash"
+        };
         outputs.insert(
             HASH_OUTPUT.into(),
-            "${{ steps.compute_hash.outputs.job_hash }}".into(),
+            Value::String(format!("${{{{ steps.compute_hash.outputs.{hash} }}}}")),
         );
         outputs.insert(
             PASSED.into(),

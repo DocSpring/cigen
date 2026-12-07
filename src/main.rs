@@ -45,7 +45,7 @@ enum Commands {
     /// Compute hashes for file patterns or jobs
     Hash {
         #[command(flatten)]
-        args: commands::HashArgs,
+        args: Box<commands::HashArgs>,
     },
     /// Show what a job's hash covers: its inputs, the files they match, and the hash
     Explain {
@@ -157,7 +157,7 @@ fn run(cli: Cli) -> Result<bool> {
             });
         }
         Some(Commands::Hash { args }) => {
-            commands::hash_command(args)?;
+            commands::hash_command(*args)?;
         }
         Some(Commands::Expand { args }) => commands::expand_command(args)?,
         Some(Commands::Explain { args }) => commands::explain_command(args)?,

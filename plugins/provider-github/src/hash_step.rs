@@ -38,7 +38,13 @@ pub(crate) struct HashStep<'a> {
     /// One for the commits the planner resolved action refs to (`CIGEN_ACTION_REFS`), so the
     /// job hashes those without asking a server
     pub action_refs: Option<&'a str>,
+    /// For an entry of a planned GitHub matrix: also write the job's unit hash (`unit_hash`),
+    /// which the gate records, and compare `expect` with that rather than the entry's hash
+    pub unit: bool,
 }
+
+/// The output a planned GitHub matrix's hash step writes its unit hash to.
+pub(crate) const UNIT_OUTPUT: &str = "unit_hash";
 
 impl HashStep<'_> {
     /// The step. It writes `job_hash`, and the release each loose Node version resolved to,
@@ -51,8 +57,16 @@ impl HashStep<'_> {
         if *self.matrix != Matrix::None {
             args.push_str("  --matrix \"$CIGEN_MATRIX\" \\\n");
         }
+        if self.unit {
+            args.push_str(&format!("  --unit-output {UNIT_OUTPUT} \\\n"));
+        }
         if self.expect.is_some() {
-            args.push_str("  --expect \"$CIGEN_EXPECT\" \\\n");
+            let flag = if self.unit {
+                "--expect-unit"
+            } else {
+                "--expect"
+            };
+            args.push_str(&format!("  {flag} \"$CIGEN_EXPECT\" \\\n"));
         }
         if self.node_releases.is_some() {
             args.push_str("  --node-releases \"$CIGEN_NODE_RELEASES\" \\\n");

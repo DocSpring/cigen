@@ -469,16 +469,30 @@ required check itself, on every trusted push:
 
 The planner leaves some jobs out, and they run on every commit (checking their own pass in the job, as before, when
 they have `inputs`): jobs with `skip: in_job`, jobs with [`always_run: true`](/docs/jobs/#always_run) (which never check a pass), jobs without `inputs` or that need one without them, jobs that run GitHub's own matrix
-(`github: { strategy }`), jobs whose `checkout` options give other files than the planner's checkout (below), jobs on a
+(`github: { strategy }`) from an expression, with `continue-on-error`, or with a runner, container, image or service
+that reads `matrix` (below), jobs whose `checkout` options give other files than the planner's checkout (below), jobs on a
 Windows runner (their checkout has CRLF text where the planner's has LF) or a runner cigen can't resolve (unless the
 job states its platform with [`runner_platform`](/docs/jobs/#image) and its runner reads only `github`, `vars` or
 `inputs`), and the `cigen_install` job.
-**Every job they need runs too**, on every commit, since they always run: a job without inputs or with a GitHub matrix
-that needs your build job keeps that build from ever skipping. Give such a job `inputs`, or a cigen
-[`matrix:`](/docs/jobs/#matrix) instead of GitHub's, to let its needs skip. That doesn't help a Windows job: whatever
-it needs (a Linux build job that feeds a Windows test job, say) runs on every commit, while the Windows job itself
-still skips when its inputs are unchanged. To let such a build job skip, give it `skip: in_job`: it then starts on
-every commit but checks its own pass and stops early on a hit.
+**Every job they need runs too**, on every commit, since they always run: a job without inputs that needs your build
+job keeps that build from ever skipping. Give such a job `inputs` to let its needs skip.
+
+**A job that runs GitHub's own matrix is planned as one unit** (unreleased, on main). 0.2.2 leaves every such job
+out.
+The planner looks up one pass for all its entries, under the job's hash without an entry, which covers the
+`strategy` block as written (axes, `include`, `exclude`, `fail-fast` and `max-parallel`) and the jobs it needs. The
+gate records that pass only when the job succeeded, so only when every entry did. When the plan runs the job, each
+entry still checks its own pass and skips its steps if it has one, so a rerun after one entry failed runs that entry
+and the ones that didn't finish. The planner leaves the job out, and its entries check their own passes as under
+`skip: in_job`, when:
+
+- its `strategy` has an expression (`matrix: ${{ fromJSON(needs.gen.outputs.matrix) }}`): its entries aren't known
+  when the planner hashes, and the hash would cover the expression's text, never its value;
+- it has `continue-on-error`, which lets the job succeed with an entry that failed;
+- its runner, container, image or services read `matrix`, which the planner can't resolve without an entry. That doesn't help a Windows job: whatever
+  it needs (a Linux build job that feeds a Windows test job, say) runs on every commit, while the Windows job itself
+  still skips when its inputs are unchanged. To let such a build job skip, give it `skip: in_job`: it then starts on
+  every commit but checks its own pass and stops early on a hit.
 
 A job whose `if:` calls `always()`, `failure()` or `cancelled()` decides for itself what its needs' results mean, so
 the planner leaves it out and its `if:` alone, and doesn't run the jobs it needs for it: a notify job with
@@ -826,8 +840,10 @@ A job that skips its steps uploads no artifacts. Under `skip: in_job` each job c
 before skips its steps even when a job that needs it runs, and that job's `actions/download-artifact` finds nothing.
 Under [`skip: planner`](#the-planner) the planner runs every job a running job needs (through a job it leaves out for an
 `if:` of its own, such as `always()`), so a job that downloads the artifacts of a job the planner plans gets them. A job
-the planner leaves out (a GitHub `strategy.matrix`, a Windows runner, an `if: always()`: `cigen plan` says why) checks
-its own pass in the job, as under `skip: in_job`. `cigen generate` (unreleased, on main) warns about each job with an
+the planner leaves out (a GitHub matrix from an expression, a Windows runner, an `if: always()`: `cigen plan` says why) checks
+its own pass in the job, as under `skip: in_job`, and so does each entry of a GitHub matrix it plans, when the plan
+runs that job (unreleased, on main). A cigen [`matrix:`](/docs/jobs/#matrix) has none of this, since the planner
+plans each of its instances as a job. `cigen generate` (unreleased, on main) warns about each job with an
 `actions/download-artifact` step and each job it needs, directly or through other jobs, that checks its own pass in the
 job:
 

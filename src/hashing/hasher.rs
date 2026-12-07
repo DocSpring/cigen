@@ -280,6 +280,7 @@ impl<'a, 'f> JobHasher<'a, 'f> {
                 .as_ref()
                 .is_some_and(|block| block.contains_key("strategy")),
             matrix_entry: None,
+            unit_hash: None,
             pipeline_values,
             hash: hex::encode(&digest),
             templates: Vec::new(),

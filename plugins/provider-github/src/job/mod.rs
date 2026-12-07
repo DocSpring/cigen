@@ -120,7 +120,10 @@ pub(crate) fn render_job(
     };
     // Where its steps find cigen's scripts: the shared files, or inline.
     let scripts = step_scripts(job);
-    let skip_flow = if !job.skip_flow || planned {
+    // A planned GitHub matrix is looked up and recorded as one unit, and each entry still checks
+    // its own pass in the job (`cigen::planning::matrix`).
+    let planned_matrix = planned && matrix == Matrix::Provider;
+    let skip_flow = if !job.skip_flow || (planned && !planned_matrix) {
         None
     } else {
         let mut flow = build_skip_flow(
@@ -197,11 +200,7 @@ pub(crate) fn render_job(
     }
 
     // PHASE 2: Skip check (before installing any heavy dependencies)
-    if let Some(flow) = &skip_flow {
-        steps.push(Value::Mapping(with_shell(shell, flow.compute_step.clone())));
-        steps.push(Value::Mapping(flow.restore_step.clone()));
-        steps.push(Value::Mapping(with_shell(shell, flow.skip_step.clone())));
-    }
+    let mut planned_hash = None;
     if planned {
         let output = |name: &str| format!("${{{{ needs.{PLAN_JOB}.outputs.{name}_{} }}}}", job.id);
         let expect = output("hash");
@@ -225,8 +224,22 @@ pub(crate) fn render_job(
             rust_channels: rust_channels.as_deref(),
             runs_on: resolved_runners,
             action_refs: action_refs.as_deref(),
+            unit: planned_matrix,
         };
-        steps.push(Value::Mapping(with_shell(shell, step.render())));
+        planned_hash = Some(step.render());
+    }
+    if let Some(flow) = &skip_flow {
+        // A planned matrix's entries hash once: the entry's hash for its own pass, and the
+        // unit's, checked against the plan's, for the gate.
+        let compute = match &planned_hash {
+            Some(step) if planned_matrix => step.clone(),
+            _ => flow.compute_step.clone(),
+        };
+        steps.push(Value::Mapping(with_shell(shell, compute)));
+        steps.push(Value::Mapping(flow.restore_step.clone()));
+        steps.push(Value::Mapping(with_shell(shell, flow.skip_step.clone())));
+    } else if let Some(step) = planned_hash {
+        steps.push(Value::Mapping(with_shell(shell, step)));
     }
 
     // PHASE 3: Dependencies (only if not skipped)

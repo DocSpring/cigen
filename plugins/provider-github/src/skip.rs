@@ -88,6 +88,7 @@ pub(crate) fn build_skip_flow(
         rust_channels: None,
         runs_on,
         action_refs: None,
+        unit: false,
     }
     .render();
 

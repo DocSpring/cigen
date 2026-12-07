@@ -31,6 +31,10 @@ pub struct JobHash {
     pub runs_matrix: bool,
     /// The matrix entry hashed in (`--matrix`), with its keys sorted
     pub matrix_entry: Option<serde_json::Value>,
+    /// For an entry of GitHub's own matrix, the job's hash without the entry: the hash the
+    /// planner looks the whole matrix's pass up under (`cigen hash --unit-output`)
+    #[serde(skip)]
+    pub unit_hash: Option<String>,
     /// The pipeline values the job uses, hashed in (`--pipeline-value`)
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub pipeline_values: BTreeMap<String, String>,
@@ -234,6 +238,20 @@ pub fn hash_job(
     explained.rust_channels = super::floating::take_resolved_rust_channels();
     explained.action_refs = super::floating::take_resolved_action_refs();
     explained.runs_matrix |= cigen_matrix;
+    // A job of GitHub's own matrix: without an entry, it's hashed as one unit (what the planner
+    // looks up and the gate records); an entry also writes that hash (`--unit-output`).
+    let github_matrix = !cigen_matrix
+        && job
+            .github
+            .as_ref()
+            .is_some_and(|block| block.contains_key("strategy"));
+    if github_matrix {
+        let unit = hex::encode(matrix::unit_hash(&digest));
+        explained.unit_hash = Some(unit.clone());
+        if matrix_entry.is_none() {
+            explained.hash = unit;
+        }
+    }
     if let Some(entry) = matrix_entry {
         explained.hash = hex::encode(matrix::with_matrix_entry(&digest, entry)?);
         explained.matrix_entry = Some(serde_json::from_str(entry)?);

@@ -555,4 +555,5 @@ GitHub `strategy`.
 GitHub's own matrix also works, passed through the `github:` block (`github: { strategy: { matrix: … } }`), with
 `${{ matrix.x }}` in the steps. Every entry runs the same job definition, so the generated hash step passes the entry
 to `cigen hash --matrix`, and each entry gets its own hash and pass marker: an entry that failed never reuses another
-entry's pass.
+entry's pass. Under [`skip: planner`](/docs/skipping/#jobs-the-planner-leaves-out) the planner also skips the whole job
+on one pass for all its entries (unreleased, on main).

@@ -63,6 +63,21 @@ pub struct HashArgs {
     #[arg(long = "expect", requires = "job")]
     pub expect: Option<String>,
 
+    /// For an entry of GitHub's own matrix (`--matrix`): write the job's hash without the entry
+    /// to this step output. The planner looks a matrix job up, and the gate records it, under
+    /// that hash, as one unit.
+    #[arg(long = "unit-output", value_name = "NAME", requires = "matrix")]
+    pub unit_output: Option<String>,
+
+    /// As `--expect`, for the hash `--unit-output` writes: the planner hashes a matrix job
+    /// without an entry.
+    #[arg(
+        long = "expect-unit",
+        requires = "unit_output",
+        conflicts_with = "expect"
+    )]
+    pub expect_unit: Option<String>,
+
     /// The Node releases the planner resolved this job's loose Node versions to, as JSON
     /// (`{"22": "v22.12.0"}`). The job hashes and installs those rather than a release published
     /// since. Empty means no plan.
@@ -126,16 +141,23 @@ pub fn hash_command(args: HashArgs) -> Result<()> {
         }
         // A hash used once (a version cigen couldn't resolve, a file it can't hash) can't be
         // the plan's, and that's not a bug.
-        let expect = args
-            .expect
-            .as_deref()
-            .filter(|_| !cigen::hashing::floating::hashed_a_value_used_once());
+        let unit_hash = match (&args.unit_output, &job_hash.unit_hash) {
+            (Some(_), None) => bail!(
+                "`--unit-output` is for an entry of GitHub's own matrix; job `{job_id}` runs a cigen `matrix:`"
+            ),
+            (_, unit) => unit.clone(),
+        };
+        let (expect, compared) = match (&args.expect_unit, &unit_hash) {
+            (Some(expect), Some(unit)) => (Some(expect.as_str()), unit.as_str()),
+            _ => (args.expect.as_deref(), job_hash.hash.as_str()),
+        };
+        let expect = expect.filter(|_| !cigen::hashing::floating::hashed_a_value_used_once());
         let moved = Moved {
             image_tags: &job_hash.image_tags,
             rust_channel: cigen::hashing::floating::resolved_a_rust_channel_itself(),
             action_ref: cigen::hashing::floating::resolved_an_action_ref_itself(),
         };
-        if let Some(warning) = expect_warning(job_id, expect, &job_hash.hash, &moved) {
+        if let Some(warning) = expect_warning(job_id, expect, compared, &moved) {
             println!("{warning}");
         }
         // Before the hash, which a step reads last: the release the job's `setup-node` installs.
@@ -143,6 +165,9 @@ pub fn hash_command(args: HashArgs) -> Result<()> {
             for (output, release) in &job_hash.release_outputs {
                 write_github_output(output, release)?;
             }
+        }
+        if let (Some(name), Some(unit)) = (&args.unit_output, &unit_hash) {
+            write_github_output(name, unit)?;
         }
         emit(&args, &job_hash.hash)
     } else {

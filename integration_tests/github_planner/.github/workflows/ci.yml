@@ -23,6 +23,8 @@ jobs:
       hash_build: ${{ steps.hashes.outputs.hash_build }}
       plan_package: ${{ steps.decide.outputs.plan_package }}
       hash_package: ${{ steps.hashes.outputs.hash_package }}
+      plan_platforms: ${{ steps.decide.outputs.plan_platforms }}
+      hash_platforms: ${{ steps.hashes.outputs.hash_platforms }}
       plan_test: ${{ steps.decide.outputs.plan_test }}
       hash_test: ${{ steps.hashes.outputs.hash_test }}
       plan_toolchains-beta: ${{ steps.decide.outputs.plan_toolchains-beta }}
@@ -49,6 +51,7 @@ jobs:
         cigen plan --github-hashes \
           --github-job build:build \
           --github-job package:package \
+          --github-job platforms:platforms \
           --github-job test:test \
           --github-job toolchains-beta:toolchains \
           --github-matrix 'toolchains-beta={"toolchain":"beta"}' \
@@ -73,6 +76,15 @@ jobs:
       with:
         path: ~/.cache/cigen/skip-cache/package
         key: cigen/1/0/package/${{ steps.hashes.outputs.hash_package }}
+        lookup-only: true
+    - name: Look up platforms
+      id: lookup_platforms
+      if: ${{ env.ACT != 'true' }}
+      continue-on-error: true
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.cache/cigen/skip-cache/platforms
+        key: cigen/1/0/platforms/${{ steps.hashes.outputs.hash_platforms }}
         lookup-only: true
     - name: Look up test
       id: lookup_test
@@ -126,6 +138,8 @@ jobs:
           --hit "build=${{ steps.lookup_build.outputs.cache-hit }}" \
           --github-job package \
           --hit "package=${{ steps.lookup_package.outputs.cache-hit }}" \
+          --github-job platforms \
+          --hit "platforms=${{ steps.lookup_platforms.outputs.cache-hit }}" \
           --github-job test \
           --hit "test=${{ steps.lookup_test.outputs.cache-hit }}" \
           --github-job toolchains-beta \
@@ -136,7 +150,6 @@ jobs:
           --hit "web=${{ steps.lookup_web.outputs.cache-hit }}" \
           --always 'lint=`skip: in_job`' \
           --always 'notify=it has no inputs to check' \
-          --always 'platforms=it runs GitHub'\''s own matrix, so each entry checks its own pass' \
           --always 'release=it has no inputs to check' \
           --needs notify=test \
           --needs package=build \
@@ -314,10 +327,13 @@ jobs:
           --job platforms \
           --base-dir . \
           --matrix "$CIGEN_MATRIX" \
+          --unit-output unit_hash \
+          --expect-unit "$CIGEN_EXPECT" \
           --output job_hash \
           --cache "${RUNNER_TEMP:-/tmp}/cigen/file-hashes.json"
       env:
         CIGEN_MATRIX: ${{ toJSON(matrix) }}
+        CIGEN_EXPECT: ${{ needs.cigen_plan.outputs.hash_platforms }}
       shell: bash
     - name: Restore skip cache
       id: job_skip_cache
@@ -350,7 +366,17 @@ jobs:
         path: ~/.cache/cigen/skip-cache/platforms
         key: job-skip-${{ runner.os }}-${{ runner.arch }}-platforms-${{ steps.compute_hash.outputs.job_hash }}
       if: env.ACT != 'true' && success() && steps.job_skip_cache.outputs.cache-hit != 'true' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
-    if: ${{ !cancelled() && (needs.build.result == 'success' || needs.cigen_plan.outputs.plan_build == 'skip') }}
+    - name: Mark the job passed
+      id: cigen_passed
+      if: ${{ success() }}
+      run: |
+        echo "cigen_passed=true" >> "$GITHUB_OUTPUT"
+      shell: bash
+    if: ${{ !cancelled() && needs.cigen_plan.outputs.plan_platforms != 'skip' && (needs.build.result == 'success' || needs.cigen_plan.outputs.plan_build == 'skip') }}
+    outputs:
+      cigen_hash: ${{ steps.compute_hash.outputs.unit_hash }}
+      cigen_passed: ${{ steps.cigen_passed.outputs.cigen_passed }}
+      cigen_unplanned: ${{ needs.cigen_plan.outputs.plan_platforms == '' && 'true' || '' }}
   release:
     runs-on: ubuntu-latest
     needs:
@@ -670,6 +696,20 @@ jobs:
       with:
         path: ~/.cache/cigen/skip-cache/package
         key: cigen/1/0/package/${{ needs.package.outputs.cigen_hash }}
+    - name: Record platforms
+      if: needs.platforms.result == 'success' && needs.platforms.outputs.cigen_passed == 'true' && needs.platforms.outputs.cigen_hash != '' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
+      env:
+        JOB_HASH: ${{ needs.platforms.outputs.cigen_hash }}
+      run: |
+        sh "${RUNNER_TEMP:-/tmp}/cigen/record.sh" platforms
+      shell: bash
+    - name: Save platforms
+      if: env.ACT != 'true' && needs.platforms.result == 'success' && needs.platforms.outputs.cigen_passed == 'true' && needs.platforms.outputs.cigen_hash != '' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
+      continue-on-error: true
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.cache/cigen/skip-cache/platforms
+        key: cigen/1/0/platforms/${{ needs.platforms.outputs.cigen_hash }}
     - name: Record test
       if: needs.test.result == 'success' && needs.test.outputs.cigen_passed == 'true' && needs.test.outputs.cigen_hash != '' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
       env:
@@ -738,6 +778,7 @@ jobs:
         CIGEN_GATE_RESULT_3: ${{ needs.package.result }}
         CIGEN_GATE_PLAN_3: ${{ needs.cigen_plan.outputs.plan_package }}
         CIGEN_GATE_RESULT_4: ${{ needs.platforms.result }}
+        CIGEN_GATE_PLAN_4: ${{ needs.cigen_plan.outputs.plan_platforms }}
         CIGEN_GATE_RESULT_5: ${{ needs.release.result }}
         CIGEN_GATE_RESULT_6: ${{ needs.test.result }}
         CIGEN_GATE_PLAN_6: ${{ needs.cigen_plan.outputs.plan_test }}
@@ -757,7 +798,7 @@ jobs:
           --job 'lint=never*' \
           --job notify=never:test \
           --job 'package=plan:build,test' --planned package \
-          --job platforms=never:build \
+          --job platforms=plan:build --planned platforms \
           --job release=never:build \
           --job test=if:build --planned test \
           --job toolchains-beta=plan --planned toolchains-beta \
