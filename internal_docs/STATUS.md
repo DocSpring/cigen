@@ -372,9 +372,9 @@ What the code does today, checked against the code in December 2026. Where cigen
   tool that starts another toolchain's tool unseen is the statement's risk, which the docs say first. The top-level
   `narrow_inputs: true` narrows only a job whose every command (the strict reader's command words with their
   arguments) is on an allow-list (`src/inputs/narrow/`: `lists.rs`, `trust.rs`, `commands.rs`): a program that starts
-  nothing else and doesn't read the whole checkout, a family's command that runs no project code, a family's build or
-  test command (trusted to stay in its family, known problem 53), a package install whose every `package.json`
-  install script holds only such commands, or a root `package.json` script that does, hooks included
+  nothing else and doesn't read the whole checkout, a family's command that runs no project code (a build, lint or
+  test command runs it, so it leaves the job alone), a package install whose every `package.json` install script
+  holds only such commands, or a root `package.json` script that does, hooks included
   (`scripts.rs`). Other jobs keep every family and get one warning (`narrow_inputs_left_a_job_alone`). Every
   `package.json` and `packageManager` follow the node family. `cigen explain` lists each family with its reason
   (`tests/narrow_inputs.rs`, `tests/narrow_inputs_default.rs`, `tests/narrow_inputs_reports.rs`).
@@ -1741,13 +1741,6 @@ What the code does today, checked against the code in December 2026. Where cigen
     as a writer (a build tool, a project script) can write a file a later command runs; and a write in one step is
     not known to the next. `scripts/corpus` measures what a change to the reader costs over checkouts of real
     projects (jobs that can skip, and why each other one always runs); it isn't run in CI.
-53. Under the top-level `narrow_inputs: true`, a toolchain's own build, lint and test commands are trusted to start
-    no other toolchain's tools (`src/inputs/narrow/trust.rs`): a `cargo build` whose `build.rs` runs `yarn`, a
-    `bundle exec rspec` whose specs compile assets with `yarn`, a `pip install .` or `uv sync` whose build backend
-    runs `cargo`, or a `pytest` that shells out, skips when that other toolchain's lockfile changes. The docs say so
-    in the key's first paragraph; `narrow_inputs: false` or `toolchains` on the job closes it. A job's own
-    `narrow_inputs: true` or `toolchains` goes further by design: it trusts the statement for every program. Its word
-    scan follows a script one level (a script that runs another script isn't read).
 
 ## Next
 

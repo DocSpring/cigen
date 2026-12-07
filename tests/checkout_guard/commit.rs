@@ -92,7 +92,9 @@ fn an_inherited_git_dir_never_makes_the_guard_check_another_checkout() {
     let (repo, first, second) = two_commits();
     let other = tempfile::tempdir().unwrap();
     let clone = other.path().join("clone");
-    let status = std::process::Command::new("git")
+    // Through cigen's git command, which drops an inherited GIT_DIR: inside a commit hook, clone
+    // would make the hook's repository the clone's.
+    let status = cigen::git::command(other.path())
         .args(["clone", "-q"])
         .arg(repo.path())
         .arg(&clone)

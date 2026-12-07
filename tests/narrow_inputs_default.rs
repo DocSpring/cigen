@@ -15,7 +15,8 @@ const PACKAGE: &str = r#"{ "scripts": {
   "build": "tsc",
   "prebuild": "bundle exec rake js:routes",
   "docs": "echo docs",
-  "postdocs": "cargo run --bin docs"
+  "site": "echo site",
+  "postsite": "cargo run --bin docs"
 } }
 "#;
 
@@ -93,7 +94,7 @@ fn a_package_script_is_read_like_a_step() {
         "pnpm wasm",
         "yarn native",
         "npm run build",
-        "yarn docs",
+        "yarn site",
         "yarn missing",
         "yarn eslint .",
         "cd web && npm run build",
@@ -189,33 +190,63 @@ fn an_action_or_group_cigen_does_not_know_keeps_every_lockfile() {
     );
 }
 
-/// The controls: commands cigen knows, and build and test commands it trusts to stay in their
-/// toolchain, narrow.
+/// A toolchain's build, lint or test command runs the project's own code (a `build.rs`, specs, a
+/// build backend), which may start another toolchain's tools: the default leaves its job alone,
+/// and a job's own statement narrows it.
+#[test]
+fn a_build_or_test_command_narrows_only_by_the_jobs_own_statement() {
+    for (command, family, dropped) in [
+        ("cargo test --workspace", "rust", "yarn.lock"),
+        ("cargo build --release", "rust", "yarn.lock"),
+        ("cargo nextest run", "rust", "yarn.lock"),
+        ("go test ./...", "go", "Cargo.lock"),
+        ("bundle exec rspec", "ruby", "yarn.lock"),
+        ("pytest -q", "python", "Gemfile.lock"),
+        ("pip install .", "python", "Cargo.lock"),
+        ("uv sync", "python", "Cargo.lock"),
+        ("tsc --noEmit", "node", "Gemfile.lock"),
+        ("vitest run", "node", "Gemfile.lock"),
+        ("eslint .", "node", "Gemfile.lock"),
+        ("yarn check", "node", "Cargo.lock"),
+    ] {
+        left_alone("", &run(command));
+        let stated = format!("toolchains: [{family}]\n");
+        assert!(
+            !moves(&repo(&stated, &run(command)), dropped),
+            "{command} with {stated}"
+        );
+    }
+}
+
+/// The controls: a job whose every command starts nothing else, or is a toolchain's command
+/// that runs no project code, narrows under the default.
 #[test]
 fn a_job_of_known_commands_narrows() {
     for (steps, kept, dropped) in [
         (
-            run("yarn install --immutable\nyarn lint"),
+            run("yarn install --immutable\nyarn docs"),
             "yarn.lock",
             "Gemfile.lock",
         ),
-        (run("yarn check"), "yarn.lock", "Cargo.lock"),
         (
-            run("bundle install\nbundle exec rspec"),
+            run("bundle install\nbundle check"),
             "Gemfile.lock",
             "yarn.lock",
         ),
         (
-            run("cargo fmt --check\ncargo test --workspace"),
+            run("cargo fmt --check\ncargo fetch"),
             "Cargo.lock",
             "yarn.lock",
         ),
-        (run("eslint ."), "yarn.lock", "Gemfile.lock"),
         (run("sudo -E bundle install"), "Gemfile.lock", "Cargo.lock"),
-        (run("/usr/bin/cargo build"), "Cargo.lock", "Gemfile.lock"),
-        (run("go test ./..."), "go.sum", "Cargo.lock"),
         (
-            "  - parallel:\n      - run: yarn install\n      - run: yarn lint\n".to_string(),
+            run("/usr/bin/cargo fmt --check"),
+            "Cargo.lock",
+            "Gemfile.lock",
+        ),
+        (run("go mod download"), "go.sum", "Cargo.lock"),
+        (
+            "  - parallel:\n      - run: yarn install\n      - run: yarn docs\n".to_string(),
             "yarn.lock",
             "Gemfile.lock",
         ),
@@ -261,6 +292,6 @@ fn package_json_follows_the_node_toolchain() {
 fn a_stated_job_reads_a_scripts_hooks() {
     let node = "toolchains: [node]\n";
     assert!(moves(&repo(node, &run("npm run build")), "Gemfile.lock"));
-    assert!(moves(&repo(node, &run("yarn docs")), "Cargo.lock"));
+    assert!(moves(&repo(node, &run("yarn site")), "Cargo.lock"));
     assert!(!moves(&repo(node, &run("yarn lint")), "Gemfile.lock"));
 }

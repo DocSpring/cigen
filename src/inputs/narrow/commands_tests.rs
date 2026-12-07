@@ -47,7 +47,7 @@ fn commands_that_start_nothing_are_fine() {
 }
 
 #[test]
-fn a_build_or_test_command_is_trusted_to_its_family() {
+fn a_build_or_test_command_runs_project_code() {
     for (command, family) in [
         ("cargo test --workspace", "rust"),
         ("cargo clippy --all-targets", "rust"),
@@ -66,7 +66,7 @@ fn a_build_or_test_command_is_trusted_to_its_family() {
         ("tsc --noEmit", "node"),
         ("bun test", "node"),
     ] {
-        assert_eq!(verdict(command), Verdict::Trusted(family), "{command}");
+        assert_eq!(verdict(command), Verdict::RunsProject(family), "{command}");
     }
 }
 

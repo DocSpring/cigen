@@ -1,8 +1,8 @@
 //! Each toolchain's own commands, for `super::commands::judge`: those that start no project
-//! code, and those that do (a build, a test run) and are trusted to stay in the toolchain.
+//! code, and those that do (a build, a test run), which the top-level default doesn't narrow.
 
-/// Each family's commands that start no project code, and those trusted to stay in the family
-/// (see [`Verdict::Trusted`]), as a program and its subcommand (`""` for any or none).
+/// Each family's commands that start no project code, and those that run it (see
+/// `Verdict::RunsProject`), as a program and its subcommands (`""` for any or none).
 pub(super) const FAMILY: &[(&str, &str, &[&str], &[&str])] = &[
     (
         "go",

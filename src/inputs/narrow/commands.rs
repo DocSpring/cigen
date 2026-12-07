@@ -8,8 +8,9 @@ pub(super) enum Verdict {
     /// It starts no tool of another toolchain.
     Fine,
     /// A toolchain's own build, install-the-project, lint or test command. It runs project code
-    /// (a `build.rs`, a spec, a build backend), which cigen trusts to stay in the family named.
-    Trusted(&'static str),
+    /// (a `build.rs`, a spec, a build backend), which may start another toolchain's tools, so
+    /// the default leaves its job alone; a job's own statement covers it.
+    RunsProject(&'static str),
     /// It runs the `package.json` script named.
     Script(String),
     /// A package install, which runs `package.json` lifecycle scripts.
@@ -142,7 +143,7 @@ pub(super) fn judge(command: &[String]) -> Verdict {
             Verdict::Fine
         };
     }
-    for (family, tool, fine, trusted) in FAMILY {
+    for (family, tool, fine, runs_project) in FAMILY {
         if *tool != program {
             continue;
         }
@@ -160,8 +161,8 @@ pub(super) fn judge(command: &[String]) -> Verdict {
         if listed(fine) && !project {
             return Verdict::Fine;
         }
-        if listed(trusted) || (listed(fine) && project && !trusted.is_empty()) {
-            return Verdict::Trusted(family);
+        if listed(runs_project) || (listed(fine) && project && !runs_project.is_empty()) {
+            return Verdict::RunsProject(family);
         }
     }
     unknown(command)

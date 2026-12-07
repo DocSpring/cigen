@@ -37,7 +37,7 @@ fn files() -> FixtureRepo {
         .write(".tool-versions", "nodejs 22\n")
         .write(
             "package.json",
-            "{ \"scripts\": { \"assets\": \"bundle exec rake assets\", \"test\": \"jest\" } }\n",
+            "{ \"scripts\": { \"assets\": \"bundle exec rake assets\", \"test\": \"echo testing\" } }\n",
         )
         .write("bin/rails", "#!/bin/sh\necho rails \"$@\"\n")
         .write("tools/build.sh", "yarn build\n")

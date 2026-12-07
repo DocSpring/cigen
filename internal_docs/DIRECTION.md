@@ -716,8 +716,9 @@ The rules, each erring towards including:
    parse: it only adds. There is no second shell reader.
 5. **The top-level `narrow_inputs: true` narrows only a job whose every command cigen knows**, by an allow-list of
    programs and subcommands (`src/inputs/narrow/`): one that starts nothing else, a family's command that runs no
-   project code, a family's build or test command (trusted to stay in its family: STATUS known problem 53), and a
-   package install or root `package.json` script whose own commands are all such. A job that runs anything else
+   project code (not a build or test command, which runs the project's), and a package install or root
+   `package.json` script whose own commands are all such. It narrows few jobs by design; per-job `toolchains` is
+   where the savings are. A job that runs anything else
    keeps every family, and validate and generate warn once, naming those jobs.
 
 Still to do: a `cigen analyze` rule (`lockfile-of-another-toolchain`) that suggests the key per job, and never the

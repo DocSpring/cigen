@@ -9,9 +9,9 @@
 
 ### Config
 
-- The top-level `narrow_inputs: true` narrows every job whose every command cigen knows: one that starts nothing
-  else, a toolchain's own command, or a `package.json` script made of those. It trusts a toolchain's build and test
-  commands (`cargo test`, `bundle exec rspec`, `pip install .`) to start no other toolchain's tools. A job that runs
-  anything else keeps every toolchain's files, and `cigen validate` and `cigen generate` name it in one warning,
-  `narrow_inputs_left_a_job_alone`.
+- The top-level `narrow_inputs: true` narrows only jobs that run none of the project's code: every command starts
+  nothing else, is a toolchain's command such as `cargo fmt` or `bundle install`, or is a `package.json` script made
+  of those. A build or test command (`cargo test`, `bundle exec rspec`, `pip install .`) leaves the job alone, so the
+  default narrows few jobs; `toolchains` on a job is how to narrow the rest. A job left alone keeps every toolchain's
+  files, and `cigen validate` and `cigen generate` name it in one warning, `narrow_inputs_left_a_job_alone`.
 - `cigen explain <job>` lists each toolchain, whether the job hashes its files, and why.

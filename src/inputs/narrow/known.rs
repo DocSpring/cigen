@@ -7,7 +7,6 @@ use super::Seen;
 use super::commands::Verdict;
 use super::scripts;
 use crate::schema::{CigenConfig, Job, Step};
-use std::collections::BTreeSet;
 
 /// Actions that run nothing of the project's: the checkout, caches, artifacts.
 const NEUTRAL_ACTIONS: &[&str] = &[
@@ -44,14 +43,9 @@ const NEUTRAL_STEPS: &[&str] = &[
     "store_test_results",
 ];
 
-/// The families the job's commands are trusted to stay in, each with the command (`cargo
-/// test`, `bundle exec rspec`: they run project code), or what the job runs that cigen
-/// doesn't know: the top-level default leaves such a job alone.
-pub(super) fn unknown(
-    config: &CigenConfig,
-    job: &Job,
-    seen: &Seen,
-) -> Result<Vec<(&'static str, String)>, String> {
+/// What the job runs that cigen doesn't know, or that runs project code (`cargo test`,
+/// `bundle exec rspec`), if anything: the top-level default leaves such a job alone.
+pub(super) fn unknown(config: &CigenConfig, job: &Job, seen: &Seen) -> Result<(), String> {
     if seen.unread {
         return Err("a script cigen can't read".to_string());
     }
@@ -66,8 +60,7 @@ pub(super) fn unknown(
     for step in &seen.steps {
         check_step(config, step)?;
     }
-    let trusted: BTreeSet<(&'static str, String)> = check.trusted.into_iter().collect();
-    Ok(trusted.into_iter().collect())
+    Ok(())
 }
 
 /// Whether `step` is one cigen knows: a `run` (its commands are judged), an action or a

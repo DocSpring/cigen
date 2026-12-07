@@ -368,10 +368,9 @@ a job that only runs `cargo`. A job that states its toolchains hashes only their
 lockfile changes. **The statement is yours to get right:** cigen adds a toolchain whose command it finds in the job's
 steps, but it can't see what a program starts. A Rails job with `toolchains: [ruby]` whose step is
 `bin/rails assets:precompile` skips when `yarn.lock` changes, although the task runs `yarn`: write
-`toolchains: [ruby, node]` there. The top-level `narrow_inputs: true` narrows only jobs whose every command cigen knows,
-and it **trusts a toolchain's own build and test commands to start no other toolchain's tools**: a `cargo build` whose
-`build.rs` runs `yarn`, a `bundle exec rspec` whose specs compile assets with `yarn`, or a `pip install .` whose build
-backend runs `cargo` skips when that other lockfile changes. Set `narrow_inputs: false` or `toolchains` on such a job.
+`toolchains: [ruby, node]` there. The same goes for a toolchain's own build and test commands, which run the project's
+code: a `cargo build` whose `build.rs` runs `yarn`, a `bundle exec rspec` whose specs compile assets with `yarn`, or a
+`pip install .` whose build backend runs `cargo` skips when that other lockfile changes, unless `toolchains` lists it.
 
 ```yaml
 # cigen.yml
@@ -430,28 +429,28 @@ script's `pre` and `post` hooks are read with it.
 ### The top-level default
 
 The top-level `narrow_inputs: true` is a default for every job, and it is more careful, because nobody stated anything
-about any one job. It narrows a job only when cigen knows every command the job runs:
+about any one job: **it narrows few jobs, by design**. Stating `toolchains` on a job is how to get the savings. It
+narrows a job only when every command the job runs is one that runs none of the project's code:
 
 - a command that starts nothing else (`echo`, `cp`, `curl`, `tar`, `git fetch`), unless it reads the whole checkout
   (`tar czf src.tgz .`, `grep -r`, `cp -r .`, `cat *.lock`);
 - a toolchain's command that runs no project code (`cargo fmt`, `bundle install`, `pip install ruff`, `go mod download`,
   `corepack enable`, `terraform fmt`);
-- a toolchain's build, lint or test command, trusted to stay in its toolchain as the first paragraph says:
-  `cargo build`, `check`, `clippy`, `test`, `doc`, `bench`, `nextest` and `install`; `bundle exec` or bare `rspec` and
-  `rubocop`; `pytest`, `ruff`, `black`, `mypy`, `flake8`, `pip install .` or `-r`, `uv sync`, `poetry install`;
-  `go build`, `test`, `vet` and `install`; `eslint`, `prettier`, `stylelint`, `tsc`, `jest`, `vitest`, `bun test`;
 - a package install (`yarn install`, `npm ci`, `pnpm install`, the `node` module's own), when every `preinstall`,
   `install`, `postinstall` and `prepare` script in the project's `package.json` files holds only such commands;
 - a script of the root `package.json` (`yarn lint`, `npm run build`, `npm test`), when it and its `pre` and `post`
   hooks hold only such commands.
 
-A job that runs anything else keeps every toolchain: a project script, `make`, `bin/rails`, `bundle exec rake`, an
-interpreter on a file or module (`ruby x.rb`, `python -m tox`, `node x.js`), `cargo run`, `cargo xtask`, `go run`,
-`go generate`, `sed`, a package script after a `cd`, under a `working-directory`, with `--prefix` or `--filter`, or in
-a workspace, `npx` or `yarn` of a program that isn't listed above, a local action, an action or CircleCI step cigen
-doesn't know, or a script the [strict grammar](#known-gaps) doesn't read. `cigen validate` and `cigen generate` warn
-once, naming those jobs and why (`narrow_inputs_left_a_job_alone`). State `toolchains` or `narrow_inputs: true` on such
-a job to narrow it, or `narrow_inputs: false` to keep every toolchain and take it out of the warning.
+A job that runs anything else keeps every toolchain: a toolchain's build, lint or test command (`cargo build`, `check`,
+`clippy`, `test`, `nextest`; `rspec`, `rubocop`; `pytest`, `ruff`, `mypy`, `pip install .` or `-r`, `uv sync`, `poetry
+install`; `go build`, `test`, `vet`; `eslint`, `prettier`, `tsc`, `jest`, `vitest`, `bun test`), a project script,
+`make`, `bin/rails`, `bundle exec rake`, an interpreter on a file or module (`ruby x.rb`, `python -m tox`, `node x.js`),
+`cargo run`, `cargo xtask`, `go run`, `go generate`, `sed`, a package script after a `cd`, under a `working-directory`,
+with `--prefix` or `--filter`, or in a workspace, `npx` or `yarn` of a program that isn't listed above, a local action,
+an action or CircleCI step cigen doesn't know, or a script the [strict grammar](#known-gaps) doesn't read. `cigen
+validate` and `cigen generate` warn once, naming those jobs and why (`narrow_inputs_left_a_job_alone`). State
+`toolchains` or `narrow_inputs: true` on such a job to narrow it, or `narrow_inputs: false` to keep every toolchain and
+take it out of the warning.
 
 `narrow_inputs: false` with a `toolchains` list is an error, as is an empty list, a toolchain listed twice or one
 cigen doesn't know. Turning either key

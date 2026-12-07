@@ -80,11 +80,9 @@ pub fn choose(config: &CigenConfig, job: &Job, seen: &Seen) -> Narrowing {
     let stated = job.narrow_inputs == Some(true)
         || (job.narrow_inputs.is_none() && !job.toolchains.is_empty());
     let by_default = config.narrow_inputs && job.narrow_inputs.is_none() && !stated;
-    let (kept, trusted) = match by_default.then(|| unknown(config, job, seen)) {
-        Some(Err(why)) => (Some(why), Vec::new()),
-        Some(Ok(trusted)) => (None, trusted),
-        None => (None, Vec::new()),
-    };
+    let kept = by_default
+        .then(|| unknown(config, job, seen).err())
+        .flatten();
     let narrowed = stated || (by_default && kept.is_none());
     let mut used: BTreeMap<&str, String> = BTreeMap::new();
     for module in &job.modules {
@@ -103,18 +101,6 @@ pub fn choose(config: &CigenConfig, job: &Job, seen: &Seen) -> Narrowing {
         for (family, found) in scan(&seen.texts) {
             used.entry(family).or_insert(found);
         }
-    }
-    // Under the default, a build or test command runs project code cigen trusts to start no
-    // other toolchain's tool: say so where the user reads why.
-    for (family, command) in trusted {
-        let trust = format!("`{command}` is trusted to start only {family} tools");
-        used.entry(family)
-            .and_modify(|reason| {
-                if !reason.contains("trusted") {
-                    *reason = format!("{reason}; {trust}");
-                }
-            })
-            .or_insert(trust);
     }
     let every = match (&kept, job.narrow_inputs) {
         (Some(why), _) => {

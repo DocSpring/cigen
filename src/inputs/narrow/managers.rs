@@ -44,7 +44,7 @@ pub(super) fn manager(program: &str, args: &[String], command: &[String]) -> Ver
             Some(name) => Verdict::Script(name.clone()),
             None => Verdict::Fine,
         },
-        "test" if program == "bun" => Verdict::Trusted("node"),
+        "test" if program == "bun" => Verdict::RunsProject("node"),
         name @ ("test" | "start" | "stop" | "restart") => Verdict::Script(name.to_string()),
         "t" if program == "npm" => Verdict::Script("test".to_string()),
         sub if MANAGER_FINE.contains(&sub) => Verdict::Fine,

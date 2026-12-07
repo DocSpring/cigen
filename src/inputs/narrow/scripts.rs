@@ -16,8 +16,6 @@ const SKIPPED: &[&str] = &["node_modules", "target"];
 
 pub(super) struct Check<'a> {
     seen: &'a Seen<'a>,
-    /// Each trusted command with its family.
-    pub trusted: Vec<(&'static str, String)>,
     /// The scripts being read or read already.
     visited: BTreeSet<String>,
     installs: bool,
@@ -27,7 +25,6 @@ impl<'a> Check<'a> {
     pub fn new(seen: &'a Seen<'a>) -> Self {
         Self {
             seen,
-            trusted: Vec::new(),
             visited: BTreeSet::new(),
             installs: false,
         }
@@ -42,10 +39,12 @@ impl<'a> Check<'a> {
         match verdict {
             Verdict::Fine => Ok(()),
             Verdict::Unknown(why) => Err(why),
-            Verdict::Trusted(family) => {
+            Verdict::RunsProject(family) => {
                 let shown: Vec<&str> = command.iter().take(2).map(String::as_str).collect();
-                self.trusted.push((family, shown.join(" ")));
-                Ok(())
+                Err(format!(
+                    "it runs `{}`, which runs the project's own code (a build script, tests, a build backend) that may start a tool of a toolchain other than {family}",
+                    shown.join(" ")
+                ))
             }
             Verdict::Script(name) => self.script(&name),
             Verdict::Install => self.install(),
