@@ -1,3 +1,4 @@
+mod analyze;
 mod check_toolchains;
 mod expand;
 mod explain;
@@ -19,6 +20,7 @@ mod unclaimed;
 mod unplanned;
 mod validate;
 
+pub use analyze::{AnalyzeArgs, analyze_command};
 pub use check_toolchains::{CheckToolchainsArgs, check_toolchains_command};
 pub use expand::{DocumentFormat, ExpandArgs, expand_command};
 pub use explain::{ExplainArgs, explain_command};

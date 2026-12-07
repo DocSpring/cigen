@@ -14,6 +14,7 @@
 //! - Under a plan, the job hashes the commits its plan resolved (`CIGEN_ACTION_REFS`), so the
 //!   plan's hash and the job's are the same even if a ref moves in between.
 
+mod by_key;
 mod ls_refs;
 
 use super::{Resolution, Source, fixed, unresolved};
@@ -44,6 +45,8 @@ thread_local! {
     /// Whether a ref was resolved from a server, not taken from the plan.
     static SELF_RESOLVED: Cell<bool> = const { Cell::new(false) };
 }
+
+pub use by_key::{commit_now, moved_since_plan};
 
 /// Runs `f` with the commits a planner resolved action refs to (`owner/repo@ref` → commit).
 pub fn with_planned_action_refs<T>(refs: BTreeMap<String, String>, f: impl FnOnce() -> T) -> T {
@@ -155,31 +158,6 @@ fn live(key: &str, repository: &str, reference: &str, name: &str) -> Resolution 
             resolution
         }
     }
-}
-
-/// Checks, after the runner downloaded the job's actions, that each ref its plan handed it
-/// (`owner/repo@ref` → commit) still points to the plan's commit, asking the server again. A
-/// message for each that moved or can't be checked: the job may have run other code than its
-/// hash covers, so it mustn't record a pass.
-pub fn moved_since_plan(planned: &BTreeMap<String, String>) -> Vec<String> {
-    planned
-        .iter()
-        .filter_map(|(key, commit)| {
-            let looked_up = match key.rsplit_once('@') {
-                Some((repository, reference)) => cached(key, repository, reference),
-                None => Err("it isn't `owner/repo@ref`".to_string()),
-            };
-            match looked_up {
-                Ok(now) if now.eq_ignore_ascii_case(commit) => None,
-                Ok(now) => Some(format!(
-                    "action `{key}` moved from {commit}, the commit its plan hashed, to {now}, which the job may have run"
-                )),
-                Err(error) => Some(format!(
-                    "can't check that action `{key}` still points to {commit}, the commit its plan hashed ({error})"
-                )),
-            }
-        })
-        .collect()
 }
 
 fn note(key: &str, commit: &str) {

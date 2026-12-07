@@ -23,6 +23,8 @@ use crate::schema::{Job, Replaced, TemplateOrigin};
 use serde_yaml::{Mapping, Value};
 use std::collections::{BTreeMap, BTreeSet};
 
+mod empty;
+mod extended;
 mod merge;
 
 pub const MAP_KEYS: &[&str] = &["env", "github", "circleci", "checkout"];
@@ -30,7 +32,14 @@ pub const SCALAR_KEYS: &[&str] = &["image", "runner_platform", "always_run", "sk
 pub const JOINED_KEYS: &[&str] = &["inputs", "services", "after"];
 pub const ONE_PLACE_KEYS: &[&str] = &["modules", "artifacts"];
 /// Job keys a template can't hold.
-pub const JOB_ONLY_KEYS: &[&str] = &["needs", "matrix", "steps", "run_if_flag", "extends"];
+pub const JOB_ONLY_KEYS: &[&str] = &[
+    "needs",
+    "matrix",
+    "steps",
+    "toolchains",
+    "run_if_flag",
+    "extends",
+];
 
 /// The code of the warning about a template no job extends.
 pub const UNUSED_WARNING_CODE: &str = "unused_template";
@@ -39,6 +48,8 @@ pub const UNUSED_WARNING_CODE: &str = "unused_template";
 #[derive(Default)]
 pub struct Templates {
     by_name: BTreeMap<String, Mapping>,
+    /// The templates defined with errors, which are reported where they're defined.
+    refused: BTreeSet<String>,
 }
 
 impl Templates {
@@ -75,6 +86,7 @@ impl Templates {
                 }
             } else {
                 errors.extend(found);
+                templates.refused.insert(name);
             }
         }
         templates
@@ -95,72 +107,40 @@ impl Templates {
         let Value::Mapping(own) = job else {
             return Ok((job, Vec::new()));
         };
+        let templated = if own.contains_key("extends") {
+            empty::Templated::Extends
+        } else {
+            empty::Templated::No
+        };
+        // Reported with the job's other problems, not instead of them.
+        let mut errors = empty::check(&own, document, at, ErrorCode::InvalidValue, templated);
         let Some(extends) = own.get("extends") else {
-            return Ok((Value::Mapping(own), Vec::new()));
+            return if errors.is_empty() {
+                Ok((Value::Mapping(own), Vec::new()))
+            } else {
+                Err(errors)
+            };
         };
         let mut key = at.to_vec();
         key.push("extends");
-        let names = self.extended(extends, document, &key)?;
+        let names = match self.extended(extends, document, &key) {
+            Ok(names) => names,
+            Err(found) => {
+                errors.extend(found);
+                return Err(errors);
+            }
+        };
         let layers: Vec<(String, &Mapping)> = names
             .iter()
             .map(|name| (format!("template {name}"), &self.by_name[name]))
             .collect();
-        merge::merge(&layers, own, document, at)
-    }
-
-    /// The template names `extends` lists, each defined and listed once.
-    fn extended(
-        &self,
-        extends: &Value,
-        document: &Document,
-        at: &[&str],
-    ) -> Result<Vec<String>, Vec<ConfigError>> {
-        let names: Vec<String> = match extends {
-            Value::String(name) => vec![name.clone()],
-            Value::Sequence(items) => items
-                .iter()
-                .map(|item| item.as_str().map(str::to_string))
-                .collect::<Option<_>>()
-                .ok_or_else(|| vec![error(document, at, "`extends` lists template names: text")])?,
-            _ => {
-                return Err(vec![error(
-                    document,
-                    at,
-                    "`extends` takes a template name or a list of them",
-                )]);
+        match merge::merge(&layers, own, document, at) {
+            Ok(merged) if errors.is_empty() => Ok(merged),
+            Ok(_) => Err(errors),
+            Err(found) => {
+                errors.extend(found);
+                Err(errors)
             }
-        };
-        let mut errors = Vec::new();
-        if names.is_empty() {
-            errors.push(
-                error(document, at, "`extends: []` names no template")
-                    .suggest("Name the templates the job takes, or remove `extends`."),
-            );
-        }
-        let mut seen = BTreeSet::new();
-        for name in &names {
-            if !seen.insert(name) {
-                errors.push(error(
-                    document,
-                    at,
-                    format!("`extends` names template `{name}` twice"),
-                ));
-            } else if !self.by_name.contains_key(name) {
-                let known: Vec<&str> = self.by_name.keys().map(String::as_str).collect();
-                errors.push(
-                    error(document, at, format!("`extends` names template `{name}`, which `templates` doesn't define (or defines with errors)"))
-                        .suggest(if known.is_empty() {
-                            "Define it under the top-level `templates:`, or in `.cigen/templates/<name>.yml`.".to_string()
-                        } else {
-                            format!("Templates: {}.", known.join(", "))
-                        }),
-                );
-            }
-        }
-        if errors.is_empty() {
-            Ok(names)
-        } else {
-            Err(errors)
         }
     }
 }
@@ -217,6 +197,13 @@ fn check(name: &str, value: &Value, document: &Document, at: &[&str]) -> Vec<Con
             );
         }
     }
+    errors.extend(empty::check(
+        mapping,
+        document,
+        at,
+        ErrorCode::InvalidTemplate,
+        empty::Templated::Template,
+    ));
     if errors.is_empty() {
         errors.extend(check_values(name, mapping, document, at));
     }

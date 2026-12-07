@@ -103,6 +103,11 @@ enum Commands {
         #[command(flatten)]
         args: commands::ValidateArgs,
     },
+    /// Report the CI best practices the repository's CI has and misses, with fixes for agents
+    Analyze {
+        #[command(flatten)]
+        args: commands::AnalyzeArgs,
+    },
 }
 
 impl Commands {
@@ -114,6 +119,7 @@ impl Commands {
             Commands::Plan { args } => args.format,
             Commands::Replay { args } => args.format,
             Commands::Validate { args } => args.format,
+            Commands::Analyze { args } => args.format,
             Commands::Unclaimed { args } => args.format,
             Commands::Modules { command } => command.format(),
             Commands::Expand { args } if args.format == commands::DocumentFormat::Json => {
@@ -173,6 +179,7 @@ fn run(cli: Cli) -> Result<bool> {
         Some(Commands::Flags { args }) => commands::flags_command(args)?,
         Some(Commands::Replay { args }) => commands::replay_command(args)?,
         Some(Commands::Validate { args }) => return commands::validate_command(args),
+        Some(Commands::Analyze { args }) => return commands::analyze_command(args),
         Some(Commands::Unclaimed { args }) => return commands::unclaimed_command(args),
         Some(Commands::CheckToolchains { args }) => {
             return commands::check_toolchains_command(args);

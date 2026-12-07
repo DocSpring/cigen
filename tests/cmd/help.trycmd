@@ -19,6 +19,7 @@ Commands:
   check-toolchains  Check a job installed the Rust toolchains its hash covered, before it records its pass
   unclaimed         List the tracked files no job's hash reads, so a missing input shows before it skips a job
   validate          Check the config and list every problem in it
+  analyze           Report the CI best practices the repository's CI has and misses, with fixes for agents
   help              Print this message or the help of the given subcommand(s)
 
 Options:
@@ -138,10 +139,10 @@ Options:
           The Node releases the planner resolved this job's loose Node versions to, as JSON (`{"22": "v22.12.0"}`). The job hashes and installs those rather than a release published since. Empty means no plan
       --rust-channels <RUST_CHANNELS>
           The checksums the planner resolved this job's Rust channels to, as JSON (`{"stable": "<sha256>"}`). The job hashes those rather than fetching the channels, so only the plan needs to reach the dist server. Empty means no plan. Without it, `--job` reads `CIGEN_RUST_CHANNELS`
-  -v, --verbose...
-          Enable verbose output (use -vv for debug output)
       --toolchains <FILE>
           Write the checksum each of the job's own Rust channels resolved to here, as JSON, for `cigen check-toolchains` to compare with the toolchains the job installs
+  -v, --verbose...
+          Enable verbose output (use -vv for debug output)
   -h, --help
           Print help
 
@@ -198,10 +199,10 @@ Options:
           Write each `--github-job`'s hash to $GITHUB_OUTPUT as `hash_<name>`
       --github-decide
           Write `plan_<name>=run|skip` to $GITHUB_OUTPUT for each `--github-job`, from the `--hit`s
-  -v, --verbose...
-          Enable verbose output (use -vv for debug output)
       --github-job <NAME[:ID][=DIGEST]>
           A planned job: `<generated name>:<config id>`, then `=<modules digest>` if its hash step passes one. `--github-decide` needs only the name
+  -v, --verbose...
+          Enable verbose output (use -vv for debug output)
       --github-matrix <NAME=JSON>
           The matrix entry of a planned job that is one instance of a cigen `matrix:` job: `<name>=<entry as JSON>`, as its hash step passes it to `cigen hash --matrix`
       --hit <NAME=VALUE>
@@ -236,5 +237,26 @@ Options:
           Run locally: the plan's format [default: text] [possible values: text, json]
   -h, --help
           Print help
+
+$ cigen analyze --help
+? success
+Report the CI best practices the repository's CI has and misses, with fixes for agents
+
+Usage: cigen analyze [OPTIONS]
+
+Options:
+      --base-dir <BASE_DIR>  The repository root [default: .]
+      --format <FORMAT>      Output format: JSON is the contract for coding agents (findings, edits, prompts, checks) [default: text] [possible values: text, json]
+      --rule <RULES>         Run only this rule (repeatable)
+      --path <PATH>          Report only findings in this workflow file (relative to the root); an error when it names no workflow file
+      --finding <ID>         Report only this finding, by id (repeatable): each finding's `verify` runs it
+      --baseline <BASELINE>  The baseline of accepted findings [default: .cigen/analyze-baseline.yml, when it exists]
+      --write-baseline       Write every current finding into the baseline (keeping accepted ones' reasons)
+      --prune                With --write-baseline, drop the entries of the rules that ran that no finding matches any more. It checks every workflow, so it can't be combined with --path or --finding
+      --fail-on-new          Exit 1 when there's a finding the baseline doesn't accept, or a workflow file cigen couldn't read
+      --fix <ID>             Apply these findings' edits (by id); `pin` edits resolve the action's ref over the network
+      --fix-safe             Apply every new finding's edits whose rule is high confidence and keeps assurance
+  -v, --verbose...           Enable verbose output (use -vv for debug output)
+  -h, --help                 Print help
 
 ```

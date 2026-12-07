@@ -23,7 +23,8 @@ pre-commit:
               - text
             stage_fixed: true
           - run: pnpm exec ultracite fix {staged_files}
-            exclude: "^schemas/v1/"
+            # Generated: they must stay exactly what their tests write.
+            exclude: "^(schemas/v1|tests/golden)/"
             glob:
               - "*.js"
               - "*.jsx"
