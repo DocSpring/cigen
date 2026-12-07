@@ -128,6 +128,8 @@ impl InputList {
         for (key, value) in mapping {
             match key.as_str() {
                 Some("include") => list.include = globs("include", value)?,
+                // `exclude:` with no value has always meant no excludes.
+                Some("exclude") if value.is_null() => {}
                 Some("exclude") => exclude = Some(globs("exclude", value)?),
                 _ => {
                     let key = show(key);

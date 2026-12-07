@@ -203,7 +203,13 @@ fn push_pattern(
         1 => count.push_str(", 1 submodule"),
         n => count.push_str(&format!(", {n} submodules")),
     }
-    let removed: usize = pattern.excluded.iter().map(|e| e.files.len()).sum();
+    // A file two excludes both match counts once.
+    let removed = pattern
+        .excluded
+        .iter()
+        .flat_map(|e| &e.files)
+        .collect::<std::collections::BTreeSet<_>>()
+        .len();
     if !pattern.excluded.is_empty() {
         count.push_str(&format!("; {removed} excluded"));
     }

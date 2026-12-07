@@ -113,10 +113,12 @@ A list's files are its includes' files minus its excludes' files. Excluding ever
 `plugins/**`) is safer than listing what's left: a new top-level directory is an input as soon as it exists, where a
 written-out list would miss it until someone adds it.
 
-- **Anchor your excludes.** An exclude follows the same glob rules as an include (the table above), so one with no `/`
-  matches at any depth: `exclude: ['docs']` also drops `src/app/docs/helper.rb`, and a change there skips the job. For
-  an include, matching more is the safe side; for an exclude it's the risky one. Write `/docs` or `docs/**` for the
-  root's `docs/` only, and keep a bare name (`*.md`, `.DS_Store`) for files you mean to drop everywhere.
+- **Anchor your excludes.** An exclude follows the same glob rules as an include (the table above), so one with no `/`,
+  or only a trailing one, matches at any depth: `exclude: ['docs']` and `exclude: ['docs/']` also drop
+  `src/app/docs/helper.rb`, and a change there skips the job. Unlike gitignore, `docs/` also drops a plain file named
+  `docs` (`src/docs`). For an include, matching more is the safe side; for an exclude it's the risky one. Write `/docs`
+  or `docs/**` for the root's `docs/` only, and keep a bare name (`*.md`, `.DS_Store`) for files you mean to drop
+  everywhere.
 - **No order.** An exclude never re-includes, and the order of the globs means nothing.
 - **Scope.** An exclude applies to everything in the list it's written in. A group's exclude removes files only from
   that group's includes, so `['@core', 'plugins/chat/**']` keeps `plugins/chat/`. A job's exclude removes files from

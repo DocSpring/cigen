@@ -131,14 +131,24 @@ fn job_warnings(job_id: &str, job: &JobHash) -> Vec<String> {
         }));
     let mut warned = BTreeSet::new();
     for (path, why) in derived {
-        for ((from, pattern), files) in &removed {
-            if files.contains(path) && warned.insert(path) {
-                out.push(format!(
-                    "job `{job_id}`: exclude `{pattern}` (in {from}) covers `{path}`, which the \
-                     job derives ({why}), so it stays an input; narrow the exclude to say so"
-                ));
-            }
+        // Every exclude that covers the file, not just the first.
+        let covering: Vec<String> = removed
+            .iter()
+            .filter(|(_, files)| files.contains(path))
+            .map(|((from, pattern), _)| format!("`{pattern}` (in {from})"))
+            .collect();
+        if covering.is_empty() || !warned.insert(path) {
+            continue;
         }
+        let (excludes, cover, them) = match covering.len() {
+            1 => ("exclude", "covers", "the exclude"),
+            _ => ("excludes", "cover", "the excludes"),
+        };
+        out.push(format!(
+            "job `{job_id}`: {excludes} {} {cover} `{path}`, which the job derives ({why}), so it \
+             stays an input; narrow {them} to say so",
+            covering.join(" and ")
+        ));
     }
     out
 }
