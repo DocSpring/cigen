@@ -1,8 +1,8 @@
 //! The first review of #244's fix found ways around its own rules, each a false skip: a loop or
 //! function that runs a command before the write it repeats, a write that leaves the project or
 //! replaces a program outside it, git's own configuration, and variables the first list missed.
-//! Each job must now always run. The controls (GitHub's output files unquoted, a temporary
-//! file, a file in the home directory, an install directory in the checkout) keep skipping.
+//! Each job must now always run. The controls (GitHub's output files unquoted, a log in the
+//! project, an install directory in the checkout) keep skipping.
 
 mod support;
 
@@ -10,8 +10,8 @@ use support::working_directory::{
     always_runs_because, block_step, editing_the_script_reruns, fixture,
 };
 
-const UNNAMED: &str = "a file a program reads unnamed";
-const CANT_NAME: &str = "a file cigen can't name";
+const UNNAMED: &str = "a file a program may read";
+const CANT_NAME: &str = "a file a program may read";
 
 fn always_runs(command: &str, why: &str) {
     always_runs_because(&fixture("", "", &block_step(command)), why);
@@ -37,7 +37,7 @@ fn a_loop_that_writes_a_makefile_after_running_make() {
 fn a_loop_that_runs_a_file_it_writes_later() {
     always_runs(
         "for i in 1 2; do\n  sh gen.sh || true\n  printf 'sh tools/%s\\n' check.sh > gen.sh\ndone",
-        "a file the step wrote",
+        "a write to a file a program may read",
     );
 }
 
@@ -46,7 +46,7 @@ fn a_loop_that_runs_a_file_it_writes_later() {
 fn a_function_called_after_a_write() {
     always_runs(
         "run() { sh gen.sh; }\nprintf 'sh tools/%s\\n' check.sh > gen.sh\nrun",
-        "a function called after a write",
+        "a write to a file a program may read",
     );
 }
 
@@ -107,15 +107,16 @@ fn more_variables_that_run_a_script() {
     );
 }
 
-/// Writes cigen can name, and an install directory in the checkout, keep the job skipping.
+/// Writes to GitHub's files and to logs in the project, and an install directory in the checkout,
+/// keep the job skipping.
 #[test]
 fn common_writes_and_settings_still_skip() {
     for command in [
         "echo done=1 >> $GITHUB_OUTPUT\nsh tools/check.sh",
         "echo '## done' >> $GITHUB_STEP_SUMMARY || true\nsh tools/check.sh",
-        "echo x > \"$RUNNER_TEMP/x.txt\"\nsh tools/check.sh",
-        "echo x > /tmp/x.txt\nsh tools/check.sh",
-        "echo x > \"$HOME/out.log\"\nsh tools/check.sh",
+        "echo x > \"$GITHUB_WORKSPACE/out.log\"\nsh tools/check.sh",
+        "cargo test 2>&1 | tee test.log\nsh tools/check.sh",
+        "echo x > /dev/null\nsh tools/check.sh",
         "BUNDLE_PATH=$PWD/vendor/bundle sh tools/check.sh",
         "TZ=Europe/London sh tools/check.sh",
     ] {

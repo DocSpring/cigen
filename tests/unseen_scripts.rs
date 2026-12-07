@@ -11,7 +11,7 @@ use support::working_directory::{always_runs_because, block_step, fixture, step}
 
 const PATH: &str = "a change to `PATH`";
 const PROGRAM: &str = "a variable naming a program another one runs";
-const UNNAMED: &str = "a file a program reads unnamed";
+const UNNAMED: &str = "a file a program may read";
 
 /// `$HOME/work/<repo>/<repo>` is where GitHub's hosted runners check out: on `PATH`, it runs
 /// the project's scripts by name.
@@ -67,7 +67,7 @@ fn a_write_to_a_target_cigen_cant_see() {
             "",
             &block_step("T=gen.sh\nprintf 'sh tools/%s\\n' check.sh > $T\nsh gen.sh"),
         ),
-        "a write to a file cigen can't name",
+        "a write to a file a program may read",
     );
 }
 
@@ -83,7 +83,7 @@ fn a_write_into_the_workspace_then_run() {
                 "printf 'sh tools/%s\\n' check.sh > \"$GITHUB_WORKSPACE/gen.sh\"\nsh gen.sh",
             ),
         ),
-        "a file the step wrote",
+        "a write to a file a program may read",
     );
 }
 

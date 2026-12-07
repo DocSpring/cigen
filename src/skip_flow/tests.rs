@@ -103,6 +103,35 @@ fn a_job_whose_need_always_runs_always_runs() {
     assert_eq!(skip_flow(&config, "lint", "github"), Ok(()));
 }
 
+/// `always_run` takes away only the job's own skip flow: it still has a hash, so the jobs that
+/// need it keep theirs. A need of its own that always runs still reaches them through it.
+#[test]
+fn always_run_stops_only_its_own_skip() {
+    let mut build = job(&["src/**"]);
+    build.always_run = true;
+    let mut late = needing(&["src/**"], &["floating"]);
+    late.always_run = true;
+    let config = config(vec![
+        ("build", build),
+        ("test", needing(&["tests/**"], &["build"])),
+        ("floating", job(&[])),
+        ("late", late),
+        ("report", needing(&["docs/**"], &["late"])),
+    ]);
+    assert_eq!(
+        skip_flow(&config, "build", "github"),
+        Err(AlwaysRuns::Configured)
+    );
+    assert_eq!(skip_flow(&config, "test", "github"), Ok(()));
+    for id in ["late", "report"] {
+        assert_eq!(
+            skip_flow(&config, id, "github"),
+            Err(AlwaysRuns::NeedAlwaysRuns),
+            "{id}"
+        );
+    }
+}
+
 /// Every job takes cigen from the `cigen_install` job in job mode, so needing it doesn't
 /// stop a job skipping.
 #[test]

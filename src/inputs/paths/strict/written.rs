@@ -1,13 +1,15 @@
-//! Files a step writes and then runs: a script built with `echo`, `printf` or `tee` (`echo "sh
-//! tools/$S.sh" > gen.sh; sh gen.sh`) runs text cigen never sees. The grammar keeps the literal
-//! targets of output redirections and `tee`, and refuses a later command that names one unless
-//! it only reads or prints it.
+//! Files a step writes. A script built with `echo`, `printf` or `tee` (`echo "sh tools/$S.sh" >
+//! gen.sh; sh gen.sh`) runs text cigen never sees, and so does a program that reads a file the
+//! step wrote without being told (`make` reads `Makefile`, git `.git/config`, a variable naming
+//! `$RUNNER_TEMP/ci.mk`).
 //!
-//! Two writes it can't follow that way: one to a target it can't see (`> $T`, where `$T` may be
-//! `gen.sh`), and one to a file a program reads without being told ([`CONFIG_FILES`]: `make`
-//! reads `Makefile`, cargo `.cargo/config.toml`). After either, every later command but one that
-//! runs nothing is refused. GitHub's own files (`$GITHUB_OUTPUT` and its kin, and the
-//! `$GITHUB_ENV` lines `env_files` reads) are no such write.
+//! So writes are an allow-list. A write to a file cigen can prove no program reads to decide
+//! what to run leaves the commands after it alone: a log or report in the project
+//! ([`DATA_EXTENSIONS`], outside [`CONFIG_DIRECTORIES`]), a device, and GitHub's own files
+//! (`$GITHUB_OUTPUT` and its kin, and the `$GITHUB_ENV` lines `env_files` reads). After any other
+//! write (a script, a config file, anything outside the project, a target cigen can't see), every
+//! later command but one that runs nothing is refused. The grammar also keeps every literal
+//! target, and refuses a later command that names one unless it only reads or prints it.
 
 use super::Parser;
 use super::env_files::ENV_FILES;
@@ -16,58 +18,46 @@ use super::lex::{Redirect, Word};
 use super::programs::runner_file;
 use crate::inputs::paths::ROOT;
 
-/// Files a program reads without being named, where a step's write can make it run a script:
-/// build files (`make`, `just`, `task`, `rake`, cargo, Go, npm and its kin) and the
-/// configuration that sets what they run.
-const CONFIG_FILES: &[&str] = &[
-    "Makefile",
-    "makefile",
-    "GNUmakefile",
-    "justfile",
-    "Justfile",
-    ".justfile",
-    "Taskfile.yml",
-    "Taskfile.yaml",
-    "Rakefile",
-    "Cargo.toml",
-    "build.rs",
-    "rust-toolchain",
-    "rust-toolchain.toml",
-    "go.mod",
-    "go.work",
-    "package.json",
-    ".npmrc",
-    ".yarnrc",
-    ".yarnrc.yml",
-    "pnpm-workspace.yaml",
-    "pyproject.toml",
-    "setup.py",
-    "setup.cfg",
-    "tox.ini",
-    "conftest.py",
-    ".env",
-    ".envrc",
-    "Gemfile",
-    "mise.toml",
-    ".mise.toml",
-    ".tool-versions",
-    ".pnpmfile.cjs",
-    ".gitattributes",
+/// Why a command after a write that isn't [`harmless`] is refused.
+pub(super) const WRITE: &str = "a command after a write to a file a program may read (anything but a log or report in the project)";
+
+/// Extensions of files no program reads to decide what to run: logs, reports and data.
+const DATA_EXTENSIONS: &[&str] = &[
+    "log", "out", "txt", "csv", "tsv", "html", "htm", "md", "sarif", "lcov",
 ];
+
+/// Files with a data extension that a program reads unnamed all the same.
+const NOT_DATA: &[&str] = &["CMakeLists.txt", "requirements.txt", "constraints.txt"];
 
 /// Directories whose files configure a program: git's (`.git/config`, `.git/hooks/*`), cargo's,
 /// bundler's, and the tools that read `.config/`.
-const CONFIG_DIRECTORIES: &[&str] = &[".git", ".cargo", ".bundle", ".config", ".husky"];
+pub(super) const CONFIG_DIRECTORIES: &[&str] = &[".git", ".cargo", ".bundle", ".config", ".husky"];
 
-/// Whether writing `path` changes what a program runs without the step naming it again: a
-/// [`CONFIG_FILES`] name, or a file in one of [`CONFIG_DIRECTORIES`].
-fn configures_a_program(path: &str) -> bool {
-    CONFIG_FILES.contains(&file_name(path))
-        || path
-            .split('/')
-            .rev()
-            .skip(1)
-            .any(|directory| CONFIG_DIRECTORIES.contains(&directory))
+/// Whether a write to `path` (as [`Parser::named`] gives it) leaves every program alone: a
+/// device, or a log or report in the project, outside the directories that configure programs.
+fn harmless(path: &str) -> bool {
+    if path.starts_with("/dev/") {
+        return true;
+    }
+    let outside = path.starts_with("~/") || path.starts_with('$') || path.starts_with('/');
+    let in_config = path
+        .split('/')
+        .rev()
+        .skip(1)
+        .any(|directory| CONFIG_DIRECTORIES.contains(&directory));
+    let data = file_name(path)
+        .rsplit_once('.')
+        .is_some_and(|(stem, extension)| {
+            !stem.is_empty() && DATA_EXTENSIONS.contains(&extension.to_ascii_lowercase().as_str())
+        });
+    !outside && !in_config && data && !NOT_DATA.contains(&file_name(path))
+}
+
+/// Whether `path` is, or is in, one of [`CONFIG_DIRECTORIES`].
+pub(super) fn in_config_directory(path: &str) -> bool {
+    path.trim_start_matches("./")
+        .split('/')
+        .any(|part| CONFIG_DIRECTORIES.contains(&part))
 }
 
 /// GitHub's files for a step's outputs and summary, and the ones `env_files` reads.
@@ -127,7 +117,9 @@ impl Parser<'_> {
             .iter()
             .filter_map(|word| word.text.strip_prefix("of=").map(|text| (word, text)))
             .collect();
-        let targets: Vec<(&Word, &str)> = (redirects.iter().filter(|r| !r.reads))
+        // A descriptor (`>&2`) has no target.
+        let targets: Vec<(&Word, &str)> = (redirects.iter().filter(|r| r.writes))
+            .filter(|r| !r.target.text.is_empty())
             .map(|r| (&r.target, r.target.text.as_str()))
             .chain(tee.map(|word| (word, word.text.as_str())))
             .chain(dd)
@@ -139,13 +131,9 @@ impl Parser<'_> {
             .collect();
         if self.unseen_write.is_none() {
             self.unseen_write = targets.iter().find_map(|(word, path)| match path {
-                None if !runner_target(word) => {
-                    Some("a command after a write to a file cigen can't name")
-                }
-                Some(path) if configures_a_program(path) => {
-                    Some("a command after a write to a file a program reads unnamed")
-                }
-                _ => None,
+                _ if runner_target(word) => None,
+                Some(path) if harmless(path) => None,
+                _ => Some(WRITE),
             });
         }
         let written = targets
@@ -195,6 +183,67 @@ impl Parser<'_> {
         normalised(text)
     }
 
+    /// Refuses a command substitution after a write: its commands (`out=$(sh gen.sh)`,
+    /// `echo "$(make -s)"`, `$(f)`) run as any command does, but the grammar reads only the
+    /// text around them.
+    pub(super) fn check_substitutions(
+        &self,
+        words: &[Word],
+        redirects: &[Redirect],
+        at: usize,
+    ) -> Result<(), super::Refusal> {
+        if self.written.is_empty() && self.unseen_write.is_none() {
+            return Ok(());
+        }
+        let substitutes = |word: &Word| {
+            word.expansions.iter().any(|range| {
+                let text = &word.text[range.clone()];
+                text.starts_with("$(") || text.starts_with('`')
+            })
+        };
+        if words
+            .iter()
+            .chain(redirects.iter().map(|r| &r.target))
+            .any(substitutes)
+        {
+            return Err(("a command substitution after a write", at));
+        }
+        Ok(())
+    }
+
+    /// Refuses a write, while a command sent to the background may still run, to anything but
+    /// GitHub's files and a device: the command may run what the step writes after it in the
+    /// text (`sh gen.sh & printf … > gen.sh`).
+    pub(super) fn check_background_write(
+        &self,
+        name: Option<&str>,
+        args: &[Word],
+        redirects: &[Redirect],
+        at: usize,
+    ) -> Result<(), super::Refusal> {
+        if !self.background {
+            return Ok(());
+        }
+        let tee = (if name == Some("tee") { args } else { &[] })
+            .iter()
+            .filter(|word| !word.text.starts_with('-'));
+        let writes = redirects
+            .iter()
+            .filter(|r| r.writes && !r.target.text.is_empty())
+            .map(|r| &r.target)
+            .chain(tee)
+            .any(|word| {
+                !runner_target(word) && !word.text.trim_matches(['"', '\'']).starts_with("/dev/")
+            });
+        if writes {
+            return Err((
+                "a write while a command sent to the background may still run (add `wait` first)",
+                at,
+            ));
+        }
+        Ok(())
+    }
+
     /// The write cigen can't follow that keeps the command `name` from coming after it: any
     /// command but one that only reads or prints.
     pub(super) fn after_unseen_write(&self, name: &str) -> Option<&'static str> {
@@ -216,7 +265,7 @@ impl Parser<'_> {
             return false;
         }
         let names_one = |text: &str| {
-            text.split(|c: char| c.is_whitespace() || ";&|<>()".contains(c))
+            text.split(|c: char| c.is_whitespace() || ";&|<>()=:,".contains(c))
                 .any(|part| !part.is_empty() && self.written.iter().any(|w| w == file_name(part)))
         };
         std::iter::once(name)

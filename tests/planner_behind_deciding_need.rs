@@ -90,12 +90,6 @@ fn a_job_behind_a_deciding_need_skips_when_a_job_further_back_failed() {
         let fixed = run(&mut sim, &sha);
         assert_eq!(fixed.job("cigen_gate").result, Outcome::Success, "{fixed}");
         assert_eq!(fixed.job("report").result, Outcome::Success, "{fixed}");
-        if mid_if == "always()" {
-            // A downloader behind a left-out job that checks its own pass never records, and the
-            // next push then plan-skips `low` and runs `report` without its artifact: #284 fixes
-            // that, which isn't this check's.
-            continue;
-        }
         let again = run(&mut sim, &sha);
         assert_eq!(again.job("cigen_gate").result, Outcome::Success, "{again}");
         assert_eq!(again.job("report").result, Outcome::Skipped, "{again}");

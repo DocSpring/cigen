@@ -8,5 +8,6 @@ publish = false
 
 [dependencies]
 anyhow.workspace = true
+base64 = "0.22.1"
 cigen-mockci = { version = "0.1.0", path = "../mockci" }
 serde_json.workspace = true

@@ -16,11 +16,23 @@ impl Parser<'_> {
         let rooted = |text: &str| self.rules.rooted(text);
         let lead = words.iter().position(|word| !word.assignment);
         let Some(lead) = lead else {
-            // Only assignments: the shell keeps them, unless a later `export` hands them on.
+            // Only assignments: the shell keeps them, unless a later `export` hands them on, or
+            // an earlier one did (`export X; X=tools/x.sh`). `X+=.sh` appends, so its value is
+            // only part of what X holds.
             for word in words {
-                if let Some((name, value)) = word.text.split_once('=')
-                    && names_the_checkout(value, &rooted)
+                let Some((name, value)) = word.text.split_once('=') else {
+                    continue;
+                };
+                let name = name.trim_end_matches('+');
+                if self.exported.iter().any(|exported| exported == name)
+                    && !exported_safe(name, value, &rooted)
                 {
+                    return Err((
+                        "a variable a program reads set to a file that may be in the checkout",
+                        at,
+                    ));
+                }
+                if names_the_checkout(value, &rooted) {
                     self.path_values.push(name.to_string());
                 }
             }
@@ -32,8 +44,13 @@ impl Parser<'_> {
             .chain(if setter { &words[lead + 1..] } else { &[] });
         for word in handed_on {
             let refused = match word.text.split_once('=') {
-                Some((name, value)) => !exported_safe(name, value, &rooted),
-                None => self.path_values.contains(&word.text),
+                Some((name, value)) => !exported_safe(name.trim_end_matches('+'), value, &rooted),
+                None => {
+                    if setter && words[lead].text == "export" {
+                        self.exported.push(word.text.clone());
+                    }
+                    self.path_values.contains(&word.text)
+                }
             };
             if refused {
                 return Err((

@@ -34,7 +34,10 @@ pub(crate) fn marker_steps(job: &JobDefinition) -> Vec<Value> {
 }
 
 /// The gate's definition: `jobs` are the jobs it checks, with their container counts.
-pub(crate) fn gate_job(jobs: &[&JobDefinition]) -> Result<Value> {
+pub(crate) fn gate_job(
+    jobs: &[&JobDefinition],
+    context: &crate::context::CircleciContext,
+) -> Result<Value> {
     let list = jobs
         .iter()
         .map(|job| {
@@ -74,13 +77,13 @@ echo "Every job passed or was skipped because it already passed."
         Value::Sequence(vec![Value::Mapping(image)]),
     );
     job.insert("environment".into(), Value::Mapping(env));
-    job.insert(
-        "steps".into(),
-        Value::Sequence(vec![
-            single("attach_workspace", Value::Mapping(attach)),
-            run_step("Check every job passed", check, None),
-        ]),
-    );
+    let mut steps = vec![single("attach_workspace", Value::Mapping(attach))];
+    if let Some(store) = &context.store {
+        steps.push(crate::install::install_step(&context.version));
+        steps.push(crate::store::record_step(store));
+    }
+    steps.push(run_step("Check every job passed", check, None));
+    job.insert("steps".into(), Value::Sequence(steps));
     Ok(Value::Mapping(job))
 }
 

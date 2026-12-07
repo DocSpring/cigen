@@ -80,7 +80,6 @@ fn an_exported_value_may_not_name_a_file_in_the_checkout() {
         "owner/repo",
         "https://example.com/x.js",
         "$HOME/.cache/x",
-        "$RUNNER_TEMP/x.sh",
         "/usr/local/lib/x.so",
         "1.2.3",
         "$VERSION",
@@ -91,6 +90,7 @@ fn an_exported_value_may_not_name_a_file_in_the_checkout() {
         assert!(exported_safe("ANY", value, &rooted), "{value}");
     }
     for value in [
+        "$RUNNER_TEMP/x.sh",
         "./x.js",
         "--require ./x.js",
         "../x.py",

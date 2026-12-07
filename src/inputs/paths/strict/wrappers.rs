@@ -92,6 +92,11 @@ const PATHS: &[&str] = &[
     "NODE_PATH",
     "BUNDLE_GEMFILE",
     "NPM_CONFIG_USERCONFIG",
+    "NPM_CONFIG_GLOBALCONFIG",
+    "XDG_CONFIG_HOME",
+    "XDG_CONFIG_DIRS",
+    "XDG_DATA_HOME",
+    "XDG_DATA_DIRS",
 ];
 
 const FLAGS: &[&str] = &[
@@ -113,10 +118,17 @@ const FLAGS: &[&str] = &[
     "PERL5OPT",
     "JAVA_TOOL_OPTIONS",
     "_JAVA_OPTIONS",
+    "PYTEST_ADDOPTS",
+    "PYTEST_PLUGINS",
 ];
 
 /// What the variable `name` is to the programs that read it, if this module knows it.
 fn kind(name: &str) -> Option<Kind> {
+    // npm reads its settings from the environment in any case (`npm_config_userconfig`).
+    let upper = name.to_ascii_uppercase();
+    if upper.starts_with("NPM_CONFIG_") && upper != name {
+        return kind(&upper);
+    }
     let between = |start: &str, end: &str| {
         name.strip_prefix(start)
             .and_then(|rest| rest.strip_suffix(end))
@@ -128,6 +140,9 @@ fn kind(name: &str) -> Option<Kind> {
     };
     if name == "MAKEFLAGS" || name == "MFLAGS" || name == "GNUMAKEFLAGS" {
         Some(Kind::MakeFlags)
+    } else if name == "GIT_CONFIG_NOSYSTEM" {
+        // It only turns the system's configuration off.
+        None
     } else if name.starts_with("GIT_CONFIG") {
         Some(Kind::Refused)
     } else if FLAGS.contains(&name)
@@ -196,7 +211,12 @@ const LOADABLE: &[&str] = &[
 /// A directory there (`BUNDLE_PATH=$PWD/vendor/bundle`) is fine.
 pub(super) fn names_the_checkout(value: &str, rooted: &dyn Fn(&str) -> String) -> bool {
     pieces(unquoted(value)).any(|piece| {
-        let piece = piece.strip_prefix('@').unwrap_or(piece);
+        // A default's word (`${X:-tools/x.sh}`) ends in the expansion's `}`.
+        let piece = piece
+            .strip_prefix('@')
+            .unwrap_or(piece)
+            .trim_end_matches('}');
+        let piece = piece.strip_prefix('-').unwrap_or(piece);
         // A URL's host and path (`https://$HOST/x.js`, split at its `:`) are no path on disk.
         if piece.starts_with("//") {
             return false;
@@ -222,9 +242,15 @@ fn pieces(value: &str) -> impl Iterator<Item = &str> {
         .filter(|piece| !piece.is_empty())
 }
 
-/// A path `path_var` reads as outside the project: a runner directory or a system or home path.
+/// A path `path_var` reads as outside the project: a runner directory or a system or home path,
+/// but not a temporary directory, where a step (this one or one before) can write a file that
+/// names a project script (`MAKEFILES=$RUNNER_TEMP/ci.mk`).
 fn outside(path: &str, rooted: &dyn Fn(&str) -> String) -> bool {
-    path != "$PATH" && path_var::safe(path, true, rooted)
+    let path = path.trim_matches(['"', '\'']);
+    let temporary = ["$RUNNER_TEMP", "${RUNNER_TEMP}", "/tmp"]
+        .iter()
+        .any(|temp| path == *temp || path.starts_with(&format!("{temp}/")));
+    path != "$PATH" && !temporary && path_var::safe(path, true, rooted)
 }
 
 /// A program by name, looked up on `PATH`, or a path outside the project. Empty is unset.
@@ -248,8 +274,12 @@ fn flag(piece: &str, rooted: &dyn Fn(&str) -> String) -> bool {
     if piece.starts_with('@') {
         return false;
     }
-    if let Some(directory) = piece.strip_prefix("-B") {
-        return outside(directory, rooted);
+    // Where a compiler finds its own programs, or an interpreter its libraries (`RUBYOPT=-Itools`,
+    // `PERL5OPT=-Itools`): only outside the project.
+    for option in ["-B", "-I", "-L"] {
+        if let Some(directory) = piece.strip_prefix(option) {
+            return !directory.is_empty() && outside(directory, rooted);
+        }
     }
     let plain = !piece.contains(['/', '\\', '$', '`', '~', '@']);
     if piece.starts_with('-') {

@@ -15,6 +15,7 @@ mod lex;
 mod path_var;
 mod programs;
 mod wrappers;
+mod writers;
 mod written;
 
 use super::Rules;
@@ -109,6 +110,8 @@ fn read(text: &str, windows: bool, rules: &Rules) -> Result<Vec<Move>, Refusal> 
         unseen_write: None,
         functions: Vec::new(),
         path_values: Vec::new(),
+        background: false,
+        exported: Vec::new(),
     };
     parser.list()?;
     if parser.index < parser.tokens.len() {
@@ -163,6 +166,12 @@ struct Parser<'a> {
     /// Variables the step set, unexported, to a file that may be in the checkout (`exports`):
     /// exporting one later is refused.
     path_values: Vec<String>,
+    /// A command was sent to the background (`&`) and no `wait` came after: it may still be
+    /// running, so a write now may come before what it runs.
+    background: bool,
+    /// Variables `export NAME` handed on before the step set them: a later `NAME=…` reaches
+    /// every program after it.
+    exported: Vec<String>,
 }
 
 impl Parser<'_> {
@@ -217,6 +226,7 @@ impl Parser<'_> {
                     }
                     self.index += 1;
                     self.moves.push(Move::End);
+                    self.background = true;
                 }
                 _ if self.at_close() => return Ok(()),
                 _ => return Err(("a command cigen can't read", self.at())),

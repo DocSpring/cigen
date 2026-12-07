@@ -103,7 +103,7 @@ fn a_file_the_step_wrote_is_not_run() {
         "{ echo x; } > l; while read f; do echo \"$f\"; done < l",
         "echo x > gen.sh; sh -c 'sh gen.sh'",
     ] {
-        refused_because(text, "a file the step wrote");
+        refused_because(text, "a write to a file a program may read");
     }
     read("cd a; cargo test > test.log 2>&1; grep -c ok test.log; cat test.log | head -5");
     read("cd a; echo x > out.txt; rm out.txt; cargo build");

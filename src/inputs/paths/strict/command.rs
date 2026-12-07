@@ -98,8 +98,8 @@ impl Parser<'_> {
 
     /// Assignments, a command word and its arguments, and redirections, in any order after the
     /// assignments.
-    fn simple(&mut self, context: Context) -> Result<(), Refusal> {
-        let restricted = context != Context::Free;
+    fn simple(&mut self, mut context: Context) -> Result<(), Refusal> {
+        let mut restricted = context != Context::Free;
         let at = self.at();
         let start = self.index;
         let mut words: Vec<Word> = Vec::new();
@@ -171,17 +171,31 @@ impl Parser<'_> {
             }
             // Only assignments or redirections
             self.check_exports(&words, at)?;
+            self.check_substitutions(&words, &redirects, at)?;
+            self.check_background_write(None, &[], &redirects, at)?;
             self.record_written(None, &[], &redirects);
             self.moves.push(Move::Command);
             return Ok(());
         };
-        // `time` runs the command after its options in this shell.
+        // `time` runs the command after its options in this shell, and a `!` there negates it
+        // (`time -p ! cd a`), as one where a command starts does.
         while words[first].text == "time" && words[first].literal {
             first += 1;
             while words
                 .get(first)
                 .is_some_and(|word| word.text.starts_with('-'))
             {
+                first += 1;
+            }
+            if words
+                .get(first)
+                .is_some_and(|word| word.literal && word.text == "!")
+            {
+                if restricted {
+                    return Err(("a `!` after `time` in a pipeline or after `!`", at));
+                }
+                context = Context::Negated;
+                restricted = true;
                 first += 1;
             }
             if first == words.len() {
@@ -226,13 +240,15 @@ impl Parser<'_> {
             return Err(("a command after a pipe that may run what it reads", at));
         }
         self.check_exports(&words, at)?;
+        self.check_substitutions(&words, &redirects, at)?;
         if let Some(why) = self.after_unseen_write(&name) {
             return Err((why, at));
         }
         if self.calls_after_write(&name) {
             return Err(("a function called after a write it may run", at));
         }
-        if self.runs_written(&name, rest, &redirects) {
+        // Its assignments too: `MAKEFILES=out.mk make` reads a file it doesn't run by name.
+        if self.runs_written(&name, &words, &redirects) {
             return Err((
                 "a file the step wrote, run or read by a command that may run it",
                 at,
@@ -279,6 +295,18 @@ impl Parser<'_> {
         }
         if restricted && step != Move::Command {
             return Err(("a move, `set` or `exit` in a pipeline or after `!`", at));
+        }
+        if name == "wait" {
+            self.background = false;
+        }
+        self.check_background_write(Some(&name), rest, &redirects, at)?;
+        // A function named like a writer (`install() { … }`) runs its body, read already.
+        if !self
+            .functions
+            .iter()
+            .any(|(function, ..)| *function == name)
+        {
+            self.record_writer(&name, rest, at)?;
         }
         self.record_written(Some(&name), rest, &redirects);
         self.moves.push(step);

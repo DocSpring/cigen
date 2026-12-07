@@ -204,10 +204,11 @@ aren't, hashing fails, naming the submodule and saying to check it out.
   as the shell will (continued lines joined; on CircleCI, `\<<` as `<<`; a template such as
   `<< pipeline.parameters.x >>` as a variable). The grammar is an allow-list: plain commands and literal words, single
   quotes, double quotes with the escapes `\"`, `\\`, `\$` and `` \` ``, `$NAME`, `$( )` and defaults that only read
-  (`${NAME:-word}`) in arguments, `;`, `&&`, `||`, comments, pipes, `if`, subshells, output redirections, `set` with
-  `-e`, `-u`, `-x`, `-v` or `-o pipefail`, `exit`, and `cd`, `pushd` and `popd` with literal arguments. Loops, `case`,
-  `{ }` groups, functions and a list sent to the background are read too, but only when nothing inside them changes
-  directory or sets an option. A write to `$GITHUB_ENV` or `$BASH_ENV` is read only as
+  (`${NAME:-word}`) in arguments, `;`, `&&`, `||`, comments, pipes, `if`, `!` before a command that doesn't move (where
+  a command starts, or after `time` and its options) or as an argument (`test ! -f x`), subshells, output redirections,
+  `set` with `-e`, `-u`, `-x`, `-v` or `-o pipefail`, `exit`, and `cd`, `pushd` and `popd` with literal arguments.
+  Loops, `case`, `{ }` groups, functions and a list sent to the background are read too, but only when nothing inside
+  them changes directory or sets an option. A write to `$GITHUB_ENV` or `$BASH_ENV` is read only as
   `echo NAME=value >> "$GITHUB_ENV"` (on `$BASH_ENV`, `export NAME=value` too), where the value's only expansions are
   `$PWD`, `$GITHUB_WORKSPACE`, `$HOME` and `$RUNNER_TEMP`, and NAME isn't one that changes how a later script starts or
   where it goes (`BASH_ENV`, `ENV`, `PROMPT_COMMAND`, `SHELLOPTS`, `CDPATH`, `HOME` and the like). `PATH` may gain only
@@ -226,13 +227,18 @@ aren't, hashing fails, naming the submodule and saying to check it out.
   variable a program can read (in `env:`, `$GITHUB_ENV`, `export`, `env`, or set for one command) may not name a
   script, module or library that may be in the checkout (`SCRIPT=tools/check.sh`, `X=$W/x.js`); a directory there
   (`BUNDLE_PATH=$PWD/vendor/bundle`) is fine. A step that sets `$GITHUB_WORKSPACE`, `$RUNNER_TEMP` or GitHub's output
-  files is refused. After a write to a file cigen can't name (`> "$T"`, a path that leaves the project, an absolute path
-  outside `/tmp`, a dotfile or subdirectory of the home directory) or to one a program reads without being told (a
-  `Makefile`, `.cargo/config.toml`, `.git/config`, `.git/hooks/*`, `Cargo.toml`, `go.mod`, `package.json`, `Gemfile`,
-  `mise.toml` and the like), only a command that runs nothing or a filter may follow. `$GITHUB_OUTPUT` and its kin,
-  quoted or not, a path in the project, `/tmp`, `$RUNNER_TEMP` and a file directly in `$HOME` are fine. A loop or a
-  function that writes a file is read again with that write known, as its next pass runs after it, and a function
-  defined before a write can't be called after it. Anything outside the allow-list makes the job always run: a here-doc or a
+  files is refused. Writes are an allow-list too: a write may be to `$GITHUB_OUTPUT` and its kin (quoted or not), a
+  device (`/dev/null`), or a log or report in the project (`.log`, `.out`, `.txt`, `.csv`, `.tsv`, `.html`, `.md`,
+  `.sarif`, `.lcov`), outside `.git`, `.cargo`, `.bundle`, `.config` and `.husky`, and not `CMakeLists.txt` or a pip
+  requirements file. After any other write (a script, a `Makefile`, any config file, a file in `$RUNNER_TEMP`, `/tmp`
+  or the home directory, a target cigen can't see), only a command that runs nothing or a filter may follow, and no
+  command substitution: a program may read the file without being told. So may one after a copy, link, move, download,
+  archive extraction, in-place edit (`sed -i`) or a git command that changes the work tree (`checkout`, `apply`,
+  `pull`), and one that names `.git` or another of those directories is refused outright. `git config` and `git -c`
+  may set only keys that run nothing (`user.name`, `user.email`, `safe.directory` and a few more), never
+  `core.hooksPath`, an alias or a pager. A write while a command sent to the background may still run is refused (add
+  `wait` first). A loop or a function that writes a file is read again with that write known, as its next pass runs
+  after it, and a function defined before a write can't be called after it. Anything outside the allow-list makes the job always run: a here-doc or a
   here-string (their text isn't read), a carriage return or any whitespace but spaces, tabs and newlines, an arithmetic
   command or expansion (`$[ ]` too), a value cigen can't see where it may name a script (below), a command substitution
   holding one, wherever it stands, a template whose value cigen doesn't know (on CircleCI it's pasted in as text, so

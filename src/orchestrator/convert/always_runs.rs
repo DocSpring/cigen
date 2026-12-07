@@ -32,12 +32,32 @@ const ADVICE: &[(&str, &str)] = &[
         "Use your own variable name: cigen reads `$GITHUB_WORKSPACE`, `$RUNNER_TEMP` and GitHub's output files as the runner sets them.",
     ),
     (
-        "a write to a file cigen can't name",
-        "Write to a path in the project, `/tmp`, `$RUNNER_TEMP`, a file directly in `$HOME`, or `$GITHUB_OUTPUT` or `$GITHUB_STEP_SUMMARY`: cigen can't tell what runs a file whose name it can't see, or a program it may replace.",
+        "a write to a file a program may read",
+        "Write logs and reports to a `.log`, `.out`, `.csv`, `.html` or `.md` file in the project, or to `$GITHUB_OUTPUT` or `$GITHUB_STEP_SUMMARY`, or put the write in a step of its own after the others. Commit any other file instead of writing it: a program can read it without being told (`make` a `Makefile`, git `.git/config`, a variable naming `$RUNNER_TEMP/x`) and run what it names.",
     ),
     (
-        "a write to a file a program reads unnamed",
-        "Commit the file instead of writing it in the step: `make`, cargo, go and npm read it without being told, and can run what it names.",
+        "a copy, link, move, download or in-place edit",
+        "Put the copy, download or edit in a step of its own after the others, or commit what it makes: cigen can't tell what a program runs from what it brings in.",
+    ),
+    (
+        "in a directory that configures a program",
+        "Commit the file where git or cargo reads it, rather than copying, linking or editing it into `.git` or `.cargo` in the step.",
+    ),
+    (
+        "a git setting that may run a program",
+        "Commit what the setting would run, or set only `user.name`, `user.email`, `safe.directory` and other settings that run nothing: `core.hooksPath`, an alias, a pager or a helper makes git run a program cigen can't see.",
+    ),
+    (
+        "a command substitution after a write",
+        "Run the command on its own line, or write the files after it: cigen can't follow what a `$(…)` runs after the step wrote a file.",
+    ),
+    (
+        "a command sent to the background may still run",
+        "Add `wait` before the write, so the background command can't run what the step writes.",
+    ),
+    (
+        "a workflow command that changes",
+        "Use `$GITHUB_PATH` or `$GITHUB_ENV` with values cigen can read: `::add-path::` and `::set-env::` change what later steps run without cigen seeing it.",
     ),
     (
         "a file the step wrote",
@@ -134,8 +154,8 @@ mod tests {
                 "a command after a pipe that may run what it reads (`curl -sSf https://x | sh`)",
                 "`$APP`",
                 "a variable naming a program another one runs (`RUSTC_WRAPPER=$W/x.sh cargo`)",
-                "a command after a write to a file cigen can't name (`sh gen.sh`)",
-                "a command after a write to a file a program reads unnamed (`make`)",
+                "a command after a write to a file a program may read (anything but a log or report in the project) (`make`)",
+                "a command after a copy, link, move, download or in-place edit (`make`)",
             ]),
             "github",
         );
@@ -148,8 +168,8 @@ mod tests {
             "Name each script literally (`sh tools/check.sh`), or move the logic into a script file the step names.",
             "Write each directory as a path in the project, or as `${{ github.workspace }}/<path>`",
             "Set it to a program by name",
-            "Write to a path in the project",
-            "Commit the file instead",
+            "Write logs and reports to",
+            "Put the copy, download or edit in a step of its own",
         ] {
             assert!(warning.contains(advice), "{advice}: {warning}");
         }
