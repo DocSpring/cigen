@@ -373,8 +373,10 @@ What the code does today, checked against the code in December 2026. Where cigen
   (`plugins/provider-github/src/pin_comments.rs`). Checkout v7.0.1, cache v6.1.0, download-artifact v8.0.2 and
   setup-node v7.2.0 run on Node.js 24, so generated workflows need runner 2.327.1 or newer. A job's hash covers the pins
   its generated steps use (`actions::used_by`: the checkout for a config that generates GitHub workflows, and each pin
-  a module's expansion names), so a bump reruns only those jobs; the skip cache and the `cigen-bin` download aren't in
-  it. `tests/action_pins.rs` fails on a `uses:` in a fixture's workflow that isn't a SHA and isn't in its config.
+  a module's expansion names; `src/hashing/hasher/action_pins.rs`), so between two builds of one cigen version a bump
+  reruns only those jobs (a release reruns every job anyway: the hash covers cigen's version;
+  `hasher/action_pins/tests.rs` bumps a pin through `actions::with_table`); the skip cache and the `cigen-bin`
+  download aren't in it. Tag comments go only on step keys, never inside a `run: |` script. `tests/action_pins.rs` fails on a `uses:` in a fixture's workflow that isn't a SHA and isn't in its config.
 - **Globs** (`src/pathspec.rs`): every glob cigen hashes (job and group `inputs`, module inputs, `hash --pattern`) is
   matched by `pathspec::list_files`, with gitignore's rules: a glob with no `/` matches at any depth (`*.md` is
   `**/*.md`), a leading `/` or `./` anchors it to the root, a glob with a `/` elsewhere starts at the root with `*`

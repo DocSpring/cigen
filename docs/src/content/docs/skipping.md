@@ -701,7 +701,9 @@ download, and the modules' `setup-node`, `pnpm/action-setup`, `setup-ruby`, `rus
 
 A `uses:` you write in your own steps stays as you wrote it. Each cigen release carries the pins it was tested with,
 so upgrading cigen updates them. A job's hash covers the pins its generated steps use (the checkout, and its modules'
-actions), so a release that moves one reruns the jobs that use it, and only those. The skip cache and the
+actions). Every hash covers cigen's version too, so upgrading to a release reruns every job once, whichever pins it
+moved. Between two builds of the same version (cigen built from source), a moved pin reruns only the jobs that use
+it. The skip cache and the
 `cigen-bin` download aren't in it: they decide whether the job's steps run, never what they do.
 
 The pinned releases (checkout v7, cache v6, download-artifact v8, setup-node v7) run on Node.js 24, so they need

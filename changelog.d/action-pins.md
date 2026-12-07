@@ -9,4 +9,6 @@
 
 ### GitHub Actions
 
-- A pin bump reruns only the jobs whose generated steps use that action (the checkout reruns every job).
+- A job's hash covers the pins of the actions its generated steps use. A cigen release reruns every job anyway (each
+  hash covers cigen's version), but between two builds of the same version, such as cigen built from source, a moved
+  pin reruns only the jobs that use it (the checkout is in every job).
