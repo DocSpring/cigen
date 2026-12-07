@@ -746,9 +746,11 @@ What the code does today, checked against the code in December 2026. Where cigen
     `plan_circleci/continuation.rs`); with any gated job, a plan that fails exits with an error and writes nothing, and
     without `--flags-dir` a `main.yml` with `ungated.yml` beside it is refused. It also refuses a `main.yml` older
     than `.cigen/` (`plan_circleci/stale.rs`): `gated` naming a job it doesn't run, or, with `ungated.yml` beside it,
-    the jobs it runs and `ungated.yml` doesn't not being exactly `gated`. One drift isn't caught: with every
-    `run_if_flag` removed from `.cigen/` and both `main.yml`'s regeneration and `ungated.yml` missing (deleted by hand),
-    nothing says which of `main.yml`'s jobs were gated, so they run as ordinary jobs. The plan step (`flag_steps.rs`) plans
+    the jobs it runs and `ungated.yml` doesn't not being exactly `gated`. That refusal also writes a `stale` marker
+    in the flags directory, and the plan step's `cannot_plan` then fails the setup job before continuing, on every
+    commit: once the files are stale, `ungated.yml` can't be trusted either. Without `ungated.yml` (deleted by hand)
+    only part of it is caught: a job removed from `.cigen/` or taken off its flag, or a matrix value removed, still runs
+    from the old `main.yml`, though a job `.cigen/` gates never does. The plan step (`flag_steps.rs`) plans
     with no passes for `skip_cache`, a scheduled pipeline (with `none/`: flags ignored) and `rerun`, and looks passes
     up otherwise. A gated job runs only when its flag was read and set: a failed `cigen flags` leaves an `unread`
     marker and empty lists, and the plan plans from `ungated.yml`; a failed plan copies `ungated.yml` (or, if it's

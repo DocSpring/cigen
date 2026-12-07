@@ -239,12 +239,14 @@ way to write one that skips a job or reuses a pass, because a commit's subject i
   `main.yml`), so every other job runs. Then the setup job and `cigen_gate` both fail with a message saying so: the
   pipeline isn't green as if the flagged jobs had run. Push again or rerun the pipeline to run them. If `ungated.yml`
   isn't committed, the flags still decide which jobs run, but a failed plan has nothing safe to continue with, so the
-  setup job fails before continuing: commit it with the rest of `.circleci/`. A `.circleci/` older than `.cigen/`
-  (a flag-gated job renamed or added and not regenerated) is refused too, the same way, so a gated job never runs
-  because `main.yml` didn't know it was one. A scheduled pipeline ignores flags, so failing to read them there
-  fails nothing. One drift isn't caught: with every `run_if_flag` removed from `.cigen/` and both `main.yml`'s
-  regeneration and `ungated.yml` missing (deleted by hand), nothing says which of `main.yml`'s jobs were gated, so they
-  run as ordinary jobs (unreleased, on main).
+  setup job fails before continuing: commit it with the rest of `.circleci/`. When `.circleci/` is older than
+  `.cigen/` (a job's `run_if_flag` added, removed or renamed and not regenerated, or `ungated.yml` older than
+  `main.yml` or edited), the setup job fails before continuing too, on every commit, saying to run `cigen generate`
+  and push: once the generated files are stale, `ungated.yml` can't be trusted either, so no job runs (unreleased, on
+  main). A scheduled pipeline ignores flags, so failing to read them there fails nothing. Without `ungated.yml`
+  (deleted by hand), only part of that drift is caught: a job removed from `.cigen/` or taken off its flag, or a
+  matrix value removed, still runs from the old `main.yml` on every commit. A job `.cigen/` gates never runs that way
+  (unreleased, on main).
 - **A message that starts with a blank line** (git removes one unless it's committed with `--cleanup=verbatim`) has
   an empty first line, so no flag is found in it.
 

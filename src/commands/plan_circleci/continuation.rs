@@ -7,7 +7,8 @@
 //! with `main.yml`, which would run them all: it exits with an error and writes nothing, and the
 //! setup job continues with `ungated.yml`. Without `--flags-dir`, a `main.yml` with an
 //! `ungated.yml` beside it (so with gated jobs) is refused. A `main.yml` older than `.cigen/`,
-//! whose gated jobs aren't the ones `gated` lists, is refused too (`stale`).
+//! whose gated jobs aren't the ones `gated` lists, is refused too (`stale`), and a `stale` marker
+//! left in the flags directory makes the setup job fail before continuing.
 
 use super::entries::after_edges;
 use super::{channels, plan_with_off};
@@ -18,6 +19,10 @@ use std::path::Path;
 
 /// The continued config without the flag-gated jobs, beside `main.yml`.
 const UNGATED: &str = "ungated.yml";
+
+/// The marker the plan leaves in the flags directory when it refuses generated files older than
+/// `.cigen/`, so the setup job fails rather than continue with `ungated.yml`.
+const STALE: &str = "stale";
 
 /// Writes `main` without the passed jobs to `output`. With `hash_dir`, a job's pass counts only
 /// if its file holds the job's hash from there. If it can't plan, it writes `main` unchanged,
@@ -54,7 +59,16 @@ pub fn continue_config(
             .then(|| std::fs::read_to_string(&path))
             .transpose()
             .with_context(|| format!("reading {}", path.display()))?;
-        super::stale::check(main, &original, &gated, ungated.as_deref())?;
+        if let Err(error) = super::stale::check(main, &original, &gated, ungated.as_deref()) {
+            // The setup job reads this and fails before continuing: once the generated files
+            // disagree with `.cigen/`, `ungated.yml` can't be trusted to leave the gated jobs out.
+            if let Some(dir) = flags_dir {
+                let marker = dir.join(STALE);
+                std::fs::write(&marker, format!("{error:#}\n"))
+                    .with_context(|| format!("writing {}", marker.display()))?;
+            }
+            return Err(error);
+        }
     }
     let passed = passed_jobs(passed_dir, hash_dir);
     let channels = hash_dir.map(channels::read).unwrap_or_default();

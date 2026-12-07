@@ -37,9 +37,11 @@ fi
 /// The plan step for a config with commit flags. Every plan leaves out the jobs waiting for a
 /// flag that isn't set (`--flags-dir`); with the flags unread, it plans from `fallback`, which has
 /// none of them. `skip_cache`, a scheduled pipeline (which ignores the commit's flags) and a flag
-/// with `effect: rerun` plan with no passes; anything else looks them up. A plan that fails
-/// continues with `fallback`, and marks the pipeline `lost` when the commit had switched gated
-/// jobs on (`off` differs from `none/off`), so the check step fails the setup job.
+/// with `effect: rerun` plan with no passes; anything else looks them up. A plan that refused
+/// generated files older than `.cigen/` (a `stale` marker) fails the setup job before continuing,
+/// since `fallback` may be just as old. Any other plan that fails continues with `fallback`, and
+/// marks the pipeline `lost` when the commit had switched gated jobs on (`off` differs from
+/// `none/off`), so the check step fails the setup job.
 pub(crate) fn flagged_plan_step(
     scheduled: ScheduledSignal,
     after: &str,
@@ -75,6 +77,11 @@ if [ -e "{FLAGS_DIR}/unread" ]; then main={fallback}; fi
 # The flags the plan used: the commit's, or none for a scheduled pipeline, which ignores them.
 used="{FLAGS_DIR}"
 cannot_plan() {{
+  # Generated files older than .cigen/: ungated.yml can't be trusted to leave the gated jobs out.
+  if [ -e "$used/stale" ]; then
+    echo "The generated files in .circleci/ are older than .cigen/ (cigen plan says how above), so this pipeline can't tell which jobs wait for a commit flag and stops here: run cigen generate and push"
+    exit 1
+  fi
   echo "WARNING: cigen plan failed, so skipping is off for this pipeline: every job without a flag runs"
   if [ ! -f {fallback} ]; then
     echo "{fallback} is missing, so this pipeline can't continue without running jobs that wait for a commit flag: run cigen generate and commit it"

@@ -247,3 +247,35 @@ fn a_main_yml_older_than_the_config_is_refused() {
         assert_eq!(written, None, "{case}");
     }
 }
+
+/// The refusal leaves a `stale` marker in the flags directory, which the setup job reads to stop
+/// rather than continue with an `ungated.yml` that may be just as old. Other failures leave none.
+#[test]
+fn a_stale_refusal_leaves_a_marker() {
+    let dir = tempfile::tempdir().unwrap();
+    let main = dir.path().join("main.yml");
+    std::fs::write(&main, MAIN).unwrap();
+    std::fs::write(dir.path().join("ungated.yml"), UNGATED).unwrap();
+    let flags = dir.path().join("flags");
+    std::fs::create_dir_all(&flags).unwrap();
+    let output = dir.path().join("planned.yml");
+    let plan = |gated: &[&str], off: &[&str]| {
+        std::fs::write(flags.join("gated"), list(gated)).unwrap();
+        std::fs::write(flags.join("off"), list(off)).unwrap();
+        let _ = std::fs::remove_file(flags.join("stale"));
+        continue_config(
+            &main,
+            &dir.path().join("passed"),
+            None,
+            Some(&flags),
+            &[],
+            &output,
+        )
+    };
+    plan(&["extra"], &["extra"]).unwrap_err();
+    let marker = std::fs::read_to_string(flags.join("stale")).unwrap();
+    assert!(marker.contains("run `cigen generate`"), "{marker}");
+    // `off` naming a job `gated` doesn't is another config's list, not a stale one.
+    plan(GATED, &["build"]).unwrap_err();
+    assert!(!flags.join("stale").exists());
+}

@@ -5,8 +5,9 @@
   or a `<< >>` value): a set flag runs the jobs waiting for it, and `effect: rerun` runs every job again (except those
   waiting for another flag) and still records its pass. A flag can't make a job skip. A pull request from a fork
   ignores flags unless one says `forks: true`. A job waiting for a flag runs only when the flag was read and set: if
-  `cigen flags` or the plan fails, the other jobs run from `.circleci/ungated.yml`, and the setup job and `cigen_gate`
-  fail, saying so.
+  `cigen flags` fails, or the plan fails after a flag switched jobs on, the other jobs run from `.circleci/ungated.yml`,
+  and the setup job and `cigen_gate` fail, saying so. Generated files older than `.cigen/` stop the setup job before
+  any job runs, saying to run `cigen generate` and push.
 
 ### Commands
 
