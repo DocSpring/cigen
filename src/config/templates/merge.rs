@@ -91,9 +91,16 @@ pub(super) fn merge(
     }
 }
 
-/// Merges map `value` into the job's `key` by entry. Anything but a mapping replaces it, so
-/// reading the job reports the type.
+/// Merges map `value` into the job's `key` by entry. A null (`env:` left empty) has no entries,
+/// so it keeps what earlier layers set; anything else but a mapping replaces it, so reading the
+/// job reports the type.
 fn merge_map(merged: &mut Merged, key: &Value, name: &str, value: &Value, source: &str) {
+    if value.is_null() {
+        if !merged.job.contains_key(key) {
+            merged.job.insert(key.clone(), Value::Null);
+        }
+        return;
+    }
     let Value::Mapping(entries) = value else {
         merged.job.insert(key.clone(), value.clone());
         return;
@@ -118,8 +125,15 @@ fn merge_map(merged: &mut Merged, key: &Value, name: &str, value: &Value, source
     }
 }
 
-/// Adds list `value` (or a single item) to the job's `key`, skipping items it has.
+/// Adds list `value` (or a single item) to the job's `key`, skipping items it has. A null has no
+/// items.
 fn join(merged: &mut Merged, key: &Value, name: &str, value: &Value, source: &str) {
+    if value.is_null() {
+        if !merged.job.contains_key(key) {
+            merged.job.insert(key.clone(), Value::Null);
+        }
+        return;
+    }
     let items = match value {
         Value::Sequence(items) => items.clone(),
         other => vec![other.clone()],
@@ -128,8 +142,10 @@ fn join(merged: &mut Merged, key: &Value, name: &str, value: &Value, source: &st
         .job
         .entry(key.clone())
         .or_insert_with(|| Value::Sequence(Vec::new()));
-    if let Value::String(_) = target {
-        *target = Value::Sequence(vec![target.clone()]);
+    match target {
+        Value::Null => *target = Value::Sequence(Vec::new()),
+        Value::String(_) => *target = Value::Sequence(vec![target.clone()]),
+        _ => {}
     }
     let Value::Sequence(target) = target else {
         merged.job.insert(key.clone(), value.clone());

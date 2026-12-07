@@ -112,6 +112,7 @@ one for completion and errors as you type.
 | [`workflow.schema.json`](https://raw.githubusercontent.com/DocSpring/cigen/main/schemas/v1/workflow.schema.json) | `.cigen/workflows/<name>.yml` and `.cigen/workflows/<name>/config.yml` |
 | [`job.schema.json`](https://raw.githubusercontent.com/DocSpring/cigen/main/schemas/v1/job.schema.json)           | `.cigen/workflows/<name>/jobs/**/*.yml`                                |
 | [`command.schema.json`](https://raw.githubusercontent.com/DocSpring/cigen/main/schemas/v1/command.schema.json)   | `.cigen/commands/<name>.yml`                                           |
+| [`template.schema.json`](https://raw.githubusercontent.com/DocSpring/cigen/main/schemas/v1/template.schema.json) | `.cigen/templates/<name>.yml`                                          |
 
 The top level of a config accepts a `$schema` key:
 

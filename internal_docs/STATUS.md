@@ -318,10 +318,12 @@ What the code does today, checked against the code in December 2026. Where cigen
     order, and then the job's own settings, before the job is read (`templates/merge.rs`), so it's checked, hashed and
     generated as merged and a template's change reruns exactly the jobs that extend it. `env`, `github`, `circleci`
     and `checkout` merge by key; `image`, `runner_platform`, `always_run` and `skip` are replaced; `inputs`,
-    `services` and `after` are joined; `modules` and `artifacts` may be set in one place only. A template with
+    `services` and `after` are joined (a null or empty map or list adds nothing, so it keeps the templates' entries);
+    `modules` and `artifacts` may be set in one place only. A template with
     `needs`, `matrix`, `steps` or `extends` (one level only), an empty one, an unknown key, a value a job couldn't
     take, and an `extends` naming an undefined template, none, or one twice are `invalid_template` errors; a template
-    no job extends is an `unused_template` warning. `Job.template_origins` records each setting a template touched,
+    no job extends is an `unused_template` warning. An undefined service or input group a template added is reported
+    at the template (`schema::added_by`). `Job.template_origins` records each setting a template touched,
     its source and the value it replaced, which `cigen explain` shows (`JobHash.templates`). The `extends` names
     themselves aren't hashed.
   - The top level, workflow settings and jobs are strict: an unknown key is an error that names its file and path and

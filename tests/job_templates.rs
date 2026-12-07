@@ -175,3 +175,48 @@ fn changing_a_template_reruns_exactly_the_jobs_that_extend_it() {
     assert!(did_work(&changed, "two"), "{changed}");
     assert!(!did_work(&changed, "other"), "{changed}");
 }
+
+/// A file only a template's inputs match changes: the jobs extending it rerun, and a job with the
+/// same inputs of its own but not the template doesn't. A job that writes `inputs: []` keeps the
+/// template's.
+#[test]
+fn a_file_only_a_templates_inputs_match_reruns_the_jobs_that_extend_it() {
+    let job = |head: &str| {
+        format!(
+            "{head}image: rust:latest\nsteps:\n  - run: {{ name: Run tests, command: echo test }}\n"
+        )
+    };
+    let repo = FixtureRepo::new();
+    repo.write(".cigen/config.yml", "provider: github\n")
+        .write(".cigen/templates/shared.yml", "inputs: ['lib/**']\n")
+        .write(
+            ".cigen/workflows/ci/jobs/one.yml",
+            &job("extends: shared\ninputs: ['src/**']\n"),
+        )
+        .write(
+            ".cigen/workflows/ci/jobs/empty.yml",
+            &job("extends: shared\ninputs: []\n"),
+        )
+        .write(
+            ".cigen/workflows/ci/jobs/other.yml",
+            &job("inputs: ['src/**']\n"),
+        )
+        .write("src/lib.rs", "\n")
+        .write("lib/x.txt", "1\n")
+        .generate();
+    let mut sim = simulator(&repo);
+    sim.run(WORKFLOW, &push(&repo.commit("initial"))).unwrap();
+    let again = sim.run(WORKFLOW, &push(&repo.commit("again"))).unwrap();
+    assert!(
+        !did_work(&again, "one") && !did_work(&again, "empty"),
+        "{again}"
+    );
+
+    repo.write("lib/x.txt", "2\n");
+    let changed = sim
+        .run(WORKFLOW, &push(&repo.commit("change lib")))
+        .unwrap();
+    assert!(did_work(&changed, "one"), "{changed}");
+    assert!(did_work(&changed, "empty"), "{changed}");
+    assert!(!did_work(&changed, "other"), "{changed}");
+}

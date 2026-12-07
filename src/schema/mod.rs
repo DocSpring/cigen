@@ -48,7 +48,7 @@ pub use step::{
     Artifact, RestoreCacheDefinition, RunCommand, RunStep, RunStepOptions, SaveCacheDefinition,
     Step, UsesStep,
 };
-pub use template::{JobTemplate, Replaced, TemplateOrigin};
+pub use template::{JobTemplate, Replaced, TemplateOrigin, added_by};
 pub use triggers::{PullRequests, Schedule, Triggers};
 pub use workflow::{
     SkipMode, StageDefinition, WorkflowCondition, WorkflowConditionKind, WorkflowConfig,

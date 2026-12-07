@@ -14,10 +14,12 @@ use super::step::Artifact;
 /// A job template: the job settings it shares. `needs`, `matrix` and `steps` stay in each job.
 #[derive(JsonSchema)]
 #[serde(deny_unknown_fields)]
+#[schemars(extend("minProperties" = 1))]
 #[allow(dead_code)]
 pub struct JobTemplate {
     /// Environment variables, merged by name: a job's own (or a later template's) value wins
-    env: Option<BTreeMap<String, serde_json::Value>>,
+    #[schemars(with = "Option<BTreeMap<String, super::env::EnvValue>>")]
+    env: Option<BTreeMap<String, String>>,
     /// Keys passed to the GitHub Actions job, merged by key
     #[schemars(with = "Option<serde_json::Map<String, serde_json::Value>>")]
     github: Option<Mapping>,
@@ -67,4 +69,14 @@ pub struct TemplateOrigin {
 pub struct Replaced {
     pub value: String,
     pub from: String,
+}
+
+/// The template that added `item` to the list `key` (`services`, `inputs`), if one did, so an
+/// error about the item can point at the template rather than the job.
+pub fn added_by<'a>(origins: &'a [TemplateOrigin], key: &str, item: &str) -> Option<&'a str> {
+    let shown = serde_json::to_string(item).ok()?;
+    origins
+        .iter()
+        .find(|origin| origin.key == key && origin.value == shown)
+        .and_then(|origin| origin.from.strip_prefix("template "))
 }

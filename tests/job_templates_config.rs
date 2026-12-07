@@ -86,7 +86,10 @@ fn a_template_needs_settings_it_can_share() {
         "        extends: base\n",
     ));
     assert!(
-        found.iter().any(|(code, _)| code == "invalid_template"),
+        found
+            .iter()
+            .any(|(code, message)| code == "invalid_template"
+                && message.contains("template `base`'s `always_run`")),
         "{found:?}"
     );
 }
@@ -152,4 +155,44 @@ fn a_template_no_job_extends_is_a_warning() {
             .contains("template `unused` isn't extended by any job"),
         "{report}"
     );
+}
+
+/// A service or input group a template names but the config doesn't define is reported at the
+/// template, in its own file, so the fix isn't hunted for in the job.
+#[test]
+fn a_bad_reference_from_a_template_names_the_template_and_its_file() {
+    for (setting, expected) in [
+        (
+            "services: [nope]",
+            "template `base` (extended by job `test`) names service `nope`",
+        ),
+        (
+            "inputs: ['@nope']",
+            "template `base` (extended by job `test`) uses `@nope`",
+        ),
+    ] {
+        let repo = FixtureRepo::new();
+        repo.write(".cigen/config.yml", "provider: github\n")
+            .write(".cigen/templates/base.yml", &format!("{setting}\n"))
+            .write(
+                ".cigen/workflows/ci/jobs/test.yml",
+                "extends: base\nimage: rust:latest\nsteps:\n  - run: make\n",
+            );
+        let output = support::cigen()
+            .current_dir(repo.path())
+            .args(["validate"])
+            .output()
+            .unwrap();
+        let text = format!(
+            "{}{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert!(!output.status.success(), "{text}");
+        assert!(text.contains(expected), "{text}");
+        assert!(
+            text.contains(".cigen/templates/base.yml (at templates.base."),
+            "{text}"
+        );
+    }
 }

@@ -217,13 +217,35 @@ fn check(name: &str, value: &Value, document: &Document, at: &[&str]) -> Vec<Con
             );
         }
     }
-    if errors.is_empty()
-        && let Err(found) = super::parse::parse::<Job>(value.clone(), document, at)
-    {
-        errors.extend(found.into_iter().map(|mut error| {
-            error.code = ErrorCode::InvalidTemplate;
-            error
-        }));
+    if errors.is_empty() {
+        errors.extend(check_values(name, mapping, document, at));
+    }
+    errors
+}
+
+/// Each setting read as a job would read it, one at a time, so an error names the setting.
+fn check_values(
+    name: &str,
+    mapping: &Mapping,
+    document: &Document,
+    at: &[&str],
+) -> Vec<ConfigError> {
+    let mut errors = Vec::new();
+    for (key, value) in mapping {
+        let Some(key) = key.as_str() else { continue };
+        let mut path = at.to_vec();
+        path.push(key);
+        let one = Mapping::from_iter([(Value::from(key), value.clone())]);
+        if let Err(found) = super::parse::parse::<Job>(Value::Mapping(one), document, at) {
+            errors.extend(found.into_iter().map(|mut error| {
+                error.code = ErrorCode::InvalidTemplate;
+                error.message = format!("template `{name}`'s `{key}`: {}", error.message);
+                if error.path.len() <= at.len() {
+                    error = error.at(&path);
+                }
+                error
+            }));
+        }
     }
     errors
 }

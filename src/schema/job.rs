@@ -95,7 +95,7 @@ pub struct Job {
     /// later one's value wins, and the job's own wins over all of them. Loading merges them in,
     /// so the job is hashed as merged; the names alone aren't hashed.
     #[serde(default, deserialize_with = "one_or_many", skip_serializing)]
-    #[schemars(with = "OneOrMany")]
+    #[schemars(with = "OneOrMany", transform = readable)]
     pub extends: Vec<String>,
 
     /// Keys passed untouched to the GitHub Actions job
@@ -241,3 +241,9 @@ impl From<&str> for MatrixScalar {
 
 #[cfg(test)]
 mod tests;
+
+/// `extends` isn't serialized (so it isn't hashed), which schemars marks `writeOnly`; it's an
+/// ordinary setting in a config file.
+fn readable(schema: &mut schemars::Schema) {
+    schema.remove("writeOnly");
+}
