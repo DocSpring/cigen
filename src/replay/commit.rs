@@ -75,7 +75,8 @@ pub(super) fn replay_commit(
     state: &mut State,
 ) -> CommitResult {
     state.other_providers |= config.providers.iter().any(|p| p != "github");
-    // File digests are cached by path, so each commit starts a fresh cache.
+    // File digests are cached by path, so each commit starts a fresh cache (git's listings are
+    // in the commit's snapshot, opened by `replay`).
     let mut files = FileHasher::new(None);
     let mut result = CommitResult::new(commit);
     let left_out = super::left_out::left_out(config, branch);
@@ -197,11 +198,14 @@ pub(super) fn replay_commit(
         outcome,
         image_tags,
         counted,
-        ..
+        hash,
     } in pending
     {
         if !counted {
             continue;
+        }
+        if let Some(hash) = hash {
+            result.hashes.insert(name.clone(), hash);
         }
         if !entries.listed {
             state.unlisted_matrix.insert(name.clone());
