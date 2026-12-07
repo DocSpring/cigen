@@ -1,0 +1,17 @@
+on: push
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:16
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10ms
+          --health-timeout 3s
+      redis:
+        image: redis:7
+        options: --health-cmd "redis-cli ping" --health-interval=2s
+    steps:
+      - run: make test
