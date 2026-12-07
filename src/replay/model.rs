@@ -30,21 +30,39 @@ impl PassStore {
         }
     }
 
-    /// The outcome of running `job` with `hash` at `time`, assuming the run passes.
+    /// The outcome of running `job` with `hash` at `time`, assuming the run passes and records.
+    #[cfg(test)]
     pub fn run(&mut self, job: &str, hash: &str, time: i64) -> Outcome {
-        let key = (job.to_string(), hash.to_string());
-        let alive = self.last_used.get(&key).is_some_and(|&used| {
-            // Commit dates can go backwards (rebases); treat that as no time passing.
-            let idle = (time - used).max(0);
-            self.expiry_seconds.is_none_or(|expiry| idle <= expiry)
-        });
-        let used = self.last_used.entry(key).or_insert(time);
-        *used = (*used).max(time);
-        if alive {
-            Outcome::Skipped
-        } else {
-            Outcome::Ran
+        let outcome = self.lookup(job, hash, time);
+        if outcome == Outcome::Ran {
+            self.record(job, hash, time);
         }
+        outcome
+    }
+
+    /// Whether `job` with `hash` skips at `time`: a hit refreshes its marker. A run that misses
+    /// records nothing yet: it does when it passes and may record ([`Self::record`]).
+    pub fn lookup(&mut self, job: &str, hash: &str, time: i64) -> Outcome {
+        let key = (job.to_string(), hash.to_string());
+        let Some(used) = self.last_used.get_mut(&key) else {
+            return Outcome::Ran;
+        };
+        // Commit dates can go backwards (rebases); treat that as no time passing.
+        let idle = (time - *used).max(0);
+        if self.expiry_seconds.is_some_and(|expiry| idle > expiry) {
+            return Outcome::Ran;
+        }
+        *used = (*used).max(time);
+        Outcome::Skipped
+    }
+
+    /// Records a pass of `job` with `hash` at `time`.
+    pub fn record(&mut self, job: &str, hash: &str, time: i64) {
+        let used = self
+            .last_used
+            .entry((job.to_string(), hash.to_string()))
+            .or_insert(time);
+        *used = (*used).max(time);
     }
 }
 
