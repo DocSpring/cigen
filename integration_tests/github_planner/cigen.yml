@@ -1,6 +1,9 @@
 # A workflow planned before any job starts (`skip: planner`): the planner skips jobs that
 # passed with the same inputs, and `cigen_gate` is the one required check.
 provider: github
+# Runs under `act` too: its jobs install Node for their actions there.
+act:
+  node: true
 workflows:
   ci:
     skip: planner

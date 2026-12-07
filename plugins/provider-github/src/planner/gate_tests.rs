@@ -16,6 +16,7 @@ fn context(pass_store: Option<PassStore>) -> Context<'static> {
         },
         workflow_working_directory: false,
         pass_store,
+        act_node: false,
         planner_runners: BTreeMap::new(),
     }
 }
