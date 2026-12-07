@@ -63,6 +63,9 @@ pub struct Simulator {
     /// The `oidc.circleci.com/ssh-rerun` claim of the named CircleCI jobs' tokens (`None`: left
     /// out). Every other job's says `false`.
     pub(crate) circleci_ssh_rerun: BTreeMap<String, Option<serde_json::Value>>,
+    /// One home for every GitHub job of every run, as a self-hosted runner's persistent
+    /// `HOME`; `None`: each job gets its own, as on a GitHub-hosted runner.
+    pub(crate) shared_home: Option<PathBuf>,
     _state: TempDir,
 }
 
@@ -107,6 +110,7 @@ impl Simulator {
             circleci_integration: Default::default(),
             circleci_schedule_name: crate::circleci::SCHEDULE_NAME.into(),
             circleci_ssh_rerun: BTreeMap::new(),
+            shared_home: None,
             _state: state,
         })
     }
@@ -222,6 +226,15 @@ impl Simulator {
         let dir = self._state.path().join("scratch").join(name);
         std::fs::create_dir_all(&dir)?;
         Ok(dir)
+    }
+
+    /// Gives every GitHub job of every run one home, as a self-hosted runner whose `HOME`
+    /// persists between jobs, and returns it, so a test can leave something there first.
+    pub fn shared_home(&mut self) -> Result<PathBuf> {
+        let home = self._state.path().join("shared-home");
+        std::fs::create_dir_all(&home)?;
+        self.shared_home = Some(home.clone());
+        Ok(home)
     }
 
     /// Sets an environment variable on the runner, as a self-hosted runner's environment would.

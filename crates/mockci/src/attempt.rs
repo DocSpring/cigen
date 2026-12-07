@@ -87,11 +87,12 @@ impl Simulator {
                         .join(format!("{run_id}-{attempt}"))
                         .join(&id)
                         .join("temp"),
-                    home: self
-                        .runs_dir
-                        .join(format!("{run_id}-{attempt}"))
-                        .join(&id)
-                        .join("home"),
+                    home: self.shared_home.clone().unwrap_or_else(|| {
+                        self.runs_dir
+                            .join(format!("{run_id}-{attempt}"))
+                            .join(&id)
+                            .join("home")
+                    }),
                     interrupt: interrupt
                         .as_ref()
                         .filter(|interrupt| interrupt.job == id && !cancelled)

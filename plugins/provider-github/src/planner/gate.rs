@@ -178,8 +178,8 @@ fn cache_steps(planning: &Planning) -> Vec<Value> {
         record.insert(
             "run".into(),
             Value::String(format!(
-                "set -e\nmkdir -p {path}\ndate > \"{path}/$JOB_HASH\"\n",
-                path = marker_path(name)
+                "set -e\n{}",
+                crate::state_paths::record_lines(name)
             )),
         );
         steps.push(Value::Mapping(record));

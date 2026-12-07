@@ -1,14 +1,21 @@
-//! cigen's state in a job's checkout (`.cigen/cache/`, `.cigen/skip-cache/`) stays out of
-//! `git status`: a job that fails on untracked files (`git ls-files --others --exclude-standard`)
-//! passes with a skip flow, as it does without one, and so does the cigen an install job builds
-//! (`.cigen/bin/`), whether the job hashes its inputs or not. The step that puts cigen on the
-//! runner adds those directories to the repository's `info/exclude`.
+//! cigen keeps its runner state out of the checkout (#318): pass markers under
+//! `~/.cache/cigen/skip-cache/`, the file-hash cache and the cigen an install job built under
+//! `$RUNNER_TEMP/cigen/`. A job that fails on any untracked or ignored file in the checkout
+//! (`git status --porcelain --ignored`, as formatters and untracked-file checks see it) passes
+//! with a skip flow, as it does without one, whether it hashes its inputs or not, in either
+//! mode.
 
 mod support;
 
 use cigen_mockci::Outcome;
 use support::fixture_repo::FixtureRepo;
 use support::skip::{SKIP_STEP, TEST_STEP, WORKFLOW, push, simulator};
+
+/// A step command that fails when the checkout holds anything git doesn't track, ignored files
+/// included, or any of the directories cigen once kept its state in. `prebuilt/` is the test's
+/// own (the build job copies the test's cigen from there).
+const CLEAN_CHECKOUT: &str = "test -z \"$(git status --porcelain --ignored -- . ':!prebuilt')\" \
+     && test ! -e .cigen/cache && test ! -e .cigen/skip-cache && test ! -e .cigen/bin";
 
 /// The `test` job: inputs `src/**` (unless `inputs` is empty), a test step, and a step that
 /// fails on any untracked file.
@@ -22,7 +29,7 @@ fn test_job(inputs: &str) -> String {
         "      test:\n        image: rust:latest\n{inputs}        \
          steps:\n          - run: {{ name: Run tests, command: sh src/test.sh }}\n          \
          - run:\n              name: Check for untracked files\n              \
-         command: test -z \"$(git status --porcelain)\"\n"
+         command: {CLEAN_CHECKOUT}\n"
     )
 }
 
@@ -48,11 +55,13 @@ fn cigen_state_isnt_an_untracked_file() {
     let repo = FixtureRepo::new();
     repo.write(
         ".cigen/config.yml",
-        "provider: github\nworkflows:\n  ci:\n    jobs:\n      \
+        &format!(
+            "provider: github\nworkflows:\n  ci:\n    jobs:\n      \
          test:\n        image: rust:latest\n        inputs: ['src/**']\n        \
-         steps:\n          - run: { name: Run tests, command: sh src/test.sh }\n          \
+         steps:\n          - run: {{ name: Run tests, command: sh src/test.sh }}\n          \
          - run:\n              name: Check for untracked files\n              \
-         command: test -z \"$(git ls-files --others --exclude-standard)\"\n",
+         command: {CLEAN_CHECKOUT}\n"
+        ),
     )
     .write("src/test.sh", "echo testing\n")
     .generate();
@@ -70,13 +79,14 @@ fn the_cigen_an_install_job_builds_isnt_an_untracked_file_either() {
     let repo = FixtureRepo::new();
     repo.write(
         ".cigen/config.yml",
-        "provider: github\ncigen_install:\n  job: build\nworkflows:\n  ci:\n    jobs:\n      \
+        &format!("provider: github\ncigen_install:\n  job: build\nworkflows:\n  ci:\n    jobs:\n      \
          build:\n        image: rust:latest\n        steps:\n          - run: mkdir -p out && cp prebuilt/cigen out/\n          \
          - uses: actions/upload-artifact@v4\n            with:\n              name: cigen-bin\n              path: out\n      \
          test:\n        image: rust:latest\n        inputs: ['src/**']\n        \
-         steps:\n          - run: { name: Run tests, command: sh src/test.sh }\n          \
+         steps:\n          - run: {{ name: Run tests, command: sh src/test.sh }}\n          \
          - run:\n              name: Check for untracked files\n              \
-         command: test -z \"$(git ls-files --others --exclude-standard)\"\n",
+         command: {CLEAN_CHECKOUT}\n"
+    ),
     )
     .write("src/test.sh", "echo testing\n")
     // The build job copies the test's cigen from here; it isn't the job's to track.

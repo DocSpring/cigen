@@ -586,12 +586,18 @@ What the code does today, checked against the code in December 2026. Where cigen
       Node step run from files `cigen generate` writes beside the workflows (`.github/cigen/install.sh`, `prepare.sh`,
       `record.sh`, `act-node.sh`; `plugins/provider-github/src/scripts.rs`), each written only when a step runs it, so
       each step is one line. Each script starts with `#!/bin/sh` (steps run it with `sh`; the shebang is for
-      shellcheck's SC2148), checked by `tests/generated_scripts.rs`. `install.sh` and `prepare.sh` (one or the other runs in every job that runs cigen) end
-      with `cigen::plugin::state_exclude`, which adds `.cigen/cache/`, `.cigen/skip-cache/` and `.cigen/bin/` to the
-      repository's `info/exclude` (found with `git rev-parse --git-path`; once each, an entry on a CRLF line counting;
-      a newline first when the last line lacks one, and a warning rather than a failure when it can't write), so
-      untracked-file checks don't see cigen's state; the
-      entries are anchored to the root, so state under a `working-directory` isn't covered. A job on Windows (or a
+      shellcheck's SC2148), checked by `tests/generated_scripts.rs`. cigen's runner state is out of the checkout (#318, `plugins/provider-github/src/state_paths.rs`, one helper for every
+      path): pass markers under `~/.cache/cigen/skip-cache/<job>` in the in-job restore, record and save steps, the
+      planner's lookups and the gate's records alike (actions/cache's version hashes the `path:` string as written, a
+      container job's `runner.temp` is another string than the planner's, and `@actions/glob` refuses `..`, so `~`,
+      which the cache action expands with `os.homedir()` and a step with `$HOME`; a job container's `HOME` is
+      `/github/home`, new each job); the file-hash cache (`--cache`) and an install job's `cigen-bin` (downloaded to
+      `${{ runner.temp }}/cigen/bin`, which the runner translates for a container job) under `$RUNNER_TEMP/cigen`,
+      emptied every job. On a self-hosted runner whose home persists, two repositories or two runs of one job share a
+      marker directory: a skip depends only on the cache key hitting, never on the directory's contents, and the record
+      step empties the directory before it writes, so a marker left behind can't skip a job; two runs of one job at once
+      can lose a record (a rerun, never a false skip). The record step fails soft: a home it can't write warns, records
+      nothing and leaves the job green. Nothing is added to `info/exclude`. A job on Windows (or a
       runner cigen can't resolve), a job (or the planner, under the options its jobs share) whose `checkout:` sets
       `ref`, `repository`, `path`, `sparse-checkout` or `filter`, and the planner's gate job get the scripts inline. A
       `.github/cigen/.gitattributes` (`* text eol=lf`) comes with them; whether a Windows job could then use them is
@@ -970,12 +976,14 @@ What the code does today, checked against the code in December 2026. Where cigen
   target and its pin; `explain` lists it by its pin. The link, step and module cases are in
   `tests/submodule_links_and_steps.rs`; `tests/submodule_outside_git.rs` checks that, outside git, a glob, a step word,
   a link and a local action reaching it each fail to hash; shared helpers are in `tests/support/submodule.rs`.
-- `tests/cigen_state_untracked.rs`: in mockci, a job with a skip flow and a step that fails on untracked files
-  passes: cigen's state under `.cigen/` is excluded, the cigen an install job hands on (`.cigen/bin/`) included, in a
-  job without inputs too, on a run after a skipped one, and under `skip: planner`.
-- `tests/state_exclude.rs`: the exclude lines add each entry once (an entry on a CRLF line included), keep a last
-  line without a newline whole, work from a subdirectory, do nothing outside git, warn rather than fail on a read-only
-  `info/exclude`, and stay under 400 bytes, since some jobs carry them inline.
+- `tests/cigen_state_untracked.rs`: in mockci, a job with a skip flow and a step that fails on any untracked or
+  ignored file (`git status --porcelain --ignored`) or a `.cigen/cache`, `.cigen/skip-cache` or `.cigen/bin`
+  directory passes, with the cigen an install job hands on, in a job without inputs too, on a run after a skipped one,
+  and under `skip: planner`.
+- `tests/cigen_state_home.rs`: with one home shared by every job and run (mockci's `shared_home`, a self-hosted
+  runner's), a marker named for the very hash a changed commit has doesn't skip it, and a home cigen can't write keeps
+  the job green and records nothing, in both modes; every lookup, restore and save names
+  `~/.cache/cigen/skip-cache/<job>`.
 - `tests/symlink_inputs.rs`: inside git and outside it, re-pointing a link changes the hash, changing the file a link
   points at changes it even outside the job's inputs, and so does adding a file under a linked directory; a dangling
   link and one that leaves the project hash by their text; links to their own directory, to the root and to each other

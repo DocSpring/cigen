@@ -83,7 +83,7 @@ fn a_windows_job_is_planned_like_an_in_job_one() {
         "{windows_runs:?}"
     );
     assert!(
-        windows_runs[2].contains("MARKER=.cigen/skip-cache/JOB/$HASH"),
+        windows_runs[2].contains("\"$HOME/.cache/cigen/skip-cache/JOB\""),
         "{windows_runs:?}"
     );
     assert_eq!(

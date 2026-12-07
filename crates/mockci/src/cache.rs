@@ -40,6 +40,9 @@ pub struct Restored {
     /// `'true'`, `'false'` or empty, as the `cache-hit` output.
     pub cache_hit: String,
     pub matched_key: Option<String>,
+    /// Why the entry was found but couldn't be written (a home the job can't write): GitHub's
+    /// action warns and reports a miss, and the step still succeeds.
+    pub failed: Option<String>,
 }
 
 pub fn parse_paths(input: &str) -> Result<Vec<String>> {
@@ -97,13 +100,25 @@ impl Cache<'_> {
             return Ok(Restored {
                 cache_hit: String::new(),
                 matched_key: None,
+                failed: None,
             });
         };
         self.db.touch_cache_entry(entry.id, self.now)?;
         for (index, path) in paths.iter().enumerate() {
             let stored = self.blob_path(entry.id, index);
-            if !lookup_only && stored.exists() {
-                copy_tree(&stored, &self.resolve(path), self.root(path))?;
+            if !lookup_only
+                && stored.exists()
+                && let Err(error) = copy_tree(&stored, &self.resolve(path), self.root(path))
+            {
+                if error.downcast_ref::<Escape>().is_some() {
+                    return Err(error);
+                }
+                self.record(action, key, Some(&entry.key), Some(&entry.scope), "failed")?;
+                return Ok(Restored {
+                    cache_hit: String::new(),
+                    matched_key: None,
+                    failed: Some(format!("{error:#}")),
+                });
             }
         }
         let exact = entry.key == key;
@@ -112,6 +127,7 @@ impl Cache<'_> {
         Ok(Restored {
             cache_hit: exact.to_string(),
             matched_key: Some(entry.key),
+            failed: None,
         })
     }
 
@@ -210,6 +226,19 @@ impl Cache<'_> {
 /// Symlinks are copied as symlinks, never followed, as tar does for caches. Nothing is written
 /// through a symlink: a symlink at the destination is replaced, and the destination's nearest
 /// existing ancestor, and each entry's parent, must resolve inside `root`.
+/// mockci's refusal to write through a symlink out of a job's directory: a guard on the
+/// simulator itself, so it fails the run rather than reading as a failed restore.
+#[derive(Debug)]
+pub struct Escape(String);
+
+impl std::fmt::Display for Escape {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for Escape {}
+
 pub fn copy_tree(source: &Path, destination: &Path, root: &Path) -> Result<()> {
     let metadata = std::fs::symlink_metadata(source)
         .with_context(|| format!("reading {}", source.display()))?;
@@ -223,11 +252,11 @@ pub fn copy_tree(source: &Path, destination: &Path, root: &Path) -> Result<()> {
             .find(|ancestor| ancestor.symlink_metadata().is_ok())
             .context("a path with no existing ancestor")?;
         if !existing.canonicalize()?.starts_with(&root) {
-            bail!(
+            return Err(anyhow::Error::new(Escape(format!(
                 "writing {} would go through a symlink to outside {}",
                 path.display(),
                 root.display()
-            );
+            ))));
         }
         Ok(())
     };

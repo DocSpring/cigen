@@ -18,23 +18,17 @@ pub(crate) const PREPARE_SCRIPT: &str = ".github/cigen/prepare.sh";
 /// this or [`prepare_script`] first, so both keep cigen's state out of `git status`
 /// (`cigen::plugin::state_exclude`), whether the job hashes its inputs or not.
 fn release_script(version: &str) -> String {
-    format!(
-        "{}{}",
-        cigen::plugin::install::release_script(
-            version,
-            "${RUNNER_TEMP:-/tmp}/cigen",
-            r#"echo "$dir/bin" >> "$GITHUB_PATH""#,
-        ),
-        cigen::plugin::state_exclude::STATE_EXCLUDE
+    cigen::plugin::install::release_script(
+        version,
+        "${RUNNER_TEMP:-/tmp}/cigen",
+        r#"echo "$dir/bin" >> "$GITHUB_PATH""#,
     )
 }
 
 /// Makes the downloaded binaries executable and puts them on `PATH`.
 fn prepare_script() -> String {
-    format!(
-        "set -e\nchmod +x .cigen/bin/*\necho \"$PWD/.cigen/bin\" >> \"$GITHUB_PATH\"\n{}",
-        cigen::plugin::state_exclude::STATE_EXCLUDE
-    )
+    let bin = crate::state_paths::BIN_SH;
+    format!("set -e\nchmod +x {bin}/*\necho {bin} >> \"$GITHUB_PATH\"\n")
 }
 
 /// The file at [`PREPARE_SCRIPT`].
@@ -84,7 +78,7 @@ pub(crate) fn download_cigen_step() -> Mapping {
     );
     with.insert(
         Value::String("path".into()),
-        Value::String(".cigen/bin".into()),
+        Value::String(crate::state_paths::BIN_DOWNLOAD.into()),
     );
     let mut step = Mapping::new();
     step.insert(

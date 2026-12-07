@@ -16,7 +16,9 @@ what GitHub would do with it.
   of its own or from `defaults.run`, which GitHub would run with PowerShell, is refused. Its `actions/checkout` clones
   with `core.autocrlf=true`, as GitHub's Windows images set it, so text files have CRLF unless `.gitattributes` says
   otherwise. Each job, and each attempt of it, gets its own empty `HOME`, like a fresh hosted runner, with
-  `CARGO_HOME` and `RUSTUP_HOME` still pointing at the host's Rust toolchain.
+  `CARGO_HOME` and `RUSTUP_HOME` still pointing at the host's Rust toolchain. `Simulator::shared_home()` gives every
+  GitHub job of every run one home instead, as a self-hosted runner's persists, and returns it so a test can leave
+  something there first. `runner.temp` is the job's `RUNNER_TEMP`.
 - **Expressions:** `${{ }}` in `run`, `with`, `env`, step names and job outputs; `if:` with or without the wrapper, the
   implicit `success()`, and the status functions; GitHub's loose equality and truthiness; `contains`, `startsWith`,
   `endsWith`, `format`, `join`, `toJSON`, `fromJSON`, `hashFiles`; object filters (`needs.*.result`: an object's
@@ -133,7 +135,8 @@ what GitHub would do with it.
   or to the job's `HOME` when they start with `~/`. Symlinks are cached as symlinks, and a restore never writes through
   a symlink to outside the workspace or `HOME`. A save when none of its paths exists saves nothing and logs the
   action's warning ("Path Validation Error: … hence no cache is being saved"). `actions/cache/restore` and
-  `actions/cache/save` work too.
+  `actions/cache/save` work too. A restore that finds an entry it can't write (a home where `.cache` is a file) warns
+  "Failed to restore", reports a miss and succeeds, as GitHub's action does.
   `lookup-only: true` sets the same outputs (`cache-hit` and `cache-matched-key` on a match, nothing on a miss, as the
   action's source does) and downloads nothing; it's recorded as a `lookup` event and, like a restore, counts as a use
   for eviction (GitHub doesn't document whether it does).
@@ -141,7 +144,8 @@ what GitHub would do with it.
   left out unless `include-hidden-files: true`, symlinks followed and broken ones left out, as its search does) and
   `actions/download-artifact` by name, within a run. Each attempt of a run can upload a name once, and a download takes
   the latest attempt that uploaded it. An empty name downloads every artifact of the run, each into a folder of its own
-  under `path`, and passes when there are none, as GitHub's does.
+  under `path`, and passes when there are none, as GitHub's does. `path` may be in the job's workspace, its
+  `RUNNER_TEMP` or its home.
 - **Attempts and re-runs:** `Simulator::rerun_all(&run)` and `Simulator::rerun_failed(&run)` make the next attempt of a
   run, as the run page's buttons do: the same event, commit and ref, with `github.run_attempt` and `GITHUB_RUN_ATTEMPT`
   one higher. "Re-run failed jobs" runs the failed jobs and every job that depends on them; the others keep their

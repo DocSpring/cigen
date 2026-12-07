@@ -70,22 +70,19 @@ pub(crate) fn script_header(what: &str) -> String {
     format!("#!/bin/sh\n{}", header(what))
 }
 
-/// Records the job's pass marker: `.cigen/skip-cache/<job>/<hash>`, the hash from `JOB_HASH`.
+/// Records the job's pass marker ([`crate::state_paths::marker_dir`]), the hash from `JOB_HASH`.
 pub(crate) const RECORD_SCRIPT: &str = ".github/cigen/record.sh";
 
 /// The record script, for the job `job` names (its id, or `$1` in the shared file).
 pub(crate) fn record_script(job: &str) -> String {
     format!(
         "set -e
-HASH=\"${{JOB_HASH}}\"
-if [ -z \"$HASH\" ]; then
+if [ -z \"${{JOB_HASH:-}}\" ]; then
   echo 'JOB_HASH missing' >&2
   exit 1
 fi
-MARKER=.cigen/skip-cache/{job}/$HASH
-mkdir -p \"$(dirname \"$MARKER\")\"
-date > \"$MARKER\"
-"
+{}",
+        crate::state_paths::record_lines(job)
     )
 }
 

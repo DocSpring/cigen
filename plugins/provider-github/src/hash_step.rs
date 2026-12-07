@@ -71,15 +71,16 @@ impl HashStep<'_> {
         let script = format!(
             concat!(
                 "set -euo pipefail\n",
-                "mkdir -p .cigen/skip-cache\n",
-                "mkdir -p .cigen/cache\n",
+                "mkdir -p {state_dir}\n",
                 "cigen hash \\\n",
                 "  --job {config_id}{config_flag} \\\n",
                 "  --base-dir . \\\n",
                 "{args}",
                 "  --output job_hash \\\n",
-                "  --cache .cigen/cache/file-hashes.json\n"
+                "  --cache {file_hashes}\n"
             ),
+            state_dir = crate::state_paths::STATE_DIR_SH,
+            file_hashes = crate::state_paths::FILE_HASHES_SH,
             config_id = self.config_id,
             config_flag = self.config_flag,
             args = args,

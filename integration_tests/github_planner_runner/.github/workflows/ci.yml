@@ -37,7 +37,7 @@ jobs:
       continue-on-error: true
       uses: actions/cache/restore@v4
       with:
-        path: .cigen/skip-cache/build
+        path: ~/.cache/cigen/skip-cache/build
         key: cigen/1/0/build/${{ steps.hashes.outputs.hash_build }}
         lookup-only: true
     - name: Plan the jobs
@@ -71,14 +71,13 @@ jobs:
       id: compute_hash
       run: |
         set -euo pipefail
-        mkdir -p .cigen/skip-cache
-        mkdir -p .cigen/cache
+        mkdir -p "${RUNNER_TEMP:-/tmp}/cigen"
         cigen hash \
           --job build \
           --base-dir . \
           --expect "$CIGEN_EXPECT" \
           --output job_hash \
-          --cache .cigen/cache/file-hashes.json
+          --cache "${RUNNER_TEMP:-/tmp}/cigen/file-hashes.json"
       env:
         CIGEN_EXPECT: ${{ needs.cigen_plan.outputs.hash_build }}
     - run: cargo build
@@ -166,15 +165,6 @@ jobs:
         # a remote host.
         (cd "$dir" && tar -xzf "$asset" -C bin)
         echo "$dir/bin" >> "$GITHUB_PATH"
-        cigen_x(){
-        e=$(git rev-parse --git-path info/exclude 2>/dev/null)||return 0
-        mkdir -p "$(dirname "$e")"||return 1
-        [ ! -s "$e" ]||[ -z "$(tail -c1 "$e")" ]||echo>>"$e"||return 1
-        for s in skip-cache cache bin;do
-        tr -d '\r'<"$e"|grep -qxF ".cigen/$s/"||echo ".cigen/$s/">>"$e"||return 1
-        done
-        }
-        cigen_x 2>/dev/null||echo "cigen: couldn't add its state to $e, so it may show in git status">&2
       id: cigen_gate_install_0
       if: ${{ !cancelled() }}
       continue-on-error: true
@@ -185,15 +175,17 @@ jobs:
         JOB_HASH: ${{ needs.build.outputs.cigen_hash }}
       run: |
         set -e
-        mkdir -p .cigen/skip-cache/build
-        date > ".cigen/skip-cache/build/$JOB_HASH"
+        rm -rf "$HOME/.cache/cigen/skip-cache/build" 2>/dev/null || true
+        if ! { mkdir -p "$HOME/.cache/cigen/skip-cache/build" && date > "$HOME/.cache/cigen/skip-cache/build"/"$JOB_HASH"; } 2>/dev/null; then
+          echo "::warning::cigen couldn't write its pass marker under $HOME, so this pass isn't recorded and the job runs next time"
+        fi
       shell: bash
     - name: Save build
       if: env.ACT != 'true' && needs.build.result == 'success' && needs.build.outputs.cigen_passed == 'true' && needs.build.outputs.cigen_hash != '' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
       continue-on-error: true
       uses: actions/cache/save@v4
       with:
-        path: .cigen/skip-cache/build
+        path: ~/.cache/cigen/skip-cache/build
         key: cigen/1/0/build/${{ needs.build.outputs.cigen_hash }}
     - name: Check the jobs' results
       if: ${{ !cancelled() }}
