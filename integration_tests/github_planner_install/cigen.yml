@@ -12,7 +12,7 @@ workflows:
         image: rust:latest
         steps:
           - run: cargo build --release
-          - uses: actions/upload-artifact@v4
+          - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
             with:
               name: cigen-bin
               path: target/release/cigen

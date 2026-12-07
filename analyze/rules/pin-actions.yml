@@ -1,0 +1,35 @@
+id: pin-actions
+version: 2
+title: Pin actions to a full commit SHA
+category: hygiene
+providers: [github]
+cigen: generates
+impact: low
+detection: static
+confidence: high
+assurance: same
+scope: step
+# Only an action from another repository, `owner/repo[/path]@ref`: not a local action, a Docker image or `$/…`. The
+# path and ref must look like a path and a git ref (no `;`, quotes, spaces, `$` or hidden characters): they go into
+# the fix as written.
+when: step.uses.matches("^[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9._-]+(/[A-Za-z0-9._/-]+)?@[A-Za-z0-9._/-]+$")
+fires: '!step.ref.matches("^[0-9a-f]{40}$")'
+evidence:
+  at: [uses]
+  text: this `uses:` names its action by a ref other than a full commit SHA (a tag, a branch or a short SHA), which can be moved or become ambiguous
+why: >
+  A tag or branch can be moved to new code at any time, by the action's owner or by anyone who takes over their
+  account, and the next run executes it with the job's secrets. A full commit SHA can't move. Pinned, a workflow runs
+  the same action until someone updates the pin in a reviewed change (Dependabot and Renovate update pins, keeping the
+  tag as a comment). GitHub's own `actions/*` are pinned too: the same advice applies to every action from another
+  repository. cigen pins every action it writes; a `uses:` in a step of your own config is written out as you wrote it.
+fix:
+  edits:
+    - op: pin
+      path: [uses]
+  prompt: >
+    Replace the `uses:` named in `evidence` with the same action at the full commit SHA its ref points to now, keeping
+    the ref as a comment (`uses: owner/repo@<40-hex sha> # <ref>`). `cigen analyze --fix` with the finding's id does
+    this, resolving the ref over the network.
+references:
+  - https://docs.github.com/en/actions/security-for-github-actions/security-guides/security-hardening-for-github-actions#using-third-party-actions

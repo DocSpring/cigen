@@ -215,6 +215,36 @@ What the code does today, checked against the code in December 2026. Where cigen
   scalar YAML 1.1 reads differently (`src/yaml11/`, with saphyr-parser for scalar styles) means the config continues
   unchanged. A gate must be `cigen_gate` or `cigen_gate_<workflow>` and carry `CIGEN_GATE_JOBS`; job ids starting with
   `cigen_` are config errors. The CircleCI provider's setup job calls both.
+  `cigen analyze [--format text|json] [--rule <id>]... [--path <file>] [--finding <id>]... [--baseline <file>]
+[--write-baseline [--prune]] [--fail-on-new] [--fix <id>]... [--fix-safe]` (`src/analyze/`, `src/commands/analyze.rs`)
+  reports the CI best practices a repository's GitHub workflows miss, for any repository, cigen or not. It reads
+  `.github/workflows` from disk: regular files inside the root only (no symlinks), at most 1 MiB, UTF-8, one document,
+  job ids GitHub accepts; anything else is `unreadable` and fails `--fail-on-new`. Rules are data
+  (`analyze/rules/<id>.yml`, embedded by `build.rs`): CEL conditions (the `cel` crate, without chrono) over
+  string-valued facts (`repo`, `workflow`, `job`, `step`; `src/analyze/facts/`), and `set`, `remove` and `pin` edits.
+  Rule prose (`title`, `why`, `evidence.text`, `fix.prompt`) is fixed words: a `%{` template there is an error, so the
+  repository's text reaches an agent only in data fields. cigen places edits by line from saphyr-parser spans
+  (`src/analyze/positions.rs`, `edits/place.rs`), keeping comments, then checks each one (`edits/check.rs`): the result
+  must parse to the original with exactly that change. An edit inside one job is placed and checked on that job's
+  lines alone when no anchor or layout can reach across jobs (`edits/local.rs`), so a report stays linear in the
+  number of jobs. A finding whose edits can't all be placed (a flow mapping, CRLF, a workflow cigen generated, two
+  edits to one path) has none, and is low confidence. Four static rules: `pr-concurrency-cancel` and `pin-actions`
+  (high confidence: 20 of 20 hand-read corpus findings right), `setup-cache` and `job-timeout` (low); `checkout-depth`
+  was right on none of its corpus findings and waits for a better test (#385). Findings carry an id (`<rule>:<16 hex>`,
+  a hash of file, job, step kind and occurrence: no line, no step index, no repository text), evidence with file,
+  line, job, step and action, a diff, a prompt, a `verify` (`cigen analyze --finding <id>`, as argv and as a quoted
+  command), confidence and assurance, sorted by id; JSON is versioned (`analyze::SCHEMA`). `.cigen/analyze-baseline.yml`
+  accepts (id, rule version) pairs, so only others are `new`; `--prune` drops entries only for the rules that ran; it's
+  read and written only as a regular file inside the repository, at most 1 MiB (`analyze::baseline`). Reads open the
+  file without following a link or waiting on a FIFO, and writes rename a new file over the old, so a link or hard
+  link swapped in after a check is never followed (`analyze::safe_file`). A workflow file whose name has a hidden
+  character (control, bidi, zero-width, line separator: `text::hidden`) is unreadable; the text report escapes them
+  and the JSON writes them as `\uXXXX`. A generated workflow's source path goes in `generated_from`, never the prompt,
+  and only when it's a relative config path (`.cigen` otherwise) (`tests/analyze_hostile.rs`). `setup-cache` counts
+  yarn only as an install (bare `yarn`, `yarn install`, `--frozen-lockfile`, `--immutable`), and `pin-actions` fires
+  only on a path-shaped action and ref.
+  `--fix` and `--fix-safe` place every fix before writing, apply those that place and report the rest (exit 1); `pin`
+  resolves refs as `cigen hash` does. Rules that need history are listed in `skipped_rules`.
   `cigen replay (<from>..<to> | --last N) [--config <path>] [--repo <dir>] [--workflow <name>] [--no-expiry]
 [--no-resolve] [--durations <file>] [--format text|json]` (`src/replay/`) estimates skipping from git history. It checks each
   first-parent commit out in a temporary worktree (locked with its pid; hooks off, `GIT_LFS_SKIP_SMUDGE=1`), hashes
@@ -1099,6 +1129,18 @@ What the code does today, checked against the code in December 2026. Where cigen
 - `tests/cli.rs` runs the trycmd snapshots in `tests/cmd/*.trycmd`: every command's help, `validate` on a broken
   config (text, JSON and `generate`'s matching errors), and `validate`, `explain`, `hash --job` and `expand` on a
   small project. Refresh them with `TRYCMD=overwrite cargo test --test cli -- cli_coverage` and review the diff.
+- `tests/analyze_rules.rs`: every rule's `fires/` fixtures report exactly their `expected.txt` findings (line, and
+  edits or prompt), each finding's `--fix` applies, its `verify` then reports nothing and the YAML stays valid,
+  `quiet/` fixtures report nothing, a rule with its condition negated misses its `fires/` cases, and rules saying cigen
+  `generates` the fix are quiet on every fixture's golden workflows. `tests/analyze_command.rs`: the JSON report
+  against `tests/golden/analyze_report.json` (prose redacted), the baseline with `--fail-on-new`, and `--fix-safe`
+  leaving low-confidence findings alone. `tests/analyze_cli.rs`: hostile file names and job ids, symlinked and
+  non-UTF-8 workflows, an empty repository, ids that survive an inserted step, `--path`, `--finding`, `--prune` with
+  `--rule`, the text report hiding accepted findings, and `--fix` applying what it can. Unit tests in
+  `src/analyze/**/*tests.rs` cover positions, edits (comments kept, block scalars, anchors and CRLF declined, a step
+  never merged into the one before, local edits matching whole-file ones), rule loading, and reading and writing
+  without following links (`safe_file`). `tests/analyze_hostile.rs` covers repositories that try to reach an agent or
+  the machine through cigen.
 - `tests/replay.rs`: `cigen replay` over histories built in the test, with exact counts: an unchanged input skips, a
   change outside the inputs skips, a lockfile change (a derived input) runs, a revert skips, a job definition change
   runs, a marker expires after 7 idle days and a hit refreshes it, a range replays first-parent commits only,
@@ -1800,6 +1842,10 @@ What the code does today, checked against the code in December 2026. Where cigen
     as a writer (a build tool, a project script) can write a file a later command runs; and a write in one step is
     not known to the next. `scripts/corpus` measures what a change to the reader costs over checkouts of real
     projects (jobs that can skip, and why each other one always runs); it isn't run in CI.
+
+53. **`cigen analyze` can't place findings in a few workflows GitHub reads.** Its position parser (saphyr-parser) is
+    stricter than GitHub's in some layouts, such as a flow sequence whose `]` sits at its key's indent. Rules still run
+    on the values, but those findings have line 1 and no edits, so an agent follows the prompt.
 
 ## Next
 
