@@ -16,10 +16,13 @@ pub const CODE: &str = "circleci_windows_executor";
 /// The orb CircleCI publishes for its Windows executors.
 const WINDOWS_ORB: &str = "circleci/windows@";
 
-/// Whether `job` runs on a CircleCI Windows executor, as its `circleci:` block says: a
+/// Whether `job` may run on a CircleCI Windows executor, as its `circleci:` block says: a
 /// `windows.*` resource class, a `machine` image for Windows, or an executor that is one (from
-/// the `circleci/windows` orb, or one of the config's `executors:` that says so). An executor
-/// cigen can't read (from another orb, or a pipeline parameter) counts as not Windows.
+/// the `circleci/windows` orb, or one of the config's `executors:` that says so). A value cigen
+/// can't know (a pipeline parameter, `<< … >>`, in any of them) counts as Windows, since the
+/// setup job would drop a skipped job from the pipeline whatever it runs on. Another orb's
+/// executor and a self-hosted runner's resource class (`namespace/name`) count as not Windows,
+/// so every self-hosted job doesn't lose its skip flow (a limit in the docs).
 pub fn on_circleci_windows(config: &CigenConfig, job: &Job) -> bool {
     job.circleci
         .as_ref()
@@ -30,14 +33,17 @@ pub fn on_circleci_windows(config: &CigenConfig, job: &Job) -> bool {
 /// Windows. `follow` lets a job's `executor:` name one of the config's executors.
 fn says_windows(config: &CigenConfig, keys: &Mapping, follow: bool) -> bool {
     let text = |key: &str| keys.get(key).and_then(Value::as_str).map(str::to_lowercase);
-    if text("resource_class").is_some_and(|class| class.starts_with("windows.")) {
+    let class = text("resource_class");
+    if class.is_some_and(|class| class.starts_with("windows.") || unknown(&class)) {
         return true;
     }
     let machine_image = match keys.get("machine") {
         Some(Value::Mapping(machine)) => machine.get("image").and_then(Value::as_str),
+        Some(Value::String(machine)) => Some(machine.as_str()),
         _ => None,
     };
-    if machine_image.is_some_and(|image| image.to_lowercase().contains("windows")) {
+    if machine_image.is_some_and(|image| image.to_lowercase().contains("windows") || unknown(image))
+    {
         return true;
     }
     let executor = match keys.get("executor") {
@@ -45,7 +51,13 @@ fn says_windows(config: &CigenConfig, keys: &Mapping, follow: bool) -> bool {
         Some(Value::Mapping(executor)) => executor.get("name").and_then(Value::as_str),
         _ => None,
     };
-    follow && executor.is_some_and(|name| names_windows_executor(config, name))
+    executor.is_some_and(|name| unknown(name) || (follow && names_windows_executor(config, name)))
+}
+
+/// Whether a value is a pipeline parameter (`<< pipeline.parameters.x >>`, `<< parameters.x >>`)
+/// that cigen can't resolve, in whole or in part.
+fn unknown(value: &str) -> bool {
+    value.contains("<<")
 }
 
 /// Whether an executor name is a Windows one: `<alias>/<executor>` from the `circleci/windows`

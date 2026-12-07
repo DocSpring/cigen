@@ -23,7 +23,8 @@ fn config(top: &str, jobs: Vec<(&str, Job)>) -> CigenConfig {
 
 const ORBS: &str = "orbs:\n  win: circleci/windows@5.1\n  node: circleci/node@7.1\n\
                     executors:\n  winbox:\n    machine:\n      image: windows-server-2022-gui:current\n    \
-                    resource_class: windows.medium\n  linuxbox:\n    docker:\n      - image: cimg/base:current\n";
+                    resource_class: windows.medium\n  \
+                    paramed:\n    machine:\n      image: << parameters.image >>\n  linuxbox:\n    docker:\n      - image: cimg/base:current\n";
 
 #[test]
 fn a_windows_executor_gets_no_skip_flow_on_circleci() {
@@ -34,6 +35,13 @@ fn a_windows_executor_gets_no_skip_flow_on_circleci() {
         "executor: win/default",
         "executor:\n  name: win/server-2022\n  shell: bash.exe",
         "executor: winbox",
+        // A value cigen can't know may be Windows.
+        "executor: << pipeline.parameters.executor >>",
+        "executor:\n  name: << pipeline.parameters.executor >>",
+        "executor: win/<< parameters.flavour >>",
+        "resource_class: << pipeline.parameters.class >>",
+        "machine:\n  image: << pipeline.parameters.image >>",
+        "executor: paramed",
     ];
     for block in windows {
         let config = config(ORBS, vec![("build", job(block, &[]))]);
@@ -56,7 +64,9 @@ fn other_executors_keep_their_skip_flow() {
         "executor: node/default",
         "executor: linuxbox",
         "executor: unknown/thing",
-        "executor: << pipeline.parameters.executor >>",
+        // A self-hosted runner can be Windows, but counts as Linux (a documented limit).
+        "resource_class: my-namespace/my-runners",
+        "machine: true\nresource_class: my-namespace/windows-boxes",
     ];
     for block in others {
         let config = config(ORBS, vec![("build", job(block, &[]))]);
