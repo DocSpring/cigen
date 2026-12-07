@@ -82,9 +82,9 @@ payload's `tests-unit` job runs only when the `needs_tests` or `needs_visual` fi
 The unit project the job runs includes `tools/**/*.spec.ts`
 ([vitest.config.ts](https://github.com/payloadcms/payload/blob/977eb1ad3e6f75c65dc743055f6bf429f92c5d8d/vitest.config.ts#L72-L82)).
 
-So a change to the release tooling and its own spec files doesn't run those specs. Of the 408 non-merge commits from 8
-October to 6 December, 5 changed `tools/**` and nothing either filter lists, and 3 of those changed a spec file. On
-[3c1dad0](https://github.com/payloadcms/payload/commit/3c1dad0d66a3dc3711ea7abeb42014d04170e3ea) (30 November, the
+So a change to the release tooling and its own spec files doesn't run those specs. Of the 410 non-merge commits from 8
+October to 6 December (UTC), 5 changed `tools/**` and nothing either filter lists, and 3 of those changed a spec file.
+On [3c1dad0](https://github.com/payloadcms/payload/commit/3c1dad0d66a3dc3711ea7abeb42014d04170e3ea) (30 November, the
 release-notes generator and its spec) and
 [103939e](https://github.com/payloadcms/payload/commit/103939e09175baf761c3cdcf67935e361e9907fb) (20 October, the
 version-bump code and its spec), the check runs show `changes` passing and `tests-unit` skipped
