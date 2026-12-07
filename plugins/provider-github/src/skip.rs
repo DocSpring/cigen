@@ -94,7 +94,7 @@ pub(crate) fn build_skip_flow(
     let mut cache_with = Mapping::new();
     cache_with.insert(
         Value::String("path".into()),
-        Value::String(format!(".cigen/skip-cache/{job_id}")),
+        Value::String(crate::state_paths::marker_dir(job_id)),
     );
     cache_with.insert(
         Value::String("key".into()),

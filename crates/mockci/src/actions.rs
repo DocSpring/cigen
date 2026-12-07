@@ -173,6 +173,10 @@ fn restore(name: &str, with: &BTreeMap<String, String>, ctx: &JobContext) -> Res
         lookup_only,
     )?;
     let mut result = ActionResult::ok(match &restored.matched_key {
+        _ if restored.failed.is_some() => format!(
+            "Warning: Failed to restore: {}",
+            restored.failed.as_deref().unwrap_or_default()
+        ),
         Some(matched) if lookup_only => {
             format!("Cache found and can be restored from key: {matched}")
         }

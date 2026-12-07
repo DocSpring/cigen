@@ -1,5 +1,5 @@
 //! The shared record script (`.github/cigen/record.sh`) is what makes a pass: it writes a marker
-//! file, `.cigen/skip-cache/<job>/<hash>`, in the directory the save step saves, and the job skips
+//! file, `~/.cache/cigen/skip-cache/<job>/<hash>`, in the directory the save step saves, and the job skips
 //! on a cache hit for that key. If it writes nothing, the save step saves nothing (as GitHub's
 //! `actions/cache/save` does when its path doesn't exist), and the job runs again.
 
@@ -36,23 +36,32 @@ fn the_record_script_makes_the_pass() {
 fn the_record_script_writes_the_jobs_marker() {
     let repo = fixture();
     let script = repo.path().join(".github/cigen/record.sh");
+    let home = tempfile::tempdir().unwrap();
+    // A marker an earlier run left goes: the directory holds only this run's.
+    let markers = home.path().join(".cache/cigen/skip-cache/test");
+    std::fs::create_dir_all(&markers).unwrap();
+    std::fs::write(markers.join("old"), "left behind\n").unwrap();
     let status = std::process::Command::new("sh")
         .arg(&script)
         .arg("test")
         .env("JOB_HASH", "abc123")
+        .env("HOME", home.path())
         .current_dir(repo.path())
         .status()
         .unwrap();
     assert!(status.success());
-    let marker = repo.path().join(".cigen/skip-cache/test/abc123");
-    let content = std::fs::read_to_string(&marker).unwrap();
+    let content = std::fs::read_to_string(markers.join("abc123")).unwrap();
     assert!(!content.trim().is_empty(), "an empty marker");
+    assert!(!markers.join("old").exists());
+    // Nothing goes in the checkout.
+    assert!(!repo.path().join(".cigen/skip-cache").exists());
 
     // Without a hash it records nothing, and fails.
     let status = std::process::Command::new("sh")
         .arg(&script)
         .arg("test")
         .env_remove("JOB_HASH")
+        .env("HOME", home.path())
         .current_dir(repo.path())
         .status()
         .unwrap();

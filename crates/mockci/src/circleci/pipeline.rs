@@ -139,6 +139,7 @@ impl Simulator {
                     cache_events: Vec::new(),
                     environment: None,
                     error: None,
+                    entries: Vec::new(),
                 }
             } else {
                 let job = &config.jobs[&entry.job];
