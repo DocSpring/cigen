@@ -368,7 +368,8 @@ What the code does today, checked against the code in December 2026. Where cigen
   save, the planner's lookup and the gate's save, the `cigen-bin` download, and the modules' setup-node, pnpm,
   setup-ruby, rust-cache, kache and `actions/cache` steps) comes from one table, `src/actions/action.yml`, a composite
   action that `build.rs` turns into constants and Dependabot keeps current (`.github/dependabot.yml`, a 7-day
-  cooldown). Each is a full commit SHA; the GitHub provider writes its release tag after it as a comment
+  cooldown). A Dependabot PR fails CI until an agent regenerates the goldens, the explain snapshot and
+  cigen's own workflows on its branch (CLAUDE.md); no workflow with write access runs on Dependabot branches. Each is a full commit SHA; the GitHub provider writes its release tag after it as a comment
   (`plugins/provider-github/src/pin_comments.rs`). Checkout v7.0.1, cache v6.1.0, download-artifact v8.0.2 and
   setup-node v7.2.0 run on Node.js 24, so generated workflows need runner 2.327.1 or newer. A job's hash covers the pins
   its generated steps use (`actions::used_by`: the checkout for a config that generates GitHub workflows, and each pin
