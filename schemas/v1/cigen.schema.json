@@ -261,6 +261,13 @@
       "description": "One commit flag.",
       "type": "object",
       "properties": {
+        "default": {
+          "description": "The value of a variant (`values`) when the commit doesn't set the flag",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "effect": {
           "description": "What the flag does besides switching on the jobs that wait for it: `rerun` runs every\njob, as `skip_cache` does, and still records their passes",
           "anyOf": [
@@ -279,6 +286,13 @@
         "subject": {
           "description": "The text that sets the flag when the commit's subject contains it, matched literally\nand with case (`[run all]`)",
           "type": "string"
+        },
+        "values": {
+          "description": "A variant's two values (`[home, cloud]`): jobs read the flag's value as\n`${{ flags.<name> }}`, which is `default` unless the commit sets the flag, and then the\nother value. The value goes into the hash of every job that reads it",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
         }
       },
       "additionalProperties": false,

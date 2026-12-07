@@ -75,6 +75,17 @@ pub fn config_to_proto(
         config_file: config_file.to_string(),
         act_node: config.act.as_ref().is_some_and(|act| act.node),
         commit_flags: !config.flags.is_empty(),
+        flag_variants: config
+            .flags
+            .iter()
+            .filter_map(|(name, flag)| {
+                Some(crate::plugin::protocol::FlagVariant {
+                    name: name.clone(),
+                    values: flag.values.clone(),
+                    default_value: flag.default.clone()?,
+                })
+            })
+            .collect(),
         cigen_install_job: match &config.cigen_install {
             schema::CigenInstall::Release => String::new(),
             schema::CigenInstall::Job(job) => job.clone(),

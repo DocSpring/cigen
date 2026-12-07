@@ -96,6 +96,16 @@ message CigenSchema {
   // Set when the config defines commit flags (`flags:`): the CircleCI setup job reads them with
   // `cigen flags`.
   bool commit_flags = 19;
+  // The flags with `values` (variants), by name: CircleCI declares each as the pipeline parameter
+  // `cigen_flag_<name>`, which the setup job sets to the value `cigen flags` picked
+  repeated FlagVariant flag_variants = 20;
+}
+
+// A variant flag: its two values and the one a commit that doesn't set it gets.
+message FlagVariant {
+  string name = 1;
+  repeated string values = 2;
+  string default_value = 3;
 }
 
 // An S3-compatible bucket of passes (`pass_store: { s3 }`)

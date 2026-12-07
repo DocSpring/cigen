@@ -710,16 +710,18 @@ cigen flags --out /tmp/cigen/flags
 A CircleCI setup job runs it for a config with [commit flags](/docs/configuration/#commit-flags). It reads the subject
 of the checked-out commit with `git`, looks for each flag's text in it, and writes what that decides into `--out`:
 `off`, the jobs (as generated) whose `run_if_flag` names no flag that's set, one a line; `none/off`, the same as if no
-flag were set, for a scheduled pipeline; and `rerun`, present when a set flag has `effect: rerun`. On a pull request
+flag were set, for a scheduled pipeline; `rerun`, present when a set flag has `effect: rerun`; and `values/<name>`, each
+[variant](/docs/configuration/#variants)'s value. On a pull request
 from a fork (`CIRCLE_PR_REPONAME` or `CIRCLE_PR_USERNAME` set), only flags with `forks: true` count. It prints the flags
 it found and the jobs it leaves out. The subject is never evaluated: it doesn't pass through the command line, an
 environment variable or a shell.
 
-| Option             | What it does                                              |
-| ------------------ | --------------------------------------------------------- |
-| `--out <dir>`      | Where to write `off`, `none/off` and `rerun`.             |
-| `--config <path>`  | The config. Default: the one in `--base-dir`.             |
-| `--base-dir <dir>` | The checkout whose commit's subject is read. Default `.`. |
+| Option             | What it does                                                    |
+| ------------------ | --------------------------------------------------------------- |
+| `--out <dir>`      | Where to write `off`, `none/off`, `rerun` and `values`.         |
+| `--config <path>`  | The config. Default: the one in `--base-dir`.                   |
+| `--base-dir <dir>` | The checkout whose commit's subject is read. Default `.`.       |
+| `--ignore-subject` | Decide as if the subject set no flag, for a scheduled pipeline. |
 
 ## `cigen record`
 

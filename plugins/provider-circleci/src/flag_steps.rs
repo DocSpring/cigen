@@ -13,15 +13,25 @@ use serde_yaml::Value;
 pub(crate) const FLAGS_DIR: &str = "${TMPDIR:-/tmp}/cigen/flags";
 
 /// Reads the commit flags the commit's subject sets (`cigen flags`). The subject never passes
-/// through a `<< >>` value or the shell: `cigen` reads it with git. If it fails, it leaves only
-/// an `unread` marker: the plan then plans from the config without the flag-gated jobs, and the
-/// check step fails the setup job.
-pub(crate) fn flags_step(config_flag: &str) -> Value {
+/// through a `<< >>` value or the shell: `cigen` reads it with git. A scheduled pipeline ignores
+/// it (`--ignore-subject`), so its variants get their defaults. If it fails, it leaves only an
+/// `unread` marker: the plan then plans from the config without the flag-gated jobs, each variant
+/// gets its default, and the check step fails the setup job.
+pub(crate) fn flags_step(config_flag: &str, scheduled: ScheduledSignal) -> Value {
+    let flags = format!("cigen flags --out \"{FLAGS_DIR}\"{config_flag}");
+    let read = match scheduled.test() {
+        Some((read, test)) => {
+            format!("{read}if {test}; then ignore=' --ignore-subject'; else ignore=''; fi\n")
+        }
+        None => "ignore=''\n".to_string(),
+    };
     let command = format!(
         "set -eu
 rm -rf \"{FLAGS_DIR}\"
-if ! cigen flags --out \"{FLAGS_DIR}\"{config_flag}; then
-  echo \"WARNING: cigen flags failed, so no job waiting for a commit flag runs, and this setup job fails after continuing\"
+{read}# $ignore is empty or one fixed flag: unquoted, it's that flag or nothing.
+# shellcheck disable=SC2086
+if ! {flags}$ignore; then
+  echo \"WARNING: cigen flags failed, so no job waiting for a commit flag runs, each variant flag has its default, and this setup job fails after continuing\"
   rm -rf \"{FLAGS_DIR}\"
   mkdir -p \"{FLAGS_DIR}\"
   touch \"{FLAGS_DIR}/unread\"

@@ -209,6 +209,8 @@ workflows:
 | `subject` | Required. The text that sets the flag when the commit's subject (its first line) contains it, as written and with case.                              |
 | `effect`  | `rerun`: every job runs whatever passed before, as with `skip_cache`, and still records its pass. A job waiting for another flag still waits for it. |
 | `forks`   | `true` lets a pull request from a fork set the flag. Off by default.                                                                                 |
+| `values`  | Two values, for a [variant](#variants): jobs read the flag's value rather than waiting for it.                                                       |
+| `default` | A variant's value when the commit doesn't set the flag. The other value is the one it gets when the commit does.                                     |
 
 A job with `run_if_flag` (one flag or a list) runs only when the commit sets one of them. Otherwise the setup job leaves
 it out of the pipeline, and `cigen_gate` doesn't wait for it. A job that `needs` it must wait for the same flags (or
@@ -231,6 +233,37 @@ way to write one that skips a job or reuses a pass, because a commit's subject i
   `.circleci/ungated.yml` (the continued config without the flag-gated jobs, which generation writes beside
   `main.yml`), so every other job runs, and then fails with a message saying so: the pipeline isn't green as if the
   flagged jobs had run. Push again or rerun the pipeline to run them.
+
+### Variants
+
+A flag with two `values` and a `default` picks a value for the jobs that read it as `${{ flags.<name> }}`, in their
+steps, environment, image or any other setting:
+
+```yaml
+# cigen.yml
+provider: circleci
+flags:
+  cloud: { subject: '[cloud]', values: [home, cloud], default: home }
+workflows:
+  ci:
+    jobs:
+      build:
+        image: cimg/base:current
+        inputs: ['src/**']
+        steps:
+          - run: make TARGET=${{ flags.cloud }}
+```
+
+A commit whose subject contains `[cloud]` builds with `cloud`, and any other with `home`.
+
+- **How it's set:** each variant is a pipeline parameter, `cigen_flag_<name>`, declared as an `enum` of its two values.
+  The setup job sets it to the value `cigen flags` picked when it continues the pipeline, so a job only ever gets one of
+  the declared words, never text from the commit.
+- **Skipping:** the value goes into the hash of every job that reads it, and of the jobs that need one. A pass with one
+  value never skips a run with the other, and a job that doesn't read it skips as before.
+- **Pull requests from forks** and **scheduled pipelines** always get the `default`. A variant can't take `forks: true`,
+  since it can pick what a job builds or deploys. It can't take `effect`, and `run_if_flag` can't name it.
+- The values are plain words: letters, digits, `.`, `_` and `-`.
 
 GitHub Actions doesn't read commit flags yet: `flags` or `run_if_flag` in a GitHub config is an error.
 

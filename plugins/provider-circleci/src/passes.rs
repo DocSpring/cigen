@@ -34,9 +34,19 @@ pub(crate) fn is_planned(job: &JobDefinition, context: &CircleciContext) -> bool
 /// The pipeline values hashing `config_ids` mixes in: shell lines reading each value from a
 /// quoted heredoc, and the `--pipeline-value` and `--uses-pipeline-value` arguments, the same
 /// for `cigen hash` in a job and `cigen plan` in the setup job.
+/// Where a hash step runs, which decides where it reads a variant flag's value.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ValuesFrom {
+    /// The setup job, from what `cigen flags` picked.
+    SetupJob,
+    /// A continued job, from its pipeline parameter, which the continuation set.
+    Pipeline,
+}
+
 pub(crate) fn pipeline_value_args(
     context: &CircleciContext,
     config_ids: &[&str],
+    place: ValuesFrom,
 ) -> (String, String) {
     let pairs = context.pipeline.hashed(config_ids);
     let names: std::collections::BTreeSet<&str> =
@@ -45,7 +55,13 @@ pub(crate) fn pipeline_value_args(
     let mut args = String::new();
     for (index, name) in names.iter().enumerate() {
         let variable = format!("pv{index}");
-        read.push_str(&crate::heredoc::read_value(&variable, name));
+        match crate::flag_variants::for_value(context.schema, name) {
+            // The setup pipeline's own value is the default: the setup job picks the variant's.
+            Some(variant) if place == ValuesFrom::SetupJob => {
+                read.push_str(&crate::flag_variants::read(&variable, variant));
+            }
+            _ => read.push_str(&crate::heredoc::read_value(&variable, name)),
+        }
         args.push_str(&format!(" --pipeline-value \"{name}=${variable}\""));
     }
     for (job, name) in &pairs {
@@ -154,7 +170,8 @@ pub(crate) fn plan_job_arg(job: &JobDefinition) -> String {
 /// newline, as `cigen plan --hash-dir` writes the setup job's copy, so both have one checksum.
 pub(crate) fn hash_step(job: &JobDefinition, context: &CircleciContext) -> Value {
     let id = &job.id;
-    let (read, values) = pipeline_value_args(context, &[job.config_id.as_str()]);
+    let (read, values) =
+        pipeline_value_args(context, &[job.config_id.as_str()], ValuesFrom::Pipeline);
     let command = format!(
         "set -eu\n{read}mkdir -p \"${{TMPDIR:-/tmp}}/cigen/hashes\"\nhash=$({})\nprintf '%s' \"$hash\" > \"${{TMPDIR:-/tmp}}/cigen/hashes/{id}\"\necho \"Hash: $hash\"\n",
         hash_command(job, &context.config_flag, &values)

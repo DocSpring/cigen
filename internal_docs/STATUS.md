@@ -736,7 +736,16 @@ What the code does today, checked against the code in December 2026. Where cigen
     must wait for a subset of its flags (`after` may name one freely). Two flags with one `subject` and
     `run_if_flag: []` are `invalid_flag` errors (every problem in a flag's settings is, at its path), and a subject
     containing another's is a `flag_subject_overlap` warning. `run_if_flag` is in the job's hash, so adding it reruns
-    the job once. A config without flags gets the old plan step, unchanged. A job with `inputs` and
+    the job once. A config without flags gets the old plan step, unchanged. A variant flag (two `values` and a
+    `default`, `src/config/flag_variants.rs`: plain words, no `effect`, `forks` or `run_if_flag`) is read as
+    `${{ flags.<name> }}` in a job or command, which loading rewrites to `<< pipeline.parameters.cigen_flag_<name> >>`
+    (`src/config/flag_reads.rs`) before parsing, so the pipeline-value scan hashes it into exactly the jobs that read
+    it and those that need them. The provider declares each as an `enum` parameter
+    (`plugins/provider-circleci/src/flag_variants.rs`, sent as `CigenSchema.flag_variants`); `cigen flags` runs before
+    the hash step and writes each value to `values/<name>` (the default on a fork's pull request, and with
+    `--ignore-subject` on a scheduled pipeline), which the setup job's hash step and the continuation read in place of
+    the setup pipeline's own value (`ValuesFrom::SetupJob`, `continuation.rs`), falling back to the default (so unread
+    flags give every variant its default). A job with `inputs` and
     no `parallelism` hashes itself before its steps (written with no newline, like `plan --hash-dir`'s, so both have one
     checksum), and after them saves its marker, a copy of that hash, under it, unless it's a fork build; plan counts a
     marker only if it holds the current hash. A job with `parallelism` records through a recorder job

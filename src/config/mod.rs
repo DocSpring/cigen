@@ -4,6 +4,8 @@
 mod always_run;
 mod code;
 mod error;
+mod flag_reads;
+mod flag_variants;
 pub mod flags;
 mod input_matches;
 mod layout;
@@ -17,6 +19,8 @@ mod skip_mode;
 pub(crate) mod suggest;
 pub mod triggers;
 mod workflow_runner;
+
+pub use flag_reads::parameter as flag_parameter;
 
 pub use code::ErrorCode;
 pub use error::{ConfigError, ConfigErrors};

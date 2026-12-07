@@ -131,6 +131,7 @@ fn build_context<'a>(schema: &'a CigenSchema, core_version: &str) -> Result<Circ
     let scheduled_signal = extract_scheduled_signal(&raw_config)?;
     let triggers = crate::triggers::extract(schema, scheduled_signal)?;
     crate::triggers::add_manual_parameters(&mut raw_config, &triggers)?;
+    crate::flag_variants::add_parameters(&mut raw_config, schema)?;
 
     let orbs_without_pipeline_values = extract_pinned_orbs(&raw_config)?;
     let mut context = CircleciContext {

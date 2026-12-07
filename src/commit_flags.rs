@@ -4,7 +4,7 @@
 
 use crate::schema::{CigenConfig, FlagEffect};
 use anyhow::{Context, Result, bail};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 /// What a commit's flags decide for its pipeline.
@@ -18,6 +18,8 @@ pub struct Decision {
     pub rerun: bool,
     /// The jobs, by the names they're generated as, that wait for a flag that isn't set.
     pub off: BTreeSet<String>,
+    /// Each variant flag's value, by name: its `default`, or the other value when it's set.
+    pub values: BTreeMap<String, String>,
 }
 
 /// Decides for `subject` (the commit's first line). On a fork's pull request (`fork`), only
@@ -49,6 +51,14 @@ pub fn decide(config: &CigenConfig, subject: &str, fork: bool) -> Decision {
                     .any(|flag| decision.set.contains(flag))
         })
         .map(|(name, _)| name.clone())
+        .collect();
+    decision.values = config
+        .flags
+        .iter()
+        .filter_map(|(name, flag)| {
+            let value = flag.value(decision.set.contains(name))?;
+            Some((name.clone(), value.to_string()))
+        })
         .collect();
     decision
 }

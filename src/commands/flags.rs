@@ -1,8 +1,8 @@
 //! `cigen flags`: reads the commit flags the built commit's subject sets, in a CircleCI setup
 //! job, and writes what they decide for `cigen plan --circleci-continue --flags-dir`: `off`
 //! (the jobs waiting for a flag that isn't set, one name a line), `rerun` (present when a
-//! set flag has `effect: rerun`) and `none/off` (the jobs left out when no flag is set, for a
-//! scheduled pipeline). The subject comes from `git`, never the command line or an
+//! set flag has `effect: rerun`), `values/<name>` (each variant flag's value) and `none/off`
+//! (the jobs left out when no flag is set, for a scheduled pipeline). The subject comes from `git`, never the command line or an
 //! expression, so nothing in it is evaluated.
 
 use anyhow::{Context, Result};
@@ -23,6 +23,10 @@ pub struct FlagsArgs {
     /// The checkout whose commit's subject is read
     #[arg(long = "base-dir", default_value = ".")]
     pub base_dir: PathBuf,
+
+    /// Decide as if the subject set no flag, for a scheduled pipeline
+    #[arg(long = "ignore-subject")]
+    pub ignore_subject: bool,
 }
 
 /// CircleCI sets these only for a pull request from a fork.
@@ -43,7 +47,11 @@ pub fn flags_command(args: FlagsArgs) -> Result<()> {
     };
     let mut config = cigen::config::load_for(&config_path, &args.base_dir)?;
     cigen::orchestrator::expand_instances(&mut config)?;
-    let subject = head_subject(&args.base_dir)?;
+    let subject = if args.ignore_subject {
+        String::new()
+    } else {
+        head_subject(&args.base_dir)?
+    };
     let fork = FORK_VARS
         .iter()
         .any(|var| std::env::var(var).is_ok_and(|value| !value.is_empty()));
@@ -59,6 +67,21 @@ pub fn flags_command(args: FlagsArgs) -> Result<()> {
     } else if rerun_path.exists() {
         std::fs::remove_file(&rerun_path)
             .with_context(|| format!("removing {}", rerun_path.display()))?;
+    }
+
+    let values = args.out.join("values");
+    if values.exists() {
+        std::fs::remove_dir_all(&values)
+            .with_context(|| format!("removing {}", values.display()))?;
+    }
+    if !decision.values.is_empty() {
+        std::fs::create_dir_all(&values)
+            .with_context(|| format!("creating {}", values.display()))?;
+    }
+    for (name, value) in &decision.values {
+        let path = values.join(name);
+        std::fs::write(&path, value).with_context(|| format!("writing {}", path.display()))?;
+        println!("cigen flags: {name} is {value}");
     }
 
     let list = |names: &std::collections::BTreeSet<String>| {
