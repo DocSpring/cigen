@@ -188,7 +188,7 @@ fn lookup_step(name: &str) -> Mapping {
     step.insert("id".into(), Value::String(format!("lookup_{name}")));
     step.insert("if".into(), "${{ env.ACT != 'true' }}".into());
     step.insert("continue-on-error".into(), Value::Bool(true));
-    step.insert("uses".into(), "actions/cache/restore@v4".into());
+    step.insert("uses".into(), cigen::actions::CACHE_RESTORE.into());
     step.insert("with".into(), Value::Mapping(with));
     step
 }

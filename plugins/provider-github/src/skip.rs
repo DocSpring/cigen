@@ -115,7 +115,7 @@ pub(crate) fn build_skip_flow(
     );
     restore_step.insert(
         Value::String("uses".into()),
-        Value::String("actions/cache/restore@v4".into()),
+        Value::String(cigen::actions::CACHE_RESTORE.into()),
     );
     restore_step.insert(
         Value::String("with".into()),
@@ -155,7 +155,7 @@ pub(crate) fn build_skip_flow(
     );
     save_step.insert(
         Value::String("uses".into()),
-        Value::String("actions/cache/save@v4".into()),
+        Value::String(cigen::actions::CACHE_SAVE.into()),
     );
     save_step.insert(Value::String("with".into()), Value::Mapping(cache_with));
     save_step.insert(
@@ -302,7 +302,7 @@ mod tests {
                 .to_string()
         };
         // `actions/cache` would save in its post step whatever the trigger.
-        assert_eq!(uses(&flow.restore_step), "actions/cache/restore@v4");
-        assert_eq!(uses(&flow.save_step), "actions/cache/save@v4");
+        assert_eq!(uses(&flow.restore_step), cigen::actions::CACHE_RESTORE);
+        assert_eq!(uses(&flow.save_step), cigen::actions::CACHE_SAVE);
     }
 }

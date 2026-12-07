@@ -31,7 +31,7 @@ pub(crate) fn build_checkout_step(job: &JobDefinition) -> Mapping {
     );
     step.insert(
         Value::String("uses".into()),
-        Value::String("actions/checkout@v4".into()),
+        Value::String(cigen::actions::CHECKOUT.into()),
     );
 
     let mut with_mapping = Mapping::new();

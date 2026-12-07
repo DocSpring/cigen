@@ -139,7 +139,7 @@ fn an_integer_variable_is_refused() {
 fn dd_writes_its_output_file() {
     refused_because(
         "echo x > a; dd if=a of=gen.sh; sh gen.sh",
-        "a file the step wrote",
+        "a write to a file a program may read",
     );
     read("cd a; dd if=/dev/zero of=img bs=1 count=1; wc -c img");
 }

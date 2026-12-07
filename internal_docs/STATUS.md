@@ -383,6 +383,19 @@ What the code does today, checked against the code in December 2026. Where cigen
   failed fetch warns and hashes a value used once, so the job runs. Exact versions (`1.80.1`, `nightly-2026-12-01`,
   `22.11.0`) aren't fetched. On CircleCI Node comes from the image, whose exact tag is hashed already, so Node isn't
   resolved there.
+- **Pinned actions** (#32 part 1, `src/actions/`): every action cigen writes (the checkout, the skip cache's restore and
+  save, the planner's lookup and the gate's save, the `cigen-bin` download, and the modules' setup-node, pnpm,
+  setup-ruby, rust-cache, kache and `actions/cache` steps) comes from one table, `src/actions/action.yml`, a composite
+  action that `build.rs` turns into constants and Dependabot keeps current (`.github/dependabot.yml`, a 7-day
+  cooldown). A Dependabot PR fails CI until an agent regenerates the goldens, the explain snapshot and
+  cigen's own workflows on its branch (CLAUDE.md); no workflow with write access runs on Dependabot branches. Each is a full commit SHA; the GitHub provider writes its release tag after it as a comment
+  (`plugins/provider-github/src/pin_comments.rs`). Checkout v7.0.1, cache v6.1.0, download-artifact v8.0.2 and
+  setup-node v7.2.0 run on Node.js 24, so generated workflows need runner 2.327.1 or newer. A job's hash covers the pins
+  its generated steps use (`actions::used_by`: the checkout for a config that generates GitHub workflows, and each pin
+  a module's expansion names; `src/hashing/hasher/action_pins.rs`), so between two builds of one cigen version a bump
+  reruns only those jobs (a release reruns every job anyway: the hash covers cigen's version;
+  `hasher/action_pins/tests.rs` bumps a pin through `actions::with_table`); the skip cache and the `cigen-bin`
+  download aren't in it. Tag comments go only on step keys, never inside a `run: |` script. `tests/action_pins.rs` fails on a `uses:` in a fixture's workflow that isn't a SHA and isn't in its config.
 - **Globs** (`src/pathspec.rs`): every glob cigen hashes (job and group `inputs`, module inputs, `hash --pattern`) is
   matched by `pathspec::list_files`, with gitignore's rules: a glob with no `/` matches at any depth (`*.md` is
   `**/*.md`), a leading `/` or `./` anchors it to the root, a glob with a `/` elsewhere starts at the root with `*`
@@ -1362,8 +1375,29 @@ What the code does today, checked against the code in December 2026. Where cigen
    `command`, `builtin`, `kill` and others), `set` options beyond errexit's kin, a variable `cd` reads (`CDPATH`,
    `HOME`, `OLDPWD`, `PWD`, `DIRSTACK`), a startup or shell-setting variable (`BASH_ENV`, `ENV`, `PROMPT_COMMAND`,
    `SHELLOPTS` and others), any other mention of `$GITHUB_ENV`, `$GITHUB_PATH` or `$BASH_ENV`, a change to `PATH` or a
-   `$GITHUB_PATH` line that may name a project directory (only runner directories and absolute paths outside the
-   checkout may join it, `strict/path_var.rs`; `PATH=tools:$PATH`, `printf -v PATH`), a program that runs what it's
+   `$GITHUB_PATH` line that may name a project directory (only runner directories and absolute paths under a system or
+   home directory may join it, read with `.` and `//` dropped, never a `work` under a home directory or a `_work`,
+   `strict/path_var.rs`; `PATH=tools:$PATH`, `printf -v PATH`), `::add-path::` and `::set-env::`, a change to a
+   variable the runner sets (`GITHUB_WORKSPACE`, `RUNNER_TEMP`, GitHub's output files), a variable that makes a program
+   run another one or load files set to anything but a program by name or a path outside the checkout, or named without
+   a value (`strict/wrappers.rs`: programs such as `RUSTC_WRAPPER`, `CC_<target>`, `CARGO_TARGET_<triple>_RUNNER`,
+   paths such as `CARGO_HOME`, `GOENV`, `LD_PRELOAD`, flags such as `RUSTFLAGS` (no `@argfile`), `CFLAGS` (no `-B`),
+   `NODE_OPTIONS` and `MAKEFLAGS`, and `GIT_CONFIG_*`), any variable a program can read (`env:`, `$GITHUB_ENV`,
+   `export`, `env`, one set for a command: `strict/exports.rs`) set to a script, module or library that may be in the
+   checkout, any command but one that runs nothing or a filter, and any command substitution, after a write to
+   anything but GitHub's runner files, a device or a log or report in the project outside the config directories
+   (`strict/written.rs`: an allow-list by extension, so `$RUNNER_TEMP`, `/tmp`, home, scripts and every config file
+   count; loops and functions are read again with their writes known, and a function defined before a write isn't
+   called after it; after a log or report, a substitution only when it names that file) or after a copy, link, move,
+   download, extraction, `sort -o`, `uniq IN OUT`, work-tree git command or inline program (`sed`, `awk`, `perl -e`,
+   `python -c` and their kin, which cigen doesn't read and which can write a file: `strict/writers.rs`), any of those
+   naming `.git`, `.cargo`, `.bundle`, `.config` or `.husky`, each read by the program the command runs whatever its
+   spelling (a path, a wrapper such as `env` or `sudo`, the text of `sh -c` or of a command substitution:
+   `strict/unwrap.rs`; a wrapper's option cigen doesn't read is refused), a `git config` or `git -c` key outside a short
+   list that runs nothing (`core.hooksPath`, aliases, pagers), a git option before the subcommand outside a short list
+   (`--git-dir`, `--exec-path`, `--namespace`: `strict/git.rs`), a write to anything but a log while a background
+   command may still run, a
+   program that runs what it's
    given (`sort --co…`, GNU's abbreviations of `--compress-program`, `find -exec`, `-execdir`, `-ok` or `-okdir`,
    `run-parts`, `parallel`, and any `xargs` but `xargs [-0] [-r] [-n N] rustfmt`, each wherever it stands in a command,
    so behind a wrapper too), a function named like a command cigen trusts (`cat() { xargs sh; }`, `xargs() { sh; }`, or
@@ -1393,10 +1427,11 @@ What the code does today, checked against the code in December 2026. Where cigen
    hashed. A `cd` in a script the step runs isn't seen, nor a command that runs in another directory through its own
    option (`sudo -D`, `Start-Process -WorkingDirectory`), nor inline interpreter code that builds a script's path
    (`python3 -c "os.system('sh tools/' + 'x.sh')"`, `node -e`, `perl -e`), nor a file one step writes and a later step
-   runs, nor a write to a target cigen can't see (`> "$T"`) that a later command runs, nor a variable or file that makes
-   an allowed program run a script (`RUSTC_WRAPPER`, `CARGO_TARGET_<triple>_RUNNER`, `GOFLAGS`, a step-written
-   `.cargo/config.toml` or `Makefile`), nor the checkout on `PATH` written another way (`$HOME/work/<repo>/<repo>`,
-   `/./`, `//`, a self-hosted runner's `_work`; follow-ups in #244), and a `cd` through a symbolic link is followed by
+   runs (a configuration file one step writes for a later step's program included), nor a variable cigen doesn't list
+   that names a script without a script's extension (`TOOL=tools/check`), nor a source file the step writes and then
+   builds, nor a `PATH` directory that's a symbolic link into the checkout or a self-hosted runner's work directory
+   under a name other than `_work`, and a
+   `cd` through a symbolic link is followed by
    name, not to where the link points (a `..` after one is unplaced, but a link the job creates itself isn't seen).
    Image tags (`rust:latest`) resolve to the digest their registry gives when the job hashes
    (`src/hashing/floating/image.rs`), with these limits: the job pulls its image before its hash step asks, so a tag
@@ -1670,6 +1705,29 @@ What the code does today, checked against the code in December 2026. Where cigen
     its own pass in the job, a producer it reaches only through another job (GitHub's `needs` names only direct
     needs). It runs on every push, as `cigen replay` counts it. `GITHUB_ARTIFACT_FROM_SKIPPING_JOB` warns. Let the
     planner plan the producer, or name it in `needs`.
+52. The strict reader refuses a variable that names a config directory or module in the checkout only for the variables
+    it lists (`XDG_CONFIG_HOME`, `PYTEST_PLUGINS`, `NPM_CONFIG_*` and the rest in `strict/wrappers.rs`): one it doesn't
+    list may still point a program at a committed directory, which it reads without cigen hashing it. Refusing any
+    value that starts with a tracked path needs the file list, which the strict reader doesn't have. The other way,
+    some common settings make a job always run though they run nothing from the checkout:
+    `NODE_OPTIONS="--require ts-node/register"`, `RUBYOPT=-rbundler/setup`, `CC="ccache gcc"`,
+    `tee "$RUNNER_TEMP/x.log"` and any write outside the project, and `export PATH="$HOME/.cargo/bin:$PATH"`.
+    Reading a script stays best-effort, and the declared `inputs` are the contract. Routes still open in the write
+    rules, found by the fourth review: a command substitution in a `for` list or a
+    `case` word isn't read; inside a command substitution or `sh -c` text the program is found by splitting at
+    blanks, so `\cp`, `c"p"`, a leading redirection, a function, `xargs cp` or `builtin command cp` hides it;
+    wrappers not on the list (`flock`, `taskset`, `chrt`, `script -c`); `git clone -c core.hooksPath=…` and
+    `git clone --template=…` (only options before the subcommand are checked); a written log named joined to an
+    option (`make -frules.txt`) or included by a committed Makefile; and writers not on the list (`gzip -d`, `xz -d`,
+    `bsdtar`, `find -fprint`, `shuf -o`, `split`, `iconv -o`, `openssl -out`, `cpio`, `python -m zipfile`). Each
+    skips as it does on `main`. Other routes
+    still open: a program
+    written in a step's arguments (`python -c`, `perl -e`, `awk`, `sed`) isn't read, so a file it opens or runs isn't
+    hashed (cigen only knows it may write one, and refuses a command after it); a committed symbolic link named like
+    a log (`ci.log` pointing at `Makefile`) takes a write the reader counts as a log; any program cigen doesn't know
+    as a writer (a build tool, a project script) can write a file a later command runs; and a write in one step is
+    not known to the next. `scripts/corpus` measures what a change to the reader costs over checkouts of real
+    projects (jobs that can skip, and why each other one always runs); it isn't run in CI.
 
 ## Next
 

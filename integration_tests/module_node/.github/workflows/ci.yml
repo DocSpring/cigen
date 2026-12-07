@@ -14,7 +14,7 @@ jobs:
       image: cimg/node:22.11.0
     steps:
     - name: Checkout repository
-      uses: actions/checkout@v4
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         persist-credentials: false
     - name: Install cigen 0.2.1
@@ -35,7 +35,7 @@ jobs:
           --cache .cigen/cache/file-hashes.json
     - name: Restore skip cache
       id: job_skip_cache
-      uses: actions/cache/restore@v4
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: .cigen/skip-cache/docs
         key: job-skip-${{ runner.os }}-${{ runner.arch }}-docs-${{ steps.compute_hash.outputs.job_hash }}
@@ -44,7 +44,7 @@ jobs:
       if: steps.job_skip_cache.outputs.cache-hit == 'true' && github.event_name != 'schedule'
       run: echo 'Job cache hit; skipping remaining steps.' && exit 0
     - name: Set up Node
-      uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+      uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
       with:
         package-manager-cache: false
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
@@ -65,7 +65,7 @@ jobs:
       env:
         JOB_HASH: ${{ steps.compute_hash.outputs.job_hash }}
     - name: Save skip cache
-      uses: actions/cache/save@v4
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: .cigen/skip-cache/docs
         key: job-skip-${{ runner.os }}-${{ runner.arch }}-docs-${{ steps.compute_hash.outputs.job_hash }}
@@ -76,7 +76,7 @@ jobs:
       image: cimg/node:22.11.0
     steps:
     - name: Checkout repository
-      uses: actions/checkout@v4
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         persist-credentials: false
     - name: Install cigen 0.2.1
@@ -97,7 +97,7 @@ jobs:
           --cache .cigen/cache/file-hashes.json
     - name: Restore skip cache
       id: job_skip_cache
-      uses: actions/cache/restore@v4
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: .cigen/skip-cache/lint
         key: job-skip-${{ runner.os }}-${{ runner.arch }}-lint-${{ steps.compute_hash.outputs.job_hash }}
@@ -106,10 +106,10 @@ jobs:
       if: steps.job_skip_cache.outputs.cache-hit == 'true' && github.event_name != 'schedule'
       run: echo 'Job cache hit; skipping remaining steps.' && exit 0
     - name: Install pnpm
-      uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
+      uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
     - name: Set up Node
-      uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+      uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
       with:
         cache: pnpm
         cache-dependency-path: pnpm-lock.yaml
@@ -134,7 +134,7 @@ jobs:
       env:
         JOB_HASH: ${{ steps.compute_hash.outputs.job_hash }}
     - name: Save skip cache
-      uses: actions/cache/save@v4
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: .cigen/skip-cache/lint
         key: job-skip-${{ runner.os }}-${{ runner.arch }}-lint-${{ steps.compute_hash.outputs.job_hash }}

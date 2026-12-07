@@ -135,7 +135,5 @@ skip. Remote specs (versions and tags, `npm:` aliases, git and tarball URLs incl
 
 ## Pinned actions
 
-| Action               | Release | Commit                                     |
-| -------------------- | ------- | ------------------------------------------ |
-| `actions/setup-node` | v7.2.0  | `8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce` |
-| `pnpm/action-setup`  | v6.1.1  | `73e46992e05b19abd31f2f3c20e0e7370d762115` |
+The module writes `actions/setup-node` and `pnpm/action-setup`, each pinned to a full commit SHA with its release in a comment. The pins come
+from cigen's one table, `src/actions/action.yml`, which Dependabot keeps current.

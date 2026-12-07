@@ -15,6 +15,7 @@ use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::path::Path;
 
+mod action_pins;
 mod declared;
 mod needed;
 
@@ -196,6 +197,9 @@ impl<'a, 'f> JobHasher<'a, 'f> {
                 "the digest of the job's modules ({modules_digest})"
             ));
         }
+
+        // The actions cigen writes into the job's generated steps (`crate::actions`).
+        action_pins::update(&mut hasher, config, &derived.config, &mut also_hashed);
 
         // What each floating pin resolves to now: a new release changes the hash.
         let mut node_releases = std::collections::BTreeMap::new();
