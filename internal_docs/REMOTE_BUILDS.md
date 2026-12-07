@@ -22,10 +22,10 @@ so they share one slot and one copy.
 
 ## What it does
 
-1. Takes a build slot with `fleetlayer lease run`: this machine's kind first, then any named box outside the pool,
-   then the pool `.dev-host` names, or whichever of its boxes' kinds is free first. `cargo fmt`, `cargo check` and `cargo clippy` take a light
-   slot (`<kind>-light`), since they don't link.
-   The slot is released when the command ends, however it ends.
+1. Takes a build slot with `fleetlayer lease run`: this machine's kind first, then any named box outside the pool, then
+   the pool `.dev-host` names, or whichever of its boxes' kinds is free first. `cargo fmt`, `cargo check` and
+   `cargo clippy` take a light slot (`<kind>-light`), since they don't link. The slot is released when the command ends,
+   however it ends.
    A run of the whole workspace's tests (`task ci`, `task test`, or `cargo test` with no `-p`, `--test`, `--lib`,
    `--bin`, `--doc`, `--example` or `--bench`) first takes the `cigen-workspace-test` lease, which allows two at once
    across the fleet, and only then asks for the build slot, so it holds none while it waits. Without that kind (outside
@@ -37,8 +37,8 @@ so they share one slot and one copy.
    `~/.cargo/bin` on `PATH`, eight build jobs and a temporary directory of its own. If the box has no `protoc`,
    `scripts/on-dev-protoc` installs a pinned, checksummed release under `/opt/code/cigen/tools` first.
 
-`task` isn't needed on the box: `task ci`, `task test`, `task clippy` and `task fmt-check` are spelled out as their cargo
-commands, and `task ci` runs `lint` on this machine before taking the slot.
+`task` isn't needed on the box: `task ci`, `task test`, `task clippy` and `task fmt-check` are spelled out as their
+cargo commands, and `task ci` runs `lint` on this machine before taking the slot.
 
 ## `.dev-host`
 

@@ -18,13 +18,15 @@
 # there under nice, inside a memory scope. A target/ over CIGEN_ON_DEV_TARGET_MB (default 20 GB) is deleted before a
 # run.
 #
-# The boxes come from .dev-host at the checkout's root, which is gitignored (or from $CIGEN_DEV_HOST): one line per
-# box, `<ssh host> <lease kind> [heavy memory] [light memory]` (default 24G and 8G), where the host `local` means this
+# The boxes come from .dev-host at the checkout's root, which is gitignored (or from $CIGEN_DEV_HOST): one line per box,
+# `<ssh host> <lease kind> [heavy memory] [light memory]` (default 24G and 8G), where the host `local` means this
 # machine (a copy under ~/.cache/cigen-on-dev, so the worktree's own target/ isn't shared), and optionally a line
 # `pool <name>` to take the slot from that lease pool, which picks a free box by its tiers: the `local` lines' kinds
 # come first, then any other line's box that isn't in the pool (a named box), then the pool (`--or <pool>`, the pool's
-# own members left out of the request); a box the pool gives with no line here is left out and the pool asked again. Without a pool line, the slot is any of the lines'
-# kinds, whichever is free first (five of them at most: `local` first, then those with the most slots free). fmt, check and clippy take the light kinds (`<kind>-light`, `<pool>-light`).
+# own members left out of the request); a box the pool gives with no line here is left out and the pool asked again.
+# Without a pool line, the slot is any of the lines' kinds, whichever is free first (five of them at most: `local`
+# first, then those with the most slots free). fmt, check and clippy take the light kinds (`<kind>-light`,
+# `<pool>-light`).
 # Without .dev-host this script stops: run the command on this machine instead.
 # internal_docs/REMOTE_BUILDS.md has the details.
 set -eu
