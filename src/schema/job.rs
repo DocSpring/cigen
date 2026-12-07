@@ -88,6 +88,13 @@ pub struct Job {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub skip: Option<super::workflow::SkipMode>,
 
+    /// Job templates (top-level `templates:`) whose settings the job starts from, in order: a
+    /// later one's value wins, and the job's own wins over all of them. Loading merges them in,
+    /// so the job is hashed as merged; the names alone aren't hashed.
+    #[serde(default, deserialize_with = "one_or_many", skip_serializing)]
+    #[schemars(with = "OneOrMany", transform = readable)]
+    pub extends: Vec<String>,
+
     /// Keys passed untouched to the GitHub Actions job
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(with = "Option<serde_json::Map<String, serde_json::Value>>")]
@@ -97,6 +104,11 @@ pub struct Job {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(with = "Option<serde_json::Map<String, serde_json::Value>>")]
     pub circleci: Option<Mapping>,
+
+    /// Where each setting its templates touched came from (set by the loader), for
+    /// `cigen explain`
+    #[serde(skip)]
+    pub template_origins: Vec<super::template::TemplateOrigin>,
 
     /// Workflow this job belongs to (set by the loader)
     #[serde(skip)]
@@ -157,12 +169,12 @@ impl Job {
 /// A string or a list of strings.
 #[derive(Deserialize, JsonSchema)]
 #[serde(untagged)]
-enum OneOrMany {
+pub(super) enum OneOrMany {
     One(String),
     Many(Vec<String>),
 }
 
-fn one_or_many<'de, D>(deserializer: D) -> Result<Vec<String>, D::Error>
+pub(super) fn one_or_many<'de, D>(deserializer: D) -> Result<Vec<String>, D::Error>
 where
     D: Deserializer<'de>,
 {
@@ -225,68 +237,10 @@ impl From<&str> for MatrixScalar {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
+mod tests;
 
-    #[test]
-    fn test_simple_job() {
-        let yaml = r#"
-modules:
-  - ruby
-steps:
-  - run: bundle exec rspec
-"#;
-
-        let job: Job = serde_yaml::from_str(yaml).unwrap();
-        assert_eq!(job.modules.len(), 1);
-        assert_eq!(job.modules[0].name, "ruby");
-        assert_eq!(job.steps.len(), 1);
-    }
-
-    #[test]
-    fn packages_is_no_longer_a_key() {
-        let error = serde_yaml::from_str::<Job>("packages: [ruby]\n").unwrap_err();
-        assert!(
-            error.to_string().contains("unknown field `packages`"),
-            "{error}"
-        );
-    }
-
-    #[test]
-    fn test_job_with_matrix() {
-        let yaml = r#"
-matrix:
-  ruby:
-    - "3.2"
-    - "3.3"
-  arch:
-    - amd64
-    - arm64
-"#;
-
-        let job: Job = serde_yaml::from_str(yaml).unwrap();
-
-        match job.matrix {
-            Some(JobMatrix::Dimensions(dims)) => {
-                assert_eq!(dims.len(), 2);
-                assert_eq!(
-                    dims.get("ruby").unwrap(),
-                    &vec![MatrixScalar::from("3.2"), MatrixScalar::from("3.3")]
-                );
-            }
-            _ => panic!("Expected dimensions matrix"),
-        }
-    }
-
-    #[test]
-    fn test_job_with_services() {
-        let yaml = r#"
-services:
-  - postgres:15
-  - redis:7
-"#;
-
-        let job: Job = serde_yaml::from_str(yaml).unwrap();
-        assert_eq!(job.services, vec!["postgres:15", "redis:7"]);
-    }
+/// `extends` isn't serialized (so it isn't hashed), which schemars marks `writeOnly`; it's an
+/// ordinary setting in a config file.
+fn readable(schema: &mut schemars::Schema) {
+    schema.remove("writeOnly");
 }

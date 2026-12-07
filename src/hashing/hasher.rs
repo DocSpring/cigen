@@ -282,6 +282,7 @@ impl<'a, 'f> JobHasher<'a, 'f> {
             matrix_entry: None,
             pipeline_values,
             hash: hex::encode(&digest),
+            templates: Vec::new(),
             always_runs: None,
             node_releases,
             release_outputs,

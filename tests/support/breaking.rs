@@ -11,7 +11,9 @@ use std::os::unix::fs::PermissionsExt;
 /// A script that fails.
 pub const BROKEN: &str = "#!/bin/sh\necho broken\nexit 1\n";
 
-/// A GitHub job that declares `src/**` and runs `command`, in a repository holding
+/// A GitHub job on the runner, where a step with no `shell:` runs bash, so commands may use
+/// bash's spellings (`pushd`, `+=`); in a container job GitHub runs them with `sh`. It declares
+/// `src/**` and runs `command`, in a repository holding
 /// `tools/check.sh` and `extra`. A path ending in `!` is committed executable, and one whose
 /// text starts with `-> ` is a link to the path after it.
 pub fn fixture(command: &str, extra: &[(&str, &str)]) -> FixtureRepo {
@@ -20,7 +22,7 @@ pub fn fixture(command: &str, extra: &[(&str, &str)]) -> FixtureRepo {
         ".cigen/config.yml",
         &format!(
             "provider: github\nworkflows:\n  ci:\n    jobs:\n      test:\n        \
-             image: rust:latest\n        inputs: ['src/**']\n        steps:\n{}",
+             image: ubuntu-latest\n        inputs: ['src/**']\n        steps:\n{}",
             block_step(command)
         ),
     )

@@ -71,6 +71,11 @@ pub struct ConfigDocument {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub act: Option<super::ActConfig>,
 
+    /// Job templates, by name: settings several jobs share, which a job takes with `extends:`
+    #[serde(default)]
+    #[schemars(with = "BTreeMap<String, super::JobTemplate>")]
+    pub templates: BTreeMap<String, Value>,
+
     /// Top-level keys passed untouched to GitHub Actions
     #[serde(default)]
     #[schemars(with = "Option<serde_json::Map<String, serde_json::Value>>")]

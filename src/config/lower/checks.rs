@@ -5,6 +5,7 @@ use crate::config::code::ErrorCode;
 use crate::config::error::ConfigError;
 use crate::config::layout::Document;
 use crate::config::suggest;
+use crate::schema::added_by;
 use crate::schema::{CigenConfig, CigenInstall};
 use std::collections::BTreeSet;
 
@@ -74,11 +75,21 @@ pub(super) fn check_input_groups(config: &CigenConfig) -> Vec<ConfigError> {
             if config.input_groups.contains_key(group) {
                 continue;
             }
-            let error = ConfigError::new(
-                ErrorCode::UnknownInputGroup,
-                format!("job `{id}` uses `@{group}`, which isn't defined"),
-            )
-            .at(&["workflows", workflow, "jobs", id, "inputs"]);
+            let item = format!("@{group}");
+            let error = match added_by(&job.template_origins, "inputs", &item) {
+                Some(template) => ConfigError::new(
+                    ErrorCode::UnknownInputGroup,
+                    format!(
+                        "template `{template}` (extended by job `{id}`) uses `@{group}`, which isn't defined"
+                    ),
+                )
+                .at(&["templates", template, "inputs"]),
+                None => ConfigError::new(
+                    ErrorCode::UnknownInputGroup,
+                    format!("job `{id}` uses `@{group}`, which isn't defined"),
+                )
+                .at(&["workflows", workflow, "jobs", id, "inputs"]),
+            };
             errors.push(match suggest::closest(group, &groups) {
                 Some(close) => error.suggest(format!("did you mean `@{close}`?")),
                 None => error.suggest(format!("Define `{group}` under `input_groups`.")),

@@ -208,6 +208,10 @@
           },
           "default": {}
         },
+        "extends": {
+          "description": "Job templates (top-level `templates:`) whose settings the job starts from, in order: a\nlater one's value wins, and the job's own wins over all of them. Loading merges them in,\nso the job is hashed as merged; the names alone aren't hashed.",
+          "$ref": "#/$defs/OneOrMany"
+        },
         "github": {
           "description": "Keys passed untouched to the GitHub Actions job",
           "type": [
