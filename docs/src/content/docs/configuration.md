@@ -156,7 +156,7 @@ steps:
 | `cigen_install` | How jobs that skip get cigen. See [skipping](/docs/skipping/#installing-cigen-on-the-runner).                                                                                                                           |
 | `pass_store`    | Where `skip: planner` workflows and CircleCI pipelines keep their passes: an HTTP pass-record store (`url`) or an S3-compatible bucket (`s3`, GitHub Actions only). See [skipping](/docs/skipping/#an-http-pass-store). |
 | `planner`       | The runner of every `skip: planner` workflow's planner and gate: `{ runs_on: <label or labels> }`. See [skipping](/docs/skipping/#the-planners-runner). From 0.2.2 (unreleased).                                        |
-| `act`           | `{ node: true }` gives each GitHub job whose actions need Node a step that installs it, run only under [`act`](#running-locally-with-act), for job images without Node. Off by default. From 0.2.2 (unreleased).        |
+| `act`           | `{ node: true }` gives GitHub jobs that use certain JavaScript actions a step that installs Node, run only under [`act`](#running-locally-with-act). See there for which jobs. Off by default. From 0.2.2 (unreleased). |
 | `workflows`     | Workflows by name. Each holds its settings and its `jobs`.                                                                                                                                                              |
 | `github`        | Passed to the GitHub provider untouched.                                                                                                                                                                                |
 | `circleci`      | Passed to the CircleCI provider untouched.                                                                                                                                                                              |
@@ -295,8 +295,10 @@ workflows:
           - run: make
 ```
 
-Each job whose actions need Node gets a step, `if: ${{ env.ACT == 'true' }}`, that installs Debian's `nodejs` when
-there's no `node`. On GitHub the step is skipped. Without `act:`, it isn't generated. Under `act`, every job runs: the
+A job gets a step, `if: ${{ env.ACT == 'true' }}`, that installs Debian's `nodejs` when there's no `node`, if it skips
+on its inputs (its skip cache is `actions/cache`), downloads an artifact, or uses one of `actions/cache`, `actions/download-artifact`, `actions/upload-artifact`, `actions/github-script`, `actions/configure-pages`, `actions/deploy-pages` or `actions/setup-node`. cigen
+doesn't look inside other actions, so a job whose only JavaScript action is another one (`dorny/paths-filter`,
+`actions/setup-python`) gets no step: give its image Node. On GitHub the step is skipped. Without `act:`, it isn't generated. Under `act`, every job runs: the
 skip cache is turned off ([skipping](/docs/skipping/)).
 
 ## Job ids

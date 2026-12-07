@@ -583,8 +583,9 @@ What the code does today, checked against the code in December 2026. Where cigen
     error. A `skip: planner` workflow whose triggers leave out pull requests gets a `gate_without_pull_requests`
     warning from `validate` and `generate`. A scheduled run never skips, and still
     records its pass.
-    - With `act: { node: true }` (`schema::ActConfig`, sent as `CigenSchema.act_node`), each job whose actions need
-      Node (the skip cache, an artifact download, a JavaScript `uses:`) gets a step, `if: env.ACT == 'true'`, that
+    - With `act: { node: true }` (`schema::ActConfig`, sent as `CigenSchema.act_node`), a job that skips on
+      its inputs (the skip cache), downloads an artifact, or uses one of eight fixed `actions/*` actions
+      (`steps::is_node_action`; any other JavaScript action isn't seen) gets a step, `if: env.ACT == 'true'`, that
       installs Debian's `nodejs` when there's no `node`; without it, no step (`tests/act_node_runtime.rs`, #34).
       cigen's own `.cigen` sets it.
     - The install script, the script that prepares an install job's `cigen-bin`, the record step's script and act's

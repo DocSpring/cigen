@@ -129,7 +129,7 @@
       "type": "object",
       "properties": {
         "node": {
-          "description": "Give each job whose actions need Node a step that installs it, run only under `act`\n(`env.ACT`), for a job image without Node. GitHub's runners provide Node to actions\nthemselves, so it's off by default.",
+          "description": "Give each job that skips, downloads an artifact or uses one of a fixed list of `actions/*`\nJavaScript actions (`is_node_action` in the GitHub provider) a step that installs Node, run only under `act`\n(`env.ACT`), for a job image without Node. GitHub's runners provide Node to actions\nthemselves, so it's off by default.",
           "type": "boolean",
           "default": false
         }

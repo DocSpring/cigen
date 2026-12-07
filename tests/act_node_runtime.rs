@@ -52,7 +52,7 @@ fn act_node_adds_the_step_for_jobs_whose_actions_need_node() {
     let script = std::fs::read_to_string(repo.path().join(SCRIPT)).unwrap();
     assert!(script.contains("nodejs"), "{script}");
     assert!(
-        !script.contains("protobuf"),
+        !script.contains("protobuf") && !script.contains("protoc"),
         "the step installs Node, nothing a project needs for itself: {script}"
     );
 }
@@ -67,4 +67,55 @@ fn act_takes_only_node() {
     );
     let error = repo.try_generate().unwrap_err();
     assert!(error.contains("nodes"), "{error}");
+}
+
+#[test]
+fn node_false_adds_no_step() {
+    let repo = fixture("act:\n  node: false\n");
+    assert!(!workflow(&repo).contains(STEP), "{}", workflow(&repo));
+    assert!(!repo.path().join(SCRIPT).exists());
+}
+
+/// The step only runs under `act`, so the setting isn't part of any job's hash: turning it on
+/// keeps every pass.
+#[test]
+fn the_setting_leaves_the_hash_unchanged() {
+    let hash = |top: &str| {
+        let repo = fixture(top);
+        let output = support::cigen()
+            .args(["hash", "--job", "build"])
+            .current_dir(repo.path())
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        String::from_utf8(output.stdout).unwrap()
+    };
+    assert_eq!(hash(""), hash("act:\n  node: true\n"));
+}
+
+#[test]
+fn act_on_circleci_is_an_error() {
+    let repo = FixtureRepo::new();
+    repo.write(
+        ".cigen/config.yml",
+        "provider: circleci\nact:\n  node: true\nworkflows:\n  ci:\n    jobs:\n      build:\n        \
+         image: cimg/base:current\n        steps:\n          - run: make\n",
+    );
+    let error = repo.try_generate().unwrap_err();
+    assert!(
+        error.contains("`act:` changes only GitHub Actions workflows"),
+        "{error}"
+    );
+}
+
+#[test]
+fn act_true_says_what_to_write() {
+    let repo = FixtureRepo::new();
+    repo.write(
+        ".cigen/config.yml",
+        "provider: github\nact: true\nworkflows:\n  ci:\n    jobs:\n      build:\n        \
+         image: rust:latest\n        steps:\n          - run: make\n",
+    );
+    let error = repo.try_generate().unwrap_err();
+    assert!(error.contains("write `act: { node: true }`"), "{error}");
 }
