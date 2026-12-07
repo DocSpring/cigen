@@ -10,7 +10,6 @@ use cigen::planning::local::{
 };
 use std::collections::BTreeMap;
 use std::path::Path;
-use std::process::Command;
 
 pub fn run(
     base_dir: &Path,
@@ -114,8 +113,7 @@ pub fn run(
 /// from outside a repository, or from tracked files edited or deleted since the last commit,
 /// differ from CI's for every job those files reach.
 fn tree_warning(root: &Path) -> Result<Option<String>> {
-    let output = Command::new("git")
-        .current_dir(root)
+    let output = cigen::git::command(root)
         .args(["status", "--porcelain=v1", "-z", "--untracked-files=no"])
         .output()
         .context("running git status")?;
