@@ -35,12 +35,17 @@ pub fn parse_all<T: DeserializeOwned>(
 ) -> (Option<T>, Vec<ConfigError>) {
     let mut errors = Vec::new();
     loop {
-        let error = match serde_yaml::from_value(value.clone()) {
+        let (mut inner, error) = match serde_path_to_error::deserialize(value.clone()) {
             Ok(parsed) => return (Some(parsed), errors),
-            Err(error) => error,
+            Err(error) => (keys(error.path()), error.into_inner()),
         };
         let explained = suggest::explain(&error.to_string());
-        let mut path = at.to_vec();
+        // The path to an unknown key ends with the key: it's added back below.
+        if explained.key.is_some() && inner.last() == explained.key.as_ref() {
+            inner.pop();
+        }
+        let mut path: Vec<&str> = at.to_vec();
+        path.extend(inner.iter().map(String::as_str));
         path.extend(explained.key.as_deref());
         let code = if explained.key.is_some() {
             ErrorCode::UnknownKey
@@ -54,11 +59,27 @@ pub fn parse_all<T: DeserializeOwned>(
         });
         // `shift_remove` keeps the other keys in order, so the next error is the next key.
         let removed = match (&mut value, &explained.key) {
-            (Value::Mapping(mapping), Some(key)) => mapping.shift_remove(key.as_str()).is_some(),
+            (Value::Mapping(mapping), Some(key)) if inner.is_empty() => {
+                mapping.shift_remove(key.as_str()).is_some()
+            }
             _ => false,
         };
         if !removed {
             return (None, errors);
         }
     }
+}
+
+/// The keys from the parsed value down to the one that failed (`["inputs"]`,
+/// `["input_groups", "core"]`), a list item as its index. serde can't see inside an untagged
+/// enum or a flattened map, so the path stops there.
+fn keys(path: &serde_path_to_error::Path) -> Vec<String> {
+    use serde_path_to_error::Segment;
+    path.iter()
+        .filter_map(|segment| match segment {
+            Segment::Map { key } | Segment::Enum { variant: key } => Some(key.clone()),
+            Segment::Seq { index } => Some(index.to_string()),
+            Segment::Unknown => None,
+        })
+        .collect()
 }

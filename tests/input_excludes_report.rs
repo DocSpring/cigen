@@ -160,7 +160,7 @@ fn the_mappings_mistakes_are_errors() {
         ),
         (
             "{ include: ['**'], excludes: ['docs/**'] }",
-            "inputs are a glob",
+            "`excludes` isn't a key here",
         ),
     ] {
         let repo = project(&config(inputs, "make"));

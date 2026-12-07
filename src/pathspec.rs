@@ -120,17 +120,31 @@ pub fn check_pattern(pattern: &str) -> Result<()> {
     check_separators(pattern)
 }
 
-/// Refuses a pattern starting with `!`. In gitignore it's an exclude, but in a list of inputs
-/// it would be a pattern of its own that matches nothing while the config reads as if those
-/// files were left out. Excludes have their own key (#346).
+/// Refuses a pattern starting with `!`. In gitignore it's an exclude, but here it would be a
+/// pattern of its own that matches nothing while the config reads as if those files were left
+/// out. A job's inputs and input groups have their own key for excludes (`check_input_pattern`);
+/// other globs (`unclaimed`, `hash --pattern`) can't exclude at all.
 pub fn check_exclude(pattern: &str) -> Result<()> {
+    if pattern.starts_with('!') {
+        bail!(
+            "`{pattern}` starts with `!`, which would exclude files in gitignore but matches \
+             nothing here, where a glob can't leave files out: remove it, or write `/{pattern}` \
+             for a root file whose name starts with `!`"
+        );
+    }
+    Ok(())
+}
+
+/// `check_pattern` for a job's inputs or an input group, whose `!` error points at the
+/// `{ include, exclude }` form (#346).
+pub fn check_input_pattern(pattern: &str) -> Result<()> {
     if let Some(rest) = pattern.strip_prefix('!') {
         bail!(
             "`{pattern}` starts with `!`, which would exclude files in gitignore but matches \
              nothing here: write the inputs as `{{ include: [...], exclude: ['{rest}'] }}`"
         );
     }
-    Ok(())
+    check_separators(pattern)
 }
 
 /// Refuses a `\` that doesn't escape a glob metacharacter (`\*`, `\?`, `\[`, `\]`, `\{`, `\}`).
@@ -158,6 +172,12 @@ pub fn check_separators(pattern: &str) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// A matcher for the `/`-separated paths `pattern` matches when case is ignored, for advice
+/// about a glob whose case is wrong: what's hashed always matches case.
+pub fn matcher_ignoring_case(pattern: &str) -> Result<globset::GlobSet> {
+    disk::matcher(pattern, &globs(pattern)?, true)
 }
 
 /// The root-relative globs `pattern` stands for: the files it matches, and everything under

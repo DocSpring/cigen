@@ -68,6 +68,8 @@ fn job_warnings(job_id: &str, job: &JobHash) -> Vec<String> {
     let mut out = Vec::new();
     // Each exclude (where it's written, its glob) and every file it removed in this job.
     let mut removed: BTreeMap<(&str, &str), BTreeSet<&str>> = BTreeMap::new();
+    // The files each exclude was matched against and kept: where a case-only match shows.
+    let mut kept: BTreeMap<(&str, &str), BTreeSet<&str>> = BTreeMap::new();
     for input in &job.inputs {
         let mut left = 0;
         let mut took = 0;
@@ -79,6 +81,9 @@ fn job_warnings(job_id: &str, job: &JobHash) -> Vec<String> {
                     .entry((exclude.from.as_str(), exclude.pattern.as_str()))
                     .or_default()
                     .extend(exclude.files.iter().map(String::as_str));
+                kept.entry((exclude.from.as_str(), exclude.pattern.as_str()))
+                    .or_default()
+                    .extend(pattern.files.iter().map(String::as_str));
             }
         }
         if left == 0 && took > 0 {
@@ -90,12 +95,24 @@ fn job_warnings(job_id: &str, job: &JobHash) -> Vec<String> {
         }
     }
     for ((from, pattern), files) in &removed {
-        if files.is_empty() {
-            out.push(format!(
+        if !files.is_empty() {
+            continue;
+        }
+        let other_case = case_only(pattern, kept.get(&(*from, *pattern)));
+        out.push(match other_case.as_slice() {
+            [] => format!(
                 "job `{job_id}`: exclude `{pattern}` (in {from}) removes nothing from what the \
                  inputs match: a typo or a stale path?"
-            ));
-        }
+            ),
+            [first, ..] => format!(
+                "job `{job_id}`: exclude `{pattern}` (in {from}) removes nothing, but ignoring \
+                 case it matches `{first}`{more}: globs are case-sensitive, so spell it as git does",
+                more = match other_case.len() {
+                    1 => String::new(),
+                    n => format!(" and {} more", n - 1),
+                }
+            ),
+        });
     }
     let derived = job
         .derived
@@ -124,4 +141,15 @@ fn job_warnings(job_id: &str, job: &JobHash) -> Vec<String> {
         }
     }
     out
+}
+
+/// The files of `kept` that `pattern` matches only when case is ignored, sorted.
+fn case_only<'a>(pattern: &str, kept: Option<&BTreeSet<&'a str>>) -> Vec<&'a str> {
+    let (Some(kept), Ok(matcher)) = (kept, crate::pathspec::matcher_ignoring_case(pattern)) else {
+        return Vec::new();
+    };
+    kept.iter()
+        .copied()
+        .filter(|file| matcher.is_match(file))
+        .collect()
 }

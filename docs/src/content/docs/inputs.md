@@ -113,6 +113,10 @@ A list's files are its includes' files minus its excludes' files. Excluding ever
 `plugins/**`) is safer than listing what's left: a new top-level directory is an input as soon as it exists, where a
 written-out list would miss it until someone adds it.
 
+- **Anchor your excludes.** An exclude follows the same glob rules as an include (the table above), so one with no `/`
+  matches at any depth: `exclude: ['docs']` also drops `src/app/docs/helper.rb`, and a change there skips the job. For
+  an include, matching more is the safe side; for an exclude it's the risky one. Write `/docs` or `docs/**` for the
+  root's `docs/` only, and keep a bare name (`*.md`, `.DS_Store`) for files you mean to drop everywhere.
 - **No order.** An exclude never re-includes, and the order of the globs means nothing.
 - **Scope.** An exclude applies to everything in the list it's written in. A group's exclude removes files only from
   that group's includes, so `['@core', 'plugins/chat/**']` keeps `plugins/chat/`. A job's exclude removes files from
@@ -124,12 +128,14 @@ written-out list would miss it until someone adds it.
 - **Hashes.** `inputs: [a]` and `inputs: { include: [a] }` hash alike, so moving to the mapping reruns nothing. Adding,
   removing or editing an exclude reruns the job once.
 - **Errors.** An empty `include`, an empty `exclude`, an exclude that's also an include, a `@group` or a leading `!` in
-  `exclude`, and any other key in the mapping.
-- **Warnings** (`cigen validate` and `cigen generate`): an exclude that removes nothing (a typo or a stale path), excludes
-  that remove every file an input matches, and an exclude that covers a file the job derives.
+  `exclude`, an `include` or `exclude` written as one string rather than a list, and any other key in the mapping. Each
+  error names the key and where it is (`workflows.ci.jobs.check.inputs`, `input_groups.core`).
+- **Warnings** (`cigen validate` and `cigen generate`): an exclude that removes nothing (a typo or a stale path),
+  one that matches files only ignoring case (globs are case-sensitive, so it removes nothing), excludes that remove
+  every file an input matches, and an exclude that covers a file the job derives.
 
 `cigen explain` shows each include's file count after its excludes, then each exclude, where it was written and how many
-files it removed. The JSON gives every pattern an `excluded` list of `{pattern, from, files}`. `cigen unclaimed` reports
+of the include's files it covers (a file two excludes cover counts under both). The JSON gives every pattern an `excluded` list of `{pattern, from, files}`. `cigen unclaimed` reports
 a file every job excludes.
 
 ## `input_groups`
