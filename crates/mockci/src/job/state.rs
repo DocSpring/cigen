@@ -100,7 +100,8 @@ impl State {
                 ),
                 ("secrets", Value::object(self.secrets(ctx))),
                 ("vars", ctx.sim.vars_context(self.environment.as_deref())),
-                ("matrix", Value::object::<&str>([])),
+                ("matrix", ctx.matrix.clone()),
+                ("strategy", ctx.strategy.clone()),
                 ("inputs", Value::object::<&str>([])),
                 (
                     "job",

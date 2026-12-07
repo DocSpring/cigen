@@ -1052,6 +1052,19 @@ What the code does today, checked against the code in December 2026. Where cigen
   under ten seconds.
 - `tests/matrix_skip.rs`: a job with GitHub's own matrix runs its generated hash step once per entry: two entries get
   different skip keys, and after one entry passes and another fails, the failed one runs again with unchanged inputs.
+- `tests/github_matrix_entries_skip.rs`: the same in mockci, end to end. An entry that fails (`b`) and one fail-fast
+  cancels (`c`) run again on the same commit while the entry that passed (`a`) skips; a commit that changes nothing
+  the job reads skips every entry; a change to the job's input reruns every entry, since they share it. Mutation
+  check: with the entry left out of the hash, `b` skips on `a`'s pass in the first run.
+- `tests/mockci_matrix.rs`: mockci's matrix (MOCK_CI.md), each case after a probe run: axes, `include` and
+  `exclude`, `runs-on: ${{ matrix.os }}`, a matrix from a job's output, a job whose `if` is false skipping without
+  reading its matrix, one that can't be read or is empty failing without entries, `fail-fast` on and off, and
+  "re-run failed jobs" refused over a matrix.
+- `tests/mockci_matrix_contexts.rs`:
+  - the `strategy` context each entry sees, and the one a job without a matrix sees;
+  - `matrix` or `strategy` in a job's `if` refused;
+  - an expression in a job's `continue-on-error` refused;
+  - an entry failing under `continue-on-error` leaving the job successful.
 - `tests/git_ownership.rs`: `cigen hash` in a checkout git treats as owned by another user
   (`GIT_TEST_ASSUME_DIFFERENT_OWNER`), at the repository root and in a subdirectory, matches the hash computed as its
   owner.

@@ -56,8 +56,13 @@ pub struct JobReport {
     pub cache_events: Vec<CacheEvent>,
     /// The environment the job ran in, if its `environment` named one (GitHub only).
     pub environment: Option<String>,
-    /// Why GitHub failed the job before its first step (an environment's protection rules).
+    /// Why GitHub failed the job before its first step (an environment's protection rules), or
+    /// gave it no entries (a `strategy` that can't be evaluated).
     pub error: Option<String>,
+    /// A GitHub matrix job's entries, each a job of its own (`tests (a)`), in the order they
+    /// ran. Empty for any other job. The job itself has no steps then: its `result` is what its
+    /// dependents see, failure when any entry failed, and its `outputs` are the entries'.
+    pub entries: Vec<JobReport>,
 }
 
 impl JobReport {
@@ -93,6 +98,14 @@ impl JobReport {
     pub fn ran(&self, name: &str) -> bool {
         self.step(name).outcome != Outcome::Skipped
     }
+
+    /// The matrix entry whose job is named `name` (`tests (a)`).
+    pub fn entry(&self, name: &str) -> &JobReport {
+        self.entries
+            .iter()
+            .find(|entry| entry.name == name)
+            .unwrap_or_else(|| panic!("job `{}` has no entry `{name}`\n{self}", self.id))
+    }
 }
 
 impl fmt::Display for JobReport {
@@ -106,6 +119,10 @@ impl fmt::Display for JobReport {
             for line in step.log.lines() {
                 writeln!(f, "      {line}")?;
             }
+        }
+        for entry in &self.entries {
+            write!(f, "  entry {}: ", entry.name)?;
+            write!(f, "{entry}")?;
         }
         for event in &self.cache_events {
             writeln!(
