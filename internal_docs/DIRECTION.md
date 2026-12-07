@@ -1422,6 +1422,10 @@ its own PR after 0.2.1, and zizmor joins the `lint` job with an ignore list that
 - A test generates every fixture and fails on any `uses:` cigen wrote that isn't a full commit SHA. A user's own
   `uses:` stays as written: cigen doesn't rewrite them, and zizmor on the user's side reports them.
 - Users update pins by upgrading cigen: a cigen release carries the table it was tested with.
+- Built ahead of the table (PR 2a): on GitHub Actions `cigen hash` and `cigen plan` check that the checkout left
+  `$GITHUB_SHA` with no tracked file changed, and run the job (or plan none) when it didn't (`src/checkout_guard.rs`).
+  Still planned: the `github.actions.<role>` override, its refs in the hash, and the pass-marker check for a replaced
+  `cache_restore`.
 
 ### Checkouts that don't keep the token
 

@@ -135,14 +135,26 @@ pub fn cigen() -> Command {
         .env("CIGEN_NODE_DIST_URL", node_dist_url())
         .env("CIGEN_IMAGE_DIGESTS", image_digests_url())
         .env("CIGEN_ACTION_REFS_FILE", action_refs_url());
-    // `cigen hash` runs git. Inside a git hook, inherited GIT_DIR and GIT_INDEX_FILE would
-    // point it at this repository instead of the test's.
-    for (name, _) in std::env::vars_os() {
-        if name.to_string_lossy().starts_with("GIT_") {
-            cmd.env_remove(name);
-        }
+    for name in inherited_to_drop(&[]) {
+        cmd.env_remove(name);
     }
     cmd
+}
+
+/// The variables a test's cigen mustn't inherit, but for `keep` (those the test sets itself).
+/// `cigen hash` runs git, and inside a git hook an inherited `GIT_DIR` or `GIT_INDEX_FILE` would
+/// point it at this repository instead of the test's. And when the tests run inside GitHub
+/// Actions, its `GITHUB_*` would reach the fixture: its `GITHUB_SHA` trips the checkout guard
+/// (`cigen::checkout_guard`), since the fixture isn't that commit.
+pub fn inherited_to_drop(keep: &[&str]) -> Vec<std::ffi::OsString> {
+    std::env::vars_os()
+        .map(|(name, _)| name)
+        .filter(|name| {
+            let text = name.to_string_lossy();
+            text.starts_with("GIT_")
+                || (text.starts_with("GITHUB_") && !keep.contains(&text.as_ref()))
+        })
+        .collect()
 }
 
 fn build_providers() -> PathBuf {

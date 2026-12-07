@@ -54,9 +54,12 @@ fn the_planner_and_the_gate_run_on_the_configured_runner_and_plan_as_usual() {
 }
 
 /// Stands in for a runner whose checkout gives a file different bytes (CRLF line endings): the
-/// planner hashes `build` (and `test`, which needs it) differently from the jobs.
+/// planner hashes `build` (and `test`, which needs it) differently from the jobs. git is told
+/// not to look at the file, so the checkout guard (which a plain edit trips:
+/// `tests/checkout_guard.rs`) lets it through and the plans differ.
 const DIFFERENT_CHECKOUT: &str = "    - name: A checkout that differs from the jobs'\n      \
-    run: printf 'echo building\\r\\n' > src/build.sh\n    - name: Hash the planned jobs\n";
+    run: git update-index --assume-unchanged src/build.sh && printf 'echo building\\r\\n' > src/build.sh\n    \
+    - name: Hash the planned jobs\n";
 
 #[test]
 fn a_plan_that_differs_from_the_jobs_own_hash_makes_them_run_every_time() {
