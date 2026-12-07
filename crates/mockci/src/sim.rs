@@ -156,8 +156,7 @@ impl Simulator {
     pub fn provide_command(&mut self, name: &str, script: &str) -> Result<&mut Self> {
         std::fs::create_dir_all(&self.bin_dir)?;
         let path = self.bin_dir.join(name);
-        std::fs::write(&path, format!("#!/bin/sh\n{script}"))?;
-        crate::make_executable(&path)?;
+        crate::write_executable(&path, &format!("#!/bin/sh\n{script}"))?;
         Ok(self)
     }
 

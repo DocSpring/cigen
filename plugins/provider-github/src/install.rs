@@ -87,7 +87,7 @@ pub(crate) fn download_cigen_step() -> Mapping {
     );
     step.insert(
         Value::String("uses".into()),
-        Value::String("actions/download-artifact@v4".into()),
+        Value::String(cigen::actions::DOWNLOAD_ARTIFACT.into()),
     );
     step.insert(Value::String("with".into()), Value::Mapping(with));
     step

@@ -19,7 +19,7 @@ jobs:
       hash_audit: ${{ steps.hashes.outputs.hash_audit }}
     steps:
     - name: Checkout repository
-      uses: actions/checkout@v4
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         persist-credentials: false
     - name: Install cigen 0.2.1
@@ -37,7 +37,7 @@ jobs:
       id: lookup_audit
       if: ${{ env.ACT != 'true' }}
       continue-on-error: true
-      uses: actions/cache/restore@v4
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/.cache/cigen/skip-cache/audit
         key: cigen/1/0/audit/${{ steps.hashes.outputs.hash_audit }}
@@ -63,7 +63,7 @@ jobs:
       image: rust:latest
     steps:
     - name: Checkout repository
-      uses: actions/checkout@v4
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         persist-credentials: false
     - name: Install cigen 0.2.1
@@ -173,21 +173,33 @@ jobs:
       if: ${{ !cancelled() }}
       continue-on-error: true
       shell: bash
+    - name: Write the record script
+      if: (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
+      run: |
+        mkdir -p "${RUNNER_TEMP:-/tmp}/cigen"
+        cat > "${RUNNER_TEMP:-/tmp}/cigen/record.sh" <<'CIGEN_RECORD'
+        set -e
+        if [ -z "${JOB_HASH:-}" ]; then
+          echo 'JOB_HASH missing' >&2
+          exit 1
+        fi
+        rm -rf "$HOME/.cache/cigen/skip-cache/$1" 2>/dev/null || true
+        if ! { mkdir -p "$HOME/.cache/cigen/skip-cache/$1" && date > "$HOME/.cache/cigen/skip-cache/$1"/"$JOB_HASH"; } 2>/dev/null; then
+          echo "::warning::cigen couldn't write its pass marker under $HOME, so this pass isn't recorded and the job runs next time"
+        fi
+        CIGEN_RECORD
+      shell: bash
     - name: Record audit
       if: needs.audit.result == 'success' && needs.audit.outputs.cigen_passed == 'true' && needs.audit.outputs.cigen_hash != '' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
       env:
         JOB_HASH: ${{ needs.audit.outputs.cigen_hash }}
       run: |
-        set -e
-        rm -rf "$HOME/.cache/cigen/skip-cache/audit" 2>/dev/null || true
-        if ! { mkdir -p "$HOME/.cache/cigen/skip-cache/audit" && date > "$HOME/.cache/cigen/skip-cache/audit"/"$JOB_HASH"; } 2>/dev/null; then
-          echo "::warning::cigen couldn't write its pass marker under $HOME, so this pass isn't recorded and the job runs next time"
-        fi
+        sh "${RUNNER_TEMP:-/tmp}/cigen/record.sh" audit
       shell: bash
     - name: Save audit
       if: env.ACT != 'true' && needs.audit.result == 'success' && needs.audit.outputs.cigen_passed == 'true' && needs.audit.outputs.cigen_hash != '' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
       continue-on-error: true
-      uses: actions/cache/save@v4
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/.cache/cigen/skip-cache/audit
         key: cigen/1/0/audit/${{ needs.audit.outputs.cigen_hash }}

@@ -52,7 +52,7 @@ impl Parser<'_> {
             ));
         }
         self.record_written(None, &[], &redirects);
-        Ok(())
+        self.record_substituted(redirects.iter().map(|r| &r.target), at)
     }
 
     /// Whether `word` reads a path built from a variable: when it `opens` a file, an expansion

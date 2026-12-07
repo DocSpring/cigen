@@ -12,7 +12,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
     - name: Checkout repository
-      uses: actions/checkout@v4
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         persist-credentials: false
     - name: Install cigen 0.2.1
@@ -34,7 +34,7 @@ jobs:
       shell: bash
     - name: Restore skip cache
       id: job_skip_cache
-      uses: actions/cache/restore@v4
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/.cache/cigen/skip-cache/app
         key: job-skip-${{ runner.os }}-${{ runner.arch }}-app-${{ steps.compute_hash.outputs.job_hash }}
@@ -42,11 +42,6 @@ jobs:
     - name: Skip job (cached)
       if: steps.job_skip_cache.outputs.cache-hit == 'true' && github.event_name != 'schedule'
       run: echo 'Job cache hit; skipping remaining steps.' && exit 0
-      shell: bash
-    - name: Prepare Node runtime for actions
-      if: (env.ACT == 'true') && (steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule')
-      run: |
-        sh "$GITHUB_WORKSPACE/.github/cigen/act-node.sh"
       shell: bash
     - name: Install Rust toolchain
       run: |
@@ -78,7 +73,7 @@ jobs:
       shell: bash
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
     - name: Cache cargo
-      uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+      uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       with:
         workspaces: crates/app -> target
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
@@ -97,7 +92,7 @@ jobs:
         JOB_HASH: ${{ steps.compute_hash.outputs.job_hash }}
       shell: bash
     - name: Save skip cache
-      uses: actions/cache/save@v4
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/.cache/cigen/skip-cache/app
         key: job-skip-${{ runner.os }}-${{ runner.arch }}-app-${{ steps.compute_hash.outputs.job_hash }}
@@ -106,7 +101,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
     - name: Checkout repository
-      uses: actions/checkout@v4
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         persist-credentials: false
     - name: Install cigen 0.2.1
@@ -128,7 +123,7 @@ jobs:
       shell: bash
     - name: Restore skip cache
       id: job_skip_cache
-      uses: actions/cache/restore@v4
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/.cache/cigen/skip-cache/clippy
         key: job-skip-${{ runner.os }}-${{ runner.arch }}-clippy-${{ steps.compute_hash.outputs.job_hash }}
@@ -136,11 +131,6 @@ jobs:
     - name: Skip job (cached)
       if: steps.job_skip_cache.outputs.cache-hit == 'true' && github.event_name != 'schedule'
       run: echo 'Job cache hit; skipping remaining steps.' && exit 0
-      shell: bash
-    - name: Prepare Node runtime for actions
-      if: (env.ACT == 'true') && (steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule')
-      run: |
-        sh "$GITHUB_WORKSPACE/.github/cigen/act-node.sh"
       shell: bash
     - name: Install Rust toolchain
       run: |
@@ -172,7 +162,7 @@ jobs:
       shell: bash
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
     - name: Cache cargo
-      uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+      uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
     - run: cargo clippy --all-targets -- -D warnings
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
@@ -189,7 +179,7 @@ jobs:
         JOB_HASH: ${{ steps.compute_hash.outputs.job_hash }}
       shell: bash
     - name: Save skip cache
-      uses: actions/cache/save@v4
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/.cache/cigen/skip-cache/clippy
         key: job-skip-${{ runner.os }}-${{ runner.arch }}-clippy-${{ steps.compute_hash.outputs.job_hash }}
@@ -198,7 +188,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
     - name: Checkout repository
-      uses: actions/checkout@v4
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         persist-credentials: false
     - name: Install cigen 0.2.1
@@ -220,7 +210,7 @@ jobs:
       shell: bash
     - name: Restore skip cache
       id: job_skip_cache
-      uses: actions/cache/restore@v4
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/.cache/cigen/skip-cache/fmt
         key: job-skip-${{ runner.os }}-${{ runner.arch }}-fmt-${{ steps.compute_hash.outputs.job_hash }}
@@ -228,11 +218,6 @@ jobs:
     - name: Skip job (cached)
       if: steps.job_skip_cache.outputs.cache-hit == 'true' && github.event_name != 'schedule'
       run: echo 'Job cache hit; skipping remaining steps.' && exit 0
-      shell: bash
-    - name: Prepare Node runtime for actions
-      if: (env.ACT == 'true') && (steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule')
-      run: |
-        sh "$GITHUB_WORKSPACE/.github/cigen/act-node.sh"
       shell: bash
     - name: Install Rust toolchain
       run: |
@@ -278,7 +263,7 @@ jobs:
         JOB_HASH: ${{ steps.compute_hash.outputs.job_hash }}
       shell: bash
     - name: Save skip cache
-      uses: actions/cache/save@v4
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/.cache/cigen/skip-cache/fmt
         key: job-skip-${{ runner.os }}-${{ runner.arch }}-fmt-${{ steps.compute_hash.outputs.job_hash }}

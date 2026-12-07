@@ -15,9 +15,11 @@
 //! Outside one, the same rules are applied to the files on disk. Matching too little is a false
 //! skip, so both paths are tested against each other (`tests/glob_inputs.rs`).
 
+mod case;
 mod disk;
 mod gitlinks;
 
+pub use case::CaseCheck;
 pub use disk::files_under;
 pub use gitlinks::{pins as submodule_pins, unchecked_submodule};
 
@@ -32,7 +34,8 @@ pub fn list_files(base_dir: &Path, pattern: &str) -> Result<Vec<PathBuf>> {
 }
 
 /// What hashing `pattern` reads: [`list_files`], and every submodule the pattern could match a
-/// path inside, by its gitlink, which hashes by the commit it's pinned to ([`gitlinks`]).
+/// path inside, by its gitlink, which hashes by the commit it's pinned to ([`gitlinks`]). A
+/// pattern the user wrote: its case is checked with the job's other patterns ([`CaseCheck`]).
 pub fn list_inputs(base_dir: &Path, pattern: &str) -> Result<Vec<PathBuf>> {
     list(base_dir, pattern, Some(gitlinks::reaches_inside))
 }
@@ -51,7 +54,7 @@ fn list(
     reaches: Option<gitlinks::Reaches>,
 ) -> Result<Vec<PathBuf>> {
     let globs = globs(pattern)?;
-    let mut files = match tracked_files(base_dir, pattern, &globs)? {
+    let mut files = match tracked_files(base_dir, pattern, &globs, false)? {
         Some(mut files) => {
             if let Some(reaches) = reaches {
                 files.extend(gitlinks::reached(base_dir, &globs, reaches)?);
@@ -110,6 +113,27 @@ pub fn check_matched(pattern: &str, files: &[PathBuf]) -> Result<()> {
     Ok(())
 }
 
+/// Refuses what a pattern can't mean: a leading `!` (`check_exclude`), or a `\` that doesn't
+/// escape anything (`check_separators`).
+pub fn check_pattern(pattern: &str) -> Result<()> {
+    check_exclude(pattern)?;
+    check_separators(pattern)
+}
+
+/// Refuses a pattern starting with `!`. In gitignore it's an exclude, but cigen has no excludes
+/// yet, so it would be a pattern of its own that matches nothing while the config reads as if
+/// those files were left out.
+pub fn check_exclude(pattern: &str) -> Result<()> {
+    if pattern.starts_with('!') {
+        bail!(
+            "`{pattern}` starts with `!`, which would exclude files in gitignore, but inputs have no \
+             excludes yet (https://github.com/DocSpring/cigen/issues/346): list the paths the job \
+             reads instead, or remove it"
+        );
+    }
+    Ok(())
+}
+
 /// Refuses a `\` that doesn't escape a glob metacharacter (`\*`, `\?`, `\[`, `\]`, `\{`, `\}`).
 /// In a glob `\` escapes the next character, so `docs\guide` (a Windows path) is `docsguide`
 /// and silently matches nothing: a false skip. `\**` is refused too (it's `docs\**` with
@@ -140,7 +164,7 @@ pub fn check_separators(pattern: &str) -> Result<()> {
 /// The root-relative globs `pattern` stands for: the files it matches, and everything under
 /// the directories it matches.
 fn globs(pattern: &str) -> Result<[String; 2]> {
-    check_separators(pattern)?;
+    check_pattern(pattern)?;
     // A separator at the start anchors the glob, as in gitignore; `./x` counts as one.
     let (anchored, rest) = match pattern.strip_prefix("./").or(pattern.strip_prefix('/')) {
         Some(rest) => (true, rest),
@@ -183,15 +207,36 @@ fn git_glob(glob: &str) -> String {
     out
 }
 
-/// `git ls-files` with glob magic, or `None` when `base_dir` isn't in a git repository.
+/// `git ls-files` with glob magic (and `icase`, ignoring case), or `None` when `base_dir` isn't
+/// in a git repository. A path that isn't UTF-8 is an error: it can't be hashed or matched.
 fn tracked_files(
     base_dir: &Path,
     pattern: &str,
     globs: &[String; 2],
+    icase: bool,
 ) -> Result<Option<Vec<PathBuf>>> {
+    let Some(names) = tracked_names(base_dir, pattern, globs, icase)? else {
+        return Ok(None);
+    };
+    let names = names
+        .into_iter()
+        .map(|name| String::from_utf8(name).map(PathBuf::from))
+        .collect::<Result<_, _>>()
+        .context("git ls-files printed a non-UTF-8 path")?;
+    Ok(Some(names))
+}
+
+/// [`tracked_files`] as git prints them, each name's bytes.
+fn tracked_names(
+    base_dir: &Path,
+    pattern: &str,
+    globs: &[String; 2],
+    icase: bool,
+) -> Result<Option<Vec<Vec<u8>>>> {
+    let magic = if icase { "glob,icase" } else { "glob" };
     let output = crate::git::command(base_dir)
         .args(["ls-files", "-z", "--"])
-        .args(globs.iter().map(|glob| format!(":(glob){}", git_glob(glob))))
+        .args(globs.iter().map(|glob| format!(":({magic}){}", git_glob(glob))))
         // Untranslated, so "not a git repository" can be recognised.
         .env("LC_ALL", "C")
         .output()
@@ -206,13 +251,12 @@ fn tracked_files(
             stderr.trim()
         );
     }
-    let stdout =
-        String::from_utf8(output.stdout).context("git ls-files printed a non-UTF-8 path")?;
     Ok(Some(
-        stdout
-            .split('\0')
-            .filter(|path| !path.is_empty())
-            .map(PathBuf::from)
+        output
+            .stdout
+            .split(|byte| *byte == 0)
+            .filter(|name| !name.is_empty())
+            .map(<[u8]>::to_vec)
             .collect(),
     ))
 }

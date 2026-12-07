@@ -24,7 +24,10 @@ pub(super) enum Kind {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Redirect {
     pub target: Word,
+    /// It reads its target (`<`, `<>`).
     pub reads: bool,
+    /// It writes its target: every operator but `<` (`<>` opens it to read and write).
+    pub writes: bool,
 }
 
 /// A word, quotes removed.

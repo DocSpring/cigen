@@ -64,6 +64,21 @@ impl JobHasher<'_, '_> {
                 patterns: matched,
             });
         }
+        // A pattern that matched nothing may be a file's name in another case, which Windows and
+        // macOS would open (#301): checked with the job's other patterns, and only then, so a
+        // job whose patterns all match lists nothing more.
+        let found: Vec<&super::super::job::PatternFiles> =
+            declared.iter().flat_map(|input| &input.patterns).collect();
+        if found
+            .iter()
+            .any(|f| f.files.is_empty() && f.submodules.is_empty())
+        {
+            let patterns: Vec<&str> = found.iter().map(|f| f.pattern.as_str()).collect();
+            self.patterns
+                .case_check(self.base_dir)?
+                .check(&patterns)
+                .with_context(|| format!("Job '{job_id}' inputs"))?;
+        }
         Ok(declared)
     }
 }

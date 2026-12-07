@@ -1,3 +1,5 @@
+pub mod actions;
+pub mod checkout_guard;
 pub mod checkout_options;
 pub mod config;
 pub mod gate;

@@ -6,7 +6,6 @@
 #![cfg(unix)]
 
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::process::{Command, Output};
 
@@ -31,8 +30,7 @@ exec "$@"
 
 fn fake(dir: &Path, name: &str, script: &str) {
     let path = dir.join(name);
-    fs::write(&path, script).unwrap();
-    fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+    cigen_mockci::write_executable(&path, script).unwrap();
 }
 
 /// Runs `scripts/on-dev true` from a fresh checkout whose copy's `target/` holds `kb` KB, with
@@ -67,7 +65,20 @@ fn run(kb: usize, cap_mb: &str) -> (bool, Output) {
         .join(format!("{}-checkout", machine.trim()))
         .join("target/debug/test-binary");
     fs::create_dir_all(built.parent().unwrap()).unwrap();
-    fs::write(&built, vec![1u8; kb * 1024]).unwrap();
+    // On ZFS, `du` counts what's on disk: bytes that compress (one byte repeated) take next to
+    // nothing, and a file's blocks count only once its transaction group commits, which a
+    // file's own fsync doesn't do and `sync` does. Without both the copy looks under the cap.
+    let mut state: u32 = 0x9E37_79B9;
+    let bytes: Vec<u8> = (0..kb * 1024)
+        .map(|_| {
+            state ^= state << 13;
+            state ^= state >> 17;
+            state ^= state << 5;
+            state.to_le_bytes()[0]
+        })
+        .collect();
+    fs::write(&built, bytes).unwrap();
+    assert!(Command::new("sync").status().unwrap().success());
     let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("scripts/on-dev");
     let mut command = Command::new("sh");
     command.env_clear();

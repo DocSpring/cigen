@@ -134,6 +134,12 @@ pub struct Job {
     #[serde(skip)]
     pub matrix_instance: Option<String>,
 
+    /// The cigen `matrix:` job an instance replaces in a hash step's view of the config, so the
+    /// view still has every instance by name for other jobs' needs (`orchestrator::job_instances`)
+    #[serde(skip)]
+    #[schemars(skip)]
+    pub matrix_source: Option<Box<Job>>,
+
     /// The job's id in the config (`build/test`), set when the core expands jobs for a provider
     /// and names them by what they're generated as (`test`, or `build_test` with `stage_prefix`)
     #[serde(skip)]

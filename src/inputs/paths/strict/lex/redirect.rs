@@ -53,6 +53,7 @@ impl Lexer<'_> {
             kind: Kind::Redirect(Redirect {
                 target,
                 reads: operator == "<" || operator == "<>",
+                writes: !matches!(operator, "<" | "<&"),
             }),
             at,
         }))
