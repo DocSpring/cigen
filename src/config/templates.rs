@@ -32,7 +32,14 @@ pub const SCALAR_KEYS: &[&str] = &["image", "runner_platform", "always_run", "sk
 pub const JOINED_KEYS: &[&str] = &["inputs", "services", "after"];
 pub const ONE_PLACE_KEYS: &[&str] = &["modules", "artifacts"];
 /// Job keys a template can't hold.
-pub const JOB_ONLY_KEYS: &[&str] = &["needs", "matrix", "steps", "toolchains", "extends"];
+pub const JOB_ONLY_KEYS: &[&str] = &[
+    "needs",
+    "matrix",
+    "steps",
+    "toolchains",
+    "run_if_flag",
+    "extends",
+];
 
 /// The code of the warning about a template no job extends.
 pub const UNUSED_WARNING_CODE: &str = "unused_template";
