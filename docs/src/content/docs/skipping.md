@@ -52,7 +52,7 @@ The generated steps look like this (trimmed):
   shell: bash
 - name: Restore skip cache
   id: job_skip_cache
-  uses: actions/cache/restore@v4
+  uses: actions/cache/restore@<commit> # v6.1.0
   with:
     path: .cigen/skip-cache/test
     key: job-skip-${{ runner.os }}-${{ runner.arch }}-test-${{ steps.compute_hash.outputs.job_hash }}
@@ -98,8 +98,8 @@ GitHub documents the limit as 500 KB; measured on 5 Dec 2026, a one-job workflow
 512,000 bytes ran, and the same padded to 512,001 bytes didn't. `cigen generate` checks each workflow it writes
 against that limit. Over it, generate fails and writes nothing, and says to split the jobs into more than one workflow.
 At 90% of it (460,800 bytes) generate warns (code `workflow_size` in `--format json`), so a workflow that grows is
-caught before it breaks. A simple job with skipping takes about 2,400 bytes, so a workflow warns at about 190 such jobs
-and fails at about 210.
+caught before it breaks. A simple job with skipping takes about 2,660 bytes (its actions are pinned to commits), so a
+workflow warns at about 174 such jobs and fails at 193.
 
 A repository that builds cigen itself, as cigen's own does to test the commit under review, names the job that builds it:
 
@@ -531,6 +531,16 @@ Only `actions/checkout` steps are read: a fork or a wrapper of the action, or a 
 isn't seen, so a job that checks out another tree that way can skip on files it didn't build. Leave out such a
 job's `inputs`, so it always runs.
 
+On GitHub Actions, cigen also checks the checkout before it hashes. `HEAD` must be the commit the workflow runs for
+(`$GITHUB_SHA`), no tracked file may differ from it, and git mustn't be told to stop looking at one
+(`git update-index --assume-unchanged` or `--skip-worktree`, which hide an edit). When a check fails, the hash is a value used once and the
+job runs, with a warning that says why. That covers a checkout action that left another commit, or the wrong files,
+whatever its options. The planner checks its own checkout the same way: when the check fails, it plans no job and
+every job runs, each saying why. Untracked files
+don't count, since cigen's caches and the tools a job installs land in the workspace. Off GitHub Actions (`cigen hash`
+on your machine, or CircleCI), nothing is checked. A submodule whose `.gitmodules` entry sets `ignore = all` isn't
+checked either: the hash reads a submodule's pin, not its files.
+
 A job's hash covers the repository's own files, not what's inside its submodules (`cigen hash` reads the files the
 repository's git tracks, and a submodule's files aren't among them, so listing them in `inputs` doesn't help). That's
 why a job with `submodules` always runs: a commit that only moves a submodule to another commit would otherwise skip
@@ -678,9 +688,8 @@ steps of local composite actions (`uses: ./tools/setup`), however deep.
 - `uses: docker://alpine:3` in a step is an image: its tag is resolved like [an image tag](#moving-image-tags).
 - Not covered: the `uses:` inside a remote composite action. cigen hashes the commit the action's own ref points to,
   and so its `action.yml`, but not the actions that `action.yml` uses by tag in turn, which can move by themselves. A
-  job that calls a reusable workflow (`jobs.<id>.uses`) always runs, so its refs don't matter. Nor are the actions
-  cigen's own steps and its modules' steps use (`actions/checkout@v4`, `actions/cache@v4`, `actions/setup-node@v4`):
-  they're named by tags that move, and only their names are in the hash.
+  job that calls a reusable workflow (`jobs.<id>.uses`) always runs, so its refs don't matter. The actions cigen's
+  own steps and its modules' steps use are [pinned to commits](#the-actions-cigen-writes), so they need no lookup.
 - `cigen explain` shows the commit each ref resolved to, under the inputs it hashed.
 - [`cigen replay`](/docs/replay/) can't know where a ref pointed in the past: by default a job with one runs on every
   commit, and `--assume-fixed-images` treats refs as never changing.
@@ -688,6 +697,29 @@ steps of local composite actions (`uses: ./tools/setup`), however deep.
   that stands in for every server. Tests use it. It's honoured in real runs too, as is `CIGEN_ACTION_REFS` (the plan's
   hand-off): a workflow `env:` that sets either freezes the commit of every action it names, and those jobs keep
   skipping when their refs move. Don't set them outside tests.
+
+## The actions cigen writes
+
+Every action cigen writes into a generated workflow (the checkout, the skip cache's restore and save, the `cigen-bin`
+download, and the modules' `setup-node`, `pnpm/action-setup`, `setup-ruby`, `rust-cache`, `kache-action` and
+`actions/cache` steps) is pinned to a full commit SHA, with its release tag in a comment:
+
+```yaml
+# generated: .github/workflows/ci.yml
+- uses: actions/checkout@<commit> # v7.0.1
+```
+
+A `uses:` you write in your own steps stays as you wrote it. Each cigen release carries the pins it was tested with,
+so upgrading cigen updates them. A job's hash covers the pins its generated steps use (the checkout, and its modules'
+actions). Every hash covers cigen's version too, so upgrading to a release reruns every job once, whichever pins it
+moved. Between two builds of the same version (cigen built from source), a moved pin reruns only the jobs that use
+it. The skip cache and the
+`cigen-bin` download aren't in it: they decide whether the job's steps run, never what they do.
+
+The pinned releases (checkout v7, cache v6, download-artifact v8, setup-node v7) run on Node.js 24, so they need
+GitHub Actions runner 2.327.1 or newer. GitHub's hosted runners have it; a self-hosted runner older than that can't
+run cigen's generated workflows. `download-artifact` v8 fails a download whose digest doesn't match, and v4 and later
+artifacts can't be overwritten, which the `cigen-bin` artifact never is.
 
 ## Scheduled runs
 
@@ -865,7 +897,10 @@ but it still has a hash, and what it makes is assumed to follow from it, as for 
   that another workflow calls (`workflow_call`) from one of those triggers.
 - **Forcing a rerun** means deleting the job's cache entries, such as with
   `gh cache delete --all` or by key prefix `job-skip-`.
-- **Under `act`**, the restore step is turned off, so every job runs.
+- **Under `act`**, the restore step is turned off, so every job runs. With a pass store, the planner doesn't read it
+  and the gate records nothing in it (`cigen plan --github-decide` and `cigen record` check `ACT`, in any case, and the
+  gate's record step has `env.ACT != 'true'`): a pass from a local run, with that machine's tools and secrets, would
+  skip the job in CI.
 - **Floating channels need the network.** The hash step fetches a floating Rust channel's checksum from
   `static.rust-lang.org`, Node's release index from `nodejs.org`, and the commits of actions by tag or branch from the
   action's server. Without access to them, every job that uses one runs. Under the planner only the plan job needs that

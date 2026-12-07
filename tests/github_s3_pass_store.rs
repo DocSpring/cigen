@@ -120,7 +120,10 @@ fn only_a_trusted_push_gate_names_the_write_environment_and_records() {
     assert_eq!(gate["environment"]["deployment"], Value::Bool(false));
 
     let record = step(gate, "cigen record");
-    assert_eq!(record["if"], Value::from(format!("${{{{ {TRUSTED} }}}}")));
+    assert_eq!(
+        record["if"],
+        Value::from(format!("${{{{ env.ACT != 'true' && {TRUSTED} }}}}"))
+    );
     assert_eq!(record["continue-on-error"], Value::Bool(true));
     let script = record["run"].as_str().unwrap();
     for expected in [
@@ -150,7 +153,10 @@ fn trusted_branches_and_the_write_environment_can_be_named() {
         Value::from(format!("${{{{ {trusted} && 'passes-write' || '' }}}}"))
     );
     let record = step(gate, "cigen record");
-    assert_eq!(record["if"], Value::from(format!("${{{{ {trusted} }}}}")));
+    assert_eq!(
+        record["if"],
+        Value::from(format!("${{{{ env.ACT != 'true' && {trusted} }}}}"))
+    );
     let script = record["run"].as_str().unwrap();
     assert!(script.contains("--trusted-branch main"), "{script}");
     assert!(script.contains("--trusted-branch release/2.x"), "{script}");

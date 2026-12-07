@@ -24,6 +24,9 @@ fn cli_coverage() {
     // on the filesystem, as they are in the sandboxes, which aren't repositories.
     let no_git = support::repo_root().join("target/no-git-here");
     cases.env("GIT_DIR", no_git.display().to_string());
+    // Run inside GitHub Actions, the cases mustn't see it: the checkout guard would find the
+    // sandboxes aren't `GITHUB_SHA` (`cigen::checkout_guard`). trycmd can't unset it either.
+    cases.env("GITHUB_ACTIONS", "");
     // Stand-in image digests, so no case asks a real registry.
     cases.env("CIGEN_IMAGE_DIGESTS", support::image_digests_url());
     cases.env("CIGEN_ACTION_REFS_FILE", support::action_refs_url());
