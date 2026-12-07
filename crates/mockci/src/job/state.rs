@@ -91,6 +91,11 @@ impl State {
                     Value::object([
                         ("os", Value::string(self.runner_os)),
                         ("arch", Value::string(self.runner_arch)),
+                        // `RUNNER_TEMP`, as the job's steps see it.
+                        (
+                            "temp",
+                            Value::string(ctx.temp.to_string_lossy().into_owned()),
+                        ),
                     ]),
                 ),
                 ("secrets", Value::object(self.secrets(ctx))),
@@ -184,6 +189,7 @@ impl State {
 #[cfg(all(test, unix))]
 mod tests {
     use super::StepGroups;
+    use crate::process_watch::Watch;
     use std::process::Command;
 
     /// A group whose processes are all gone isn't kept: its id may be reused by the time the job
@@ -209,15 +215,13 @@ mod tests {
         ));
         groups.add(Some(left));
         assert_eq!(groups.0, [left]);
-        drop(groups);
         // Not `kill -0` on the group: in a container whose PID 1 never reaps orphans, the killed
         // `sleep` stays a zombie, which `kill -0` still reaches.
-        let pid = std::fs::read_to_string(&pidfile).unwrap();
-        let exited = || crate::shell::tests::exited(&pid);
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-        while !exited() && std::time::Instant::now() < deadline {
-            std::thread::sleep(std::time::Duration::from_millis(50));
-        }
-        assert!(exited(), "the group outlived the job");
+        let watch = Watch::new(&std::fs::read_to_string(&pidfile).unwrap());
+        drop(groups);
+        assert!(
+            watch.exits_within(std::time::Duration::from_secs(5)),
+            "the group outlived the job"
+        );
     }
 }

@@ -27,6 +27,8 @@ mod local_action;
 pub mod matrix;
 mod oidc;
 mod permissions;
+#[cfg(test)]
+mod process_watch;
 mod report;
 mod rerun;
 mod runner;

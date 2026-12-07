@@ -152,7 +152,7 @@ impl Simulator {
             job_row,
             workspace: dir.join("workspace"),
             temp: dir.join("temp"),
-            home: dir.join("home"),
+            home: self.shared_home.clone().unwrap_or_else(|| dir.join("home")),
             // The interruption happens once, in the first entry that reaches its step.
             interrupt: running
                 .interrupt
