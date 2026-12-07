@@ -91,6 +91,11 @@ impl State {
                     Value::object([
                         ("os", Value::string(self.runner_os)),
                         ("arch", Value::string(self.runner_arch)),
+                        // `RUNNER_TEMP`, as the job's steps see it.
+                        (
+                            "temp",
+                            Value::string(ctx.temp.to_string_lossy().into_owned()),
+                        ),
                     ]),
                 ),
                 ("secrets", Value::object(self.secrets(ctx))),

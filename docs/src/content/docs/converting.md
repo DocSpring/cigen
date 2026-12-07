@@ -223,13 +223,13 @@ These come from converting real projects' CI.
   generated workflows and `.github/cigen/*.sh`: exclude them from it, as you would any generated file. In 0.2.1 the
   scripts have no shebang, so `shellcheck` reports them too (SC2148); they start with `#!/bin/sh` and pass
   it (unreleased, on main).
-- **A tool that walks the whole checkout sees cigen's runner state.** On the runner cigen writes `.cigen/cache/` and
-  `.cigen/skip-cache/` into the checkout, and a formatter that checks every JSON file finds
-  `.cigen/cache/file-hashes.json`. Until that state moves out of the checkout
-  ([#318](https://github.com/DocSpring/cigen/issues/318)), add `/.cigen` to the tool's ignore list. A check for
-  untracked files (`git status --porcelain`) fails the same way in 0.2.1; cigen adds its state to `.git/info/exclude`
-  (unreleased, on main). If the project keeps its config in `.cigen/`, ignore `.cigen/cache/` and `.cigen/skip-cache/`
-  instead, so the config is still checked.
+- **In 0.2.1, a tool that walks the whole checkout sees cigen's runner state.** On the runner, 0.2.1 writes
+  `.cigen/cache/` and `.cigen/skip-cache/` into the checkout, so a formatter that checks every JSON file finds
+  `.cigen/cache/file-hashes.json`, and a check for untracked files (`git status --porcelain`) fails. With 0.2.1, add
+  `/.cigen` to the tool's ignore list; if the project keeps its config in `.cigen/`, ignore `.cigen/cache/` and
+  `.cigen/skip-cache/` instead, so the config is still checked. cigen keeps that state outside the checkout, in
+  `$RUNNER_TEMP/cigen` and `~/.cache/cigen` ([#318](https://github.com/DocSpring/cigen/issues/318))
+  (unreleased, on main).
 - **An app config that sets the database password overrides the module's.** The `services` module sets `PGHOST`,
   `PGPORT`, `PGUSER` and `PGPASSWORD`, which libpq reads only for settings the app leaves unset. A `config/database.yml`
   with `password: <%= ENV['DB_PASS'] %>` passes an empty password when `DB_PASS` isn't set, and the connection fails

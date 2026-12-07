@@ -63,6 +63,16 @@ fn hash_subcommand_produces_deterministic_output() -> Result<(), Box<dyn std::er
     Ok(())
 }
 
+/// The hash cache's key for `relative` in the checkout at `root`: its absolute path, so two
+/// checkouts sharing a cache file keep their entries apart.
+fn cache_key(root: &std::path::Path, relative: &str) -> String {
+    fs::canonicalize(root)
+        .unwrap()
+        .join(relative)
+        .to_string_lossy()
+        .into_owned()
+}
+
 #[test]
 fn hash_subcommand_persists_cache_entries() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempdir()?;
@@ -84,7 +94,7 @@ fn hash_subcommand_persists_cache_entries() -> Result<(), Box<dyn std::error::Er
     let cache_contents = fs::read_to_string(&cache_path)?;
     let cache: Value = serde_json::from_str(&cache_contents)?;
     let entry = cache
-        .get("example.txt")
+        .get(cache_key(dir.path(), "example.txt"))
         .ok_or("missing cache entry for example.txt")?;
     assert!(entry.get("hash").and_then(Value::as_str).is_some());
     assert!(entry.get("modified").is_some());
@@ -196,8 +206,8 @@ fn hash_job_mode_reflects_config_and_source_changes() -> Result<(), Box<dyn std:
 
     let cache_contents = fs::read_to_string(repo.join(".cigen/cache/file-hashes.json"))?;
     let cache: Value = serde_json::from_str(&cache_contents)?;
-    assert!(cache.get("Cargo.toml").is_some());
-    assert!(cache.get("src/lib.rs").is_some());
+    assert!(cache.get(cache_key(repo, "Cargo.toml")).is_some());
+    assert!(cache.get(cache_key(repo, "src/lib.rs")).is_some());
 
     // Modify tracked source file; the hash should change on the next run.
     std::thread::sleep(Duration::from_secs(1));
