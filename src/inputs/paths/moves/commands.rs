@@ -71,10 +71,12 @@ pub(in crate::inputs::paths) fn changes_directory_otherwise(name: &str, args: &[
     let arg = |index: usize| args.get(index).map(String::as_str);
     match name {
         // A sourced project script may `cd`; a home or absolute one (`~/.cargo/env`) is outside.
-        "source" | "." => !arg(0).is_some_and(|script| {
-            script.starts_with(['/', '~'])
+        // With no file, `.` fails and stays put: a step value of `.` (CircleCI's `root: .`) is a
+        // path (#352).
+        "source" | "." => arg(0).is_some_and(|script| {
+            !(script.starts_with(['/', '~'])
                 || script.starts_with("$HOME")
-                || script.starts_with("${HOME}")
+                || script.starts_with("${HOME}"))
         }),
         "env" => args
             .iter()

@@ -1209,6 +1209,8 @@ What the code does today, checked against the code in December 2026. Where cigen
   `cd` inside a loop, a function (called or not), a `case` branch, a `{ }` group or the background, an alias,
   `CDPATH`, sourcing a project script, `env -C`, `make -C` and `git -C` make the job always run; redirected `pushd` and `popd`,
   a continued line, comments, a step named after a `cd` and `$(git rev-parse --show-toplevel)` give no warning.
+  `tests/workspace_root_dot.rs` (#352): `.` or `source` with no file fails and stays put, so a step value of `.`
+  (CircleCI's `persist_to_workspace: { root: . }` and `attach_workspace: { at: . }`, an action's `path: .`) is no move.
   `tests/working_directory_errexit.rs`: with errexit (the default, `bash`, `sh`, `bash -e {0}`) a failed `cd` stops
   the script; without it (`bash {0}`, `sh {0}`, `set +e`, `set +o errexit`) the script carries on where it was; a
   backslash in a `cd` or a `working-directory` on a runner from an expression makes the job always run.
