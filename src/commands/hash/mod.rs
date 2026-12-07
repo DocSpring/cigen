@@ -88,6 +88,8 @@ const RUST_CHANNELS_VAR: &str = "CIGEN_RUST_CHANNELS";
 const ACTION_REFS_VAR: &str = "CIGEN_ACTION_REFS";
 
 pub fn hash_command(args: HashArgs) -> Result<()> {
+    // On GitHub Actions, a checkout that isn't `$GITHUB_SHA`'s makes each job run.
+    cigen::checkout_guard::enable();
     if let Some(job_id) = args.job.as_deref() {
         let pipeline = args.pipeline.parse()?;
         let planned = planned_node_releases(args.node_releases.as_deref());

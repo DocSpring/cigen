@@ -3,18 +3,10 @@
 //! in the config (a literal of any length, or none), the command's text is read once with each,
 //! as the text that will run, and the files named by any of them count.
 
-use super::matrix::substituted;
 use crate::schema::CommandDefinition;
-use once_cell::sync::Lazy;
-use regex::Regex;
+use crate::templates::{self, Rules};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
-
-/// A parameter template not escaped as `\<<`, as `guard::normalize` finds it.
-static PARAMETER: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(r"(?P<pre>^|[^\\])<<\s*parameters\.(?P<key>[A-Za-z0-9_-]+)\s*>>")
-        .expect("a valid regex")
-});
 
 /// The values each parameter of the command `name` may take: its default and the value each
 /// call in `steps` gives it, for the parameters whose every such value is a literal. A
@@ -80,21 +72,91 @@ fn calls_of<'a>(name: &str, value: &'a Value, out: &mut Vec<&'a serde_json::Map<
     }
 }
 
-/// `text` once for each combination of the values `values` gives the parameters it names, or
-/// None when it names none, or one whose values aren't known (the template stays, and the
-/// grammar refuses it).
+/// How a step's text reads with the command's parameters put in.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum Filled {
+    /// The text names no parameter: read it as it is.
+    Untouched,
+    /// It names a parameter whose values cigen doesn't know all of, or would be read more than
+    /// [`MOST_COMBINATIONS`] times: read it as it is, and the template stays (the grammar
+    /// reads it as a value it can't see).
+    Unknown,
+    /// The text once for each combination of the values of the parameters it names, filled by
+    /// the provider's own pass ([`templates::fill`]), so each is the text that runs. A template
+    /// CircleCI fills when the pipeline runs (`<< pipeline.x >>`) reads as a value cigen can't
+    /// see. What's left is shell text, read as written.
+    Texts(Vec<String>),
+}
+
+/// The most texts one step is read as.
+const MOST_COMBINATIONS: usize = 64;
+
+/// What the shell reads `text` as, with `values` put in under the provider's `rules`.
 pub(super) fn instances(
     text: &str,
     values: &BTreeMap<String, BTreeSet<String>>,
-) -> Option<Vec<String>> {
-    substituted(text, &PARAMETER, values)
+    rules: Rules,
+) -> Filled {
+    let named = templates::named(text, rules);
+    let parameters: BTreeSet<&str> = named
+        .iter()
+        .filter_map(|inner| inner.strip_prefix("parameters."))
+        .collect();
+    if parameters.is_empty() {
+        return Filled::Untouched;
+    }
+    // The GitHub provider fills only a command's own parameters, and refuses any other template.
+    if rules == Rules::GitHub && named.iter().any(|inner| !inner.starts_with("parameters.")) {
+        return Filled::Unknown;
+    }
+    let mut combinations = vec![BTreeMap::new()];
+    for name in parameters {
+        let Some(options) = values.get(name) else {
+            return Filled::Unknown;
+        };
+        combinations = combinations
+            .into_iter()
+            .flat_map(|chosen: BTreeMap<&str, &String>| {
+                options.iter().map(move |value| {
+                    let mut chosen = chosen.clone();
+                    chosen.insert(name, value);
+                    chosen
+                })
+            })
+            .collect();
+        if combinations.len() > MOST_COMBINATIONS {
+            return Filled::Unknown;
+        }
+    }
+    let texts = combinations.iter().map(|chosen| {
+        templates::fill(text, rules, |inner| {
+            Ok::<_, std::convert::Infallible>(match inner.strip_prefix("parameters.") {
+                Some(name) => chosen[name].clone(),
+                None => "${CIGEN_TEMPLATE}".to_string(),
+            })
+        })
+        .unwrap_or_else(|never| match never {})
+    });
+    Filled::Texts(texts.collect())
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{instances, values};
+    use super::{Filled, instances, values};
     use crate::schema::CommandDefinition;
+    use crate::templates::Rules;
     use serde_json::json;
+
+    fn filled(
+        text: &str,
+        values: &std::collections::BTreeMap<String, std::collections::BTreeSet<String>>,
+        rules: Rules,
+    ) -> Vec<String> {
+        match instances(text, values, rules) {
+            Filled::Texts(texts) => texts,
+            other => panic!("{text}: {other:?}"),
+        }
+    }
 
     fn command(yaml: &str) -> CommandDefinition {
         serde_yaml::from_str(yaml).unwrap()
@@ -112,12 +174,28 @@ mod tests {
         ])];
         let values = values("check", &check, &steps);
         assert_eq!(values.keys().collect::<Vec<_>>(), ["file"], "{values:?}");
-        let mut texts = instances("sh << parameters.file >>", &values).unwrap();
+        let mut texts = filled("sh << parameters.file >>", &values, Rules::GitHub);
         texts.sort();
         assert_eq!(texts, ["sh tools/a.sh", "sh tools/b.sh"]);
-        assert_eq!(instances("sh \\<< parameters.file >>", &values), None);
-        assert_eq!(instances("sh << parameters.bare >>", &values), None);
-        assert_eq!(instances("sh << parameters.odd >>", &values), None);
+        // CircleCI's escape starts no template; the GitHub provider fills one after a `\`.
+        let escaped = "sh \\<< parameters.file >>";
+        let circleci = instances(escaped, &values, Rules::CircleCi);
+        assert_eq!(circleci, Filled::Untouched);
+        let mut github = filled(escaped, &values, Rules::GitHub);
+        github.sort();
+        assert_eq!(github, ["sh \\tools/a.sh", "sh \\tools/b.sh"]);
+        for unknown in ["sh << parameters.bare >>", "sh << parameters.odd >>"] {
+            assert_eq!(instances(unknown, &values, Rules::GitHub), Filled::Unknown);
+        }
+        let pipeline = "sh << parameters.file >> << pipeline.git.branch >>";
+        assert_eq!(instances(pipeline, &values, Rules::GitHub), Filled::Unknown);
+        assert_eq!(
+            filled(pipeline, &values, Rules::CircleCi),
+            [
+                "sh tools/a.sh ${CIGEN_TEMPLATE}",
+                "sh tools/b.sh ${CIGEN_TEMPLATE}"
+            ]
+        );
     }
 
     /// A literal of several words, of none, or holding shell syntax is put in as it is.
@@ -130,7 +208,11 @@ mod tests {
             {"deps": {"extra": "a; cd .."}},
         ])];
         let values = values("deps", &deps, &steps);
-        let mut texts = instances("install base << parameters.extra >>", &values).unwrap();
+        let mut texts = filled(
+            "install base << parameters.extra >>",
+            &values,
+            Rules::GitHub,
+        );
         texts.sort();
         assert_eq!(
             texts,
@@ -140,5 +222,16 @@ mod tests {
                 "install base ffmpeg libpam-dev"
             ]
         );
+    }
+
+    /// Each text is the provider's single pass: a value is never read again for templates.
+    #[test]
+    fn a_value_put_in_is_not_filled_again() {
+        let deps = command("parameters: {a: {default: '<'}, s: {default: x}}\nsteps: []");
+        let values = values("deps", &deps, &[json!(["deps"])]);
+        let text = "cat << parameters.a >>< parameters.s >>";
+        for rules in [Rules::GitHub, Rules::CircleCi] {
+            assert_eq!(filled(text, &values, rules), ["cat << parameters.s >>"]);
+        }
     }
 }

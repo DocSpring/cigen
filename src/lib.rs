@@ -1,3 +1,5 @@
+pub mod actions;
+pub mod checkout_guard;
 pub mod checkout_options;
 pub mod config;
 pub mod gate;
@@ -17,6 +19,7 @@ pub mod report;
 pub mod schema;
 pub mod skip_flow;
 pub mod store;
+pub mod templates;
 pub mod unclaimed;
 pub mod untrusted_checkout;
 pub mod workflow_size;

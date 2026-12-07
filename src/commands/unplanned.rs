@@ -16,15 +16,19 @@ pub enum Reason {
     CaseInsensitiveWorkspace,
     /// The planner couldn't check whether its workspace folds case, so it planned no job.
     CaseUnchecked,
+    /// The planner's checkout isn't `$GITHUB_SHA` with every tracked file as committed
+    /// (`cigen::checkout_guard`), so it planned no job.
+    CheckoutNotTheCommit,
 }
 
 impl Reason {
-    const ALL: [Self; 5] = [
+    const ALL: [Self; 6] = [
         Self::CantHash,
         Self::ConfigDidntLoad,
         Self::PlannerNotLinux,
         Self::CaseInsensitiveWorkspace,
         Self::CaseUnchecked,
+        Self::CheckoutNotTheCommit,
     ];
 
     fn slug(self) -> &'static str {
@@ -34,6 +38,7 @@ impl Reason {
             Self::PlannerNotLinux => "planner-not-linux",
             Self::CaseInsensitiveWorkspace => "case-insensitive-workspace",
             Self::CaseUnchecked => "case-unchecked",
+            Self::CheckoutNotTheCommit => "checkout-not-the-commit",
         }
     }
 
@@ -49,6 +54,9 @@ impl Reason {
             }
             Self::CaseUnchecked => {
                 "the planner couldn't check that its workspace is case-sensitive, so it planned no job (its log says why)"
+            }
+            Self::CheckoutNotTheCommit => {
+                "the planner's checkout isn't the commit under test, so it planned no job (its log says why)"
             }
         }
     }

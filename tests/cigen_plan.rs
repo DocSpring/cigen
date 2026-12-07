@@ -284,11 +284,8 @@ fn plans_hash_file_has_the_checksum_of_the_one_the_job_writes() {
     cigen(path, &["plan", "--hash-dir", "hashes", "--job", "build"]);
     let cigen_bin = assert_cmd::cargo::cargo_bin("cigen");
     let mut sh = std::process::Command::new("sh");
-    // As in `support::cigen`: inside a git hook, GIT_DIR would point git at this repository.
-    for (name, _) in std::env::vars_os() {
-        if name.to_string_lossy().starts_with("GIT_") {
-            sh.env_remove(name);
-        }
+    for name in support::inherited_to_drop(&[]) {
+        sh.env_remove(name);
     }
     let status = sh
         .current_dir(path)

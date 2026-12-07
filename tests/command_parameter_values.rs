@@ -91,3 +91,14 @@ fn an_argument_from_the_run_always_runs() {
         );
     }
 }
+
+/// The GitHub provider fills in `\\<< parameters.x >>` too (the escape is CircleCI's), so the
+/// step runs the script the argument names: an edit to it must rerun the job.
+#[test]
+fn an_escaped_template_still_follows_its_script() {
+    let calls = "          - deps: { extra: tools/check.sh }\n";
+    let repo = repo(calls, "'sh \\<< parameters.extra >>'");
+    if always_runs_warning(&repo).is_none() {
+        editing_reruns(&repo, "tools/check.sh");
+    }
+}

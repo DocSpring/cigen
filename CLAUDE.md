@@ -32,6 +32,15 @@ passes.
 - **Fixture output in `integration_tests/<fixture>/.circleci/` and `.github/` is a golden file.** After an intended
   change, refresh it with `CIGEN_UPDATE_GOLDEN=1 cargo test --test golden_fixtures` and review the diff before
   committing. `src/modules/README.md` is generated too (`CIGEN_UPDATE_GOLDEN=1 cargo test --test module_catalogue`).
+- **A Dependabot PR that bumps `src/actions/action.yml` fails CI until an agent regenerates.** The pins are in every
+  golden, in cigen's own workflows and in the `cigen explain` snapshot. Nothing with write access runs on Dependabot
+  branches, by choice. On the PR's branch, run the command below, review the diff (only pins, tag comments and hashes
+  should change), commit through the hook and push:
+
+  ```sh
+  CIGEN_UPDATE_GOLDEN=1 cargo test --test golden_fixtures && TRYCMD=overwrite cargo test --test cli && cargo build --workspace && cargo run -- generate --config .cigen
+  ```
+
 - Generated files are excluded from prettier (`.prettierignore`) so they stay exactly what cigen writes.
 
 ## Rules learned the hard way
@@ -54,6 +63,10 @@ passes.
 - **Known problems in STATUS.md are numbered by position.** They're a Markdown ordered list, and the commit hook's
   prettier renumbers it, so a new item can only take main's highest number + 1. When two open PRs each add one, the one
   that merges second gets renumbered by its next main merge: put the other's item above yours there.
+- **Run git through `cigen::git::command`, in tests too.** Inside a commit hook git sets `GIT_DIR` and
+  `GIT_INDEX_FILE`, and a bare `Command::new("git")` inherits them: a test's `git init` and `git config` once rewrote
+  the repository's shared config (`core.bare`, a test identity) and committed into the branch being committed to.
+  `tests/git_env_hygiene.rs` fails any file that starts git without clearing its environment.
 - **No tests may depend on `docspring/`.** It's a gitignored symlink to a private repository that only exists on one
   machine.
 
