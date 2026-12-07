@@ -22,13 +22,10 @@
 //! If it can't be installed, the check fails, saying so: the gate fails closed, even when the
 //! runner already has a cigen on its `PATH`.
 use super::plan_job::{install_steps, store_permissions};
-use super::{
-    HASH_OUTPUT, PASSED, PLAN_JOB, Planning, UNPLANNED, marker_path, pass_key, shell_quote,
-};
-use crate::context::{Context, PassStore};
+use super::{PLAN_JOB, Planning, UNPLANNED, shell_quote};
+use crate::context::Context;
 use anyhow::Result;
 use cigen::gate::skip_rules;
-use cigen::github_events::recording_event;
 use serde_yaml::{Mapping, Value};
 
 pub(super) fn render(planning: &Planning, context: &Context) -> Result<Mapping> {
@@ -49,8 +46,8 @@ pub(super) fn render(planning: &Planning, context: &Context) -> Result<Mapping> 
         steps.push(Value::Mapping(step));
     }
     steps.extend(match &context.pass_store {
-        Some(store) => store_steps(store, planning),
-        None => cache_steps(planning),
+        Some(store) => records::store_steps(store, planning),
+        None => records::cache_steps(planning),
     });
     steps.push(Value::Mapping(check_step(planning, &installs)?));
 
@@ -93,116 +90,6 @@ pub(super) fn render(planning: &Planning, context: &Context) -> Result<Mapping> 
     }
     job.insert("steps".into(), Value::Sequence(steps));
     Ok(job)
-}
-
-/// Whether job `name` passed (every step succeeded, so not a failure hidden by job-level
-/// `continue-on-error`) with a hash, and may record it (`Planning::needs_passed`), as a
-/// condition.
-fn passed(planning: &Planning, name: &str) -> String {
-    let mut condition = format!(
-        "needs.{name}.result == 'success' && needs.{name}.outputs.{PASSED} == 'true' && needs.{name}.outputs.{HASH_OUTPUT} != ''"
-    );
-    if let Some(needs) = planning.needs_passed(name) {
-        condition.push_str(&format!(" && {needs}"));
-    }
-    condition
-}
-
-/// Records every planned job that passed with one `cigen record` (cigen is installed before),
-/// only under a trigger that runs its own ref's code (with a bucket, only a push to a trusted
-/// branch: the run that holds the write key). A job that didn't pass gets an empty hash, which
-/// `cigen record` skips. `continue-on-error`, so a record never fails the gate.
-fn store_steps(store: &PassStore, planning: &Planning) -> Vec<Value> {
-    // Never from a local `act` run: a pass from someone's machine, its tools and secrets, would
-    // skip the job in CI. `cigen record` refuses under `act` too.
-    let condition = match &store.s3 {
-        Some(s3) => format!("${{{{ env.ACT != 'true' && {} }}}}", s3.trusted_push()),
-        None => format!("env.ACT != 'true' && {}", recording_event()),
-    };
-    let mut steps = Vec::new();
-    let mut script = format!("cigen record {}", store.args());
-    if let Some(s3) = &store.s3 {
-        for branch in &s3.trusted_branches {
-            script.push_str(&format!(" --trusted-branch {}", shell_quote(branch)));
-        }
-    }
-    let mut env = store.env();
-    // A job the gate can never record (`Planning::records`) gets no `--job`.
-    let recordable = planning
-        .planned
-        .keys()
-        .filter(|name| planning.records(name));
-    for (index, name) in recordable.enumerate() {
-        let variable = format!("CIGEN_HASH_{index}");
-        env.insert(
-            Value::String(variable.clone()),
-            Value::String(format!(
-                "${{{{ {} && needs.{name}.outputs.{HASH_OUTPUT} || '' }}}}",
-                passed(planning, name)
-            )),
-        );
-        script.push_str(&format!(" \\\n  --job \"{name}=${variable}\""));
-    }
-    script.push('\n');
-    let mut record = Mapping::new();
-    record.insert("name".into(), "Record the jobs that passed".into());
-    record.insert("if".into(), Value::String(condition));
-    record.insert("continue-on-error".into(), Value::Bool(true));
-    record.insert("env".into(), Value::Mapping(env));
-    record.insert("run".into(), Value::String(script));
-    steps.push(Value::Mapping(record));
-    steps
-}
-
-/// A marker and a cache save per planned job that passed.
-fn cache_steps(planning: &Planning) -> Vec<Value> {
-    let mut steps = Vec::new();
-    // A job the gate can never record (`Planning::records`) gets no steps.
-    for name in planning
-        .planned
-        .keys()
-        .filter(|name| planning.records(name))
-    {
-        let hash = format!("needs.{name}.outputs.{HASH_OUTPUT}");
-        // Only a job that passed (every step succeeded, so not a failure hidden by job-level
-        // `continue-on-error`), and only under a trigger that runs its own ref's code.
-        let records = format!("{} && {}", passed(planning, name), recording_event());
-
-        let mut env = Mapping::new();
-        env.insert(
-            "JOB_HASH".into(),
-            Value::String(format!("${{{{ {hash} }}}}")),
-        );
-        let mut record = Mapping::new();
-        record.insert("name".into(), Value::String(format!("Record {name}")));
-        record.insert("if".into(), Value::String(records.clone()));
-        record.insert("env".into(), Value::Mapping(env));
-        record.insert(
-            "run".into(),
-            Value::String(format!(
-                "set -e\nmkdir -p {path}\ndate > \"{path}/$JOB_HASH\"\n",
-                path = marker_path(name)
-            )),
-        );
-        steps.push(Value::Mapping(record));
-
-        let mut with = Mapping::new();
-        with.insert("path".into(), Value::String(marker_path(name)));
-        with.insert("key".into(), Value::String(pass_key(name, &hash)));
-        let mut save = Mapping::new();
-        save.insert("name".into(), Value::String(format!("Save {name}")));
-        save.insert(
-            "if".into(),
-            Value::String(format!("env.ACT != 'true' && {records}")),
-        );
-        // A record that can't be saved costs a rerun later, never the check.
-        save.insert("continue-on-error".into(), Value::Bool(true));
-        save.insert("uses".into(), "actions/cache/save@v4".into());
-        save.insert("with".into(), Value::Mapping(with));
-        steps.push(Value::Mapping(save));
-    }
-
-    steps
 }
 
 /// Warns when a planned job ran without a plan: the planner failed, was cancelled, timed out,
@@ -301,6 +188,9 @@ fn check_step(planning: &Planning, installs: &[String]) -> Result<Mapping> {
     check.insert("run".into(), Value::String(script));
     Ok(check)
 }
+
+#[path = "gate_records.rs"]
+mod records;
 
 #[cfg(test)]
 #[path = "gate_tests.rs"]
