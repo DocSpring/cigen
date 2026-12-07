@@ -10,6 +10,9 @@ pub struct Report {
     pub estimate: bool,
     pub model: Model,
     pub range: RangeInfo,
+    /// Ctrl-C or SIGTERM stopped the replay: the report covers the commits it finished.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub interrupted: Option<Interrupted>,
     pub commits: Vec<CommitResult>,
     pub jobs: BTreeMap<String, JobTotals>,
     /// Workflows left out because GitHub's trigger filters keep them from running on every push
@@ -46,6 +49,13 @@ pub struct Model {
     /// The floating toolchains met, as `<toolchain> <channel>` (`rust stable`).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub floating_channels: Vec<String>,
+}
+
+/// How far a stopped replay got: `after` commits of the `of` it was asked for.
+#[derive(Debug, Serialize)]
+pub struct Interrupted {
+    pub after: usize,
+    pub of: usize,
 }
 
 #[derive(Debug, Serialize)]

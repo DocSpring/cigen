@@ -13,6 +13,7 @@ mod left_out;
 mod model;
 mod notes;
 mod planner;
+mod progress;
 mod push_condition;
 mod records;
 mod report;
@@ -29,7 +30,7 @@ use anyhow::{Result, bail};
 use commit::State;
 use configs::CommitConfig;
 use model::PassStore;
-use report::{CommitResult, JobTotals, Model, RangeInfo, Totals, rate};
+use report::{CommitResult, Interrupted, JobTotals, Model, RangeInfo, Totals, rate};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -53,9 +54,12 @@ pub struct Options {
     /// Count image tags (`rust:latest`) as never changing (`--assume-fixed-images`). By default
     /// a job with one runs on every commit: no registry keeps a tag's past digests.
     pub assume_fixed_images: bool,
+    /// A file to write each commit's result to, as a JSON line, as soon as it's replayed
+    pub records: Option<PathBuf>,
 }
 
-/// Set by Ctrl-C or SIGTERM; the replay stops before the next commit.
+/// Set by Ctrl-C or SIGTERM; the replay stops before the next commit and reports what it
+/// replayed.
 static INTERRUPTED: AtomicBool = AtomicBool::new(false);
 
 pub fn replay(options: &Options) -> Result<Report> {
@@ -95,12 +99,19 @@ pub fn replay(options: &Options) -> Result<Report> {
         crate::hashing::floating::ReplayChannels::default()
     });
 
+    let mut progress = progress::Progress::new(commits.len(), options.records.as_deref())?;
+    let mut interrupted = None;
     for (done, commit) in commits.iter().enumerate() {
+        // The commit before this one is finished, however it ended.
+        if let Some(last) = results.last() {
+            progress.finished(done, last)?;
+        }
         if INTERRUPTED.load(Ordering::SeqCst) {
-            bail!(
-                "interrupted after {done} of {} commits; the replay worktree is removed",
-                commits.len()
-            );
+            interrupted = Some(Interrupted {
+                after: done,
+                of: commits.len(),
+            });
+            break;
         }
         worktree.checkout(&commit.sha)?;
         let own;
@@ -161,12 +172,19 @@ pub fn replay(options: &Options) -> Result<Report> {
         result.module_error = module_error;
         results.push(result);
     }
+    if interrupted.is_none()
+        && let Some(last) = results.last()
+    {
+        progress.finished(results.len(), last)?;
+    }
     drop(worktree);
 
-    if let Some(missing) = options
-        .workflows
-        .iter()
-        .find(|w| !state.seen_workflows.contains(*w))
+    // A replay stopped early may not have reached the commits with that workflow yet.
+    if interrupted.is_none()
+        && let Some(missing) = options
+            .workflows
+            .iter()
+            .find(|w| !state.seen_workflows.contains(*w))
     {
         let known: Vec<&str> = state.seen_workflows.iter().map(String::as_str).collect();
         bail!(
@@ -201,11 +219,13 @@ pub fn replay(options: &Options) -> Result<Report> {
             assume_fixed_images: options.assume_fixed_images,
             floating_channels: floating.seen(),
         },
+        // The commits replayed: all of them, unless it was stopped.
         range: RangeInfo {
-            from: commits.first().map(|c| c.sha.clone()),
-            to: commits.last().map(|c| c.sha.clone()),
-            commits: commits.len(),
+            from: results.first().map(|c| c.sha.clone()),
+            to: results.last().map(|c| c.sha.clone()),
+            commits: results.len(),
         },
+        interrupted,
         commits: results,
         jobs: state.jobs,
         left_out: state.left_out,
