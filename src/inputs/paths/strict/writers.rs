@@ -9,20 +9,25 @@
 //! ([`GIT_SAFE_KEYS`]). After any other, every later command but one that runs nothing is
 //! refused, as after a write ([`super::written`]).
 
+use super::inline::{Inline, inline};
 use super::lex::{Redirect, Word};
-use super::written::{WRITE, in_config_directory};
+use super::written::in_config_directory;
 use super::{Parser, Refusal, programs, unwrap};
-
-/// Words a shell reads before a command (`if cp a b; then …`).
-const KEYWORDS: &[&str] = &[
-    "if", "then", "elif", "else", "while", "until", "do", "!", "{", "time",
-];
 
 /// Programs that write files they name.
 const WRITERS: &[&str] = &[
-    "cp", "mv", "ln", "install", "rsync", "scp", "truncate", "patch", "unzip", "gunzip", "bunzip2",
-    "unxz", "7z",
+    "cp", "mv", "ln", "link", "install", "rsync", "scp", "truncate", "patch", "unzip", "gunzip",
+    "bunzip2", "unxz", "unzstd", "7z", "split", "cpio", "unrar", "unar",
 ];
+
+/// Programs that compress or expand the files they name in place, unless told to write to
+/// stdout or only test or list.
+const COMPRESSORS: &[&str] = &[
+    "gzip", "xz", "bzip2", "zstd", "lz4", "lzma", "brotli", "compress",
+];
+
+/// Options of `find` that write a file.
+const FIND_WRITES: &[&str] = &["-fprint", "-fprint0", "-fprintf", "-fls"];
 
 /// Why a command after one of [`WRITERS`] is refused.
 const WROTE: &str = "a command after a copy, link, move, download or extracted archive";
@@ -33,7 +38,12 @@ const INLINE: &str = "a command after an inline program, which may write a file 
 impl Parser<'_> {
     /// Checks the command `name` with `args` for a write it makes itself, and keeps the step
     /// from running anything after one.
-    fn record_writer(&mut self, name: &str, args: &[Word], at: usize) -> Result<(), Refusal> {
+    pub(super) fn record_writer(
+        &mut self,
+        name: &str,
+        args: &[Word],
+        at: usize,
+    ) -> Result<(), Refusal> {
         let writes = match name {
             "git" => self.git_writes(args, at)?.then_some(WROTE),
             // To stdout (`curl -s URL | jq`) or a device (`-o /dev/null`) it writes nothing.
@@ -42,7 +52,7 @@ impl Parser<'_> {
                 && downloads_always(args, "--output-document", 'O'))
             .then_some(WROTE),
             // Creating an archive writes only the archive; extracting writes what's in it.
-            "tar" => args
+            "tar" | "bsdtar" | "gtar" => args
                 .iter()
                 .enumerate()
                 .any(|(index, word)| {
@@ -54,7 +64,32 @@ impl Parser<'_> {
                 })
                 .then_some(WROTE),
             name if WRITERS.contains(&name) => Some(WROTE),
-            name => inline_program(name, args).then_some(INLINE),
+            name if COMPRESSORS.contains(&name) => (!args.iter().any(|word| {
+                let text = word.text.as_str();
+                matches!(text, "--stdout" | "--to-stdout" | "--test" | "--list")
+                    || cluster(text).is_some_and(|letters| letters.contains(['c', 't', 'l']))
+            }))
+            .then_some(WROTE),
+            "shuf" | "iconv" => outputs(args, "--output", 'o').next().map(|_| WROTE),
+            "find" => args
+                .iter()
+                .any(|word| FIND_WRITES.contains(&word.text.as_str()))
+                .then_some(WROTE),
+            "openssl" => args
+                .iter()
+                .any(|word| word.text == "-out" || word.text.starts_with("-out="))
+                .then_some(WROTE),
+            name if name.starts_with("python") && extracts_with_python(args) => Some(WROTE),
+            name => match inline(name, args) {
+                Some(Inline::Runs) => {
+                    return Err((
+                        "an inline program, which may run a script cigen can't see (move it into a script file the step names)",
+                        at,
+                    ));
+                }
+                Some(Inline::Writes) => Some(INLINE),
+                Some(Inline::Filter) | None => None,
+            },
         };
         let Some(why) = writes else {
             return Ok(());
@@ -97,6 +132,7 @@ impl Parser<'_> {
         let function = program == name && self.functions.iter().any(|(f, ..)| f == name);
         if !function {
             self.record_writer(program, given, at)?;
+            self.record_wrapped(program, given, at)?;
         }
         self.record_written(Some(program), given, redirects);
         self.record_shell_text(name, rest, at)
@@ -136,67 +172,42 @@ impl Parser<'_> {
         Ok(())
     }
 
-    /// Applies the write rules to text another shell runs (`sh -c`'s, a command substitution's):
-    /// a redirection there writes a file cigen doesn't name, and a writer is one behind any
-    /// wrapper. Splitting at blanks and operators gives each command's first words, which is
-    /// what names the program; a shell with `-c` in it runs text of its own, taken for a write.
-    fn record_text(&mut self, script: &str, at: usize) -> Result<(), Refusal> {
-        let mut unseen = redirects_to_a_file(script);
-        for command in script.split([';', '&', '|', '\n', '(', ')', '`']) {
-            let words: Vec<Word> = command
-                .split_whitespace()
-                .map(|text| text.trim_matches(['"', '\'']))
-                .skip_while(|text| KEYWORDS.contains(text) || text.contains('='))
-                .map(|text| Word {
-                    text: text.to_string(),
-                    literal: true,
-                    expands: false,
-                    assignment: false,
-                    split: false,
-                    expansions: Vec::new(),
-                })
-                .collect();
-            let Some((first, rest)) = words.split_first() else {
-                continue;
-            };
-            unseen |= programs::shell_text(&first.text, rest).is_some();
-            let (program, given) = unwrap::unwrapped(&first.text, rest)
-                .ok_or(("a wrapper's option cigen doesn't read", at))?;
-            self.record_writer(program, given, at)?;
-            self.record_written(Some(program), given, &[]);
-        }
-        if unseen {
-            if self.background {
-                return Err((
-                    "a write while a command sent to the background may still run (add `wait` first)",
-                    at,
-                ));
-            }
-            self.unseen_write.get_or_insert(WRITE);
-        }
-        Ok(())
-    }
-}
-
-/// Whether text another shell runs holds an output redirection to anything but a descriptor
-/// (`2>&1`) or a device (`2>/dev/null`).
-fn redirects_to_a_file(script: &str) -> bool {
-    script.match_indices('>').any(|(at, _)| {
-        let target = script[at + 1..].trim_start_matches(['>', '|', ' ', '\t']);
-        // `>&2` and `>&-` name a descriptor; `>& file` writes the file.
-        let target = match target.strip_prefix('&') {
-            Some(rest) if rest.starts_with(|c: char| c.is_ascii_digit() || c == '-') => {
-                return false;
-            }
-            Some(rest) => rest.trim_start_matches([' ', '\t']),
-            None => target,
+    /// Reads text another shell runs (`sh -c`'s, a command substitution's) with this grammar, as a
+    /// script of its own that starts from the step's state: what the step wrote, its functions,
+    /// whether something runs in the background. Every rule of the step applies to it, so a
+    /// spelling the step refuses (`\\cp`, `c"p"`, a leading redirection, a function) is refused
+    /// there too. What it writes, the step has written. A refusal there is the step's, at `at`.
+    pub(super) fn record_text(&mut self, script: &str, at: usize) -> Result<(), Refusal> {
+        let tokens = super::lex::tokens(script, self.windows).map_err(|(why, _)| (why, at))?;
+        let mut nested = super::Parser {
+            tokens,
+            index: 0,
+            moves: Vec::new(),
+            frames: Vec::new(),
+            windows: self.windows,
+            rules: self.rules,
+            written: std::mem::take(&mut self.written),
+            unseen_write: self.unseen_write,
+            functions: std::mem::take(&mut self.functions),
+            path_values: std::mem::take(&mut self.path_values),
+            background: self.background,
+            exported: std::mem::take(&mut self.exported),
         };
-        let end = target
-            .find([' ', '\t', '\n', ';', '&', '|', ')'])
-            .unwrap_or(target.len());
-        !super::targets::device(target[..end].trim_matches(['"', '\'']))
-            && !script[at + 1..].starts_with('>')
-    })
+        let read = nested.list().and_then(|()| {
+            if nested.index < nested.tokens.len() {
+                Err(("a keyword or `)` out of place", nested.at()))
+            } else {
+                Ok(())
+            }
+        });
+        self.written = nested.written;
+        self.unseen_write = nested.unseen_write;
+        self.functions = nested.functions;
+        self.path_values = nested.path_values;
+        self.exported = nested.exported;
+        self.background |= nested.background;
+        read.map_err(|(why, _)| (why, at))
+    }
 }
 
 /// The letters of a cluster of short options (`-Ei` holds `E` and `i`).
@@ -205,71 +216,11 @@ fn cluster(text: &str) -> Option<&str> {
         .filter(|letters| !letters.is_empty() && !letters.starts_with('-'))
 }
 
-/// Whether `name` with `args` runs a program written in its arguments, which cigen doesn't read
-/// and which can write a file (`sed 'w out'`, `awk '{ print > "out" }'`, `perl -e`,
-/// `python -c`), or edits a file in place (`sed -i`, `perl -pi`).
-fn inline_program(name: &str, args: &[Word]) -> bool {
-    match name {
-        "sed" | "gsed" | "awk" | "gawk" | "mawk" | "nawk" => true,
-        "perl" => option(args, "eEi", "MmIFCxDdV0", ""),
-        "ruby" => option(args, "ei", "rICEKFxTW0", ""),
-        "php" => option(args, "r", "cdfzBRFE", ""),
-        "node" | "nodejs" | "bun" => node_options(args)
-            .any(|text| matches!(text, "-e" | "-p" | "-pe" | "--eval" | "--print")),
-        "deno" => args.first().is_some_and(|word| word.text == "eval"),
-        name => name.starts_with("python") && option(args, "c", "WXQ", "m"),
-    }
-}
-
-/// node's options before its script: every word up to the first that is neither an option nor
-/// the value of one that takes a module (`-r ./x.js`).
-fn node_options(args: &[Word]) -> impl Iterator<Item = &str> {
-    const MODULE: &[&str] = &[
-        "-r",
-        "--require",
-        "--import",
-        "--loader",
-        "-C",
-        "--conditions",
-    ];
-    let texts = move |index: usize| args.get(index).map(|word| word.text.as_str());
-    (0..args.len()).map_while(move |index| {
-        let text = texts(index)?;
-        let value = index > 0 && texts(index - 1).is_some_and(|before| MODULE.contains(&before));
-        (text.starts_with('-') || value).then_some(text)
-    })
-}
-
-/// Whether one of the short options `wanted` stands among `args` before the script: in a
-/// cluster, before a letter that takes the rest as its value (`values`, whose value is the next
-/// word when the cluster ends there). A letter of `ends` takes every word after it for another
-/// program (`python -m`).
-fn option(args: &[Word], wanted: &str, values: &str, ends: &str) -> bool {
-    let mut index = 0;
-    while let Some(text) = args.get(index).map(|word| word.text.as_str()) {
-        index += 1;
-        let Some(letters) = cluster(text) else {
-            if text.starts_with("--") && text.len() > 2 {
-                continue;
-            }
-            return false;
-        };
-        for (at, letter) in letters.char_indices() {
-            if wanted.contains(letter) {
-                return true;
-            }
-            if ends.contains(letter) {
-                return false;
-            }
-            if values.contains(letter) {
-                if at + 1 == letters.len() {
-                    index += 1;
-                }
-                break;
-            }
-        }
-    }
-    false
+/// Whether `python` with `args` runs `zipfile` or `tarfile`, whose command lines extract an
+/// archive.
+fn extracts_with_python(args: &[Word]) -> bool {
+    args.windows(2)
+        .any(|pair| pair[0].text == "-m" && matches!(pair[1].text.as_str(), "zipfile" | "tarfile"))
 }
 
 /// Whether `curl` with `args` writes a file: an output option (`long`, or `short` alone or at

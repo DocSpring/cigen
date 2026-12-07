@@ -11,6 +11,11 @@ use super::lex::Word;
 /// Shells whose `-c` text is a script of its own.
 const SHELLS: &[&str] = &["sh", "bash", "dash", "zsh", "ksh", "mksh", "ash"];
 
+/// Whether `name` is a shell, whose `-c` text [`shell_text`] reads.
+pub(super) fn is_shell(name: &str) -> bool {
+    SHELLS.contains(&name)
+}
+
 /// Programs on the allow-list (`takes_unseen`), and `xargs`: a function by one of these names
 /// would run in its place, as one named like a command that runs nothing would.
 const ALLOWED: &[&str] = &["xargs", "cargo", "go", "rustup", "curl", "docker", "git"];

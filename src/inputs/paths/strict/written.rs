@@ -20,6 +20,9 @@ use super::programs::runner_file;
 /// Why a command after a write that isn't [`harmless`] is refused.
 pub(super) const WRITE: &str = "a command after a write to a file a program may read (anything but a log or report in the project)";
 
+/// Programs that read build files cigen doesn't, which can include any other file.
+const BUILD_TOOLS: &[&str] = &["make", "gmake", "cmake", "ninja", "just", "task", "rake"];
+
 /// Extensions of files no program reads to decide what to run: logs, reports and data.
 const DATA_EXTENSIONS: &[&str] = &[
     "log", "out", "txt", "csv", "tsv", "html", "htm", "md", "sarif", "lcov",
@@ -251,9 +254,16 @@ impl Parser<'_> {
             .any(|text| self.names_written(text))
     }
 
-    /// Whether some part of `text` is the name of a file the step wrote.
+    /// Whether some part of `text` holds the name of a file the step wrote, wherever it stands
+    /// in the part (`make -fout.mk`, `--rules=out.txt`).
     fn names_written(&self, text: &str) -> bool {
         text.split(|c: char| c.is_whitespace() || ";&|<>()=:,\"'`$".contains(c))
-            .any(|part| !part.is_empty() && self.written.iter().any(|w| w == file_name(part)))
+            .any(|part| !part.is_empty() && self.written.iter().any(|w| part.contains(w.as_str())))
+    }
+
+    /// Whether `name` is a build tool that runs after the step wrote a file, a log included: a
+    /// committed build file may include it (`include out.txt` in a Makefile).
+    pub(super) fn builds_after_write(&self, name: &str) -> bool {
+        !self.written.is_empty() && BUILD_TOOLS.contains(&name)
     }
 }

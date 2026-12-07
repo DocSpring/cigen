@@ -1442,16 +1442,26 @@ What the code does today, checked against the code in December 2026. Where cigen
    (`strict/written.rs`: an allow-list by extension, so `$RUNNER_TEMP`, `/tmp`, home, scripts and every config file
    count; loops and functions are read again with their writes known, and a function defined before a write isn't
    called after it; after a log or report, a substitution only when it names that file) or after a copy, link, move,
-   download, extraction, `sort -o`, `uniq IN OUT`, work-tree git command or inline program (`sed`, `awk`, `perl -e`,
-   `python -c` and their kin, which cigen doesn't read and which can write a file: `strict/writers.rs`), any of those
-   naming `.git`, `.cargo`, `.bundle`, `.config` or `.husky`, each read by the program the command runs whatever its
-   spelling (a path, a wrapper such as `env` or `sudo`, the text of `sh -c` or of a command substitution:
-   `strict/unwrap.rs`; a wrapper's option cigen doesn't read is refused), a `git config` or `git -c` key outside a short
-   list that runs nothing (`core.hooksPath`, aliases, pagers), a git option before the subcommand outside a short list
-   (`--git-dir`, `--exec-path`, `--namespace`: `strict/git.rs`), a write to anything but a log while a background
-   command may still run, a
-   program that runs what it's
-   given (`sort --co…`, GNU's abbreviations of `--compress-program`, `find -exec`, `-execdir`, `-ok` or `-okdir`,
+   download, extraction, `sort -o`, `uniq IN OUT`, `shuf -o`, `iconv -o`, `find -fprint`, `openssl -out`, `split`,
+   `cpio`, a compressor without `-c`, `python -m zipfile`, work-tree git command or inline program that writes
+   (`sed -i`, `awk` with a `>`: `strict/writers.rs`), any of those naming `.git`, `.cargo`, `.bundle`, `.config` or
+   `.husky`, each read by the program the command runs whatever its spelling (a path, a wrapper such as `env` or `sudo`:
+   `strict/unwrap.rs`; a wrapper's option cigen doesn't read is refused), the same for each program named among the
+   arguments of a command not known to run none of them (`flock lock cp …`, `taskset -c 0 git config …`,
+   `bundle exec cp …`; package managers and build tools take subcommands and count only with `exec` or `run`:
+   `strict/wrapped.rs`), and for text another shell runs (`sh -c`, `flock -c`, `script -c`, `--command=`, a command
+   substitution in any word, a `for` list or a `case` word included), which the same grammar reads as a script of its
+   own with the step's state (`record_text` in `strict/writers.rs`), so every rule here applies there too; an inline
+   program cigen can't read positively (`strict/inline.rs`: a `sed` script of filter commands, an `awk` program with no
+   `system`, pipe or `@`, and a `python -c`, `ruby -e` or `node -p`/`-e` that is one print of literals and names are
+   read; any other, `perl -e`, `php -r` included, may run a script cigen never sees), a database client's `\!`,
+   `system`, `.shell` or `PROGRAM`, a `git config` or `git -c` key outside a short list that runs nothing
+   (`core.hooksPath`, aliases, pagers), and the same keys in `git clone -c`/`--config`, a `--template` for clone or
+   init, and `--upload-pack` (`-u` for clone), a git option before the subcommand outside a short list (`--git-dir`,
+   `--exec-path`, `--namespace`: `strict/git.rs`), a build tool (`make`, `cmake`, `ninja`, `just`, `task`, `rake`) after
+   any write, a log included, since a committed build file may include it, a write to anything but a log while a
+   background command may still run, a program that runs what it's given (`sort --co…`, GNU's abbreviations of
+   `--compress-program`, `find -exec`, `-execdir`, `-ok` or `-okdir`,
    `run-parts`, `parallel`, and any `xargs` but `xargs [-0] [-r] [-n N] rustfmt`, each wherever it stands in a command,
    so behind a wrapper too), a function named like a command cigen trusts (`cat() { xargs sh; }`, `xargs() { sh; }`, or
    any program on the allow-list), arithmetic on a value cigen can't see (`[[` with `-eq` and its kin or `-v`,
@@ -1766,17 +1776,9 @@ What the code does today, checked against the code in December 2026. Where cigen
     `NODE_OPTIONS="--require ts-node/register"`, `RUBYOPT=-rbundler/setup`, `CC="ccache gcc"`,
     `tee "$RUNNER_TEMP/x.log"` and any write outside the project, and `export PATH="$HOME/.cargo/bin:$PATH"`.
     Reading a script stays best-effort, and the declared `inputs` are the contract. Routes still open in the write
-    rules, found by the fourth review: a command substitution in a `for` list or a
-    `case` word isn't read; inside a command substitution or `sh -c` text the program is found by splitting at
-    blanks, so `\cp`, `c"p"`, a leading redirection, a function, `xargs cp` or `builtin command cp` hides it;
-    wrappers not on the list (`flock`, `taskset`, `chrt`, `script -c`); `git clone -c core.hooksPath=…` and
-    `git clone --template=…` (only options before the subcommand are checked); a written log named joined to an
-    option (`make -frules.txt`) or included by a committed Makefile; and writers not on the list (`gzip -d`, `xz -d`,
-    `bsdtar`, `find -fprint`, `shuf -o`, `split`, `iconv -o`, `openssl -out`, `cpio`, `python -m zipfile`). Each
-    skips as it does on `main`. Other routes
-    still open: a program
-    written in a step's arguments (`python -c`, `perl -e`, `awk`, `sed`) isn't read, so a file it opens or runs isn't
-    hashed (cigen only knows it may write one, and refuses a command after it); a committed symbolic link named like
+    rules: a package manager or build tool on `strict/wrapped.rs`'s list is trusted to run none of its arguments but
+    through `exec` or `run` (a plugin subcommand that runs one is missed); a program written in a file the step names
+    (`psql -f`, `mysql < file.sql`) isn't read; a committed symbolic link named like
     a log (`ci.log` pointing at `Makefile`) takes a write the reader counts as a log; any program cigen doesn't know
     as a writer (a build tool, a project script) can write a file a later command runs; and a write in one step is
     not known to the next. `scripts/corpus` measures what a change to the reader costs over checkouts of real

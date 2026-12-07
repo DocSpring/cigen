@@ -6,7 +6,7 @@
 use super::checks::{REFUSED, check_words};
 use super::lex::Word;
 use super::programs;
-use super::{Kind, Move, Parser, Refusal};
+use super::{Frame, Kind, Move, Parser, Refusal, Stage};
 
 /// Names a function may not take: calling one would look like a builtin cigen reads.
 const RESERVED_NAMES: &[&str] = &[
@@ -153,6 +153,7 @@ impl Parser<'_> {
             }
         }
         check_words(&words, &[], at, &|text| self.rules.rooted(text))?;
+        self.record_substituted(words.iter(), at)?;
         match self.peek() {
             Some(Kind::Op(";") | Kind::Newline) => self.index += 1,
             _ if self.keyword() == Some("do") => {}
@@ -172,7 +173,10 @@ impl Parser<'_> {
         let Some(Kind::Word(subject)) = self.peek().cloned() else {
             return Err(("a `case` cigen can't read", at));
         };
-        check_words(&[subject], &[], at, &|text| self.rules.rooted(text))?;
+        check_words(std::slice::from_ref(&subject), &[], at, &|text| {
+            self.rules.rooted(text)
+        })?;
+        self.record_substituted(std::iter::once(&subject), at)?;
         self.index += 1;
         self.skip_newlines();
         if self.keyword() != Some("in") {
@@ -225,5 +229,39 @@ impl Parser<'_> {
         }
         self.index += 1;
         Ok(())
+    }
+
+    /// `if LIST; then LIST; [elif LIST; then LIST;]… [else LIST;] fi`.
+    pub(super) fn if_command(&mut self) -> Result<(), Refusal> {
+        self.index += 1;
+        self.moves.push(Move::If);
+        self.frames.push(Frame::If(Stage::Condition));
+        loop {
+            self.list()?;
+            let at = self.at();
+            let stage = self.frames.last().copied();
+            let separated = self.moves.last() == Some(&Move::End);
+            match (self.keyword(), stage) {
+                (Some("then"), Some(Frame::If(Stage::Condition))) if separated => {
+                    self.moves.push(Move::Then);
+                    *self.frames.last_mut().expect("the if") = Frame::If(Stage::Branch);
+                }
+                (Some("elif"), Some(Frame::If(Stage::Branch))) if separated => {
+                    self.moves.push(Move::Elif);
+                    *self.frames.last_mut().expect("the if") = Frame::If(Stage::Condition);
+                }
+                (Some("else"), Some(Frame::If(Stage::Branch))) if separated => {
+                    self.moves.push(Move::Else);
+                }
+                (Some("fi"), Some(Frame::If(Stage::Branch))) if separated => {
+                    self.index += 1;
+                    self.moves.push(Move::Fi);
+                    self.frames.pop();
+                    return self.redirections();
+                }
+                _ => return Err(("an `if` cigen can't read", at)),
+            }
+            self.index += 1;
+        }
     }
 }

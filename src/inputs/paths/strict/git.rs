@@ -79,6 +79,7 @@ impl Parser<'_> {
             return Ok(false);
         };
         let rest = &args[index + 1..];
+        check_subcommand_options(subcommand, rest, at)?;
         Ok(match subcommand {
             "config" => match git_config(rest) {
                 GitConfig::Reads => false,
@@ -94,6 +95,55 @@ impl Parser<'_> {
             _ => false,
         })
     }
+}
+
+/// Refuses the options of `git clone`, `init`, `fetch`, `pull`, `ls-remote` and `submodule`
+/// that set what the new or fetched repository runs: `-c` and `--config` (checked as `git -c`
+/// is), a template directory (its hooks are copied in and run), and the program run to upload a
+/// pack (`--upload-pack`, which runs even for a local path).
+fn check_subcommand_options(subcommand: &str, args: &[Word], at: usize) -> Result<(), Refusal> {
+    if !matches!(
+        subcommand,
+        "clone" | "init" | "fetch" | "pull" | "ls-remote" | "submodule"
+    ) {
+        return Ok(());
+    }
+    let mut index = 0;
+    while let Some(text) = args.get(index).map(|word| word.text.as_str()) {
+        index += 1;
+        let next = args.get(index).map_or("", |word| word.text.as_str());
+        let program = || -> Result<(), Refusal> {
+            Err((
+                "a git option that runs a program or installs hooks (`--template`, `--upload-pack`)",
+                at,
+            ))
+        };
+        if text == "--" {
+            break;
+        }
+        if text.starts_with("--template") || text.starts_with("--upload-pack") {
+            return program();
+        }
+        if subcommand == "clone" {
+            if text == "-u" || (text.starts_with("-u") && !text.starts_with("--")) {
+                return program();
+            }
+            if text == "-c" || text == "--config" {
+                check_git_key(next, at)?;
+                index += 1;
+            } else if let Some(setting) = text
+                .strip_prefix("--config=")
+                .or_else(|| text.strip_prefix("-c").filter(|rest| !rest.is_empty()))
+            {
+                check_git_key(setting, at)?;
+            } else if text.starts_with('-') && !text.starts_with("--") && text.contains(['c', 'u'])
+            {
+                // A cluster that ends in `-c` or `-u` (`-qc key=value`).
+                return Err(("a cluster of git options cigen doesn't read", at));
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Refuses a `-c` setting or `git config` key that isn't one of [`GIT_SAFE_KEYS`].

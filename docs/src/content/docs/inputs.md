@@ -258,9 +258,12 @@ contract. If a job depends on a file that no step names (one a script reads, a c
 file an inline `python -c` or `awk` program opens), list it.
 
 - Files that a named script mentions aren't followed.
-- A program written in a step's arguments isn't read (`python -c '…'`, `perl -e`, `ruby -e`, `node -e`, `awk`, `sed`):
-  the files it opens aren't inputs unless you declare them. What cigen does know is that such a program can write a
-  file, so a command after one in the same step makes the job always run (unreleased, on main), as below.
+- A program written in a step's arguments is read only to tell what it may do (unreleased, on main): the files it
+  opens aren't inputs unless you declare them. A `sed` script of filter commands, an `awk` program with no `system`,
+  pipe or `@`, and a `python -c`, `ruby -e` or `node -p`/`-e` that only prints literals and names leave the job
+  alone. `sed -i` and an `awk` program with a `>` may write a file, so a command after one makes the job always run.
+  Any other (`python -c 'import os; …'`, `perl -e`, `php -r`, `sed 's/a/b/e'`) may run a script cigen never sees, so
+  the job always runs: move the program into a script file the step names.
 - A committed symbolic link named like a log (`ci.log` pointing at `Makefile`) lets a step write through it to a file
   a program reads, and cigen takes the write for a log.
 - A job whose steps may change directory in a way cigen can't follow exactly always runs, and `cigen generate` warns
@@ -300,21 +303,28 @@ file an inline `python -c` or `awk` program opens), list it.
   or the home directory, a target cigen can't see), only a command that runs nothing or a filter may follow, and no
   command substitution: a program may read the file without being told. (After a log or report, a command
   substitution is refused only when it names that file.) So may one after a copy, link, move, download, archive
-  extraction, `sort -o`, `uniq IN OUT`, a git command that changes the work tree (`checkout`, `apply`, `pull`) or an
-  inline program (`sed`, `awk`, `perl -e` or `-i`, `ruby -e`, `python -c`, `node -e`, `php -r`: cigen doesn't read
-  it, and it can write a file), and one that names `.git` or another of those directories is refused outright. These
-  rules read the program a command runs, whatever its spelling: by its path (`/bin/cp`), behind `env`, `sudo`, `nice`,
-  `timeout`, `nohup`, `stdbuf` and their kin (an option of theirs that cigen doesn't read is refused), or in the text a
-  shell runs with `-c` or a command substitution (`out=$(cp a b)`). That text is read word by word, not parsed, so
-  it misses a program spelled `\cp` or `c"p"`, behind a leading redirection, `xargs`, `builtin` or a function, or
-  behind a wrapper cigen doesn't list (`flock`, `taskset`, `script -c`), and it doesn't read a substitution in a `for`
-  list or a `case` word. `git config` and `git -c` may set only keys that run
-  nothing (`user.name`, `user.email`, `safe.directory`, `core.autocrlf`, `core.longpaths` and a few more), never
-  `core.hooksPath`, an alias or a pager, and before git's subcommand only `-c`, `--no-pager`, `-P`,
-  `--no-optional-locks`, `--literal-pathspecs` and `--no-replace-objects` are read: `--git-dir`, `--work-tree`,
-  `--exec-path`, `--namespace` and any other are refused. A write while a command sent to the background may still run
-  is refused (add `wait` first) unless it's to a log or report. A loop or a function that writes a file is read again
-  with that write known, as its next pass runs after it, and a function defined before a write can't be called after it.
+  extraction, `sort -o`, `uniq IN OUT`, `shuf -o`, `iconv -o`, `find -fprint`, `openssl -out`, `split`, `cpio`,
+  `gzip -d` (any compressor without `-c`), `python -m zipfile`, a git command that changes the work tree (`checkout`,
+  `apply`, `pull`) or an inline program that writes (`sed -i`, `awk` with a `>`), and one that names `.git` or another
+  of those directories is refused outright. These rules read the program a command runs, whatever its spelling: by its
+  path (`/bin/cp`), behind `env`, `sudo`, `nice`, `timeout`, `nohup`, `stdbuf` and their kin (an option of theirs that
+  cigen doesn't read is refused). From here to "`git config`", this is new (unreleased, on main). A command cigen
+  doesn't know to run none of its arguments counts as running each program named after it (`flock lock cp …`,
+  `taskset -c 0 git config …`, `bundle exec cp …`; a package manager or build tool takes subcommands, so `make install`
+  stays a subcommand). Text another shell runs (`sh -c '…'`, `flock -c`, `script -c`, `--command=…`, a command
+  substitution anywhere, in a `for` list or a `case` word too) is read by the same grammar as the step, starting from
+  what the step did so far, so everything the step may not do, it may not do there either. A database client's `-c` is
+  SQL, refused only with a command that runs a program (`\!`, `system`, `.shell`, `COPY … PROGRAM`). A build tool
+  (`make`, `cmake`, `ninja`, `just`, `task`, `rake`) after any write, a log included, makes the job always run, since a
+  committed build file may include what the step wrote, and a written file's name counts anywhere in a later word
+  (`make -frules.txt`). `git config` and `git -c` may set only keys that run nothing (`user.name`, `user.email`,
+  `safe.directory`, `core.autocrlf`, `core.longpaths` and a few more), never `core.hooksPath`, an alias or a pager, and
+  before git's subcommand only `-c`, `--no-pager`, `-P`, `--no-optional-locks`, `--literal-pathspecs` and
+  `--no-replace-objects` are read: `--git-dir`, `--work-tree`, `--exec-path`, `--namespace` and any other are refused.
+  The same keys are checked in `git clone -c` and `--config`, and a `--template` (clone, init) or `--upload-pack` is
+  refused (unreleased, on main). A write while a command sent to the background may still run is refused (add `wait`
+  first) unless it's to a log or report. A loop or a function that writes a file is read again with that write known, as
+  its next pass runs after it, and a function defined before a write can't be called after it.
   Anything outside the allow-list makes the job always run: a here-doc or a
   here-string (their text isn't read), a carriage return or any whitespace but spaces, tabs and newlines, an arithmetic
   command or expansion (`$[ ]` too), a value cigen can't see where it may name a script (below), a command substitution
