@@ -15,6 +15,7 @@
 //! Outside one, the same rules are applied to the files on disk. Matching too little is a false
 //! skip, so both paths are tested against each other (`tests/glob_inputs.rs`).
 
+mod bang;
 mod case;
 mod disk;
 mod gitlinks;
@@ -158,7 +159,7 @@ pub fn check_separators(pattern: &str) -> Result<()> {
         let escapes = match chars.next().map(|(_, next)| next) {
             Some('*') => chars.peek().map(|(_, next)| *next) != Some('*'),
             Some('?' | '[' | ']' | '{' | '}') => true,
-            Some('!') => return Err(escaped_bang(pattern, at, in_class)),
+            Some('!') => return Err(bang::escaped_bang(pattern, at, in_class)),
             _ => false,
         };
         if !escapes {
@@ -170,31 +171,6 @@ pub fn check_separators(pattern: &str) -> Result<()> {
         }
     }
     Ok(())
-}
-
-/// gitignore's `\!` names a file whose name starts with `!`. Here a leading `/` does that, a
-/// `!` anywhere else is ordinary, and in `[...]` a `!` only negates the class when it comes
-/// first: the advice depends on where the `\!` is.
-fn escaped_bang(pattern: &str, at: usize, in_class: bool) -> anyhow::Error {
-    let plain = format!("{}{}", &pattern[..at], &pattern[at + 1..]);
-    if in_class {
-        anyhow::anyhow!(
-            "`{pattern}` escapes `!` in a `[...]` class, which a glob here never needs: a `!` \
-             first in a class negates it, so put the `!` later in the class (`[a!]` matches `a` \
-             or `!`)"
-        )
-    } else if pattern[..at].trim_start_matches('/').is_empty() {
-        anyhow::anyhow!(
-            "`{pattern}` escapes `!`, which a glob here never needs: for a file whose name starts \
-             with `!`, anchor it (`/{}`)",
-            plain.trim_start_matches('/')
-        )
-    } else {
-        anyhow::anyhow!(
-            "`{pattern}` escapes `!`, which a glob here never needs: a `!` after the start of a \
-             glob is an ordinary character (`{plain}`)"
-        )
-    }
 }
 
 /// The root-relative globs `pattern` stands for: the files it matches, and everything under

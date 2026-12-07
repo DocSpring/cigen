@@ -561,6 +561,10 @@ checkout keeps only one of them; `inputs_differ_only_in_case`), and about an inp
 ignoring case, such as `Split/**` with `split/two.rs`, which a Windows or macOS build reads as one directory
 (`input_matches_more_ignoring_case`).
 
+A glob too big for cigen to check its case is an error too (unreleased, on main), since it can't be hashed safely: a
+glob over globset's size limit even on its own, such as a brace list of thousands of alternatives. Split it into
+smaller globs. The error quotes the glob's first 80 characters and its length.
+
 Case is compared in ASCII only, as git's case-insensitive matching does: `É.md` and `é.md` count as different names, so
 an input in the wrong case of a non-ASCII name isn't caught. Outside a git checkout hashing reads every file on disk, so
 the error does too, ignored ones included (unreleased, on main); the warnings leave out what the project's `.gitignore`
