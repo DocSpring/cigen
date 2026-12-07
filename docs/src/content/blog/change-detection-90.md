@@ -40,18 +40,19 @@ project's own action) and publishes one output per area. Each later job then car
 
 The config that takes is bigger than people expect:
 
-- **payload**: 7 filters in a `changes` job, about 135 lines, and 15 `if: needs.changes.outputs…` lines in a
+- **payload**: 7 filters in a `changes` job, about 135 lines, and 13 `if:` lines reading its outputs in a
   1,109-line workflow
   ([main.yml](https://github.com/payloadcms/payload/blob/977eb1ad3e6f75c65dc743055f6bf429f92c5d8d/.github/workflows/main.yml#L25-L160)).
 - **strapi**: a 97-line `filters.yaml`, a `conditions` job on every push, and 29 uses of its outputs in a 1,218-line
   workflow.
 - **immich**: its own `pre-job` action, kept in a second repository, with ten named filters and one
-  `if: fromJSON(needs.pre-job.outputs.should_run).<area>` per job, 26 of them
+  `if: fromJSON(needs.pre-job.outputs.should_run).<area>` per job, 17 of them in its test workflow
   ([test.yml](https://github.com/immich-app/immich/blob/a703878dd77033f004c065951ab13622e35190bf/.github/workflows/test.yml#L28-L90)).
 - **prisma**: a 67-line allow-list action, `detect-inert-diff`. A change is "inert" only when every file in it is on
   the list, and anything else runs everything
   ([action.yml](https://github.com/prisma/prisma/blob/a189b069ca35c9e0454a25f314692dda43a066b3/.github/actions/detect-inert-diff/action.yml)).
-  That design can't skip a job wrongly, and it can't skip part of a run either.
+  It applies to pull requests only, and it fails safe: a path not on the list runs every job. The price is that it
+  can't skip part of a run.
 
 The gate also runs on every push. paperless-ngx's `changes` and gate jobs take 1.94 job-minutes per push, measured from
 their own runs.
@@ -65,19 +66,21 @@ changing too. strapi's list of files that should run every job says it in the ma
 ([filters.yaml](https://github.com/strapi/strapi/blob/58c1cf7ef906c22edd4870009549a2cbbd2e4b73/.github/filters.yaml#L86-L97)).
 In 60 days (694 commits) no commit changed only the files it leaves out, so nothing was skipped because of it.
 
-Here is one drift we found on real commits, and two we read from config and counted.
+Here is one drift we found on real commits, one we read from config and counted, and one that applies only to pull
+requests.
 
 ### payload: a unit job that skipped its own specs (on real commits)
 
-payload's `tests-unit` job runs only when the `needs_tests` filter matches
+payload's `tests-unit` job runs only when the `needs_tests` or `needs_visual` filter matches
 ([main.yml L285–L301](https://github.com/payloadcms/payload/blob/977eb1ad3e6f75c65dc743055f6bf429f92c5d8d/.github/workflows/main.yml#L285-L301)).
-That filter lists `packages/**`, `test/**`, the lockfile and a few CI paths, and not `tools/**`
+`needs_tests` lists `packages/**`, `test/**`, the lockfile, `package.json`, `vitest.config.ts` and a few CI paths, and
+neither filter lists `tools/**`
 ([L64–L74](https://github.com/payloadcms/payload/blob/977eb1ad3e6f75c65dc743055f6bf429f92c5d8d/.github/workflows/main.yml#L64-L74)).
 The unit project the job runs includes `tools/**/*.spec.ts`
 ([vitest.config.ts](https://github.com/payloadcms/payload/blob/977eb1ad3e6f75c65dc743055f6bf429f92c5d8d/vitest.config.ts#L72-L82)).
 
 So a change to the release tooling and its own spec files doesn't run those specs. In the 60 days to 6 December, 5 of
-408 commits changed `tools/**` and nothing `needs_tests` lists, and 3 of those changed a spec file. On
+408 non-merge commits changed `tools/**` and nothing `needs_tests` lists, and 3 of those changed a spec file. On
 [3c1dad0](https://github.com/payloadcms/payload/commit/3c1dad0d66a3dc3711ea7abeb42014d04170e3ea) (30 November, the
 release-notes generator and its spec) and
 [103939e](https://github.com/payloadcms/payload/commit/103939e09175baf761c3cdcf67935e361e9907fb) (20 October, the
@@ -88,31 +91,34 @@ It's a small one. This is release tooling, not the product, and the specs may ru
 machine or in a release job. What it shows is the shape: CI's unit job skipped commits that changed files its own test
 project covers.
 
-### immich and paperless-ngx: end-to-end jobs gated on half of what they test (read from config)
+### immich: end-to-end jobs gated on half of what they test (read from config)
 
-These two we read from the config and counted against history. We didn't find a commit where a skipped job would have
-failed, and didn't look for one.
+This one we read from the config and counted against 200 commits (19 November to 4 December). We didn't find a commit
+where a skipped job would have failed, and didn't look for one.
 
-- **immich** (200 commits, 19 November to 4 December). `e2e-tests-server-cli` runs when the end-to-end, server or CLI
-  code changes, not the web app
-  ([test.yml L526–L530](https://github.com/immich-app/immich/blob/a703878dd77033f004c065951ab13622e35190bf/.github/workflows/test.yml#L526-L530)),
-  yet the server image it tests has the built web app copied into it
-  ([Dockerfile](https://github.com/immich-app/immich/blob/a703878dd77033f004c065951ab13622e35190bf/server/Dockerfile#L74-L127)).
-  71 commits changed only `web/` and didn't run it. `e2e-tests-web` runs on end-to-end or web changes, not server ones,
-  though it drives the web app against the running server
-  ([L621–L625](https://github.com/immich-app/immich/blob/a703878dd77033f004c065951ab13622e35190bf/.github/workflows/test.yml#L621-L625)):
-  31 commits changed only the server and didn't run it.
-- **paperless-ngx** (the last 200 commits on `dev`). Every job in the frontend workflow, `e2e-tests` included, runs
-  only when `src-ui/**` or a few other files change
-  ([ci-frontend.yml](https://github.com/paperless-ngx/paperless-ngx/blob/1d0211b162172fa991bd8f9f8d64c138c4dc1d03/.github/workflows/ci-frontend.yml#L64-L75)).
-  The Playwright config starts the real backend for those tests
-  ([playwright.config.ts](https://github.com/paperless-ngx/paperless-ngx/blob/1d0211b162172fa991bd8f9f8d64c138c4dc1d03/src-ui/playwright.config.ts#L22-L28)),
-  after installing its Python dependencies. 70 of the 200 commits changed the backend (`src/**`) without touching the
-  frontend filter, so the end-to-end tests didn't run on them.
+`e2e-tests-server-cli` runs when the end-to-end, server or CLI code changes, not the web app
+([test.yml L526–L530](https://github.com/immich-app/immich/blob/a703878dd77033f004c065951ab13622e35190bf/.github/workflows/test.yml#L526-L530)),
+yet the server image it tests has the built web app copied into it
+([Dockerfile](https://github.com/immich-app/immich/blob/a703878dd77033f004c065951ab13622e35190bf/server/Dockerfile#L74-L127)).
+71 commits changed only `web/` and didn't run it. `e2e-tests-web` runs on end-to-end or web changes, not server ones,
+though it drives the web app against the running server
+([L621–L625](https://github.com/immich-app/immich/blob/a703878dd77033f004c065951ab13622e35190bf/.github/workflows/test.yml#L621-L625)):
+31 commits changed only the server and didn't run it. Pushes to `main` go through the same filters.
 
-A fair reading is that both projects chose speed here, and that may be the right call. The trouble is that the choice
-is invisible: the config doesn't say the end-to-end tests skip half the code they exercise, and nothing would tell a
+A fair reading is that immich chose speed here, and that may be the right call. The trouble is that the choice is
+invisible: the config doesn't say the end-to-end tests skip half the code they exercise, and nothing would tell a
 maintainer who didn't already know.
+
+### paperless-ngx: the same shape, on pull requests only
+
+paperless-ngx's frontend workflow runs `e2e-tests` only when `src-ui/**` or a few other files change
+([ci-frontend.yml](https://github.com/paperless-ngx/paperless-ngx/blob/1d0211b162172fa991bd8f9f8d64c138c4dc1d03/.github/workflows/ci-frontend.yml#L64-L75)),
+and its Playwright config starts the real backend for those tests
+([playwright.config.ts](https://github.com/paperless-ngx/paperless-ngx/blob/1d0211b162172fa991bd8f9f8d64c138c4dc1d03/src-ui/playwright.config.ts#L22-L28)).
+So a pull request that changes only the backend doesn't run the end-to-end tests. Pushes to `dev` and `main` run every
+job ([L28–L41](https://github.com/paperless-ngx/paperless-ngx/blob/1d0211b162172fa991bd8f9f8d64c138c4dc1d03/.github/workflows/ci-frontend.yml#L28-L41)),
+so they run once the change is merged. That's a reasonable trade, and it's written into the workflow: an end-to-end
+failure from a backend change shows up on `dev` instead of on its pull request.
 
 ## A filter can't tell you what it misses
 
