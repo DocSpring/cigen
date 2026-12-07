@@ -78,11 +78,59 @@ Separate directories with `/`, on Windows too. In a glob `\` escapes the next ch
 that doesn't escape a glob character, a `\\`, and any glob with a `\` that matches no files, and suggests the `/`
 spelling.
 
-Inputs have no excludes yet ([#346](https://github.com/DocSpring/cigen/issues/346)). In gitignore a leading `!`
-excludes files, but in `inputs` it would be a glob of its own that matches nothing, so `['**', '!plugins/**']` would
-still hash every file. cigen refuses a glob that starts with `!` in `inputs`, `input_groups` and `unclaimed`. A `!`
-later in a glob is an ordinary character (`docs/!notes.md`), and `/!notes.md` names a root file whose name starts
-with `!`.
+A glob that starts with `!` is an error. In gitignore it would exclude files, but in a list of inputs it would be a
+glob of its own that matches nothing. Use an [exclude](#excludes) instead. A `!` later in a glob is an ordinary character
+(`docs/!notes.md`), `[!x]` is a negated character class, and `/!notes.md` names a root file whose name starts with `!`.
+
+## Excludes
+
+**An exclude is your promise that the job doesn't read those files at run time.** cigen keeps only what it can see the
+job read: files its steps name, what its modules add, lockfiles and toolchain pins. Everything else an exclude covers
+leaves the hash, and a change there skips the job.
+
+Write `inputs` (or an input group) as a mapping of `include` and `exclude` (unreleased, on main):
+
+```yaml
+# cigen.yml
+provider: github
+input_groups:
+  # The core: everything but the plugins, themes and docs.
+  core: { include: ['**'], exclude: ['plugins/**', 'themes/**', 'docs/**'] }
+workflows:
+  ci:
+    jobs:
+      core-tests:
+        inputs: ['@core']
+        steps:
+          - run: make test
+      chat-plugin:
+        inputs: { include: ['@core', 'plugins/chat/**'], exclude: ['**/*.md'] }
+        steps:
+          - run: make test-chat
+```
+
+A list's files are its includes' files minus its excludes' files. Excluding everything except a few paths (`**` less
+`plugins/**`) is safer than listing what's left: a new top-level directory is an input as soon as it exists, where a
+written-out list would miss it until someone adds it.
+
+- **No order.** An exclude never re-includes, and the order of the globs means nothing.
+- **Scope.** An exclude applies to everything in the list it's written in. A group's exclude removes files only from
+  that group's includes, so `['@core', 'plugins/chat/**']` keeps `plugins/chat/`. A job's exclude removes files from
+  everything the job declares, its groups included.
+- **Derived inputs stay.** An exclude never removes a file a step names, a file a module adds, a lockfile or a
+  toolchain pin. `cigen explain` marks such a file "inside an exclude, kept".
+- **Submodules.** An exclude drops a submodule's pin only when it covers the submodule's path (`vendor/lib` or
+  `vendor/**`), never by reaching inside it.
+- **Hashes.** `inputs: [a]` and `inputs: { include: [a] }` hash alike, so moving to the mapping reruns nothing. Adding,
+  removing or editing an exclude reruns the job once.
+- **Errors.** An empty `include`, an empty `exclude`, an exclude that's also an include, a `@group` or a leading `!` in
+  `exclude`, and any other key in the mapping.
+- **Warnings** (`cigen validate` and `cigen generate`): an exclude that removes nothing (a typo or a stale path), excludes
+  that remove every file an input matches, and an exclude that covers a file the job derives.
+
+`cigen explain` shows each include's file count after its excludes, then each exclude, where it was written and how many
+files it removed. The JSON gives every pattern an `excluded` list of `{pattern, from, files}`. `cigen unclaimed` reports
+a file every job excludes.
 
 ## `input_groups`
 

@@ -170,7 +170,11 @@ impl<'a, 'f> JobHasher<'a, 'f> {
             hasher.update(pattern.as_bytes());
             hasher.update([0u8]);
             hasher.update(&digest);
-            derived_patterns.push(DerivedPattern::new(found));
+            let mut derived = DerivedPattern::new(found);
+            if derived.reason == "from a module" {
+                derived.modules = job.modules.iter().map(|m| m.name.clone()).collect();
+            }
+            derived_patterns.push(derived);
         }
 
         let mut also_hashed = vec![
