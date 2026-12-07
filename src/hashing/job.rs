@@ -89,6 +89,20 @@ pub struct PatternFiles {
     /// Submodules it counts, each by the commit it's pinned to, sorted
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub submodules: Vec<Submodule>,
+    /// The excludes that apply to it, each with the files it took out of `files` and
+    /// `submodules` (#346)
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub excluded: Vec<ExcludedFiles>,
+}
+
+/// An exclude and what it removed from a pattern's files.
+#[derive(Debug, Clone, Serialize)]
+pub struct ExcludedFiles {
+    pub pattern: String,
+    /// The list it was written in: `@<group>`, or `inputs` for the job's own
+    pub from: String,
+    /// Files and submodule paths it removed, sorted
+    pub files: Vec<String>,
 }
 
 /// A submodule an input counts: its path relative to the project root, and the commit the
@@ -120,6 +134,10 @@ pub struct DerivedPattern {
     /// one
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub submodules: Vec<Submodule>,
+    /// The job's modules, for a pattern from a module: explain names them beside a file an
+    /// exclude covers but can't remove (#346). Not in the JSON.
+    #[serde(skip)]
+    pub modules: Vec<String>,
 }
 
 impl DerivedPattern {
@@ -134,6 +152,7 @@ impl DerivedPattern {
             reason,
             files: found.files,
             submodules: found.submodules,
+            modules: Vec::new(),
         }
     }
 }

@@ -164,5 +164,8 @@ cigen's skipping: describe its ideas, never copy its code or config.
    `tests/docs_examples.rs` fails while a marker remains and `changelog.d/` is empty. Commit the version bump and
    release notes.
 4. Tag with `git tag vX.Y.Z` and push the tag, or run `.github/workflows/release.yml` manually. The workflow builds
-   macOS and Linux archives, publishes a GitHub release, and pushes `docspringcom/cigen:<version>` and `:latest`.
+   macOS and Linux archives, publishes a GitHub release, and pushes `docspringcom/cigen:<version>` and `:latest`. Its
+   `release_build` jobs wait for a green `cigen_gate` on the tagged commit, so tag only a commit that has one. A patch
+   release from a `release/vX.Y.Z` branch: fast-forward the branch to the pull request's head rather than merging with
+   a merge commit, so the commit you tag is the one CI checked (pushes to `release/**` run CI as well).
 5. If `docker/ci-runner/Dockerfile` depends on the version, rebuild and push it with `scripts/build-ci-runner.sh`.

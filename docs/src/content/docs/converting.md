@@ -188,12 +188,12 @@ gate would wait forever on a pull request the filter left out. The same goes for
 
 GitHub's filter patterns and cigen's globs read `*` differently:
 
-| GitHub paths filter      | cigen input              | Matches                                                |
-| ------------------------ | ------------------------ | ------------------------------------------------------ |
-| `'*.rb'`                 | `'/*.rb'`                | `.rb` files at the root only                           |
-| `'**.rb'` or `'**/*.rb'` | `'*.rb'`                 | `.rb` files at any depth                               |
-| `'docs/**'`              | `'docs/**'` or `'/docs'` | everything under `docs/`                               |
-| `'!docs/archive/**'`     | nothing                  | cigen's inputs have no exclusions; keep the wider glob |
+| GitHub paths filter                   | cigen input                                              | Matches                                                                                                                                   |
+| ------------------------------------- | -------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `'*.rb'`                              | `'/*.rb'`                                                | `.rb` files at the root only                                                                                                              |
+| `'**.rb'` or `'**/*.rb'`              | `'*.rb'`                                                 | `.rb` files at any depth                                                                                                                  |
+| `'docs/**'`                           | `'docs/**'` or `'/docs'`                                 | everything under `docs/`                                                                                                                  |
+| `'docs/**'` then `'!docs/archive/**'` | `{ include: ['docs/**'], exclude: ['docs/archive/**'] }` | everything under `docs/` but `docs/archive/` (unreleased, on main): see [excludes](/docs/inputs/#excludes). In 0.2.2, keep the wider glob |
 
 A glob with no `/` matches at any depth in cigen, as in `.gitignore`, and a leading `/` anchors it to the root
 ([inputs](/docs/inputs/#inputs)). A wider glob only means the job runs more often, never that it skips when it

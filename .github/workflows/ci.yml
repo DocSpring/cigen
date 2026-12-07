@@ -2,13 +2,14 @@
 # Source: .cigen
 # Regenerate with: cigen generate
 #
-name: CI
 on:
-  merge_group: {}
-  pull_request: {}
   push:
     branches:
     - main
+    - release/**
+  pull_request: {}
+  merge_group: {}
+name: CI
 jobs:
   cigen_plan:
     runs-on: ubuntu-latest
