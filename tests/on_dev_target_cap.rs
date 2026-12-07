@@ -65,7 +65,20 @@ fn run(kb: usize, cap_mb: &str) -> (bool, Output) {
         .join(format!("{}-checkout", machine.trim()))
         .join("target/debug/test-binary");
     fs::create_dir_all(built.parent().unwrap()).unwrap();
-    fs::write(&built, vec![1u8; kb * 1024]).unwrap();
+    // On ZFS, `du` counts what's on disk: bytes that compress (one byte repeated) take next to
+    // nothing, and a file's blocks count only once its transaction group commits, which a
+    // file's own fsync doesn't do and `sync` does. Without both the copy looks under the cap.
+    let mut state: u32 = 0x9E37_79B9;
+    let bytes: Vec<u8> = (0..kb * 1024)
+        .map(|_| {
+            state ^= state << 13;
+            state ^= state >> 17;
+            state ^= state << 5;
+            state.to_le_bytes()[0]
+        })
+        .collect();
+    fs::write(&built, bytes).unwrap();
+    assert!(Command::new("sync").status().unwrap().success());
     let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("scripts/on-dev");
     let mut command = Command::new("sh");
     command.env_clear();
