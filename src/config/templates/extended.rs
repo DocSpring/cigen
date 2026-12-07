@@ -5,7 +5,6 @@ use crate::config::error::ConfigError;
 use crate::config::layout::Document;
 use serde_yaml::Value;
 use std::collections::BTreeSet;
-use std::path::Path;
 
 impl Templates {
     /// The template names `extends` lists, each defined and listed once.
@@ -77,11 +76,16 @@ impl Templates {
         if !known.is_empty() {
             return error.suggest(format!("Templates: {}.", known.join(", ")));
         }
-        let single_file = document.source(&[]).file_name() == Path::new("cigen.yml").file_name();
-        error.suggest(if single_file {
-            "Define it under the top-level `templates:`.".to_string()
-        } else {
-            format!("Define it in `.cigen/templates/{name}.yml`.")
+        // Named after the directory the config was read from, which needn't be `.cigen`.
+        error.suggest(match &document.directory {
+            None => "Define it under the top-level `templates:`.".to_string(),
+            Some(dir) => {
+                let dir = dir.file_name().map_or_else(
+                    || dir.display().to_string(),
+                    |name| name.to_string_lossy().into_owned(),
+                );
+                format!("Define it in `{dir}/templates/{name}.yml`.")
+            }
         })
     }
 }

@@ -36,7 +36,9 @@
         "object",
         "null"
       ],
-      "additionalProperties": true
+      "additionalProperties": {
+        "$ref": "#/$defs/PassedOnValue"
+      }
     },
     "circleci": {
       "description": "Keys passed to the CircleCI job, merged by key",
@@ -44,7 +46,9 @@
         "object",
         "null"
       ],
-      "additionalProperties": true
+      "additionalProperties": {
+        "$ref": "#/$defs/PassedOnValue"
+      }
     },
     "env": {
       "description": "Environment variables, merged by name: a job's own (or a later template's) value wins",
@@ -62,7 +66,9 @@
         "object",
         "null"
       ],
-      "additionalProperties": true
+      "additionalProperties": {
+        "$ref": "#/$defs/PassedOnValue"
+      }
     },
     "image": {
       "description": "The image or runner label, which the job's own replaces",
@@ -105,14 +111,7 @@
     },
     "skip": {
       "description": "`in_job` takes the job out of its workflow's planner",
-      "anyOf": [
-        {
-          "$ref": "#/$defs/SkipMode"
-        },
-        {
-          "type": "null"
-        }
-      ]
+      "$ref": "#/$defs/SkipMode"
     }
   },
   "additionalProperties": false,
@@ -347,6 +346,12 @@
           }
         }
       ]
+    },
+    "PassedOnValue": {
+      "description": "Passed on as written: any value but empty (null)",
+      "not": {
+        "type": "null"
+      }
     },
     "SkipMode": {
       "description": "How a workflow's jobs skip work that already passed. GitHub Actions only.",

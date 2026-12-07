@@ -100,21 +100,41 @@ impl Templates {
         let Value::Mapping(own) = job else {
             return Ok((job, Vec::new()));
         };
-        let empty = empty::check(&own, document, at, ErrorCode::InvalidValue);
-        if !empty.is_empty() {
-            return Err(empty);
-        }
+        let templated = if own.contains_key("extends") {
+            empty::Templated::Extends
+        } else {
+            empty::Templated::No
+        };
+        // Reported with the job's other problems, not instead of them.
+        let mut errors = empty::check(&own, document, at, ErrorCode::InvalidValue, templated);
         let Some(extends) = own.get("extends") else {
-            return Ok((Value::Mapping(own), Vec::new()));
+            return if errors.is_empty() {
+                Ok((Value::Mapping(own), Vec::new()))
+            } else {
+                Err(errors)
+            };
         };
         let mut key = at.to_vec();
         key.push("extends");
-        let names = self.extended(extends, document, &key)?;
+        let names = match self.extended(extends, document, &key) {
+            Ok(names) => names,
+            Err(found) => {
+                errors.extend(found);
+                return Err(errors);
+            }
+        };
         let layers: Vec<(String, &Mapping)> = names
             .iter()
             .map(|name| (format!("template {name}"), &self.by_name[name]))
             .collect();
-        merge::merge(&layers, own, document, at)
+        match merge::merge(&layers, own, document, at) {
+            Ok(merged) if errors.is_empty() => Ok(merged),
+            Ok(_) => Err(errors),
+            Err(found) => {
+                errors.extend(found);
+                Err(errors)
+            }
+        }
     }
 }
 
@@ -175,6 +195,7 @@ fn check(name: &str, value: &Value, document: &Document, at: &[&str]) -> Vec<Con
         document,
         at,
         ErrorCode::InvalidTemplate,
+        empty::Templated::Template,
     ));
     if errors.is_empty() {
         errors.extend(check_values(name, mapping, document, at));

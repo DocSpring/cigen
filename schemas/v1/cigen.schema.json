@@ -317,7 +317,9 @@
             "object",
             "null"
           ],
-          "additionalProperties": true,
+          "additionalProperties": {
+            "$ref": "#/$defs/PassedOnValue"
+          },
           "default": null
         },
         "circleci": {
@@ -326,7 +328,9 @@
             "object",
             "null"
           ],
-          "additionalProperties": true
+          "additionalProperties": {
+            "$ref": "#/$defs/PassedOnValue"
+          }
         },
         "env": {
           "description": "Environment variables: text, numbers or booleans, each passed on as text",
@@ -346,7 +350,9 @@
             "object",
             "null"
           ],
-          "additionalProperties": true
+          "additionalProperties": {
+            "$ref": "#/$defs/PassedOnValue"
+          }
         },
         "image": {
           "description": "Docker image or runner label (e.g. \"rust:latest\", \"ubuntu-latest\")",
@@ -478,7 +484,9 @@
             "object",
             "null"
           ],
-          "additionalProperties": true
+          "additionalProperties": {
+            "$ref": "#/$defs/PassedOnValue"
+          }
         },
         "circleci": {
           "description": "Keys passed to the CircleCI job, merged by key",
@@ -486,7 +494,9 @@
             "object",
             "null"
           ],
-          "additionalProperties": true
+          "additionalProperties": {
+            "$ref": "#/$defs/PassedOnValue"
+          }
         },
         "env": {
           "description": "Environment variables, merged by name: a job's own (or a later template's) value wins",
@@ -504,7 +514,9 @@
             "object",
             "null"
           ],
-          "additionalProperties": true
+          "additionalProperties": {
+            "$ref": "#/$defs/PassedOnValue"
+          }
         },
         "image": {
           "description": "The image or runner label, which the job's own replaces",
@@ -547,14 +559,7 @@
         },
         "skip": {
           "description": "`in_job` takes the job out of its workflow's planner",
-          "anyOf": [
-            {
-              "$ref": "#/$defs/SkipMode"
-            },
-            {
-              "type": "null"
-            }
-          ]
+          "$ref": "#/$defs/SkipMode"
         }
       },
       "additionalProperties": false,
@@ -820,6 +825,12 @@
         }
       },
       "additionalProperties": false
+    },
+    "PassedOnValue": {
+      "description": "Passed on as written: any value but empty (null)",
+      "not": {
+        "type": "null"
+      }
     },
     "PlannerConfig": {
       "description": "The planner's and the gate's settings, at the top level (every workflow) or on a workflow.",

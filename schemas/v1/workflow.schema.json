@@ -189,7 +189,9 @@
             "object",
             "null"
           ],
-          "additionalProperties": true,
+          "additionalProperties": {
+            "$ref": "#/$defs/PassedOnValue"
+          },
           "default": null
         },
         "circleci": {
@@ -198,7 +200,9 @@
             "object",
             "null"
           ],
-          "additionalProperties": true
+          "additionalProperties": {
+            "$ref": "#/$defs/PassedOnValue"
+          }
         },
         "env": {
           "description": "Environment variables: text, numbers or booleans, each passed on as text",
@@ -218,7 +222,9 @@
             "object",
             "null"
           ],
-          "additionalProperties": true
+          "additionalProperties": {
+            "$ref": "#/$defs/PassedOnValue"
+          }
         },
         "image": {
           "description": "Docker image or runner label (e.g. \"rust:latest\", \"ubuntu-latest\")",
@@ -543,6 +549,12 @@
           }
         }
       ]
+    },
+    "PassedOnValue": {
+      "description": "Passed on as written: any value but empty (null)",
+      "not": {
+        "type": "null"
+      }
     },
     "PlannerConfig": {
       "description": "The planner's and the gate's settings, at the top level (every workflow) or on a workflow.",

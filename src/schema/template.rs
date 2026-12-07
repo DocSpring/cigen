@@ -21,12 +21,13 @@ pub struct JobTemplate {
     #[schemars(with = "Option<BTreeMap<String, super::env::EnvValue>>")]
     env: Option<BTreeMap<String, String>>,
     /// Keys passed to the GitHub Actions job, merged by key
-    #[schemars(with = "Option<serde_json::Map<String, serde_json::Value>>")]
+    #[schemars(with = "Option<BTreeMap<String, super::passed_on::PassedOnValue>>")]
     github: Option<Mapping>,
     /// Keys passed to the CircleCI job, merged by key
-    #[schemars(with = "Option<serde_json::Map<String, serde_json::Value>>")]
+    #[schemars(with = "Option<BTreeMap<String, super::passed_on::PassedOnValue>>")]
     circleci: Option<Mapping>,
     /// Checkout overrides, merged by key
+    #[schemars(with = "Option<BTreeMap<String, super::passed_on::PassedOnValue>>")]
     checkout: Option<BTreeMap<String, serde_json::Value>>,
     /// Inputs every job that extends it hashes, added to the job's own
     #[schemars(with = "Option<OneOrMany>")]
@@ -53,6 +54,8 @@ pub struct JobTemplate {
     #[schemars(transform = no_default)]
     always_run: bool,
     /// `in_job` takes the job out of its workflow's planner
+    #[serde(default)]
+    #[schemars(with = "super::workflow::SkipMode", transform = no_default)]
     skip: Option<super::workflow::SkipMode>,
 }
 
