@@ -29,7 +29,7 @@ pub struct ConfigDocument {
 
     /// Named groups of inputs. Jobs and other groups reference them as `@name`.
     #[serde(default)]
-    pub input_groups: BTreeMap<String, Vec<String>>,
+    pub input_groups: BTreeMap<String, super::InputList>,
 
     /// Globs of tracked files no job needs as an input, on purpose (a README, docs, generated
     /// CI config): `cigen unclaimed` doesn't report them. Hashes don't change with it.

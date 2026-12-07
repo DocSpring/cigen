@@ -71,7 +71,7 @@ fn render(job: &JobHash) -> String {
         }
         let indent = if grouped { "    " } else { "  " };
         for pattern in &input.patterns {
-            push_pattern(&mut out, indent, pattern, "");
+            push_pattern(&mut out, indent, pattern, "", &|_| String::new());
         }
     }
 
@@ -83,16 +83,54 @@ fn render(job: &JobHash) -> String {
     for label in &job.derived.config {
         out.push_str(&format!("  {label}\n"));
     }
+    // A file an exclude covers stays an input when the job derives it (#346).
+    let excluded: std::collections::BTreeSet<&str> = job
+        .inputs
+        .iter()
+        .flat_map(|input| &input.patterns)
+        .flat_map(|pattern| &pattern.excluded)
+        .flat_map(|exclude| exclude.files.iter().map(String::as_str))
+        .collect();
+    let kept = |path: &str| -> &'static str {
+        if excluded.contains(path) {
+            "; inside an exclude, kept: derived inputs can't be excluded"
+        } else {
+            ""
+        }
+    };
     for file in &job.derived.files {
-        out.push_str(&format!("  {} ({})\n", file.path, file.reason));
+        out.push_str(&format!(
+            "  {} ({}{})\n",
+            file.path,
+            file.reason,
+            kept(&file.path)
+        ));
     }
     for derived in &job.derived.patterns {
         let pattern = PatternFiles {
             pattern: derived.pattern.clone(),
             files: derived.files.clone(),
             submodules: derived.submodules.clone(),
+            excluded: Vec::new(),
         };
-        push_pattern(&mut out, "  ", &pattern, &format!("{}, ", derived.reason));
+        push_pattern(
+            &mut out,
+            "  ",
+            &pattern,
+            &format!("{}, ", derived.reason),
+            &|path| {
+                if kept(path).is_empty() {
+                    String::new()
+                } else if derived.modules.is_empty() {
+                    " (inside an exclude, kept)".to_string()
+                } else {
+                    format!(
+                        " (inside an exclude, kept: module {} adds it)",
+                        derived.modules.join(", ")
+                    )
+                }
+            },
+        );
     }
 
     if !derived.toolchains.is_empty() {
@@ -163,7 +201,13 @@ fn render(job: &JobHash) -> String {
 }
 
 /// A pattern with how many files it matches, then the files.
-fn push_pattern(out: &mut String, indent: &str, pattern: &PatternFiles, note: &str) {
+fn push_pattern(
+    out: &mut String,
+    indent: &str,
+    pattern: &PatternFiles,
+    note: &str,
+    kept: &dyn Fn(&str) -> String,
+) {
     let mut count = match pattern.files.len() {
         0 => "no files".to_string(),
         1 => "1 file".to_string(),
@@ -174,9 +218,30 @@ fn push_pattern(out: &mut String, indent: &str, pattern: &PatternFiles, note: &s
         1 => count.push_str(", 1 submodule"),
         n => count.push_str(&format!(", {n} submodules")),
     }
+    let removed: usize = pattern.excluded.iter().map(|e| e.files.len()).sum();
+    if !pattern.excluded.is_empty() {
+        count.push_str(&format!("; {removed} excluded"));
+    }
     out.push_str(&format!("{indent}{} ({note}{count})\n", pattern.pattern));
+    // Each exclude, where it was written (a group's own, or the job's taking files from a
+    // group) and what it took out.
+    for exclude in &pattern.excluded {
+        let from = match exclude.from.as_str() {
+            "inputs" => "the job's exclude".to_string(),
+            group => format!("{group}'s exclude"),
+        };
+        let took = match exclude.files.len() {
+            0 => "removes nothing".to_string(),
+            1 => "1 file".to_string(),
+            n => format!("{n} files"),
+        };
+        out.push_str(&format!(
+            "{indent}  excluding {} ({from}: {took})\n",
+            exclude.pattern
+        ));
+    }
     for file in &pattern.files {
-        out.push_str(&format!("{indent}  {file}\n"));
+        out.push_str(&format!("{indent}  {file}{}\n", kept(file)));
     }
     // A submodule counts by the commit it's pinned to, not by the files in it.
     for submodule in &pattern.submodules {

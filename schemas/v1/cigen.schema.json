@@ -58,10 +58,7 @@
       "description": "Named groups of inputs. Jobs and other groups reference them as `@name`.",
       "type": "object",
       "additionalProperties": {
-        "type": "array",
-        "items": {
-          "type": "string"
-        }
+        "$ref": "#/$defs/InputList"
       },
       "default": {}
     },
@@ -263,6 +260,23 @@
         }
       ]
     },
+    "InputList": {
+      "description": "How it's written in YAML.",
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        {
+          "$ref": "#/$defs/Split"
+        }
+      ]
+    },
     "InstallJob": {
       "type": "object",
       "properties": {
@@ -345,8 +359,8 @@
           "default": "ubuntu-latest"
         },
         "inputs": {
-          "description": "What the job's result depends on: globs, or `@group` references to `input_groups`",
-          "$ref": "#/$defs/OneOrMany"
+          "description": "What the job's result depends on: globs, or `@group` references to `input_groups`, or\n`{ include: [...], exclude: [...] }`",
+          "$ref": "#/$defs/InputList"
         },
         "matrix": {
           "description": "Matrix build configuration",
@@ -1121,6 +1135,32 @@
           "const": "planner"
         }
       ]
+    },
+    "Split": {
+      "description": "`{ include: [...], exclude: [...] }`.",
+      "type": "object",
+      "properties": {
+        "exclude": {
+          "description": "Globs whose files are left out of what `include` matches. They never remove a file the\njob's steps name or a module adds. An exclude is your promise that the job doesn't read\nthose files at run time.",
+          "type": [
+            "array",
+            "null"
+          ],
+          "default": null,
+          "items": {
+            "type": "string"
+          }
+        },
+        "include": {
+          "description": "Globs and `@group` references, as in the list form.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false
     },
     "StageDefinition": {
       "type": "object",
