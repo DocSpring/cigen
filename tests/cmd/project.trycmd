@@ -31,7 +31,7 @@ Also hashed:
   the settings of workflow `ci`
   image `rust:latest` (sha256:0000000000000000000000000000000000000000000000000000000000000000, the digest its registry gives now)
 
-Hash: 5b44ec82960e34de9a073b9136b9ef5dc49aca64aaa12373dd10c780d47fadc7
+Hash: e6dca9cf40ad783c3fd2039227c88b453edebe57030cbf4394eb8a5f67077c2d
 
 ```
 
@@ -96,7 +96,7 @@ $ cigen explain test --format json
   ],
   "runs_matrix": false,
   "matrix_entry": null,
-  "hash": "5b44ec82960e34de9a073b9136b9ef5dc49aca64aaa12373dd10c780d47fadc7"
+  "hash": "e6dca9cf40ad783c3fd2039227c88b453edebe57030cbf4394eb8a5f67077c2d"
 }
 
 ```

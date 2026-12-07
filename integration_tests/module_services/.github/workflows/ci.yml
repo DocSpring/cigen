@@ -24,13 +24,13 @@ jobs:
     steps:
     - name: Checkout repository
       uses: actions/checkout@v4
-    - name: Install cigen 0.2.1
+    - name: Install cigen 0.2.2
       run: |
-        sh "$GITHUB_WORKSPACE/.github/cigen/install.sh" 0.2.1
+        sh "$GITHUB_WORKSPACE/.github/cigen/install.sh" 0.2.2
     - name: Compute source hash
       id: compute_hash
       run: |
-        set -euo pipefail
+        set -eu
         mkdir -p .cigen/skip-cache
         mkdir -p .cigen/cache
         cigen hash \
@@ -102,13 +102,13 @@ jobs:
     steps:
     - name: Checkout repository
       uses: actions/checkout@v4
-    - name: Install cigen 0.2.1
+    - name: Install cigen 0.2.2
       run: |
-        sh "$GITHUB_WORKSPACE/.github/cigen/install.sh" 0.2.1
+        sh "$GITHUB_WORKSPACE/.github/cigen/install.sh" 0.2.2
     - name: Compute source hash
       id: compute_hash
       run: |
-        set -euo pipefail
+        set -eu
         mkdir -p .cigen/skip-cache
         mkdir -p .cigen/cache
         cigen hash \

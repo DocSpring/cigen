@@ -152,7 +152,7 @@ jobs:
     - name: Compute source hash
       id: compute_hash
       run: |
-        set -euo pipefail
+        set -eu
         mkdir -p .cigen/skip-cache
         mkdir -p .cigen/cache
         cigen hash \
@@ -207,7 +207,7 @@ jobs:
     - name: Compute source hash
       id: compute_hash
       run: |
-        set -euo pipefail
+        set -eu
         mkdir -p .cigen/skip-cache
         mkdir -p .cigen/cache
         cigen hash \
@@ -298,7 +298,7 @@ jobs:
     - name: Compute source hash
       id: compute_hash
       run: |
-        set -euo pipefail
+        set -eu
         mkdir -p .cigen/skip-cache
         mkdir -p .cigen/cache
         cigen hash \
