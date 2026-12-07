@@ -101,6 +101,10 @@ or `scripts/on-dev cargo test --test golden_fixtures`, and the commit hook build
   find goes in.
 - Every YAML block in the docs and the README starts with a line saying what it is (`# cigen.yml`, `# .cigen/<path>`,
   `# fragment` or `# generated: <path>`), and `tests/docs_examples.rs` runs the configs through `cigen generate`.
+- **Case studies show cigen's broader benefits, never job skipping alone.** A study is worth publishing when it shows a
+  project's CI with much less boilerplate, complex workflows built from simple YAML files and modules, and job skipping
+  where it works well. Skipping alone is one feature a project can build without cigen. Never publish a study whose
+  result is bad or neutral for cigen: keep it `draft: true` (its configs still run in `tests/docs_examples.rs`).
 
 ## Rust code style
 
