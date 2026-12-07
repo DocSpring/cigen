@@ -148,6 +148,27 @@ fn a_failed_plan_on_a_schedule_isnt_lost() {
     );
 }
 
+/// A scheduled pipeline ignores the commit's flags, so failing to read them loses nothing: the
+/// jobs without a flag run, the gated one doesn't, and the setup job and the gate pass.
+#[test]
+fn unread_flags_on_a_schedule_lose_nothing() {
+    let report = pipeline(&breaks("flags"), |repo| Event::OnBranch {
+        name: "schedule".into(),
+        branch: "main".into(),
+        sha: repo.commit("Check more [extra]"),
+    });
+    assert!(
+        report.ran("build") && !report.ran("extra_tests"),
+        "{report}"
+    );
+    assert_eq!(report.job("setup").result, Outcome::Success, "{report}");
+    assert_eq!(
+        report.job("cigen_gate").result,
+        Outcome::Success,
+        "{report}"
+    );
+}
+
 /// `cigen flags` lists the gated jobs itself, so the plan doesn't depend on `ungated.yml`
 /// being committed: without it, a plain commit still leaves the gated job out and a flagged one
 /// runs it.
@@ -185,4 +206,53 @@ fn a_missing_off_list_runs_no_gated_job_and_fails() {
     let shim = then("if [ \"$1\" = flags ]; then rm -f \"${TMPDIR:-/tmp}/cigen/flags/off\"; fi");
     let report = pipeline(&shim, push("Check more [extra]"));
     unhonoured(&report, "job lists are missing");
+}
+
+/// `CONFIG` with a second gated job, one without `inputs`: it has no hash step to stop at, so a
+/// stale `main.yml` would run it in full.
+fn with_uninputted_job(config: &str) -> String {
+    format!(
+        "{config}      extra_lint:
+        image: cimg/base:current
+        run_if_flag: extra
+        steps:
+          - run: {{ name: Extra lint, command: echo lint }}
+"
+    )
+}
+
+/// Gated jobs renamed in `.cigen/` without regenerating: `cigen flags` lists the new names,
+/// which `main.yml` doesn't have, so the plan refuses it and the setup job continues with
+/// `ungated.yml`. Neither old job runs (with `inputs` or without), and a commit that sets the
+/// flag fails the setup job and the gate, since its jobs didn't run.
+#[test]
+fn gated_jobs_renamed_without_regenerating_dont_run() {
+    let config = with_uninputted_job(CONFIG);
+    let renamed = config
+        .replace("extra_tests:", "extra_suite:")
+        .replace("extra_lint:", "extra_check:");
+    for subject in ["A plain commit", "Check more [extra]"] {
+        let repo = FixtureRepo::new();
+        repo.write(".cigen/config.yml", &config)
+            .write("src/main.sh", "echo main\n")
+            .generate();
+        repo.write(".cigen/config.yml", &renamed);
+        let event = push(subject)(&repo);
+        let mut sim = Simulator::new(repo.path()).expect("start mockci");
+        sim.runner_env("CIGEN_RELEASE_URL", &support::release::release_url());
+        sim.circleci_integration(CircleciIntegration::GithubApp);
+        let report = sim.run_circleci(&event).expect("run the pipeline");
+        assert!(report.ran("build"), "{subject}: {report}");
+        assert!(!report.ran("extra_tests"), "{subject}: {report}");
+        assert!(!report.ran("extra_lint"), "{subject}: {report}");
+        assert!(
+            setup_log(&report).contains("older than `.cigen/`"),
+            "{subject}: {report}"
+        );
+        if subject.contains("[extra]") {
+            unhonoured(&report, "didn't run");
+        } else {
+            assert_eq!(report.job("setup").result, Outcome::Success, "{report}");
+        }
+    }
 }

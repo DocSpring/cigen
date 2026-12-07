@@ -13,4 +13,5 @@
 - `cigen flags --out <dir>` reads the checked-out commit's flags for a CircleCI setup job.
 - `cigen flags` writes `off` and `gated` lists, each ending with a `# end` line.
 - `cigen plan --circleci-continue --flags-dir <dir>` leaves out the jobs waiting for a flag that isn't set. It refuses
-  a flags directory it can't read whole, and an `off` list naming a job that doesn't wait for a flag.
+  a flags directory it can't read whole, an `off` list naming a job that doesn't wait for a flag, and a `main.yml`
+  older than `.cigen/` whose gated jobs aren't the ones the lists name.

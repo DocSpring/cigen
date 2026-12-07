@@ -211,3 +211,39 @@ fn gated_jobs_need_flags_dir() {
     result.unwrap();
     assert_eq!(written.as_deref(), Some(MAIN));
 }
+
+/// `main.yml` and `ungated.yml` older than `.cigen/` (a gated job renamed, added or taken off a
+/// flag, and not regenerated): the jobs `gated` lists aren't the jobs `main.yml` gates, so the
+/// plan refuses it and writes nothing, rather than leave nothing out and run the gated jobs.
+#[test]
+fn a_main_yml_older_than_the_config_is_refused() {
+    let cases: [(&str, &[&str], bool, &str); 4] = [
+        // `extra` renamed `extra_suite` in `.cigen/`.
+        (
+            "renamed",
+            &["extra_suite", "report"],
+            false,
+            "has no job extra_suite",
+        ),
+        (
+            "renamed, ungated.yml",
+            &["extra_suite", "report"],
+            true,
+            "has no job extra_suite",
+        ),
+        // `report` taken off its flag, or a list for a config with no gated job.
+        ("one fewer", &["extra"], true, "leaves out extra, report"),
+        ("none", &[], true, "leaves out extra, report"),
+    ];
+    for (case, gated, ungated, expected) in cases {
+        let (off, gated) = (list(gated), list(gated));
+        let (result, written) = continue_with(
+            Flags::Lists(Some(off.as_bytes()), Some(gated.as_bytes())),
+            ungated,
+        );
+        let error = format!("{:#}", result.unwrap_err());
+        assert!(error.contains(expected), "{case}: {error}");
+        assert!(error.contains("run `cigen generate`"), "{case}: {error}");
+        assert_eq!(written, None, "{case}");
+    }
+}

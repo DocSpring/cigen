@@ -16,6 +16,7 @@ mod continuation;
 mod entries;
 mod look_up;
 mod rewrite;
+mod stale;
 
 #[cfg(test)]
 mod after_tests;

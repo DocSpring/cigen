@@ -6,7 +6,8 @@
 //! an `off` naming a job `gated` doesn't. With any gated job, a plan that fails never continues
 //! with `main.yml`, which would run them all: it exits with an error and writes nothing, and the
 //! setup job continues with `ungated.yml`. Without `--flags-dir`, a `main.yml` with an
-//! `ungated.yml` beside it (so with gated jobs) is refused.
+//! `ungated.yml` beside it (so with gated jobs) is refused. A `main.yml` older than `.cigen/`,
+//! whose gated jobs aren't the ones `gated` lists, is refused too (`stale`).
 
 use super::entries::after_edges;
 use super::{channels, plan_with_off};
@@ -46,6 +47,15 @@ pub fn continue_config(
     };
     let original =
         std::fs::read_to_string(main).with_context(|| format!("reading {}", main.display()))?;
+    if flags_dir.is_some() && main.file_name().is_some_and(|name| name != UNGATED) {
+        let path = main.with_file_name(UNGATED);
+        let ungated = path
+            .is_file()
+            .then(|| std::fs::read_to_string(&path))
+            .transpose()
+            .with_context(|| format!("reading {}", path.display()))?;
+        super::stale::check(main, &original, &gated, ungated.as_deref())?;
+    }
     let passed = passed_jobs(passed_dir, hash_dir);
     let channels = hash_dir.map(channels::read).unwrap_or_default();
     let planned = after_edges(after)

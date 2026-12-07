@@ -59,6 +59,8 @@ pub(crate) fn flagged_plan_step(
             format!(
                 "elif {test}; then
   echo \"A scheduled pipeline, so every job without a flag runs, and commit flags are ignored\"
+  # It ignores them, so not reading them loses nothing: the setup job and the gate pass.
+  rm -f \"{FLAGS_DIR}/unread\"
   {}
 ",
                 every(&format!("{FLAGS_DIR}/none"))

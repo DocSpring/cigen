@@ -222,8 +222,10 @@ way to write one that skips a job or reuses a pass, because a commit's subject i
   and looks for each flag's text in its first line. The subject never passes through a `<< >>` value, an environment
   variable or a shell, so nothing in it is evaluated. Only that commit counts, never the others in the push, and a flag
   anywhere after the first line doesn't count, even without a blank line before it.
-- **Reverts and merges:** their subjects quote the original (`Revert "Add [extra]"`), and a flag matches anywhere in
-  the subject, so reverting or merging a flagged commit sets its flag again.
+- **Reverts and merges:** a revert's subject quotes the original (`Revert "Add [extra]"`), and a flag matches anywhere
+  in the subject, so reverting a flagged commit sets its flag again. A merge sets one only if its own subject has the
+  text: GitHub's merge commit names the pull request, not its commits, and a squash commit's subject is the pull
+  request's title.
 - **Pull requests from forks:** CircleCI sets `CIRCLE_PR_REPONAME` only for those, and their flags are ignored unless the
   flag says `forks: true`, so a fork's author can't make the pipeline run more than its defaults.
 - **Scheduled pipelines** ignore flags: every job without `run_if_flag` runs, and the flag-gated ones stay out. Tag
@@ -235,7 +237,10 @@ way to write one that skips a job or reuses a pass, because a commit's subject i
   `main.yml`), so every other job runs. Then the setup job and `cigen_gate` both fail with a message saying so: the
   pipeline isn't green as if the flagged jobs had run. Push again or rerun the pipeline to run them. If `ungated.yml`
   isn't committed, the flags still decide which jobs run, but a failed plan has nothing safe to continue with, so the
-  setup job fails before continuing: commit it with the rest of `.circleci/`.
+  setup job fails before continuing: commit it with the rest of `.circleci/`. A `.circleci/` older than `.cigen/`
+  (a flag-gated job renamed or added and not regenerated) is refused too, the same way, so a gated job never runs
+  because `main.yml` didn't know it was one. A scheduled pipeline ignores flags, so failing to read them there
+  fails nothing.
 - **A message that starts with a blank line** (git removes one unless it's committed with `--cleanup=verbatim`) has
   an empty first line, so no flag is found in it.
 
