@@ -61,7 +61,7 @@ directories, so `**/*.md` missed `README.md` at the root, and `docs/**/*.md` mis
 skipped the job. We found this one while converting a real project's CI for a case study.
 
 Every glob cigen hashes now goes through one matcher with gitignore's rules, inside git and outside it, and
-`tests/glob_inputs.rs` changes a file for each rule and checks whether the hash changes. While fixing it we found a
+`tests/it/glob_inputs.rs` changes a file for each rule and checks whether the hash changes. While fixing it we found a
 related problem hiding behind it: in a CI container job git refuses to run in a checkout owned by another user, and
 cigen had been silently falling back to globbing the files on disk, build output included. cigen now runs git with
 `safe.directory` set and fails loudly on any other git error ([#28](https://github.com/DocSpring/cigen/pull/28)).

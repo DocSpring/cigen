@@ -9,8 +9,8 @@
 //! key; point editors at the others by path, or with a
 //! `# yaml-language-server: $schema=<url>` comment.
 //!
-//! The committed copies in `schemas/v1/` are checked by `tests/json_schema.rs`; refresh them
-//! with `CIGEN_UPDATE_GOLDEN=1 cargo test --test json_schema`.
+//! The committed copies in `schemas/v1/` are checked by `tests/it/json_schema.rs`; refresh them
+//! with `CIGEN_UPDATE_GOLDEN=1 cargo test --test it json_schema::`.
 
 use schemars::{JsonSchema, generate::SchemaSettings};
 use std::collections::BTreeMap;

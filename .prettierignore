@@ -3,7 +3,7 @@
 integration_tests/**/.circleci/
 integration_tests/**/.github/
 src/modules/README.md
-# Generated from src/schema/ by `CIGEN_UPDATE_GOLDEN=1 cargo test --test json_schema`
+# Generated from src/schema/ by `CIGEN_UPDATE_GOLDEN=1 cargo test --test it json_schema::`
 schemas/v1/
 
 # symlinks

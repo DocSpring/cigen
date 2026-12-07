@@ -265,8 +265,8 @@ pull request's to use. Scoping has to be enforced by the store:
 ### Pass stores on CircleCI (known problem 28)
 
 **Steps 1 and 2 of 3 built:** mockci's CircleCI OIDC and the reference store's CircleCI issuer
-(`crates/mockci/src/circleci/cli.rs`, `crates/passstore`, `tests/mockci_circleci_oidc.rs`), and the HTTP store on
-CircleCI (`plugins/provider-circleci/src/store.rs`, `tests/circleci_http_pass_store.rs`). Nothing here is checked against
+(`crates/mockci/src/circleci/cli.rs`, `crates/passstore`, `tests/it/mockci_circleci_oidc.rs`), and the HTTP store on
+CircleCI (`plugins/provider-circleci/src/store.rs`, `tests/it/circleci_http_pass_store.rs`). Nothing here is checked against
 real CircleCI (the same missing token as #277). The rest of this section is the design as agreed; where step 2 differs
 from it, it says so.
 
@@ -364,7 +364,7 @@ cache store keeps it, and its text says so.
 GitHub runs a merge group on a temporary branch, `refs/heads/gh-readonly-queue/<base>/pr-<n>-<sha>`, with event
 `merge_group`, and moves the base branch to the commit it tested when the group passes. The default `on:` includes
 `merge_group` (without it the queue's required checks never report), and the in-job skip flow works there unchanged:
-it's safe, and every job still reports success under its own name. `tests/merge_queue.rs` pins what follows from
+it's safe, and every job still reports success under its own name. `tests/it/merge_queue.rs` pins what follows from
 GitHub's cache scopes: a merge group reads its own branch and the default branch, so it skips on `main`'s passes, never
 on the pull request's or another group's; its records go to a branch nobody reads afterwards. A job the pull request
 changed therefore runs three times: on the pull request, in the queue, and on `main` (STATUS known problem 25).
@@ -467,7 +467,7 @@ skip step and planner, and CircleCI's setup job, would then decide per run rathe
    trait (`src/store/`), with `cigen plan --github-decide --store-url` (one batched lookup under an overall deadline)
    and `cigen record`, and opt-in config (`pass_store:`) generates both (the GitHub Actions cache stays the default,
    with byte-identical output). Its mockci scenarios, for every failure mode and for fork pull requests, are built
-   (`tests/pass_store_planner_scenarios.rs`, `tests/pass_store_gate_scenarios.rs`).
+   (`tests/it/pass_store_planner_scenarios.rs`, `tests/it/pass_store_gate_scenarios.rs`).
 5. S3/R2 (built: `pass_store: { s3 }`), then Redis.
 6. CircleCI: the same plan in the setup workflow, under CircleCI parity. Built with the CircleCI cache as the store
    (STATUS.md, `plugins/provider-circleci`); the other stores plug in there too ("Pass stores on CircleCI" above).
@@ -483,20 +483,20 @@ skip-when-a-need-failed rule.
 - Built: fork pull requests (no secrets, no OIDC token; `Simulator::fork_pull_requests`) and the store's tokenless
   read of a public repository's trusted passes. Built: `pull_request_target` for a fork's pull request
   (`Event::PullRequestTarget`: the default branch's workflow, with secrets and an OIDC token, and `actions/checkout`
-  building the fork's head when a step asks for it), and `tests/pass_store_pull_request_target.rs`: the fork's code
+  building the fork's head when a step asks for it), and `tests/it/pass_store_pull_request_target.rs`: the fork's code
   mints a token with the job's request and records `main`'s key, and the store refuses it (403), so `main`'s next push
   still runs. Built: environments' deployment branches (`Simulator::environment_branches`), which refuse a job on another ref
   before its first step, `deployment: false` or not. Still to come: a fork's read-only `GITHUB_TOKEN`.
-- Built (`tests/planner_scenarios.rs`): a build input change makes the dependent test run; a dependency of a running
+- Built (`tests/it/planner_scenarios.rs`): a build input change makes the dependent test run; a dependency of a running
   job isn't skipped; a failed lookup and a crashed or missing planner each run everything and end green; the gate
   fails on a failure and is never skipped; "re-run all jobs" runs everything; untrusted triggers record nothing.
-- Built (`tests/pass_store_planner_scenarios.rs`, `tests/pass_store_gate_scenarios.rs`): the generated `pass_store`
+- Built (`tests/it/pass_store_planner_scenarios.rs`, `tests/it/pass_store_gate_scenarios.rs`): the generated `pass_store`
   workflow against the reference store. `main`'s passes skip `main` and pull requests until an input changes; a pull
   request's never make `main` skip; the store down, slow, garbage, wrong-key, erroring or without OIDC each run every
   job with the gate green, and over quota records nothing; a failed job fails the gate and has no pass; a job without
   its `cigen_passed` or hash isn't recorded; a fork reads a public repository's trusted passes without a token, runs
   everything for a private one, and never asks for a token or records.
-- Built (`tests/planner_cancel_scenarios.rs`, with the Actions cache and with `pass_store`): a cancelled planner runs
+- Built (`tests/it/planner_cancel_scenarios.rs`, with the Actions cache and with `pass_store`): a cancelled planner runs
   no job and leaves no pass; a cancelled job, even one cancelled after its work at the step that marks it passed, has no
   pass, and the job that needs it ends `cancelled`, never skipped; the gate fails on every cancel; and "re-run all jobs"
   or the next run runs whatever didn't finish and skips what did. Concurrency groups (`cancel-in-progress`) aren't
@@ -907,7 +907,7 @@ upgrading, and again each time its tag moves. CHANGELOG says so.
 
 - Unit: reference parsing (Docker Hub short names, `library/`, a registry with a port, a digest, no tag), parsing the
   `WWW-Authenticate` challenge, and the token's two JSON forms.
-- A fake registry on `127.0.0.1` (a `TcpListener`, as `tests/store_http.rs` uses) answers the challenge, the token and
+- A fake registry on `127.0.0.1` (a `TcpListener`, as `tests/it/store_http.rs` uses) answers the challenge, the token and
   the HEAD, and its digest can be changed. The mockci test, whose job runs in `127.0.0.1:<port>/app:latest`: the job
   passes, then skips; the tag's digest moves and the next run runs; moving it back skips. With the registry stopped,
   the job runs and warns. Hashing the reference as text again fails the test.
@@ -929,7 +929,7 @@ Docs: skipping.md's floating section (with the in-job window and `skip: planner`
 
 **Built in mockci, not yet verified against CircleCI.** The setup job's run-everything route, the
 `scheduled_pipeline_signal` setting and mockci's model of the trigger values are in (`setup_job.rs`,
-`tests/circleci_scheduled_pipelines.rs`). What's left is the throwaway-project check below, before a release settles
+`tests/it/circleci_scheduled_pipelines.rs`). What's left is the throwaway-project check below, before a release settles
 the default. The rest of this section is the design as agreed.
 
 A scheduled run never skips on GitHub Actions. On CircleCI it still does: the setup workflow plans a scheduled pipeline
@@ -1004,7 +1004,7 @@ the same commit runs it and records its pass, and the push after that skips it. 
 
 ### The catalogue
 
-The registry in `src/modules/mod.rs` is the catalogue. `tests/module_catalogue.rs` checks that every module:
+The registry in `src/modules/mod.rs` is the catalogue. `tests/it/module_catalogue.rs` checks that every module:
 
 - has `README.md` and `SKILL.md`, the skill's frontmatter `name` matching the module and with a `description`;
 - documents exactly its parameters in its README's parameter table (the names come from the module's `parameters()`
@@ -1017,7 +1017,7 @@ The index, `src/modules/README.md` (each module's name, summary, family, provide
 the registry and checked like a golden file (`CIGEN_UPDATE_GOLDEN=1`). The cigen.dev docs and the skills shipped with
 the CLI come from the module directories; `cigen modules list` and `cigen modules show <name>` print the registry.
 
-Every module has scenarios in `tests/module_scenarios.rs`: changing an input the module contributes reruns a job that
+Every module has scenarios in `tests/it/module_scenarios.rs`: changing an input the module contributes reruns a job that
 uses it; without `narrow_inputs`, changing another family's lockfile reruns it; with `narrow_inputs: true`, the same
 change leaves it skipped, and reruns it once a step visibly runs that family's command or anything opaque. mockci runs `run` steps on the host, so the scenarios stub the setup
 actions (`Simulator::stub_action`) and put fake `rustup`, `pnpm` and `bundle` commands first on the `PATH`, which needs a
@@ -1294,7 +1294,7 @@ Its skip would have to hash on the Windows machine, as GitHub's does. Not part o
    Done.
 4. The Windows release targets and `install.sh` (archive check under Git Bash). Done.
 5. The generated install step for Windows, and the smoke script in the `windows-latest` job. Done: the smoke script is
-   `tests/install_step_scripts.rs`, which runs the generated install and hash steps in bash (Git Bash on the `windows`
+   `tests/it/install_step_scripts.rs`, which runs the generated install and hash steps in bash (Git Bash on the `windows`
    job). The install step feeds the archive to `sha256sum` on stdin (given a path with `\` in it, such as
    `RUNNER_TEMP`'s `D:\a\_temp`, it puts a `\` before the hash) and extracts from inside its directory (GNU tar reads
    `D:\...` as a remote host). It installs from Git Bash and from MSYS2's and Cygwin's shells, and a checksum that isn't

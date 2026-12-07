@@ -35,11 +35,11 @@ input_groups:
     - "tests/**/*.trycmd"
     - "tests/cmd/**"
     - "integration_tests/**/*"
-    # tests/json_schema.rs reads the committed schemas and checks every config against them
+    # tests/it/json_schema.rs reads the committed schemas and checks every config against them
     - "schemas/v1/**"
     - ".cigen/**/*.yml"
 
-  # Read by tests/docs_examples.rs, so they're inputs of the test job.
+  # Read by tests/it/docs_examples.rs, so they're inputs of the test job.
   docs_examples:
     - "README.md"
     - "docs/src/content/docs/**/*.md"

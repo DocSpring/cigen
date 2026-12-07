@@ -740,13 +740,13 @@ jobs:
       run: cargo test -p cigen --lib
       shell: bash
     - name: Glob input tests
-      run: cargo test -p cigen --test glob_inputs
+      run: 'cargo test -p cigen --test it glob_inputs::'
       shell: bash
     - name: Symlink input tests
-      run: cargo test -p cigen --test symlink_inputs
+      run: 'cargo test -p cigen --test it symlink_inputs::'
       shell: bash
     - name: Install and hash step tests
-      run: cargo test -p cigen --test install_step_scripts
+      run: 'cargo test -p cigen --test it install_step_scripts::'
       shell: bash
   cigen_gate:
     needs:

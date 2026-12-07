@@ -4,8 +4,8 @@
 #
 #   scripts/on-dev task ci            clippy and test there; lint here (it needs no build)
 #   scripts/on-dev task test|clippy|fmt-check
-#   scripts/on-dev cargo test --test golden_fixtures
-#   scripts/on-dev env CIGEN_UPDATE_GOLDEN=1 cargo test --test golden_fixtures
+#   scripts/on-dev cargo test --test it golden_fixtures::
+#   scripts/on-dev env CIGEN_UPDATE_GOLDEN=1 cargo test --test it golden_fixtures::
 #   scripts/on-dev <any command>      run it in the checkout's copy there
 #   scripts/on-dev fetch <path>...    copy paths back from the copy there (after a golden refresh, say)
 #   scripts/on-dev sync               only copy the checkout there

@@ -1,7 +1,7 @@
 # Modules
 
 Generated from the registry in `src/modules/mod.rs`; refresh it with
-`CIGEN_UPDATE_GOLDEN=1 cargo test --test module_catalogue`.
+`CIGEN_UPDATE_GOLDEN=1 cargo test --test it module_catalogue::`.
 
 A job lists modules under `modules:`. Each module's directory holds its docs (`README.md`) and its agent skill
 (`SKILL.md`).

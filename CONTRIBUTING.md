@@ -29,19 +29,26 @@ open an issue first so we can agree on the approach.
    go in DIRECTION.md.
 4. Open a pull request against `main` with what you changed and how you tested it.
 
+Integration tests are modules of one test crate, `tests/it/` (`main.rs` declares each, and `tests/support/` is its
+shared module), so a change to `src/` links one test binary, not one per file. Add a test file as `tests/it/<name>.rs`
+with a `mod <name>;` line in `main.rs`, and run it with `cargo test --test it <name>::`. A module that uses Unix-only
+APIs throughout is `#[cfg(unix)]` in `main.rs`, since the Windows job compiles the crate. A test that changes
+process-wide state (environment variables, the current directory) stays a crate of its own in `tests/`, as
+`tests/store_http_proxy.rs` does: the other tests share its process under `cargo test`.
+
 Dev and test builds carry line tables only (file and line in backtraces) for cigen's own crates and no debug info for
 dependencies, which keeps each test binary small. To step through code in a debugger, build with
-`CARGO_PROFILE_DEV_DEBUG=true` (`CARGO_PROFILE_DEV_DEBUG=true cargo test --test cli --no-run`).
+`CARGO_PROFILE_DEV_DEBUG=true` (`CARGO_PROFILE_DEV_DEBUG=true cargo test --test it --no-run`).
 
 ### Generated files
 
 - **Golden fixtures.** Each fixture in `integration_tests/<fixture>/` holds a `.cigen/` config and the output cigen
-  generates for it. `tests/golden_fixtures.rs` checks they match exactly. After an intended change, refresh them with
-  `CIGEN_UPDATE_GOLDEN=1 cargo test --test golden_fixtures` and review the diff before committing.
+  generates for it. `tests/it/golden_fixtures.rs` checks they match exactly. After an intended change, refresh them with
+  `CIGEN_UPDATE_GOLDEN=1 cargo test --test it golden_fixtures::` and review the diff before committing.
 - **JSON schemas.** `schemas/v1/` is generated from the config types in `src/schema/`. Refresh it with
-  `CIGEN_UPDATE_GOLDEN=1 cargo test --test json_schema`.
-- **CLI snapshots.** `tests/cmd/*.trycmd` hold the exact output of cigen commands, run by `tests/cli.rs`. After an
-  intended change to help text or output, refresh them with `TRYCMD=overwrite cargo test --test cli -- cli_coverage`
+  `CIGEN_UPDATE_GOLDEN=1 cargo test --test it json_schema::`.
+- **CLI snapshots.** `tests/cmd/*.trycmd` hold the exact output of cigen commands, run by `tests/it/cli.rs`. After an
+  intended change to help text or output, refresh them with `TRYCMD=overwrite cargo test --test it cli::cli_coverage`
   and review the diff before committing.
 - **cigen's own CI.** `.github/workflows/` is generated from `.cigen/`, so never edit it by hand. Change `.cigen/`, then
   run `cargo build --workspace && cargo run -- generate --config .cigen` (the build matters: `cargo run` alone doesn't
@@ -52,7 +59,7 @@ Generated output must be deterministic: never iterate a `HashMap` or `HashSet` t
 ### Testing skips with mockci
 
 Golden files only prove the output didn't change. To prove a job skips or runs when it should, the tests in
-`tests/skip_scenarios.rs` and `tests/derived_inputs.rs` generate a workflow for a throwaway repository and run it in
+`tests/it/skip_scenarios.rs` and `tests/it/derived_inputs.rs` generate a workflow for a throwaway repository and run it in
 mockci (`crates/mockci`), a GitHub Actions simulator with a model of the cache. They change a file, run the workflow
 again, and assert what ran. [internal_docs/MOCK_CI.md](internal_docs/MOCK_CI.md) explains what it models.
 
