@@ -67,6 +67,7 @@ url = "2.5.9"
 jiff = { version = "1", default-features = false, features = ["std"] }
 cigen-filterpattern = { version = "0.1.0", path = "crates/filterpattern" }
 cel = { version = "0.16.1", default-features = false, features = ["regex"] }
+ignore = "0.4.23"
 
 [dev-dependencies]
 assert_cmd = "2.0.17"

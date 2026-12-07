@@ -88,8 +88,7 @@ Loading the config checks every module a job lists, so `cigen validate` reports 
 project the module can't use (no `Cargo.toml` in its `path`), a module listed twice or before a module it needs, with
 the job's file and the fix. From 0.2.1, it expands each module for every provider the config
 names, as `generate` does, so a module
-that fails for one provider (`services` on CircleCI with no job `image`) or two jobs whose modules add different services
-of the same name fail `validate` too. An unknown name suggests the closest one:
+that fails for one provider (`services` on CircleCI with no job `image`) fails `validate` too. An unknown name suggests the closest one:
 
 ```yaml
 # cigen.yml
@@ -239,16 +238,16 @@ workflows:
 | `path`        | `.`          | the directory whose `package.json` depends on Playwright                                                  |
 
 It reads the installed Playwright's version and caches `~/.cache/ms-playwright` under it and the OS release. On macOS,
-where Playwright keeps its browsers in `~/Library/Caches/ms-playwright`, it links that directory to the cached one first,
-and the OS release is macOS's major and minor version. On Linux,
-it tells apt to keep the `.deb` files it downloads for `playwright install-deps` in a cached directory, prunes that
-directory to the packages installed, and on GitHub saves it only from `save_branch`, under a key named for the browsers
-and those packages, so pull requests and other branches read `main`'s packages and never write a cache of their own. A workspace member takes
-the package manager from its workspace root. It adds `package.json`, the lockfile and `playwright.config.*` to the
-job's inputs. `chrome` and `msedge` install the vendor's current stable release, and apt's package versions aren't
-pinned, so neither moves the hash. On CircleCI each branch saves both caches under its own name (so each new branch stores
-its own copy of the browsers) and restores its own, then `save_branch`'s, never another feature branch's. Its full reference is
-[`src/modules/playwright/README.md`](https://github.com/DocSpring/cigen/blob/main/src/modules/playwright/README.md).
+where Playwright keeps its browsers in `~/Library/Caches/ms-playwright`, it links that directory to the cached one
+first, and the OS release is macOS's major and minor version. On Linux, it tells apt to keep the `.deb` files it
+downloads for `playwright install-deps` in a cached directory, prunes that directory to the packages installed, and on
+GitHub saves it only from `save_branch`, under a key named for the browsers and those packages, so pull requests and
+other branches read `main`'s packages and never write a cache of their own. A workspace member takes the package manager
+from its workspace root. It adds `package.json`, the lockfile and `playwright.config.*` to the job's inputs. `chrome`
+and `msedge` install the vendor's current stable release, and apt's package versions aren't pinned, so neither moves the
+hash. On CircleCI (unreleased, on main) each branch saves both caches under its own name (so each new branch stores its
+own copy of the browsers) and restores its own, then `save_branch`'s, never another feature branch's. Its full reference
+is [`src/modules/playwright/README.md`](https://github.com/DocSpring/cigen/blob/main/src/modules/playwright/README.md).
 
 ## The `services` module
 
@@ -273,33 +272,45 @@ workflows:
           - run: psql -c 'select 1' && sh tools/ping-redis.sh # psql reads PG*, the script REDIS_URL
 ```
 
-| Parameter      | Default        | Meaning                                                                                 |
-| -------------- | -------------- | --------------------------------------------------------------------------------------- |
-| `postgres`     | none           | a version (the official image's tag), or `{ version \| image, name, env, credentials }` |
-| `redis`        | none           | a version (the official image's tag), or `{ version \| image, name, env, credentials }` |
-| `mysql`        | none           | a version (the official image's tag), or `{ version \| image, name, env, credentials }` |
-| `database_url` | `DATABASE_URL` | the variable the database's URL goes in, or `false` for none                            |
+| Parameter      | Default        | Meaning                                                                                                  |
+| -------------- | -------------- | -------------------------------------------------------------------------------------------------------- |
+| `postgres`     | none           | a version (the official image's tag), or `{ version \| image, name, env, credentials, port, variables }` |
+| `redis`        | none           | a version (the official image's tag), or `{ version \| image, name, env, credentials, port, variables }` |
+| `mysql`        | none           | a version (the official image's tag), or `{ version \| image, name, env, credentials, port, variables }` |
+| `database_url` | `DATABASE_URL` | the variable the database's URL goes in, or `false` for none                                             |
 
-The job gets `DATABASE_URL` (when there's one database; `database_url: false` sets none, for Rails' parallel tests,
-and `database_url: TEST_DATABASE_URL` names another variable), `PGHOST`, `PGPORT`, `PGUSER`, `PGPASSWORD` and `PGDATABASE`
+The job gets `DATABASE_URL` (when there's one database; `database_url: false` sets none, for Rails' parallel tests, and
+`database_url: TEST_DATABASE_URL` names another variable), `PGHOST`, `PGPORT`, `PGUSER`, `PGPASSWORD` and `PGDATABASE`
 for Postgres, `REDIS_URL` for Redis, and `MYSQL_HOST` and `MYSQL_TCP_PORT` for MySQL, whose `mysql` client logs in from
-the `~/.my.cnf` the module writes (it takes no user from the environment). On GitHub Actions
-each service gets a health check that GitHub waits for, and the host and port are chosen when the job runs: a service's
-name in a container job, `127.0.0.1` and the published port on the runner. On CircleCI each service is a secondary
-image beside the job's container `image` (which it needs), and a step waits for its port. Every job that uses a service
-lists the module: a job that names another job's module service in its `services:` fails validation, since its hash
-wouldn't cover that service.
+the `~/.my.cnf` the module writes (it takes no user from the environment). On GitHub Actions each service gets a health
+check that GitHub waits for, and the host and port are chosen when the job runs: a service's name in a container job,
+`127.0.0.1` and the published port on the runner. On CircleCI each service is a secondary image beside the job's
+container `image` (which it needs), and a step waits for its port. Every job that uses a service lists the module: a job
+that names another job's module service in its `services:` fails validation, since its hash wouldn't cover that service.
+A module's service belongs to its job (unreleased, on main), so two jobs, or the entries of a `matrix:` with
+`postgres: '${{ matrix.postgres }}'`, each run their own version under the same name. A top-level service's name may not
+hold an `@`, which cigen keeps for those.
+
+A service given as a mapping also takes `port: default` (unreleased, on main), which puts it at its own port on a GitHub
+runner (`6379:6379`) where Docker would pick a free one, and `variables: false`, which sets none of that service's
+variables. Together they suit a suite that connects to `localhost:6379` itself, or that gives each parallel test worker
+its own Redis database unless `REDIS_URL` is set: `redis: { version: '7.4', port: default, variables: false }`.
+
+Without `POSTGRES_DB`, `DATABASE_URL` and `PGDATABASE` name the `postgres` database, the server's own, which a task
+that drops the database it connects to (Rails' `db:drop`) can't drop: set `env: { POSTGRES_DB: app_test }`. An app
+config that passes a password itself (a `password:` in `config/database.yml`) overrides `PGPASSWORD`.
 
 There's no default version. The hash holds the digest a tag such as `postgres:17` points to when the job is hashed
 (see [moving image tags](/docs/skipping/#moving-image-tags)), so a new image under the tag reruns the job. A digest
 (`postgres: { image: 'postgres:17@sha256:<digest>' }`) is exact and isn't looked up.
 
-An image in a private registry takes `credentials: { username, password }`: GitHub's service `credentials`, with the
-password one `${{ }}` expression (`${{ secrets.GITHUB_TOKEN }}`), or CircleCI's `auth`, with the password an environment
-variable (`$REGISTRY_PASSWORD`). cigen refuses a password written out, which would be public in the generated config.
-Each provider names a secret its own way, so a config that generates for both can't use `credentials`. The check catches a password written out by accident, not every expression: GitHub's `${{ 'hunter2' }}` or a `||` fallback passes it.
-Credentials aren't in the job's hash. Pin a private image by digest: the tag lookup is anonymous, so a private tag makes
-the job run every time. Its full reference is
+An image in a private registry (unreleased, on main) takes `credentials: { username, password }`: GitHub's service
+`credentials`, with the password one `${{ }}` expression (`${{ secrets.GITHUB_TOKEN }}`), or CircleCI's `auth`, with the
+password an environment variable (`$REGISTRY_PASSWORD`). cigen refuses a password written out, which would be public in
+the generated config. Each provider names a secret its own way, so a config that generates for both can't use
+`credentials`. The check catches a password written out by accident, not every expression: GitHub's `${{ 'hunter2' }}`
+or a `||` fallback passes it. Credentials aren't in the job's hash. Pin a private image by digest: the tag lookup is
+anonymous, so a private tag makes the job run every time. Its full reference is
 [`src/modules/services/README.md`](https://github.com/DocSpring/cigen/blob/main/src/modules/services/README.md).
 
 ## The `kache` module
@@ -325,13 +336,13 @@ workflows:
           - run: cargo test
 ```
 
-| Parameter           | Default                               | Meaning                                                                                                                                                                                                                                                                                     |
-| ------------------- | ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `version`           | the release the module pins (`2.5.0`) | a kache release, such as `2.5.0`                                                                                                                                                                                                                                                            |
-| `save_branch`       | `main`                                | the only branch that saves the kache store; other branches read it                                                                                                                                                                                                                          |
-| `remote`            | none                                  | from 0.2.2 (unreleased), an S3-compatible bucket: `bucket`, and optionally `region` (`us-east-1`), `endpoint` (`https://` only), `prefix` (`artifacts`), and on GitHub `access_key_secret` and `secret_key_secret`; on GitHub each value may be `${{ vars.NAME }}` or `${{ secrets.NAME }}` |
-| `write_environment` | `kache-write`, with `remote`          | from 0.2.2 (unreleased), GitHub: the environment holding the bucket's write keys; `null` names none                                                                                                                                                                                         |
-| `manifest_key`      | none                                  | from 0.2.2 (unreleased), GitHub, with `remote`: kache-action's `manifest-key`, which also turns on its sharded prefetch and upload                                                                                                                                                          |
+| Parameter           | Default                               | Meaning                                                                                                                                                                                                                                                                                  |
+| ------------------- | ------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `version`           | the release the module pins (`2.5.0`) | a kache release, such as `2.5.0`                                                                                                                                                                                                                                                         |
+| `save_branch`       | `main`                                | the only branch that saves the kache store; other branches read it                                                                                                                                                                                                                       |
+| `remote`            | none                                  | An S3-compatible bucket (unreleased, on main): `bucket`, and optionally `region` (`us-east-1`), `endpoint` (`https://` only), `prefix` (`artifacts`), and on GitHub `access_key_secret` and `secret_key_secret`; on GitHub each value may be `${{ vars.NAME }}` or `${{ secrets.NAME }}` |
+| `write_environment` | `kache-write`, with `remote`          | GitHub: the environment (unreleased, on main) holding the bucket's write keys; `null` names none                                                                                                                                                                                         |
+| `manifest_key`      | none                                  | GitHub, with `remote` (unreleased, on main): kache-action's `manifest-key`, which also turns on its sharded prefetch and upload                                                                                                                                                          |
 
 On GitHub Actions it uses `kunobi-ninja/kache-action`, pinned to a commit, with the store in the Actions cache. It
 saves only on `save_branch`, and only under a trigger that runs its own ref's code (never `pull_request_target`,
@@ -343,7 +354,7 @@ own config can still write under `save_branch`'s key
 keeps a store of its own.
 A setup that fails leaves Cargo compiling without kache, so the job is slower but still passes or fails on its own.
 
-From 0.2.2 (unreleased), with `remote`, kache also shares compiles through an S3-compatible bucket (S3, R2, MinIO). The
+With `remote` (unreleased, on main), kache also shares compiles through an S3-compatible bucket (S3, R2, MinIO). The
 keys come from secrets, never config: `KACHE_S3_ACCESS_KEY` and `KACHE_S3_SECRET_KEY`, or on GitHub the names in
 `access_key_secret` and `secret_key_secret`. Only `save_branch` writes:
 

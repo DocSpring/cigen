@@ -68,7 +68,7 @@ fn pushes_and_manual_render_as_the_workflows_when() {
     assert_eq!(
         main["workflows"]["ci"]["when"],
         yaml(&format!(
-            "or:\n  - and:\n      - or: [{}, {}]\n      - not: {}\n  - equal: [true, '<< pipeline.parameters.run_ci >>']\n",
+            "and:\n  - not: {{equal: [schedule, '<< pipeline.trigger.type >>']}}\n  - or:\n    - and:\n        - or: [{}, {}]\n        - not: {}\n    - equal: [true, '<< pipeline.parameters.run_ci >>']\n",
             matches("^main$"),
             matches("^release/(?s:.*)$"),
             matches("^release/old/(?s:.*)$"),
@@ -186,34 +186,26 @@ fn no_when_holds_a_quoted_boolean() {
 
 #[test]
 fn what_circleci_cant_render_is_an_error_or_a_warning() {
-    for (triggers, says) in [
-        (
-            "    triggers:\n      tags: ['v*']\n",
-            "`triggers: { tags }`",
-        ),
-        (
-            "    triggers:\n      schedules:\n        - { name: n, cron: '0 3 * * *' }\n",
-            "`triggers: { schedules }`",
-        ),
-    ] {
-        let (valid, errors) = validate(&config(triggers));
-        assert!(!valid, "{triggers}");
-        assert!(
-            errors
-                .iter()
-                .any(|(code, _, message)| code == "invalid_triggers" && message.contains(says)),
-            "{errors:?}"
-        );
-        let repo = FixtureRepo::new();
-        repo.write(".cigen/config.yml", &config(triggers))
-            .write("src/build.sh", "echo building\n");
-        let error = repo.try_generate().unwrap_err();
-        assert!(
-            error.contains(says),
-            "generate must refuse, never drop: {error}"
-        );
-        assert!(!repo.path().join(".circleci").exists(), "{triggers}");
-    }
+    // Schedules the signal can't tell apart: tests/circleci_trigger_schedules.rs.
+    let triggers = "    triggers:\n      tags: ['v*']\n";
+    let says = "`triggers: { tags }`";
+    let (valid, errors) = validate(&config(triggers));
+    assert!(!valid, "{triggers}");
+    assert!(
+        errors
+            .iter()
+            .any(|(code, _, message)| code == "invalid_triggers" && message.contains(says)),
+        "{errors:?}"
+    );
+    let repo = FixtureRepo::new();
+    repo.write(".cigen/config.yml", &config(triggers))
+        .write("src/build.sh", "echo building\n");
+    let error = repo.try_generate().unwrap_err();
+    assert!(
+        error.contains(says),
+        "generate must refuse, never drop: {error}"
+    );
+    assert!(!repo.path().join(".circleci").exists(), "{triggers}");
     let collides = FixtureRepo::new();
     collides.write(
         ".cigen/config.yml",

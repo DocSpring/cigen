@@ -2,6 +2,19 @@
 
 Each release's section is its GitHub release notes.
 
+## 0.2.2
+
+### GitHub Actions
+
+- A container job (a job with `image:`) no longer fails at its "Compute source hash" step with
+  `set: Illegal option -o pipefail`. The step has no `shell:`, so it runs under the image's `sh` unless the workflow
+  sets `defaults.run.shell`, and 0.2.0 and 0.2.1 started it with `set -euo pipefail`. A dash older than Debian's
+  0.5.12-7 refuses that, so a container job on an image based on Debian bookworm or Ubuntu 22.04 or 24.04 (`node:20`,
+  `ruby:3.3`, `python:3.12-bookworm`, `ubuntu:24.04`) failed before it ran anything. Images on Debian trixie
+  (`rust:latest`), Alpine and images whose `sh` is bash weren't affected. The step now starts with `set -eu`. Regenerate
+  the workflow to get the fix: only that line changes, and no job's hash does.
+  ([#345](https://github.com/DocSpring/cigen/issues/345))
+
 ## 0.2.1
 
 ### Upgrading

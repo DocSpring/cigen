@@ -3,7 +3,7 @@ version: 2
 title: Pin actions to a full commit SHA
 category: hygiene
 providers: [github]
-cigen: recommends
+cigen: generates
 impact: low
 detection: static
 confidence: high
@@ -20,7 +20,7 @@ why: >
   account, and the next run executes it with the job's secrets. A full commit SHA can't move. Pinned, a workflow runs
   the same action until someone updates the pin in a reviewed change (Dependabot and Renovate update pins, keeping the
   tag as a comment). GitHub's own `actions/*` are pinned too: the same advice applies to every action from another
-  repository.
+  repository. cigen pins every action it writes; a `uses:` in a step of your own config is written out as you wrote it.
 fix:
   edits:
     - op: pin

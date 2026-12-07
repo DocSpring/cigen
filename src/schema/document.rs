@@ -66,6 +66,11 @@ pub struct ConfigDocument {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub planner: Option<super::PlannerConfig>,
 
+    /// Settings for running the generated GitHub workflows with `act`: `{ node: true }` adds a
+    /// step that installs Node for actions, under `act` only
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub act: Option<super::ActConfig>,
+
     /// Top-level keys passed untouched to GitHub Actions
     #[serde(default)]
     #[schemars(with = "Option<serde_json::Map<String, serde_json::Value>>")]

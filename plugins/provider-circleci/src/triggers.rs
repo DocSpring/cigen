@@ -10,8 +10,16 @@
 //! - `manual`: the boolean pipeline parameter `run_<workflow>`, which a pipeline started by hand
 //!   (or through the API) sets.
 //!
-//! `tags` and `schedules` aren't rendered yet: the core refuses them on CircleCI.
+//! - `schedules`: a scheduled pipeline, by `circleci: { scheduled_pipeline_signal }`. With
+//!   `pipeline.schedule.name`, a schedule whose name the triggers list; with
+//!   `pipeline.trigger.type`, any schedule (the core refuses workflows that name different ones);
+//!   with `none`, the core refuses `schedules`.
+//!
+//! The rest apply only to pipelines that aren't scheduled, as GitHub's `push` never fires for a
+//! schedule, so a workflow with `triggers:` and no `schedules` never runs on a schedule. `tags`
+//! isn't rendered yet: the core refuses it on CircleCI.
 
+use crate::options::ScheduledSignal;
 use anyhow::{Context, Result, bail};
 use cigen::plugin::protocol::CigenSchema;
 use cigen::schema::Triggers;
@@ -20,7 +28,10 @@ use serde_yaml::{Mapping, Value};
 use std::collections::BTreeMap;
 
 /// Each workflow's triggers, by workflow id.
-pub(crate) fn extract(schema: &CigenSchema) -> Result<BTreeMap<String, Triggers>> {
+pub(crate) fn extract(
+    schema: &CigenSchema,
+    signal: ScheduledSignal,
+) -> Result<BTreeMap<String, Triggers>> {
     let mut triggers = BTreeMap::new();
     for workflow in &schema.workflows {
         if workflow.triggers_yaml.trim().is_empty() {
@@ -28,9 +39,15 @@ pub(crate) fn extract(schema: &CigenSchema) -> Result<BTreeMap<String, Triggers>
         }
         let parsed: Triggers = serde_yaml::from_str(&workflow.triggers_yaml)
             .with_context(|| format!("workflow `{}`'s triggers", workflow.id))?;
-        if parsed.tags.is_some() || !parsed.schedules.is_empty() {
+        if parsed.tags.is_some() {
             bail!(
-                "workflow `{}`: CircleCI doesn't render `tags` or `schedules` triggers yet",
+                "workflow `{}`: CircleCI doesn't render `tags` triggers yet",
+                workflow.id
+            );
+        }
+        if !parsed.schedules.is_empty() && signal == ScheduledSignal::None {
+            bail!(
+                "workflow `{}` has `schedules`, but `scheduled_pipeline_signal: none` can't tell a scheduled pipeline apart",
                 workflow.id
             );
         }
@@ -120,8 +137,49 @@ fn pattern_list(patterns: &[String], value: &str) -> Result<Value> {
     statement.context("a pattern list needs a pattern without `!`")
 }
 
+fn equal(left: Value, right: &str) -> Value {
+    single("equal", Value::Sequence(vec![left, right.into()]))
+}
+
+const TRIGGER_TYPE: &str = "<< pipeline.trigger.type >>";
+const SCHEDULE_NAME: &str = "<< pipeline.schedule.name >>";
+
+/// True in a scheduled pipeline, when the signal can tell.
+fn scheduled(signal: ScheduledSignal) -> Option<Value> {
+    match signal {
+        ScheduledSignal::TriggerType => Some(equal("schedule".into(), TRIGGER_TYPE)),
+        ScheduledSignal::ScheduleName => Some(single("not", equal("".into(), SCHEDULE_NAME))),
+        ScheduledSignal::None => None,
+    }
+}
+
+/// True in a pipeline one of `triggers`' schedules started.
+fn schedule_match(triggers: &Triggers, signal: ScheduledSignal) -> Result<Option<Value>> {
+    if triggers.schedules.is_empty() {
+        return Ok(None);
+    }
+    Ok(Some(match signal {
+        ScheduledSignal::ScheduleName => {
+            let mut names: Vec<Value> = triggers
+                .schedules
+                .iter()
+                .map(|schedule| equal(schedule.name.clone().into(), SCHEDULE_NAME))
+                .collect();
+            if names.len() == 1 {
+                names.remove(0)
+            } else {
+                single("or", Value::Sequence(names))
+            }
+        }
+        ScheduledSignal::TriggerType => equal("schedule".into(), TRIGGER_TYPE),
+        ScheduledSignal::None => {
+            bail!("`scheduled_pipeline_signal: none` can't tell a schedule apart")
+        }
+    }))
+}
+
 /// The statement that selects the pipelines `triggers` start.
-pub(crate) fn when(workflow: &str, triggers: &Triggers) -> Result<Value> {
+pub(crate) fn when(workflow: &str, triggers: &Triggers, signal: ScheduledSignal) -> Result<Value> {
     const BRANCH: &str = "<< pipeline.git.branch >>";
     let mut any = Vec::new();
     if triggers.pull_requests.is_some() {
@@ -131,17 +189,29 @@ pub(crate) fn when(workflow: &str, triggers: &Triggers) -> Result<Value> {
         any.push(pattern_list(pushes, BRANCH)?);
     }
     if triggers.manual {
-        any.push(single(
-            "equal",
-            Value::Sequence(vec![
-                true.into(),
-                format!("<< pipeline.parameters.{} >>", manual_parameter(workflow)).into(),
-            ]),
+        any.push(equal(
+            true.into(),
+            &format!("<< pipeline.parameters.{} >>", manual_parameter(workflow)),
         ));
     }
-    Ok(match any.len() {
-        0 => bail!("workflow `{workflow}`'s triggers select nothing CircleCI renders"),
-        1 => any.remove(0),
-        _ => single("or", Value::Sequence(any)),
+    let unscheduled = match any.len() {
+        0 => None,
+        1 => Some(any.remove(0)),
+        _ => Some(single("or", Value::Sequence(any))),
+    };
+    // Pushes, pull requests and manual runs never start a scheduled pipeline.
+    let unscheduled = match (unscheduled, scheduled(signal)) {
+        (Some(statement), Some(scheduled)) => Some(single(
+            "and",
+            Value::Sequence(vec![single("not", scheduled), statement]),
+        )),
+        (statement, _) => statement,
+    };
+    Ok(match (unscheduled, schedule_match(triggers, signal)?) {
+        (Some(statement), Some(schedule)) => {
+            single("or", Value::Sequence(vec![statement, schedule]))
+        }
+        (Some(statement), None) | (None, Some(statement)) => statement,
+        (None, None) => bail!("workflow `{workflow}`'s triggers select nothing CircleCI renders"),
     })
 }

@@ -35,7 +35,7 @@ jobs:
       rust_channels_web: ${{ steps.hashes.outputs.rust_channels_web }}
     steps:
     - name: Checkout repository
-      uses: actions/checkout@v4
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         persist-credentials: false
     - name: Install cigen 0.2.1
@@ -60,7 +60,7 @@ jobs:
       id: lookup_build
       if: ${{ env.ACT != 'true' }}
       continue-on-error: true
-      uses: actions/cache/restore@v4
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: .cigen/skip-cache/build
         key: cigen/1/0/build/${{ steps.hashes.outputs.hash_build }}
@@ -69,7 +69,7 @@ jobs:
       id: lookup_package
       if: ${{ env.ACT != 'true' }}
       continue-on-error: true
-      uses: actions/cache/restore@v4
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: .cigen/skip-cache/package
         key: cigen/1/0/package/${{ steps.hashes.outputs.hash_package }}
@@ -78,7 +78,7 @@ jobs:
       id: lookup_test
       if: ${{ env.ACT != 'true' }}
       continue-on-error: true
-      uses: actions/cache/restore@v4
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: .cigen/skip-cache/test
         key: cigen/1/0/test/${{ steps.hashes.outputs.hash_test }}
@@ -87,7 +87,7 @@ jobs:
       id: lookup_toolchains-beta
       if: ${{ env.ACT != 'true' }}
       continue-on-error: true
-      uses: actions/cache/restore@v4
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: .cigen/skip-cache/toolchains-beta
         key: cigen/1/0/toolchains-beta/${{ steps.hashes.outputs.hash_toolchains-beta }}
@@ -96,7 +96,7 @@ jobs:
       id: lookup_toolchains-stable
       if: ${{ env.ACT != 'true' }}
       continue-on-error: true
-      uses: actions/cache/restore@v4
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: .cigen/skip-cache/toolchains-stable
         key: cigen/1/0/toolchains-stable/${{ steps.hashes.outputs.hash_toolchains-stable }}
@@ -105,7 +105,7 @@ jobs:
       id: lookup_web
       if: ${{ env.ACT != 'true' }}
       continue-on-error: true
-      uses: actions/cache/restore@v4
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: .cigen/skip-cache/web
         key: cigen/1/0/web/${{ steps.hashes.outputs.hash_web }}
@@ -152,7 +152,7 @@ jobs:
       image: rust:latest
     steps:
     - name: Checkout repository
-      uses: actions/checkout@v4
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         persist-credentials: false
     - name: Install cigen 0.2.1
@@ -161,7 +161,7 @@ jobs:
     - name: Compute source hash
       id: compute_hash
       run: |
-        set -euo pipefail
+        set -eu
         mkdir -p .cigen/skip-cache
         mkdir -p .cigen/cache
         cigen hash \
@@ -191,7 +191,7 @@ jobs:
       image: rust:latest
     steps:
     - name: Checkout repository
-      uses: actions/checkout@v4
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         persist-credentials: false
     - name: Install cigen 0.2.1
@@ -200,7 +200,7 @@ jobs:
     - name: Compute source hash
       id: compute_hash
       run: |
-        set -euo pipefail
+        set -eu
         mkdir -p .cigen/skip-cache
         mkdir -p .cigen/cache
         cigen hash \
@@ -210,7 +210,7 @@ jobs:
           --cache .cigen/cache/file-hashes.json
     - name: Restore skip cache
       id: job_skip_cache
-      uses: actions/cache/restore@v4
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: .cigen/skip-cache/lint
         key: job-skip-${{ runner.os }}-${{ runner.arch }}-lint-${{ steps.compute_hash.outputs.job_hash }}
@@ -231,7 +231,7 @@ jobs:
       env:
         JOB_HASH: ${{ steps.compute_hash.outputs.job_hash }}
     - name: Save skip cache
-      uses: actions/cache/save@v4
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: .cigen/skip-cache/lint
         key: job-skip-${{ runner.os }}-${{ runner.arch }}-lint-${{ steps.compute_hash.outputs.job_hash }}
@@ -243,7 +243,7 @@ jobs:
     - cigen_plan
     steps:
     - name: Checkout repository
-      uses: actions/checkout@v4
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         persist-credentials: false
     - run: echo done
@@ -258,7 +258,7 @@ jobs:
     - cigen_plan
     steps:
     - name: Checkout repository
-      uses: actions/checkout@v4
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         persist-credentials: false
     - name: Install cigen 0.2.1
@@ -267,7 +267,7 @@ jobs:
     - name: Compute source hash
       id: compute_hash
       run: |
-        set -euo pipefail
+        set -eu
         mkdir -p .cigen/skip-cache
         mkdir -p .cigen/cache
         cigen hash \
@@ -301,7 +301,7 @@ jobs:
     - cigen_plan
     steps:
     - name: Checkout repository
-      uses: actions/checkout@v4
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         persist-credentials: false
     - name: Install cigen 0.2.1
@@ -311,7 +311,7 @@ jobs:
     - name: Compute source hash
       id: compute_hash
       run: |
-        set -euo pipefail
+        set -eu
         mkdir -p .cigen/skip-cache
         mkdir -p .cigen/cache
         cigen hash \
@@ -325,7 +325,7 @@ jobs:
       shell: bash
     - name: Restore skip cache
       id: job_skip_cache
-      uses: actions/cache/restore@v4
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: .cigen/skip-cache/platforms
         key: job-skip-${{ runner.os }}-${{ runner.arch }}-platforms-${{ steps.compute_hash.outputs.job_hash }}
@@ -349,7 +349,7 @@ jobs:
         JOB_HASH: ${{ steps.compute_hash.outputs.job_hash }}
       shell: bash
     - name: Save skip cache
-      uses: actions/cache/save@v4
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: .cigen/skip-cache/platforms
         key: job-skip-${{ runner.os }}-${{ runner.arch }}-platforms-${{ steps.compute_hash.outputs.job_hash }}
@@ -362,7 +362,7 @@ jobs:
     - cigen_plan
     steps:
     - name: Checkout repository
-      uses: actions/checkout@v4
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         persist-credentials: false
     - run: echo release
@@ -370,7 +370,7 @@ jobs:
   test:
     steps:
     - name: Checkout repository
-      uses: actions/checkout@v4
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         persist-credentials: false
     - name: Install cigen 0.2.1
@@ -379,7 +379,7 @@ jobs:
     - name: Compute source hash
       id: compute_hash
       run: |
-        set -euo pipefail
+        set -eu
         mkdir -p .cigen/skip-cache
         mkdir -p .cigen/cache
         cigen hash \
@@ -413,7 +413,7 @@ jobs:
       image: rust:latest
     steps:
     - name: Checkout repository
-      uses: actions/checkout@v4
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         persist-credentials: false
     - name: Install cigen 0.2.1
@@ -422,7 +422,7 @@ jobs:
     - name: Compute source hash
       id: compute_hash
       run: |
-        set -euo pipefail
+        set -eu
         mkdir -p .cigen/skip-cache
         mkdir -p .cigen/cache
         cigen hash \
@@ -454,7 +454,7 @@ jobs:
       image: rust:latest
     steps:
     - name: Checkout repository
-      uses: actions/checkout@v4
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         persist-credentials: false
     - name: Install cigen 0.2.1
@@ -463,7 +463,7 @@ jobs:
     - name: Compute source hash
       id: compute_hash
       run: |
-        set -euo pipefail
+        set -eu
         mkdir -p .cigen/skip-cache
         mkdir -p .cigen/cache
         cigen hash \
@@ -493,7 +493,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
     - name: Checkout repository
-      uses: actions/checkout@v4
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         persist-credentials: false
     - name: Install cigen 0.2.1
@@ -503,7 +503,7 @@ jobs:
     - name: Compute source hash
       id: compute_hash
       run: |
-        set -euo pipefail
+        set -eu
         mkdir -p .cigen/skip-cache
         mkdir -p .cigen/cache
         cigen hash \
@@ -526,7 +526,7 @@ jobs:
         sh "$GITHUB_WORKSPACE/.github/cigen/act-node.sh"
       shell: bash
     - name: Set up Node
-      uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+      uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
       with:
         check-latest: true
         node-version: ${{ steps.compute_hash.outputs.node_release_cdb4ee2aea69 || '22' }}
@@ -655,7 +655,7 @@ jobs:
     - name: Save build
       if: env.ACT != 'true' && needs.build.result == 'success' && needs.build.outputs.cigen_passed == 'true' && needs.build.outputs.cigen_hash != '' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
       continue-on-error: true
-      uses: actions/cache/save@v4
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: .cigen/skip-cache/build
         key: cigen/1/0/build/${{ needs.build.outputs.cigen_hash }}
@@ -671,7 +671,7 @@ jobs:
     - name: Save package
       if: env.ACT != 'true' && needs.package.result == 'success' && needs.package.outputs.cigen_passed == 'true' && needs.package.outputs.cigen_hash != '' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
       continue-on-error: true
-      uses: actions/cache/save@v4
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: .cigen/skip-cache/package
         key: cigen/1/0/package/${{ needs.package.outputs.cigen_hash }}
@@ -687,7 +687,7 @@ jobs:
     - name: Save test
       if: env.ACT != 'true' && needs.test.result == 'success' && needs.test.outputs.cigen_passed == 'true' && needs.test.outputs.cigen_hash != '' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
       continue-on-error: true
-      uses: actions/cache/save@v4
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: .cigen/skip-cache/test
         key: cigen/1/0/test/${{ needs.test.outputs.cigen_hash }}
@@ -703,7 +703,7 @@ jobs:
     - name: Save toolchains-beta
       if: env.ACT != 'true' && needs.toolchains-beta.result == 'success' && needs.toolchains-beta.outputs.cigen_passed == 'true' && needs.toolchains-beta.outputs.cigen_hash != '' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
       continue-on-error: true
-      uses: actions/cache/save@v4
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: .cigen/skip-cache/toolchains-beta
         key: cigen/1/0/toolchains-beta/${{ needs.toolchains-beta.outputs.cigen_hash }}
@@ -719,7 +719,7 @@ jobs:
     - name: Save toolchains-stable
       if: env.ACT != 'true' && needs.toolchains-stable.result == 'success' && needs.toolchains-stable.outputs.cigen_passed == 'true' && needs.toolchains-stable.outputs.cigen_hash != '' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
       continue-on-error: true
-      uses: actions/cache/save@v4
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: .cigen/skip-cache/toolchains-stable
         key: cigen/1/0/toolchains-stable/${{ needs.toolchains-stable.outputs.cigen_hash }}
@@ -735,7 +735,7 @@ jobs:
     - name: Save web
       if: env.ACT != 'true' && needs.web.result == 'success' && needs.web.outputs.cigen_passed == 'true' && needs.web.outputs.cigen_hash != '' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
       continue-on-error: true
-      uses: actions/cache/save@v4
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: .cigen/skip-cache/web
         key: cigen/1/0/web/${{ needs.web.outputs.cigen_hash }}

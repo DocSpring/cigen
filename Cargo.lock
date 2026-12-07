@@ -473,6 +473,7 @@ dependencies = [
  "ctrlc",
  "globset",
  "hex",
+ "ignore",
  "insta",
  "jiff 1.1.0",
  "jsonschema",

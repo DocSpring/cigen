@@ -155,7 +155,11 @@ pub(super) fn execute(
         (None, Some(dir)) => ctx.workspace.join(dir),
         (None, None) => ctx.workspace.clone(),
     };
-    let shell = step.shell.as_deref().or(job.shell.as_deref());
+    let mut shell = step.shell.as_deref().or(job.shell.as_deref());
+    if shell.is_none() && job.container.is_some() {
+        // The runner runs it as `sh -e {0}` in the container, not bash (`ScriptHandler.cs`).
+        shell = Some("sh");
+    }
     if shell.is_none() && job.runner_os() == "Windows" {
         // GitHub runs it with PowerShell there, which mockci can't.
         bail!(

@@ -3,6 +3,9 @@ provider: github
 # cigen's own CI tests the commit under review, so it builds cigen instead of downloading a release.
 cigen_install:
   job: build_cigen
+# Contributors run these workflows with `act` (CLAUDE.md), whose job images lack Node for actions.
+act:
+  node: true
 input_groups:
   rust:
     - "src/**/*.rs"
@@ -47,6 +50,8 @@ input_groups:
     - "docs/src/content/compare/**/*.md"
     - "docs/src/content/blog/**/*.md"
     - "docs/src/examples/*.yml"
+    # whether changelog.d/ has entries decides whether a page may mark a change unreleased
+    - "changelog.d/*.md"
 
   # What the lint job reads: typos reads every file, actionlint the workflows, and scripts/tool pins both.
   lint:

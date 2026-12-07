@@ -39,12 +39,12 @@ pub(super) fn database_url(
     }
     let databases: Vec<&str> = services
         .iter()
-        .filter(|service| service.kind.database)
+        .filter(|service| service.kind.database && service.variables)
         .map(|service| service.kind.name)
         .collect();
     if databases.len() != 1 {
         let why = if databases.is_empty() {
-            "the job has no database (`postgres` or `mysql`)".to_string()
+            "the job has no database (`postgres` or `mysql`) that sets its variables".to_string()
         } else {
             format!(
                 "the job has {} databases ({}), so cigen can't tell which URL to set",

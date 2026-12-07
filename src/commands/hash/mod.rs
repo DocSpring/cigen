@@ -88,6 +88,8 @@ const RUST_CHANNELS_VAR: &str = "CIGEN_RUST_CHANNELS";
 const ACTION_REFS_VAR: &str = "CIGEN_ACTION_REFS";
 
 pub fn hash_command(args: HashArgs) -> Result<()> {
+    // On GitHub Actions, a checkout that isn't `$GITHUB_SHA`'s makes each job run.
+    cigen::checkout_guard::enable();
     if let Some(job_id) = args.job.as_deref() {
         let pipeline = args.pipeline.parse()?;
         let planned = planned_node_releases(args.node_releases.as_deref());
@@ -217,7 +219,7 @@ pub fn job_hash(
         None => cigen::config::find(base_dir)?,
     };
     // The modules run in the project, wherever the config file is.
-    let config = cigen::config::load_for(&config_path, &root)?;
+    let config = cigen::config::load_for_hashing(&config_path, &root)?;
     let mut file_hasher = file_hasher(&root, cache)?;
     let mut job_hash = hash_job(
         &config,
@@ -268,8 +270,16 @@ pub(super) fn resolve_path(base_dir: &Path, path: &Path) -> PathBuf {
 
 fn collect_files(base_dir: &Path, patterns: &[String]) -> Result<Vec<PathBuf>> {
     let mut unique = BTreeSet::new();
+    let mut empty = false;
     for pattern in patterns {
-        unique.extend(cigen::pathspec::list_inputs(base_dir, pattern)?);
+        let files = cigen::pathspec::list_inputs(base_dir, pattern)?;
+        empty |= files.is_empty();
+        unique.extend(files);
+    }
+    // A pattern that matched nothing may name a file in another case (#301), judged with the
+    // other patterns, as a job's inputs are.
+    if empty {
+        cigen::pathspec::CaseCheck::new(base_dir)?.check(patterns)?;
     }
     Ok(unique.into_iter().collect())
 }

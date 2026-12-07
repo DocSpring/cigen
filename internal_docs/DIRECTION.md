@@ -5,24 +5,46 @@ disagree, STATUS.md describes the code and this file describes the goal.
 
 ## What cigen is
 
-An agent-first CI compiler whose main job is **skipping work that already passed, and getting that right**.
+Changed 7 December 2026: cigen is **the fast-CI compiler that does the best practices for you**. Skipping work that
+already passed is one part of it, and not the headline: hash-based job skipping is basic, and many projects already
+have a version of it. cigen's value is everything a project would otherwise have to learn, write and maintain one
+optimisation at a time.
 
-- You write one small config in `.cigen/`.
-- `cigen generate` writes native provider config (`.github/workflows/*.yml`, later `.circleci/config.yml`), which is
-  committed. It stays readable, deterministic and checked for drift in CI.
-- In CI, the same released `cigen` binary (installed by a generated step) runs in a cheap planner job:
-  it hashes each job's inputs, asks a pass-record store which jobs already passed, and the generated config never starts
-  a runner for those.
-- Locally, agents get answers in a second without pushing: `cigen plan`, `cigen explain <job>`, `cigen expand <job>`.
+1. **Less config for complex CI.** You write a small config in `.cigen/`, with modules for toolchains and tools.
+   `cigen generate` writes native provider config (`.github/workflows/*.yml`, `.circleci/config.yml`), committed,
+   readable, deterministic and checked for drift. The test that it works: it generates the CI of real, complex
+   projects (DocSpring's own CircleCI pipeline first, then large public projects) with much less config than they keep
+   by hand, and nothing they need is lost.
+2. **Fast by default.** Every generated job gets the speed optimisations a careful team would add one by one, without
+   anyone thinking about them:
+   - efficient checkouts: the smallest fetch the job needs (depth, blobless or treeless partial clones, sparse
+     checkout where the job's inputs allow it), and no credentials left behind;
+   - on self-hosted runners, a persistent local clone or mirror that a job fetches only the missing commits into,
+     instead of a full checkout every time, set up by a module, with a guide for the runner side;
+   - dependency and toolchain caches keyed correctly, from the modules;
+   - and job skipping: a job whose inputs already passed doesn't run, decided once by a planner, never falsely
+     (a missed input must never turn a failure into a green check).
+3. **A best-practices linter for CI.** `cigen analyze` inspects a repository and its existing CI (whether or not it
+   uses cigen) and reports which optimisations it has and which it's missing: the ones cigen does out of the box, and
+   others it can only recommend. It's written for a coding agent first: an agent runs it, reads every suggestion with
+   the exact change to make, and applies them itself (text for people, `--format json` for agents). A generated CI
+   job runs it on a schedule with the latest cigen and reports new suggestions (an issue, a comment or a failing
+   check, as configured), like a linter whose findings are missing best practices, not missing keys or formatting.
+   The detection heuristics and the suggestions are data in this repository, one rule per file, so the community can
+   add and fix them with pull requests.
+4. **Built for agents.** Locally, agents get answers in a second without pushing: `cigen plan`, `cigen explain <job>`,
+   `cigen expand <job>`, and `cigen analyze`, whose suggestions an agent applies itself.
 
-Coding agents now write nearly all CI config, and they keep hand-writing "skip jobs whose inputs already passed" (232
-public pull requests in 215 repositories between September and December 2026, many signed by Claude Code). Each copy is
-a few hundred lines of hashing, cache markers and trust rules, and its bugs are silent: a missed input turns a real
-failure into a green check. cigen should be the shared, tested implementation.
+Case studies and the homepage lead with these benefits together, never with job skipping alone (CLAUDE.md, "Docs and
+website").
 
-"Write once, run on any provider" is no longer the headline. Agents translate YAML between providers in minutes, and
-GitHub Actions YAML runs on Blacksmith, Depot, Namespace, Forgejo and (in preview) CircleCI. Multiple providers remain a
-useful escape hatch.
+Coding agents now write nearly all CI config, and they keep hand-writing the same optimisations: "skip jobs whose
+inputs already passed" alone appeared in 232 public pull requests in 215 repositories between September and December 2026. Each copy is a few hundred lines with silent bugs. cigen should be the shared, tested implementation of all of
+them.
+
+"Write once, run on any provider" is not the headline either. GitHub Actions YAML runs on Blacksmith, Depot, Namespace,
+Forgejo and (in preview) CircleCI. Multiple providers remain a useful escape hatch, and CircleCI matters because
+DocSpring runs on it.
 
 ## Principles
 
@@ -1249,7 +1271,8 @@ Windows run never reuses a Linux pass. What's left is a Windows hash missing som
 - **CRLF.** cigen hashes the files on disk, so with `core.autocrlf` on, a Windows hash covers the CRLF text the build
   reads. That's the right thing to hash, and it never matches Linux's, which only costs sharing. cigen must not
   normalize line endings: a hash of LF text would miss a `.gitattributes` change that changes what Windows builds. A
-  test hashes a CRLF checkout and checks that changing `.gitattributes` `eol` changes the hash. For the same reason
+  test hashes a CRLF checkout and checks that changing `.gitattributes` `eol` changes the hash
+  (`tests/windows_runners.rs`, #302). For the same reason
   the planner (on Linux) leaves Windows jobs out and they check their own pass; mockci's checkout uses
   `core.autocrlf=true` on a `windows-*` runner, so a test catches a Windows job hashed anywhere but on Windows. cigen's
   own `*.sh` files are LF on Windows checkouts too (`.gitattributes`), so `install.sh` runs under Git Bash there.
@@ -1413,15 +1436,14 @@ its own PR after 0.2.1, and zizmor joins the `lint` job with an ignore list that
 
 ### Actions pinned to commits
 
-- One table in the GitHub provider names every action cigen writes itself (checkout, the skip cache's restore and
-  save, the artifact steps the install job uses): the full commit SHA, with the release tag beside it
-  (`actions/checkout@<sha> # <tag>` in the generated output, written as a YAML comment). Modules keep their own pins
-  and move into the same table, so one place lists every action cigen emits.
-- Renovate (or Dependabot) keeps the table current, from the tag in the comment, with a 7-day cooldown
-  (`minimumReleaseAge`, or Dependabot's `cooldown`), so a release that's withdrawn within a week never lands.
-- A test generates every fixture and fails on any `uses:` cigen wrote that isn't a full commit SHA. A user's own
-  `uses:` stays as written: cigen doesn't rewrite them, and zizmor on the user's side reports them.
-- Users update pins by upgrading cigen: a cigen release carries the table it was tested with.
+Built (#32 part 1; STATUS.md has the details): one table, `src/actions/action.yml`, pins every action cigen writes,
+Dependabot keeps it current with a 7-day cooldown, a fixture test refuses an unpinned one, and each job's hash covers
+the pins its steps use. Also built (#305): on GitHub Actions `cigen hash` and `cigen plan` check that the checkout left
+`$GITHUB_SHA` with no tracked file changed or hidden from git, and run the job (or plan none) when it didn't
+(`src/checkout_guard.rs`). Planned (#32 part 2): a config that pins or replaces an entry
+(`github: { actions: { <role>: owner/repo@ref } }`), with the ref in the hash of each job that uses it (a tag or branch
+resolved like a user's `uses:`), and, with a replaced cache restore, a skip step that checks the restored marker holds
+the job's hash ([design](https://github.com/DocSpring/cigen/issues/32#issuecomment-7465345289)).
 
 ### Checkouts that don't keep the token
 
@@ -1451,44 +1473,52 @@ its own PR after 0.2.1, and zizmor joins the `lint` job with an ignore list that
 
 ## Order of work
 
-1. Clean up (done December 2026): Woodpecker removed, skip key fixed, deterministic output, golden tests, truthful docs.
-2. The mock CI harness (first version done December 2026: [MOCK_CI.md](MOCK_CI.md)).
-3. One schema in two layouts (above), then automatically derived inputs, then modules.
-4. The planner job for GitHub Actions and the pass-record store trait (GitHub cache, Redis, S3, VisualCI): see "The
-   planner and pass-record stores" for the design and its migration steps.
-5. Agent tools: `plan`, `explain`, `expand`, the published schema, JSON errors.
-6. First users: cigen's own CI on GitHub Actions, then VisualCI on Blacksmith.
-7. The hosted pass-record API in VisualCI.
-8. A redesigned homepage on cigen.dev with docs at `/docs/`, agent-friendly throughout.
-9. CircleCI parity, then other projects.
+Done or nearly done (December 2026): the clean-up, the mock CI harness, one schema in two layouts, derived inputs and
+the first modules, the GitHub planner, the agent tools, cigen's own CI, CircleCI parity for skipping.
+
+Next, in this order of weight (the pillars in "What cigen is"):
+
+1. **DocSpring's own CI generated by cigen.** Convert DocSpring's CircleCI pipeline to a `.cigen/` config in the
+   DocSpring repository (privately, on a branch there), close each gap in cigen with a general feature here, and keep
+   going until cigen's output can replace the hand-written generator. The gap list lives in the DocSpring repository,
+   never here.
+2. **Other complex projects.** Convert large public projects' CI (monorepos, matrices, several languages) and measure
+   the config saved, alongside the minutes. A module that's missing (Python, #310) comes before more skipping work.
+3. **Fast defaults.** Efficient checkouts for every generated job; the self-hosted runner local clone (module plus
+   guide); module caches reviewed against current best practice.
+4. **`cigen analyze`**, the best-practices linter: the community rule set (detections and the changes an agent
+   applies, as data, with a contribution guide), JSON output an agent acts on, and a scheduled CI job that updates
+   cigen and reports new suggestions.
+5. **Skipping correctness** stays a standing rule, not a roadmap item: every hash or skip change needs a test that
+   changes an input and asserts the job runs.
 
 ## Provider-neutral triggers (#36)
 
 A workflow's `triggers:` (`pushes`, `tags`, `pull_requests`, `schedules`, `manual`) renders for each provider. Built:
 GitHub's filter patterns as one matcher (`crates/filterpattern`, shared with mockci and replay); the GitHub rendering,
-as the workflow's `on:`; and on CircleCI, `pushes`, `pull_requests` (any branch, with base branches a warning) and
-`manual` (`run_<workflow>`) as the continued workflow's `when:`. To check on real CircleCI: that a continued config
-whose every workflow's `when` is false is accepted (a push to a branch no workflow takes), and that `matches` takes
-the `(?s:...)` groups. Next:
+as the workflow's `on:`; and on CircleCI, `pushes`, `pull_requests` (any branch, with base branches a warning),
+`manual` (`run_<workflow>`) and `schedules` (by `scheduled_pipeline_signal`) as the continued workflow's `when:`. To
+check on real CircleCI: that a continued config whose every workflow's `when` is false is accepted (a push to a branch
+no workflow takes), that `matches` takes the `(?s:...)` groups, and what a schedule name with a quote in it does to a
+`when` that compares `<< pipeline.schedule.name >>` (CircleCI pastes the name in raw; a config that no longer parses
+fails the pipeline, which runs nothing rather than skipping). Next:
 
-1. CircleCI schedules on top of `scheduled_pipeline_signal` (#121): with `pipeline.schedule.name`, a schedule matches
-   its `name`; with `pipeline.trigger.type`, two workflows with different schedules are an error; with `none`,
-   `schedules` is an error. A workflow with `triggers:` and no schedules gets `not scheduled`. cigen can't create a
-   CircleCI schedule (they live in the project's settings).
-2. CircleCI tags: a tag pipeline runs a job only when its `filters` take tags, the setup job's and every continued
-   job's, so `tags` needs tag filters on them, `matches` on `<< pipeline.git.tag >>`, and a cache and pass scope for
-   tag pipelines (their branch is empty). mockci refuses a tag push on CircleCI until it models that.
+1. CircleCI tags: a tag pipeline runs a job only when its `filters` take tags, the setup job's and every continued
+   job's, so `tags` needs tag filters on them and `matches` on `<< pipeline.git.tag >>`. A tag pipeline's branch is
+   empty, and the setup job's cache and pass lookups are scoped by branch, so tag pipelines need a scope of their own
+   before they can skip, or must never skip. mockci refuses a tag push on CircleCI until it models that.
 
 ## Not building
 
-Runners or compute, Docker layer or dependency caches, build-artifact caches, test selection inside a job, test
-analytics, flaky-test tracking, merge queues, local CI runners, or a CI platform of our own.
+Runners or compute (cigen configures self-hosted runners' checkouts, but doesn't run machines), a cache service of our
+own (modules configure existing caches), test selection inside a job, test analytics, flaky-test tracking, merge
+queues, local CI runners, or a CI platform of our own.
 
 ## DocSpring
 
 cigen began as an attempt to extract and open source DocSpring's Ruby CircleCI generator, which already does
 content-hash skipping in a setup workflow, automatic job fingerprints, skip reports and contract tests. That generator
-is the design reference for cigen's skipping. DocSpring migrates last, and only if cigen beats its generator on merit,
-but everything is built so that migration stays possible: CircleCI setup workflows and continuations, generation-time
+is the design reference for cigen's skipping. Generating DocSpring's own pipeline is now the first goal (see "Order of
+work"), so everything must fit the model: CircleCI setup workflows and continuations, generation-time
 conditions, approval jobs, multi-architecture jobs, self-hosted runner routing and per-job contexts must all fit the
 model. DocSpring's configuration is private: describe ideas from it, never copy its code or config into this repo.

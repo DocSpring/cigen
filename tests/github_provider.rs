@@ -28,7 +28,7 @@ fn steps(workflow: &Value, job: &str) -> Vec<Value> {
         .as_sequence()
         .unwrap()
         .iter()
-        .filter(|step| step.get("uses").and_then(Value::as_str) != Some("actions/checkout@v4"))
+        .filter(|step| step.get("uses").and_then(Value::as_str) != Some(cigen::actions::CHECKOUT))
         .cloned()
         .collect()
 }
