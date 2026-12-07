@@ -152,10 +152,15 @@ fn base_of(absolute: &Path, relative: &Path) -> PathBuf {
     base
 }
 
-/// File digests kept between runs, keyed by path and checked against size and mtime.
+/// File digests kept between runs, keyed by path and checked against size and mtime. A key is
+/// the file's absolute path under the checkout's root, not its path relative to it: a cache two
+/// checkouts share (a `--cache` outside the checkout, such as `/tmp`) would otherwise give one
+/// checkout's digest to a file of the other with the same path, size and mtime, a false skip.
 #[derive(Default)]
 pub struct HashCache {
     path: PathBuf,
+    /// The checkout's root, as `std::fs::canonicalize` gives it.
+    root: PathBuf,
     entries: BTreeMap<String, CacheEntry>,
 }
 
@@ -167,7 +172,10 @@ struct CacheEntry {
 }
 
 impl HashCache {
-    pub fn load(path: &Path) -> Result<Self> {
+    /// The cache at `path`, for files under `root`.
+    pub fn load(path: &Path, root: &Path) -> Result<Self> {
+        let root = fs::canonicalize(root)
+            .with_context(|| format!("Failed to resolve {}", root.display()))?;
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent).with_context(|| {
                 format!("Failed to create cache directory {}", parent.display())
@@ -185,14 +193,14 @@ impl HashCache {
 
         Ok(Self {
             path: path.to_path_buf(),
+            root,
             entries,
         })
     }
 
     fn lookup(&self, relative: &Path, metadata: &fs::Metadata) -> Result<Option<Vec<u8>>> {
         let (modified, size) = signature(metadata);
-        let key = crate::pathspec::slash(relative);
-        if let Some(entry) = self.entries.get(&key)
+        if let Some(entry) = self.entries.get(&self.key(relative))
             && entry.modified == modified
             && entry.size == size
         {
@@ -204,13 +212,18 @@ impl HashCache {
     fn store(&mut self, relative: &Path, metadata: &fs::Metadata, hash: &[u8]) {
         let (modified, size) = signature(metadata);
         self.entries.insert(
-            crate::pathspec::slash(relative),
+            self.key(relative),
             CacheEntry {
                 modified,
                 size,
                 hash: hex::encode(hash),
             },
         );
+    }
+
+    /// `relative`'s key: its absolute path under the root.
+    fn key(&self, relative: &Path) -> String {
+        self.root.join(relative).to_string_lossy().into_owned()
     }
 
     fn save(self) -> Result<()> {

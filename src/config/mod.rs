@@ -9,11 +9,13 @@ mod layout;
 mod lower;
 mod matrix_values;
 mod modules;
+mod narrow;
 mod parse;
 mod planner_runner;
 mod services;
 mod skip_mode;
 pub(crate) mod suggest;
+pub mod templates;
 pub mod triggers;
 mod workflow_runner;
 
@@ -53,7 +55,7 @@ pub fn find(project_dir: &Path) -> Result<PathBuf, ConfigError> {
 /// holds config files.
 fn holds_split_config(dir: &Path) -> bool {
     dir.join("config.yml").is_file()
-        || ["config", "commands", "workflows"]
+        || ["config", "commands", "templates", "workflows"]
             .iter()
             .any(|part| dir.join(part).is_dir())
 }

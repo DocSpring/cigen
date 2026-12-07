@@ -58,10 +58,7 @@
       "description": "Named groups of inputs. Jobs and other groups reference them as `@name`.",
       "type": "object",
       "additionalProperties": {
-        "type": "array",
-        "items": {
-          "type": "string"
-        }
+        "$ref": "#/$defs/InputList"
       },
       "default": {}
     },
@@ -103,6 +100,14 @@
       "description": "Service containers jobs can name, passed to the provider as written",
       "type": "object",
       "additionalProperties": true,
+      "default": {}
+    },
+    "templates": {
+      "description": "Job templates, by name: settings several jobs share, which a job takes with `extends:`",
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/JobTemplate"
+      },
       "default": {}
     },
     "unclaimed": {
@@ -250,6 +255,23 @@
         }
       ]
     },
+    "InputList": {
+      "description": "How it's written in YAML.",
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        {
+          "$ref": "#/$defs/Split"
+        }
+      ]
+    },
     "InstallJob": {
       "type": "object",
       "properties": {
@@ -295,7 +317,9 @@
             "object",
             "null"
           ],
-          "additionalProperties": true,
+          "additionalProperties": {
+            "$ref": "#/$defs/PassedOnValue"
+          },
           "default": null
         },
         "circleci": {
@@ -304,7 +328,9 @@
             "object",
             "null"
           ],
-          "additionalProperties": true
+          "additionalProperties": {
+            "$ref": "#/$defs/PassedOnValue"
+          }
         },
         "env": {
           "description": "Environment variables: text, numbers or booleans, each passed on as text",
@@ -314,13 +340,19 @@
           },
           "default": {}
         },
+        "extends": {
+          "description": "Job templates (top-level `templates:`) whose settings the job starts from, in order: a\nlater one's value wins, and the job's own wins over all of them. Loading merges them in,\nso the job is hashed as merged; the names alone aren't hashed.",
+          "$ref": "#/$defs/OneOrMany"
+        },
         "github": {
           "description": "Keys passed untouched to the GitHub Actions job",
           "type": [
             "object",
             "null"
           ],
-          "additionalProperties": true
+          "additionalProperties": {
+            "$ref": "#/$defs/PassedOnValue"
+          }
         },
         "image": {
           "description": "Docker image or runner label (e.g. \"rust:latest\", \"ubuntu-latest\")",
@@ -328,8 +360,8 @@
           "default": "ubuntu-latest"
         },
         "inputs": {
-          "description": "What the job's result depends on: globs, or `@group` references to `input_groups`",
-          "$ref": "#/$defs/OneOrMany"
+          "description": "What the job's result depends on: globs, or `@group` references to `input_groups`, or\n`{ include: [...], exclude: [...] }`",
+          "$ref": "#/$defs/InputList"
         },
         "matrix": {
           "description": "Matrix build configuration",
@@ -388,6 +420,14 @@
           "items": {
             "$ref": "#/$defs/Step"
           }
+        },
+        "toolchains": {
+          "description": "The toolchains this job uses, each one of go, java, node, php, python, ruby, rust,\nterraform. The job then hashes the lockfiles and pins of only these, its modules' and\nthose whose commands its steps name. You vouch for the list: if a script, hook, alias or\ntool the job runs uses another toolchain (a package script that runs `cargo`), the job\nskips when that toolchain's lockfile changes. Without the key a job hashes every\ntoolchain's.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1
         }
       },
       "additionalProperties": false
@@ -416,6 +456,122 @@
           }
         }
       ]
+    },
+    "JobTemplate": {
+      "description": "A job template: the job settings it shares. `needs`, `matrix` and `steps` stay in each job.",
+      "type": "object",
+      "properties": {
+        "after": {
+          "description": "Jobs it runs after, added to the job's own",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/OneOrMany"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "always_run": {
+          "description": "Run on every push",
+          "type": "boolean"
+        },
+        "artifacts": {
+          "description": "Artifacts: set in one place only (the template or the job)",
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "$ref": "#/$defs/Artifact"
+          }
+        },
+        "checkout": {
+          "description": "Checkout overrides, merged by key",
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": {
+            "$ref": "#/$defs/PassedOnValue"
+          }
+        },
+        "circleci": {
+          "description": "Keys passed to the CircleCI job, merged by key",
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": {
+            "$ref": "#/$defs/PassedOnValue"
+          }
+        },
+        "env": {
+          "description": "Environment variables, merged by name: a job's own (or a later template's) value wins",
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": {
+            "$ref": "#/$defs/EnvValue"
+          }
+        },
+        "github": {
+          "description": "Keys passed to the GitHub Actions job, merged by key",
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": {
+            "$ref": "#/$defs/PassedOnValue"
+          }
+        },
+        "image": {
+          "description": "The image or runner label, which the job's own replaces",
+          "type": "string"
+        },
+        "inputs": {
+          "description": "Inputs every job that extends it hashes, added to the job's own",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/OneOrMany"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "modules": {
+          "description": "Modules: set in one place only (the template or the job)",
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "$ref": "#/$defs/ModuleUse"
+          }
+        },
+        "runner_platform": {
+          "description": "GitHub only: the platform when `runs-on` is an expression",
+          "type": "string"
+        },
+        "services": {
+          "description": "Service containers, added to the job's own",
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          }
+        },
+        "skip": {
+          "description": "`in_job` takes the job out of its workflow's planner",
+          "$ref": "#/$defs/SkipMode"
+        }
+      },
+      "additionalProperties": false,
+      "minProperties": 1
     },
     "MatrixScalar": {
       "description": "One matrix value: a string, a boolean or a number, kept as written so an expression compares\nit as a provider matrix would (`!matrix.experimental` with `false` is true).",
@@ -677,6 +833,12 @@
         }
       },
       "additionalProperties": false
+    },
+    "PassedOnValue": {
+      "description": "Passed on as written: any value but empty (null)",
+      "not": {
+        "type": "null"
+      }
     },
     "PlannerConfig": {
       "description": "The planner's and the gate's settings, at the top level (every workflow) or on a workflow.",
@@ -964,6 +1126,32 @@
           "const": "planner"
         }
       ]
+    },
+    "Split": {
+      "description": "`{ include: [...], exclude: [...] }`.",
+      "type": "object",
+      "properties": {
+        "exclude": {
+          "description": "Globs whose files are left out of what `include` matches. They never remove a file the\njob's steps name or a module adds. An exclude is your promise that the job doesn't read\nthose files at run time.",
+          "type": [
+            "array",
+            "null"
+          ],
+          "default": null,
+          "items": {
+            "type": "string"
+          }
+        },
+        "include": {
+          "description": "Globs and `@group` references, as in the list form.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false
     },
     "StageDefinition": {
       "type": "object",

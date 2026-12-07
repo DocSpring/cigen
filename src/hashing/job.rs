@@ -35,6 +35,9 @@ pub struct JobHash {
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub pipeline_values: BTreeMap<String, String>,
     pub hash: String,
+    /// The settings the job's templates touched, and where each came from
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub templates: Vec<crate::schema::TemplateOrigin>,
     /// Why the job never skips, though it has a hash: it gets no skip flow (`cigen::skip_flow`),
     /// so it runs on every commit.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -86,6 +89,20 @@ pub struct PatternFiles {
     /// Submodules it counts, each by the commit it's pinned to, sorted
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub submodules: Vec<Submodule>,
+    /// The excludes that apply to it, each with the files it took out of `files` and
+    /// `submodules` (#346)
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub excluded: Vec<ExcludedFiles>,
+}
+
+/// An exclude and what it removed from a pattern's files.
+#[derive(Debug, Clone, Serialize)]
+pub struct ExcludedFiles {
+    pub pattern: String,
+    /// The list it was written in: `@<group>`, or `inputs` for the job's own
+    pub from: String,
+    /// Files and submodule paths it removed, sorted
+    pub files: Vec<String>,
 }
 
 /// A submodule an input counts: its path relative to the project root, and the commit the
@@ -104,6 +121,9 @@ pub struct DerivedInputs {
     pub files: Vec<DerivedFile>,
     /// Patterns of tracked files: those the job's modules contribute, and every `package.json`
     pub patterns: Vec<DerivedPattern>,
+    /// For a job that lists `toolchains`: each toolchain, whether the job hashes its lockfiles and pins, and why
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub toolchains: Vec<crate::inputs::narrow::Choice>,
 }
 
 #[derive(Debug, Serialize)]
@@ -117,6 +137,10 @@ pub struct DerivedPattern {
     /// one
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub submodules: Vec<Submodule>,
+    /// The job's modules, for a pattern from a module: explain names them beside a file an
+    /// exclude covers but can't remove (#346). Not in the JSON.
+    #[serde(skip)]
+    pub modules: Vec<String>,
 }
 
 impl DerivedPattern {
@@ -131,6 +155,7 @@ impl DerivedPattern {
             reason,
             files: found.files,
             submodules: found.submodules,
+            modules: Vec::new(),
         }
     }
 }

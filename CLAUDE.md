@@ -5,19 +5,19 @@ Guidance for coding agents working in this repository. `AGENTS.md` is a symlink 
 ## Read first
 
 - [internal_docs/STATUS.md](internal_docs/STATUS.md): what the code does today, and its known problems.
-- [internal_docs/DIRECTION.md](internal_docs/DIRECTION.md): where cigen is going (an agent-first CI compiler whose job is
-  doing CI best practices for you: less config, fast defaults, an analyzer, and skipping) and the order of work.
+- [internal_docs/DIRECTION.md](internal_docs/DIRECTION.md): where cigen is going (an agent-first CI compiler whose job
+  is doing CI best practices for you: less config, fast defaults, an analyzer, and skipping) and the order of work.
 - [internal_docs/MOCK_CI.md](internal_docs/MOCK_CI.md): mockci, the GitHub Actions simulator the end-to-end skip tests
   run in.
 
-Keep STATUS.md true: when you change behaviour, update it in the same commit. Docs must describe what exists; plans go in
-DIRECTION.md, never in user-facing docs as if they were built.
+Keep STATUS.md true: when you change behaviour, update it in the same commit. Docs must describe what exists; plans go
+in DIRECTION.md, never in user-facing docs as if they were built.
 
 ## Project overview
 
-`cigen` is a Rust CLI that generates CI configuration from a `.cigen/` config. The core (`src/`) loads config, builds the
-job graph and spawns provider plugins (`plugins/provider-github`, `plugins/provider-circleci`) as separate binaries over
-a protobuf stdio protocol (`proto/plugin.proto`). Providers return files, which the core writes.
+`cigen` is a Rust CLI that generates CI configuration from a `.cigen/` config. The core (`src/`) loads config, builds
+the job graph and spawns provider plugins (`plugins/provider-github`, `plugins/provider-circleci`) as separate binaries
+over a protobuf stdio protocol (`proto/plugin.proto`). Providers return files, which the core writes.
 
 ## Git commit rules
 
@@ -66,7 +66,12 @@ passes.
 - **Run git through `cigen::git::command`, in tests too.** Inside a commit hook git sets `GIT_DIR` and
   `GIT_INDEX_FILE`, and a bare `Command::new("git")` inherits them: a test's `git init` and `git config` once rewrote
   the repository's shared config (`core.bare`, a test identity) and committed into the branch being committed to.
-  `tests/git_env_hygiene.rs` fails any file that starts git without clearing its environment.
+  `tests/git_env_hygiene.rs` fails any `Command::new("git")` that doesn't clear its environment, call site by call site.
+- **Worktrees share one `.git/hooks`, so lefthook never installs itself.** Left on, lefthook rewrote the shared hooks
+  whenever a commit ran with a `lefthook.yml` different from the one they came from (a branch older or newer than
+  another worktree's), and a commit in another worktree that ran the hook mid-rewrite failed with a syntax error.
+  `lefthook.yml` sets `no_auto_install: true`. In a new worktree, run `pnpm install --frozen-lockfile` before its first
+  commit: the hook fails, rather than skips, without lefthook in `node_modules` (`scripts/lefthook-rc`).
 - **No tests may depend on `docspring/`.** It's a gitignored symlink to a private repository that only exists on one
   machine.
 
@@ -77,12 +82,13 @@ passes.
 2. Run `task ci` (lint, clippy and test) and make sure it passes with no warnings.
 3. If you changed CI config or generated workflows, run the affected job with `act` (below) before pushing.
 
-Formatting is never a CI check: the commit hook formats staged files (rustfmt for Rust, prettier for YAML and
-Markdown, biome through ultracite for JS, JSON and CSS), fixes their typos (`typos -w`) and stages the result. CI's
-`lint` job checks spelling (typos), workflows (actionlint), changelog fragments (`scripts/changelog check`) and lints the
-scripts in `.github/` (`biome lint`; the hook's `ultracite fix` can't fix a lint error, so it reports one); the docs build checks the site's links offline
-(lychee). `scripts/tool` pins typos, actionlint, lychee and cargo-nextest (CI's test shards), so the hook and CI run the same versions. biome and
-prettier stay until the JS lint and format move to oxlint and oxfmt.
+Formatting is never a CI check: the commit hook formats staged files (rustfmt for Rust, prettier for YAML and Markdown,
+biome through ultracite for JS, JSON and CSS), fixes their typos (`typos -w`) and stages the result. CI's `lint` job
+checks spelling (typos), workflows (actionlint), changelog fragments (`scripts/changelog check`) and lints the scripts
+in `.github/` (`biome lint`; the hook's `ultracite fix` can't fix a lint error, so it reports one); the docs build
+checks the site's links offline (lychee). `scripts/tool` pins typos, actionlint, lychee and cargo-nextest (CI's test
+shards), so the hook and CI run the same versions. biome and prettier stay until the JS lint and format move to oxlint
+and oxfmt.
 
 ## Builds on a remote box
 
@@ -164,5 +170,8 @@ cigen's skipping: describe its ideas, never copy its code or config.
    `tests/docs_examples.rs` fails while a marker remains and `changelog.d/` is empty. Commit the version bump and
    release notes.
 4. Tag with `git tag vX.Y.Z` and push the tag, or run `.github/workflows/release.yml` manually. The workflow builds
-   macOS and Linux archives, publishes a GitHub release, and pushes `docspringcom/cigen:<version>` and `:latest`.
+   macOS and Linux archives, publishes a GitHub release, and pushes `docspringcom/cigen:<version>` and `:latest`. Its
+   `release_build` jobs wait for a green `cigen_gate` on the tagged commit, so tag only a commit that has one. A patch
+   release from a `release/vX.Y.Z` branch: fast-forward the branch to the pull request's head rather than merging with
+   a merge commit, so the commit you tag is the one CI checked (pushes to `release/**` run CI as well).
 5. If `docker/ci-runner/Dockerfile` depends on the version, rebuild and push it with `scripts/build-ci-runner.sh`.

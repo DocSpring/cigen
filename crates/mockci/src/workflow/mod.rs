@@ -45,8 +45,8 @@ pub struct Job {
     /// `timeout-minutes`, as written. mockci doesn't time anything; `Simulator::time_out_during`
     /// says when it runs out.
     pub timeout_minutes: Option<String>,
-    /// True when `strategy.matrix` is set; mockci can parse these but not run them yet.
-    pub has_matrix: bool,
+    /// `strategy`, when it sets a `matrix`: the job runs once per entry (`crate::matrix`).
+    pub strategy: Option<crate::matrix::Strategy>,
     /// Whether the job may request an OIDC token (`id-token: write`, its own or the workflow's).
     pub id_token: bool,
     pub steps: Vec<Step>,
@@ -156,9 +156,25 @@ fn parse_job(id: &str, job: &Yaml) -> Result<Job> {
         bail!("job is not a mapping");
     };
     check_keys(map, JOB_KEYS, "job")?;
-    let has_matrix = map
-        .get("strategy")
-        .is_some_and(|strategy| strategy.get("matrix").is_some());
+    let strategy = match map.get("strategy") {
+        None => None,
+        Some(Yaml::Mapping(strategy)) => {
+            for key in strategy.keys() {
+                let key = key.as_str().unwrap_or_default();
+                if !matches!(key, "matrix" | "fail-fast" | "max-parallel") {
+                    bail!("mockci doesn't model `strategy.{key}`");
+                }
+            }
+            strategy
+                .get("matrix")
+                .map(|matrix| crate::matrix::Strategy {
+                    matrix: matrix.clone(),
+                    fail_fast: strategy.get("fail-fast").cloned(),
+                    max_parallel: strategy.get("max-parallel").cloned(),
+                })
+        }
+        Some(other) => bail!("`strategy` must be a mapping, got {other:?}"),
+    };
     let runs_on = runner_labels(map.get("runs-on").context("job has no `runs-on`")?)?;
     let container = match map.get("container") {
         None => None,
@@ -185,6 +201,9 @@ fn parse_job(id: &str, job: &Yaml) -> Result<Job> {
     if name.as_deref().is_some_and(|name| name.contains("${{")) {
         bail!("mockci doesn't evaluate expressions in a job's `name` yet");
     }
+    if let Some(condition) = optional_scalar(map, "if")? {
+        crate::expr::check_job_condition(&condition).with_context(|| format!("in job `{id}`"))?;
+    }
     for text in string_map(map, "env")?
         .values()
         .chain(string_map(map, "outputs")?.values())
@@ -202,14 +221,27 @@ fn parse_job(id: &str, job: &Yaml) -> Result<Job> {
         outputs: string_map(map, "outputs")?,
         shell: defaults.shell,
         working_directory: defaults.working_directory,
-        continue_on_error: optional_bool(map, "continue-on-error")?,
+        continue_on_error: job_continue_on_error(map)?,
         timeout_minutes: rules::timeout_minutes(map)?,
-        has_matrix,
+        strategy,
         id_token: false,
         steps,
         services: services::parse(map)?,
         environment: rules::environment(map)?,
     })
+}
+
+/// A job's `continue-on-error`. GitHub takes an expression too, most often one that reads the
+/// matrix (`${{ matrix.experimental }}`) so that some entries may fail; mockci takes only true or
+/// false.
+fn job_continue_on_error(map: &Mapping) -> Result<bool> {
+    match map.get("continue-on-error") {
+        Some(Yaml::String(text)) if text.contains("${{") => bail!(
+            "mockci doesn't evaluate an expression in a job's `continue-on-error` (`{text}`), such \
+             as one that lets some entries of a GitHub matrix fail: write true or false"
+        ),
+        _ => optional_bool(map, "continue-on-error"),
+    }
 }
 
 pub(crate) fn parse_step(index: usize, step: &Yaml) -> Result<Step> {

@@ -146,6 +146,29 @@ fn is_known_context(name: &str) -> bool {
     )
 }
 
+/// Every context name `expr` reads, into `found`.
+pub fn contexts(expr: &Expr, found: &mut std::collections::BTreeSet<String>) {
+    match expr {
+        Expr::Context(name) => {
+            found.insert(name.clone());
+        }
+        Expr::Call(_, args) => args.iter().for_each(|arg| contexts(arg, found)),
+        Expr::Property(target, _)
+        | Expr::FilteredProperty(target, _)
+        | Expr::Filter(target)
+        | Expr::Not(target) => contexts(target, found),
+        Expr::Index(target, index) => {
+            contexts(target, found);
+            contexts(index, found);
+        }
+        Expr::Binary(left, _, right) => {
+            contexts(left, found);
+            contexts(right, found);
+        }
+        Expr::Null | Expr::Bool(_) | Expr::Number(_) | Expr::String(_) => {}
+    }
+}
+
 /// True when the expression calls a status function, which turns off the implicit `success()`.
 pub fn uses_status_function(expr: &Expr) -> bool {
     match expr {

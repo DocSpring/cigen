@@ -1,7 +1,8 @@
-//! A pattern starting with `!` is an exclude in gitignore, but inputs have no excludes yet
-//! (#346): as a pattern of its own it matches nothing, so `['**', '!plugins/**']` would quietly
-//! be the whole repository. It's an error wherever a pattern is written (a job's `inputs`, an
-//! input group, `unclaimed`, `cigen hash --pattern`), and a module never contributes one.
+//! A pattern starting with `!` is an exclude in gitignore, but in a list of inputs it would be a
+//! pattern of its own that matches nothing, so `['**', '!plugins/**']` would quietly be the
+//! whole repository. It's an error wherever a pattern is written (a job's `inputs`, an input
+//! group, `unclaimed`, `cigen hash --pattern`), pointing at the `exclude` key (#346), and a
+//! module never contributes one.
 
 mod support;
 
@@ -36,7 +37,7 @@ fn assert_refused(config: &str, label: &str) {
             stderr.contains("starts with `!`"),
             "{label} {args:?}: {stderr}"
         );
-        assert!(stderr.contains("issues/346"), "{label} {args:?}: {stderr}");
+        assert!(stderr.contains("exclude: ["), "{label} {args:?}: {stderr}");
     }
 }
 
@@ -74,7 +75,7 @@ fn hash_pattern_refuses_a_leading_bang() {
     let dir = tempfile::tempdir().unwrap();
     let (ok, stderr) = run(dir.path(), &["hash", "--pattern", "!plugins/**"]);
     assert!(!ok, "{stderr}");
-    assert!(stderr.contains("issues/346"), "{stderr}");
+    assert!(stderr.contains("exclude: ["), "{stderr}");
 }
 
 /// A `!` that isn't first is an ordinary character, and an anchored `/!x` names a root file

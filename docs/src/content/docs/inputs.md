@@ -78,11 +78,59 @@ Separate directories with `/`, on Windows too. In a glob `\` escapes the next ch
 that doesn't escape a glob character, a `\\`, and any glob with a `\` that matches no files, and suggests the `/`
 spelling.
 
-Inputs have no excludes yet ([#346](https://github.com/DocSpring/cigen/issues/346)). In gitignore a leading `!`
-excludes files, but in `inputs` it would be a glob of its own that matches nothing, so `['**', '!plugins/**']` would
-still hash every file. cigen refuses a glob that starts with `!` in `inputs`, `input_groups` and `unclaimed`. A `!`
-later in a glob is an ordinary character (`docs/!notes.md`), and `/!notes.md` names a root file whose name starts
-with `!`.
+A glob that starts with `!` is an error. In gitignore it would exclude files, but in a list of inputs it would be a
+glob of its own that matches nothing. Use an [exclude](#excludes) instead. A `!` later in a glob is an ordinary character
+(`docs/!notes.md`), `[!x]` is a negated character class, and `/!notes.md` names a root file whose name starts with `!`.
+
+## Excludes
+
+**An exclude is your promise that the job doesn't read those files at run time.** cigen keeps only what it can see the
+job read: files its steps name, what its modules add, lockfiles and toolchain pins. Everything else an exclude covers
+leaves the hash, and a change there skips the job.
+
+Write `inputs` (or an input group) as a mapping of `include` and `exclude` (unreleased, on main):
+
+```yaml
+# cigen.yml
+provider: github
+input_groups:
+  # The core: everything but the plugins, themes and docs.
+  core: { include: ['**'], exclude: ['plugins/**', 'themes/**', 'docs/**'] }
+workflows:
+  ci:
+    jobs:
+      core-tests:
+        inputs: ['@core']
+        steps:
+          - run: make test
+      chat-plugin:
+        inputs: { include: ['@core', 'plugins/chat/**'], exclude: ['**/*.md'] }
+        steps:
+          - run: make test-chat
+```
+
+A list's files are its includes' files minus its excludes' files. Excluding everything except a few paths (`**` less
+`plugins/**`) is safer than listing what's left: a new top-level directory is an input as soon as it exists, where a
+written-out list would miss it until someone adds it.
+
+- **No order.** An exclude never re-includes, and the order of the globs means nothing.
+- **Scope.** An exclude applies to everything in the list it's written in. A group's exclude removes files only from
+  that group's includes, so `['@core', 'plugins/chat/**']` keeps `plugins/chat/`. A job's exclude removes files from
+  everything the job declares, its groups included.
+- **Derived inputs stay.** An exclude never removes a file a step names, a file a module adds, a lockfile or a
+  toolchain pin. `cigen explain` marks such a file "inside an exclude, kept".
+- **Submodules.** An exclude drops a submodule's pin only when it covers the submodule's path (`vendor/lib` or
+  `vendor/**`), never by reaching inside it.
+- **Hashes.** `inputs: [a]` and `inputs: { include: [a] }` hash alike, so moving to the mapping reruns nothing. Adding,
+  removing or editing an exclude reruns the job once.
+- **Errors.** An empty `include`, an empty `exclude`, an exclude that's also an include, a `@group` or a leading `!` in
+  `exclude`, and any other key in the mapping.
+- **Warnings** (`cigen validate` and `cigen generate`): an exclude that removes nothing (a typo or a stale path), excludes
+  that remove every file an input matches, and an exclude that covers a file the job derives.
+
+`cigen explain` shows each include's file count after its excludes, then each exclude, where it was written and how many
+files it removed. The JSON gives every pattern an `excluded` list of `{pattern, from, files}`. `cigen unclaimed` reports
+a file every job excludes.
 
 ## `input_groups`
 
@@ -329,10 +377,21 @@ file an inline `python -c` or `awk` program opens), list it.
   makes the job always run, a `curl … | sh` installer included: a remote script is an input cigen can't hash. Download a
   pinned file, check its checksum and run it, or run a script from the repository, to let the job skip.
 - A value cigen knows is put in before the step is read. A `${{ matrix.<key> }}` whose values are all plain words in the
-  job's `strategy.matrix` (its lists, and `include` entries that set a listed key) is read once with each, as is a cigen
-  command's `<< parameters.x >>` with its default and each call's value, so `sh << parameters.script >>` with a default
-  of `tools/check.sh` follows that script. At most 64 combinations are read; past that, and for a value from `fromJSON`,
-  an expression, or a key only `include` sets, the job always runs.
+  job's `strategy.matrix` (its lists, and `include` entries that set a listed key) is read once with each. A cigen
+  command's `<< parameters.x >>` is read with its default and with each call's value, whatever the value is: one word,
+  several (`extra: ffmpeg libpam-dev`) or none, since cigen puts it in before any shell runs and the result is the
+  text that runs (unreleased, on main). So `sh << parameters.script >>` with a default of `tools/check.sh` follows
+  that script, and an argument that holds shell syntax is read as that syntax. cigen reads the text by calling the
+  same function the provider fills it with: one pass from left to right over the text as written, so a value put in
+  is never read again for templates, and a value ending in a backslash escapes nothing. On GitHub a `\` before `<<`
+  stays and the template after it is filled; on CircleCI, `\<<` is CircleCI's escape and starts no template. On
+  CircleCI, a value that builds a tag (`<` before `< parameters.x >>`) makes the job always run, since nothing shows
+  that CircleCI doesn't fill it again. Only an argument that holds a template itself (`<< pipeline.parameters.x >>`)
+  is a value cigen can't see, and so, for now,
+  are one that forwards a calling command's parameter (`- inner: { x: '<< parameters.y >>' }`), a null (`extra: ~`)
+  and one that holds a heredoc's `<<`: where such a value may name a script, the job always runs. At most 64
+  combinations are read; past that, and for a matrix value from `fromJSON`, an expression, or a key only `include`
+  sets, the job always runs.
 - The steps a [module](/docs/modules/) adds aren't read by the grammar: their text is cigen's own, and every parameter
   that reaches it is checked as a plain value (letters, digits and a few punctuation marks) when you generate, so
   `without: ['x; cd ..']` is an error. The module's parameters and the files it names are in the job's hash.
@@ -365,8 +424,94 @@ file an inline `python -c` or `awk` program opens), list it.
   `rustup toolchain install nightly` in a `run:`, `cargo +${{ matrix.rust }}` with GitHub's own matrix) hashes as the
   words in the step, so a new release doesn't rerun the job. Use the module, in a cigen
   [`matrix:`](/docs/jobs/#matrix) for one toolchain per entry.
-- Toolchain pins and lockfiles go into every job, so a `yarn.lock` change reruns Rust jobs too. Modules will narrow this
-  per toolchain.
+- Toolchain pins and lockfiles go into every job, so a `yarn.lock` change reruns Rust jobs too, unless the job lists
+  its [`toolchains`](#toolchains) (unreleased, on main).
+
+## `toolchains`
+
+This section is new (unreleased, on main). By default every job hashes every toolchain's lockfiles and pins, so a
+`yarn.lock` change reruns a job that only runs `cargo`. A job that lists its toolchains hashes only theirs, and skips
+when another toolchain's lockfile changes.
+
+**You vouch for the list.** cigen doesn't check it: it can't see what a program starts. If a script, hook, alias or
+tool the job runs uses a toolchain the list leaves out, the job skips when that toolchain's lockfile changes, and its
+pass no longer says the build works. Two ways that happens:
+
+- A package script that runs another toolchain. `toolchains: [node]` on a job whose step is `yarn build`, where
+  `package.json` has `"build": "napi build"` and the `napi` CLI runs `cargo`, skips when `Cargo.lock` changes. List
+  `rust` too.
+- A cargo alias. `toolchains: [rust]` on a job whose step is `cargo assets`, where `.cargo/config.toml` has
+  `[alias] assets = "run -p xtask -- assets"` and the `xtask` runs `yarn`, skips when `yarn.lock` changes. List `node`
+  too.
+
+The same goes for a toolchain's own build and test commands, which run the project's code: a `build.rs` that runs
+`yarn`, specs that compile assets with `yarn`, or a `pip install .` whose build backend runs `cargo`. When in doubt,
+leave the key out: the job then hashes every toolchain's files, as before.
+
+```yaml
+# cigen.yml
+provider: github
+
+workflows:
+  ci:
+    jobs:
+      lint_js:
+        image: ubuntu-latest
+        inputs: ['app/javascript/**']
+        toolchains: [node]
+        steps:
+          - run: yarn install --immutable
+          - run: yarn lint
+      assets:
+        image: ubuntu-latest
+        inputs: ['app/**']
+        toolchains: [ruby, node] # bin/rails runs yarn, which cigen can't see
+        steps:
+          - run: bundle install
+          - run: bin/rails assets:precompile
+```
+
+A job with a `toolchains` list hashes the root lockfiles and pins of:
+
+- the toolchains in the list: `go`, `java`, `node`, `php`, `python`, `ruby`, `rust` or `terraform`;
+- the toolchains of its [modules](/docs/modules/) (`rust`, `node`, `ruby`);
+- every toolchain whose command (`yarn`, `bundle`, `cargo`, `python`, …) or setup action (`actions/setup-node`) stands
+  as a word anywhere in its steps, in the commands it uses, in the scripts and local actions those name, and in the
+  root `package.json` scripts it runs. This is a plain text match, so a word in a comment counts too: it can only add a
+  toolchain, never drop one, and it doesn't make up for a short list.
+
+`.tool-versions`, `mise.toml` and `.mise.toml` can pin any tool, so every job hashes them. Every `package.json` and
+`package.json`'s `packageManager` belong to `node`: a job whose list leaves `node` out doesn't hash them. The list
+changes only the root files listed under [derived inputs](#derived-inputs): a module still hashes its own lockfile at
+its `path`, and what a job `needs` is hashed as before.
+
+The commands and actions that count for each toolchain:
+
+| Toolchain   | Words                                                                                                                                                |
+| ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `go`        | `go`, `gofmt`, `actions/setup-go`                                                                                                                    |
+| `java`      | `java`, `javac`, `gradle`, `gradlew`, `mvn`, `mvnw`, `actions/setup-java`                                                                            |
+| `node`      | `node`, `npm`, `npx`, `pnpm`, `pnpx`, `yarn`, `bun`, `bunx`, `corepack`, `actions/setup-node`, `oven-sh/setup-bun`, `pnpm/action-setup`              |
+| `php`       | `php`, `composer`                                                                                                                                    |
+| `python`    | `python`, `python2`, `python3`, `pip`, `pip3`, `pipenv`, `poetry`, `uv`, `uvx`, `pytest`, `tox`, `nox`, `actions/setup-python`, `astral-sh/setup-uv` |
+| `ruby`      | `ruby`, `gem`, `bundle`, `bundler`, `rake`, `rails`, `rspec`, `rubocop`, `ruby/setup-ruby`                                                           |
+| `rust`      | `cargo`, `cargo-*`, `rustc`, `rustfmt`, `rustup`, `dtolnay/rust-toolchain`, `Swatinem/rust-cache`, `actions-rust-lang/setup-rust-toolchain`          |
+| `terraform` | `terraform`, `tofu`, `hashicorp/setup-terraform`                                                                                                     |
+
+A tool run by its own name (`eslint .`, `tsc`, `napi`) matches none of these: list its toolchain. A script is followed
+one level: the scan reads `tools/a.sh` when a step names it, but not `tools/b.sh` that `a.sh` runs. A package script's
+`pre` and `post` hooks are read with it.
+
+An empty list, a toolchain listed twice and one cigen doesn't know are errors, and a template can't hold the key.
+Adding, removing or changing the list changes the job's hash, so the job runs once; reordering it doesn't.
+[`cigen explain <job>`](/docs/cli/#cigen-explain) lists each toolchain, whether the job hashes it, and why:
+
+```text
+Toolchains (root lockfiles and pins added to the hash; a file `inputs` or a step names is hashed anyway):
+  node: added, the job's `toolchains`
+  ruby: added, `bundle` in a step
+  rust: not added, narrowed away: no module, `toolchains` entry or command of the job names it
+```
 
 ## Unclaimed files
 
@@ -395,19 +540,31 @@ workflows:
 
 An entry must be a glob: an empty one, an input group (`@name`) or a Windows path (`docs\guide`) is an error.
 
+## Letter case
+
 Globs are case-sensitive on every runner, as git is, so every runner hashes the same files. Windows and macOS open
 `README.MD` when git has `README.md`, so an input spelled in another case would match nothing while the build reads the
-file, and the job would skip when the file changes. A glob that matches no files, but matches some in another case that
-none of the job's other inputs hash, is an error that names git's spelling, when the config loads and when the job
-hashes; a submodule named in another case counts as a file. `['readme.md', 'README.md']` is fine: the second hashes what
-the first misses. An input group no job uses is checked on its own. `cigen generate` warns about files that differ only
-in case where an input matches one (a Windows or macOS checkout keeps only one of them), and about an input that
-matches some files only ignoring case, such as `Split/**` with `split/two.rs`, which a Windows or macOS build reads as
-one directory.
+file, and the job would skip when the file changes. From here to the end of this section is new (unreleased, on main).
+A glob that matches no files, but matches some in another case that none of the job's other inputs hash, is an error
+that names git's spelling, when the config loads and when the job hashes; a submodule named in another case counts as a
+file:
+
+```text
+`README.MD` matches no files, but ignoring case it matches `README.md`: inputs are case-sensitive, on Windows and macOS
+too, so spell it as git does
+```
+
+Fix it by writing the input as git has it (`README.md`), or by renaming the file in git to match the input.
+`['readme.md', 'README.md']` is fine: the second hashes what the first misses. An input group no job uses is checked on
+its own. `cigen generate` warns about files that differ only in case where an input matches one (a Windows or macOS
+checkout keeps only one of them; `inputs_differ_only_in_case`), and about an input that matches some files only
+ignoring case, such as `Split/**` with `split/two.rs`, which a Windows or macOS build reads as one directory
+(`input_matches_more_ignoring_case`).
 
 Case is compared in ASCII only, as git's case-insensitive matching does: `É.md` and `é.md` count as different names, so
-an input in the wrong case of a non-ASCII name isn't caught. Outside a git checkout the check reads the files on disk
-that the project's `.gitignore` files don't ignore; without a `.gitignore`, files under `node_modules/` count too.
+an input in the wrong case of a non-ASCII name isn't caught. Outside a git checkout hashing reads every file on disk, so
+the error does too, ignored ones included (unreleased, on main); the warnings leave out what the project's `.gitignore`
+files ignore, such as `node_modules/`.
 
 ## See a job's hash
 
