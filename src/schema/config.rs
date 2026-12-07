@@ -18,7 +18,7 @@ pub struct CigenConfig {
     pub providers: Vec<String>,
 
     /// Named groups of inputs, referenced from jobs as `@name`
-    pub input_groups: BTreeMap<String, Vec<String>>,
+    pub input_groups: BTreeMap<String, super::InputList>,
 
     /// Globs of files no job needs as an input, on purpose (`cigen unclaimed`)
     pub unclaimed: Vec<String>,
@@ -187,15 +187,30 @@ impl CigenConfig {
     /// unknown group or a cycle, so a reference can never be hashed as a literal pattern.
     pub fn input_group_patterns(&self, name: &str) -> anyhow::Result<Vec<String>> {
         let mut patterns = Vec::new();
-        self.expand_group(name, &mut Vec::new(), &mut patterns)?;
+        for glob in self.input_group_globs(name)? {
+            if !patterns.contains(&glob.pattern) {
+                patterns.push(glob.pattern);
+            }
+        }
         Ok(patterns)
+    }
+
+    /// Each glob of an input group, with the excludes that apply to it: its own group's, and
+    /// those of every group that includes that one on the way down from `name` (a list's
+    /// excludes remove files from everything it declares, groups included). The same glob
+    /// reached with the same excludes is listed once.
+    pub fn input_group_globs(&self, name: &str) -> anyhow::Result<Vec<super::GroupGlob>> {
+        let mut out = Vec::new();
+        self.expand_group(name, &mut Vec::new(), &[], &mut out)?;
+        Ok(out)
     }
 
     fn expand_group(
         &self,
         name: &str,
         stack: &mut Vec<String>,
-        out: &mut Vec<String>,
+        outer: &[super::Excluding],
+        out: &mut Vec<super::GroupGlob>,
     ) -> anyhow::Result<()> {
         if stack.iter().any(|seen| seen == name) {
             stack.push(name.to_string());
@@ -204,17 +219,26 @@ impl CigenConfig {
                 stack.join(" -> ")
             );
         }
-        let entries = self
+        let list = self
             .input_groups
             .get(name)
             .with_context(|| format!("There's no input group named `{name}`"))?;
         stack.push(name.to_string());
-        for entry in entries {
+        let mut excludes = outer.to_vec();
+        excludes.extend(list.exclude.iter().map(|pattern| super::Excluding {
+            pattern: pattern.clone(),
+            from: format!("@{name}"),
+        }));
+        for entry in &list.include {
             match entry.strip_prefix('@') {
-                Some(inner) => self.expand_group(inner, stack, out)?,
+                Some(inner) => self.expand_group(inner, stack, &excludes, out)?,
                 None => {
-                    if !out.contains(entry) {
-                        out.push(entry.clone());
+                    let glob = super::GroupGlob {
+                        pattern: entry.clone(),
+                        excludes: excludes.clone(),
+                    };
+                    if !out.contains(&glob) {
+                        out.push(glob);
                     }
                 }
             }

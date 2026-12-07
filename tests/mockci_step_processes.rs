@@ -3,42 +3,17 @@
 
 mod support;
 
-use std::process::Command;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use support::background::run;
 
-/// Whether process `pid` has exited: no such process, or a zombie no one has reaped yet. In a
-/// container whose PID 1 never reaps the orphans it adopts (GitHub's container jobs run
-/// `tail -f /dev/null` there), a killed process stays a zombie, which `kill -0` still finds.
-fn exited(pid: &str) -> bool {
-    let pid = pid.trim();
-    if let Ok(stat) = std::fs::read_to_string(format!("/proc/{pid}/stat")) {
-        // The state follows the command name, which is in parentheses.
-        return stat
-            .rsplit_once(')')
-            .is_some_and(|(_, rest)| rest.trim_start().starts_with('Z'));
-    }
-    if std::path::Path::new("/proc/self/stat").exists() {
-        return true;
-    }
-    // No /proc (macOS).
-    let output = Command::new("ps")
-        .args(["-o", "stat=", "-p", pid])
-        .output()
-        .unwrap();
-    let stat = String::from_utf8_lossy(&output.stdout);
-    stat.trim().is_empty() || stat.trim_start().starts_with('Z')
-}
+#[path = "../crates/mockci/src/process_watch.rs"]
+mod process_watch;
 
 /// Whether the process whose pid is in `pidfile` is gone within a few seconds (an orphan is
-/// reaped by whatever adopted it).
+/// reaped by whatever adopted it), decided by the one look that ends the wait.
 fn gone(pidfile: &std::path::Path) -> bool {
-    let pid = std::fs::read_to_string(pidfile).unwrap();
-    let deadline = Instant::now() + Duration::from_secs(5);
-    while !exited(&pid) && Instant::now() < deadline {
-        std::thread::sleep(Duration::from_millis(50));
-    }
-    exited(&pid)
+    process_watch::Watch::new(&std::fs::read_to_string(pidfile).unwrap())
+        .exits_within(Duration::from_secs(5))
 }
 
 #[test]

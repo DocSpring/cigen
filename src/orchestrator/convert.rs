@@ -60,7 +60,7 @@ pub fn config_to_proto(
                 (
                     id.clone(),
                     StringList {
-                        values: values.clone(),
+                        values: values.include.clone(),
                     },
                 )
             })
@@ -162,7 +162,7 @@ fn job_to_proto(
             .provider_block(provider)
             .map(mapping_to_string_map)
             .unwrap_or_default(),
-        source_files: job.inputs.clone(),
+        source_files: job.inputs.include.clone(),
         services: job.services.clone(),
         stage: job.stage.clone().unwrap_or_default(),
         modules_digest: job.modules_digest.clone().unwrap_or_default(),

@@ -70,6 +70,14 @@ pub fn validate_command(args: ValidateArgs) -> Result<bool> {
                         }),
                 )
                 .chain(
+                    cigen::hashing::excludes::warnings(config, &project_root(path))?
+                        .into_iter()
+                        .map(|message| cigen::report::Warning {
+                            code: cigen::hashing::excludes::CODE.to_string(),
+                            message,
+                        }),
+                )
+                .chain(
                     cigen::config::triggers::circleci_warnings(config)
                         .into_iter()
                         .map(|message| cigen::report::Warning {

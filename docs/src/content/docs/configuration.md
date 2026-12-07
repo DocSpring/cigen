@@ -52,6 +52,7 @@ Where each part of the document goes:
 | `.cigen/config.yml`                                            | Top-level keys. Required, with at least `provider`. |
 | `.cigen/config/*.yml`                                          | More top-level keys, merged into `config.yml`.      |
 | `.cigen/commands/<name>.yml`                                   | `commands.<name>`                                   |
+| `.cigen/templates/<name>.yml`                                  | `templates.<name>` (unreleased, on main)            |
 | `.cigen/workflows/<name>.yml` or `workflows/<name>/config.yml` | `workflows.<name>`: the workflow's settings         |
 | `.cigen/workflows/<name>/jobs/<job>.yml`                       | `workflows.<name>.jobs.<job>`                       |
 
@@ -60,8 +61,8 @@ Jobs in subdirectories get ids with a slash: `workflows/ci/jobs/build/compile.ym
 Two rules keep the layouts equivalent:
 
 - A repository with both `cigen.yml` and `.cigen/` is an error. Keep one. A `.cigen/` beside `cigen.yml` counts only
-  if it holds config (`config.yml`, `config/`, `commands/` or `workflows/`): the generated skip steps keep files of
-  their own there (`bin/`, `cache/`, `skip-cache/`).
+  if it holds config (`config.yml`, `config/`, `commands/`, `templates/` (unreleased, on main) or `workflows/`): the
+  generated skip steps keep files of their own there (`bin/`, `cache/`, `skip-cache/`).
 - Every key is defined in one place. Setting the same key in two files is an error that names both files.
 
 ## Strict keys
@@ -154,6 +155,7 @@ steps:
 | `unclaimed`     | Globs of files no job needs, on purpose. See [unclaimed files](/docs/inputs/#unclaimed-files).                                                                                                                                                                                  |
 | `services`      | Service containers jobs can name. See [jobs](/docs/jobs/#services).                                                                                                                                                                                                             |
 | `commands`      | Reusable steps. See [steps and commands](/docs/steps-and-commands/).                                                                                                                                                                                                            |
+| `templates`     | Settings several jobs share, which a job takes with `extends`. See [jobs](/docs/jobs/#templates) (unreleased, on main).                                                                                                                                                         |
 | `cigen_install` | How jobs that skip get cigen. See [skipping](/docs/skipping/#installing-cigen-on-the-runner).                                                                                                                                                                                   |
 | `pass_store`    | Where `skip: planner` workflows keep their passes: an HTTP pass-record store (`url`), or an S3-compatible bucket (`s3`, GitHub Actions only) (unreleased, on main). CircleCI pipelines use `url` too (unreleased, on main). See [skipping](/docs/skipping/#an-http-pass-store). |
 | `planner`       | The runner of every `skip: planner` workflow's planner and gate: `{ runs_on: <label or labels> }`. See [skipping](/docs/skipping/#the-planners-runner) (unreleased, on main).                                                                                                   |
@@ -240,7 +242,9 @@ way to write one that skips a job or reuses a pass, because a commit's subject i
   setup job fails before continuing: commit it with the rest of `.circleci/`. A `.circleci/` older than `.cigen/`
   (a flag-gated job renamed or added and not regenerated) is refused too, the same way, so a gated job never runs
   because `main.yml` didn't know it was one. A scheduled pipeline ignores flags, so failing to read them there
-  fails nothing.
+  fails nothing. One drift isn't caught: with every `run_if_flag` removed from `.cigen/` and both `main.yml`'s
+  regeneration and `ungated.yml` missing (deleted by hand), nothing says which of `main.yml`'s jobs were gated, so they
+  run as ordinary jobs (unreleased, on main).
 - **A message that starts with a blank line** (git removes one unless it's committed with `--cleanup=verbatim`) has
   an empty first line, so no flag is found in it.
 

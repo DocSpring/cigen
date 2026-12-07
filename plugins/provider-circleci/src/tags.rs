@@ -1,33 +1,12 @@
 //! CircleCI 2.1 reads `<<` in any string as the start of a tag (`<< pipeline.git.branch >>`,
 //! `<< parameters.x >>`). A literal `<<`, such as a shell heredoc (`cat <<EOF`), fails the
 //! pipeline with "Unclosed '<<' tag" unless it's written `\<<`. This finds those before
-//! CircleCI does.
+//! CircleCI does, with the scanner the skip reader fills a command's text with
+//! (`cigen::templates`).
 
 use anyhow::{Result, bail};
+use cigen::templates::untagged;
 use serde_yaml::Value;
-
-/// Whether `text`, which starts with `<<`, opens a tag CircleCI expands: a pipeline value, a
-/// parameter or a matrix value (`<< pipeline.git.branch >>`), or `<<include(file)>>`.
-fn is_tag(text: &str) -> bool {
-    let rest = text[2..].trim_start();
-    let rest = if let Some(after) = rest.strip_prefix("include(") {
-        match after.find(')') {
-            Some(close) => &after[close + 1..],
-            None => return false,
-        }
-    } else if ["pipeline.", "parameters.", "matrix."]
-        .iter()
-        .any(|prefix| rest.starts_with(prefix))
-    {
-        let name = rest
-            .find(|c: char| !(c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-')))
-            .unwrap_or(rest.len());
-        &rest[name..]
-    } else {
-        return false;
-    };
-    rest.trim_start().starts_with(">>")
-}
 
 /// Fails on the first string in `config` (the generated `file`) with a `<<` that is neither
 /// escaped nor a tag.
@@ -68,21 +47,6 @@ fn walk(value: &Value, path: &mut Vec<String>, file: &str) -> Result<()> {
         Value::Null | Value::Bool(_) | Value::Number(_) => {}
     }
     Ok(())
-}
-
-/// Where the first `<<` that isn't `\<<` and doesn't open a tag starts.
-fn untagged(text: &str) -> Option<usize> {
-    let mut from = 0;
-    while let Some(found) = text[from..].find("<<") {
-        let at = from + found;
-        let escaped = text[..at].ends_with('\\');
-        if !escaped && !is_tag(&text[at..]) {
-            return Some(at);
-        }
-        // `<<<` is a `<<` followed by `<`: step past both characters of this one.
-        from = at + 2;
-    }
-    None
 }
 
 #[cfg(test)]

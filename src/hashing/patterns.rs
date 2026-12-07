@@ -1,11 +1,12 @@
 //! Pattern digests for job hashes: each pattern listed and hashed once per run.
 
 use super::files::FileHasher;
-use super::job::{PatternFiles, Submodule};
-use crate::pathspec::{list_derived, list_inputs, submodule_pins};
+use super::job::{ExcludedFiles, PatternFiles, Submodule};
+use crate::pathspec::{list_derived, list_files, list_inputs, submodule_pins};
+use crate::schema::Excluding;
 use anyhow::Result;
 use sha2::{Digest, Sha256};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 /// Which submodules a pattern counts.
@@ -56,11 +57,70 @@ impl PatternHasher {
             Reach::IntoSubmodules => list_inputs(base_dir, pattern)?,
             Reach::Literal => list_derived(base_dir, pattern)?,
         };
+        let result = self.digest(pattern, &matched, base_dir, files)?;
+        self.done.insert(key, result.clone());
+        Ok(result)
+    }
+
+    /// [`hash`](Self::hash) for a pattern the user wrote, less what `excludes` match (#346).
+    /// An exclude matches as `list_files` does, so it drops a submodule only when it matches
+    /// the submodule's own path or a directory above it, never by reaching inside. With no
+    /// excludes it is `hash`, digest and all.
+    pub(super) fn hash_excluding(
+        &mut self,
+        pattern: &str,
+        excludes: &[Excluding],
+        base_dir: &Path,
+        files: &mut FileHasher,
+    ) -> Result<(Vec<u8>, PatternFiles)> {
+        if excludes.is_empty() {
+            return self.hash(pattern, Reach::IntoSubmodules, base_dir, files);
+        }
+        let mut matched = list_inputs(base_dir, pattern)?;
+        let mut removed = Vec::new();
+        for exclude in excludes {
+            let out: BTreeSet<PathBuf> = list_files(base_dir, &exclude.pattern)?
+                .into_iter()
+                .collect();
+            let took = matched
+                .iter()
+                .filter(|rel| out.contains(*rel))
+                .map(|rel| crate::pathspec::slash(rel))
+                .collect();
+            matched.retain(|rel| !out.contains(rel));
+            removed.push(ExcludedFiles {
+                pattern: exclude.pattern.clone(),
+                from: exclude.from.clone(),
+                files: took,
+            });
+        }
+        let (digest, mut found) = self.digest(pattern, &matched, base_dir, files)?;
+        found.excluded = removed;
+        // The excludes are hashed too, so lists that leave the same files but say different
+        // things don't share a digest.
+        let mut aggregate = Sha256::new();
+        aggregate.update(&digest);
+        for exclude in excludes {
+            aggregate.update(b"exclude\0");
+            aggregate.update(exclude.pattern.as_bytes());
+            aggregate.update([0u8]);
+        }
+        Ok((aggregate.finalize().to_vec(), found))
+    }
+
+    /// The digest of `matched`, the files and submodules `pattern` stands for.
+    fn digest(
+        &mut self,
+        pattern: &str,
+        matched: &[PathBuf],
+        base_dir: &Path,
+        files: &mut FileHasher,
+    ) -> Result<(Vec<u8>, PatternFiles)> {
         let mut aggregate = Sha256::new();
         if matched.is_empty() {
             aggregate.update(b"empty");
         }
-        for rel in &matched {
+        for rel in matched {
             let digest = files.hash_file(&base_dir.join(rel), rel)?;
             aggregate.update(crate::pathspec::slash(rel).as_bytes());
             aggregate.update([0u8]);
@@ -75,8 +135,9 @@ impl PatternHasher {
             pattern: pattern.to_string(),
             files: Vec::new(),
             submodules: Vec::new(),
+            excluded: Vec::new(),
         };
-        for rel in &matched {
+        for rel in matched {
             let path = crate::pathspec::slash(rel);
             match pins.get(rel) {
                 Some(pin) => found.submodules.push(Submodule {
@@ -86,8 +147,6 @@ impl PatternHasher {
                 None => found.files.push(path),
             }
         }
-        let result = (aggregate.finalize().to_vec(), found);
-        self.done.insert(key, result.clone());
-        Ok(result)
+        Ok((aggregate.finalize().to_vec(), found))
     }
 }
