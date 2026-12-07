@@ -6,7 +6,6 @@
 #![cfg(unix)]
 
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::process::Command;
 
@@ -33,9 +32,9 @@ fn calls(args: &[&str], kind_known: bool) -> (Vec<String>, String) {
         "true"
     };
     let fake = dir.path().join("fleetlayer");
-    fs::write(
+    cigen_mockci::write_executable(
         &fake,
-        format!(
+        &format!(
             "#!/bin/sh\necho \"$1 $2 $3\" >> '{log}'\n\
              case \"$2 $3\" in\n\
              'list '*) echo 'local-kind: 0 of 1 slots held'; {known} ;;\n\
@@ -45,7 +44,6 @@ fn calls(args: &[&str], kind_known: bool) -> (Vec<String>, String) {
         ),
     )
     .unwrap();
-    fs::set_permissions(&fake, fs::Permissions::from_mode(0o755)).unwrap();
     let checkout = dir.path().join("checkout");
     fs::create_dir(&checkout).unwrap();
     let init = isolated(&mut Command::new("git"))

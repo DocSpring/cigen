@@ -34,6 +34,8 @@ pub(crate) struct Context<'a> {
     pub(crate) pass_store: Option<PassStore>,
     /// Each workflow's `planner: { runs_on }` labels, from the core (empty for none sent).
     pub(crate) planner_runners: BTreeMap<String, Vec<String>>,
+    /// `act: { node: true }`: jobs whose actions need Node install it under `act`.
+    pub(crate) act_node: bool,
 }
 
 /// `pass_store:` from the config.
@@ -156,6 +158,7 @@ impl<'a> Context<'a> {
             );
         }
         Ok(Self {
+            act_node: schema.act_node,
             commands: &schema.commands,
             services,
             workflow_defaults: raw,

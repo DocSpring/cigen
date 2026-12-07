@@ -33,8 +33,8 @@ fn release_of(asset: &str, binaries: &[&str]) -> TempDir {
     let staging = tempdir().unwrap();
     for name in binaries {
         let path = staging.path().join(name);
-        fs::write(&path, format!("#!/bin/sh\necho \"{name} 9.9.9\"\n")).unwrap();
-        fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+        cigen_mockci::write_executable(&path, &format!("#!/bin/sh\necho \"{name} 9.9.9\"\n"))
+            .unwrap();
     }
     let dir = tempdir().unwrap();
     let archive = dir.path().join(asset);
@@ -90,16 +90,14 @@ fn install_with_stubs(
     let stubs = tempdir().unwrap();
     for (name, body) in extra {
         let path = stubs.path().join(name);
-        fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
-        fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+        cigen_mockci::write_executable(&path, &format!("#!/bin/sh\n{body}\n")).unwrap();
     }
     let uname = stubs.path().join("uname");
-    fs::write(
+    cigen_mockci::write_executable(
         &uname,
-        format!("#!/bin/sh\nif [ \"$1\" = -s ]; then echo {system}; else echo x86_64; fi\n"),
+        &format!("#!/bin/sh\nif [ \"$1\" = -s ]; then echo {system}; else echo x86_64; fi\n"),
     )
     .unwrap();
-    fs::set_permissions(&uname, fs::Permissions::from_mode(0o755)).unwrap();
     let path = format!(
         "{}:{}",
         stubs.path().display(),

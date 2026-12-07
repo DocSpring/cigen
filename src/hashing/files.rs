@@ -237,3 +237,29 @@ fn signature(metadata: &fs::Metadata) -> (u64, u64) {
         .unwrap_or(0);
     (modified, metadata.len())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::FileHasher;
+    use std::path::Path;
+
+    /// cigen hashes a file's bytes as the checkout has them, so CRLF text hashes differently
+    /// from LF (#302). A Windows checkout has CRLF, and a `.gitattributes` `eol` change changes
+    /// the bytes the build reads: a hash that normalised line endings would miss it, a false
+    /// skip.
+    #[test]
+    fn crlf_and_lf_text_hash_differently() {
+        let dir = tempfile::tempdir().unwrap();
+        let relative = Path::new("notes.txt");
+        let absolute = dir.path().join(relative);
+        std::fs::write(&absolute, "one\ntwo\n").unwrap();
+        let lf = FileHasher::new(None)
+            .hash_file(&absolute, relative)
+            .unwrap();
+        std::fs::write(&absolute, "one\r\ntwo\r\n").unwrap();
+        let crlf = FileHasher::new(None)
+            .hash_file(&absolute, relative)
+            .unwrap();
+        assert_ne!(lf, crlf);
+    }
+}

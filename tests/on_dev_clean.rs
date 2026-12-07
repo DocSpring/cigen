@@ -7,7 +7,6 @@
 #![cfg(unix)]
 
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -161,12 +160,11 @@ fn clean_merged_removes_only_this_machines_finished_and_gone_copies() {
     let bin = dir.path().join("bin");
     fs::create_dir_all(&bin).unwrap();
     let fake = bin.join("fleetlayer");
-    fs::write(
+    cigen_mockci::write_executable(
         &fake,
-        format!("#!/bin/sh\necho \"held #1 x: cigen on-dev: 'true' ({machine}-leased)\"\n"),
+        &format!("#!/bin/sh\necho \"held #1 x: cigen on-dev: 'true' ({machine}-leased)\"\n"),
     )
     .unwrap();
-    fs::set_permissions(&fake, fs::Permissions::from_mode(0o755)).unwrap();
     let said = on_dev(&repo, &home, &bin, &["clean", "--merged"]);
     let unowned = format!("keeping {machine}-unowned on local");
     assert!(said.contains(&unowned), "{said}");
@@ -188,8 +186,7 @@ fn clean_merged_removes_only_this_machines_finished_and_gone_copies() {
     // A sync writes the owner: this machine and the worktree's path. The copy itself doesn't matter
     // here, so a no-op `rsync` stands in (CI's container has none).
     let rsync = bin.join("rsync");
-    fs::write(&rsync, "#!/bin/sh\n").unwrap();
-    fs::set_permissions(&rsync, fs::Permissions::from_mode(0o755)).unwrap();
+    cigen_mockci::write_executable(&rsync, "#!/bin/sh\n").unwrap();
     on_dev(&fresh, &home, &bin, &["sync"]);
     let owner = checkouts.join(format!("{machine}-fresh/.on-dev-owner"));
     let expected = format!("{machine}\n{}\n", fresh.display());

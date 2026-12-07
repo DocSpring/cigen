@@ -8,7 +8,9 @@ use crate::schema::{CigenConfig, Job};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
+mod circleci_windows;
 mod no_inputs;
+pub use circleci_windows::{circleci_windows_jobs, on_circleci_windows, warn_circleci_windows};
 pub use no_inputs::{no_inputs_needs, warn_no_inputs_needs};
 
 /// On CircleCI, a job with `parallelism` records its pass through a recorder job named with this
@@ -42,6 +44,9 @@ pub enum AlwaysRuns {
     /// The job sets `always_run: true`. It still has a hash, so the jobs that need it keep
     /// their skip flows.
     Configured,
+    /// A CircleCI job on a Windows executor: CircleCI hashes it on Linux, where the checkout has
+    /// LF text, while it checks out CRLF (#300).
+    CircleciWindows,
 }
 
 impl fmt::Display for AlwaysRuns {
@@ -57,6 +62,9 @@ impl fmt::Display for AlwaysRuns {
             Self::CheckoutElsewhere(change) => return change.fmt(f),
             Self::ReusableCaller => "it calls a reusable workflow, which cigen doesn't hash",
             Self::Configured => "it sets `always_run`",
+            Self::CircleciWindows => {
+                "it runs on a CircleCI Windows executor, whose CRLF checkout CircleCI's Linux setup job can't hash"
+            }
         })
     }
 }
@@ -101,6 +109,23 @@ impl<'a> SkipFlows<'a> {
         self.needs.get(job_id).into_iter().flatten()
     }
 
+    /// Whether `job_id` needs `need`, directly or through other jobs, as generated.
+    pub(crate) fn waits_for(&self, job_id: &str, need: &str) -> bool {
+        let mut seen = BTreeSet::new();
+        let mut queue = vec![job_id];
+        while let Some(id) = queue.pop() {
+            for next in self.needs_of(id) {
+                if next == need {
+                    return true;
+                }
+                if seen.insert(next.as_str()) {
+                    queue.push(next);
+                }
+            }
+        }
+        false
+    }
+
     /// Whether `job_id` gets a skip flow when generated for `provider`.
     pub fn of(&self, job_id: &str, provider: &str) -> Result<(), AlwaysRuns> {
         self.own(job_id, provider, &mut BTreeSet::new())
@@ -133,6 +158,9 @@ impl<'a> SkipFlows<'a> {
         }
         if job.inputs.is_empty() {
             return Err(AlwaysRuns::NoInputs);
+        }
+        if provider == "circleci" && on_circleci_windows(config, job) {
+            return Err(AlwaysRuns::CircleciWindows);
         }
         // Skipping on what cigen could follow, when a step may run files it couldn't, risks a
         // false skip.

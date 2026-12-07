@@ -44,6 +44,9 @@ pub struct CigenConfig {
     /// The planner's and the gate's settings for every `skip: planner` workflow without its own
     pub planner: Option<super::PlannerConfig>,
 
+    /// Settings for running the generated GitHub workflows with `act`
+    pub act: Option<super::ActConfig>,
+
     /// Top-level keys passed untouched to the GitHub provider
     pub github: Option<Mapping>,
 

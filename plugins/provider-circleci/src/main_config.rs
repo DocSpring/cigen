@@ -124,7 +124,7 @@ pub(crate) fn build_workflow_def(
     let triggers = context
         .triggers
         .get(workflow_id)
-        .map(|triggers| crate::triggers::when(workflow_id, triggers))
+        .map(|triggers| crate::triggers::when(workflow_id, triggers, context.scheduled_signal))
         .transpose()?;
     let when = match (triggers, run_when) {
         (Some(triggers), Some(run_when)) => {

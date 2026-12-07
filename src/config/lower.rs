@@ -35,6 +35,7 @@ pub fn lower(document: &Document) -> Result<CigenConfig, ConfigErrors> {
         cigen_install: top.cigen_install,
         pass_store: top.pass_store,
         planner: top.planner,
+        act: top.act,
         github: top.github,
         circleci: top.circleci,
         ..CigenConfig::default()
