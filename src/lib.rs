@@ -2,6 +2,7 @@ pub mod actions;
 pub mod analyze;
 pub mod checkout_guard;
 pub mod checkout_options;
+pub mod commit_flags;
 pub mod config;
 pub mod gate;
 pub mod generated;

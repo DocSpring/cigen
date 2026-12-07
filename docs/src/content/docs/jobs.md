@@ -52,6 +52,7 @@ workflows:
 | `artifacts`       | Accepted, but neither provider generates anything from it yet.                                                                                                        |
 | `toolchains`      | Hash only the lockfiles and pins of the toolchains listed, the job's modules' and those its steps name. See [inputs](/docs/inputs/#toolchains) (unreleased, on main). |
 | `always_run`      | `true` runs the job on every push, even when nothing it hashes changed. See below (unreleased, on main).                                                              |
+| `run_if_flag`     | CircleCI only: run the job only when the commit sets one of these [flags](/docs/configuration/#commit-flags) (unreleased, on main).                                   |
 | `skip`            | `in_job` takes the job out of its workflow's [planner](/docs/skipping/#the-planner). From 0.2.1.                                                                      |
 | `runner_platform` | GitHub only: the platform of a `runs-on` cigen can't resolve. See [`image`](#image) (unreleased, on main).                                                            |
 | `github`          | Job keys passed to GitHub untouched: `timeout-minutes`, `if`, `outputs`, `strategy`, `environment`.                                                                   |
@@ -444,8 +445,8 @@ A map or list left empty (`env:` with nothing under it, `env: {}` or `inputs: []
 templates set. An entry left empty inside a map (`github: { timeout-minutes: }`) is an error, in a job or a template,
 and so is an empty `image`, `runner_platform`, `always_run` or `skip` (`skip:`, `skip: ~`) in a template or a job that
 extends one. A job can't clear a setting its templates give it: set the value it should have (`''` for empty text), or
-move the setting out of the template, into the jobs that want it. `needs`, `matrix`, `steps` and `toolchains` stay in
-each job, and a template that has one is an error. A template can't `extends` another: list both in the job. An empty
+move the setting out of the template, into the jobs that want it. `needs`, `matrix`, `steps`, `toolchains` and `run_if_flag`
+stay in each job, and a template that has one is an error. A template can't `extends` another: list both in the job. An empty
 template is an error, and one that no job extends is a warning (`unused_template`). A service or input group a template
 names but the config doesn't define is reported at the template, in its file.
 

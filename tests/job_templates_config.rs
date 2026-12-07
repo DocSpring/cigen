@@ -12,6 +12,7 @@ fn a_template_cant_hold_a_job_only_key() {
         "needs: [build]",
         "matrix: { os: [a, b] }",
         "steps: [{ run: make }]",
+        "run_if_flag: [extra]",
     ] {
         let name = key.split(':').next().unwrap();
         refused(
@@ -156,4 +157,18 @@ fn a_bad_reference_from_a_template_names_the_template_and_its_file() {
             "{text}"
         );
     }
+}
+
+/// A job waits for a flag only where it says so: the template schema has no `run_if_flag`, and
+/// refuses keys it doesn't list.
+#[test]
+fn the_template_schema_refuses_run_if_flag() {
+    let schemas = cigen::schema::json::schemas();
+    let schema: serde_json::Value = serde_json::from_str(&schemas["template.schema.json"]).unwrap();
+    assert!(
+        schema["properties"].get("run_if_flag").is_none(),
+        "{schema}"
+    );
+    assert!(schema["properties"].get("image").is_some(), "{schema}");
+    assert_eq!(schema["additionalProperties"], false, "{schema}");
 }
