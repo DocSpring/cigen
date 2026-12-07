@@ -562,8 +562,9 @@ ignoring case, such as `Split/**` with `split/two.rs`, which a Windows or macOS 
 (`input_matches_more_ignoring_case`).
 
 Case is compared in ASCII only, as git's case-insensitive matching does: `É.md` and `é.md` count as different names, so
-an input in the wrong case of a non-ASCII name isn't caught. Outside a git checkout the check reads the files on disk
-that the project's `.gitignore` files don't ignore; without a `.gitignore`, files under `node_modules/` count too.
+an input in the wrong case of a non-ASCII name isn't caught. Outside a git checkout hashing reads every file on disk, so
+the error does too, ignored ones included (unreleased, on main); the warnings leave out what the project's `.gitignore`
+files ignore, such as `node_modules/`.
 
 ## See a job's hash
 

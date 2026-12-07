@@ -63,7 +63,7 @@ pub struct Job {
 
     /// Checkout configuration overrides (applied to the auto checkout step)
     #[serde(default)]
-    #[schemars(with = "Option<serde_json::Map<String, serde_json::Value>>")]
+    #[schemars(with = "Option<BTreeMap<String, super::passed_on::PassedOnValue>>")]
     pub checkout: Option<BTreeMap<String, Value>>,
 
     /// Job steps
@@ -111,12 +111,12 @@ pub struct Job {
 
     /// Keys passed untouched to the GitHub Actions job
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[schemars(with = "Option<serde_json::Map<String, serde_json::Value>>")]
+    #[schemars(with = "Option<BTreeMap<String, super::passed_on::PassedOnValue>>")]
     pub github: Option<Mapping>,
 
     /// Keys passed untouched to the CircleCI job
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[schemars(with = "Option<serde_json::Map<String, serde_json::Value>>")]
+    #[schemars(with = "Option<BTreeMap<String, super::passed_on::PassedOnValue>>")]
     pub circleci: Option<Mapping>,
 
     /// Where each setting its templates touched came from (set by the loader), for

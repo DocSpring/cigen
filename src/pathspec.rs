@@ -139,14 +139,22 @@ pub fn check_exclude(pattern: &str) -> Result<()> {
 /// Windows' separator), and so is `\\`, a literal `\`, which no file on Windows can have. An
 /// escape that matches nothing is refused by `check_matched`.
 pub fn check_separators(pattern: &str) -> Result<()> {
-    let mut chars = pattern.chars().peekable();
-    while let Some(c) = chars.next() {
+    let mut chars = pattern.char_indices().peekable();
+    // Inside `[...]`, where a leading `!` negates the class.
+    let mut in_class = false;
+    while let Some((at, c)) = chars.next() {
+        match c {
+            '[' => in_class = true,
+            ']' => in_class = false,
+            _ => {}
+        }
         if c != '\\' {
             continue;
         }
-        let escapes = match chars.next() {
-            Some('*') => chars.peek() != Some(&'*'),
+        let escapes = match chars.next().map(|(_, next)| next) {
+            Some('*') => chars.peek().map(|(_, next)| *next) != Some('*'),
             Some('?' | '[' | ']' | '{' | '}') => true,
+            Some('!') => return Err(escaped_bang(pattern, at, in_class)),
             _ => false,
         };
         if !escapes {
@@ -158,6 +166,31 @@ pub fn check_separators(pattern: &str) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// gitignore's `\!` names a file whose name starts with `!`. Here a leading `/` does that, a
+/// `!` anywhere else is ordinary, and in `[...]` a `!` only negates the class when it comes
+/// first: the advice depends on where the `\!` is.
+fn escaped_bang(pattern: &str, at: usize, in_class: bool) -> anyhow::Error {
+    let plain = format!("{}{}", &pattern[..at], &pattern[at + 1..]);
+    if in_class {
+        anyhow::anyhow!(
+            "`{pattern}` escapes `!` in a `[...]` class, which a glob here never needs: a `!` \
+             first in a class negates it, so put the `!` later in the class (`[a!]` matches `a` \
+             or `!`)"
+        )
+    } else if pattern[..at].trim_start_matches('/').is_empty() {
+        anyhow::anyhow!(
+            "`{pattern}` escapes `!`, which a glob here never needs: for a file whose name starts \
+             with `!`, anchor it (`/{}`)",
+            plain.trim_start_matches('/')
+        )
+    } else {
+        anyhow::anyhow!(
+            "`{pattern}` escapes `!`, which a glob here never needs: a `!` after the start of a \
+             glob is an ordinary character (`{plain}`)"
+        )
+    }
 }
 
 /// The root-relative globs `pattern` stands for: the files it matches, and everything under

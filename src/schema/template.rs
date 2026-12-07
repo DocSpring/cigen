@@ -21,12 +21,13 @@ pub struct JobTemplate {
     #[schemars(with = "Option<BTreeMap<String, super::env::EnvValue>>")]
     env: Option<BTreeMap<String, String>>,
     /// Keys passed to the GitHub Actions job, merged by key
-    #[schemars(with = "Option<serde_json::Map<String, serde_json::Value>>")]
+    #[schemars(with = "Option<BTreeMap<String, super::passed_on::PassedOnValue>>")]
     github: Option<Mapping>,
     /// Keys passed to the CircleCI job, merged by key
-    #[schemars(with = "Option<serde_json::Map<String, serde_json::Value>>")]
+    #[schemars(with = "Option<BTreeMap<String, super::passed_on::PassedOnValue>>")]
     circleci: Option<Mapping>,
     /// Checkout overrides, merged by key
+    #[schemars(with = "Option<BTreeMap<String, super::passed_on::PassedOnValue>>")]
     checkout: Option<BTreeMap<String, serde_json::Value>>,
     /// Inputs every job that extends it hashes, added to the job's own
     #[schemars(with = "Option<OneOrMany>")]
@@ -37,17 +38,31 @@ pub struct JobTemplate {
     #[schemars(with = "Option<OneOrMany>")]
     after: Option<Value>,
     /// The image or runner label, which the job's own replaces
-    image: Option<String>,
+    #[serde(default)]
+    #[schemars(transform = no_default)]
+    image: String,
     /// GitHub only: the platform when `runs-on` is an expression
-    runner_platform: Option<String>,
+    #[serde(default)]
+    #[schemars(transform = no_default)]
+    runner_platform: String,
     /// Modules: set in one place only (the template or the job)
     modules: Option<Vec<ModuleUse>>,
     /// Artifacts: set in one place only (the template or the job)
     artifacts: Option<Vec<Artifact>>,
     /// Run on every push
-    always_run: Option<bool>,
+    #[serde(default)]
+    #[schemars(transform = no_default)]
+    always_run: bool,
     /// `in_job` takes the job out of its workflow's planner
+    #[serde(default)]
+    #[schemars(with = "super::workflow::SkipMode", transform = no_default)]
     skip: Option<super::workflow::SkipMode>,
+}
+
+/// `#[serde(default)]` keeps a key optional without allowing null, and schemars shows the type's
+/// default, which a template doesn't have: it takes the job's.
+fn no_default(schema: &mut schemars::Schema) {
+    schema.remove("default");
 }
 
 /// A job setting a template touched: its value, where it came from, and the value it replaced.
