@@ -72,7 +72,7 @@ fn bash_steps(job: &mut Mapping) {
 
 /// Where job `name`'s pass marker goes before the cache saves it.
 fn marker_path(name: &str) -> String {
-    format!(".cigen/skip-cache/{name}")
+    crate::state_paths::marker_dir(name)
 }
 
 /// Job `name`'s pass key ([`cigen::planning::pass_key`]), where `hash` is a GitHub expression.

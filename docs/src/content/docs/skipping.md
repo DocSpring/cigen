@@ -16,15 +16,18 @@ hashes each of its instances, so it reruns when any one of them does. The steps:
 
 1. **Compute source hash.** `cigen hash --job <id>` hashes the job's inputs and writes the result to a step output.
    `<id>` is the job's id in the config: a job in `jobs/build/test.yml` is generated as `test` (or `build_test` with
-   `stage_prefix`), and hashed as `build/test`. cigen keeps its state in the checkout, under `.cigen/cache/`,
-   `.cigen/skip-cache/` and, with an install job, `.cigen/bin/`. The step before this one, which puts cigen on the
-   runner, adds them to the repository's `.git/info/exclude`, so a step that fails on untracked files
-   (`git status --porcelain`, `git ls-files --others --exclude-standard`) doesn't see them, in a job that hashes its
-   inputs or not. The entries are anchored to the repository's root, so state a job keeps elsewhere (with
-   `defaults.run.working-directory: app`, under `app/.cigen/`) still shows. An entry already there counts, even on a
-   line ending in CRLF, so a rerun adds nothing. A read-only `info/exclude` gets a warning, not a failed step. The
-   exclude entries are new (unreleased, on main): 0.2.1 adds nothing to `info/exclude`.
-2. **Restore skip cache.** `actions/cache/restore` looks for the exact key `job-skip-<os>-<arch>-<job>-<hash>` The
+   `stage_prefix`), and hashed as `build/test`. cigen keeps its state out of the checkout, so a step that walks it
+   (a formatter, `git status --porcelain --ignored`, an untracked-files check) never sees it: pass markers under
+   `~/.cache/cigen/skip-cache/<job>`, and its file-hash cache and the cigen an install job builds under
+   `$RUNNER_TEMP/cigen/`, which the runner empties every job (unreleased, on main). 0.2.1 keeps them in the checkout,
+   under `.cigen/cache/` and `.cigen/skip-cache/`. The marker path is written with `~` because
+   actions/cache's version includes the path exactly as written, and a container job sees `runner.temp` as another
+   path than the planner does; `~` is one string, and each side expands it to its own home. On a self-hosted runner,
+   whose home persists, a marker left by another run or repository can't skip a job: only the cache key decides, and
+   the record step empties the job's marker directory before it writes. A home cigen can't write (a container that
+   runs as a user who doesn't own `/github/home`) warns and records nothing, so the job stays green and runs next
+   time.
+2. **Restore skip cache.** `actions/cache/restore` looks for the exact key `job-skip-<os>-<arch>-<job>-<hash>`. The
    `<arch>` part is new (unreleased, on main): 0.2.1's key leaves it out. Only an exact match counts.
 3. **Skip job (cached).** On a hit, every remaining step is skipped and the job ends green. A
    [scheduled run](#scheduled-runs) never skips.
@@ -56,7 +59,7 @@ The generated steps look like this (trimmed):
   id: job_skip_cache
   uses: actions/cache/restore@<commit> # v6.1.0
   with:
-    path: .cigen/skip-cache/test
+    path: ~/.cache/cigen/skip-cache/test
     key: job-skip-${{ runner.os }}-${{ runner.arch }}-test-${{ steps.compute_hash.outputs.job_hash }}
 - name: Skip job (cached)
   if: steps.job_skip_cache.outputs.cache-hit == 'true' && github.event_name != 'schedule'
