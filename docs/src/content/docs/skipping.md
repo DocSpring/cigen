@@ -825,6 +825,15 @@ but it still has a hash, and what it makes is assumed to follow from it, as for 
   and finds nothing when that job skipped its steps. Use `skip: planner` for such a workflow. The same goes for a
   download through another action (a composite or third-party one). An upload in a script (the artifact toolkit) goes
   unseen too, so a job that downloads from it may record its pass when that job uploaded nothing.
+- **A CircleCI job on Windows never skips.** CircleCI hashes every job in its Linux setup job, where the checkout has
+  LF text, while a Windows job checks out CRLF, so a change that only changes line endings there (a `.gitattributes`
+  `eol` rule) wouldn't change the hash. A job whose `circleci:` block names a Windows executor (a `windows.*`
+  `resource_class`, a `machine` image for Windows, the `circleci/windows` orb's executors, or one of the config's
+  `executors:` that does) gets no skip flow, and neither does a job that needs it. So does a pipeline parameter
+  (`<< … >>`) in its executor, `resource_class` or `machine` image, since it may be Windows. `cigen generate` warns
+  about each (code `circleci_windows_executor`). Another orb's executors and a self-hosted runner's resource class
+  (`namespace/name`) count as Linux, so a Windows machine behind one of them can still skip on a line-ending change. On
+  GitHub, a Windows job hashes its own checkout and skips.
 - **A skipped job still starts, without the planner.** By default, skipping happens step by step inside a running job,
   so it still takes a runner and a checkout. [`skip: planner`](#the-planner) avoids that, at the cost of one small job
   on the critical path (checkout, install and hashing) before any job starts.
