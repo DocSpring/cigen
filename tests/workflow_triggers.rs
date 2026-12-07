@@ -59,7 +59,7 @@ fn triggers_render_as_githubs_on() {
         on(&repo),
         yaml(
             "push:\n  branches: [main, 'release/**', '!release/old/**']\n  tags: ['v*']\n\
-             pull_request:\n  branches: [main]\nmerge_group: {}\n\
+             pull_request:\n  branches: [main]\nmerge_group:\n  branches: [main]\n\
              schedule:\n  - cron: '0 3 * * *'\n\
              workflow_dispatch:\n  inputs:\n    cigen_force:\n      \
              description: Run every job, even one that passed before with the same inputs\n      \
@@ -183,11 +183,6 @@ fn bad_triggers_are_errors_with_a_fix() {
         "both `triggers:` and an `on:`",
     );
     refused(
-        "    triggers:\n      pushes: [main]\n",
-        "circleci",
-        "CircleCI doesn't render yet",
-    );
-    refused(
         "    triggers:\n      pushes: ['[a-Z]']\n",
         github,
         "a-z, A-Z or 0-9",
@@ -221,13 +216,9 @@ fn bad_triggers_are_errors_with_a_fix() {
     assert!(valid, "{errors:?}");
 }
 
-/// `cigen validate --format json`'s warning codes for a config.
-fn warnings(workflow: &str) -> Vec<String> {
+/// `cigen validate --format json`'s warnings for a whole config, as `(code, message)`.
+fn warnings_for(text: &str) -> Vec<(String, String)> {
     let dir = tempfile::tempdir().unwrap();
-    let text = format!(
-        "provider: github\nworkflows:\n  ci:\n    skip: planner\n{workflow}    jobs:\n      \
-         build:\n        image: rust:latest\n        inputs: ['src/**']\n        steps:\n          - run: make\n"
-    );
     std::fs::write(dir.path().join("cigen.yml"), text).unwrap();
     std::fs::create_dir(dir.path().join("src")).unwrap();
     std::fs::write(dir.path().join("src/a"), "a").unwrap();
@@ -242,8 +233,29 @@ fn warnings(workflow: &str) -> Vec<String> {
         .as_array()
         .unwrap()
         .iter()
-        .map(|warning| warning["code"].as_str().unwrap().to_string())
+        .map(|warning| {
+            let field = |name: &str| warning[name].as_str().unwrap().to_string();
+            (field("code"), field("message"))
+        })
         .collect()
+}
+
+fn job(name: &str) -> String {
+    format!(
+        "    jobs:\n      {name}:\n        image: rust:latest\n        \
+         inputs: ['src/**']\n        steps:\n          - run: make\n"
+    )
+}
+
+/// `cigen validate --format json`'s warning codes for a `skip: planner` workflow on GitHub.
+fn warnings(workflow: &str) -> Vec<String> {
+    warnings_for(&format!(
+        "provider: github\nworkflows:\n  ci:\n    skip: planner\n{workflow}{}",
+        job("build")
+    ))
+    .into_iter()
+    .map(|(code, _)| code)
+    .collect()
 }
 
 #[test]
@@ -256,4 +268,81 @@ fn a_gate_kept_off_pull_requests_is_a_warning() {
         warnings("    triggers:\n      pushes: [main]\n      pull_requests: true\n").is_empty()
     );
     assert!(warnings("").is_empty(), "the default runs on pull requests");
+}
+
+#[test]
+fn the_warning_names_each_providers_gate() {
+    let triggers = "    triggers:\n      pushes: [main]\n";
+    // GitHub Actions has a gate only in a `skip: planner` workflow.
+    let workflow = |name: &str, providers: &str, settings: &str, job_name: &str| {
+        let skip = if providers.contains("github") {
+            "    skip: planner\n"
+        } else {
+            ""
+        };
+        format!("  {name}:\n{skip}{settings}{}", job(job_name))
+    };
+    let two = |providers: &str| {
+        format!(
+            "provider: [{providers}]\nworkflows:\n{}{}",
+            workflow("a", providers, triggers, "build"),
+            workflow("b", providers, "", "lint")
+        )
+    };
+    let messages = |text: &str| -> Vec<String> {
+        warnings_for(text)
+            .into_iter()
+            .filter(|(code, _)| code == "gate_without_pull_requests")
+            .map(|(_, message)| message)
+            .collect()
+    };
+    let circleci = messages(&two("circleci"));
+    assert_eq!(circleci.len(), 1, "{circleci:?}");
+    assert!(
+        circleci[0].contains("(`cigen_gate_a` on CircleCI)"),
+        "{circleci:?}"
+    );
+    let both = messages(&two("github, circleci"));
+    assert_eq!(both.len(), 1, "{both:?}");
+    assert!(
+        both[0].contains("(`cigen_gate_a` on GitHub Actions, and `cigen_gate_a` on CircleCI)"),
+        "{both:?}"
+    );
+    let one = messages(&format!(
+        "provider: [github, circleci]\nworkflows:\n{}",
+        workflow("a", "github, circleci", triggers, "build")
+    ));
+    assert!(
+        one[0].contains("(`cigen_gate` on GitHub Actions, and `cigen_gate` on CircleCI)"),
+        "{one:?}"
+    );
+    let every_branch = messages(&format!(
+        "provider: circleci\nworkflows:\n{}",
+        workflow(
+            "a",
+            "circleci",
+            "    triggers:\n      pushes: ['**']\n",
+            "build"
+        )
+    ));
+    assert!(
+        every_branch.is_empty(),
+        "a CircleCI pipeline on a pull request's branch runs it: {every_branch:?}"
+    );
+}
+
+#[test]
+fn a_merge_queue_runs_only_for_the_pull_requests_base_branches() {
+    let repo = fixture_with_settings("    triggers:\n      pull_requests: [main]\n");
+    let mut sim = simulator(&repo);
+    let sha = repo.commit("initial");
+    for (base, triggered) in [("main", true), ("develop", false)] {
+        let event = Event::MergeGroup {
+            number: 7,
+            base: base.into(),
+            sha: sha.clone(),
+        };
+        let report = sim.run(WORKFLOW, &event).unwrap();
+        assert_eq!(report.triggered, triggered, "{base}\n{report}");
+    }
 }

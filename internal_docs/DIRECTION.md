@@ -1464,19 +1464,19 @@ cache restore, the skip step checks that the restored marker holds the job's has
 ## Provider-neutral triggers (#36)
 
 A workflow's `triggers:` (`pushes`, `tags`, `pull_requests`, `schedules`, `manual`) renders for each provider. Built:
-GitHub's filter patterns as one matcher (`crates/filterpattern`, shared with mockci and replay) and the GitHub
-rendering, as the workflow's `on:`. Next:
+GitHub's filter patterns as one matcher (`crates/filterpattern`, shared with mockci and replay); the GitHub rendering,
+as the workflow's `on:`; and on CircleCI, `pushes`, `pull_requests` (any branch, with base branches a warning) and
+`manual` (`run_<workflow>`) as the continued workflow's `when:`. To check on real CircleCI: that a continued config
+whose every workflow's `when` is false is accepted (a push to a branch no workflow takes), and that `matches` takes
+the `(?s:...)` groups. Next:
 
-1. CircleCI branches, tags and manual runs: a `when:` on each continued workflow in `main.yml`, from `or` over
-   `matches` on `<< pipeline.git.branch >>` and `<< pipeline.git.tag >>` (each pattern list as `and`/`or`/`not` in
-   order, so `!` patterns keep GitHub's meaning), `and` any `run_when`. `manual` declares a boolean pipeline parameter
-   `run_<workflow>`. CircleCI has no pull-request event, so `pull_requests` means any branch there, and a list of base
-   branches is a generate-time warning that the base filter is ignored. Check what a fork pull request's
-   `pipeline.git.branch` (`pull/N`) does against the branch patterns.
-2. CircleCI schedules on top of `scheduled_pipeline_signal` (#121): with `pipeline.schedule.name`, a schedule matches
+1. CircleCI schedules on top of `scheduled_pipeline_signal` (#121): with `pipeline.schedule.name`, a schedule matches
    its `name`; with `pipeline.trigger.type`, two workflows with different schedules are an error; with `none`,
    `schedules` is an error. A workflow with `triggers:` and no schedules gets `not scheduled`. cigen can't create a
    CircleCI schedule (they live in the project's settings).
+2. CircleCI tags: a tag pipeline runs a job only when its `filters` take tags, the setup job's and every continued
+   job's, so `tags` needs tag filters on them, `matches` on `<< pipeline.git.tag >>`, and a cache and pass scope for
+   tag pipelines (their branch is empty). mockci refuses a tag push on CircleCI until it models that.
 
 ## Not building
 

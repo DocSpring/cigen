@@ -27,6 +27,8 @@ pub(crate) struct CircleciContext<'a> {
     pub(crate) checkout: CheckoutConfig,
     pub(crate) services: BTreeMap<String, ServiceDefinition>,
     pub(crate) workflow_conditions: BTreeMap<String, Vec<WorkflowRunCondition>>,
+    /// Each workflow's `triggers:`, by workflow id (`triggers.rs`).
+    pub(crate) triggers: BTreeMap<String, cigen::schema::Triggers>,
     pub(crate) raw_config: Value,
     /// What tells the setup job a pipeline is scheduled, so it plans nothing away.
     pub(crate) scheduled_signal: ScheduledSignal,
@@ -64,8 +66,10 @@ pub(crate) fn build_circleci_fragments(
     if !cigen::plugin::install::is_release_version(core_version) {
         bail!("The core sent `{core_version}` as its version, which can't name a cigen release");
     }
-    let raw_config: Value = serde_yaml::from_str(&schema.raw_config_yaml)
+    let mut raw_config: Value = serde_yaml::from_str(&schema.raw_config_yaml)
         .context("Failed to parse raw configuration from schema")?;
+    let triggers = crate::triggers::extract(schema)?;
+    crate::triggers::add_manual_parameters(&mut raw_config, &triggers)?;
 
     let orbs_without_pipeline_values = extract_pinned_orbs(&raw_config)?;
     let mut context = CircleciContext {
@@ -75,6 +79,7 @@ pub(crate) fn build_circleci_fragments(
         scheduled_signal: extract_scheduled_signal(&raw_config)?,
         services: extract_services(&raw_config),
         workflow_conditions: extract_workflow_conditions(schema)?,
+        triggers,
         raw_config,
         config_flag: config_flag(&schema.config_file)?,
         version: core_version.to_string(),

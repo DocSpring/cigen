@@ -4,11 +4,13 @@
 
 pub mod checkout;
 pub mod condition;
+mod downloads;
 mod install;
 pub mod local;
 mod os;
 pub mod warnings;
 
+pub use downloads::{downloads_artifacts, may_pass_on_nothing};
 pub use install::{
     cigen_from, install_job, runner_platforms, runs_in_container, runs_on_value,
     stated_runner_reads_vars,
@@ -159,21 +161,6 @@ pub fn unplanned_reason(
 /// Planned, the plan runs those jobs whenever it runs, and it keeps its own `if`.
 pub fn planned_despite_status(own: &str, job: &JobDefinition) -> bool {
     condition::runs_when_needs_pass(own) && downloads_artifacts(job)
-}
-
-/// Whether the job has an `actions/download-artifact` step. A download in a script
-/// (`gh run download`) goes unseen.
-pub fn downloads_artifacts(job: &JobDefinition) -> bool {
-    use crate::plugin::protocol::step::StepType;
-    job.steps.iter().any(|step| match &step.step_type {
-        // GitHub reads an action's owner and name in any case.
-        Some(StepType::Uses(uses)) => uses
-            .module
-            .trim()
-            .to_ascii_lowercase()
-            .starts_with("actions/download-artifact@"),
-        _ => false,
-    })
 }
 
 /// What the planner does with a workflow's jobs.
