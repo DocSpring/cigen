@@ -34,8 +34,10 @@ so they share one slot and one copy.
    `/opt/code/cigen/checkouts/<machine>-<checkout>` on the box the slot is on, by content and without `.git`, leaving
    out what `.gitignore` lists. The copy's `target/` stays there, so later runs build incrementally.
 3. Runs the command in the copy under `nice`, inside a `systemd-run --scope` with a memory limit and no swap, with
-   `~/.cargo/bin` on `PATH`, eight build jobs and a temporary directory of its own. If the box has no `protoc`,
-   `scripts/on-dev-protoc` installs a pinned, checksummed release under `/opt/code/cigen/tools` first.
+   `~/.cargo/bin` on `PATH`, eight build jobs and a temporary directory of its own (`TMPDIR`, with `RUNNER_TEMP`
+   inside it, so the file-hash cache the generated hash step keeps under `$RUNNER_TEMP/cigen` isn't shared between
+   checkouts). If the box has no `protoc`, `scripts/on-dev-protoc` installs a pinned, checksummed release under
+   `/opt/code/cigen/tools` first.
 
 `task` isn't needed on the box: `task ci`, `task test`, `task clippy` and `task fmt-check` are spelled out as their cargo
 commands, and `task ci` runs `lint` on this machine before taking the slot.

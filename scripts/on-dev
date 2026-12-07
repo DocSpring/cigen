@@ -97,7 +97,9 @@ esac
 
 # Runs the quoted command line $1 in the copy, with the toolchain, protoc and a temporary directory of its own, in a
 # memory scope where systemd has one (the user's own manager on this machine; none on macOS). A target/ over the cap is
-# deleted first, so that run builds from cold.
+# deleted first, so that run builds from cold. RUNNER_TEMP is inside that directory: the generated hash step keeps its
+# file-hash cache in ${RUNNER_TEMP:-/tmp}/cigen, and without it every checkout on the box shared /tmp/cigen, so one
+# branch's cache format could fail another's tests.
 remote_run() {
   place
   scope="systemd-run --scope"
@@ -105,8 +107,8 @@ remote_run() {
   on "set -e
     export PATH=\$HOME/.cargo/bin:$root/tools/bin:\$PATH CARGO_BUILD_JOBS=8
     if ! command -v protoc > /dev/null; then sh '$copy/scripts/on-dev-protoc' '$root/tools'; fi
-    export TMPDIR='$root/tmp/$name'
-    mkdir -p \"\$TMPDIR\"
+    export TMPDIR='$root/tmp/$name' RUNNER_TEMP='$root/tmp/$name/runner-temp'
+    mkdir -p \"\$RUNNER_TEMP\"
     cd '$copy'
     if [ -d target ] && [ \"\$(du -sk target | cut -f1)\" -gt $((target_mb * 1024)) ]; then
       echo \"scripts/on-dev: target/ on $host is over $target_mb MB (CIGEN_ON_DEV_TARGET_MB); deleting it, so this run builds from cold\" >&2
