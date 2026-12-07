@@ -5,9 +5,11 @@
 
 mod support;
 
+#[path = "checkout_guard/commit.rs"]
+mod commit;
+
 use cigen_mockci::{Event, Outcome, RunReport};
 use serde_yaml::Value;
-use support::fixture_repo::FixtureRepo;
 use support::planner::fixture_with;
 use support::planner_steps::{
     planned_fixture_workflows, repository, run_step_printing, step_script,
@@ -116,70 +118,6 @@ fn under_every_trigger_a_passed_commit_still_skips() {
             );
         }
     }
-}
-
-/// A fixture with two commits, checked out at the second: (repo, first, second).
-fn two_commits() -> (FixtureRepo, String, String) {
-    let repo = FixtureRepo::new();
-    repo.write(
-        ".cigen/config.yml",
-        "provider: github\nworkflows:\n  ci:\n    jobs:\n      build:\n        \
-         inputs: ['src/**']\n        steps:\n          - run: sh src/build.sh\n",
-    )
-    .write("src/build.sh", "echo one\n");
-    let first = repo.commit("one");
-    repo.write("src/build.sh", "echo two\n");
-    let second = repo.commit("two");
-    (repo, first, second)
-}
-
-/// `cigen hash --job build` as a GitHub job runs it (`sha` as `GITHUB_SHA`, or off GitHub
-/// Actions): its hash and everything it printed.
-fn hash(repo: &FixtureRepo, sha: Option<&str>) -> (String, String) {
-    let mut command = support::cigen();
-    command
-        .current_dir(repo.path())
-        .args(["hash", "--job", "build"]);
-    if let Some(sha) = sha {
-        command.env("GITHUB_ACTIONS", "true").env("GITHUB_SHA", sha);
-    }
-    let output = command.output().unwrap();
-    assert!(output.status.success(), "{output:?}");
-    let stdout = String::from_utf8(output.stdout).unwrap();
-    let printed = stdout.clone() + &String::from_utf8(output.stderr).unwrap();
-    (stdout.lines().last().unwrap().to_string(), printed)
-}
-
-#[test]
-fn the_commit_under_test_hashes_as_it_does_anywhere_else() {
-    let (repo, _, second) = two_commits();
-    let (local, _) = hash(&repo, None);
-    let (on_actions, printed) = hash(&repo, Some(&second));
-    assert_eq!(on_actions, local, "{printed}");
-    assert!(!printed.contains("warning"), "{printed}");
-}
-
-#[test]
-fn another_commit_checked_out_hashes_a_value_used_once() {
-    let (repo, first, second) = two_commits();
-    let (once, printed) = hash(&repo, Some(&first));
-    assert!(
-        printed.contains(&format!("the checkout left commit {second}, not {first}")),
-        "{printed}"
-    );
-    let (again, _) = hash(&repo, Some(&first));
-    assert_ne!(once, again, "each run's hash is its own");
-    assert_ne!(once, hash(&repo, None).0);
-}
-
-#[test]
-fn a_changed_tracked_file_hashes_a_value_used_once() {
-    let (repo, _, second) = two_commits();
-    // The first commit's script, as a checkout that left the wrong files would.
-    repo.write("src/build.sh", "echo one\n");
-    let (once, printed) = hash(&repo, Some(&second));
-    assert!(printed.contains("1 tracked file(s) differ"), "{printed}");
-    assert_ne!(once, hash(&repo, Some(&second)).0);
 }
 
 #[test]

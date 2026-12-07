@@ -532,12 +532,14 @@ isn't seen, so a job that checks out another tree that way can skip on files it 
 job's `inputs`, so it always runs.
 
 On GitHub Actions, cigen also checks the checkout before it hashes. `HEAD` must be the commit the workflow runs for
-(`$GITHUB_SHA`), and no tracked file may differ from it. When either check fails, the hash is a value used once and the
+(`$GITHUB_SHA`), no tracked file may differ from it, and git mustn't be told to stop looking at one
+(`git update-index --assume-unchanged` or `--skip-worktree`, which hide an edit). When a check fails, the hash is a value used once and the
 job runs, with a warning that says why. That covers a checkout action that left another commit, or the wrong files,
 whatever its options. The planner checks its own checkout the same way: when the check fails, it plans no job and
 every job runs, each saying why. Untracked files
 don't count, since cigen's caches and the tools a job installs land in the workspace. Off GitHub Actions (`cigen hash`
-on your machine, or CircleCI), nothing is checked.
+on your machine, or CircleCI), nothing is checked. A submodule whose `.gitmodules` entry sets `ignore = all` isn't
+checked either: the hash reads a submodule's pin, not its files.
 
 A job's hash covers the repository's own files, not what's inside its submodules (`cigen hash` reads the files the
 repository's git tracks, and a submodule's files aren't among them, so listing them in `inputs` doesn't help). That's

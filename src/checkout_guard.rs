@@ -4,16 +4,24 @@
 //! pass of that other tree could skip this commit (#32). That holds for `actions/checkout` at
 //! any ref, and for an action that replaces it.
 //!
-//! Before it hashes, cigen checks that `HEAD` is `$GITHUB_SHA` and that no tracked file is
-//! changed or missing. When either fails, the hash takes a value used once, so the job runs
+//! Before it hashes, cigen checks that `HEAD` is `$GITHUB_SHA`, that no tracked file is
+//! changed or missing, and that git isn't told to stop looking at one (`--assume-unchanged`,
+//! `--skip-worktree`, which hide an edit from `git status`). When either fails, the hash takes a value used once, so the job runs
 //! with a warning saying why. Untracked files don't count: cigen's own caches and the tools a
 //! job installs land in the workspace, and a file the checkout added only changes the hash.
+//! Its git runs as hashing's does (`crate::git::command`): it trusts a checkout another user
+//! owns, as in a container job, and ignores an inherited `GIT_DIR` or `GIT_WORK_TREE`, which
+//! would make it check another checkout than the one hashing reads.
+//!
+//! A limit: a submodule whose `.gitmodules` entry sets `ignore = all` isn't checked. Hashing
+//! reads a submodule's pin from the index, never its files, and a job whose checkout brings in
+//! submodules never skips (`checkout_options`).
+//!
 //! Off GitHub Actions (`cigen hash` and `cigen explain` on a laptop, CircleCI) nothing is
 //! checked.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -50,7 +58,7 @@ pub fn problem_with(base_dir: &Path, env: impl Fn(&str) -> Option<String>) -> Op
         return Some("the checkout can't be checked: `GITHUB_SHA` isn't set".to_string());
     };
     let head = match git(base_dir, &["rev-parse", "HEAD"]) {
-        Ok(head) => head,
+        Ok(head) => head.trim().to_string(),
         Err(error) => return Some(format!("the checkout can't be checked: {error}")),
     };
     if !head.eq_ignore_ascii_case(&expected) {
@@ -59,11 +67,32 @@ pub fn problem_with(base_dir: &Path, env: impl Fn(&str) -> Option<String>) -> Op
              wouldn't stand for the commit under test"
         ));
     }
-    match git(base_dir, &["status", "--porcelain", "--untracked-files=no"]) {
+    match git(base_dir, &["ls-files", "-v"]) {
+        // `ls-files -v` tags an assume-unchanged file in lower case and a skip-worktree one `S`.
+        Ok(listed) => {
+            if let Some(hidden) = listed
+                .lines()
+                .find(|line| line.starts_with(|tag: char| tag.is_ascii_lowercase() || tag == 'S'))
+            {
+                return Some(format!(
+                    "git is told not to look at a tracked file (`{hidden}`), so a change to it \
+                     wouldn't show, and the hash wouldn't stand for the commit under test"
+                ));
+            }
+        }
+        Err(error) => return Some(format!("the checkout can't be checked: {error}")),
+    }
+    let status = [
+        "--no-optional-locks",
+        "status",
+        "--porcelain",
+        "--untracked-files=no",
+    ];
+    match git(base_dir, &status) {
         Ok(changed) if changed.is_empty() => None,
         Ok(changed) => {
             let count = changed.lines().count();
-            let first = changed.lines().next().unwrap_or_default().trim();
+            let first = changed.lines().next().unwrap_or_default();
             Some(format!(
                 "{count} tracked file(s) differ from commit {expected} after the checkout \
                  (first: `{first}`), so the hash wouldn't stand for the commit under test"
@@ -73,11 +102,9 @@ pub fn problem_with(base_dir: &Path, env: impl Fn(&str) -> Option<String>) -> Op
     }
 }
 
-/// `git <args>` in `dir`, its trimmed output, or why it failed.
+/// `git <args>` in `dir`, run as hashing runs git, its output, or why it failed.
 fn git(dir: &Path, args: &[&str]) -> Result<String, String> {
-    let output = Command::new("git")
-        .arg("-C")
-        .arg(dir)
+    let output = crate::git::command(dir)
         .args(args)
         .output()
         .map_err(|error| format!("`git {}` didn't run: {error}", args.join(" ")))?;
@@ -88,7 +115,7 @@ fn git(dir: &Path, args: &[&str]) -> Result<String, String> {
             String::from_utf8_lossy(&output.stderr).trim()
         ));
     }
-    Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
+    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
 #[cfg(test)]

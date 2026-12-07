@@ -1,5 +1,6 @@
 use super::*;
 use std::collections::BTreeMap;
+use std::process::Command;
 
 /// A repository with two commits; returns it and the first and second commits.
 fn repo() -> (tempfile::TempDir, String, String) {
@@ -19,10 +20,16 @@ fn repo() -> (tempfile::TempDir, String, String) {
     std::fs::write(dir.path().join("a.txt"), "one\n").unwrap();
     run(&["add", "a.txt"]);
     run(&["commit", "-q", "-m", "one"]);
-    let first = git(dir.path(), &["rev-parse", "HEAD"]).unwrap();
+    let first = git(dir.path(), &["rev-parse", "HEAD"])
+        .unwrap()
+        .trim()
+        .to_string();
     std::fs::write(dir.path().join("a.txt"), "two\n").unwrap();
     run(&["commit", "-q", "-am", "two"]);
-    let second = git(dir.path(), &["rev-parse", "HEAD"]).unwrap();
+    let second = git(dir.path(), &["rev-parse", "HEAD"])
+        .unwrap()
+        .trim()
+        .to_string();
     (dir, first, second)
 }
 
@@ -86,4 +93,22 @@ fn on_github_actions_without_a_sha_or_a_repository_it_runs() {
     let not_a_repo = tempfile::tempdir().unwrap();
     let problem = problem_with(not_a_repo.path(), on_actions("abc")).unwrap();
     assert!(problem.contains("can't be checked"), "{problem}");
+}
+
+#[test]
+fn the_message_says_whether_a_change_is_staged() {
+    let (dir, _, second) = repo();
+    std::fs::write(dir.path().join("a.txt"), "one\n").unwrap();
+    let problem = problem_with(dir.path(), on_actions(&second)).unwrap();
+    assert!(problem.contains("(first: ` M a.txt`)"), "{problem}");
+
+    let status = Command::new("git")
+        .arg("-C")
+        .arg(dir.path())
+        .args(["add", "a.txt"])
+        .status()
+        .unwrap();
+    assert!(status.success());
+    let problem = problem_with(dir.path(), on_actions(&second)).unwrap();
+    assert!(problem.contains("(first: `M  a.txt`)"), "{problem}");
 }
