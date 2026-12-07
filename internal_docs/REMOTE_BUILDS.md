@@ -22,8 +22,8 @@ so they share one slot and one copy.
 
 ## What it does
 
-1. Takes a build slot with `fleetlayer lease run`: this machine's kind first and then the pool `.dev-host` names, or
-   whichever of its boxes' kinds is free first. `cargo fmt`, `cargo check` and `cargo clippy` take a light
+1. Takes a build slot with `fleetlayer lease run`: this machine's kind first, then any named box outside the pool,
+   then the pool `.dev-host` names, or whichever of its boxes' kinds is free first. `cargo fmt`, `cargo check` and `cargo clippy` take a light
    slot (`<kind>-light`), since they don't link.
    The slot is released when the command ends, however it ends.
    A run of the whole workspace's tests (`task ci`, `task test`, or `cargo test` with no `-p`, `--test`, `--lib`,
@@ -60,11 +60,15 @@ pool <lease pool>
 - `<lease kind>` is the box's lease kind; its light kind is `<lease kind>-light`. A box with no light kind takes its
   light runs on its heavy kind.
 - The memory limits default to `24G` for a heavy run and `8G` for a light one.
-- The `pool` line is optional. With it, the run asks for the `local` lines' kinds and then the pool
-  (`fleetlayer lease run <local kind> --or <pool>`): this machine's slot if one is free, else a box the pool picks by
-  its tiers. A light run asks for the light kinds and `<pool>-light`. Fleetlayer refuses a pool beside one of its own
-  members, so a `local` kind that's in the pool is left to the pool, and no other line's kind is asked beside it.
-  When the pool hands out a box no line names, the script leaves that kind out and asks again.
+- The `pool` line is optional. With it, the run asks, in order, for the `local` lines' kinds, then every other
+  line's kind that isn't one of the pool's members (a box of your own, such as `build-1 build-1`), then the pool:
+  `fleetlayer lease run <local kind> --or <named kind> --or <pool>`. So this machine's slot comes first, then your
+  named boxes, and only then a box the pool picks by its tiers. At most four kinds go before the pool, in the order
+  of the lines, since `fleetlayer lease run` takes five. A light run asks for each kind's `-light` kind where there
+  is one, and `<pool>-light`. Fleetlayer refuses a pool beside one of its own members, so a line whose kind is in
+  the pool (or, for a light run, in the heavy pool) is left to the pool. When the pools can't be listed, only the
+  `local` lines go before the pool. When the pool hands out a box no line names, the script leaves that kind out and
+  asks again.
   Without it, the slot is any of the lines'
   kinds. `fleetlayer lease run` takes at most five kinds, so with more than five lines a run asks for five:
   `local` first, then the four others with the most slots free now (from `fleetlayer lease list`; for a light run,

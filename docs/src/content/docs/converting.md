@@ -141,8 +141,8 @@ share one planner and one gate.
 | `name`, `if`, `timeout-minutes`, `permissions`, `continue-on-error` | the job's `github:` block, passed through as written                                                                |
 | the workflow's `on`, `concurrency`, `permissions`, `env`            | the workflow's `github:` block                                                                                      |
 
-cigen adds the checkout to every job, so drop `actions/checkout` steps. On `main`, unreleased, a workflow's
-[`triggers:`](/docs/configuration/#triggers) can replace `github: { on: }`.
+cigen adds the checkout to every job, so drop `actions/checkout` steps. A workflow's
+[`triggers:`](/docs/configuration/#triggers) can replace `github: { on: }` (unreleased, on main).
 
 Keep workflows that don't run on pushes and pull requests (releases, schedules, issue bots) as they are, unless you want
 them in cigen too.
@@ -221,14 +221,14 @@ These come from converting real projects' CI.
   "Install cigen" ([install](/docs/install/)).
 - **The repository's own formatters and linters see cigen's files.** A formatter that checks YAML or shell reformats the
   generated workflows and `.github/cigen/*.sh`: exclude them from it, as you would any generated file. In 0.2.1 the
-  scripts have no shebang, so `shellcheck` reports them too (SC2148); on `main`, unreleased, they start with `#!/bin/sh`
-  and pass it.
+  scripts have no shebang, so `shellcheck` reports them too (SC2148); they start with `#!/bin/sh` and pass
+  it (unreleased, on main).
 - **A tool that walks the whole checkout sees cigen's runner state.** On the runner cigen writes `.cigen/cache/` and
   `.cigen/skip-cache/` into the checkout, and a formatter that checks every JSON file finds
   `.cigen/cache/file-hashes.json`. Until that state moves out of the checkout
   ([#318](https://github.com/DocSpring/cigen/issues/318)), add `/.cigen` to the tool's ignore list. A check for
-  untracked files (`git status --porcelain`) fails the same way in 0.2.1; on `main`, unreleased, cigen adds its state to
-  `.git/info/exclude`. If the project keeps its config in `.cigen/`, ignore `.cigen/cache/` and `.cigen/skip-cache/`
+  untracked files (`git status --porcelain`) fails the same way in 0.2.1; cigen adds its state to `.git/info/exclude`
+  (unreleased, on main). If the project keeps its config in `.cigen/`, ignore `.cigen/cache/` and `.cigen/skip-cache/`
   instead, so the config is still checked.
 - **An app config that sets the database password overrides the module's.** The `services` module sets `PGHOST`,
   `PGPORT`, `PGUSER` and `PGPASSWORD`, which libpq reads only for settings the app leaves unset. A `config/database.yml`
@@ -241,12 +241,12 @@ These come from converting real projects' CI.
   `database_url: false` on the module for those jobs; the `PG*` variables stay.
 - **`REDIS_URL` does the same to parallel workers' Redis databases.** In 0.2.1 the module has no way to leave
   `REDIS_URL` out, so a job whose workers each pick their own Redis database uses a top-level
-  [service](/docs/jobs/#services) on the default port instead. On `main`, unreleased, give the service as a mapping
+  [service](/docs/jobs/#services) on the default port instead. Give the service as a mapping (unreleased, on main)
   with `variables: false` (and `port: default` for a suite that connects to `localhost:6379` itself):
   `redis: { version: '7', variables: false, port: default }`.
 - **A service version from a matrix needs its own name in 0.2.1.** A `services` module version that comes from a cigen
   `matrix` value needs `name:` with the matrix value in it (`name: 'postgres_${{ matrix.postgres }}'`); without it the
-  error says another service already has the name. On `main`, unreleased, a module's service belongs to its job, so
+  error says another service already has the name. A module's service belongs to its job (unreleased, on main), so
   each entry runs its own version as `postgres` with no `name:`.
 
 ```yaml
