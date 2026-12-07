@@ -67,7 +67,7 @@ Dockerfile, a test config or a tools folder starts reading something new, and no
 changing too. strapi's list of files that should run every job says it in the maintainers' own words: its comment is
 `# TODO: this needs a lot more in it`
 ([filters.yaml](https://github.com/strapi/strapi/blob/58c1cf7ef906c22edd4870009549a2cbbd2e4b73/.github/filters.yaml#L86-L97)).
-Of 694 non-merge commits from 8 October to 5 December, none changed only the files it leaves out, so nothing was
+Of 691 non-merge commits from 8 October to 5 December, none changed only the files it leaves out, so nothing was
 skipped because of it.
 
 Here is one drift we found on real commits, and one we read from config and counted.
