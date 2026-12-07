@@ -45,8 +45,8 @@ pub struct Job {
     /// `timeout-minutes`, as written. mockci doesn't time anything; `Simulator::time_out_during`
     /// says when it runs out.
     pub timeout_minutes: Option<String>,
-    /// True when `strategy.matrix` is set; mockci can parse these but not run them yet.
-    pub has_matrix: bool,
+    /// `strategy`, when it sets a `matrix`: the job runs once per entry (`crate::matrix`).
+    pub strategy: Option<crate::matrix::Strategy>,
     /// Whether the job may request an OIDC token (`id-token: write`, its own or the workflow's).
     pub id_token: bool,
     pub steps: Vec<Step>,
@@ -156,9 +156,24 @@ fn parse_job(id: &str, job: &Yaml) -> Result<Job> {
         bail!("job is not a mapping");
     };
     check_keys(map, JOB_KEYS, "job")?;
-    let has_matrix = map
-        .get("strategy")
-        .is_some_and(|strategy| strategy.get("matrix").is_some());
+    let strategy = match map.get("strategy") {
+        None => None,
+        Some(Yaml::Mapping(strategy)) => {
+            for key in strategy.keys() {
+                let key = key.as_str().unwrap_or_default();
+                if !matches!(key, "matrix" | "fail-fast" | "max-parallel") {
+                    bail!("mockci doesn't model `strategy.{key}`");
+                }
+            }
+            strategy
+                .get("matrix")
+                .map(|matrix| crate::matrix::Strategy {
+                    matrix: matrix.clone(),
+                    fail_fast: strategy.get("fail-fast").cloned(),
+                })
+        }
+        Some(other) => bail!("`strategy` must be a mapping, got {other:?}"),
+    };
     let runs_on = runner_labels(map.get("runs-on").context("job has no `runs-on`")?)?;
     let container = match map.get("container") {
         None => None,
@@ -204,7 +219,7 @@ fn parse_job(id: &str, job: &Yaml) -> Result<Job> {
         working_directory: defaults.working_directory,
         continue_on_error: optional_bool(map, "continue-on-error")?,
         timeout_minutes: rules::timeout_minutes(map)?,
-        has_matrix,
+        strategy,
         id_token: false,
         steps,
         services: services::parse(map)?,

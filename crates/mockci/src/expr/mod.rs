@@ -39,6 +39,19 @@ pub fn interpolate(text: &str, scope: &Scope) -> Result<String> {
     Ok(out)
 }
 
+/// The value of one expression (the text inside `${{ }}`), not turned into a string: what a
+/// key such as `strategy.matrix` takes when it's a single `${{ }}`. Status functions are refused,
+/// as in [`interpolate`].
+pub(crate) fn value(source: &str, scope: &Scope) -> Result<Value> {
+    let expr = parser::parse(source)?;
+    if eval::uses_status_function(&expr) {
+        bail!(
+            "`${{{{{source}}}}}` calls a status function, which GitHub allows only in `if:`: it rejects the workflow file"
+        );
+    }
+    eval::evaluate(&expr, scope)
+}
+
 /// Checks the `${{ }}` expressions in `text` (anything but an `if:`) as GitHub does before it
 /// runs a workflow: none may call a status function. An expression mockci can't parse is left
 /// for when it's evaluated.

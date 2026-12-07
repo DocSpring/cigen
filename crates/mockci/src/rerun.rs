@@ -35,6 +35,21 @@ impl Simulator {
                 previous.run_id
             );
         }
+        // GitHub re-runs only a matrix job's failed entries, which mockci doesn't model.
+        if let Some(job) = previous.jobs.values().find(|job| {
+            job.result == Outcome::Failure
+                && (!job.entries.is_empty()
+                    || job
+                        .error
+                        .as_deref()
+                        .is_some_and(|error| error.starts_with("strategy could not be evaluated")))
+        }) {
+            bail!(
+                "job `{}` of run {} is a matrix job that failed, and mockci doesn't model \"re-run failed jobs\" over a matrix",
+                job.id,
+                previous.run_id
+            );
+        }
         let failed: BTreeSet<String> = previous
             .jobs
             .values()
