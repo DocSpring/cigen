@@ -88,10 +88,17 @@ impl CaseCheck {
     /// for the same directory. Loading the config calls this, so each load (each commit
     /// `cigen replay` checks out in one worktree) sees its own tree, and generating after the
     /// load reuses the listing.
+    /// Inside a [`super::Snapshot`] the listing is the snapshot's, which hashing uses too.
     pub fn relist(base_dir: &Path) -> Result<Arc<Self>> {
-        let check = Arc::new(Self::new(base_dir)?);
+        let check = Self::current(base_dir)?;
         Self::cache().insert(base_dir.to_path_buf(), check.clone());
         Ok(check)
+    }
+
+    /// The project's files for hashing to check: the snapshot's when one is open, else listed
+    /// now.
+    pub fn current(base_dir: &Path) -> Result<Arc<Self>> {
+        super::snapshot::case_check(base_dir, || Self::new(base_dir))
     }
 
     /// The listing the last load of `base_dir` made, or a new one.
