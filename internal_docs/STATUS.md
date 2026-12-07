@@ -1277,13 +1277,15 @@ What the code does today, checked against the code in December 2026. Where cigen
    reads it (continued lines joined, CircleCI's `\<<` as `<<` and a template such as `<< parameters.x >>` as a variable;
    `src/inputs/paths/guard.rs`). The grammar is an allow-list: plain commands and literal words, single quotes (under
    bash and sh), double quotes with POSIX escapes, `$NAME`, `$( )` and read-only defaults (`${NAME:-word}`) in
-   arguments, lists, pipes, `if`, subshells, output redirections, `set` with errexit and its kin, `exit`, `cd`, `pushd`
-   and `popd`, and `echo NAME=value` into `$GITHUB_ENV` or `$BASH_ENV` when NAME can't change how a later script starts
-   or moves and the value expands only runner directories (`strict/env_files.rs`). Loops, `case`, `{ }` groups,
-   functions and `&` are read in full and accepted only when nothing inside moves or sets an option
-   (`strict/compound.rs`). It refuses a carriage return, whitespace other than spaces, tabs and newlines and `$[` before
-   it reads anything (`strict/lex.rs`), any here-doc (`strict/lex/redirect.rs`: where its body ends is something bash
-   and a reader can disagree on), a value cigen can't see where it may name a script (`strict/expansions.rs`: a
+   arguments, lists, pipes, `!` before a command that doesn't move or set an option (where a command starts, or after
+   `time` and its options; anywhere else it's an argument, such as `test ! -f x`, read like any other word), `if`,
+   subshells, output redirections, `set` with errexit and its kin, `exit`, `cd`, `pushd` and `popd`, and
+   `echo NAME=value` into `$GITHUB_ENV` or `$BASH_ENV` when NAME can't change how a later script starts or moves and the
+   value expands only runner directories (`strict/env_files.rs`). Loops, `case`, `{ }` groups, functions and `&` are
+   read in full and accepted only when nothing inside moves or sets an option (`strict/compound.rs`). It refuses a
+   carriage return, whitespace other than spaces, tabs and newlines and `$[` before it reads anything (`strict/lex.rs`),
+   any here-doc (`strict/lex/redirect.rs`: where its body ends is something bash and a reader can disagree on),
+   a value cigen can't see where it may name a script (`strict/expansions.rs`: a
    variable, command substitution, template or glob other than the workspace root, or a `$` or backtick in quoted text
    another program may expand, such as `bash -c 'sh $0' x`, anywhere but an assignment, an output target or the
    arguments of a command that runs nothing: `echo`, `printf`, `test`, `[`, `[[`, `true`, `false`, `:`, `exit`,

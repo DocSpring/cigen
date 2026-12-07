@@ -303,6 +303,7 @@ fn powershell_and_cmd_scripts_are_read_only_as_one_plain_command() {
 }
 
 mod expansions;
+mod negation;
 mod review12;
 mod review13;
 mod review8;
