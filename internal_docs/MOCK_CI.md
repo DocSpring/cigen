@@ -140,7 +140,8 @@ what GitHub would do with it.
 - **Artifacts:** `actions/upload-artifact` (a file as itself, a directory's contents, hidden files under a directory
   left out unless `include-hidden-files: true`, symlinks followed and broken ones left out, as its search does) and
   `actions/download-artifact` by name, within a run. Each attempt of a run can upload a name once, and a download takes
-  the latest attempt that uploaded it.
+  the latest attempt that uploaded it. An empty name downloads every artifact of the run, each into a folder of its own
+  under `path`, and passes when there are none, as GitHub's does.
 - **Attempts and re-runs:** `Simulator::rerun_all(&run)` and `Simulator::rerun_failed(&run)` make the next attempt of a
   run, as the run page's buttons do: the same event, commit and ref, with `github.run_attempt` and `GITHUB_RUN_ATTEMPT`
   one higher. "Re-run failed jobs" runs the failed jobs and every job that depends on them; the others keep their

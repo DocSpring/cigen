@@ -122,6 +122,20 @@ pub fn lower(document: &Document) -> Result<CigenConfig, ConfigErrors> {
                 broken.insert(id);
                 continue;
             }
+            // A list of branches is planned (DIRECTION.md): say so at the key, not serde's
+            // "expected a boolean" at the job.
+            if let Some(Value::Sequence(_)) =
+                value.as_mapping().and_then(|job| job.get("always_run"))
+            {
+                let key = [at[0], at[1], at[2], at[3], "always_run"];
+                errors.push(
+                    document
+                        .error_at(ErrorCode::InvalidValue, &key, "`always_run` takes `true` or `false`; a list of branches isn't built yet")
+                        .suggest("Use `true`, which runs the job on every push to any branch."),
+                );
+                broken.insert(id);
+                continue;
+            }
             let image_written = value
                 .as_mapping()
                 .is_some_and(|job| job.contains_key("image"));
@@ -147,6 +161,7 @@ pub fn lower(document: &Document) -> Result<CigenConfig, ConfigErrors> {
     errors.extend(check_input_groups(&config));
     errors.extend(check_unclaimed(&config));
     errors.extend(super::skip_mode::check(&config));
+    errors.extend(super::always_run::check(&config));
     errors.extend(super::planner_runner::check(&config));
     errors.extend(super::workflow_runner::check(&config));
     errors.extend(super::triggers::check(&config));
