@@ -146,8 +146,10 @@ fn a_glob_that_matches_some_files_only_ignoring_case_gets_a_warning() {
     assert!(!stderr.contains("only ignoring case"), "{stderr}");
 }
 
+/// Outside git, hashing reads every file on disk, ignored ones too, so the refusal does: a
+/// glob that would miss an ignored file in another case is refused, `.gitignore` or not.
 #[test]
-fn outside_git_ignored_files_are_left_out_of_the_check() {
+fn outside_git_the_refusal_sees_ignored_files_as_hashing_does() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(
         dir.path().join("cigen.yml"),
@@ -158,17 +160,19 @@ fn outside_git_ignored_files_are_left_out_of_the_check() {
     std::fs::create_dir_all(dir.path().join("src")).unwrap();
     std::fs::write(dir.path().join("node_modules/foo/LICENSE"), "l\n").unwrap();
     std::fs::write(dir.path().join("src/a.rs"), "a\n").unwrap();
-    std::fs::write(dir.path().join(".gitignore"), "node_modules/\n").unwrap();
-    let output = cigen(dir.path(), &["validate"]);
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    // Without the .gitignore it counts, as it would in the hash.
-    std::fs::remove_file(dir.path().join(".gitignore")).unwrap();
-    let output = cigen(dir.path(), &["validate"]);
-    assert!(!output.status.success(), "{output:?}");
+    for gitignore in [true, false] {
+        let ignore = dir.path().join(".gitignore");
+        if gitignore {
+            std::fs::write(&ignore, "node_modules/\n").unwrap();
+        } else {
+            std::fs::remove_file(&ignore).unwrap();
+        }
+        let output = cigen(dir.path(), &["validate"]);
+        assert!(
+            !output.status.success(),
+            "gitignore {gitignore}: {output:?}"
+        );
+    }
 }
 
 #[test]
