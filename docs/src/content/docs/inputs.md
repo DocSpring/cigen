@@ -395,15 +395,26 @@ workflows:
 
 An entry must be a glob: an empty one, an input group (`@name`) or a Windows path (`docs\guide`) is an error.
 
+## Letter case
+
 Globs are case-sensitive on every runner, as git is, so every runner hashes the same files. Windows and macOS open
 `README.MD` when git has `README.md`, so an input spelled in another case would match nothing while the build reads the
-file, and the job would skip when the file changes. A glob that matches no files, but matches some in another case that
-none of the job's other inputs hash, is an error that names git's spelling, when the config loads and when the job
-hashes; a submodule named in another case counts as a file. `['readme.md', 'README.md']` is fine: the second hashes what
-the first misses. An input group no job uses is checked on its own. `cigen generate` warns about files that differ only
-in case where an input matches one (a Windows or macOS checkout keeps only one of them), and about an input that
-matches some files only ignoring case, such as `Split/**` with `split/two.rs`, which a Windows or macOS build reads as
-one directory.
+file, and the job would skip when the file changes. From here to the end of this section is new (unreleased, on main).
+A glob that matches no files, but matches some in another case that none of the job's other inputs hash, is an error
+that names git's spelling, when the config loads and when the job hashes; a submodule named in another case counts as a
+file:
+
+```text
+`README.MD` matches no files, but ignoring case it matches `README.md`: inputs are case-sensitive, on Windows and macOS
+too, so spell it as git does
+```
+
+Fix it by writing the input as git has it (`README.md`), or by renaming the file in git to match the input.
+`['readme.md', 'README.md']` is fine: the second hashes what the first misses. An input group no job uses is checked on
+its own. `cigen generate` warns about files that differ only in case where an input matches one (a Windows or macOS
+checkout keeps only one of them; `inputs_differ_only_in_case`), and about an input that matches some files only
+ignoring case, such as `Split/**` with `split/two.rs`, which a Windows or macOS build reads as one directory
+(`input_matches_more_ignoring_case`).
 
 Case is compared in ASCII only, as git's case-insensitive matching does: `É.md` and `é.md` count as different names, so
 an input in the wrong case of a non-ASCII name isn't caught. Outside a git checkout the check reads the files on disk
