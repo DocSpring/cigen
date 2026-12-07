@@ -113,3 +113,31 @@ fn a_toolchain_cigen_does_not_know_is_refused() {
         "{errors:#?}"
     );
 }
+
+/// An empty or null list would read as a statement and narrow nothing.
+#[test]
+fn an_empty_or_null_list_is_refused() {
+    for job in [
+        "        toolchains: []\n",
+        "        toolchains:\n",
+        "        toolchains: null\n",
+    ] {
+        assert!(!validate(&config(job)).0, "{job}");
+    }
+}
+
+/// The order of the list changes nothing the job hashes, so it doesn't rerun the job.
+#[test]
+fn reordering_the_list_keeps_the_hash() {
+    let hash = |job: &str| {
+        cigen(
+            &repo(job, "yarn test"),
+            &["hash", "--job", "test", "--config", ".cigen"],
+        )
+        .0
+    };
+    assert_eq!(
+        hash("toolchains: [node, go]\n"),
+        hash("toolchains: [go, node]\n")
+    );
+}

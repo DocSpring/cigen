@@ -11,8 +11,8 @@ pub struct Family {
     pub files: &'static [&'static str],
     /// Commands that use it.
     pub commands: &'static [&'static str],
-    /// Its commands that run a task the project defines, which may start anything: the family
-    /// is theirs, but a job that runs one isn't narrowed by the top-level default.
+    /// Its commands that run a task the project defines (`rake`, `gradle`): a job that names one
+    /// hashes the family's files, though the task may start another toolchain's tool.
     pub tasks: &'static [&'static str],
 }
 
@@ -86,15 +86,6 @@ pub const FAMILIES: &[Family] = &[
 /// The family named `name`.
 pub fn family(name: &str) -> Option<&'static Family> {
     FAMILIES.iter().find(|family| family.name == name)
-}
-
-/// The family whose command or task `program` is.
-pub fn of_command(program: &str) -> Option<&'static Family> {
-    FAMILIES.iter().find(|family| {
-        family.commands.contains(&program)
-            || family.tasks.contains(&program)
-            || (family.name == "rust" && program.starts_with("cargo-"))
-    })
 }
 
 /// The family `path` (a pin or lockfile in the project root) belongs to; None for one of

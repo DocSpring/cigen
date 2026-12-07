@@ -49,6 +49,7 @@ pub struct Job {
         skip_serializing_if = "Vec::is_empty",
         deserialize_with = "listed_toolchains"
     )]
+    #[schemars(length(min = 1))]
     pub toolchains: Vec<String>,
 
     /// Service containers, by name from the top-level `services`

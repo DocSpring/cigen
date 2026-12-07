@@ -502,8 +502,8 @@ A tool run by its own name (`eslint .`, `tsc`, `napi`) matches none of these: li
 one level: the scan reads `tools/a.sh` when a step names it, but not `tools/b.sh` that `a.sh` runs. A package script's
 `pre` and `post` hooks are read with it.
 
-An empty list, a toolchain listed twice and one cigen doesn't know are errors. Adding or removing the key changes the
-job's hash only through the files it adds or drops, so the job runs once.
+An empty list, a toolchain listed twice and one cigen doesn't know are errors, and a template can't hold the key.
+Adding, removing or changing the list changes the job's hash, so the job runs once; reordering it doesn't.
 [`cigen explain <job>`](/docs/cli/#cigen-explain) lists each toolchain, whether the job hashes it, and why:
 
 ```text

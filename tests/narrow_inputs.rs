@@ -35,6 +35,7 @@ fn files() -> FixtureRepo {
         .write("Gemfile.lock", "GEM\n")
         .write(".ruby-version", "3.4.1\n")
         .write(".tool-versions", "nodejs 22\n")
+        .write(".nvmrc", "22\n")
         .write(
             "package.json",
             "{ \"scripts\": { \"assets\": \"bundle exec rake assets\", \"test\": \"echo testing\" } }\n",
@@ -59,12 +60,17 @@ fn fake_tools(repo: &FixtureRepo) -> Simulator {
 
 /// Runs the workflow, changes `path`, and says whether the job ran again.
 fn reruns_after_changing(repo: &FixtureRepo, path: &str) -> bool {
+    let before = std::fs::read_to_string(repo.path().join(path)).unwrap();
+    reruns_after_writing(repo, path, &format!("{before}# changed\n"))
+}
+
+/// Runs the workflow, writes `text` to `path`, and says whether the job ran again.
+fn reruns_after_writing(repo: &FixtureRepo, path: &str, text: &str) -> bool {
     let mut sim = fake_tools(repo);
     let first = repo.commit("initial");
     assert!(tests_ran(&sim.run(WORKFLOW, &push(&first)).unwrap()));
     assert!(!tests_ran(&sim.run(WORKFLOW, &push(&first)).unwrap()));
-    let before = std::fs::read_to_string(repo.path().join(path)).unwrap();
-    repo.write(path, &format!("{before}# changed\n"));
+    repo.write(path, text);
     let changed = repo.commit(&format!("change {path}"));
     tests_ran(&sim.run(WORKFLOW, &push(&changed)).unwrap())
 }
@@ -174,4 +180,40 @@ fn a_command_built_from_parts_always_runs() {
         let run = sim.run(WORKFLOW, &push(&commit)).unwrap();
         assert!(run.job("test").ran(support::skip::TEST_STEP), "{run}");
     }
+}
+
+/// Every `package.json`, its `packageManager` and `.nvmrc` are node's: a job that lists node
+/// reruns when one changes, and a job whose list leaves node out doesn't.
+#[test]
+fn node_files_follow_the_node_toolchain() {
+    const PACKAGE: &str = "{ \"scripts\": { \"assets\": \"bundle exec rake assets\", \"test\": \"echo testing\" } }\n";
+    let changes = [
+        (".nvmrc", "24\n".to_string()),
+        ("package.json", PACKAGE.replace("testing", "tests")),
+        (
+            "package.json",
+            PACKAGE.replacen('{', "{ \"packageManager\": \"yarn@4.0.0\",", 1),
+        ),
+    ];
+    for (path, text) in &changes {
+        let node = fixture("toolchains: [node]\n", "npm test");
+        assert!(reruns_after_writing(&node, path, text), "{path}: {text}");
+        let ruby = fixture(RUBY, "bundle exec rubocop");
+        assert!(!reruns_after_writing(&ruby, path, text), "{path}: {text}");
+    }
+}
+
+/// A lockfile the job's `inputs` name is hashed whatever the list says.
+#[test]
+fn an_input_keeps_another_toolchains_lockfile() {
+    let repo = files();
+    repo.write(".cigen/config.yml", "provider: github\n")
+        .write(
+            ".cigen/workflows/ci/jobs/test.yml",
+            "image: ubuntu-latest\ninputs: [\"src/**\", yarn.lock]\ntoolchains: [ruby]\nsteps:\n  \
+             - run:\n      name: Run tests\n      command: bundle exec rubocop\n",
+        )
+        .generate();
+    assert!(reruns_after_changing(&repo, "yarn.lock"));
+    assert!(!reruns_after_changing(&repo, "Cargo.lock"));
 }

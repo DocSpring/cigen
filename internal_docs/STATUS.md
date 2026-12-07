@@ -384,7 +384,8 @@ What the code does today, checked against the code in December 2026. Where cigen
   (a word match that only adds); `.tool-versions` and mise files stay in every job, and every `package.json` and
   `packageManager` follow the node family. The list is the user's statement and cigen doesn't check it: a script,
   hook, alias or tool that starts another toolchain's tool unseen makes the job skip when that lockfile changes, which
-  the docs say first. Without the key a job hashes every family's files and its hash is unchanged. There is no
+  the docs say first. Without the key a job hashes every family's files and its hash is unchanged; the list is sorted
+  before hashing, so reordering it doesn't rerun the job, and a template can't hold it. There is no
   top-level default: one that inferred the families from the job's commands was tried in #348 and dropped (see
   DIRECTION.md). `cigen explain` lists each family with its reason (`tests/narrow_inputs.rs`,
   `tests/narrow_inputs_reports.rs`).
