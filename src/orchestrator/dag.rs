@@ -235,9 +235,11 @@ impl JobDAG {
 }
 
 /// The instances of `job_id`, named as they're generated: the job itself, or one per entry of
-/// its `matrix:`.
+/// its `matrix:`. A job that stands for one instance (a hash step's view, `matrix_source` set)
+/// has its matrix job's instances, so the other jobs' needs on them still resolve.
 pub fn job_instances(config: &CigenConfig, job_id: &str) -> Result<Vec<ConcreteJob>> {
     let job = &config.jobs[job_id];
+    let job = job.matrix_source.as_deref().unwrap_or(job);
     let default_config = WorkflowConfig::default();
     let wf_config = config
         .workflows
