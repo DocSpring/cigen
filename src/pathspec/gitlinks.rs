@@ -19,6 +19,13 @@ pub(super) fn reaches_inside(globs: &[String; 2], link: &str) -> bool {
     globs.iter().any(|glob| could_reach(glob, link))
 }
 
+/// [`reaches_inside`], ignoring case (ASCII, as git's `icase` does): a glob that names the
+/// submodule in another case reaches it on Windows and macOS.
+pub(super) fn reaches_inside_ignoring_case(globs: &[String; 2], link: &str) -> bool {
+    let lower = [globs[0].to_ascii_lowercase(), globs[1].to_ascii_lowercase()];
+    reaches_inside(&lower, &link.to_ascii_lowercase())
+}
+
 /// Whether the glob's literal leading segments, before any glob character, reach inside the
 /// submodule `link`: `web/package-lock.json` reaches `web`, and `**/package.json` reaches
 /// nothing. The patterns cigen adds count a submodule this way, so a module's lockfile inside a
