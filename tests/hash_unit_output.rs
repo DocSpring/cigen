@@ -11,6 +11,7 @@ fn fixture(job: &str) -> FixtureRepo {
     repo.write(".cigen/config.yml", "provider: github\n")
         .write(".cigen/workflows/ci/jobs/tests.yml", job)
         .write("src/check.sh", "echo checked\n");
+    repo.commit("fixture");
     repo
 }
 
@@ -18,10 +19,13 @@ const MATRIX_JOB: &str = "image: ubuntu-latest\ninputs: ['src/**']\ngithub:\n  s
 
 /// `cigen hash --job tests` with `args`, its stdout's lines.
 fn hash(repo: &FixtureRepo, args: &[&str]) -> Vec<String> {
-    let output = assert_cmd::Command::cargo_bin("cigen")
-        .unwrap()
-        .current_dir(repo.path())
-        .env_remove("GITHUB_OUTPUT")
+    let mut command = assert_cmd::Command::cargo_bin("cigen").unwrap();
+    command.current_dir(repo.path()).env_remove("GITHUB_OUTPUT");
+    // On GitHub Actions the checkout guard would check the fixture as the run's checkout.
+    for name in support::inherited_to_drop(&[]) {
+        command.env_remove(name);
+    }
+    let output = command
         .args(["hash", "--job", "tests"])
         .args(args)
         .output()
@@ -55,6 +59,7 @@ fn an_entry_writes_the_unit_hash_the_planner_computes() {
 
     // The unit hash moves with the job's input.
     repo.write("src/check.sh", "echo checked again\n");
+    repo.commit("change the input");
     assert_ne!(hash(&repo, &[]).pop().unwrap(), unit);
 }
 
