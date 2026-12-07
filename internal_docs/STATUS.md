@@ -585,6 +585,11 @@ What the code does today, checked against the code in December 2026. Where cigen
     `crates/filterpattern`. `pull_requests` gives `merge_group` the same base branches. A `skip: planner` workflow whose triggers take pushes or tags and leave out pull requests gets a
     `gate_without_pull_requests` warning from `validate` and `generate`. A scheduled run never skips, and still
     records its pass.
+    - With `act: { node: true }` (`schema::ActConfig`, sent as `CigenSchema.act_node`), a job that skips on
+      its inputs (the skip cache), downloads an artifact, or uses one of eight fixed `actions/*` actions
+      (`steps::is_node_action`; any other JavaScript action isn't seen) gets a step, `if: env.ACT == 'true'`, that
+      installs Debian's `nodejs` when there's no `node`; without it, no step (`tests/act_node_runtime.rs`, #34).
+      cigen's own `.cigen` sets it.
     - The install script, the script that prepares an install job's `cigen-bin`, the record step's script and act's
       Node step run from files `cigen generate` writes beside the workflows (`.github/cigen/install.sh`, `prepare.sh`,
       `record.sh`, `act-node.sh`; `plugins/provider-github/src/scripts.rs`), each written only when a step runs it, so
@@ -1009,6 +1014,8 @@ What the code does today, checked against the code in December 2026. Where cigen
 - `tests/replay_needs.rs`: a job reruns when a job it `needs` changed.
 - `tests/replay_after.rs`: under `skip: planner` a passed job runs with a job that needs it (`ran_for`), one in that
   job's `after` skips (`skipped_while`, named in the text), and without the planner neither changes.
+- `tests/act_node_runtime.rs`: the Node step for `act` only with `act: { node: true }`, its script without anything a
+  project needs for itself (no `protoc`), and `act:` taking only `node`.
 - `tests/after_scenarios.rs` (GitHub planner, mockci) and `tests/after_circleci.rs`: a frontend build that needs e2e
   and is after two unit-test shards. A change that runs the build leaves the passed shards skipped, a change to a shard
   reruns the build (which reads the new value), and a failing shard fails the gate and holds the build back. The
