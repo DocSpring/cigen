@@ -103,6 +103,5 @@ Its parameters and the steps it adds go into the hash too, so a job reruns when 
 
 ## Pinned actions
 
-| Action                                                         | Release | Commit                                     |
-| -------------------------------------------------------------- | ------- | ------------------------------------------ |
-| `actions/cache`, `actions/cache/restore`, `actions/cache/save` | v6.1.0  | `55cc8345863c7cc4c66a329aec7e433d2d1c52a9` |
+The module writes `actions/cache`, `actions/cache/restore` and `actions/cache/save`, each pinned to a full commit SHA with its release in a comment. The pins come
+from cigen's one table, `src/actions/action.yml`, which Dependabot keeps current.
