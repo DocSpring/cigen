@@ -13,6 +13,7 @@ mod install;
 mod job;
 pub mod json;
 mod module_use;
+mod needs;
 mod pass_store;
 pub mod placement;
 mod planner;
