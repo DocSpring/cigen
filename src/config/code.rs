@@ -112,6 +112,9 @@ error_codes! {
     WorkflowTooLarge,
     /// `always_run` on a step, or on a job with no `inputs`, where it can't change anything
     MisplacedAlwaysRun,
+    /// A job template that isn't valid, or an `extends:` that can't take it (an unknown
+    /// template, a key a template can't hold, a list set in two places that can't be merged)
+    InvalidTemplate,
     /// A provider plugin's own error, with its code in `provider_code`
     ProviderError,
     /// Any other failure (the file system, the network)
@@ -179,6 +182,7 @@ mod tests {
         "reusable_caller",
         "workflow_too_large",
         "misplaced_always_run",
+        "invalid_template",
         "provider_error",
         "error",
     ];

@@ -156,6 +156,16 @@ fn having_both_layouts_is_an_error() {
     }
 }
 
+/// A `.cigen/` holding only templates is config too: `cigen.yml` would silently ignore them.
+#[test]
+fn a_cigen_templates_dir_beside_cigen_yml_is_a_second_layout() {
+    let dir = tempdir().unwrap();
+    write(&dir.path().join("cigen.yml"), SINGLE_FILE);
+    write(&dir.path().join(".cigen/templates/slow.yml"), "image: x\n");
+    let error = cigen::config::find(dir.path()).unwrap_err().to_string();
+    assert!(error.contains("both cigen.yml and .cigen/"), "{error}");
+}
+
 #[test]
 fn a_cigen_dir_of_ci_state_beside_cigen_yml_is_not_a_second_layout() {
     // Generated CI steps keep the cigen binary and caches in `.cigen/`.
