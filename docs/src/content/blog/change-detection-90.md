@@ -107,8 +107,8 @@ server
 
 A fair reading is that immich chose speed here, and that may be the right call. The trouble is that the choice is
 invisible: the config doesn't say the end-to-end tests skip half the code they exercise, and nothing would tell a
-maintainer who didn't already know. Some projects get fast pull requests with less risk: paperless-ngx filters pull requests
-and runs everything on every push to its main branches.
+maintainer who didn't already know. Some projects get fast pull requests with less risk: paperless-ngx filters pull
+requests and runs everything on every push to its main branches.
 
 ## A filter can't tell you what it misses
 
