@@ -1,11 +1,17 @@
 # cigen
 
-**CI that skips the jobs that already passed.** Docs: [cigen.dev](https://cigen.dev/)
+**Fast CI for complex projects, from a small config.** Docs: [cigen.dev](https://cigen.dev/)
 
-Most pushes touch a handful of files, and CI runs every job anyway: the full test suite after a typo fix in the README,
-or the docs build after a change that never went near the docs. cigen compiles one config into native GitHub
-Actions workflows or CircleCI config. Every job knows which files its result depends on. On GitHub Actions, when none
-of them has changed since the job last passed, the job skips its steps in seconds and reports success.
+You write your jobs once, in a `cigen.yml` or split across a `.cigen/` directory, with modules for the toolchains,
+caches and services every job repeats. `cigen generate` writes the native GitHub Actions workflows or CircleCI config,
+which you commit next to it. A job whose inputs already passed doesn't run again.
+
+```toml title="Cargo.toml"
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2024"
+```
 
 ```yaml
 # cigen.yml
@@ -14,52 +20,57 @@ provider: github
 workflows:
   ci:
     jobs:
+      clippy:
+        modules:
+          - rust: { components: [clippy] }
+        inputs: ['src/**']
+        steps:
+          - run: cargo clippy --all-targets -- -D warnings
       test:
-        image: rust:latest
+        modules: [rust]
         inputs: ['src/**', 'tests/**']
         steps:
           - run: cargo test --locked
 ```
 
-`cigen generate` writes `.github/workflows/ci.yml`, a plain workflow you commit next to the config, together with the
-scripts its steps run in `.github/cigen/`. Before the job's own steps, it hashes the job's inputs and looks that hash up
-in GitHub's cache:
+That's the whole config: the module writes the toolchain install and the cache keys, and cigen writes the skip logic.
+cigen's own CI keeps under 500 lines of config in [.cigen/](.cigen/) and generates over 1,200 lines of workflows and
+scripts from it.
 
-```yaml
-# generated: .github/workflows/ci.yml (an excerpt)
-- name: Compute source hash
-  id: compute_hash
-  run: |
-    set -euo pipefail
-    mkdir -p .cigen/skip-cache
-    mkdir -p .cigen/cache
-    cigen hash \
-      --job test \
-      --base-dir . \
-      --output job_hash \
-      --cache .cigen/cache/file-hashes.json
-- name: Restore skip cache
-  id: job_skip_cache
-  uses: actions/cache/restore@<commit> # v6.1.0
-  with:
-    path: .cigen/skip-cache/test
-    key: job-skip-${{ runner.os }}-${{ runner.arch }}-test-${{ steps.compute_hash.outputs.job_hash }}
-  if: ${{ env.ACT != 'true' }}
-- run: cargo test --locked
-  if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
-```
+## What cigen does
 
-The first push runs `cargo test` and records a pass under that hash. Push a commit that only changes the README, and
-the hash comes out the same: the lookup hits, `cargo test` never starts, and the check stays green. Change a file under
-`src/` and the job runs again.
+- **Less config for complex CI.** Modules replace the setup you paste into every job, and the generated files are
+  plain, deterministic provider config: the same config always gives the same bytes.
+- **Fast by default.** Modules cache toolchains and dependencies under the right keys. Planned: the smallest checkout
+  each job needs, and on self-hosted runners, a local clone that fetches only the missing commits.
+- **Skips work that already passed.** cigen hashes everything a job depends on, and a job whose hash already passed
+  skips. With the planner on GitHub Actions, it never starts a runner.
+- **Built for agents.** A strict schema, errors that say what to write instead, and local answers in a second:
+  `cigen plan`, `explain` and `expand`.
+- **Planned: a best-practices linter for CI.** `cigen analyze` will read any repository's CI, with cigen or without, and
+  list the optimisations it's missing as JSON a coding agent applies itself. A scheduled job can rerun it and report new
+  suggestions as the rules grow. Its rules will be files in this repository, so anyone can add one.
 
-## What goes into the hash
+## Modules
 
-You list the files a job reads under `inputs`, as globs or named groups. cigen adds everything else it can find:
+A module is the setup you paste into every job: installing a toolchain, caching its downloads, and the files that setup
+depends on. One line replaces it. The `rust` module installs the toolchain your project pins, caches cargo's downloads
+and build output, and adds `Cargo.toml`, `Cargo.lock` and the toolchain file to the job's hash. The `node` module does
+the same for Node with npm, pnpm or Yarn, and the `playwright` module installs Playwright's browsers and system packages
+with both cached. The `services` module (Postgres, Redis, MySQL), the `ruby` module (Ruby and Bundler) and the `kache`
+module, which caches Rust compiles with [kache](https://github.com/kunobi-ninja/kache), are new in 0.2.1.
+[Modules](https://cigen.dev/docs/modules/) has each one's settings.
+
+## Skipping work that already passed
+
+You list the files a job reads under `inputs`, as globs or named groups. In CI, cigen hashes them and looks the hash up;
+when it already passed, the job reports success without running its steps. Push a commit that only changes the README,
+and `cargo test` never starts. Change a file under `src/` and the job runs again. cigen adds everything else a job
+depends on that it can find:
 
 - the job's own definition, its workflow's settings and cigen's version;
 - the hashes of the jobs it `needs`, so a change that reruns `build` reruns the tests after it too;
-- the commands and services the job uses;
+- the commands, services and modules the job uses;
 - scripts and local actions its steps name (`sh scripts/check.sh`, `uses: ./.github/actions/setup`);
 - every tracked `package.json`, since its scripts are what `npm run` runs;
 - lockfiles and toolchain pins (`rust-toolchain.toml`, `.nvmrc`);
@@ -68,6 +79,7 @@ You list the files a job reads under `inputs`, as globs or named groups. cigen a
 
 A job that skips when its inputs changed would turn a real failure into a green check, so every rule errs towards
 including too much. In a git repository only tracked files count, so build output never changes a hash.
+[How skipping works](https://cigen.dev/docs/skipping/) covers the planner, CircleCI and the limits.
 
 ## Built for coding agents
 
@@ -96,39 +108,6 @@ workflows:
   agent can follow from start to finish.
 - Generated files say so in their header, with the command that regenerates them.
 
-## Modules
-
-A module is the setup you paste into every job: installing a toolchain, caching its downloads, and the files that setup
-depends on. One line replaces it. In a Rust crate:
-
-```toml title="Cargo.toml"
-[package]
-name = "app"
-version = "0.1.0"
-edition = "2024"
-```
-
-```yaml
-# cigen.yml
-provider: github
-
-workflows:
-  ci:
-    jobs:
-      clippy:
-        modules:
-          - rust: { components: [clippy] }
-        inputs: ['src/**']
-        steps:
-          - run: cargo clippy --all-targets -- -D warnings
-```
-
-The `rust` module installs the toolchain your project pins, caches cargo's downloads and build output, and adds
-`Cargo.toml`, `Cargo.lock` and the toolchain file to the job's hash. The `node` module does the same for
-Node with npm, pnpm or Yarn, and the `playwright` module installs Playwright's browsers and system packages with
-both cached. The `services` module (Postgres, Redis, MySQL), the `ruby` module (Ruby and Bundler) and the `kache`
-module, which caches Rust compiles with [kache](https://github.com/kunobi-ninja/kache), are new in 0.2.1.
-
 ## Install
 
 On Linux or macOS:
@@ -150,6 +129,9 @@ has `cigen validate`, `explain`, `expand`, `plan`, `replay` and `hash`, and the 
 
 Skipping on GitHub Actions is tested end to end in a simulator of GitHub's runner. The generated workflows download the
 cigen release that generated them; v0.2.0 is the first with those archives. Skipping on CircleCI works from 0.2.1.
+
+Planned, and not built yet: `cigen analyze`, a best-practices linter for CI, efficient checkouts by default, and a local clone for self-hosted runners
+that fetches only the missing commits.
 
 [internal_docs/STATUS.md](internal_docs/STATUS.md) lists what works and every known problem.
 [internal_docs/DIRECTION.md](internal_docs/DIRECTION.md) says where cigen is going, and in what order.
