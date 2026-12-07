@@ -35,7 +35,7 @@ pub(super) const CONFIG_DIRECTORIES: &[&str] = &[".git", ".cargo", ".bundle", ".
 /// Whether a write to `path` (as [`Parser::named`] gives it) leaves every program alone: a
 /// device, or a log or report in the project, outside the directories that configure programs.
 fn harmless(path: &str) -> bool {
-    if path.starts_with("/dev/") {
+    if super::targets::device(path) {
         return true;
     }
     let outside = path.starts_with("~/") || path.starts_with('$') || path.starts_with('/');
@@ -150,7 +150,7 @@ impl Parser<'_> {
         let written = targets
             .into_iter()
             .filter_map(|(_, path)| path)
-            .filter(|path| !path.is_empty() && !path.starts_with("/dev/"))
+            .filter(|path| !path.is_empty() && !super::targets::device(path))
             .map(|path| file_name(&path).to_string())
             .filter(|name| !name.is_empty() && !matches!(name.as_str(), "." | ".."));
         self.written.extend(written);

@@ -56,6 +56,13 @@ fn a_write_is_read_behind_any_spelling() {
         ),
         ("out=$(python3 -c pass)\nmake", INLINE),
         ("out=$(cp a .git/hooks/pre-commit)", CONFIG),
+        ("out=$(make gen >& gen.sh)\nmake", "a write to a file"),
+        (
+            "out=$(printf x > /dev/shm/gen.sh)\nmake",
+            "a write to a file",
+        ),
+        ("printf x > /dev/shm/gen.sh\nmake", "a "),
+        ("curl -o /dev/shm/gen.sh https://example.com/x\nmake", WROTE),
         ("echo x > \"$(cp a b)\"\nmake", "a "),
     ] {
         let refusal = refused(text);
@@ -114,6 +121,8 @@ fn common_commands_are_still_read() {
         "echo \"$(date)\"\nmake",
         "V=$(git describe --tags 2>/dev/null)\nmake",
         "V=$(make -s version 2>&1 >> /dev/null)\nmake",
+        "V=$(make -s version >&2)\nmake",
+        "make > /dev/stderr\nmake",
     ] {
         assert_eq!(refused(text), None, "{text}: {:?}", moves(text));
     }

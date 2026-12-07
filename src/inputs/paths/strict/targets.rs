@@ -25,6 +25,17 @@ fn plain(text: &str) -> bool {
     !text.contains(['$', '`', '*', '?', '[', '{', '~', '\\'])
 }
 
+/// Whether `path` is a device a write to which leaves no file: the null device, the standard
+/// streams, a descriptor or the terminal. `/dev/shm` is a directory of files.
+pub(super) fn device(path: &str) -> bool {
+    matches!(
+        path,
+        "/dev/null" | "/dev/stdout" | "/dev/stderr" | "/dev/tty"
+    ) || path
+        .strip_prefix("/dev/fd/")
+        .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+}
+
 impl Parser<'_> {
     /// The path a write's target `text` (`word`'s, or the part of it after `of=`) names, when
     /// cigen can name it: a path in the project (from the workspace root, or relative, without
@@ -34,7 +45,7 @@ impl Parser<'_> {
     /// itself or its configuration (`/home/runner/.cargo/bin/rustfmt`, `~/.gitconfig`).
     pub(super) fn named(&self, word: &Word, text: &str) -> Option<String> {
         let text = text.trim_matches(['"', '\'']);
-        if text.starts_with("/dev/") && plain(text) {
+        if device(text) {
             return Some(text.to_string());
         }
         let rooted = self.rules.rooted(text);

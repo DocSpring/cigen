@@ -238,7 +238,8 @@ file an inline `python -c` or `awk` program opens), list it.
   script, module or library that may be in the checkout (`SCRIPT=tools/check.sh`, `X=$W/x.js`); a directory there
   (`BUNDLE_PATH=$PWD/vendor/bundle`) is fine. A step that sets `$GITHUB_WORKSPACE`, `$RUNNER_TEMP` or GitHub's output
   files is refused. Writes are an allow-list too: a write may be to `$GITHUB_OUTPUT` and its kin (quoted or not), a
-  device (`/dev/null`), or a log or report in the project (`.log`, `.out`, `.txt`, `.csv`, `.tsv`, `.html`, `.md`,
+  device (`/dev/null`, `/dev/stdout`, `/dev/stderr`, `/dev/tty`, `/dev/fd/N`), or a log or report in the project
+  (`.log`, `.out`, `.txt`, `.csv`, `.tsv`, `.html`, `.md`,
   `.sarif`, `.lcov`), outside `.git`, `.cargo`, `.bundle`, `.config` and `.husky`, and not `CMakeLists.txt` or a pip
   requirements file. After any other write (a script, a `Makefile`, any config file, a file in `$RUNNER_TEMP`, `/tmp`
   or the home directory, a target cigen can't see), only a command that runs nothing or a filter may follow, and no
@@ -249,7 +250,10 @@ file an inline `python -c` or `awk` program opens), list it.
   it, and it can write a file), and one that names `.git` or another of those directories is refused outright. These
   rules read the program a command runs, whatever its spelling: by its path (`/bin/cp`), behind `env`, `sudo`, `nice`,
   `timeout`, `nohup`, `stdbuf` and their kin (an option of theirs that cigen doesn't read is refused), or in the text a
-  shell runs with `-c` or a command substitution (`out=$(cp a b)`). `git config` and `git -c` may set only keys that run
+  shell runs with `-c` or a command substitution (`out=$(cp a b)`). That text is read word by word, not parsed, so
+  it misses a program spelled `\cp` or `c"p"`, behind a leading redirection, `xargs`, `builtin` or a function, or
+  behind a wrapper cigen doesn't list (`flock`, `taskset`, `script -c`), and it doesn't read a substitution in a `for`
+  list or a `case` word. `git config` and `git -c` may set only keys that run
   nothing (`user.name`, `user.email`, `safe.directory`, `core.autocrlf`, `core.longpaths` and a few more), never
   `core.hooksPath`, an alias or a pager, and before git's subcommand only `-c`, `--no-pager`, `-P`,
   `--no-optional-locks`, `--literal-pathspecs` and `--no-replace-objects` are read: `--git-dir`, `--work-tree`,
