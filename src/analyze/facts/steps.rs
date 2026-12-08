@@ -70,6 +70,7 @@ pub(super) fn job_facts(
         "matrix": strategy.and_then(|s| s.get("matrix")).is_some(),
         "fail_fast": strategy.and_then(|s| s.get("fail-fast")).map(scalar).unwrap_or_default(),
         "run_text": run_text,
+        "service_health_intervals_ms": super::services::health_intervals_ms(job),
         "actions": steps.iter().filter_map(|step| step["action"].as_str()).filter(|a| !a.is_empty()).collect::<Vec<_>>(),
         // Every step's `uses:`, local actions (`./…`) included.
         "step_uses": steps.iter().filter_map(|step| step["uses"].as_str()).filter(|u| !u.is_empty()).collect::<Vec<_>>(),

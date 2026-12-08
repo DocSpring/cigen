@@ -1,0 +1,132 @@
+//! The setup job's steps for a config with commit flags: read them (`cigen flags`), plan with
+//! them, and, after continuing, fail the setup job when the flags couldn't be honoured. A job
+//! waiting for a flag (`run_if_flag`) runs only when `cigen flags` read the subject and found one
+//! of its flags: every path that can't establish that continues with the config without those
+//! jobs (`flag_gates::fallback`), and is marked so the check step fails the setup job. The jobs
+//! without a flag still run, as they always would.
+
+use crate::options::ScheduledSignal;
+use crate::yaml::run_step;
+use serde_yaml::Value;
+
+/// Where `cigen flags` writes what the commit's flags decide.
+pub(crate) const FLAGS_DIR: &str = "${TMPDIR:-/tmp}/cigen/flags";
+
+/// Reads the commit flags the commit's subject sets (`cigen flags`). The subject never passes
+/// through a `<< >>` value or the shell: `cigen` reads it with git. If it fails, it leaves an
+/// `unread` marker and empty job lists: the plan then plans from the config without the
+/// flag-gated jobs (which has none, so the empty lists are true of it), and the setup job and
+/// the gate fail.
+pub(crate) fn flags_step(config_flag: &str) -> Value {
+    let end = cigen::commit_flags::lists::END;
+    let command = format!(
+        "set -eu
+rm -rf \"{FLAGS_DIR}\"
+if ! cigen flags --out \"{FLAGS_DIR}\"{config_flag}; then
+  echo \"WARNING: cigen flags failed, so no job waiting for a commit flag runs, and this setup job fails after continuing\"
+  rm -rf \"{FLAGS_DIR}\"
+  mkdir -p \"{FLAGS_DIR}/none\"
+  for list in off gated none/off none/gated; do echo '{end}' > \"{FLAGS_DIR}/$list\"; done
+  touch \"{FLAGS_DIR}/unread\"
+fi
+"
+    );
+    run_step("Read commit flags", &command, None)
+}
+
+/// The plan step for a config with commit flags. Every plan leaves out the jobs waiting for a
+/// flag that isn't set (`--flags-dir`); with the flags unread, it plans from `fallback`, which has
+/// none of them. `skip_cache`, a scheduled pipeline (which ignores the commit's flags) and a flag
+/// with `effect: rerun` plan with no passes; anything else looks them up. A plan that refused
+/// generated files older than `.cigen/` (a `stale` marker) fails the setup job before continuing,
+/// since `fallback` may be just as old. Any other plan that fails continues with `fallback`, and
+/// marks the pipeline `lost` when the commit had switched gated jobs on (`off` differs from
+/// `none/off`), so the check step fails the setup job.
+pub(crate) fn flagged_plan_step(
+    scheduled: ScheduledSignal,
+    after: &str,
+    store: &str,
+    fallback: &str,
+) -> Value {
+    let (read, scheduled) = scheduled.test().unzip();
+    let read = read.unwrap_or_default();
+    let every = |flags: &str| {
+        format!(
+            r#"used="{flags}"
+  cigen plan --circleci-continue "$main" --passed "${{TMPDIR:-/tmp}}/cigen/none" --flags-dir "$used"{after} --output .circleci/planned.yml || cannot_plan"#
+        )
+    };
+    let scheduled = scheduled
+        .map(|test| {
+            format!(
+                "elif {test}; then
+  echo \"A scheduled pipeline, so every job without a flag runs, and commit flags are ignored\"
+  # It ignores them, so not reading them loses nothing: the setup job and the gate pass.
+  rm -f \"{FLAGS_DIR}/unread\"
+  {}
+",
+                every(&format!("{FLAGS_DIR}/none"))
+            )
+        })
+        .unwrap_or_default();
+    let every_job = every(FLAGS_DIR);
+    let command = format!(
+        r#"set -eu
+{read}main=.circleci/main.yml
+if [ -e "{FLAGS_DIR}/unread" ]; then main={fallback}; fi
+# The flags the plan used: the commit's, or none for a scheduled pipeline, which ignores them.
+used="{FLAGS_DIR}"
+cannot_plan() {{
+  # Generated files older than .cigen/: ungated.yml can't be trusted to leave the gated jobs out.
+  if [ -e "$used/stale" ]; then
+    echo "The generated files in .circleci/ are older than .cigen/ (cigen plan says how above), so this pipeline can't tell which jobs wait for a commit flag and stops here: run cigen generate and push"
+    exit 1
+  fi
+  echo "WARNING: cigen plan failed, so skipping is off for this pipeline: every job without a flag runs"
+  if [ ! -f {fallback} ]; then
+    echo "{fallback} is missing, so this pipeline can't continue without running jobs that wait for a commit flag: run cigen generate and commit it"
+    exit 1
+  fi
+  cp {fallback} .circleci/planned.yml
+  # Lost only if the flags it planned with switched gated jobs on (a missing list counts).
+  if [ ! -e "{FLAGS_DIR}/unread" ] && ! cmp -s "$used/off" "{FLAGS_DIR}/none/off"; then
+    touch "{FLAGS_DIR}/lost"
+  fi
+}}
+if [ "<< pipeline.parameters.skip_cache >>" = "true" ]; then
+  echo "skip_cache is set, so every job runs"
+  {every_job}
+{scheduled}elif [ -e "{FLAGS_DIR}/rerun" ]; then
+  echo "A commit flag says to run every job, whatever passed before"
+  {every_job}
+else
+  cigen plan --circleci-continue "$main" --passed "${{TMPDIR:-/tmp}}/cigen/passed" --hash-dir "${{TMPDIR:-/tmp}}/cigen/hashes" --flags-dir "$used"{after}{store} --output .circleci/planned.yml || cannot_plan
+fi
+"#
+    );
+    run_step("Plan jobs", &command, None)
+}
+
+/// After the continuation: fails the setup job when the commit's flags couldn't be read, or the
+/// plan failed after they switched jobs on. The continued pipeline still runs every job without
+/// a flag; this keeps it from looking green as if the flagged jobs had run.
+pub(crate) fn check_step() -> Value {
+    let command = format!(
+        r#"set -eu
+if [ -e "{FLAGS_DIR}/unread" ]; then
+  echo "The commit's flags couldn't be read, so no job waiting for a flag ran, and no flag's effect applied. The jobs without a flag ran. Push again, or rerun this pipeline, to run the flagged jobs."
+  exit 1
+fi
+if [ ! -f "{FLAGS_DIR}/off" ] || [ ! -f "{FLAGS_DIR}/gated" ]; then
+  echo "The commit flags' job lists are missing, so the flags weren't honoured. Rerun this pipeline."
+  exit 1
+fi
+if [ -e "{FLAGS_DIR}/lost" ]; then
+  echo "cigen plan failed, so the jobs waiting for the flags this commit set didn't run. The jobs without a flag ran. Rerun this pipeline to run the flagged jobs."
+  exit 1
+fi
+echo "The commit's flags were honoured."
+"#
+    );
+    run_step("Check commit flags", &command, None)
+}
