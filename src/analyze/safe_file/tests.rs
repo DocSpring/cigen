@@ -39,7 +39,7 @@ fn replacing_a_link_replaces_the_link_not_its_target() {
     std::fs::write(&target, "keep\n").unwrap();
     let path = dir.path().join("baseline.yml");
     std::os::unix::fs::symlink(&target, &path).unwrap();
-    replace(&path, "new\n").unwrap();
+    replace(dir.path(), &path, "new\n").unwrap();
     assert_eq!(std::fs::read_to_string(&target).unwrap(), "keep\n");
     assert_eq!(std::fs::read_to_string(&path).unwrap(), "new\n");
     assert!(std::fs::symlink_metadata(&path).unwrap().is_file());
@@ -52,7 +52,7 @@ fn replacing_a_hard_link_leaves_the_other_name_alone() {
     std::fs::write(&outside, "keep\n").unwrap();
     let path = dir.path().join("ci.yml");
     std::fs::hard_link(&outside, &path).unwrap();
-    replace(&path, "new\n").unwrap();
+    replace(dir.path(), &path, "new\n").unwrap();
     assert_eq!(std::fs::read_to_string(&outside).unwrap(), "keep\n");
     assert_eq!(std::fs::read_to_string(&path).unwrap(), "new\n");
 }
@@ -65,13 +65,57 @@ fn replacing_keeps_the_files_permissions() {
     let path = dir.path().join("run.sh");
     std::fs::write(&path, "old\n").unwrap();
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
-    replace(&path, "new\n").unwrap();
+    replace(dir.path(), &path, "new\n").unwrap();
     let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
     assert_eq!(mode, 0o755);
+    // A new file gets what `std::fs::write` gives one under the same umask.
     let fresh = dir.path().join("fresh.yml");
-    replace(&fresh, "x\n").unwrap();
-    assert_eq!(
-        std::fs::metadata(&fresh).unwrap().permissions().mode() & 0o777,
-        0o644
-    );
+    replace(dir.path(), &fresh, "x\n").unwrap();
+    let written = dir.path().join("written.yml");
+    std::fs::write(&written, "x\n").unwrap();
+    let mode =
+        |path: &std::path::Path| std::fs::metadata(path).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode(&fresh), mode(&written));
+}
+
+/// A directory under the root swapped for a link to one outside is refused, never written
+/// through (#402).
+#[cfg(unix)]
+#[test]
+fn a_linked_directory_is_never_written_through() {
+    let dir = tempfile::tempdir().unwrap();
+    let outside = tempfile::tempdir().unwrap();
+    std::os::unix::fs::symlink(outside.path(), dir.path().join(".cigen")).unwrap();
+    let path = dir.path().join(".cigen/analyze-baseline.yml");
+    assert!(replace(dir.path(), &path, "new\n").is_err());
+    assert_eq!(std::fs::read_dir(outside.path()).unwrap().count(), 0);
+}
+
+#[test]
+fn missing_directories_are_made() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join(".cigen/sub/analyze-baseline.yml");
+    replace(dir.path(), &path, "new\n").unwrap();
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "new\n");
+}
+
+/// A rename that fails (here onto a directory that isn't empty) leaves no temp file behind.
+#[test]
+fn a_failed_write_leaves_no_temp_file() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join("taken/inside")).unwrap();
+    assert!(replace(dir.path(), &dir.path().join("taken"), "new\n").is_err());
+    let names: Vec<_> = std::fs::read_dir(dir.path())
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name())
+        .collect();
+    assert_eq!(names, ["taken"]);
+}
+
+#[test]
+fn a_path_outside_the_root_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let outside = tempfile::tempdir().unwrap();
+    assert!(replace(dir.path(), &outside.path().join("x"), "new\n").is_err());
+    assert!(replace(dir.path(), &dir.path().join("../x"), "new\n").is_err());
 }
