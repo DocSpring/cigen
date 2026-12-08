@@ -105,7 +105,10 @@ GitHub documents the limit as 500 KB; measured on 5 Dec 2026, a one-job workflow
 that limit. Over it, generate fails and writes nothing, and says to split the jobs into more than one workflow. At 90%
 of it (460,800 bytes) generate warns (code `workflow_size` in `--format json`), so a workflow that grows is caught
 before it breaks. A simple job with skipping takes about 2,660 bytes, since its actions are pinned to commits, so a
-workflow warns at about 174 such jobs and fails at 193.
+workflow warns at about 174 such jobs and fails at 193. A simple `skip: planner` job takes about 3,300 bytes: a warning at about 138 such jobs and
+a failure at 154. (unreleased, on main) Under a merge queue, which the default `on:` includes, it takes about 750
+bytes more for [`main` after the queue](#main-after-the-queue) (its line in the merge group's passes list, and the gate
+recording it on `main`), so about 4,050: a warning at about 112 jobs and a failure at 125.
 
 A repository that builds cigen itself, as cigen's own does to test the commit under review, names the job that builds
 it:
@@ -807,10 +810,42 @@ on its own temporary branch (`gh-readonly-queue/main/pr-<number>-<sha>`), whose 
 nothing else. So:
 
 - A job the pull request didn't change skips in the queue on `main`'s pass.
-- A job the pull request changed runs three times: on the pull request, again in the queue (it can't see the pull
-  request's pass, even for the same tree), and again on `main` after the merge (`main` can't see the queue's pass).
+- A job the pull request changed runs on the pull request, and again in the queue: the queue can't see the pull
+  request's pass, even for the same tree.
+- With [the planner](#the-planner) (unreleased, on main), it doesn't run a third time on `main` after the merge. When
+  the queue merges a group, `main` moves to the very commit the group tested, and the planner reuses that run's
+  passes. With the in-job flow, `main` can't see the queue's pass, so the job runs again there.
 
-Reusing the merge group's result on `main` is [planned](/docs/roadmap/).
+Replayed over one open-source project's history under a merge queue, the three runs cost 64.8% more job-minutes than
+the project's own CI; reusing the merge group's passes on `main` turned that into 17.6% fewer.
+
+### `main` after the queue
+
+(unreleased, on main) In a `skip: planner` workflow whose `on:` includes `merge_group`:
+
+1. In the merge group, `cigen_gate` writes a `<job> <hash>` line for each job it records, and uploads the list as the
+   artifact `cigen-passes-<run attempt>` (kept for one day). The gate fails if that upload fails, such as when another
+   step in the run already took the name: it never hands on less than it recorded without saying so. `cigen validate`
+   refuses an upload of your own named `cigen-passes-…`.
+2. On a push to the default branch, `cigen_plan` asks the Actions API for runs of the same workflow file with event
+   `merge_group` and the pushed commit as their head (`cigen plan --github-queue-run`). It checks every field itself
+   rather than trusting the API's filters: event, commit, workflow path, this repository's id for the run and for its
+   head (a fork's queue never counts), and a completed run that concluded `success`. The newest such run wins, with its
+   last attempt's artifact, so after "Re-run failed jobs" the file covers the jobs the run kept from its first attempt.
+3. The plan downloads that artifact and skips each job whose line holds exactly the hash it planned for the job. The
+   gate then records `main`'s pass for those jobs, so later pull requests and merge groups skip on it as usual.
+
+A job the merge group skipped on `main`'s earlier pass isn't in the list, and skips on `main` on that same pass. A job
+that saves its own record with its outputs (`artifacts:`) isn't in the list either: its outputs aren't readable from
+`main`, so it runs there.
+
+Every doubt fails open, and then the jobs run as they would without a queue: no run found, a run still in progress or
+not successful, more than one page of runs (over 100 for one commit), an API error or refusal, a download that fails,
+or a file that isn't `<job> <hash>` lines. A warning in the plan job says which.
+
+The plan job needs `actions: read` to list runs and download another run's artifact. cigen gives it its own
+`permissions` block: your workflow's block with `actions: read` added (a `read-all` or `write-all` block is kept as it
+is), or `contents: read` and `actions: read` when the workflow has none. Your other jobs keep the workflow's block.
 
 ## The rules
 
@@ -828,6 +863,8 @@ These behaviours are covered by end-to-end tests that run generated workflows in
   waits for (and could have succeeded after a failure behind it), it never records its pass in the job.
 - A pull request reuses passes recorded on `main`, but `main` can't reuse a pull request's.
 - A merge group runs, reuses passes recorded on `main`, and records its own where no other run reads them.
+- With the planner, the push to `main` of a commit a merge group tested skips the jobs that group passed with the same
+  hash, and records them; any other commit, hash or doubt runs them.
 - A pass expires after 7 days without use.
 - A scheduled run runs every job, even one that passed with the same hash.
 - A new release of a job's floating Rust channel, or of the Node its loose version takes in, reruns it.
@@ -1013,8 +1050,8 @@ on an image or action tag too, under `--assume-fixed-images` or `--no-resolve`).
   in case. See [letter case](/docs/inputs/#letter-case).
 - **Cache limits.** Markers live in the GitHub Actions cache, so they inherit its rules: scoped by branch, evicted after
   7 days unused or sooner once the repository's cache passes its size limit (10 GB by default, oldest first), one lookup
-  per job. Under a merge queue, a changed job runs on the pull request, in the queue and on `main` (see
-  [merge queues](#merge-queues)).
+  per job. Under a merge queue, a changed job runs on the pull request and in the queue, and with the in-job flow on
+  `main` too (see [merge queues](#merge-queues)).
 - **Untrusted code can write to the cache.** Passes in the GitHub Actions cache are only as safe as every workflow in
   the repository, cigen's or not. A workflow that runs a pull request's code under `pull_request_target`,
   `issue_comment` or `workflow_run` runs it in the default branch's cache scope, and that code can save to the cache

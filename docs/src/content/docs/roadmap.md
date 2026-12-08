@@ -31,8 +31,8 @@ planned, in order. What's released is on the other pages.
 
 - **The planner for GitHub Actions.** [`skip: planner`](/docs/skipping/#the-planner) is in 0.2.1: one job hashes every
   job and looks each up before any starts, jobs that already passed never start a runner, and `cigen_gate` is the one
-  required check. Next: planning each entry of a GitHub matrix job, and, under a merge queue, `main` reusing the results
-  of the merge group it just tested instead of running those jobs again.
+  required check. Under a merge queue, `main` reuses the passes of the merge group it just tested (unreleased, on main).
+  Next: planning each entry of a GitHub matrix job.
 - **Pluggable pass-record stores.** The GitHub Actions cache by default, and from 0.2.1 any store that speaks cigen's
   HTTP pass-record protocol, for a GitHub workflow with `skip: planner`
   ([an HTTP pass store](/docs/skipping/#an-http-pass-store)). Also built: an

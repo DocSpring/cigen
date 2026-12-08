@@ -146,6 +146,8 @@ pub(crate) fn render_workflow_file(
 
     let mut context = context.clone();
     context.workflow_working_directory = crate::working_directory::sets_default(&workflow_map);
+    context.merge_queue = crate::planner::triggers_merge_group(workflow_map.get(&on_key));
+    context.workflow_permissions = workflow_map.get("permissions").cloned();
     let jobs_mapping = build_jobs_mapping(jobs, &context, gate)?;
     if jobs_mapping.contains_key(PLAN_JOB)
         && let Some(on) = workflow_map.get_mut(&on_key)

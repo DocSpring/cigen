@@ -96,6 +96,8 @@ mod tests {
             config_flag: String::new(),
             install: crate::context::Install::Job("build_cigen".into()),
             workflow_working_directory: false,
+            merge_queue: false,
+            workflow_permissions: None,
             pass_store: None,
             act_node: false,
             planner_runners: Default::default(),

@@ -15,6 +15,8 @@ pub(super) fn context(pass_store: Option<PassStore>) -> Context<'static> {
             version: "0.2.0".into(),
         },
         workflow_working_directory: false,
+        merge_queue: false,
+        workflow_permissions: None,
         pass_store,
         act_node: false,
         planner_runners: BTreeMap::new(),

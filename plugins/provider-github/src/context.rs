@@ -29,6 +29,11 @@ pub(crate) struct Context<'a> {
     /// The workflow being rendered sets `defaults.run.working-directory` (itself, or through
     /// the top-level `github:` block). Set per workflow.
     pub(crate) workflow_working_directory: bool,
+    /// The workflow being rendered runs on `merge_group`, so `main` counts its merge groups'
+    /// passes (`planner/queue.rs`). Set per workflow.
+    pub(crate) merge_queue: bool,
+    /// The workflow's own `permissions:`, if it sets them. Set per workflow.
+    pub(crate) workflow_permissions: Option<serde_yaml::Value>,
     /// The pass-record store `skip: planner` workflows use (HTTP, or an S3 bucket), if the
     /// config names one; the GitHub Actions cache otherwise.
     pub(crate) pass_store: Option<PassStore>,
@@ -165,6 +170,8 @@ impl<'a> Context<'a> {
             config_flag: cigen_flags(&schema.config_file, &schema.base_dir)?,
             install: install(schema, core_version)?,
             workflow_working_directory: false,
+            merge_queue: false,
+            workflow_permissions: None,
             pass_store: (!schema.pass_store_url.is_empty()).then(|| PassStore {
                 url: schema.pass_store_url.clone(),
                 generation: schema.pass_store_generation,

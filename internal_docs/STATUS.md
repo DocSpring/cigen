@@ -1230,7 +1230,14 @@ What the code does today, checked against the code in December 2026. Where cigen
   scheduled run runs every job; a manual run skips unless `cigen_force` is set; a changed input runs its jobs under
   changed triggers; bad triggers are `invalid_triggers` errors; the gate warning.
 - `tests/merge_queue.rs`: the same under a merge queue: the default `on:` runs on `merge_group`, a merge group skips on
-  `main`'s passes, and a job the pull request changed runs on the pull request, in the queue and on `main`.
+  `main`'s passes, and with the in-job flow a job the pull request changed runs on the pull request, in the queue and
+  on `main`.
+- `tests/main_after_queue.rs` and `tests/main_after_queue_fails_open.rs`: "main after the queue" with the planner, in
+  mockci's fake of the Actions API. `main` skips and records the jobs its merge group passed with the same hash (after
+  "Re-run failed jobs" too, from the second attempt's file), under the workflow's own `permissions`; another commit or
+  hash runs; a user upload that takes the gate's artifact name fails the merge group's gate; other branches never look.
+  Every doubt runs the jobs: an API error or 403, more than one page, a run in progress, a missing artifact, a file
+  that isn't `<job> <hash>` lines. Another repository's run, or one whose head is a fork's, never counts.
 - `tests/circleci_run_when.rs`: a CircleCI workflow's `run_when` decides whether it runs in mockci, which evaluates a
   workflow's `when` with CircleCI's logic statements.
 - `tests/circleci_skip_scenarios.rs`: end-to-end skip tests on CircleCI, through mockci's CircleCI mode: an unchanged
@@ -2022,10 +2029,13 @@ What the code does today, checked against the code in December 2026. Where cigen
 24. Resolved (PR #53): `tests/docs_examples.rs` read the case studies (PR #40) and the compare pages (PR #55), but
     cigen's own `test` job didn't have them as inputs, so a commit that broke one of their configs alone would have
     skipped the test that checks it. The test now checks that every file it reads is an input of that job.
-25. Under a GitHub merge queue, a job whose inputs a pull request changed runs three times: on the pull request, in the
-    merge group (whose `gh-readonly-queue/...` branch can't read the pull request's cache scope), and on `main` after
-    the merge (which can't read the merge group's). Never a false skip, but the queue and `main` repeat work. Reusing
-    the merge group's result on `main` is in DIRECTION.md ("Merge queues").
+25. Resolved (PR #482) for `skip: planner`: under a GitHub merge queue, a job whose inputs a pull request changed ran
+    three times: on the pull request, in the merge group (whose `gh-readonly-queue/...` branch can't read the pull
+    request's cache scope), and on `main` after the merge (which can't read the merge group's). The merge group's gate
+    now uploads `cigen-passes-<attempt>`, a `<job> <hash>` line for each job it records, and `main`'s planner finds that
+    run through the Actions API (`cigen plan --github-queue-run`), skips each job whose line holds exactly its planned
+    hash, and records it. Every doubt fails open. The in-job flow still runs such a job on `main`; the queue still runs
+    it after the pull request (DIRECTION.md, "Merge queues").
 26. Resolved (PR #92): the CircleCI provider dropped every key of a job's `circleci:` block except `resource_class`,
     `parallelism` and `type`, without a warning, so `circleci: { environment: … }` vanished.
 27. Resolved (PR #87): the GitHub skip flow recorded a pass under any trigger. Its marker was saved by
