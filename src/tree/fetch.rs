@@ -1,0 +1,238 @@
+//! The one fetch planning makes: a blob a partial clone lacks, from its promisor remote.
+//!
+//! It first tries whatever credentials git already has: actions/checkout leaves its token in
+//! `.git/config` unless `persist-credentials: false`. When that fails and `CIGEN_CHECKOUT_TOKEN`
+//! is set, it tries once more with the token as an HTTP header, and only:
+//!
+//! - to an `https://` remote (never `http://`, ssh or a path);
+//! - scoped to that remote's exact URL (`http.<url>.extraheader`), with redirects off, so no
+//!   other host gets it;
+//! - through `GIT_CONFIG_COUNT`, `GIT_CONFIG_KEY_0` and `GIT_CONFIG_VALUE_0` in that one git's
+//!   environment: never on its command line, where other users could read it, and never
+//!   written to `.git/config`.
+
+use base64::Engine;
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+
+/// Fetches that failed in this process, by repository and blob: a fetch that failed (no
+/// credentials, a refused token) fails the same way a moment later, so each missing blob is
+/// tried once per run, however many times planning reads it.
+static FAILED: Mutex<BTreeMap<(PathBuf, String), String>> = Mutex::new(BTreeMap::new());
+
+/// The variable that holds a token for the fetch, when the checkout left none.
+pub const TOKEN_VAR: &str = "CIGEN_CHECKOUT_TOKEN";
+
+/// Fetches the blob `oid` into the repository at `top`, or says why it couldn't.
+pub fn fetch(top: &Path, oid: &str) -> Result<(), String> {
+    let remote = promisor(top)?;
+    let key = (top.to_path_buf(), oid.to_string());
+    if let Some(why) = FAILED
+        .lock()
+        .map_err(|_| "a fetch panicked".to_string())?
+        .get(&key)
+    {
+        return Err(why.clone());
+    }
+    let result = attempt(top, &remote, oid);
+    if let Err(why) = &result
+        && let Ok(mut failed) = FAILED.lock()
+    {
+        failed.insert(key, why.clone());
+    }
+    result
+}
+
+fn attempt(top: &Path, remote: &str, oid: &str) -> Result<(), String> {
+    let first = run(top, remote, oid, None)?;
+    let Some(failed) = first else {
+        return Ok(());
+    };
+    let token = std::env::var(TOKEN_VAR)
+        .ok()
+        .filter(|token| !token.is_empty());
+    let Some(token) = token else {
+        return Err(format!(
+            "fetching its blob from `{remote}` failed ({failed}); if the checkout left no \
+             credentials (`persist-credentials: false`), set `{TOKEN_VAR}` to a token that can read \
+             the repository"
+        ));
+    };
+    let url = remote_url(top, remote)?;
+    let Some(scope) = https_scope(&url) else {
+        return Err(format!(
+            "fetching its blob from `{remote}` failed ({failed}), and `{TOKEN_VAR}` is sent only to \
+             an https:// remote, not `{url}`"
+        ));
+    };
+    match run(top, remote, oid, Some((&scope, &token)))? {
+        None => Ok(()),
+        Some(failed) => Err(format!(
+            "fetching its blob from `{remote}` failed, with `{TOKEN_VAR}` too ({failed})"
+        )),
+    }
+}
+
+/// The partial clone's promisor remote: the one remote with `remote.<name>.promisor` true or a
+/// `remote.<name>.partialclonefilter`.
+fn promisor(top: &Path) -> Result<String, String> {
+    let output = crate::git::command(top)
+        .args([
+            "config",
+            "--get-regexp",
+            r"^remote\..*\.(promisor|partialclonefilter)$",
+        ])
+        .output()
+        .map_err(|error| format!("git config didn't run: {error}"))?;
+    let mut names = BTreeSet::new();
+    for line in String::from_utf8_lossy(&output.stdout).lines() {
+        let (key, value) = line.split_once(' ').unwrap_or((line, ""));
+        let Some(rest) = key.strip_prefix("remote.") else {
+            continue;
+        };
+        let Some((name, setting)) = rest.rsplit_once('.') else {
+            continue;
+        };
+        let promises = match setting {
+            "promisor" => matches!(
+                value.to_ascii_lowercase().as_str(),
+                "true" | "yes" | "on" | "1"
+            ),
+            _ => true,
+        };
+        if promises {
+            names.insert(name.to_string());
+        }
+    }
+    let mut names = names.into_iter();
+    match (names.next(), names.next()) {
+        (Some(name), None) => Ok(name),
+        (None, _) => Err(
+            "its blob isn't in this clone, and no remote is a promisor remote to fetch it from \
+             (`remote.<name>.promisor`)"
+                .to_string(),
+        ),
+        (Some(first), Some(second)) => Err(format!(
+            "its blob isn't in this clone, and more than one remote is a promisor remote (`{first}`, \
+             `{second}`), so cigen can't tell which to fetch it from"
+        )),
+    }
+}
+
+fn remote_url(top: &Path, remote: &str) -> Result<String, String> {
+    let output = crate::git::command(top)
+        .args(["remote", "get-url", "--", remote])
+        .output()
+        .map_err(|error| format!("git remote didn't run: {error}"))?;
+    if !output.status.success() {
+        return Err(format!(
+            "`git remote get-url {remote}` failed: {}",
+            String::from_utf8_lossy(&output.stderr).trim()
+        ));
+    }
+    Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
+}
+
+/// `url` as the scope of an `http.<url>.*` setting, if it's https: scheme and host in lower
+/// case, any user name and password dropped, the default port dropped, no trailing `/`. `None`
+/// for any other scheme.
+pub fn https_scope(url: &str) -> Option<String> {
+    let (scheme, rest) = url.split_once("://")?;
+    if !scheme.eq_ignore_ascii_case("https") {
+        return None;
+    }
+    let (authority, path) = rest.split_once('/').unwrap_or((rest, ""));
+    let host = authority
+        .rsplit_once('@')
+        .map_or(authority, |(_, host)| host);
+    let host = host.strip_suffix(":443").unwrap_or(host);
+    if host.is_empty() {
+        return None;
+    }
+    let path = path.trim_end_matches('/');
+    let mut scope = format!("https://{}", host.to_ascii_lowercase());
+    if !path.is_empty() {
+        scope.push('/');
+        scope.push_str(path);
+    }
+    Some(scope)
+}
+
+/// One `git fetch` of `oid` from `remote`: `None` when it worked, else its error. With `auth`
+/// (scope, token), the token goes in as that scope's extra header, in the environment only.
+fn run(
+    top: &Path,
+    remote: &str,
+    oid: &str,
+    auth: Option<(&str, &str)>,
+) -> Result<Option<String>, String> {
+    let mut command = crate::git::command(top);
+    command
+        .args([
+            "-c",
+            "http.followRedirects=false",
+            "fetch",
+            "--quiet",
+            "--no-tags",
+            "--no-write-fetch-head",
+            "--recurse-submodules=no",
+            "--filter=blob:none",
+            "--",
+            remote,
+            oid,
+        ])
+        // Never ask a person for a password: there's nobody to answer in CI.
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .env("LC_ALL", "C");
+    if let Some((scope, token)) = auth {
+        let basic =
+            base64::engine::general_purpose::STANDARD.encode(format!("x-access-token:{token}"));
+        command
+            .env("GIT_CONFIG_COUNT", "1")
+            .env("GIT_CONFIG_KEY_0", format!("http.{scope}.extraheader"))
+            .env(
+                "GIT_CONFIG_VALUE_0",
+                format!("AUTHORIZATION: basic {basic}"),
+            );
+    }
+    let output = command
+        .output()
+        .map_err(|error| format!("git fetch didn't run: {error}"))?;
+    if output.status.success() {
+        return Ok(None);
+    }
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let first = stderr
+        .lines()
+        .find(|line| !line.trim().is_empty())
+        .unwrap_or("no message");
+    Ok(Some(first.trim().to_string()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::https_scope;
+
+    #[test]
+    fn only_https_urls_get_a_scope_and_it_is_the_whole_url() {
+        assert_eq!(
+            https_scope("https://GitHub.com/acme/app.git").as_deref(),
+            Some("https://github.com/acme/app.git")
+        );
+        assert_eq!(
+            https_scope("https://x-access-token:abc@github.com:443/acme/app/").as_deref(),
+            Some("https://github.com/acme/app")
+        );
+        for url in [
+            "http://github.com/acme/app.git",
+            "git@github.com:acme/app.git",
+            "ssh://git@github.com/acme/app.git",
+            "file:///tmp/app.git",
+            "/tmp/app.git",
+            "https://",
+        ] {
+            assert_eq!(https_scope(url), None, "{url}");
+        }
+    }
+}

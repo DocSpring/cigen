@@ -10,15 +10,20 @@
 //! (`tests/tree_reads_only.rs` fails any other). Outside a git repository, or for a path outside
 //! its work tree, the disk answers, as before.
 //!
-//! A tracked file a sparse checkout left off the disk (skip-worktree) can't be read yet, so asking
-//! about one is an error rather than "not there": a missing manifest would silently change the
-//! derived inputs, and with them every hash recorded and looked up.
+//! A tracked file a sparse checkout left off the disk (skip-worktree) is read from git: the index
+//! names its blob, and a partial clone fetches a blob it lacks (`blobs`, `fetch`). One that can't
+//! be read that way is an [`Unreadable`] error, never "not there": a missing manifest would
+//! silently change the derived inputs, and hashing makes the hash a value used once instead.
 
 use anyhow::{Context, Result, bail};
 use std::path::{Path, PathBuf};
 
+mod blobs;
+mod fetch;
 mod listed;
 
+pub use blobs::{MAX_LINKS, Unreadable, is_unreadable};
+pub use fetch::TOKEN_VAR;
 pub use listed::Listing;
 
 /// What git tracks at a path, relative to the directory it was asked from.
@@ -190,13 +195,27 @@ fn full(base: &Path, rel: &Path) -> PathBuf {
     base.join(rel)
 }
 
-/// A tracked file the sparse checkout left out: an error, never "not there".
-fn sparse(rel: &Path) -> anyhow::Error {
-    anyhow::anyhow!(
-        "`{}` is tracked but a sparse checkout left it off the disk (skip-worktree), so cigen can't \
-         read it; check it out (`git sparse-checkout add`), or hash in a full checkout",
-        rel.display()
-    )
+/// What a tracked path a sparse checkout left off the disk is, read from git (`None` when it's
+/// on disk, or not left out).
+fn left_out(
+    base: &Path,
+    rel: &Path,
+    skip_worktree: bool,
+) -> Result<Option<(PathBuf, blobs::Absent)>> {
+    let path = full(base, rel);
+    // tree: whether a skip-worktree file is on disk
+    if !skip_worktree || path.symlink_metadata().is_ok() {
+        return Ok(None);
+    }
+    if let Some((submodule, inside)) = submodule(base, rel)? {
+        return left_out(&submodule, &inside, true);
+    }
+    // tree: the directory git is asked from, to name the path from the top level
+    let dir =
+        std::fs::canonicalize(base).with_context(|| format!("resolving `{}`", base.display()))?;
+    let top = listed::repository_top(&dir)?
+        .with_context(|| format!("`{}` is skip-worktree outside a repository", rel.display()))?;
+    Ok(Some((top.clone(), blobs::absent(&top, &dir, rel)?)))
 }
 
 /// Whether `rel` is a file CI's checkout has: tracked (or untracked and not ignored), and a file
@@ -205,10 +224,11 @@ pub fn is_file(base: &Path, rel: &Path) -> Result<bool> {
     let path = full(base, rel);
     match entry(base, rel)? {
         Entry::Disk | Entry::Untracked => Ok(path.is_file()),
-        Entry::File { skip_worktree } => match path.is_file() {
-            true => Ok(true),
-            false if skip_worktree && std::fs::symlink_metadata(&path).is_err() => Err(sparse(rel)),
-            false => Ok(false),
+        Entry::File { skip_worktree } => match left_out(base, rel, skip_worktree)? {
+            None => Ok(path.is_file()),
+            Some((_, blobs::Absent::File(_))) => Ok(true),
+            Some((_, blobs::Absent::NotFile)) => Ok(false),
+            Some((top, blobs::Absent::OnDisk(target))) => is_file(&top, &target),
         },
         // A tracked link to a directory is a directory.
         Entry::Dir | Entry::Ignored => Ok(false),
@@ -235,13 +255,12 @@ pub fn exists(base: &Path, rel: &Path) -> Result<bool> {
 /// The text of `rel` when CI's checkout has it as a file, else `None` (ignored, absent, a
 /// directory, or deleted). An unreadable file, or one that isn't UTF-8, is an error.
 pub fn read_to_string(base: &Path, rel: &Path) -> Result<Option<String>> {
-    if !is_file(base, rel)? {
+    let Some(bytes) = read(base, rel)? else {
         return Ok(None);
-    }
-    let path = full(base, rel);
-    std::fs::read_to_string(&path)
+    };
+    String::from_utf8(bytes)
         .map(Some)
-        .with_context(|| format!("reading `{}`", path.display()))
+        .map_err(|_| anyhow::anyhow!("`{}` isn't UTF-8", rel.display()))
 }
 
 /// The text of `rel`, which must be a file CI's checkout has: for a file planning already found,
@@ -257,6 +276,19 @@ pub fn read_file(base: &Path, rel: &Path) -> Result<String> {
 
 /// [`read_to_string`]'s bytes.
 pub fn read(base: &Path, rel: &Path) -> Result<Option<Vec<u8>>> {
+    if let Entry::File {
+        skip_worktree: true,
+    } = entry(base, rel)?
+    {
+        match left_out(base, rel, true)? {
+            None => {}
+            Some((top, blobs::Absent::File(oid))) => {
+                return blobs::read(&top, &oid, &rel.display().to_string()).map(Some);
+            }
+            Some((_, blobs::Absent::NotFile)) => return Ok(None),
+            Some((top, blobs::Absent::OnDisk(target))) => return read(&top, &target),
+        }
+    }
     if !is_file(base, rel)? {
         return Ok(None);
     }
@@ -269,7 +301,7 @@ pub fn read(base: &Path, rel: &Path) -> Result<Option<Vec<u8>>> {
 /// Every file under the directory `dir` (relative to `base`), relative to `base` and sorted: in
 /// a git repository the tracked ones on disk and the untracked ones it doesn't ignore, else those
 /// on disk. A tracked file deleted from disk (not yet staged) is left out, as hashing leaves it
-/// out; one a sparse checkout left off the disk (skip-worktree) is an error.
+/// out; one a sparse checkout left off the disk (skip-worktree) is listed, and read from git.
 pub fn files_under(base: &Path, dir: &Path) -> Result<Vec<PathBuf>> {
     let dir_text = dir.to_string_lossy();
     let output = crate::git::command(base)
@@ -309,10 +341,11 @@ pub fn files_under(base: &Path, dir: &Path) -> Result<Vec<PathBuf>> {
         let path = PathBuf::from(path);
         // tree: whether a tracked file is still on disk
         if tag != "?" && base.join(&path).symlink_metadata().is_err() {
-            if tag.eq_ignore_ascii_case("S") {
-                return Err(sparse(&path));
+            // A sparse checkout's file is in CI's checkout, and read from git; one simply
+            // deleted isn't.
+            if !tag.eq_ignore_ascii_case("S") {
+                continue;
             }
-            continue;
         }
         files.push(path);
     }

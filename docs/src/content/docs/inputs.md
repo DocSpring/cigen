@@ -38,9 +38,14 @@ names, are read as CI's checkout would have them. A file git ignores never count
 `.node-version` only you have, or build output changes neither what a module picks nor the hash. A tracked file counts
 with its content from disk. An untracked file git doesn't ignore counts as the disk has it, since it's about to be
 committed; before a project's first commit, that's every file it doesn't ignore. Your repository decides, never a
-nested one inside it that it doesn't track as a submodule. A tracked file a sparse checkout left off the disk is an
-error, since cigen can't read it: `cigen hash` fails when a module needs it, and the job runs. Outside a git repository
-the disk answers.
+nested one inside it that it doesn't track as a submodule. A tracked file a sparse checkout left off the disk is read
+from git as the commit has it, and a link among them is followed. In a partial clone (`--filter=blob:none`) cigen
+fetches a blob the clone lacks from its promisor remote, first with the credentials git already has: `actions/checkout`
+leaves its token in `.git/config` unless you set `persist-credentials: false`. If you do, set `CIGEN_CHECKOUT_TOKEN` to
+a token that can read the repository. cigen sends it only to an `https://` remote, as an HTTP header scoped to that
+remote's URL with redirects off, through the environment of that one `git fetch`, and never writes it to
+`.git/config`. A file git can't give (a blob the fetch couldn't get, a link loop) makes the hash a value used once, so
+the job runs. Outside a git repository the disk answers.
 
 In a git repository each file is hashed the way git stores it (unreleased, on main): by its git object ID (the blob
 `git add` would store), its mode, and what decides the bytes a checkout writes for it. Those are its `text`, `eol`,

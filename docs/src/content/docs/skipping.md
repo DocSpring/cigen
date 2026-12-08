@@ -556,7 +556,8 @@ job's `inputs`, so it always runs.
 
 On GitHub Actions, cigen also checks the checkout before it hashes. `HEAD` must be the commit the
 workflow runs for (`$GITHUB_SHA`), no tracked file may differ from it, and git mustn't be told to stop looking at one
-(`git update-index --assume-unchanged` or `--skip-worktree`, which hide an edit). When a check fails, the hash is a
+(`git update-index --assume-unchanged`, or `--skip-worktree` on a file still on disk, which hide an edit; a file a sparse
+checkout left off the disk is fine (unreleased, on main), since nothing on disk can differ from it). When a check fails, the hash is a
 value used once and the job runs, with a warning that says why. That covers a checkout action that left another commit,
 or the wrong files, whatever its options. The planner checks its own checkout the same way: when the check fails, it
 plans no job and every job runs, each saying why. Untracked files don't count, since cigen's caches and the tools a job
