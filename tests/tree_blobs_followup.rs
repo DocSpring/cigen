@@ -5,7 +5,7 @@ mod support;
 
 use std::path::Path;
 use support::fixture_repo::FixtureRepo;
-use support::partial_clone::{PartialClone, serve};
+use support::partial_clone::{PartialClone, git, serve};
 
 const RUST_JOB: &str = "modules:\n  - rust\ninputs: \"src/**\"\nsteps:\n  - run: cargo test\n";
 
@@ -87,4 +87,44 @@ fn a_left_out_link_among_the_inputs_makes_the_job_run() {
         &clone.path(),
         "`rust-toolchain.toml` is a symbolic link the sparse checkout left out",
     );
+}
+
+/// D1 and D2 from #466's round 2: with the root `.gitattributes` left out, a staged change to
+/// another `.gitattributes`, or an index-only change to the left-out one, means cigen can't tell
+/// which attributes `git add` would use: the job runs.
+#[test]
+fn a_gitattributes_change_only_in_the_index_makes_the_job_run() {
+    let origin = origin();
+    origin
+        .write(".gitattributes", "* text=auto\n")
+        .write("src/.gitattributes", "*.rs text\n");
+    origin.commit("initial");
+    let clone = PartialClone::new(&origin, &["/.cigen/", "/src/", "/Cargo.toml"], true);
+    let dir = clone.path();
+    assert!(!dir.join(".gitattributes").exists());
+    let (settled, _) = hash(&dir);
+    assert_eq!(
+        settled,
+        hash(&dir).0,
+        "a clean tree hashes the same each time"
+    );
+
+    // D1: a staged change to a `.gitattributes` the sparse checkout kept.
+    std::fs::write(dir.join("src/.gitattributes"), "*.rs -text\n").unwrap();
+    git(&dir, &["add", "src/.gitattributes"]);
+    runs(&dir, "differs from HEAD's");
+    git(&dir, &["reset", "--quiet", "--hard"]);
+
+    // D2: the left-out one changed in the index only, still skip-worktree.
+    let blob_file = tempfile::NamedTempFile::new().unwrap();
+    std::fs::write(blob_file.path(), "* -text\n").unwrap();
+    let blob = git(
+        &dir,
+        &["hash-object", "-w", &blob_file.path().display().to_string()],
+    );
+    let info = format!("100644,{},.gitattributes", blob.trim());
+    git(&dir, &["update-index", "--cacheinfo", &info]);
+    git(&dir, &["update-index", "--skip-worktree", ".gitattributes"]);
+    assert!(!dir.join(".gitattributes").exists());
+    runs(&dir, "differs from HEAD's");
 }

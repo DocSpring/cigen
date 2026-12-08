@@ -5,9 +5,8 @@
 
 use super::files::FileHasher;
 use super::floating::FloatingPin;
-use super::job::{DerivedFile, DerivedInputs, DerivedPattern, JobHash, NeededJob};
+use super::job::{DerivedFile, DerivedInputs, JobHash, NeededJob};
 use super::needs;
-use super::patterns::Reach;
 use super::pipeline::PipelineValues;
 use crate::inputs;
 use crate::schema::CigenConfig;
@@ -22,6 +21,7 @@ mod derive;
 mod floating_pins;
 mod job_json;
 mod needed;
+mod tolerating;
 
 use job_json::hashed_json;
 
@@ -164,34 +164,10 @@ impl<'a, 'f> JobHasher<'a, 'f> {
             pipeline: pipeline_values.clone(),
         };
         let derived = derive::derived(config, job_id, base_dir, context)?;
-        // A file git can't give makes this job's hash a value used once (`files/unreadable.rs`).
-        let tolerated = self.files.tolerate_unreadable();
-        super::derived_config::update(&mut hasher, &derived.config);
-        let derived_files: Vec<std::path::PathBuf> =
-            derived.files.iter().map(std::path::PathBuf::from).collect();
-        self.files.prepare(base_dir, &derived_files)?;
-        for rel in &derived.files {
-            let digest = self.files.hash_file(&base_dir.join(rel), Path::new(rel))?;
-            hasher.update(b"\0file\0");
-            hasher.update(rel.as_bytes());
-            hasher.update([0u8]);
-            hasher.update(&digest);
-        }
-        let mut derived_patterns = Vec::new();
-        for pattern in &derived.patterns {
-            let (digest, found) =
-                self.patterns
-                    .hash(pattern, Reach::Literal, base_dir, self.files)?;
-            hasher.update(b"\0module-input\0");
-            hasher.update(pattern.as_bytes());
-            hasher.update([0u8]);
-            hasher.update(&digest);
-            let mut derived = DerivedPattern::new(found);
-            if derived.reason == "from a module" {
-                derived.modules = job.modules.iter().map(|m| m.name.clone()).collect();
-            }
-            derived_patterns.push(derived);
-        }
+        // A file git can't give makes this job's hash a value used once (`hasher/tolerating.rs`).
+        let (derived_patterns, mut unreadable) =
+            self.tolerating(|this| this.hash_derived(base_dir, job, &derived, &mut hasher));
+        let derived_patterns = derived_patterns?;
 
         let mut also_hashed = vec![
             format!("cigen {}", env!("CARGO_PKG_VERSION")),
@@ -224,8 +200,12 @@ impl<'a, 'f> JobHasher<'a, 'f> {
         // What each floating pin resolves to now: a new release changes the hash.
         let resolved = self.mix_floating(&derived.floating, &mut hasher, &mut also_hashed);
 
-        let declared = self.declared_inputs(job_id, &job.inputs, &mut hasher)?;
-        let unreadable: Vec<FloatingPin> = (self.files.stop_tolerating(tolerated).into_iter())
+        let (declared, more) =
+            self.tolerating(|this| this.declared_inputs(job_id, &job.inputs, &mut hasher));
+        let declared = declared?;
+        unreadable.extend(more);
+        let unreadable: Vec<FloatingPin> = unreadable
+            .into_iter()
             .map(FloatingPin::unhashable)
             .collect();
         self.mix_floating(&unreadable, &mut hasher, &mut also_hashed);

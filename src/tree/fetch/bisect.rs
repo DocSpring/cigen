@@ -2,7 +2,8 @@
 //! `git fetch`, so a failed batch is split in halves until each failure is down to its blob, and
 //! the rest of the batch is fetched after all. A fetch that fails for every blob (no
 //! credentials, the remote down) is told apart first, by fetching the batch's first and last
-//! blob alone, so it costs two more fetches rather than one per blob.
+//! blob alone and, when both fail, the blobs between them at once: three more fetches rather
+//! than one per blob.
 
 /// How many fetches splitting one batch may make, so a batch with many unservable blobs stays a
 /// few fetches more, never one per blob: what's left when they run out counts as failed.
@@ -21,8 +22,14 @@ pub(super) fn fetch<'a>(
         return all(&why);
     };
     let (first_alone, last_alone) = (attempt(&[first]), attempt(&[last]));
-    if let (Err(why), Err(_)) = (&first_alone, &last_alone) {
-        return all(why);
+    let middle = &oids[1..oids.len() - 1];
+    if let (Err(first_why), Err(last_why)) = (&first_alone, &last_alone) {
+        // Both ends bad: every blob failing, or two bad blobs that sort first and last. The
+        // ones between tell them apart, in one more fetch.
+        if middle.is_empty() || attempt(middle).is_ok() {
+            return vec![(*first, first_why.clone()), (*last, last_why.clone())];
+        }
+        return all(first_why);
     }
     let mut failed = Vec::new();
     let mut budget = MOST_SPLITS;
@@ -128,7 +135,7 @@ mod tests {
     }
 
     #[test]
-    fn a_fetch_that_fails_for_every_blob_costs_two_more_fetches() {
+    fn a_fetch_that_fails_for_every_blob_costs_three_more_fetches() {
         let all = oids(1000);
         let refs: Vec<&str> = all.iter().map(String::as_str).collect();
         let mut fetches = 0;
@@ -137,7 +144,7 @@ mod tests {
             Err("no credentials".to_string())
         });
         assert_eq!(failed.len(), 1000);
-        assert_eq!(fetches, 3);
+        assert_eq!(fetches, 4);
     }
 
     #[test]
@@ -165,5 +172,19 @@ mod tests {
         let failed = fetch(&refs, &mut remote(&bad, &mut fetches));
         assert_eq!(failed.len(), 1);
         assert_eq!(failed[0].0, refs[0]);
+    }
+
+    /// Round 3 of #484: two bad blobs that sort first and last never make the good ones between
+    /// them count as failed.
+    #[test]
+    fn bad_blobs_first_and_last_still_fetch_the_rest() {
+        let all = oids(10);
+        let refs: Vec<&str> = all.iter().map(String::as_str).collect();
+        let bad = [refs[0], refs[9]];
+        let mut fetches = 0;
+        let failed = fetch(&refs, &mut remote(&bad, &mut fetches));
+        let failed: Vec<&str> = failed.iter().map(|(oid, _)| *oid).collect();
+        assert_eq!(failed, bad);
+        assert_eq!(fetches, 4);
     }
 }

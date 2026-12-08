@@ -56,6 +56,11 @@ impl FileHasher {
         std::mem::replace(&mut self.unreadable.tolerated, true)
     }
 
+    /// Whether unreadable files are tolerated now.
+    pub fn tolerates_unreadable(&self) -> bool {
+        self.unreadable.tolerated
+    }
+
     /// Goes back to `before` (from [`Self::tolerate_unreadable`]) and returns the reasons met
     /// since, each once: the caller must make its hash a value used once if there are any.
     pub fn stop_tolerating(&mut self, before: bool) -> Vec<String> {
