@@ -148,3 +148,37 @@ fn generating_agrees_with_replay() {
         assert_eq!(hashes, !always, "{name}");
     }
 }
+
+/// `validate` warns about the job whose directory is a variable and names the one instance of
+/// `mixed` that can't be placed; the matrix jobs whose instances all skip get no warning.
+#[test]
+fn validate_names_the_instance_that_can_never_skip() {
+    let repo = repo();
+    let output = support::cigen()
+        .current_dir(repo.path())
+        .args(["validate", "--format", "json"])
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let warnings: Vec<&str> = report["warnings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|w| w["code"] == "job_never_skips")
+        .map(|w| w["message"].as_str().unwrap())
+        .collect();
+    assert_eq!(warnings.len(), 2, "{warnings:#?}");
+    assert!(
+        warnings[0].starts_with("job `elsewhere` never skips: "),
+        "{}",
+        warnings[0]
+    );
+    assert!(
+        warnings[1].starts_with("job `mixed` never skips in its instance `mixed-")
+            && warnings[1].contains("(its other instances can skip)")
+            && !warnings[1].contains("`mixed-a`"),
+        "{}",
+        warnings[1]
+    );
+}
