@@ -783,9 +783,11 @@ What the code does today, checked against the code in December 2026. Where cigen
     unknown option makes the job's hash used once, naming the line; `-r` and `-c` files are read the same way and
     become inputs. pip installs with `--no-deps` then runs `pip check`, so the job gets exactly the hashed set and
     fails when the files aren't the complete set (#462's review: `pytest==8.3.4` alone floated pluggy, iniconfig and
-    packaging); its cache key covers the `-r` and `-c` files too. Build backends float under both managers, a known
-    gap the README lists. uv.lock's path dependencies add their `pyproject.toml`, `setup.py` and `setup.cfg`
-    (`uv_lock.rs`). The cache (`UV_CACHE_DIR` or `PIP_CACHE_DIR` under `$RUNNER_TEMP`) restores by OS, architecture,
+    packaging). `pip check` ignores extras: `requests[socks]` without `PySocks` passes, the same set every run, so
+    not a false skip; the docs say to list an extra's dependencies. Its cache key covers the `-r` and `-c` files too.
+    Build backends float under both managers, a known gap the README lists. uv.lock's path dependencies add their
+    `pyproject.toml`, `setup.py` and `setup.cfg` (`uv_lock.rs`). The cache (`UV_CACHE_DIR` or `PIP_CACHE_DIR` under
+    `$RUNNER_TEMP`) restores by OS, architecture,
     package manager, the Python that runs and the lockfile, and saves after `uv cache prune --ci` only under a
     recording event (`cigen::github_events`); setup-python's and setup-uv's own caches stay off
     (`integration_tests/module_python`, `tests/module_python.rs`, `tests/module_python_versions.rs`).
