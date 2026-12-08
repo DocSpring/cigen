@@ -27,6 +27,7 @@ mod setup_config;
 mod setup_job;
 mod steps;
 mod store;
+mod tag_pipelines;
 mod tags;
 mod toolchains;
 mod triggers;

@@ -59,7 +59,6 @@ pub fn check_event(event: &Event) -> Result<()> {
         Event::OnBranch { name, .. } if name != "schedule" => bail!(
             "`{name}` is a GitHub trigger; CircleCI pipelines start from a push, a pull request or a schedule"
         ),
-        Event::TagPush { .. } => bail!("mockci doesn't model CircleCI pipelines for tags yet"),
         Event::Dispatch { .. } => bail!(
             "`workflow_dispatch` is a GitHub trigger; CircleCI pipelines start from a push, a pull request or a schedule"
         ),

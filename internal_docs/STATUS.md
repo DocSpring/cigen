@@ -14,7 +14,9 @@ What the code does today, checked against the code in December 2026. Where cigen
   config is found there); the generated `cigen hash` steps name the config by its path from the project, and the
   project by its path from the output directory, where CI runs them (`--base-dir`, through the provider request's
   `base_dir` and `cigen::plugin::config_file::cigen_flags`, for every generated `cigen` command; `.` when the output
-  isn't above the project; #439, `tests/generate_output_project.rs`), and a config
+  isn't above the project; #439, `tests/generate_output_project.rs`; an output above the project in git must be its
+  repository's root, else `output_not_repository_root`, `commands/project/output.rs`,
+  `tests/generate_output_repository.rs`), and a config
   outside it (or linked from outside) warns that CI's checkout won't have it (`config_outside_base_dir`,
   `tests/generate_base_dir.rs`); an outside config where the project has its own at the path the hash steps read is
   refused (`config_shadowed`: CI would hash the other config's inputs, a false skip), and validate refuses and warns
@@ -27,8 +29,8 @@ What the code does today, checked against the code in December 2026. Where cigen
   excludes remove nothing gets a `validate_base_dir` hint naming that command; it warns about a job's include input
   that matches no file (`input_matches_nothing`, #449, `src/config/unmatched_inputs.rs`,
   `tests/validate_unmatched_inputs.rs`): a path, with a tracked file of the same name (`**/<name>`) as "did you mean",
-  and a glob only when its fixed folder doesn't exist; a file or folder on disk that git doesn't track yet
-  isn't warned about; only
+  and a glob only when its fixed folder doesn't exist; a file or folder git doesn't track yet but doesn't
+  ignore isn't warned about (`cigen::tree`), and an ignored one doesn't count; only
   `validate` lists it; `--strict` fails a config that loads with any warning (`valid: false`); `--format json` prints
   `{valid, config, errors: [{code, file, line, path, message, suggestion}]}` on stdout. Every command prints config errors
   the same way (`src/commands/report.rs`); one run with `--format json` (`generate --format json` included) prints a
@@ -673,8 +675,10 @@ What the code does today, checked against the code in December 2026. Where cigen
     targets, and caches with `Swatinem/rust-cache` (GitHub) or `restore_cache`/`save_cache` (CircleCI). The install
     step then runs `rustc`, `cargo` and the requested components' tools; if the install or one of them fails (a
     partial toolchain on the runner image), it uninstalls the toolchain, installs it once more, and fails clearly if
-    that fails too. It adds
-    every tracked `Cargo.toml` under `path`, and `Cargo.toml`, `Cargo.lock`, the toolchain files and
+    that fails too. A job's `toolchain:` beside a toolchain file wins for that job (#447): the step installs that
+    channel and sets `RUSTUP_TOOLCHAIN` (`$GITHUB_ENV`, CircleCI's `$BASH_ENV`), which rustup reads before the file,
+    and the module's resolved settings name the file it overrides (only then, so other jobs' hashes don't move). It
+    adds every tracked `Cargo.toml` under `path`, and `Cargo.toml`, `Cargo.lock`, the toolchain files and
     `.cargo/config.toml` in `path` and each directory above it, and the same files at any depth under `path` (a nested
     workspace such as a fuzz crate reads its own), to the job's inputs. A floating toolchain (the default `stable`
     included) is resolved when hashing (see derived inputs).
@@ -744,6 +748,27 @@ What the code does today, checked against the code in December 2026. Where cigen
     Inputs: `Gemfile`, `Gemfile.lock`, `gems.rb`, `gems.locked`, `*.gemspec`, `.bundle/config`, `.ruby-version` and
     `.tool-versions` in `path` and above it, and the gemspecs of the lockfile's path gems, by the source's `glob:` or
     Bundler's default `{,*,*/*}.gemspec` (one outside the repository is an error); never the installed gems.
+  - `python` (unreleased, on main; GitHub only): Python from `actions/setup-python` and, with uv, uv from
+    `astral-sh/setup-uv`, both pinned to commits; the install (`uv sync --locked` with `--group` and `--extra`, or
+    `python -m pip install -r` for each of `requirements`); and the download cache. Python's version comes from
+    `version:`, else `.python-version` in `path` or the nearest folder above it, else `requires-python` in
+    `pyproject.toml` (`src/modules/python/version.rs`); uv's from `uv_version:`, else `required-version` in the nearest
+    `uv.toml` or `[tool.uv]` in `path` or a folder above it, as uv finds them, else `latest`.
+    A loose version floats (`src/hashing/floating/python.rs`, `pyspec.rs` with
+    `pep440_rs`): the hash resolves it to the newest stable release in actions/python-versions' manifest or Astral's
+    uv release list (`CIGEN_PYTHON_VERSIONS_URL`, `CIGEN_UV_VERSIONS_URL`), the planner records it under
+    `python:<spec>` and `uv:<spec>`, and the setup actions install the resolved release (output
+    `python_release_<digest>`, `uv_release_<digest>`). Prereleases, PyPy and free-threaded builds are refused. pip
+    needs every requirement pinned with `==` or `===` (`requirements.rs`): a loose one, a URL, a path, `-e` or an
+    unknown option makes the job's hash used once, naming the line; `-r` and `-c` files are read the same way and
+    become inputs. pip installs with `--no-deps` then runs `pip check`, so the job gets exactly the hashed set and
+    fails when the files aren't the complete set (#462's review: `pytest==8.3.4` alone floated pluggy, iniconfig and
+    packaging); its cache key covers the `-r` and `-c` files too. Build backends float under both managers, a known
+    gap the README lists. uv.lock's path dependencies add their `pyproject.toml`, `setup.py` and `setup.cfg`
+    (`uv_lock.rs`). The cache (`UV_CACHE_DIR` or `PIP_CACHE_DIR` under `$RUNNER_TEMP`) restores by OS, architecture,
+    package manager, the Python that runs and the lockfile, and saves after `uv cache prune --ci` only under a
+    recording event (`cigen::github_events`); setup-python's and setup-uv's own caches stay off
+    (`integration_tests/module_python`, `tests/module_python.rs`, `tests/module_python_versions.rs`).
 - **Job graph** (`src/orchestrator/dag.rs`): dependency resolution and matrix expansion, with job names both providers
   accept (`src/orchestrator/job_names.rs`). Each instance of a cigen `matrix:` job gets its entry's values wherever the
   job says `${{ matrix.<key> }}` (steps, module parameters, `image`, `env`, `inputs`, `services`, provider
@@ -933,7 +958,18 @@ What the code does today, checked against the code in December 2026. Where cigen
     warning), `manual` as a declared boolean parameter `run_<workflow>`, all `and` any `run_when`, and all of these
     `and` not scheduled; `schedules` match a scheduled pipeline by `scheduled_pipeline_signal`
     (`pipeline.schedule.name` by name; `pipeline.trigger.type` any schedule, so workflows naming different schedules
-    are `invalid_triggers`; `none` makes `schedules` an error). `tags` are `invalid_triggers` on CircleCI for now.
+    are `invalid_triggers`; `none` makes `schedules` an error). `tags` (`tag_pipelines.rs`) match a non-empty
+    `<< pipeline.git.tag >>` against the patterns, and their workflow's `pushes` and `pull_requests` also need an
+    empty tag (only values are compared: GitHub OAuth projects read an empty value as true). Every entry of such a
+    workflow (approvals, recorders, the gate) and the setup workflow's job get the legacy
+    `filters: { tags: { only: /.*/ } }`, without which CircleCI runs no job for a tag; configs without `tags` are
+    unchanged. A tag pipeline never skips and never records: both plan steps continue with every job ("A tag
+    pipeline, so every job runs"), and the record steps (a job's, a recorder's, the store-mode gate's) stop first
+    ("A tag pipeline records no pass."), each reading the tag from the plan's value in a quoted heredoc or from
+    `$CIRCLE_TAG`. A branch's pass says nothing about a tag, and a tag's empty branch would save under `branch::`,
+    which the next tag looks up first (`tests/circleci_tag_pipelines.rs`, `tests/circleci_tag_pass_store.rs`).
+    mockci models tag pipelines (`circleci/tag_filter.rs`): a job runs for a tag only with a tag filter that takes
+    it, and requiring a job without one is an error.
     `pushes` selects every pipeline on a matching branch that isn't scheduled, API and manual ones without
     `run_<workflow>` included (extra runs, never a skip). A workflow whose triggers take pushes or tags and leave out pull requests gets the
     `gate_without_pull_requests` warning, naming `cigen_gate_<workflow>` when there are several workflows, unless its
@@ -2122,6 +2158,12 @@ What the code does today, checked against the code in December 2026. Where cigen
     script is one of the job's inputs; so do `lfs.fetchinclude` and `lfs.fetchexclude`, which decide whether Git LFS
     writes a pointer or the content. Before object IDs, the checked-out bytes were hashed. A filter has to be set up in
     CI before the checkout for this to matter. Add the script to the job's `inputs`.
+55. **CircleCI tag pipelines use legacy job filters.** A workflow with `triggers: tags` gives its jobs
+    `filters: { tags: { only: /.*/ } }`, the branch-and-tag filters CircleCI marks deprecated in favour of expression
+    filters. If CircleCI removes them, `tag_pipelines::filter()` (the one place it's written, pinned by its unit test)
+    becomes an expression filter that compares `<< pipeline.git.tag >>`, such as
+    `filters: pipeline.git.branch != "" or pipeline.git.tag != ""` (compared, since GitHub OAuth projects read an
+    empty value as true), and mockci's `tag_filter.rs` models that instead.
 
 ## Next
 

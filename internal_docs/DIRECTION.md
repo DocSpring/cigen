@@ -1531,12 +1531,19 @@ as the workflow's `on:`; and on CircleCI, `pushes`, `pull_requests` (any branch,
 check on real CircleCI: that a continued config whose every workflow's `when` is false is accepted (a push to a branch
 no workflow takes), that `matches` takes the `(?s:...)` groups, and what a schedule name with a quote in it does to a
 `when` that compares `<< pipeline.schedule.name >>` (CircleCI pastes the name in raw; a config that no longer parses
-fails the pipeline, which runs nothing rather than skipping). Next:
-
-1. CircleCI tags: a tag pipeline runs a job only when its `filters` take tags, the setup job's and every continued
-   job's, so `tags` needs tag filters on them and `matches` on `<< pipeline.git.tag >>`. A tag pipeline's branch is
-   empty, and the setup job's cache and pass lookups are scoped by branch, so tag pipelines need a scope of their own
-   before they can skip, or must never skip. mockci refuses a tag push on CircleCI until it models that.
+fails the pipeline, which runs nothing rather than skipping). CircleCI `tags` are built too: the legacy tag filter on
+every job of a workflow with `tags` and on the setup job, `matches` on `<< pipeline.git.tag >>`, and a tag pipeline
+that never skips and never records. A scope of its own (`tag:<name>:`) would be safe but almost never reused, since a
+tag is pushed once, and a branch's pass says nothing about a release. To check on real CircleCI as well: that the
+setup job runs for a tag with the filter, and that a tag no workflow takes (the setup job's filter takes every tag)
+meets the continuation check above. And, in a GitHub App project as well as an OAuth one, what an empty pipeline value
+is. CircleCI's docs disagree: the pipeline values table says `<< pipeline.git.tag >>` is empty on a branch, but the
+expressions reference says a value with nothing in it is undefined, and equal to nothing, outside GitHub OAuth
+projects. If it's undefined there, `equal: ['', << pipeline.git.tag >>]` is false on every branch, so a workflow with
+both `tags` and `pushes` or `pull_requests` never runs on a branch, and its gate never reports (a broken pipeline, not
+a false skip). The same goes for `<< pipeline.git.branch >>` in a tag pipeline, which every other workflow's
+`matches` reads. mockci models only the OAuth reading. Check a branch push to a workflow with `tags` and `pushes`, and
+a tag push beside a workflow with `pushes` only.
 
 ## Not building
 

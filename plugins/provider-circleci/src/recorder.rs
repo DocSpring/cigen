@@ -51,7 +51,12 @@ pub(crate) fn recorder_job(job: &JobDefinition, context: &CircleciContext) -> Va
         steps.push(crate::toolchains::attach_step());
         ToolchainCheck::Containers(parallelism(job).unwrap_or(1))
     };
-    steps.extend(record_steps(job, check, None));
+    steps.extend(record_steps(
+        job,
+        check,
+        None,
+        crate::tag_pipelines::any(&context.triggers),
+    ));
     map.insert("steps".into(), Value::Sequence(steps));
     Value::Mapping(map)
 }
