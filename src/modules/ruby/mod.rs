@@ -209,6 +209,21 @@ fn gemfile(root: &std::path::Path, path: &str) -> Result<(String, String)> {
 }
 
 impl Module for Ruby {
+    fn missing_lockfile(
+        &self,
+        root: &std::path::Path,
+    ) -> Option<super::lockfile_note::MissingLockfile> {
+        // Bundler reads the lockfile beside the Gemfile (`Gemfile.lock`, or `gems.locked`).
+        let name = self.lockfile.rsplit('/').next().unwrap_or(&self.lockfile);
+        super::lockfile_note::MissingLockfile::unless_found(
+            root,
+            &self.path,
+            &[name],
+            false,
+            "Bundler",
+        )
+    }
+
     fn resolved(&self) -> serde_json::Value {
         serde_json::json!({
             "path": self.path,

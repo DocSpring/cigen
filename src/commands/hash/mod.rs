@@ -188,6 +188,23 @@ pub fn job_hash(
     Ok(job_hash)
 }
 
+/// What `explain` says beside a job's inputs and doesn't hash: the lockfiles its modules would
+/// read and the project doesn't have, each as a note. Loads the config as [`job_hash`] does.
+pub fn lockfile_notes(
+    base_dir: &Path,
+    config: Option<&Path>,
+    job_id: &str,
+) -> Result<Vec<cigen::modules::lockfile_note::MissingLockfile>> {
+    let root = canonicalize_path(base_dir)?;
+    let config_path = match config {
+        Some(path) => resolve_path(&root, path),
+        None => cigen::config::find(base_dir)?,
+    };
+    let config = cigen::config::load_for_hashing(&config_path, &root)?;
+    // A job whose modules don't load has already failed to hash.
+    Ok(cigen::modules::missing_lockfiles(&config, job_id, &root).unwrap_or_default())
+}
+
 fn file_hasher(base_dir: &Path, cache: Option<&Path>) -> Result<FileHasher> {
     let cache = cache
         .map(|path| HashCache::load(&resolve_path(base_dir, path), base_dir))
