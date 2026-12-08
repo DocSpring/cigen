@@ -150,6 +150,14 @@ pub fn validate_command(args: ValidateArgs) -> Result<bool> {
                         }),
                 )
                 .chain(
+                    cigen::config::template_excludes::warnings(config, root)
+                        .into_iter()
+                        .map(|message| cigen::report::Warning {
+                            code: cigen::config::template_excludes::CODE.to_string(),
+                            message,
+                        }),
+                )
+                .chain(
                     config
                         .unused_templates
                         .iter()

@@ -392,7 +392,10 @@ What the code does today, checked against the code in December 2026. Where cigen
     and `checkout` merge by key; `image`, `runner_platform`, `always_run` and `skip` are replaced; `inputs`,
     `services` and `after` are joined (a null or empty map or list adds nothing, so it keeps the templates' entries;
     `inputs` written as `{ include, exclude }` on either side joins as that form, the includes and the excludes each in
-    order, `join_inputs`, #436, `tests/job_templates_inputs.rs`);
+    order, `join_inputs`, #436, `tests/job_templates_inputs.rs`; each exclude a template adds is recorded as a
+    `inputs.exclude` origin, and `validate` warns when one removes a file the job's own include, or a group it lists,
+    names, `template_exclude_removes_job_input`, #449, `config/template_excludes.rs`,
+    `tests/validate_template_excludes.rs`);
     `modules` and `artifacts` may be set in one place only. A template with
     `needs`, `matrix`, `steps`, `run_if_flag` or `extends` (one level only), an empty one, an unknown key, a value a job couldn't
     take, and an `extends` naming an undefined template, none, or one twice are `invalid_template` errors; a template
