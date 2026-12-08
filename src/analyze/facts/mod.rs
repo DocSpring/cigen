@@ -6,7 +6,7 @@ pub(crate) mod files;
 mod services;
 mod steps;
 
-pub use files::{Unreadable, writable};
+pub use files::{MAX_BYTES, Unreadable, writable};
 
 use super::positions::{self, Node, Seg};
 use anyhow::{Context, Result, bail};
@@ -23,9 +23,9 @@ pub struct Workflow {
     /// False when cigen's position parser couldn't read the file: findings point at line 1 and
     /// carry no edits.
     pub positions: bool,
-    /// The config it's generated from, when the file has cigen's `DO NOT EDIT` header: an edit
-    /// there is overwritten by the next `cigen generate`.
-    pub generated_by_cigen: Option<String>,
+    /// When the file has cigen's `DO NOT EDIT` header (an edit there is overwritten by the next
+    /// `cigen generate`), the config its header names, or None when it names none cigen keeps.
+    pub generated_by_cigen: Option<Option<String>>,
     /// The text as edits see it: cut at its jobs where that's safe, so each finding's edits are
     /// checked on its job alone ([`super::edits::Text`]).
     pub editable: super::edits::Text,
@@ -101,15 +101,20 @@ fn valid_job_id(id: &str) -> bool {
 }
 
 /// Whether a header's `# Source:` value looks like a config path cigen writes (`.cigen`,
-/// `config/ci/cigen.yml`): relative, no `..`, path characters only, at most 255 bytes. It's the
-/// repository's text, and prompts point agents at it, so anything else is read as `.cigen`.
+/// `config/ci/cigen.yml`): relative, no `..`, no `.git` (in any case: git's own files, hooks
+/// included), no part starting with `-` (an option to whatever it's passed to), path
+/// characters only, at most 255 bytes. It's the repository's text, and prompts point agents at
+/// it, so anything else is no config at all.
 fn config_path(source: &str) -> bool {
     !source.is_empty()
         && source.len() <= 255
         && !source.starts_with('/')
-        && source
-            .split('/')
-            .all(|part| !part.is_empty() && part != "..")
+        && source.split('/').all(|part| {
+            !part.is_empty()
+                && part != ".."
+                && !part.eq_ignore_ascii_case(".git")
+                && !part.starts_with('-')
+        })
         && source
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-' | '/'))
@@ -131,8 +136,7 @@ fn workflow(file: &str, text: String) -> Result<Workflow> {
                 .find_map(|line| line.strip_prefix("# Source: "))
                 .map(str::trim)
                 .filter(|source| config_path(source))
-                .unwrap_or(".cigen")
-                .to_string()
+                .map(str::to_string)
         });
     let events: Vec<String> = match value.get("on") {
         Some(Value::String(event)) => vec![event.clone()],

@@ -230,7 +230,7 @@ What the code does today, checked against the code in December 2026. Where cigen
   number of jobs. A finding whose edits can't all be placed (a flow mapping, CRLF, a workflow cigen generated, two
   edits to one path) has none, and is low confidence. Five static rules: `pr-concurrency-cancel` and `pin-actions`
   (high confidence: 20 of 20 hand-read corpus findings right), `setup-cache` and `job-timeout` (low), and
-  `service-health-interval` (prompt only: a service's `--health-interval` under a second, read from the job fact
+  `service-health-interval` (prompt only: a service's `--health-interval` above zero, which Docker reads as unset, and under a second, read from the job fact
   `service_health_intervals_ms`, `facts/services.rs`; #335); `checkout-depth`
   was right on none of its corpus findings and waits for a better test (#385). Findings carry an id (`<rule>:<16 hex>`,
   a hash of file, job, step kind and occurrence: no line, no step index, no repository text), evidence with file,
@@ -238,11 +238,16 @@ What the code does today, checked against the code in December 2026. Where cigen
   command), confidence and assurance, sorted by id; JSON is versioned (`analyze::SCHEMA`). `.cigen/analyze-baseline.yml`
   accepts (id, rule version) pairs, so only others are `new`; `--prune` drops entries only for the rules that ran; it's
   read and written only as a regular file inside the repository, at most 1 MiB (`analyze::baseline`). Reads open the
-  file without following a link or waiting on a FIFO, and writes rename a new file over the old, so a link or hard
-  link swapped in after a check is never followed (`analyze::safe_file`). A workflow file whose name has a hidden
-  character (control, bidi, zero-width, line separator: `text::hidden`) is unreadable; the text report escapes them
-  and the JSON writes them as `\uXXXX`. A generated workflow's source path goes in `generated_from`, never the prompt,
-  and only when it's a relative config path (`.cigen` otherwise) (`tests/analyze_hostile.rs`). `setup-cache` counts
+  file without following a link or waiting on a FIFO (`package.json` and `--fix`'s reads too), and writes rename a new
+  file over the old, opening each directory from the root down without following a link (`openat`/`renameat` on Unix,
+  `safe_file/at.rs`), so a link or hard link swapped in after a check is never followed, and a failed write removes
+  its temp file; the new file keeps the old one's mode (and owner, where allowed), and a new one gets `0666` less the
+  umask; replacing needs a writable directory. A workflow file whose name has a hidden character (Cc, Cf, Zl, Zp or
+  another Default_Ignorable_Code_Point, as of Unicode 18.0: `text::hidden`) is unreadable; the text report escapes
+  them, a baseline's unknown rule names included, and the JSON writes them as `\uXXXX` (an astral one as a surrogate
+  pair). A generated workflow's source path goes in `generated_from`, never the prompt, and only when it's a relative
+  config path with no `.git` part and no part starting with `-` (null otherwise, with a prompt that says so)
+  (`tests/analyze_hostile.rs`). `setup-cache` counts
   yarn only as an install (bare `yarn`, `yarn install`, `--frozen-lockfile`, `--immutable`), and `pin-actions` fires
   only on a path-shaped action and ref.
   `--fix` and `--fix-safe` place every fix before writing, apply those that place and report the rest (exit 1); `pin`
