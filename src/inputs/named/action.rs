@@ -101,8 +101,9 @@ pub(super) fn escapes(
     }
     let mut files = Vec::new();
     for file in &reached {
-        let text = std::fs::read(file)
+        let text = crate::tree::read(root, file)
             .ok()
+            .flatten()
             .and_then(|bytes| readable(file, &bytes))
             .ok_or(FILE)?;
         if file_escapes(&text, dir) {
@@ -202,7 +203,11 @@ fn uses_its_path(text: &str, dir: &Path) -> bool {
             ))
         })
         .filter(|&(at, path)| {
-            inside(path) && dir.join(path).is_file() && position::run_as_shell(text, at, path, dir)
+            // An ignored file isn't in the action's listing, so it can't be a literal file it runs:
+            // an error counts as computed, and the action runs.
+            inside(path)
+                && crate::tree::is_file(dir, Path::new(path)).unwrap_or(false)
+                && position::run_as_shell(text, at, path, dir)
         })
         .count();
     literal != MENTION.find_iter(text).count()

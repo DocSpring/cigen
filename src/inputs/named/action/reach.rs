@@ -30,8 +30,8 @@ pub(super) fn reached(
     if !runs.iter().chain(others).any(|text| MENTION.is_match(text)) {
         return Some(Vec::new());
     }
-    let root = std::fs::canonicalize(root).ok()?;
-    let dir = &std::fs::canonicalize(dir).ok()?;
+    let root = std::fs::canonicalize(root).ok()?; // tree: the project root itself
+    let dir = &std::fs::canonicalize(dir).ok()?; // tree: the action directory itself
     let mut files = Vec::new();
     let mut rest = String::new();
     for (text, run) in runs
@@ -63,7 +63,9 @@ fn place(
             continue;
         };
         let target = inside(&dir.join(path), root)?;
-        if !target.is_file() || !position::run_as_shell(text, start, path, dir) {
+        // A file CI's checkout doesn't have (an ignored one) leaves the mention unplaced.
+        let placed = crate::tree::is_file(root, &target).unwrap_or(false);
+        if !placed || !position::run_as_shell(text, start, path, dir) {
             continue;
         }
         if !target.starts_with(dir) {
@@ -84,6 +86,7 @@ fn inside(path: &Path, root: &Path) -> Option<PathBuf> {
     let mut existing = path.to_path_buf();
     let mut missing = Vec::new();
     let resolved = loop {
+        // tree: where a path the kernel reaches leads, links followed
         match std::fs::canonicalize(&existing) {
             Ok(real) => break real,
             Err(_) => {
@@ -107,7 +110,7 @@ fn inside(path: &Path, root: &Path) -> Option<PathBuf> {
 /// `file` (absolute, inside `root`) as git names it from `root`: its parts joined by `/` on
 /// every OS, never `\`; None when a part isn't UTF-8, so no file drops out of the hash unnamed.
 pub(super) fn git_path(file: &Path, root: &Path) -> Option<String> {
-    let root = std::fs::canonicalize(root).ok()?;
+    let root = std::fs::canonicalize(root).ok()?; // tree: the project root itself
     let parts = file
         .strip_prefix(&root)
         .ok()?
