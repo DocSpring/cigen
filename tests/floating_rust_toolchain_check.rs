@@ -211,8 +211,12 @@ fn a_toolchains_file_a_step_overwrote_records_nothing() {
         "github",
         "",
         "",
-        "          - run:\n              name: Overwrite\n              \
-         command: echo '{\"hash\":\"0\",\"toolchains\":{}}' > \"${RUNNER_TEMP:-/tmp}/cigen-toolchains.json\"\n",
+        // A script, since the strict reader refuses this write as a step's own.
+        "          - run: { name: Overwrite, command: sh tools/overwrite.sh }\n",
+    );
+    repo.write(
+        "tools/overwrite.sh",
+        "echo '{\"hash\":\"0\",\"toolchains\":{}}' > \"${RUNNER_TEMP:-/tmp}/cigen-toolchains.json\"\n",
     );
     let server = dist(SHA_A);
     let mut sim = simulator(&repo, server.path(), server.path());

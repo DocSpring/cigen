@@ -67,7 +67,7 @@ fn a_write_to_a_target_cigen_cant_see() {
             "",
             &block_step("T=gen.sh\nprintf 'sh tools/%s\\n' check.sh > $T\nsh gen.sh"),
         ),
-        "a write to a file a program may read",
+        "a write outside the project",
     );
 }
 

@@ -8,9 +8,7 @@
 
 use super::Refusal;
 use super::Word;
-
-/// Why a database client's command is refused.
-const RUNS: &str = "a database client's option or command that may run a program or write a file (`\\!`, `.shell`, `COPY`, `-o`)";
+use crate::inputs::paths::strict::why::Why;
 
 /// psql's options that take no value, and those that take one (in the next word, after `=` for
 /// a long one, or joined to a short one).
@@ -206,7 +204,7 @@ pub(super) fn check(program: &str, args: &[Word], at: usize) -> Result<(), Refus
         });
         match joined {
             Some(value) => check_sql(value, at)?,
-            None => return Err((RUNS, at)),
+            None => return Err((Why::DatabaseRuns, at)),
         }
     }
     Ok(())
@@ -223,7 +221,7 @@ fn check_sql(text: &str, at: usize) -> Result<(), Refusal> {
         .split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
         .any(|word| SQL_WORDS.contains(&word.to_ascii_lowercase().as_str()));
     if command || word {
-        return Err((RUNS, at));
+        return Err((Why::DatabaseRuns, at));
     }
     Ok(())
 }

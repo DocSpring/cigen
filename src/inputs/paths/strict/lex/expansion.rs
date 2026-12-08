@@ -1,6 +1,7 @@
 //! Expansions in a strict word: what the grammar reads after a `$` or a backtick.
 
 use super::Lexer;
+use crate::inputs::paths::strict::why::Why;
 
 /// The root written as a substitution, which `Rules::rooted` reads.
 const ROOT_ATOMS: &[&str] = &[
@@ -14,7 +15,7 @@ impl Lexer<'_> {
     /// word), a command substitution whose end reads cleanly (its commands run in a subshell),
     /// `${{ github.workspace }}`, or a lone `$`. Returns whether it expands; anything else is refused. A word that
     /// expands is never literal, so it can't name a command or a directory cigen places.
-    pub(super) fn expansion(&mut self, text: &mut String) -> Result<bool, (&'static str, usize)> {
+    pub(super) fn expansion(&mut self, text: &mut String) -> Result<bool, (Why, usize)> {
         let here = self.at();
         let rest = self.rest();
         if let Some(atom) = ROOT_ATOMS.iter().find(|atom| rest.starts_with(**atom)) {
@@ -24,12 +25,12 @@ impl Lexer<'_> {
         }
         if let Some(inner) = rest.strip_prefix("${{") {
             let Some(end) = inner.find("}}") else {
-                return Err(("an expression that never closes", here));
+                return Err((Why::ExpressionNeverCloses, here));
             };
             // A matrix value cigen knows is put in before the grammar reads the step
             // (`steps::matrix`); any expression left is a value it doesn't.
             if !inner[..end].trim().eq_ignore_ascii_case("github.workspace") {
-                return Err(("an expression other than `github.workspace`", here));
+                return Err((Why::Expression, here));
             }
             let length = "${{".len() + end + "}}".len();
             text.push_str(&rest[..length]);
@@ -44,49 +45,48 @@ impl Lexer<'_> {
                 .count()
         };
         let after = &rest[1..];
-        let length = if rest.starts_with('`')
-            || (after.starts_with('(') && !after.starts_with("(("))
-        {
-            // Its commands run in a subshell, where a move doesn't last; only its end matters.
-            substitution_length(rest).ok_or(("a command substitution cigen can't read", here))?
-        } else if after.starts_with('(') {
-            return Err(("an arithmetic expansion", here));
-        } else if let Some(inner) = after.strip_prefix('{') {
-            let length = name(inner);
-            if length == 0 {
-                return Err(("a parameter expansion with an operator", here));
-            }
-            // `${NAME}`, or a default that only reads: `:-` and `-` with a literal word. `:=`
-            // assigns, `?` exits, `+` and the rest transform.
-            let after_name = &inner[length..];
-            let default = after_name
-                .strip_prefix(":-")
-                .or_else(|| after_name.strip_prefix('-'))
-                .unwrap_or(after_name);
-            let word = default.find('}').map(|close| &default[..close]);
-            match word {
-                Some(word)
-                    if (default.len() < after_name.len() || word.is_empty())
-                        && word.chars().all(|c| super::literal_char(c) && c != '=') =>
-                {
-                    length + (after_name.len() - default.len()) + word.len() + 3
+        let length =
+            if rest.starts_with('`') || (after.starts_with('(') && !after.starts_with("((")) {
+                // Its commands run in a subshell, where a move doesn't last; only its end matters.
+                substitution_length(rest).ok_or((Why::Substitution, here))?
+            } else if after.starts_with('(') {
+                return Err((Why::Arithmetic, here));
+            } else if let Some(inner) = after.strip_prefix('{') {
+                let length = name(inner);
+                if length == 0 {
+                    return Err((Why::ParameterOperator, here));
                 }
-                _ => return Err(("a parameter expansion with an operator", here)),
-            }
-        } else if after.starts_with(['\'', '"']) {
-            return Err(("a `$'…'` or `$\"…\"` quote", here));
-        } else if after.starts_with(|c: char| c.is_ascii_digit() || "?#@*!$-".contains(c)) {
-            2
-        } else {
-            match name(after) {
-                0 => {
-                    text.push('$');
-                    self.index += 1;
-                    return Ok(false);
+                // `${NAME}`, or a default that only reads: `:-` and `-` with a literal word. `:=`
+                // assigns, `?` exits, `+` and the rest transform.
+                let after_name = &inner[length..];
+                let default = after_name
+                    .strip_prefix(":-")
+                    .or_else(|| after_name.strip_prefix('-'))
+                    .unwrap_or(after_name);
+                let word = default.find('}').map(|close| &default[..close]);
+                match word {
+                    Some(word)
+                        if (default.len() < after_name.len() || word.is_empty())
+                            && word.chars().all(|c| super::literal_char(c) && c != '=') =>
+                    {
+                        length + (after_name.len() - default.len()) + word.len() + 3
+                    }
+                    _ => return Err((Why::ParameterOperator, here)),
                 }
-                length => length + 1,
-            }
-        };
+            } else if after.starts_with(['\'', '"']) {
+                return Err((Why::AnsiQuote, here));
+            } else if after.starts_with(|c: char| c.is_ascii_digit() || "?#@*!$-".contains(c)) {
+                2
+            } else {
+                match name(after) {
+                    0 => {
+                        text.push('$');
+                        self.index += 1;
+                        return Ok(false);
+                    }
+                    length => length + 1,
+                }
+            };
         text.push_str(&rest[..length]);
         self.index += rest[..length].chars().count();
         Ok(true)

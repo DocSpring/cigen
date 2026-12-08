@@ -1,0 +1,197 @@
+//! A strict word: literal characters, quotes, expansions, globs and one brace group of literal
+//! alternatives ([`super::brace`]).
+
+use super::brace::Alternative;
+use super::{Kind, Lexer, Token, Word, literal_char};
+use crate::inputs::paths::strict::why::Why;
+
+impl Lexer<'_> {
+    /// Whether the next characters are `{}` standing alone as a word, which bash leaves as it
+    /// is (no brace expansion). PowerShell reads it as a script block.
+    fn lone_braces(&self) -> bool {
+        !self.windows
+            && self.peek(0) == Some('{')
+            && self.peek(1) == Some('}')
+            && self
+                .peek(2)
+                .is_none_or(|next| next.is_whitespace() || ";&|)".contains(next))
+    }
+
+    pub(super) fn word(&mut self, at: usize) -> Result<Token, (Why, usize)> {
+        let mut text = String::new();
+        let mut literal = true;
+        let mut expands = false;
+        let mut expansions = Vec::new();
+        let mut split = false;
+        let mut glob = false;
+        // Where the brace group's alternatives go in `text`, and the alternatives
+        let mut braces: Option<(usize, Vec<Alternative>)> = None;
+        // The length of the start of the word that's plain, unquoted characters
+        let mut plain = None;
+        // `~+` is the current directory, `~-` the last one and `~name` a user's home: none of
+        // them is a path cigen places. A lone `~` or `~/` stays (the home, or CircleCI's root).
+        if self.peek(0) == Some('~')
+            && self.peek(1).is_some_and(|next| {
+                next != '/' && !next.is_whitespace() && !";&|()<>".contains(next)
+            })
+        {
+            return Err((Why::Tilde, at));
+        }
+        while let Some(c) = self.peek(0) {
+            let here = self.at();
+            if !literal_char(c) {
+                plain.get_or_insert(text.len());
+            }
+            match c {
+                c if literal_char(c) => {
+                    text.push(c);
+                    self.index += 1;
+                }
+                '*' | '?' | '[' | ']' => {
+                    literal = false;
+                    glob |= c != ']';
+                    text.push(c);
+                    self.index += 1;
+                }
+                '\\' if self.windows => {
+                    text.push('/');
+                    self.index += 1;
+                }
+                // A lone `\;` is the word `;`: `find`'s `-exec … \;` (#478 review).
+                '\\' if text.is_empty()
+                    && self.peek(1) == Some(';')
+                    && self.peek(2).is_none_or(char::is_whitespace) =>
+                {
+                    text.push(';');
+                    self.index += 2;
+                }
+                '\\' => return Err((Why::BackslashEscape, here)),
+                '\'' => {
+                    literal = false;
+                    self.index += 1;
+                    loop {
+                        match self.peek(0) {
+                            None => return Err((Why::QuoteNeverCloses, here)),
+                            Some('\'') => break,
+                            // Literal under bash and sh; still refused under PowerShell and cmd.
+                            Some('$' | '\\' | '`') if self.windows => {
+                                return Err((Why::WindowsSingleQuote, here));
+                            }
+                            // GitHub puts an expression's value in before the shell runs, quotes
+                            // or not.
+                            Some('$') if self.rest().starts_with("${{") => {
+                                return Err((Why::ExpressionInSingleQuotes, here));
+                            }
+                            Some(c) => text.push(c),
+                        }
+                        self.index += 1;
+                    }
+                    self.index += 1;
+                }
+                '"' => {
+                    literal = false;
+                    self.index += 1;
+                    loop {
+                        match self.peek(0) {
+                            None => return Err((Why::QuoteNeverCloses, here)),
+                            Some('"') => break,
+                            // The escapes POSIX gives a meaning in double quotes stand for the
+                            // character after them. Before any other character but a newline (a
+                            // line continuation, which joins lines) the backslash is itself, as in
+                            // bash (`"a\tb"` is `a`, `\`, `t`, `b`).
+                            Some('\\') if !self.windows => match self.peek(1) {
+                                Some(c @ ('"' | '\\' | '$' | '`')) => {
+                                    text.push(c);
+                                    self.index += 2;
+                                }
+                                Some('\n') | None => {
+                                    return Err((Why::BackslashInDoubleQuotes, here));
+                                }
+                                Some(_) => {
+                                    text.push('\\');
+                                    self.index += 1;
+                                }
+                            },
+                            Some('\\') => return Err((Why::BackslashInDoubleQuotes, here)),
+                            Some('$' | '`') => {
+                                let start = text.len();
+                                if self.expansion(&mut text)? {
+                                    expands = true;
+                                    expansions.push(start..text.len());
+                                }
+                            }
+                            Some(c) => {
+                                text.push(c);
+                                self.index += 1;
+                            }
+                        }
+                    }
+                    self.index += 1;
+                }
+                '$' | '`' => {
+                    literal = false;
+                    let start = text.len();
+                    if self.expansion(&mut text)? {
+                        expands = true;
+                        split = true;
+                        expansions.push(start..text.len());
+                    }
+                }
+                c if c.is_whitespace() || ";&|()<>".contains(c) => break,
+                // A lone `{}` is a word, as bash leaves it: `find`'s placeholder (#434).
+                '{' if text.is_empty() && self.lone_braces() => {
+                    text.push_str("{}");
+                    self.index += 2;
+                }
+                '{' if braces.is_none() && !self.windows => {
+                    literal = false;
+                    braces = Some((text.len(), self.brace()?));
+                }
+                '{' | '}' => return Err((Why::Brace, here)),
+                _ => return Err((Why::Character, here)),
+            }
+        }
+        let plain = plain.unwrap_or(text.len());
+        let assignment = text[..plain].split_once('=').is_some_and(|(name, _)| {
+            !name.is_empty()
+                && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+                && !name.starts_with(|c: char| c.is_ascii_digit())
+        });
+        let Some((place, alternatives)) = braces else {
+            return Ok(Token {
+                kind: Kind::Word(Word {
+                    literal: literal || text == "[" || text == "[[",
+                    text,
+                    expands,
+                    assignment,
+                    split,
+                    glob,
+                    braced: false,
+                    expansions,
+                }),
+                at,
+            });
+        };
+        // Bash expands braces before parameters, and not in an assignment: neither is read.
+        if expands || assignment {
+            return Err((Why::BraceBesideExpansion, at));
+        }
+        let (before, after) = text.split_at(place);
+        let mut words = alternatives.into_iter().map(|alternative| Token {
+            kind: Kind::Word(Word {
+                text: format!("{before}{}{after}", alternative.text),
+                literal: false,
+                expands: false,
+                assignment: false,
+                split: false,
+                glob: glob || alternative.glob,
+                braced: true,
+                expansions: Vec::new(),
+            }),
+            at,
+        });
+        let first = words.next().expect("a brace group has two alternatives");
+        self.pending.extend(words);
+        Ok(first)
+    }
+}

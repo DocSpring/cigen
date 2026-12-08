@@ -147,6 +147,8 @@ mod tests {
                 expands: false,
                 assignment: false,
                 split: false,
+                glob: false,
+                braced: false,
                 expansions: Vec::new(),
             })
             .collect();

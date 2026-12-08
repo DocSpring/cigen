@@ -6,6 +6,7 @@ use super::expansions;
 use super::lex::Word;
 use super::{Kind, Parser, Refusal};
 use crate::inputs::paths::ROOT;
+use crate::inputs::paths::strict::why::Why;
 use once_cell::sync::Lazy;
 use regex::Regex;
 
@@ -33,7 +34,7 @@ impl Parser<'_> {
             .iter()
             .any(|r| self.builds_a_path(&r.target, r.reads))
         {
-            return Err(("a path built from a variable", at));
+            return Err((Why::BuiltPath, at));
         }
         // What a compound command reads may be a script a command in it runs (`{ sh; } < $S`).
         let rooted = |text: &str| self.rules.rooted(text);
@@ -42,16 +43,13 @@ impl Parser<'_> {
                 || r.reads && expansions::unseen(&r.target, &rooted)
         });
         if unseen {
-            return Err(("a value cigen can't see where it may name a script", at));
+            return Err((Why::Unseen, at));
         }
         // Any command in it may run a file the step wrote (`while read f; do sh "$f"; done < l`).
         if self.runs_written("{", &[], &redirects) {
-            return Err((
-                "a file the step wrote, run or read by a command that may run it",
-                at,
-            ));
+            return Err((Why::RunsWritten, at));
         }
-        self.record_written(None, &[], &redirects);
+        self.record_written(None, &[], &redirects, None, at)?;
         self.record_substituted(redirects.iter().map(|r| &r.target), at)
     }
 

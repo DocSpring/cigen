@@ -5,8 +5,10 @@
 //! a value cigen can't see may stand among them (`cargo build --target "$TARGET"`).
 
 use super::Refusal;
+use super::deletes;
 use super::expansions;
 use super::lex::Word;
+use crate::inputs::paths::strict::why::Why;
 
 /// Shells whose `-c` text is a script of its own.
 const SHELLS: &[&str] = &["sh", "bash", "dash", "zsh", "ksh", "mksh", "ash"];
@@ -64,6 +66,7 @@ pub(super) fn check(
     args: &[Word],
     at: usize,
     unseen: &dyn Fn(&Word) -> bool,
+    after_find: bool,
 ) -> Result<(), Refusal> {
     let texts = || args.iter().map(|word| word.text.as_str());
     // A runner after a wrapper (`env find … -exec`, `timeout 9 run-parts`), checked as if it
@@ -71,46 +74,51 @@ pub(super) fn check(
     if !expansions::reads_without_running(name) {
         for (index, word) in args.iter().enumerate() {
             let base = word.text.rsplit('/').next().unwrap_or(&word.text);
+            // `find -name xargs` names a file, and runs nothing.
+            if name == "find" && deletes::quoted_pattern(args, index) {
+                continue;
+            }
             if RUNNERS.contains(&base) {
-                check(base, &args[index + 1..], at, unseen)?;
+                check(base, &args[index + 1..], at, unseen, after_find)?;
             }
         }
     }
     match name {
         // GNU takes any unambiguous abbreviation of `--compress-program`.
-        "sort" if texts().any(|text| text.starts_with("--co")) => {
-            Err(("a `sort` option that runs a program", at))
+        "sort" if texts().any(|text| text.starts_with("--co")) => Err((Why::SortRuns, at)),
+        // `find … -exec rm {} +` deletes what it finds, inside where it starts (#434).
+        "find"
+            if texts().any(|text| matches!(text, "-exec" | "-execdir" | "-ok" | "-okdir"))
+                && !deletes::confined_find(args) =>
+        {
+            Err((Why::FindRuns, at))
         }
-        "find" if texts().any(|text| matches!(text, "-exec" | "-execdir" | "-ok" | "-okdir")) => {
-            Err(("`find` running a program on what it finds", at))
-        }
-        "run-parts" | "parallel" => Err(("a program that runs a list of scripts", at)),
-        "xargs" if !xargs_fixed(args) => {
-            Err(("`xargs` running a program that may run what it reads", at))
+        "run-parts" | "parallel" => Err((Why::ScriptList, at)),
+        // `find … -print0 | xargs -0 rm` deletes only what a confined `find` printed (#434).
+        "xargs" if !xargs_fixed(args) && !(after_find && deletes::xargs_removes(args)) => {
+            Err((Why::XargsRuns, at))
         }
         "[[" if texts().any(|text| ARITHMETIC.contains(&text)) && args.iter().any(unseen) => {
-            Err(("arithmetic on a value cigen can't see", at))
+            Err((Why::ArithmeticUnseen, at))
         }
         "test" | "[" if texts().any(|text| text == "-v") && args.iter().any(unseen) => {
-            Err(("arithmetic on a value cigen can't see", at))
+            Err((Why::ArithmeticUnseen, at))
         }
         "printf" if texts().any(|text| text.starts_with("-v")) && args.iter().any(unseen) => {
-            Err(("arithmetic on a value cigen can't see", at))
+            Err((Why::ArithmeticUnseen, at))
         }
         // A target cigen can't see may be a script a later command runs; GitHub's own step
         // files never are.
         "tee" if args.iter().any(|word| unseen(word) && !runner_file(word)) => {
-            Err(("a `tee` target cigen can't see", at))
+            Err((Why::TeeUnseen, at))
         }
         // An integer variable's every assignment is arithmetic (`declare -i n; n=$S`).
         "declare" | "typeset" | "local"
             if texts().any(|text| text.starts_with('-') && text.contains('i')) =>
         {
-            Err(("an integer variable, whose assignments are arithmetic", at))
+            Err((Why::Integer, at))
         }
-        _ if !shell_text_is_plain(name, args) => {
-            Err(("text a shell runs that cigen can't read", at))
-        }
+        _ if !shell_text_is_plain(name, args) => Err((Why::ShellText, at)),
         _ => Ok(()),
     }
 }

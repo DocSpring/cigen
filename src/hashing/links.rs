@@ -134,11 +134,19 @@ impl FileHasher {
                 match std::fs::canonicalize(&lexical) {
                     Ok(resolved) => resolved,
                     Err(_) => {
-                        return Ok(lexical
-                            .strip_prefix(&repo.root)
-                            .ok()
-                            .and_then(|inside| submodule_holding(repo, inside))
-                            .map_or(Target::Unresolved, Target::Submodule));
+                        let Ok(inside) = lexical.strip_prefix(&repo.root) else {
+                            return Ok(Target::Unresolved);
+                        };
+                        if let Some(submodule) = submodule_holding(repo, inside) {
+                            return Ok(Target::Submodule(submodule));
+                        }
+                        // A file a sparse checkout left off the disk: its content is read
+                        // from git, as a full checkout's would be from disk.
+                        let (root, inside) = (repo.root.clone(), inside.to_path_buf());
+                        if crate::tree::is_file(&root, &inside)? {
+                            return Ok(Target::File(inside));
+                        }
+                        return Ok(Target::Unresolved);
                     }
                 }
             }
@@ -223,7 +231,24 @@ impl FileHasher {
         if let Some(digest) = self.links.content.get(absolute) {
             return Ok(digest.clone());
         }
-        let digest = content_digest(absolute)?;
+        let root = self.links.repo.as_ref().map(|repo| repo.root.clone());
+        let left_out = root.as_ref().and_then(|root| {
+            let inside = absolute.strip_prefix(root).ok()?;
+            absolute
+                .symlink_metadata()
+                .is_err()
+                .then_some((root, inside))
+        });
+        let digest = match left_out {
+            // Left off the disk by a sparse checkout: the bytes git has for it.
+            Some((root, inside)) => {
+                let bytes = crate::tree::read(root, inside)?.with_context(|| {
+                    format!("`{}` is neither on disk nor in git", inside.display())
+                })?;
+                Sha256::digest(&bytes).to_vec()
+            }
+            None => content_digest(absolute)?,
+        };
         self.links
             .content
             .insert(absolute.to_path_buf(), digest.clone());

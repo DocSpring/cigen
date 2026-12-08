@@ -6,6 +6,7 @@
 use super::lex::Word;
 use super::wrappers::{exported_safe, names_the_checkout};
 use super::{Parser, Refusal};
+use crate::inputs::paths::strict::why::Why;
 
 /// Commands whose `NAME=VALUE` arguments set variables a later program may read.
 const SETTERS: &[&str] = &["export", "env", "declare", "typeset", "local", "readonly"];
@@ -27,10 +28,7 @@ impl Parser<'_> {
                 if self.exported.iter().any(|exported| exported == name)
                     && !exported_safe(name, value, &rooted)
                 {
-                    return Err((
-                        "a variable a program reads set to a file that may be in the checkout",
-                        at,
-                    ));
+                    return Err((Why::CheckoutVariable, at));
                 }
                 if names_the_checkout(value, &rooted) {
                     self.path_values.push(name.to_string());
@@ -53,10 +51,7 @@ impl Parser<'_> {
                 }
             };
             if refused {
-                return Err((
-                    "a variable a program reads set to a file that may be in the checkout",
-                    at,
-                ));
+                return Err((Why::CheckoutVariable, at));
             }
         }
         Ok(())

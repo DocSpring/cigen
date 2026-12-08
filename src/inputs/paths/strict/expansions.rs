@@ -41,8 +41,8 @@ pub(super) fn runs_nothing(name: &str) -> bool {
 }
 
 /// Whether `word` holds a value cigen doesn't see: an expansion other than the workspace root, a
-/// glob, or (from quotes) a `$` or backtick that text another program reads may expand (`sh -c
-/// 'sh $0'`, `awk '{print $1}'`).
+/// glob, a word a brace expansion made, or (from quotes) a `$` or backtick that text another
+/// program reads may expand (`sh -c 'sh $0'`, `awk '{print $1}'`).
 pub(super) fn unseen(word: &Word, rooted: &dyn Fn(&str) -> String) -> bool {
     let expansion =
         (word.expansions.iter()).any(|range| !rooted(&word.text[range.start..]).starts_with(ROOT));
@@ -50,7 +50,7 @@ pub(super) fn unseen(word: &Word, rooted: &dyn Fn(&str) -> String) -> bool {
     let quoted = word.text.char_indices().any(|(at, c)| {
         matches!(c, '$' | '`') && !word.expansions.iter().any(|range| range.contains(&at))
     });
-    expansion || glob || quoted
+    expansion || glob || quoted || word.braced
 }
 
 /// Whether `word` holds a command substitution whose commands hold an expansion of their own

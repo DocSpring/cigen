@@ -16,6 +16,7 @@ pub mod doc_examples;
 pub mod fixture_repo;
 pub mod go;
 pub mod node_floating;
+pub mod partial_clone;
 pub mod pass_store;
 pub mod plan_reasons;
 pub mod planner;

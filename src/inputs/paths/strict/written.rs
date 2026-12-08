@@ -16,16 +16,13 @@ use super::expansions;
 use super::lex::{Redirect, Word};
 use super::programs::runner_file;
 use super::{Parser, Refusal};
+use crate::inputs::paths::strict::why::Why;
 
 /// Why a command after a write that isn't [`harmless`] is refused.
-pub(super) const WRITE: &str = "a command after a write to a file a program may read (anything but a log or report in the project)";
+pub(super) const WRITE: Why = Why::AfterWrite;
 
 /// Programs that read build files cigen doesn't, which can include any other file.
 const BUILD_TOOLS: &[&str] = &["make", "gmake", "cmake", "ninja", "just", "task", "rake"];
-
-/// Why a build tool after a write is refused.
-pub(super) const BUILT: &str =
-    "a build tool after a write: a committed build file may include what the step wrote";
 
 /// Extensions of files no program reads to decide what to run: logs, reports and data.
 const DATA_EXTENSIONS: &[&str] = &[
@@ -41,7 +38,7 @@ pub(super) const CONFIG_DIRECTORIES: &[&str] = &[".git", ".cargo", ".bundle", ".
 
 /// Whether a write to `path` (as [`Parser::named`] gives it) leaves every program alone: a
 /// device, or a log or report in the project, outside the directories that configure programs.
-fn harmless(path: &str) -> bool {
+pub(super) fn harmless(path: &str) -> bool {
     if super::targets::device(path) {
         return true;
     }
@@ -51,12 +48,16 @@ fn harmless(path: &str) -> bool {
         .rev()
         .skip(1)
         .any(|directory| CONFIG_DIRECTORIES.contains(&directory));
-    let data = file_name(path)
-        .rsplit_once('.')
-        .is_some_and(|(stem, extension)| {
-            !stem.is_empty() && DATA_EXTENSIONS.contains(&extension.to_ascii_lowercase().as_str())
-        });
-    !outside && !in_config && data && !NOT_DATA.contains(&file_name(path))
+    !outside && !in_config && data_file(path)
+}
+
+/// Whether `path`'s name is a log's, a report's or data's (`build.log`, `junit.xml` isn't).
+pub(super) fn data_file(path: &str) -> bool {
+    let name = file_name(path);
+    let data = name.rsplit_once('.').is_some_and(|(stem, extension)| {
+        !stem.is_empty() && DATA_EXTENSIONS.contains(&extension.to_ascii_lowercase().as_str())
+    });
+    data && !NOT_DATA.contains(&name)
 }
 
 /// Whether `path` is, or is in, one of [`CONFIG_DIRECTORIES`].
@@ -72,7 +73,7 @@ const RUNNER_FILES: &[&str] = &["GITHUB_OUTPUT", "GITHUB_STEP_SUMMARY", "GITHUB_
 /// A target whose file is GitHub's or one `env_files` reads, quoted or not (bash never splits
 /// a redirection's target): no script runs from it. The grammar refuses a step that sets one
 /// of these variables (`checks.rs`).
-fn runner_target(word: &Word) -> bool {
+pub(super) fn runner_target(word: &Word) -> bool {
     let text = word.text.trim_matches('"');
     runner_file(word)
         || RUNNER_FILES
@@ -109,13 +110,17 @@ fn sort_outputs(args: &[Word]) -> Vec<(&Word, &str)> {
 }
 
 impl Parser<'_> {
-    /// Keeps the files `redirects` write and, for `tee`, its arguments.
+    /// Keeps the files `redirects` write and, for `tee`, its arguments. `printed` is what the
+    /// command prints when cigen saw all of it, which goes into its redirections; `tee` writes
+    /// what the pipe hands it.
     pub(super) fn record_written(
         &mut self,
         name: Option<&str>,
         args: &[Word],
         redirects: &[Redirect],
-    ) {
+        printed: Option<&str>,
+        at: usize,
+    ) -> Result<(), super::Refusal> {
         let tee = (if name == Some("tee") { args } else { &[] })
             .iter()
             .filter(|word| !word.text.starts_with('-'));
@@ -134,33 +139,52 @@ impl Parser<'_> {
                 .collect(),
             _ => Vec::new(),
         };
-        // A descriptor (`>&2`) has no target.
-        let targets: Vec<(&Word, &str)> = (redirects.iter().filter(|r| r.writes))
+        // A descriptor (`>&2`) has no target. Each target comes with what goes into it, when
+        // cigen saw all of it.
+        // A `<` on `tee` itself (`… | tee f < g`) replaces the pipe, so it writes g instead.
+        let piped = (!redirects.iter().any(|redirect| redirect.stdin))
+            .then(|| self.piped.clone())
+            .flatten();
+        let targets: Vec<(&Word, &str, Option<&str>)> = (redirects.iter().filter(|r| r.writes))
             .filter(|r| !r.target.text.is_empty())
-            .map(|r| (&r.target, r.target.text.as_str()))
-            .chain(tee.map(|word| (word, word.text.as_str())))
-            .chain(dd)
-            .chain(filter)
+            .map(|r| (&r.target, r.target.text.as_str(), printed))
+            .chain(tee.map(|word| (word, word.text.as_str(), piped.as_deref())))
+            .chain(dd.into_iter().map(|(word, text)| (word, text, None)))
+            .chain(filter.into_iter().map(|(word, text)| (word, text, None)))
             .collect();
         // A target in the workspace (`"$GITHUB_WORKSPACE/summary.log"`) is a file cigen can name.
-        let targets: Vec<(&Word, Option<String>)> = targets
+        let targets: Vec<(&Word, Option<String>, Option<&str>)> = targets
             .into_iter()
-            .map(|(word, text)| (word, self.named(word, text)))
+            .map(|(word, text, content)| (word, self.named(word, text), content))
             .collect();
+        // A write outside the project that a program may run or read later, in this step or
+        // another: refused where it stands, even as the step's last command.
+        if (targets.iter())
+            .any(|(word, path, content)| self.outside_write(word, path.as_deref(), *content))
+        {
+            return Err((Why::SystemSettings, at));
+        }
+        for (word, path, _) in &targets {
+            self.note_outside(word, path.as_deref());
+        }
         if self.unseen_write.is_none() {
-            self.unseen_write = targets.iter().find_map(|(word, path)| match path {
+            self.unseen_write = targets.iter().find_map(|(word, path, content)| match path {
                 _ if runner_target(word) => None,
+                Some(path) if path.starts_with("/etc/") => {
+                    (!super::system::harmless(path, *content)).then_some(WRITE)
+                }
                 Some(path) if harmless(path) => None,
                 _ => Some(WRITE),
             });
         }
         let written = targets
             .into_iter()
-            .filter_map(|(_, path)| path)
+            .filter_map(|(_, path, _)| path)
             .filter(|path| !path.is_empty() && !super::targets::device(path))
             .map(|path| file_name(&path).to_string())
             .filter(|name| !name.is_empty() && !matches!(name.as_str(), "." | ".."));
         self.written.extend(written);
+        Ok(())
     }
 
     /// Refuses a command substitution after a write: its commands (`out=$(sh gen.sh)`,
@@ -172,7 +196,7 @@ impl Parser<'_> {
         redirects: &[Redirect],
         at: usize,
     ) -> Result<(), super::Refusal> {
-        if self.written.is_empty() && self.unseen_write.is_none() {
+        if self.written.is_empty() && self.carried.is_empty() && self.unseen_write.is_none() {
             return Ok(());
         }
         // After a log or report only, one that doesn't name it runs what it did before.
@@ -188,48 +212,14 @@ impl Parser<'_> {
             .chain(redirects.iter().map(|r| &r.target))
             .any(substitutes)
         {
-            return Err(("a command substitution after a write", at));
-        }
-        Ok(())
-    }
-
-    /// Refuses a write, while a command sent to the background may still run, to anything but
-    /// GitHub's files, a device and a log or report: the command may run what the step writes
-    /// after it in the text (`sh gen.sh & printf … > gen.sh`).
-    pub(super) fn check_background_write(
-        &self,
-        name: Option<&str>,
-        args: &[Word],
-        redirects: &[Redirect],
-        at: usize,
-    ) -> Result<(), super::Refusal> {
-        if !self.background {
-            return Ok(());
-        }
-        let tee = (if name == Some("tee") { args } else { &[] })
-            .iter()
-            .filter(|word| !word.text.starts_with('-'));
-        let writes = redirects
-            .iter()
-            .filter(|r| r.writes && !r.target.text.is_empty())
-            .map(|r| &r.target)
-            .chain(tee)
-            .any(|word| {
-                let named = self.named(word, &word.text);
-                !runner_target(word) && !named.is_some_and(|path| harmless(&path))
-            });
-        if writes {
-            return Err((
-                "a write while a command sent to the background may still run (add `wait` first)",
-                at,
-            ));
+            return Err((Why::SubstitutionAfterWrite, at));
         }
         Ok(())
     }
 
     /// The write cigen can't follow that keeps the command `name` from coming after it: any
     /// command but one that only reads or prints.
-    pub(super) fn after_unseen_write(&self, name: &str) -> Option<&'static str> {
+    pub(super) fn after_unseen_write(&self, name: &str) -> Option<Why> {
         self.unseen_write
             .filter(|_| !expansions::reads_without_running(name))
     }
@@ -244,7 +234,9 @@ impl Parser<'_> {
     /// Whether the command `name` with `args` and `redirects` names a file the step wrote, other
     /// than to read or print it.
     pub(super) fn runs_written(&self, name: &str, args: &[Word], redirects: &[Redirect]) -> bool {
-        if self.written.is_empty() || expansions::reads_without_running(name) {
+        if (self.written.is_empty() && self.carried.is_empty())
+            || expansions::reads_without_running(name)
+        {
             return false;
         }
         std::iter::once(name)
@@ -260,9 +252,13 @@ impl Parser<'_> {
 
     /// Whether some part of `text` holds the name of a file the step wrote, wherever it stands
     /// in the part (`make -fout.mk`, `--rules=out.txt`).
-    fn names_written(&self, text: &str) -> bool {
+    pub(super) fn names_written(&self, text: &str) -> bool {
         text.split(|c: char| c.is_whitespace() || ";&|<>()=:,\"'`$".contains(c))
-            .any(|part| !part.is_empty() && self.written.iter().any(|w| part.contains(w.as_str())))
+            .any(|part| {
+                !part.is_empty()
+                    && (self.written.iter().any(|name| part.contains(name.as_str()))
+                        || self.names_carried(part))
+            })
     }
 
     /// Whether `name` is a build tool that runs after the step wrote a file, a log included: a
@@ -278,7 +274,7 @@ impl Parser<'_> {
             return Err((why, at));
         }
         if self.builds_after_write(program) {
-            return Err((BUILT, at));
+            return Err((Why::BuildAfterWrite, at));
         }
         Ok(())
     }
