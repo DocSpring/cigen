@@ -15,7 +15,9 @@
 //! restore_cache matches keys as prefixes. The checksum is 44 base64 characters with no `-`, so
 //! one job's key never starts another's, and `branch:<name>:` ends it exactly. Paths are under `/tmp`, because
 //! a cache restores to the absolute path it was saved from and every image has `/tmp`; steps
-//! write through `${TMPDIR:-/tmp}`, which is `/tmp` on CircleCI.
+//! write through `${MOCKCI_TMP:-/tmp}`, never `$TMPDIR`: a cache, workspace or `checksum` path
+//! names the literal `/tmp`, and a macOS executor (or a job's `environment:`) moves `TMPDIR`
+//! elsewhere (#422). Only mockci sets `MOCKCI_TMP`, to the job's own `/tmp`.
 use crate::context::CircleciContext;
 use crate::yaml::{parse_yaml_value, run_step, single};
 use anyhow::{Result, bail};
@@ -121,7 +123,7 @@ fn hash_command(job: &JobDefinition, config_flag: &str, values: &str) -> String 
 /// Where a job with modules writes its Rust channels and the manifests it hashed
 /// (`cigen hash --toolchains`), for `cigen check-toolchains` before it records.
 pub(crate) fn toolchains_file(job: &JobDefinition) -> String {
-    format!("${{TMPDIR:-/tmp}}/cigen/toolchains/{}.json", job.id)
+    format!("${{MOCKCI_TMP:-/tmp}}/cigen/toolchains/{}.json", job.id)
 }
 
 /// `value` with each `<<` escaped as `\<<`, which CircleCI turns back into `<<` when it compiles
@@ -174,7 +176,7 @@ pub(crate) fn hash_step(job: &JobDefinition, context: &CircleciContext) -> Value
     let id = &job.id;
     let (read, values) = pipeline_value_args(context, &[job.config_id.as_str()]);
     let command = format!(
-        "set -eu\n{read}mkdir -p \"${{TMPDIR:-/tmp}}/cigen/hashes\"\nhash=$({})\nprintf '%s' \"$hash\" > \"${{TMPDIR:-/tmp}}/cigen/hashes/{id}\"\necho \"Hash: $hash\"\n",
+        "set -eu\n{read}mkdir -p \"${{MOCKCI_TMP:-/tmp}}/cigen/hashes\"\nhash=$({})\nprintf '%s' \"$hash\" > \"${{MOCKCI_TMP:-/tmp}}/cigen/hashes/{id}\"\necho \"Hash: $hash\"\n",
         hash_command(job, &context.config_flag, &values)
     );
     run_step("Hash inputs", &command, None)
@@ -201,7 +203,7 @@ pub(crate) fn record_steps(
 ) -> Vec<Value> {
     let file = toolchains_file(job);
     let hash = format!(
-        "--hash \"$(cat \"${{TMPDIR:-/tmp}}/cigen/hashes/{}\")\"",
+        "--hash \"$(cat \"${{MOCKCI_TMP:-/tmp}}/cigen/hashes/{}\")\"",
         job.id
     );
     let halt = "  circleci step halt\n  exit 0\n";
@@ -229,7 +231,7 @@ pub(crate) fn record_steps(
         return steps;
     }
     let command = format!(
-        "{checks}mkdir -p \"${{TMPDIR:-/tmp}}/cigen/passed\"\ncp \"${{TMPDIR:-/tmp}}/cigen/hashes/{0}\" \"${{TMPDIR:-/tmp}}/cigen/passed/{0}\"\n",
+        "{checks}mkdir -p \"${{MOCKCI_TMP:-/tmp}}/cigen/passed\"\ncp \"${{MOCKCI_TMP:-/tmp}}/cigen/hashes/{0}\" \"${{MOCKCI_TMP:-/tmp}}/cigen/passed/{0}\"\n",
         job.id
     );
     let mut save = Mapping::new();

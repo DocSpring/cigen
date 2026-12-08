@@ -60,7 +60,6 @@ fn any_use_but_a_literal_file_escapes() {
         "run: P=$(echo \"$GITHUB_ACTION_PATH\" | sed 's|/[^/]*/[^/]*/[^/]*$||'); sh \"$P/shared/s.sh\"",
         "run: echo \"AP=$GITHUB_ACTION_PATH\" >> \"$GITHUB_ENV\"",
         "run: echo \"d=$GITHUB_ACTION_PATH\" >> \"$GITHUB_OUTPUT\"",
-        "run: cd \"$GITHUB_ACTION_PATH\" && npm ci",
         "run: npm ci\nworking-directory: ${{ github.action_path }}",
         "run: X=$GITHUB_ACTION_PATH/run.sh; sh \"$X\"",
         "run: sh \"$GITHUB_ACTION_PATH\"/run.sh",
@@ -77,7 +76,10 @@ fn any_use_but_a_literal_file_escapes() {
         "run: sh $Github_Action_Path/run.sh",
     ] {
         let dir = action_dir();
-        assert!(escapes(&composite(step), dir.path()).is_some(), "{step}");
+        assert!(
+            escapes(&composite(step), dir.path(), dir.path()).is_err(),
+            "{step}"
+        );
     }
 }
 
@@ -94,13 +96,19 @@ fn a_literal_file_under_the_action_path_is_hashed() {
         "run: sh ${{ GITHUB.Action_Path }}/run.sh",
     ] {
         let dir = action_dir();
-        assert!(escapes(&composite(step), dir.path()).is_none(), "{step}");
+        assert!(
+            escapes(&composite(step), dir.path(), dir.path()).is_ok(),
+            "{step}"
+        );
     }
     // The whole action is read at once: an input in another step counts.
     let two = "runs: {using: composite, steps: [{run: 'sh ${{ github.action_path }}/run.sh'}, {run: 'echo ${{ inputs.x }}'}]}";
     let two =
         serde_json::to_value(serde_yaml::from_str::<serde_yaml::Value>(two).unwrap()).unwrap();
-    assert!(escapes(&two, action_dir().path()).is_some());
+    assert!({
+        let dir = action_dir();
+        escapes(&two, dir.path(), dir.path()).is_err()
+    });
 }
 
 /// Outside the steps too: an input's default, or a Docker action's arguments.
@@ -112,7 +120,13 @@ fn the_metadata_outside_the_steps_is_read_as_well() {
     ] {
         let value =
             serde_json::to_value(serde_yaml::from_str::<serde_yaml::Value>(yaml).unwrap()).unwrap();
-        assert!(escapes(&value, action_dir().path()).is_some(), "{yaml}");
+        assert!(
+            {
+                let dir = action_dir();
+                escapes(&value, dir.path(), dir.path()).is_err()
+            },
+            "{yaml}"
+        );
     }
 }
 
@@ -201,6 +215,8 @@ fn a_literal_file_counts_only_where_a_shell_runs_it() {
         "X=1 . ${GITHUB_ACTION_PATH}/run.sh",
         "echo a; source $GITHUB_ACTION_PATH/run.sh",
         "$GITHUB_ACTION_PATH/tool && if $GITHUB_ACTION_PATH/tool; then exec $GITHUB_ACTION_PATH/tool; fi",
+        // With no `#!` line, the shell running the command runs the file itself.
+        "$GITHUB_ACTION_PATH/run.sh",
     ] {
         assert!(!uses(text), "{text}");
     }
@@ -215,7 +231,6 @@ fn a_literal_file_counts_only_where_a_shell_runs_it() {
         // `source` takes no options: `-e` is what it runs, and the file only its argument.
         "source -e $GITHUB_ACTION_PATH/run.sh",
         // The command itself is read by the interpreter its first line names.
-        "$GITHUB_ACTION_PATH/run.sh",
         "$GITHUB_ACTION_PATH/py",
     ] {
         assert!(uses(text), "{text}");

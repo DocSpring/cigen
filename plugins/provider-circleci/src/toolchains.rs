@@ -15,9 +15,9 @@ use serde_yaml::{Mapping, Value};
 const WORKSPACE: &str = "/tmp/cigen/gate";
 
 /// The containers' copies of a job's `update-hashes` as a script names them, `{job}` filled in;
-/// each container's is `<this>/<CIRCLE_NODE_INDEX>/update-hashes`. `$TMPDIR` as the gate's
+/// each container's is `<this>/<CIRCLE_NODE_INDEX>/update-hashes`. `/tmp` as the gate's
 /// markers have it, in the workspace's root.
-pub(crate) const CONTAINERS_DIR: &str = "${TMPDIR:-/tmp}/cigen/gate/{job}/toolchains";
+pub(crate) const CONTAINERS_DIR: &str = "${MOCKCI_TMP:-/tmp}/cigen/gate/{job}/toolchains";
 
 /// After a container's steps: its copy of `update-hashes`, persisted to the workspace.
 pub(crate) fn persist_steps(job: &JobDefinition) -> Vec<Value> {

@@ -123,7 +123,7 @@ fn hash_jobs_step(
     let (read, values) = pipeline_value_args(context, &config_ids);
     let mut command = format!(
         "set -eu
-{read}dir=\"${{TMPDIR:-/tmp}}/cigen/hashes\"
+{read}dir=\"${{MOCKCI_TMP:-/tmp}}/cigen/hashes\"
 mkdir -p \"$dir\"
 cigen plan --hash-dir \"$dir\" {}{values}{config_flag} || echo \"cigen plan failed, so every job runs\"
 ",
@@ -159,7 +159,7 @@ fn plan_step(scheduled: ScheduledSignal, after: &str) -> Value {
   echo "skip_cache is set, so every job runs"
   cp .circleci/main.yml .circleci/planned.yml
 {scheduled}else
-  cigen plan --circleci-continue .circleci/main.yml --passed "${{TMPDIR:-/tmp}}/cigen/passed" --hash-dir "${{TMPDIR:-/tmp}}/cigen/hashes"{after} --output .circleci/planned.yml \
+  cigen plan --circleci-continue .circleci/main.yml --passed "${{MOCKCI_TMP:-/tmp}}/cigen/passed" --hash-dir "${{MOCKCI_TMP:-/tmp}}/cigen/hashes"{after} --output .circleci/planned.yml \
     || {{ echo "WARNING: cigen plan failed, so skipping is off for this pipeline: every job runs"; cp .circleci/main.yml .circleci/planned.yml; }}
 fi
 "#

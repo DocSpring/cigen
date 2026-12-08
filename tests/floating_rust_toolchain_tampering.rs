@@ -21,7 +21,7 @@ fn overwrite(path: &str, payload: &str) -> String {
 /// A well-formed record saying "no Rust channel", of another job's hash.
 const OTHER_HASH: &str = r#"{"hash":"0","toolchains":{}}"#;
 const GITHUB_FILE: &str = "\\\"${RUNNER_TEMP:-/tmp}/cigen-toolchains.json\\\"";
-const CIRCLECI_FILE: &str = "\\\"${TMPDIR:-/tmp}/cigen/toolchains/test.json\\\"";
+const CIRCLECI_FILE: &str = "\\\"${MOCKCI_TMP:-/tmp}/cigen/toolchains/test.json\\\"";
 
 #[test]
 fn github_planned_a_toolchains_file_for_another_hash_records_nothing() {
@@ -58,7 +58,7 @@ fn circleci_the_overwritten_file_is_the_one_the_check_reads() {
     let repo = project_with("circleci", "", "", forge);
     repo.write(
         "tools/forge.sh",
-        "dir=${TMPDIR:-/tmp}/cigen\n\
+        "dir=${MOCKCI_TMP:-/tmp}/cigen\n\
          printf '{\"hash\":\"%s\",\"toolchains\":{}}' \"$(cat \"$dir/hashes/test\")\" \
          > \"$dir/toolchains/test.json\"\n",
     );
