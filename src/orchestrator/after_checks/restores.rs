@@ -37,7 +37,9 @@ pub fn restored_needs(config: &CigenConfig, provider: &str, dependent_id: &str) 
         .collect();
     // Start from every candidate and drop the ones that fail, checked with every edge still in
     // the set read as order-only, until no more fail. Each need left passes with all the others
-    // skipped at once.
+    // skipped at once. Two needs that would each be safe alone may fail together and both be
+    // dropped: that's on purpose. Keeping one of them would mean choosing which, and the result
+    // would then depend on the needs' order; dropping both only costs a run.
     let mut restored: Vec<&str> = dependent
         .needs
         .iter()
