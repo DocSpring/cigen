@@ -14,7 +14,9 @@ What the code does today, checked against the code in December 2026. Where cigen
   config is found there); the generated `cigen hash` steps name the config by its path from the project, and the
   project by its path from the output directory, where CI runs them (`--base-dir`, through the provider request's
   `base_dir` and `cigen::plugin::config_file::cigen_flags`, for every generated `cigen` command; `.` when the output
-  isn't above the project; #439, `tests/generate_output_project.rs`), and a config
+  isn't above the project; #439, `tests/generate_output_project.rs`; an output above the project in git must be its
+  repository's root, else `output_not_repository_root`, `commands/project/output.rs`,
+  `tests/generate_output_repository.rs`), and a config
   outside it (or linked from outside) warns that CI's checkout won't have it (`config_outside_base_dir`,
   `tests/generate_base_dir.rs`); an outside config where the project has its own at the path the hash steps read is
   refused (`config_shadowed`: CI would hash the other config's inputs, a false skip), and validate refuses and warns

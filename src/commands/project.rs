@@ -5,6 +5,8 @@
 //! inside it, as `explain` and `hash` read theirs. Without `--config`, the config is found in
 //! `--base-dir`, else in the current directory.
 
+pub(super) mod output;
+
 use super::generate::project_root;
 use cigen::config::{ConfigError, ErrorCode, find};
 use std::path::{Path, PathBuf};

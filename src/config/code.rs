@@ -26,6 +26,9 @@ error_codes! {
     /// A config outside the project (`--base-dir`) where the project has its own config at the path
     /// the generated `cigen hash` steps read, so CI would hash with that one
     ConfigShadowed,
+    /// `--output` above the project that isn't the root of the repository it's in, where CI runs
+    /// the generated steps
+    OutputNotRepositoryRoot,
     /// Both a cigen.yml and a .cigen/ directory
     BothLayouts,
     /// A config file or directory that can't be read
@@ -151,6 +154,7 @@ mod tests {
     const NAMES: &[&str] = &[
         "config_not_found",
         "config_shadowed",
+        "output_not_repository_root",
         "both_layouts",
         "unreadable",
         "invalid_yaml",
