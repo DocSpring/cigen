@@ -15,9 +15,12 @@
 //!   `pipeline.trigger.type`, any schedule (the core refuses workflows that name different ones);
 //!   with `none`, the core refuses `schedules`.
 //!
+//! - `tags`: `<< pipeline.git.tag >>` isn't empty and matches the patterns, read as `pushes`
+//!   are. Every job of such a workflow gets a tag filter (`tag_pipelines.rs`), without which
+//!   CircleCI runs none for a tag; `pushes` and `pull_requests` then also say the tag is empty.
+//!
 //! The rest apply only to pipelines that aren't scheduled, as GitHub's `push` never fires for a
-//! schedule, so a workflow with `triggers:` and no `schedules` never runs on a schedule. `tags`
-//! isn't rendered yet: the core refuses it on CircleCI.
+//! schedule, so a workflow with `triggers:` and no `schedules` never runs on a schedule.
 
 use crate::options::ScheduledSignal;
 use anyhow::{Context, Result, bail};
@@ -39,12 +42,6 @@ pub(crate) fn extract(
         }
         let parsed: Triggers = serde_yaml::from_str(&workflow.triggers_yaml)
             .with_context(|| format!("workflow `{}`'s triggers", workflow.id))?;
-        if parsed.tags.is_some() {
-            bail!(
-                "workflow `{}`: CircleCI doesn't render `tags` triggers yet",
-                workflow.id
-            );
-        }
         if !parsed.schedules.is_empty() && signal == ScheduledSignal::None {
             bail!(
                 "workflow `{}` has `schedules`, but `scheduled_pipeline_signal: none` can't tell a scheduled pipeline apart",
@@ -181,12 +178,31 @@ fn schedule_match(triggers: &Triggers, signal: ScheduledSignal) -> Result<Option
 /// The statement that selects the pipelines `triggers` start.
 pub(crate) fn when(workflow: &str, triggers: &Triggers, signal: ScheduledSignal) -> Result<Value> {
     const BRANCH: &str = "<< pipeline.git.branch >>";
+    const TAG: &str = "<< pipeline.git.tag >>";
     let mut any = Vec::new();
-    if triggers.pull_requests.is_some() {
+    let branch = if triggers.pull_requests.is_some() {
         // Any branch: every pipeline that builds one.
-        any.push(matches(".+", BRANCH));
+        Some(matches(".+", BRANCH))
     } else if let Some(pushes) = &triggers.pushes {
-        any.push(pattern_list(pushes, BRANCH)?);
+        Some(pattern_list(pushes, BRANCH)?)
+    } else {
+        None
+    };
+    // Only values compared: in a GitHub OAuth project an empty value counts as true.
+    let no_tag = equal("".into(), TAG);
+    match (branch, &triggers.tags) {
+        // A tag's branch is empty, but a pattern may match an empty name.
+        (Some(branch), Some(_)) => {
+            any.push(single("and", Value::Sequence(vec![no_tag.clone(), branch])))
+        }
+        (Some(branch), None) => any.push(branch),
+        (None, _) => {}
+    }
+    if let Some(tags) = &triggers.tags {
+        any.push(single(
+            "and",
+            Value::Sequence(vec![single("not", no_tag), pattern_list(tags, TAG)?]),
+        ));
     }
     if triggers.manual {
         any.push(equal(

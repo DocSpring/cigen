@@ -1546,12 +1546,12 @@ as the workflow's `on:`; and on CircleCI, `pushes`, `pull_requests` (any branch,
 check on real CircleCI: that a continued config whose every workflow's `when` is false is accepted (a push to a branch
 no workflow takes), that `matches` takes the `(?s:...)` groups, and what a schedule name with a quote in it does to a
 `when` that compares `<< pipeline.schedule.name >>` (CircleCI pastes the name in raw; a config that no longer parses
-fails the pipeline, which runs nothing rather than skipping). Next:
-
-1. CircleCI tags: a tag pipeline runs a job only when its `filters` take tags, the setup job's and every continued
-   job's, so `tags` needs tag filters on them and `matches` on `<< pipeline.git.tag >>`. A tag pipeline's branch is
-   empty, and the setup job's cache and pass lookups are scoped by branch, so tag pipelines need a scope of their own
-   before they can skip, or must never skip. mockci refuses a tag push on CircleCI until it models that.
+fails the pipeline, which runs nothing rather than skipping). CircleCI `tags` are built too: the legacy tag filter on
+every job of a workflow with `tags` and on the setup job, `matches` on `<< pipeline.git.tag >>`, and a tag pipeline
+that never skips and never records. A scope of its own (`tag:<name>:`) would be safe but almost never reused, since a
+tag is pushed once, and a branch's pass says nothing about a release. To check on real CircleCI as well: that the
+setup job runs for a tag with the filter, and that a tag pipeline's `<< pipeline.git.branch >>` is empty there (the
+`when` doesn't depend on it).
 
 ## Not building
 

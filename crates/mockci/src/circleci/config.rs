@@ -67,6 +67,8 @@ pub struct WorkflowJob {
     pub requires: Vec<Requirement>,
     pub branches_only: Vec<String>,
     pub branches_ignore: Vec<String>,
+    /// Its `filters.tags`: without one it never runs in a tag pipeline.
+    pub tags: Option<super::tag_filter::TagFilter>,
 }
 
 pub fn parse(text: &str) -> Result<Config> {

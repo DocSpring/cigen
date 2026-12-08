@@ -56,7 +56,7 @@ pub struct Found {
 type Queued = (String, bool);
 
 pub fn manifest_inputs(root: &Path, path: &str) -> Result<Found> {
-    let members = Members::find(root, path);
+    let members = Members::find(root, path)?;
     let mut strict: Vec<Queued> = dirs_up(path)
         .iter()
         .map(|dir| (in_path(dir, "package.json"), true))
@@ -108,7 +108,8 @@ fn folder(file: &str) -> &str {
 }
 
 fn package_json(state: &mut State, manifest: &str, strict: bool) -> Result<()> {
-    let Ok(text) = std::fs::read_to_string(state.root.join(manifest)) else {
+    let Some(text) = crate::tree::read_to_string(state.root, std::path::Path::new(manifest))?
+    else {
         return Ok(());
     };
     let json: Json = match serde_json::from_str(&text) {
@@ -146,7 +147,7 @@ fn package_json(state: &mut State, manifest: &str, strict: bool) -> Result<()> {
 
 fn pnpm_workspace(state: &mut State, dir: &str) -> Result<()> {
     let config = in_path(dir, "pnpm-workspace.yaml");
-    let Ok(text) = std::fs::read_to_string(state.root.join(&config)) else {
+    let Some(text) = crate::tree::read_to_string(state.root, std::path::Path::new(&config))? else {
         return Ok(());
     };
     let yaml: Yaml = serde_yaml::from_str(&text)

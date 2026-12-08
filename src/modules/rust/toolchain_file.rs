@@ -10,11 +10,12 @@ use std::path::Path;
 pub(super) fn toolchain_file(path: &str, root: &Path) -> Result<Option<String>> {
     let mut dir = Some(path.to_string());
     while let Some(current) = dir {
-        let found: Vec<String> = TOOLCHAIN_FILES
-            .iter()
-            .map(|file| in_path(&current, file))
-            .filter(|file| root.join(file).is_file())
-            .collect();
+        let mut found = Vec::new();
+        for file in TOOLCHAIN_FILES.iter().map(|file| in_path(&current, file)) {
+            if crate::tree::is_file(root, Path::new(&file))? {
+                found.push(file);
+            }
+        }
         match found.as_slice() {
             [] => {}
             [file] => return Ok(Some(file.clone())),

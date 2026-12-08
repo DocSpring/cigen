@@ -2,7 +2,7 @@
 //! so a misspelt or misplaced key in generated output fails the test instead of being
 //! silently ignored.
 
-use crate::permissions::grants_id_token;
+use crate::permissions::{grants_actions_read, grants_id_token};
 use anyhow::{Context, Result, bail};
 use serde_yaml::{Mapping, Value as Yaml};
 use std::collections::BTreeMap;
@@ -49,6 +49,9 @@ pub struct Job {
     pub strategy: Option<crate::matrix::Strategy>,
     /// Whether the job may request an OIDC token (`id-token: write`, its own or the workflow's).
     pub id_token: bool,
+    /// Whether the job's token may read the Actions API (`actions: read`, its own or the
+    /// workflow's; GitHub's permissive default without either).
+    pub actions_read: bool,
     pub steps: Vec<Step>,
     /// The job's service containers, by id. mockci starts none.
     pub services: BTreeMap<String, Service>,
@@ -119,6 +122,7 @@ pub fn parse(text: &str) -> Result<Workflow> {
         bail!("workflow has no `jobs:` mapping");
     };
     let workflow_id_token = grants_id_token(root.get("permissions"))?.unwrap_or(false);
+    let workflow_actions_read = grants_actions_read(root.get("permissions"))?.unwrap_or(true);
     let workflow_defaults = rules::run_defaults(&root).context("in the workflow's `defaults`")?;
     let mut jobs = BTreeMap::new();
     for (id, job) in jobs_map {
@@ -128,6 +132,9 @@ pub fn parse(text: &str) -> Result<Workflow> {
         parsed.id_token = grants_id_token(job.get("permissions"))
             .with_context(|| format!("in job `{id}`"))?
             .unwrap_or(workflow_id_token);
+        parsed.actions_read = grants_actions_read(job.get("permissions"))
+            .with_context(|| format!("in job `{id}`"))?
+            .unwrap_or(workflow_actions_read);
         // GitHub takes the most specific `defaults.run`: the job's, then the workflow's, for each
         // key on its own.
         parsed.shell = parsed.shell.or_else(|| workflow_defaults.shell.clone());
@@ -225,6 +232,7 @@ fn parse_job(id: &str, job: &Yaml) -> Result<Job> {
         timeout_minutes: rules::timeout_minutes(map)?,
         strategy,
         id_token: false,
+        actions_read: true,
         steps,
         services: services::parse(map)?,
         environment: rules::environment(map)?,

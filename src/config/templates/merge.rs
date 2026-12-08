@@ -193,9 +193,16 @@ fn join_inputs(merged: &mut Merged, key: &Value, value: &Value, source: &str) ->
         include.push(item);
     }
     for item in more_exclude {
-        if !exclude.contains(&item) {
-            exclude.push(item);
+        if exclude.contains(&item) {
+            continue;
         }
+        // Recorded so validate can warn when it removes a file the job's own include names.
+        if source != THE_JOB {
+            merged
+                .origins
+                .push(origin("inputs.exclude".to_string(), &item, source, None));
+        }
+        exclude.push(item);
     }
     let mut joined = Mapping::new();
     joined.insert("include".into(), Value::Sequence(include));

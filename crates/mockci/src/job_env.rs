@@ -49,7 +49,16 @@ pub(crate) fn defaults<'a>(
             event_path(ctx).to_string_lossy().into_owned(),
         ),
         ("GITHUB_JOB".into(), job.id.clone()),
+        // mockci's own API: nothing a job runs ever reaches GitHub's.
+        ("GITHUB_API_URL".into(), ctx.sim.api.url.clone()),
         ("GITHUB_REF".into(), ctx.event.git_ref()),
+        ("GITHUB_REPOSITORY".into(), "mockci/repo".into()),
+        ("GITHUB_REPOSITORY_OWNER".into(), "mockci".into()),
+        // `<repository>/<workflow file>@<ref>`, as GitHub sets it for the workflow a run started.
+        (
+            "GITHUB_WORKFLOW_REF".into(),
+            format!("mockci/repo/{}@{}", ctx.workflow_path, ctx.event.git_ref()),
+        ),
         (
             "GITHUB_REPOSITORY_ID".into(),
             ctx.sim.repository_ids.0.to_string(),

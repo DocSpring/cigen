@@ -39,7 +39,12 @@ pub(crate) fn convert_job(
         } else {
             ToolchainCheck::Own
         };
-        steps.extend(record_steps(job, check, context.store.as_ref()));
+        steps.extend(record_steps(
+            job,
+            check,
+            context.store.as_ref(),
+            crate::tag_pipelines::any(&context.triggers),
+        ));
     } else if crate::recorder::has_recorder(job, context)? && !job.modules_digest.is_empty() {
         // Its recorder checks each container's toolchains.
         steps.extend(crate::toolchains::persist_steps(job));
