@@ -8,8 +8,19 @@ use std::path::Path;
 use std::process::Stdio;
 
 /// The object IDs `git add` would store for `paths` (relative to `top`, the top level), in
-/// order.
-pub(super) fn hash_objects(base: &Path, paths: &[String]) -> Result<Vec<String>> {
+/// order. `attributes_from_head`: read the attributes from `HEAD` (`--attr-source`).
+pub(super) fn hash_objects(
+    base: &Path,
+    paths: &[String],
+    attributes_from_head: bool,
+) -> Result<Vec<String>> {
+    let command = || {
+        let mut command = crate::git::command(base);
+        if attributes_from_head {
+            command.arg("--attr-source=HEAD");
+        }
+        command
+    };
     let (lined, alone): (Vec<_>, Vec<_>) = paths
         .iter()
         .enumerate()
@@ -20,7 +31,7 @@ pub(super) fn hash_objects(base: &Path, paths: &[String]) -> Result<Vec<String>>
             .iter()
             .flat_map(|(_, path)| path.bytes().chain(*b"\n"))
             .collect();
-        let mut command = crate::git::command(base);
+        let mut command = command();
         command.args(["hash-object", "--stdin-paths"]);
         let output = run(&mut command, &input, "git hash-object --stdin-paths")?;
         let text = String::from_utf8_lossy(&output);
@@ -37,12 +48,39 @@ pub(super) fn hash_objects(base: &Path, paths: &[String]) -> Result<Vec<String>>
         }
     }
     for (at, path) in alone {
-        let mut command = crate::git::command(base);
+        let mut command = command();
         command.args(["hash-object", "--"]).arg(path);
         let output = run(&mut command, &[], "git hash-object")?;
         ids[at] = String::from_utf8_lossy(&output).trim().to_string();
     }
     Ok(ids)
+}
+
+/// Fails unless every `.gitattributes` (on disk, staged, or left out by a sparse checkout) is
+/// `HEAD`'s, so `--attr-source=HEAD` gives the attributes `git add` would use.
+pub(super) fn attributes_match_head(top: &Path) -> Result<()> {
+    let status = crate::git::command(top)
+        .args([
+            "diff-index",
+            "--quiet",
+            "HEAD",
+            "--",
+            ":(glob).gitattributes",
+            ":(glob)**/.gitattributes",
+        ])
+        .stdin(Stdio::null())
+        .status()
+        .context("running git diff-index")?;
+    match status.code() {
+        Some(0) => Ok(()),
+        Some(1) => Err(crate::tree::Unreadable::message(
+            "a sparse checkout left a `.gitattributes` off the disk and another `.gitattributes` \
+             differs from HEAD's, so cigen can't tell which attributes `git add` would use"
+                .to_string(),
+        )
+        .into()),
+        _ => bail!("git diff-index HEAD failed"),
+    }
 }
 
 /// Whether `--stdin-paths` reads `path` back as itself. It reads one path a line, drops a

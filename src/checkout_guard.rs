@@ -5,8 +5,9 @@
 //! any ref, and for an action that replaces it.
 //!
 //! Before it hashes, cigen checks that `HEAD` is `$GITHUB_SHA`, that no tracked file is
-//! changed or missing, and that git isn't told to stop looking at one (`--assume-unchanged`,
-//! `--skip-worktree`, which hide an edit from `git status`). When either fails, the hash takes a value used once, so the job runs
+//! changed or missing, and that git isn't told to stop looking at one (`--assume-unchanged`, or
+//! `--skip-worktree` on a file still on disk, which hide an edit from `git status`; a
+//! skip-worktree file a sparse checkout left off the disk is fine). When either fails, the hash takes a value used once, so the job runs
 //! with a warning saying why. Untracked files don't count: cigen's own caches and the tools a
 //! job installs land in the workspace, and a file the checkout added only changes the hash.
 //! Its git runs as hashing's does (`crate::git::command`): it trusts a checkout another user
@@ -52,8 +53,8 @@ pub fn problem(base_dir: &Path) -> Option<String> {
 /// Whether the index under `base_dir` can stand for its worktree, so hashing may read object IDs
 /// from it without reading a file (`hashing::files::objects`): on GitHub Actions with the check
 /// on, and the check passed. `git status` there compared the worktree with the index (refreshing
-/// stat-dirty entries by content) and the index with HEAD, and no entry is assume-unchanged or
-/// skip-worktree. It ran with git's default stat checks, whatever the repository's config says
+/// stat-dirty entries by content) and the index with HEAD, no entry is assume-unchanged, and every
+/// skip-worktree entry is absent from the disk. It ran with git's default stat checks, whatever the repository's config says
 /// (`core.trustctime`, `core.checkStat`, `core.fsmonitor`).
 pub fn trusted(base_dir: &Path) -> bool {
     ON.load(Ordering::Relaxed)
@@ -79,13 +80,18 @@ pub fn problem_with(base_dir: &Path, env: impl Fn(&str) -> Option<String>) -> Op
              wouldn't stand for the commit under test"
         ));
     }
-    match git(base_dir, &["ls-files", "-v"]) {
+    match git(base_dir, &["ls-files", "-v", "-z"]) {
         // `ls-files -v` tags an assume-unchanged file in lower case and a skip-worktree one `S`.
+        // A skip-worktree file a sparse checkout left off the disk is fine: nothing on disk can
+        // differ from it, and planning reads it from git (`crate::tree`). One on disk isn't: a
+        // step could have edited it, and `git status` doesn't look.
         Ok(listed) => {
-            if let Some(hidden) = listed
-                .lines()
-                .find(|line| line.starts_with(|tag: char| tag.is_ascii_lowercase() || tag == 'S'))
-            {
+            if let Some(hidden) = listed.split('\0').find(|line| {
+                line.starts_with(|tag: char| tag.is_ascii_lowercase())
+                    || line
+                        .strip_prefix("S ")
+                        .is_some_and(|path| base_dir.join(path).symlink_metadata().is_ok())
+            }) {
                 return Some(format!(
                     "git is told not to look at a tracked file (`{hidden}`), so a change to it \
                      wouldn't show, and the hash wouldn't stand for the commit under test"

@@ -114,7 +114,7 @@ pub(super) fn quoted_pattern(args: &[Word], index: usize) -> bool {
     index > 0
         && PATTERNS.contains(&args[index - 1].text.as_str())
         && word.expansions.is_empty()
-        && !word.globs
+        && !word.glob
 }
 
 /// Whether a confined `find` with `args` prints NUL-separated paths, for `xargs -0`.

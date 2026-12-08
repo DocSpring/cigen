@@ -112,8 +112,10 @@ command can't take a `type: steps` parameter. A job that uses it must list modul
 steps (`- setup` or `- setup: { drop: tmp }`), not inside a `when:`; another command can't use it. On CircleCI, write
 `\<<` for a literal `<<` in its steps (a here-doc), as in any CircleCI command. A value passed to it can be a CircleCI
 template (`<< pipeline.git.branch >>`), as for a native command, but can't hold a `<<` CircleCI can't read as a tag, or
-`<< parameters.x >>`, which would read the job's own parameter once it's in the job. A value that's wholly a matrix key
-(`'${{ matrix.soft }}'`) is checked against each of the key's values. A config that generates for both GitHub and
+`<< parameters.x >>`, which would read the job's own parameter once it's in the job, nor make one with the text around
+it (`<` before `< parameters.x >>`). A value that's wholly a matrix key (`'${{ matrix.soft }}'`) is checked against
+each of the key's values, from the job's `matrix:` or its GitHub `strategy.matrix`; a key cigen can't read the values
+of (a matrix from an expression) isn't checked. A config that generates for both GitHub and
 CircleCI is filled with CircleCI's rules, so GitHub gets `\<<` as written, as it does from a native command.
 
 A module's setup runs where it's placed, so the job's steps before the marker run without it. Place `services` (which
@@ -240,9 +242,12 @@ and each folder above it the lockfiles, workspace and package manager config, th
 cache, patches and the version files, to the job's inputs, along with files the config names elsewhere (a `pnpmfile`,
 Yarn's `yarnPath`, plugins, `cacheFolder` and `patchFolder`), and the files `package.json` and `pnpm-workspace.yaml`
 point the install at: patches (pnpm's `patchedDependencies`, Yarn's `patch:`), local `file:` tarballs and directories, a
-`link:` or `portal:` package's `package.json`, and Yarn's `exec:` scripts. One of those that git doesn't track makes the
-job run every time. On GitHub a loose version (`22`, `lts/*`, an `engines.node` range) is hashed as the newest Node
-release it takes in, so a new release reruns the job (see [floating toolchains](/docs/skipping/#floating-toolchains)).
+`link:` or `portal:` package's `package.json`, and Yarn's `exec:` scripts. A path through a symbolic link git tracks
+(`link:packages/client-ts`, with `packages/client-ts` a link to `../../packages/client-ts`) is read where the link
+leads, and the link counts too, with everything it reaches; a link that leaves the project makes the job run every time
+(unreleased, on main). One of those that git doesn't track makes the job run every time. On GitHub a loose version
+(`22`, `lts/*`, an `engines.node` range) is hashed as the newest Node release it takes in, so a new release reruns the
+job (see [floating toolchains](/docs/skipping/#floating-toolchains)).
 Its full reference is
 [`src/modules/node/README.md`](https://github.com/DocSpring/cigen/blob/main/src/modules/node/README.md).
 
@@ -333,9 +338,11 @@ workflows:
 The job gets `DATABASE_URL` (when there's one database; `database_url: false` sets none, for Rails' parallel tests, and
 `database_url: TEST_DATABASE_URL` names another variable), `PGHOST`, `PGPORT`, `PGUSER`, `PGPASSWORD` and `PGDATABASE`
 for Postgres, `REDIS_URL` for Redis, and `MYSQL_HOST` and `MYSQL_TCP_PORT` for MySQL, whose `mysql` client logs in from
-the `~/.my.cnf` the module writes (it takes no user from the environment). On GitHub Actions each service gets a health
-check that GitHub waits for, and the host and port are chosen when the job runs: a service's name in a container job,
-`127.0.0.1` and the published port on the runner. On CircleCI each service is a secondary image beside the job's
+the `~/.my.cnf` the module writes (it takes no user from the environment). A Postgres password may hold symbols: it's
+percent-encoded in `DATABASE_URL` and set as written in `PGPASSWORD`, though not `${{`, `<<` or whitespace beyond
+ASCII's (unreleased, on main). On GitHub Actions each service gets a health check that GitHub waits for, and the host
+and port are chosen when the job runs: a service's name in a container job, `127.0.0.1` and the published port on the
+runner. On CircleCI each service is a secondary image beside the job's
 container `image` (which it needs), and a step waits for its port. For MariaDB, give the `mysql` service its image
 (`mysql: { image: 'mariadb:12.3' }`): the health check tries `mariadb-admin` before `mysqladmin`, so MariaDB 11.0 and
 later, which have no `mysqladmin`, get healthy (unreleased, on main). Every job that uses a service lists the module: a job
@@ -592,7 +599,9 @@ module's is; setup-python's and setup-uv's own caches stay off.
 uv installs exactly what `uv.lock` says. pip installs what a loose requirement resolves to on the day, so with pip every
 requirement must be pinned with `==`: a loose one, a URL, a local path or `-e` makes the job run every time, and
 `cigen explain` names the line. Pinned means the complete set, as `pip-compile` or `uv pip compile` write it: the module
-installs with `--no-deps` and then runs `pip check`, which fails the job when a dependency isn't pinned. Build
+installs with `--no-deps` and then runs `pip check`, which fails the job when a dependency isn't pinned. `pip check`
+doesn't see an extra's dependencies (`requests[socks]` without `PySocks` passes), so list them too, as `pip-compile`
+does. Build
 backends (`hatchling`, `setuptools`) aren't pinned by either manager, so a new release of one doesn't rerun the job.
 `pyproject.toml`, `uv.lock`, `uv.toml`, `setup.cfg`, `setup.py`, `requirements*.txt` and
 `.python-version` in `path` and each folder above it are inputs, with the files a requirements file includes and the

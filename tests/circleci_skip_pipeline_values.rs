@@ -192,11 +192,11 @@ fn a_job_that_needs_a_pipeline_value_job_reruns_when_only_that_value_changes() {
     )
     .write(
         ".cigen/workflows/ci/jobs/produce.yml",
-        "image: cimg/base:current\ninputs: [\"src/**/*\"]\nsteps:\n  - run: mkdir -p ~/ws && echo '<< pipeline.parameters.target >>' > ~/ws/target\n  - persist_to_workspace:\n      root: ~/ws\n      paths: [target]\n",
+        "image: cimg/base:current\ninputs: [\"src/**/*\"]\nsteps:\n  - run: echo '<< pipeline.parameters.target >>' > ~/target.txt\n  - persist_to_workspace:\n      root: ~/\n      paths: [target.txt]\n",
     )
     .write(
         ".cigen/workflows/ci/jobs/consume.yml",
-        "image: cimg/base:current\nneeds: produce\ninputs: [\"src/**/*\"]\nsteps:\n  - attach_workspace:\n      at: ~/ws\n  - run: test \"$(cat ~/ws/target)\" = good\n",
+        "image: cimg/base:current\nneeds: produce\ninputs: [\"src/**/*\"]\nsteps:\n  - attach_workspace:\n      at: ~/\n  - run: test \"$(cat ~/target.txt)\" = good\n",
     )
     .write("src/app.sh", "echo app\n")
     .generate();

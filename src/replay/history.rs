@@ -118,6 +118,9 @@ pub(super) fn git(cwd: &Path, args: &[String]) -> Result<String> {
             command.env_remove(name);
         }
     }
+    // Checking an old commit out in a partial clone fetches the blobs it lacks; that's replay's
+    // own doing, unlike a planning read.
+    command.env_remove(crate::git::NO_LAZY_FETCH);
     command
         .env("GIT_LFS_SKIP_SMUDGE", "1")
         .args(["-c", "core.hooksPath=/dev/null"]);

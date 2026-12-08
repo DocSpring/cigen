@@ -125,12 +125,14 @@ impl State {
     }
 
     /// The `secrets` context: the repository's, with the environment's in place of those of the
-    /// same name. A fork pull request's run gets none.
+    /// same name, and the job's `GITHUB_TOKEN`. A fork pull request's run gets only the token.
     fn secrets(&self, ctx: &JobContext) -> Vec<(String, Value)> {
+        let token = crate::api::token(ctx.run_id, ctx.attempt, ctx.job_row);
         if ctx.sim.is_fork_run(ctx.event) {
-            return Vec::new();
+            return vec![("GITHUB_TOKEN".into(), Value::string(token))];
         }
         let mut secrets = ctx.sim.secrets.clone();
+        secrets.insert("GITHUB_TOKEN".into(), token);
         if let Some(environment) = self
             .environment
             .as_ref()

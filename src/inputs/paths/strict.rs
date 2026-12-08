@@ -5,24 +5,32 @@
 //! don't move (see `compound`). Anything else is an error, so whatever the grammar can't read
 //! costs a run, never a skip.
 
+mod background;
 mod built;
+mod carried;
 mod checks;
 mod compound;
 mod env_files;
 mod expansions;
 mod exports;
 mod git;
+mod hints;
 mod inline;
 mod lex;
 mod path_var;
+mod patterns;
 mod programs;
+mod restored;
+mod system;
 mod targets;
 mod unwrap;
+mod why;
 mod windows;
 mod wrapped;
 mod wrappers;
 mod writers;
 mod written;
+use why::Why;
 
 use super::Rules;
 use super::moves::{
@@ -30,7 +38,18 @@ use super::moves::{
 };
 use lex::{Kind, Token};
 
+pub(crate) use hints::refusal_hint;
+pub(in crate::inputs) use restored::restored_prefix;
 pub(in crate::inputs) use wrappers::exported_safe as wrapper_safe;
+
+/// What the steps read so far left for the ones after them: the names of files they wrote
+/// outside the project (`carried`), and the temporary directories a cache or an artifact
+/// restored into (`restored`).
+#[derive(Default)]
+pub(in crate::inputs) struct Carried {
+    pub names: Vec<String>,
+    pub restored: Vec<String>,
+}
 
 /// Whether setting the variable `name` may change what a later command runs or where it looks:
 /// `PATH`, a variable `cd` reads (`CDPATH`), one that runs a script at startup (`BASH_ENV`,
@@ -48,8 +67,22 @@ pub(in crate::inputs) fn variable_changes_commands(name: &str) -> bool {
 
 /// The moves of `text` (already [`super::guard::normalize`]d), ending with [`Move::End`], or
 /// a single [`Move::Unreadable`] saying what the grammar doesn't read.
+#[cfg(test)]
 pub(in crate::inputs) fn strict_moves(text: &str, windows: bool, rules: &Rules) -> Vec<Move> {
-    match read(text, windows, rules) {
+    strict_moves_after(text, windows, rules, &mut Carried::default())
+}
+
+/// [`strict_moves`] for a step after others in its job: `outside` holds the names of files the
+/// earlier steps wrote outside the project (`/tmp/build.log`), which a command here may not run
+/// or point a program at, and gains the ones this step writes, and the directories a cache or
+/// an artifact restored, which no word here may name.
+pub(in crate::inputs) fn strict_moves_after(
+    text: &str,
+    windows: bool,
+    rules: &Rules,
+    outside: &mut Carried,
+) -> Vec<Move> {
+    match read(text, windows, rules, outside) {
         Ok(mut moves) => {
             if moves.last().is_some_and(|step| *step != Move::End) {
                 moves.push(Move::End);
@@ -112,9 +145,14 @@ enum Frame {
     Subshell,
 }
 
-type Refusal = (&'static str, usize);
+type Refusal = (Why, usize);
 
-fn read(text: &str, windows: bool, rules: &Rules) -> Result<Vec<Move>, Refusal> {
+fn read(
+    text: &str,
+    windows: bool,
+    rules: &Rules,
+    outside: &mut Carried,
+) -> Result<Vec<Move>, Refusal> {
     let tokens = lex::tokens(text, windows)?;
     if windows {
         windows::single_plain_command(&tokens)?;
@@ -127,15 +165,25 @@ fn read(text: &str, windows: bool, rules: &Rules) -> Result<Vec<Move>, Refusal> 
         windows,
         rules,
         written: Vec::new(),
+        carried: outside.names.clone(),
+        restored: &outside.restored,
+        outside: Vec::new(),
         unseen_write: None,
         functions: Vec::new(),
         path_values: Vec::new(),
         background: false,
         exported: Vec::new(),
+        printed: None,
+        piped: None,
     };
     parser.list()?;
     if parser.index < parser.tokens.len() {
-        return Err(("a keyword or `)` out of place", parser.at()));
+        return Err((Why::OutOfPlace, parser.at()));
+    }
+    for name in parser.outside {
+        if !outside.names.contains(&name) {
+            outside.names.push(name);
+        }
     }
     Ok(parser.moves)
 }
@@ -149,12 +197,18 @@ struct Parser<'a> {
     rules: &'a Rules,
     /// Files the step wrote, by name (`written`)
     written: Vec<String>,
+    /// Files earlier steps of the job wrote outside the project, by name (`carried`)
+    carried: Vec<String>,
+    /// Temporary directories a cache or an artifact restored into (`restored`)
+    restored: &'a [String],
+    /// Files this step writes outside the project, by name, for the steps after it (`carried`)
+    outside: Vec<String>,
     /// A write cigen can't follow (`written`): to a target it can't see, or to a file a program
     /// reads without being told. After one, only a command that runs nothing may follow.
-    unseen_write: Option<&'static str>,
+    unseen_write: Option<Why>,
     /// Functions the step defines, with how much it had written by then (`written`'s length,
     /// `unseen_write`): one called after a later write may run what it wrote.
-    functions: Vec<(String, usize, Option<&'static str>)>,
+    functions: Vec<(String, usize, Option<Why>)>,
     /// Variables the step set, unexported, to a file that may be in the checkout (`exports`):
     /// exporting one later is refused.
     path_values: Vec<String>,
@@ -164,6 +218,11 @@ struct Parser<'a> {
     /// Variables `export NAME` handed on before the step set them: a later `NAME=…` reaches
     /// every program after it.
     exported: Vec<String>,
+    /// What the last plain command printed, when cigen saw all of it (`system::printed`), and
+    /// the token after it: a `|` there hands it to the next command.
+    printed: Option<(usize, String)>,
+    /// What the pipe hands the command being read, when cigen saw all of it.
+    piped: Option<String>,
 }
 
 impl Parser<'_> {
@@ -190,127 +249,10 @@ impl Parser<'_> {
             self.index += 1;
         }
     }
-
-    /// Commands joined by `&&`, `||` and separators, until the end, a `)` or a keyword that
-    /// closes the frame around it.
-    fn list(&mut self) -> Result<(), Refusal> {
-        loop {
-            self.skip_newlines();
-            if self.at_close() {
-                return Ok(());
-            }
-            let start = self.moves.len();
-            let at = self.at();
-            self.and_or()?;
-            match self.peek() {
-                None => return Ok(()),
-                Some(Kind::Op(";") | Kind::Newline) => {
-                    self.index += 1;
-                    self.moves.push(Move::End);
-                }
-                // Sent to the background, it runs in a subshell: it may not move or exit.
-                Some(Kind::Op("&")) => {
-                    if self.moves[start..]
-                        .iter()
-                        .any(|step| !matches!(step, Move::Command | Move::And | Move::Or))
-                    {
-                        return Err(("a move or `exit` sent to the background", at));
-                    }
-                    self.index += 1;
-                    self.moves.push(Move::End);
-                    self.background = true;
-                }
-                _ if self.at_close() => return Ok(()),
-                _ => return Err(("a command cigen can't read", self.at())),
-            }
-        }
-    }
-
-    /// The end of the text, or what closes the construct around a list: `)`, `}`, `;;`, or a
-    /// keyword (`then`, `fi`, `do`, `done`, `esac`, …).
-    fn at_close(&self) -> bool {
-        matches!(self.peek(), None | Some(Kind::Op(")" | "}" | ";;")))
-            || matches!(
-                self.keyword(),
-                Some("then" | "elif" | "else" | "fi" | "do" | "done" | "esac")
-            )
-    }
-
-    /// Pipelines joined by `&&` and `||`.
-    fn and_or(&mut self) -> Result<(), Refusal> {
-        self.pipeline()?;
-        while let Some(Kind::Op(operator @ ("&&" | "||"))) = self.peek() {
-            self.moves.push(if *operator == "&&" {
-                Move::And
-            } else {
-                Move::Or
-            });
-            self.index += 1;
-            self.skip_newlines();
-            self.pipeline()?;
-        }
-        Ok(())
-    }
-
-    /// One command, or commands joined by `|`, none of which may move, set `errexit` or exit.
-    fn pipeline(&mut self) -> Result<(), Refusal> {
-        if self.peek() == Some(&Kind::Op("!")) {
-            self.index += 1;
-            let start = self.index;
-            self.command(Context::Negated)?;
-            return self.rest_of_pipeline(start);
-        }
-        let start = self.index;
-        self.command(Context::Free)?;
-        self.rest_of_pipeline(start)
-    }
-
-    /// Whether `tokens[start..self.index]` is one simple command, `find` (the program, not a
-    /// function of that name) keeping inside where it starts (`deletes::confined_find`) and
-    /// printing NUL-separated paths, so a `xargs -0 rm` after it deletes only there. A group,
-    /// a redirection (`2>&1` would hand on its messages) or anything else isn't.
-    fn confined_find_from(&self, start: usize) -> bool {
-        let mut words = Vec::new();
-        for token in &self.tokens[start..self.index.min(self.tokens.len())] {
-            match &token.kind {
-                Kind::Word(word) => words.push(word.clone()),
-                _ => return false,
-            }
-        }
-        let function = self.functions.iter().any(|(name, ..)| name == "find");
-        !function
-            && words
-                .first()
-                .is_some_and(|word| word.literal && !word.assignment && word.text == "find")
-            && deletes::confined_find(&words[1..])
-            && deletes::prints_nul(&words[1..])
-    }
-
-    fn rest_of_pipeline(&mut self, mut start: usize) -> Result<(), Refusal> {
-        if self.peek() != Some(&Kind::Op("|")) {
-            return Ok(());
-        }
-        if self.moves.last() != Some(&Move::Command) {
-            return Err(("a pipe beside a move", self.at()));
-        }
-        while self.peek() == Some(&Kind::Op("|")) {
-            let after_find = self.confined_find_from(start);
-            self.index += 1;
-            self.skip_newlines();
-            let at = self.at();
-            let before = self.moves.len();
-            start = self.index;
-            self.command(Context::Piped { after_find })?;
-            if self.moves.len() != before + 1 || self.moves.pop() != Some(Move::Command) {
-                return Err(("a pipe beside a move", at));
-            }
-        }
-        Ok(())
-    }
 }
 
 mod command;
 mod deletes;
-use command::Context;
+mod lists;
 #[cfg(test)]
 mod tests;

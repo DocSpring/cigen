@@ -146,7 +146,34 @@ what GitHub would do with it.
   `actions/download-artifact` by name, within a run. Each attempt of a run can upload a name once, and a download takes
   the latest attempt that uploaded it. An empty name downloads every artifact of the run, each into a folder of its own
   under `path`, and passes when there are none, as GitHub's does. `path` may be in the job's workspace, its
-  `RUNNER_TEMP` or its home.
+  `RUNNER_TEMP` or its home. As the real action does, it branches on `github-token`: with
+  one it goes through the Actions API for the run `run-id` names (`github.run_id` when left out), taking that run's
+  latest attempt that uploaded the name, so the token must be live and read Actions, and a `run-id` that isn't a
+  number (an empty one too) fails the step; `repository` can only be `mockci/repo`. Without a token it reads the
+  current run, and a `run-id` naming another run is an error (the action would ignore it). `Simulator::
+expire_artifacts(run_id)` forgets a run's artifacts, as their retention ending does. `tests/mockci_download_run.rs`
+  covers it.
+- **The Actions API** (`crates/mockci/src/api.rs`, `api_runs.rs`): every job's `GITHUB_API_URL` (and
+  `github.api_url`) points at a local fake, so nothing a job runs reaches GitHub's. It serves
+  `GET /repos/mockci/repo/actions/workflows/{file or id}/runs` (and `/repositories/<id>/...`) from the record, newest
+  first, as strict as GitHub or stricter:
+  - Filters: `event`, `head_sha`, `per_page` (at most 100) and `page`, percent-decoded. Any other parameter
+    (`status`, `branch`, ...) or a repeated one is a 400 saying mockci doesn't model it, never ignored.
+  - A workflow that isn't at the default branch and never ran is 404, as on GitHub.
+  - The `Link` header has absolute URLs that keep every filter: `prev` and `first` after page 1, `next` and `last`
+    before the last.
+  - Run objects carry `id`, `workflow_id`, `run_number`, `path`, `event`, `head_sha`, `head_branch`, `status`,
+    `conclusion`, `run_attempt`, `created_at`, `run_started_at`, `pull_requests` (`[]`), `url`, `html_url`, and
+    `repository` and `head_repository` with `id` and `full_name`: no other field. A run still going, or being
+    re-run, is `in_progress` with no conclusion; a fork's pull request has the fork as `head_repository`; a workflow
+    its event didn't trigger has no run.
+  - Each job gets a token (`github.token`, `secrets.GITHUB_TOKEN`) that works while the job runs. Without
+    `actions: read` (its own `permissions`, or the workflow's) the API answers 403, and an unknown token or none
+    gets 401: mockci models a private repository. With no `permissions` anywhere, the repository's setting decides:
+    GitHub's restricted default (no `actions`), or `Simulator::default_token_permissions(TokenDefault::Permissive)`.
+  - Tests shape the answers with `Simulator::api_status` (every request fails with a status), `api_page_size`,
+    `api_extra_run` (a run object GitHub would never list here, to test a client's defensive checks) and
+    `api_in_progress`. `tests/mockci_runs_api.rs` covers it.
 - **Attempts and re-runs:** `Simulator::rerun_all(&run)` and `Simulator::rerun_failed(&run)` make the next attempt of a
   run, as the run page's buttons do: the same event, commit and ref, with `github.run_attempt` and `GITHUB_RUN_ATTEMPT`
   one higher. "Re-run failed jobs" runs the failed jobs and every job that depends on them; the others keep their
@@ -165,13 +192,15 @@ what GitHub would do with it.
   or not. `permissions` are parsed strictly: an unknown scope, or a level GitHub rejects (`id-token: read`), is an
   error, never a silent "no token".
 - **Fork pull requests:** after `Simulator::fork_pull_requests(true)`, `pull_request` runs come from a fork, as GitHub
-  runs them for a contributor without write access: `secrets.*` is empty and no job gets an OIDC token request, even
-  with `id-token: write`. Pushes and other events are unchanged; as on GitHub, `pull_request_target` and `workflow_run`
+  runs them for a contributor without write access: `secrets.*` holds only `GITHUB_TOKEN` (which reads the Actions
+  API as the job's `permissions` say; mockci doesn't lower write levels to read for a fork), and no job gets an OIDC
+  token request, even with `id-token: write`. Pushes and other events are unchanged; as on GitHub, `pull_request_target` and `workflow_run`
   for a fork's pull request keep secrets and tokens, since they run the default branch's workflow
   (`tests/mockci_pull_request_target.rs`). Every job sees
   `GITHUB_REPOSITORY_ID` and `${{ github.repository_id }}` (and `github.repository_owner_id`), from
-  `Simulator::repository_ids`. Not modelled: the fork's read-only `GITHUB_TOKEN` (there's no `GITHUB_TOKEN`),
-  `pull_request_review` and `pull_request_review_comment` from forks, and a private repository's "send secrets to
+  `Simulator::repository_ids`, and `GITHUB_REPOSITORY` (`mockci/repo`), `GITHUB_REPOSITORY_OWNER` and
+  `GITHUB_WORKFLOW_REF` (`mockci/repo/<workflow file>@<the run's ref>`), also as `github.repository_owner` and
+  `github.workflow_ref`. Not modelled: `pull_request_review` and `pull_request_review_comment` from forks, and a private repository's "send secrets to
   workflows from fork pull requests" setting.
 - **A reference pass store** (`crates/passstore`, package `cigen-passstore`, test-only): an HTTP server on a random
   localhost port speaking the protocol in DIRECTION.md (`POST /v1/lookup`, `POST /v1/record`). It's also the OIDC

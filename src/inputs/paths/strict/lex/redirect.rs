@@ -1,21 +1,26 @@
 //! Redirections in a strict script.
 
 use super::{Kind, Lexer, Redirect, Token, Word};
+use crate::inputs::paths::strict::why::Why;
 
 impl Lexer<'_> {
     /// A redirection: its operator, then its target word unless the operator names a
     /// descriptor (`>&2`). Here-docs, here-strings and process substitutions are refused: where
     /// a here-doc's body ends is something bash and a reader disagree on.
-    pub(super) fn redirect(&mut self, at: usize) -> Result<Option<Token>, (&'static str, usize)> {
+    pub(super) fn redirect(
+        &mut self,
+        at: usize,
+        descriptor_number: Option<char>,
+    ) -> Result<Option<Token>, (Why, usize)> {
         let rest = self.rest();
         if rest.starts_with("<<<") {
-            return Err(("a here-string", at));
+            return Err((Why::HereString, at));
         }
         if rest.starts_with("<<") {
-            return Err(("a here-doc", at));
+            return Err((Why::HereDoc, at));
         }
         if rest.starts_with("<(") || rest.starts_with(">(") {
-            return Err(("a process substitution", at));
+            return Err((Why::ProcessSubstitution, at));
         }
         let operator = ["&>>", "&>", ">>", ">&", "<&", ">|", "<>", ">", "<"]
             .into_iter()
@@ -32,8 +37,9 @@ impl Lexer<'_> {
             expands: false,
             assignment: false,
             split: false,
+            glob: false,
+            braced: false,
             expansions: Vec::new(),
-            globs: false,
         };
         if operator.ends_with('&') && descriptor {
             self.index += 1;
@@ -46,8 +52,12 @@ impl Lexer<'_> {
                     if let Kind::Word(word) = self.word(self.at())?.kind {
                         target = word;
                     }
+                    // Bash refuses one that expands to several words ("ambiguous redirect").
+                    if !self.pending.is_empty() {
+                        return Err((Why::BraceInRedirection, at));
+                    }
                 }
-                _ => return Err(("a redirection with no target", at)),
+                _ => return Err((Why::RedirectionTarget, at)),
             }
         }
         Ok(Some(Token {
@@ -55,6 +65,10 @@ impl Lexer<'_> {
                 target,
                 reads: operator == "<" || operator == "<>",
                 writes: !matches!(operator, "<" | "<&"),
+                stdin: match descriptor_number {
+                    Some(number) => number == '0',
+                    None => operator.starts_with('<'),
+                },
             }),
             at,
         }))

@@ -147,8 +147,9 @@ mod tests {
                 expands: false,
                 assignment: false,
                 split: false,
+                glob: false,
+                braced: false,
                 expansions: Vec::new(),
-                globs: false,
             })
             .collect();
         let (name, args) = unwrapped(&words[0].text, &words[1..])?;

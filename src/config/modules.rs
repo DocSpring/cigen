@@ -38,7 +38,14 @@ pub struct Checked {
     pub expanded: Vec<Expanded>,
 }
 
-pub fn check(config: &CigenConfig, document: &Document, project_root: &Path) -> Checked {
+/// With `for_hash`, a module that needs a file git can't give (`Problem::unreadable`) isn't a
+/// config error: the hash expands it again, and makes the job's hash a value used once.
+pub fn check(
+    config: &CigenConfig,
+    document: &Document,
+    project_root: &Path,
+    for_hash: bool,
+) -> Checked {
     let mut checked = Checked {
         errors: Vec::new(),
         instances: Vec::new(),
@@ -74,7 +81,15 @@ pub fn check(config: &CigenConfig, document: &Document, project_root: &Path) -> 
         // One mistake every instance makes is reported once.
         let mut reported = BTreeSet::new();
         for instance in instances {
-            for error in check_instance(config, document, project_root, &instance, &mut checked) {
+            let errors = check_instance(
+                config,
+                document,
+                project_root,
+                &instance,
+                for_hash,
+                &mut checked,
+            );
+            for error in errors {
                 if reported.insert(error.to_string()) {
                     checked.errors.push(error);
                 }
@@ -91,6 +106,7 @@ fn check_instance(
     document: &Document,
     project_root: &Path,
     instance: &Instance,
+    for_hash: bool,
     checked: &mut Checked,
 ) -> Vec<ConfigError> {
     let job = &instance.job;
@@ -118,6 +134,7 @@ fn check_instance(
         };
         let loaded = match crate::modules::check(module, &context) {
             Ok(loaded) => loaded,
+            Err(problem) if for_hash && problem.unreadable => continue,
             Err(problem) => {
                 errors.push(report(document, &path, problem));
                 continue;
@@ -151,7 +168,10 @@ fn check_instance(
                 }
                 Err(error) => {
                     failed = true;
-                    errors.push(report(document, &path, Problem::from_module(&[], &error)));
+                    let problem = Problem::from_module(&[], &error);
+                    if !(for_hash && problem.unreadable) {
+                        errors.push(report(document, &path, problem));
+                    }
                 }
             }
         }

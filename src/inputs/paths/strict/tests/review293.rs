@@ -59,15 +59,15 @@ fn writes_cigen_cant_follow_are_refused() {
         ),
         (
             "printf x > \"$GITHUB_WORKSPACE/../../.cargo/bin/rustfmt\"\ncargo fmt",
-            "a file a program may read",
+            "a write outside the project",
         ),
         (
             "printf x > /home/runner/.cargo/bin/rustfmt\ncargo fmt",
-            "a file a program may read",
+            "a write outside the project",
         ),
         (
             "printf x > ~/.gitconfig\ngit log",
-            "a file a program may read",
+            "a write outside the project",
         ),
         (
             "printf x >> .git/config\ngit log",

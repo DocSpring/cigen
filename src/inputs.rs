@@ -40,11 +40,12 @@ use anyhow::{Context, Result, bail};
 pub use canonical::canonical_json;
 pub use packages::PACKAGE_FILES;
 use packages::package_manager;
-pub(crate) use paths::project_path;
 use paths::words;
+pub(crate) use paths::{project_path, refusal_hint};
 use serde_json::Value;
 use std::collections::BTreeSet;
 use std::path::Path;
+pub(crate) use steps::github_matrix_values;
 pub use unplaced::{unplaced_directories, unplaced_instances};
 
 /// Toolchain version files, hashed into every job that has them in its project root.

@@ -6,6 +6,7 @@
 
 #![allow(dead_code)]
 
+pub mod artifacts;
 pub mod background;
 #[cfg(unix)]
 pub mod breaking;
@@ -14,6 +15,7 @@ pub mod circleci;
 pub mod doc_examples;
 pub mod fixture_repo;
 pub mod node_floating;
+pub mod partial_clone;
 pub mod pass_store;
 pub mod plan_reasons;
 pub mod planner;

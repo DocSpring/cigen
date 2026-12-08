@@ -83,6 +83,11 @@ impl WorkflowOrchestrator {
                         crate::inputs::resolves_action_refs(&config, &job.id, project_root);
                 }
             }
+            // The needs each job may restore the outputs of while the plan skips them.
+            for job in &mut proto_schema.jobs {
+                job.restores =
+                    super::after_checks::restored_needs(&provider_config, provider, &job.id);
+            }
             // Send PlanRequest
             let plan_request = PlanRequest {
                 capabilities: vec![],      // TODO: Collect from all plugins

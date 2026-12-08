@@ -29,6 +29,9 @@ error_codes! {
     /// `--output` above the project that isn't the root of the repository it's in, where CI runs
     /// the generated steps
     OutputNotRepositoryRoot,
+    /// A generated file `generate` would write that another config in the same output directory
+    /// wrote, by its `Source:` header: two configs with a workflow of the same name
+    GeneratedFileOwned,
     /// Both a cigen.yml and a .cigen/ directory
     BothLayouts,
     /// A config file or directory that can't be read
@@ -125,8 +128,9 @@ error_codes! {
     /// A job template that isn't valid, or an `extends:` that can't take it (an unknown
     /// template, a key a template can't hold, a list set in two places that can't be merged)
     InvalidTemplate,
-    /// A job's `artifacts:` that cigen can't keep with its pass: one with `retention`, one in a
-    /// config with a `pass_store`, or one on a matrix job
+    /// A job's `artifacts:` that cigen can't keep with its pass: one with `retention`, one outside
+    /// the checkout, one in a config with a `pass_store`, or one on a matrix job; or a step's own
+    /// upload named `cigen-outputs-...`
     InvalidArtifacts,
     /// A provider plugin's own error, with its code in `provider_code`
     ProviderError,
@@ -155,6 +159,7 @@ mod tests {
         "config_not_found",
         "config_shadowed",
         "output_not_repository_root",
+        "generated_file_owned",
         "both_layouts",
         "unreadable",
         "invalid_yaml",

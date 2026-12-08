@@ -44,8 +44,9 @@ jobs:
   option cigen doesn't know makes the job run every time, and `cigen explain` says which line. Files included with
   `-r` or `-c` are read the same way and become inputs. Pinned means the complete set, every package's own
   dependencies too, as `pip-compile` or `uv pip compile` write it: the module installs with `--no-deps`, so pip adds
-  nothing the files don't pin, and then runs `pip check`, which fails the job when they aren't complete. pip itself is
-  the one the Python release bundles.
+  nothing the files don't pin, and then runs `pip check`, which fails the job when they aren't complete. `pip check`
+  doesn't see an extra's dependencies: `requests[socks]` without `PySocks` installs and passes, so list them too, as
+  `pip-compile` does. pip itself is the one the Python release bundles.
 - uv's `required-version` is read where uv reads it: the nearest `uv.toml`, or `pyproject.toml` with a `[tool.uv]`
   table, in `path` or a folder above it.
 

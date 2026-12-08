@@ -1,7 +1,8 @@
 //! The `cigen_plan` job: hash every planned job, look each hash up (with a lookup-only cache
 //! restore per job, or in one batch in the config's `pass_store`), and write
 //! `plan_<job>=run|skip` for all of them at once.
-use super::{Planning, marker_path, pass_key, shell_quote};
+use super::lookup::lookup_step;
+use super::{Planning, shell_quote};
 use crate::context::{Context, Install};
 use crate::install::{download_cigen_step, install_release_step, prepare_cigen_step};
 use crate::scripts::StepScripts;
@@ -27,7 +28,7 @@ pub(super) fn render(planning: &Planning, context: &Context) -> Result<Mapping> 
     steps.push(Value::Mapping(hashes_step(planning, context)));
     if context.pass_store.is_none() {
         for name in planning.planned.keys() {
-            steps.push(Value::Mapping(lookup_step(name)));
+            steps.push(Value::Mapping(lookup_step(planning, name)));
         }
     }
     steps.push(Value::Mapping(decide_step(planning, context)));
@@ -42,6 +43,15 @@ pub(super) fn render(planning: &Planning, context: &Context) -> Result<Mapping> 
             Value::String(format!("hash_{name}")),
             Value::String(format!("${{{{ steps.hashes.outputs.hash_{name} }}}}")),
         );
+        // The exact entry a job that restores this one's outputs restores.
+        if planning.saves_own_record(name) {
+            outputs.insert(
+                Value::String(format!("matched_{name}")),
+                Value::String(format!(
+                    "${{{{ steps.lookup_{name}.outputs.cache-matched-key }}}}"
+                )),
+            );
+        }
     }
     // The Node releases each planned job with modules hashed, which it installs, and the
     // manifests its Rust channels and the commits its action refs resolved to, which it hashes
@@ -174,25 +184,6 @@ fn hashes_step(planning: &Planning, context: &Context) -> Mapping {
     step
 }
 
-/// A lookup that errors leaves `cache-hit` unset (`continue-on-error`), and the job runs.
-fn lookup_step(name: &str) -> Mapping {
-    let mut with = Mapping::new();
-    with.insert("path".into(), Value::String(marker_path(name)));
-    with.insert(
-        "key".into(),
-        Value::String(pass_key(name, &format!("steps.hashes.outputs.hash_{name}"))),
-    );
-    with.insert("lookup-only".into(), Value::Bool(true));
-    let mut step = Mapping::new();
-    step.insert("name".into(), Value::String(format!("Look up {name}")));
-    step.insert("id".into(), Value::String(format!("lookup_{name}")));
-    step.insert("if".into(), "${{ env.ACT != 'true' }}".into());
-    step.insert("continue-on-error".into(), Value::Bool(true));
-    step.insert("uses".into(), cigen::actions::CACHE_RESTORE.into());
-    step.insert("with".into(), Value::Mapping(with));
-    step
-}
-
 fn decide_step(planning: &Planning, context: &Context) -> Mapping {
     let mut args = vec![
         "--run-attempt \"$CIGEN_RUN_ATTEMPT\"".to_string(),
@@ -207,6 +198,11 @@ fn decide_step(planning: &Planning, context: &Context) -> Mapping {
         if context.pass_store.is_some() {
             args.push(format!(
                 "--hash \"{name}=${{{{ steps.hashes.outputs.hash_{name} }}}}\""
+            ));
+        } else if planning.saves_own_record(name) {
+            // Its key always has a suffix, so a hit is any entry its prefix matched.
+            args.push(format!(
+                "--hit \"{name}=${{{{ steps.lookup_{name}.outputs.cache-matched-key != '' }}}}\""
             ));
         } else {
             args.push(format!(
@@ -244,6 +240,13 @@ fn decide_step(planning: &Planning, context: &Context) -> Mapping {
             args.push(format!(
                 "--after {}",
                 shell_quote(&format!("{}={after}", job.id))
+            ));
+        }
+        // And those whose outputs it restores where the plan skips them (`restore.rs`).
+        for producer in planning.restored(job).into_iter().filter(|_| !failure_only) {
+            args.push(format!(
+                "--restores {}",
+                shell_quote(&format!("{}={}", job.id, producer.id))
             ));
         }
     }

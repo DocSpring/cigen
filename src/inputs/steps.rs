@@ -32,11 +32,14 @@ const BASH_WITHOUT_ERREXIT: Shell = Shell {
 };
 
 mod actions;
+mod conditional;
 mod follow;
 mod matrix;
 mod parameters;
+mod restored;
 mod shells;
 mod text;
+pub(crate) use matrix::values as github_matrix_values;
 use shells::{quoted, runner_shell};
 
 pub(super) struct Walk<'a> {
@@ -54,6 +57,10 @@ pub(super) struct Walk<'a> {
     /// What the steps name that cigen can't place: each word quoted in backticks as written,
     /// or a description.
     pub unplaced: BTreeSet<String>,
+    /// Files the steps read so far wrote outside the project, by name, which a later step may
+    /// not run or point a program at, and the temporary directories a cache or an artifact
+    /// restored into, which a later step may not name (`strict_moves_after`).
+    outside_written: std::cell::RefCell<super::paths::Carried>,
 }
 
 /// Where a step's script may be: `start`, where it starts, `dirs`, every directory it might
@@ -76,6 +83,7 @@ impl<'a> Walk<'a> {
             parameters: BTreeMap::new(),
             files: BTreeSet::new(),
             unplaced: BTreeSet::new(),
+            outside_written: Default::default(),
         }
     }
 
@@ -225,6 +233,7 @@ impl<'a> Walk<'a> {
             }
             Value::Object(map) => {
                 self.local_action(map)?;
+                self.restored(map);
                 // A step's own working directory is relative to the workspace (on CircleCI, to
                 // the job's working directory), so it starts from the root.
                 let mut starts = starts.clone();

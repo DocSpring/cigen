@@ -15,7 +15,7 @@ fn a_write_is_read_behind_any_spelling() {
         ("env LC_ALL=C cp a b\nmake", WROTE),
         (
             "sudo -u root install -m 755 a /usr/local/bin/a\nmake",
-            WROTE,
+            "a write outside the project",
         ),
         ("timeout -k 1 30 rsync -a a/ b/\nmake", WROTE),
         ("nohup env /bin/cp a .git/hooks/pre-commit", CONFIG),
@@ -60,7 +60,7 @@ fn a_write_is_read_behind_any_spelling() {
         ("out=$(make gen >& gen.sh)\nmake", "a write to a file"),
         (
             "out=$(printf x > /dev/shm/gen.sh)\nmake",
-            "a write to a file",
+            "a write outside the project",
         ),
         ("printf x > /dev/shm/gen.sh\nmake", "a "),
         ("curl -o /dev/shm/gen.sh https://example.com/x\nmake", WROTE),

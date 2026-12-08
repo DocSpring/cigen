@@ -99,11 +99,12 @@ fn write_record_script() -> Value {
 /// record script.
 pub(super) fn cache_steps(planning: &Planning) -> Vec<Value> {
     let mut steps = Vec::new();
-    // A job the gate can never record (`Planning::records`) gets no steps.
+    // A job the gate can never record (`Planning::records`) gets no steps, nor does one that
+    // saves its own record with its outputs (`restore.rs`).
     for name in planning
         .planned
         .keys()
-        .filter(|name| planning.records(name))
+        .filter(|name| planning.records(name) && !planning.saves_own_record(name))
     {
         let hash = format!("needs.{name}.outputs.{HASH_OUTPUT}");
         // Only a job that passed (every step succeeded, so not a failure hidden by job-level

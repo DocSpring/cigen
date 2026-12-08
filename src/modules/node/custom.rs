@@ -19,7 +19,9 @@ pub fn custom_inputs(root: &Path, path: &str) -> Result<Vec<String>> {
         yarnrc(root, dir, &mut found)?;
     }
     // A step can run Yarn inside a nested package, which reads that package's `.yarnrc.yml`.
-    for file in crate::pathspec::list_files(root, &in_path(path, "**/.yarnrc.yml"))? {
+    let nested = crate::pathspec::list_files(root, &in_path(path, "**/.yarnrc.yml"))?;
+    crate::tree::prefetch(root, &nested)?;
+    for file in nested {
         let file = file.to_string_lossy().replace('\\', "/");
         let dir = file.strip_suffix("/.yarnrc.yml").unwrap_or(".").to_string();
         if !above.contains(&dir) {

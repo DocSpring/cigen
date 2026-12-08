@@ -97,8 +97,12 @@ The variables follow `env`: with `POSTGRES_USER: app` and `POSTGRES_DB: app_test
 `postgres://app:postgres@<host>:<port>/app_test`. MySQL connects as `MYSQL_USER` with `MYSQL_PASSWORD` when `env` sets
 them, else as root. The `mysql` client takes no user from the environment (without one it logs in as the OS user, such
 as `runner`), so the module writes `~/.my.cnf`: the user, password, host and port under `[client]`, which every MySQL
-client reads, and the database under `[mysql]`. A plain `mysql -e 'select 1'` connects. The user, password and database go into `DATABASE_URL` and a shell line, so they're limited to
-letters, digits, `.`, `_` and `-`. With both `postgres` and `mysql`, neither sets `DATABASE_URL`.
+client reads, and the database under `[mysql]`. A plain `mysql -e 'select 1'` connects. A Postgres password may hold any printable character: it's
+percent-encoded in `DATABASE_URL` (`Ab-12cd<34` as `Ab-12cd%3C34`) and set as written in `PGPASSWORD` and the
+container. It may not hold `${{` (GitHub reads an expression), `<<` (CircleCI reads a parameter), or whitespace
+beyond ASCII's, such as U+2028, which YAML parsers read differently. Every other user,
+password and database name goes into `DATABASE_URL` or a client file as written, so it's limited to letters, digits,
+`.`, `_` and `-`. With both `postgres` and `mysql`, neither sets `DATABASE_URL`.
 
 Without `POSTGRES_DB`, the database is the one named after the user: `postgres`, the server's own maintenance database,
 which is what `DATABASE_URL` and `PGDATABASE` name. A task that drops and recreates the database it connects to (Rails'
