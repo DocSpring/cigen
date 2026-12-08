@@ -134,7 +134,9 @@ impl Walk<'_> {
             })
             .collect();
         let errexit = starts.shell.is_some_and(|shell| shell.errexit);
+        let before = self.unplaced.clone();
         let followed = self.follow(&moves, &starts.start, errexit);
+        self.name_lines(&before, text);
         let Some(root) = self.root else {
             return;
         };
@@ -179,6 +181,32 @@ impl Walk<'_> {
                     self.files.insert(relative);
                 }
             }
+        }
+    }
+}
+
+impl Walk<'_> {
+    /// Each directory word cigen couldn't place in `text` since `before`, with the line that
+    /// holds it (`` `$DIR` in `cd "$DIR" && make` ``), so a warning names the step (#430).
+    fn name_lines(&mut self, before: &BTreeSet<String>, text: &str) {
+        let added: Vec<String> = self.unplaced.difference(before).cloned().collect();
+        for entry in added {
+            let Some(word) = entry
+                .strip_prefix('`')
+                .and_then(|rest| rest.strip_suffix('`'))
+            else {
+                continue;
+            };
+            let Some(line) = text.lines().find(|line| line.contains(word)) else {
+                continue;
+            };
+            let line: String = line.split_whitespace().collect::<Vec<_>>().join(" ");
+            let line = match line.char_indices().nth(60) {
+                Some((at, _)) => format!("{}…", &line[..at]),
+                None => line,
+            };
+            self.unplaced.remove(&entry);
+            self.unplaced.insert(format!("{entry} in `{line}`"));
         }
     }
 }

@@ -38,6 +38,7 @@ use super::moves::{
 use lex::{Kind, Token};
 
 pub(crate) use hints::refusal_hint;
+pub(in crate::inputs) use lex::numbers_replaced;
 pub(in crate::inputs) use wrappers::exported_safe as wrapper_safe;
 
 /// Whether setting the variable `name` may change what a later command runs or where it looks:

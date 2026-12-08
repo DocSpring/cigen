@@ -98,12 +98,18 @@ fn safe_assignment(text: &str, quotes: bool) -> bool {
     plain_value(value)
 }
 
-/// Letters, digits, `_-./:@+,%`, and `$NAME` or `${NAME}` for a runner directory.
+/// Letters, digits, `_-./:@+,%`, a number (`$#`), and `$NAME` or `${NAME}` for a runner
+/// directory.
 fn plain_value(value: &str) -> bool {
     let mut rest = value;
     while let Some(c) = rest.chars().next() {
         if c == '$' {
             let after = &rest[1..];
+            // A number (`$#`, `$?`): what the grammar reads arithmetic as (`lex/number.rs`).
+            if after.starts_with(['#', '?']) {
+                rest = &after[1..];
+                continue;
+            }
             let (name, length) = match after.strip_prefix('{') {
                 Some(inner) => match inner.find('}') {
                     Some(close) => (&inner[..close], close + 2),

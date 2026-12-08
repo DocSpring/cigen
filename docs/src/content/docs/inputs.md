@@ -411,9 +411,14 @@ file an inline `python -c` or `awk` program opens), list it.
   `Dir::Bin::*`), and `deb` lines and mirrors with an `http` or `https` URL whose host is a domain name (no `[…]`
   options, `file:`, `localhost` or address). In daemon.json it's `registry-mirrors`, `log-driver`, `log-opts`, `dns` and
   a few more (never `runtimes`).
+  A number is read (unreleased, on main): the processor count (`$(nproc)`, `$(getconf _NPROCESSORS_ONLN)`) and
+  arithmetic on it and literal numbers (`$(($(nproc) - 1))`), as an option's value (`--jobs $(($(nproc) - 1))`,
+  `make -j$(nproc)`, `--jobs=…`) or in a `$GITHUB_ENV` line; a bare one (`sh $((1))`) could name a file, and
+  arithmetic on a variable evaluates its value, whose array subscripts can run commands, so both stay refused.
+  `compgen -G 'tmp/*.json'` lists files and runs nothing, so a glob there is read; `-C`, `-F` and `-W` aren't.
   Anything outside the allow-list makes the job always run: a here-doc or a
   here-string (their text isn't read), a carriage return or any whitespace but spaces, tabs and newlines, an arithmetic
-  command or expansion (`$[ ]` too), a value cigen can't see where it may name a script (below), a command substitution
+  command or expansion (`$[ ]` too) but one on literal numbers and the processor count, a value cigen can't see where it may name a script (below), a command substitution
   holding one, wherever it stands, a template whose value cigen doesn't know (on CircleCI it's pasted in as text, so
   even `echo << pipeline.parameters.x >>` could hold `; cd tools`), an expression in single quotes (GitHub puts it in
   before the shell runs, quotes or not), `~+`, `~-` or `~name`, a move in a pipeline, a command word that expands

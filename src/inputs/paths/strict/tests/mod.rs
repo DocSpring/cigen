@@ -128,7 +128,7 @@ fn refuses_what_it_doesnt_read() {
         ("cd a; echo \"x\\\ny\"", "a backslash in double quotes"),
         ("cd a; echo 'never", "a quote that never closes"),
         ("cd a; echo ${X:=y}", "an operator"),
-        ("cd a; echo $((1 + 2))", "an arithmetic expansion"),
+        ("cd a; echo $((x + 2))", "an arithmetic expansion"),
         (
             "cd a; echo $(case x in y) z;; esac)",
             "a command substitution",

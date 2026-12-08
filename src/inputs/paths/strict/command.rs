@@ -244,9 +244,12 @@ impl Parser<'_> {
             .map(|word| self.rules.rooted(&word.text))
             .collect();
         // The workspace root before a path (`"$GITHUB_WORKSPACE"`) is no option.
-        let expanding_arg = words[first + 1..]
-            .iter()
-            .any(|word| word.expands && !self.rules.rooted(&word.text).starts_with(ROOT));
+        // A number as an option's value (`make -j$(nproc)`) is no directory.
+        let expanding_arg = (words[first + 1..].iter().enumerate()).any(|(index, word)| {
+            word.expands
+                && !self.rules.rooted(&word.text).starts_with(ROOT)
+                && !expansions::number_value(&words[first + 1..], index)
+        });
         let is_move =
             matches!(name.as_str(), "cd" | "pushd" | "popd") || (self.windows && name == "chdir");
         let step = if matches!(name.as_str(), "exit" | "return") {
@@ -267,12 +270,18 @@ impl Parser<'_> {
         // that runs nothing (`expansions`).
         let unseen = expansions::unseen(&words[first], &rooted)
             || (rest.iter().enumerate()).any(|(index, word)| {
-                expansions::unseen(word, &rooted) && !patterns::names_no_script(&name, rest, index)
+                expansions::unseen(word, &rooted)
+                    && !patterns::names_no_script(&name, rest, index)
+                    && !expansions::number_value(rest, index)
             })
             || redirects
                 .iter()
                 .any(|r| r.reads && expansions::unseen(&r.target, &rooted));
-        if unseen && !allowed && !expansions::runs_nothing(&name) {
+        if unseen
+            && !allowed
+            && !expansions::runs_nothing(&name)
+            && !expansions::lists_files(&name, rest)
+        {
             return Err((Why::Unseen, at));
         }
         if restricted && step != Move::Command {

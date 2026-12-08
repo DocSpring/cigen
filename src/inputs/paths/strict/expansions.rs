@@ -68,3 +68,46 @@ pub(super) fn substitutes_unseen(word: &Word, rooted: &dyn Fn(&str) -> String) -
         body.is_some_and(|body| !rooted(text).starts_with(ROOT) && body.contains(['$', '`']))
     })
 }
+
+/// Whether the word at `index` of `args` is a number as an option's value: its expansions are
+/// numbers (`$#`, `$?`, what the grammar reads arithmetic on numbers as), and it's the value
+/// after an option (`--jobs N`), or one joined to it (`--jobs=N`, `-jN`). A number can't name a
+/// script there; a bare one (`sh $((1))`) could name a file called `1`.
+pub(super) fn number_value(args: &[Word], index: usize) -> bool {
+    let word = &args[index];
+    let numbers =
+        (word.expansions.iter()).all(|range| matches!(&word.text[range.clone()], "$#" | "$?"));
+    if !numbers || word.expansions.is_empty() {
+        return false;
+    }
+    let mut rest = word.text.clone();
+    for range in word.expansions.iter().rev() {
+        rest.replace_range(range.clone(), "");
+    }
+    let digits = |text: &str| text.chars().all(|c| c.is_ascii_digit());
+    let option =
+        |text: &str| text.len() > 1 && text.starts_with('-') && text != "--" && !text.contains('=');
+    let joined = match rest.split_once('=') {
+        Some((name, value)) => name.starts_with("--") && option(name) && digits(value),
+        None => {
+            let letters = rest.strip_prefix('-').filter(|rest| !rest.starts_with('-'));
+            letters.is_some_and(|rest| {
+                let mut chars = rest.chars();
+                chars.next().is_some_and(|c| c.is_ascii_alphabetic()) && digits(chars.as_str())
+            })
+        }
+    };
+    joined || (digits(&rest) && index > 0 && option(&args[index - 1].text))
+}
+
+/// Whether the command `name` with `args` only lists file names: `compgen` matching a glob
+/// (`compgen -G 'tmp/*.json'`), without `-C` or `-F`, which run a command or function, or
+/// `-W`, whose words compgen expands, command substitutions included.
+pub(super) fn lists_files(name: &str, args: &[Word]) -> bool {
+    name == "compgen"
+        && !args.iter().any(|word| {
+            word.text.strip_prefix('-').is_some_and(|letters| {
+                !letters.starts_with('-') && letters.contains(['C', 'F', 'W'])
+            }) || word.text.starts_with("--")
+        })
+}
