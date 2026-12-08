@@ -22,8 +22,9 @@ jobs:
 | `cache`           | `true`                                                                                                           | cache the package manager's downloads                                                         |
 | `path`            | `.`                                                                                                              | the directory holding `package.json` and the lockfile                                         |
 
-- The version file is `.nvmrc` or `.node-version` in `path`, else at the root. Two in one directory, or a file and
-  `version:`, are an error. `version: preinstalled` ignores them.
+- The version file is `.nvmrc` or `.node-version` in `path`, else at the root. Both in one directory are fine when they
+  name the same version (a leading `v` aside): setup-node reads `.nvmrc`, and both are hashed. When they disagree, it's
+  an error naming the file to change. A file and `version:` are an error. `version: preinstalled` ignores them.
 - Without a version file, `engines.node` in `path`'s `package.json` pins Node: GitHub's `setup-node` takes the range
   (`>=20 <23`) and installs the newest Node in it. On CircleCI the image must match: its tag must be an exact version
   in the range. A version file wins over `engines`: it's the exact version, and `engines` the range

@@ -898,7 +898,9 @@ warning: job `moves` never skips: a step uses a directory cigen can't place (a v
 ```
 
 The warning names every value used once in a job's hash. A job whose hash holds one only through a job it needs names
-that job instead (it needs `api`, whose hash holds a value used once), whose own warning says what to fix. A job
+that job instead (it needs `api`, whose hash holds a value used once), whose own warning says what to fix. A
+[`matrix:` job](/docs/jobs/#matrix) is judged instance by instance: when only some of its instances can't place a
+directory, the warning names them, and the others still skip. A job
 without `inputs`, one with `always_run: true` and the `cigen_install` job never skip by design, and get no warning.
 `cigen replay` counts each such job as always running, with the reason, in `always_runs_because`, in every mode (a job
 on an image or action tag too, under `--assume-fixed-images` or `--no-resolve`).
