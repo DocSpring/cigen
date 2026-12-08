@@ -406,8 +406,9 @@ file an inline `python -c` or `awk` program opens), list it.
   as a step's last command, since a later step may run what it wrote (unreleased, on main). Such a path is read with
   `.`, `..` and repeated `/` resolved. The exceptions are anything but a dotfile in or under `/tmp` or `$RUNNER_TEMP`
   (`/tmp/junit.xml`, `cp coverage.xml /tmp/artifacts/`, `tar -C /tmp -x`) and a log or report (the extensions above)
-  directly in the home directory (`~/test.log`, but not `~/ws/target`: write a workspace there as a log, or in
-  `/tmp`). A later step of the job that names such a file, or a copy's or extraction's source or directory, other than
+  directly in the home directory (`~/test.log`). On CircleCI, a `persist_to_workspace` root in the home directory
+  (`mkdir -p ~/ws && echo x > ~/ws/target`) makes the job always run; a root under `/tmp` (`root: /tmp/ws`) keeps
+  it skipping. A later step of the job that names such a file, or a copy's or extraction's source or directory, other than
   to read or print it (`sh /tmp/x.log`, `apt-get -c /tmp/x.log`, `echo APT_CONFIG=/tmp/x.log >> "$GITHUB_ENV"`) makes
   the job always run, and so does a path through a symbolic link in the checkout that leads out of it.
   In apt's files that's a few settings such as `Acquire::Retries` (never `DPkg::Post-Invoke` or

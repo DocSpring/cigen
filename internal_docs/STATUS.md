@@ -2102,6 +2102,12 @@ What the code does today, checked against the code in December 2026. Where cigen
     when the file is filled from content cigen doesn't read: `sh tools/gen.sh > /tmp/x.log`, where `gen.sh` prints
     `tools/evil.mk`, so editing `tools/evil.mk` doesn't move the hash. (With `cat tools/evil.mk > /tmp/x.log` it does,
     since the step names it.)
+56. **A CircleCI workspace root in the home directory makes its job always run.** A write of content cigen didn't see
+    into a folder of the home directory is refused (`targets::outside_write`), and the strict reader reads one step at
+    a time, so it can't tell a folder the same job's `persist_to_workspace` declares as its root (`root: ~/ws`) from any
+    other. A job that writes its workspace there (`echo x > ~/ws/target`) never skips. A root under `/tmp`
+    (`root: /tmp/ws`) skips, since anything but a dotfile there is written freely and its name carried into later
+    steps.
 
 ## Next
 

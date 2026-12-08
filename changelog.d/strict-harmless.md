@@ -10,8 +10,8 @@
   except anything but a dotfile in or under `/tmp` or `$RUNNER_TEMP` and a log or report directly in the home
   directory; a later step that runs such a file or points a program at it makes the job always run too, and so does a
   path through a committed symbolic link that leads out of the project. A file written into a folder of the home
-  directory (`echo x > ~/ws/target` before `persist_to_workspace`) now makes the job always run: write it in the
-  project, in `/tmp` (`/tmp/ws/target`), or as a log or report (`~/target.txt`).
+  directory now makes the job always run. On CircleCI that includes a `persist_to_workspace` root in the home
+  directory (`echo x > ~/ws/target`): use a root under `/tmp` (`root: /tmp/ws`), which keeps the job skipping.
 - A script a step names with a backslash or a space in its quoted name (`sh "tools\run.sh"`, `sh "tools/a b.sh"`)
   is hashed under the name bash uses, and so is one with a space written as `$'…'` or `\ ` (#450).
 - Every warning that a step makes its job always run now names a spelling cigen reads instead, most often a script
