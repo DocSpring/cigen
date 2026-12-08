@@ -541,9 +541,9 @@ What the code does today, checked against the code in December 2026. Where cigen
   `$GITHUB_SHA`; `git status --porcelain --untracked-files=no` found no tracked file changed, comparing the worktree
   with the index, refreshing stat-dirty entries by content, and the index with HEAD, with git's default stat checks
   whatever the repository's config says (`-c core.trustctime=true -c core.checkStat=default -c core.fsmonitor=false`,
-  so a same-size edit with its mtime put back still shows); and no entry is assume-unchanged or skip-worktree), the
-  IDs and modes come from the index (`git ls-files -s -v`, read once) and attributes from it
-  (`check-attr --cached`), without reading a file. Anywhere else (a laptop, CircleCI, a guard that failed, which
+  so a same-size edit with its mtime put back still shows); no entry is assume-unchanged, and every skip-worktree
+  entry is absent from disk), the IDs and modes come from the index (`git ls-files -s -v`, read once) and attributes
+  from it (`check-attr --cached`), without reading a file. Anywhere else (a laptop, CircleCI, a guard that failed, which
   already makes the hash a value used once) they come from the disk through `git hash-object --stdin-paths` (clean
   filters and eol normalisation applied, as `git add` does; run from the top level, which is where it reads paths;
   it drops a line's trailing CR and unquotes a line starting with `"`, so a name with a newline or CR, or starting
@@ -554,9 +554,10 @@ What the code does today, checked against the code in December 2026. Where cigen
   simply deleted fails, as before. Links, submodules and files
   outside a git work tree are as below; a file outside one hashes by its bytes under its own tag. Every job hash and
   `cigen hash --pattern` digest includes `HASH_FORMAT` (2) beside the cigen version, so a pass recorded under the
-  byte-hashing format is never found again: every recorded pass misses once. A file a step names counts only when
-  it's on disk, so in a sparse checkout one outside the sparse set isn't counted (on GitHub Actions the guard refuses
-  skip-worktree entries, so the hash is a value used once there). Tests: `tests/hash_git_objects.rs` (an unstaged
+  byte-hashing format is never found again: every recorded pass misses once. A file a step names that a sparse
+  checkout left off the disk counts by the index's ID, as it would on disk (`cigen::tree`, PR 2b); on GitHub Actions
+  the guard accepts a skip-worktree entry only when it's absent from disk (one on disk could hide an edit), and still
+  refuses assume-unchanged. Tests: `tests/hash_git_objects.rs` (an unstaged
   edit, an edit before the hash step in CI, assume-unchanged and skip-worktree edits, a sparse checkout, `chmod +x`,
   an eol attribute, a clean filter's config, an untracked file under a glob, a tracked file `.gitignore` matches, a
   symlink retarget, CI and laptop agreeing) and `tests/mockci_git_objects.rs` (content, eol attribute and mode
@@ -567,23 +568,55 @@ What the code does today, checked against the code in December 2026. Where cigen
   asks about the project's files in `src/inputs` and `src/modules` (which lockfile, which version file, does the
   script a step names exist, the files under a local action) answers as CI's checkout would. An ignored file never
   counts; a tracked file counts with its content from disk; an untracked file git doesn't ignore counts as the disk has
-  it (so before the first commit, every unignored file counts); a skip-worktree file absent from disk is an error.
-  Outside git, or for a path outside the work tree, the disk answers. The repository the project is in answers: a
-  nested `.git` it doesn't track as a gitlink (a stray `git init`, an upstream cloned over a vendored copy) never
-  does, and a file inside one isn't there; a submodule's index answers inside it (the nearest directory above the path
-  with a `.git` that the outer index has as mode 160000). Untracked files are listed one by one (never
-  `--directory`, which prints a directory whose files are all ignored), so the snapshot and per-path answers agree
-  (`tests/untracked_probes.rs` checks both). `files_under` leaves out a tracked file deleted from disk, as hashing
-  does. A local action's escape check walks the tree's files too, following links to directories once each, so an
-  ignored file there counts for nothing. `inputs::derive` opens a snapshot (reusing replay's), so each repository's
-  listing is read once per job; elsewhere it runs one `git ls-files` per path (two for an untracked one). A read that
-  fails (a skip-worktree file, git failing) fails the hash with the error when a module asks, and makes the hash a
-  value used once when a step's text asks; either way the job runs. `tests/tree_reads_only.rs` fails any other disk
-  read there (a `// tree: <why>` comment waives one; only the item a `#[cfg(test)]` gates is skipped); the rust
+  it (so before the first commit, every unignored file counts). Outside git, or for a path outside the work tree, the
+  disk answers. The repository the project is in answers: a nested `.git` it doesn't track as a gitlink (a stray
+  `git init`, an upstream cloned over a vendored copy) never does, and a file inside one isn't there; a submodule's
+  index answers inside it (the nearest directory above the path with a `.git` that the outer index has as mode
+  160000). Untracked files are listed one by one (never `--directory`, which prints a directory whose files are all
+  ignored), so the snapshot and per-path answers agree (`tests/untracked_probes.rs` checks both). `files_under` leaves
+  out a tracked file deleted from disk, as hashing does, and lists a skip-worktree one. A local action's escape check
+  walks the tree's files too, following links to directories once each, so an ignored file there counts for nothing.
+  `inputs::derive` opens a snapshot (reusing replay's), so each repository's listing is read once per job; elsewhere
+  it runs one `git ls-files` per path (two for an untracked one). `tests/tree_reads_only.rs` fails any other disk
+  read there, written through a type or an alias of one (`P::is_file(p)`), with `fs` from a `use std::` list, or
+  through the `ignore` crate's walker included (a `// tree: <why>` comment waives one; only the item a
+  `#[cfg(test)]` gates is skipped); the rust
   module reads its toolchain file through the tree too. Tests: `tests/tree_api.rs`, `tests/untracked_probes.rs` (an
   ignored lockfile, toolchain, version file or build output moves nothing, with the directory or its files ignored,
   or a negated pattern; an untracked, unignored file a step names does; a nested repository; a local action's
   ignored and deleted files).
+  A skip-worktree file absent from disk is read from git (PR 2b, `src/tree/blobs.rs`): its mode and blob from the
+  index, read once per repository while the index file is unchanged (`src/tree/index.rs`, `ls-files -s -v`), its
+  bytes from one `cat-file --batch` and kept by object ID for the process (`src/tree/objects.rs`); a link (120000) is
+  read and followed, through other absent entries too, at most 40 links (`MAX_LINKS`); a gitlink isn't a file, and a
+  path with a merge conflict is unreadable. A tracked link on disk whose target the checkout left out is followed the
+  same way, for reads and for hashing (`hashing/links.rs` digests the target's bytes from git). Blobs a partial clone
+  lacks are fetched in one `git fetch --filter=blob:none <promisor> <oid>...` (`src/tree/fetch.rs`, 1000 IDs a
+  fetch): `tree::prefetch` takes every manifest a node workspace reads (and nested `.yarnrc.yml` files) in one batch,
+  and a single read fetches its own. The promisor is the one remote with `remote.<name>.promisor` or
+  `partialclonefilter` (none or several is an error); the fetch runs with `-c http.followRedirects=false` and
+  `GIT_TERMINAL_PROMPT=0`, first with git's own credentials, then, if `CIGEN_CHECKOUT_TOKEN` is set and the remote is
+  `https://`, with it as `http.<the remote's normalised URL>.extraheader` through `GIT_CONFIG_COUNT` and the next
+  `GIT_CONFIG_KEY_<n>`/`VALUE_<n>` only (never argv, never `.git/config`, keeping entries the environment has).
+  Every other git cigen runs sets `GIT_NO_LAZY_FETCH=1` and drops `CIGEN_CHECKOUT_TOKEN` (`crate::git::command`);
+  replay's checkouts drop `GIT_NO_LAZY_FETCH`, as checking an old commit out in a partial clone needs blobs.
+  Attributes: before hashing, every `.gitattributes` the checkout left out is fetched
+  (`tree::left_out_attributes`), so `check-attr` reads it from the index; one that can't be fetched fails the hash.
+  `git hash-object` ignores a left-out one, so it then runs with `--attr-source=HEAD`, after `diff-index` shows every
+  `.gitattributes` is `HEAD`'s (else the hash fails). A step-named script is read through the tree with a size cap
+  (`tree::read_at_most`), so a left-out one still adds its toolchains. A file git can't give (a blob still missing, a
+  loop, a link out of the repository) is a `tree::Unreadable` error, which the hasher turns into a value used once,
+  so the job runs; any other failed read (git failing) fails the hash when a module asks, and makes it a value used
+  once when a step's text asks. Hashing hashes only regular files left out: a left-out link among a job's inputs
+  fails the hash, and a local action outside the sparse set whose steps use `$GITHUB_ACTION_PATH` can't be placed,
+  so the hash is a value used once; either way the job runs. Tests: `tests/tree_blobs.rs` (a blobless clone hashes
+  as a full checkout and fetches only the blob it reads; a full sparse clone reads without the network; a left-out
+  file changing between commits moves the hash; a fetch that can't succeed makes the hash a value used once;
+  promisor rules; links and a loop), `tests/tree_blobs_review.rs` (a left-out script's toolchains, a left-out
+  `.gitattributes` eol change, kept links to left-out targets, a 200-member workspace in one fetch) and
+  `tests/tree_blobs_token.rs` (a fake git: the token only in the environment, scoped to the exact URL, after any
+  existing `GIT_CONFIG_COUNT` entries, redirects off, git's credentials tried first, never sent to a non-https
+  remote, never in `.git/config`; every git call has `GIT_NO_LAZY_FETCH=1` and no token variable).
 - **Submodules** (`src/hashing/files.rs`): `git ls-files` lists a submodule as one entry, its gitlink, and it hashes
   by the commit the index pins it to (`git ls-files -s`, mode 160000), checked out, empty or gone; nothing inside it
   counts. A listed directory that isn't a gitlink fails with that message. A glob that could match a path inside a

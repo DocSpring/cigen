@@ -173,8 +173,11 @@ fn pops(root: &Path, dir: &str, path: &str) -> bool {
         match component {
             Component::Normal(part) => parts.push(part.to_string_lossy().into_owned()),
             Component::ParentDir => {
-                // tree: a `..` after a link climbs from where it leads, so it can't be placed
-                if !parts.is_empty() && root.join(parts.join("/")).is_symlink() {
+                // A `..` after a link climbs from where it leads, so it can't be placed; one a
+                // sparse checkout left out counts, and a failed question counts as a link.
+                if !parts.is_empty()
+                    && crate::tree::is_link(root, Path::new(&parts.join("/"))).unwrap_or(true)
+                {
                     return true;
                 }
                 parts.pop();

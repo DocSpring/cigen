@@ -14,6 +14,8 @@
 //!   `git hash-object --stdin-paths`, which applies clean filters and eol normalisation as
 //!   `git add` would, so an edit nobody staged moves the hash and a clean tree gives CI's IDs.
 //!   A tracked file missing from the disk (left out by a sparse checkout) takes the index's ID.
+//!   When the checkout left a `.gitattributes` out, `hash-object` reads the attributes from
+//!   `HEAD`, as long as every `.gitattributes` is `HEAD`'s: git ignores a left-out one there.
 
 use anyhow::{Context, Result};
 use sha2::{Digest, Sha256};
@@ -60,6 +62,11 @@ pub(super) struct Repository {
     core: String,
     /// Each filter driver's config (`filter.<name>.*`), by name.
     filters: BTreeMap<String, String>,
+    /// A sparse checkout left a `.gitattributes` off the disk (its blob is in the object store:
+    /// `tree::left_out_attributes`). `git hash-object` doesn't read a left-out one from the
+    /// index, so it reads attributes from `HEAD` then (`--attr-source`), once every
+    /// `.gitattributes` is checked to be `HEAD`'s.
+    attributes_left_out: bool,
 }
 
 impl Repository {
@@ -86,6 +93,7 @@ impl Repository {
                 file_mode: true,
                 core: String::new(),
                 filters: BTreeMap::new(),
+                attributes_left_out: false,
             });
         };
         let mut file_mode = true;
@@ -122,6 +130,7 @@ impl Repository {
             file_mode,
             core,
             filters,
+            attributes_left_out: crate::tree::left_out_attributes(base)?,
         })
     }
 
@@ -201,7 +210,10 @@ impl Repository {
     /// in order.
     pub(super) fn hash_objects(&self, paths: &[String]) -> Result<Vec<String>> {
         let paths = self.all_top_paths(paths)?;
-        hash_objects(&self.top, &paths)
+        if self.attributes_left_out {
+            attributes_match_head(&self.top)?;
+        }
+        hash_objects(&self.top, &paths, self.attributes_left_out)
     }
 
     /// The mode git would stage for the file at `absolute` (`relative` in the index).
@@ -236,4 +248,4 @@ pub(super) fn digest(mode: &str, oid: &str, attributes: &str) -> Vec<u8> {
 }
 
 mod git;
-use git::{config, hash_objects, index, run};
+use git::{attributes_match_head, config, hash_objects, index, run};

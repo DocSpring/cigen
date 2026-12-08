@@ -70,6 +70,13 @@ pub fn manifest_inputs(root: &Path, path: &str) -> Result<Found> {
             lenient.push((file, false));
         }
     }
+    // Every manifest a sparse checkout left out, read (and fetched) in one batch.
+    let paths: Vec<std::path::PathBuf> = strict
+        .iter()
+        .chain(&lenient)
+        .map(|(file, _)| std::path::PathBuf::from(file))
+        .collect();
+    crate::tree::prefetch(root, &paths)?;
     let mut state = State {
         root,
         patterns: BTreeSet::new(),

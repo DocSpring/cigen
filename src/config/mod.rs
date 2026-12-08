@@ -100,7 +100,8 @@ fn check(
     inputs: bool,
 ) -> Result<CigenConfig, ConfigErrors> {
     let config = lower::lower(document)?;
-    let checked = modules::check(&config, document, project_dir);
+    // Loading for a hash (`inputs` false) leaves a file git can't give to the hash.
+    let checked = modules::check(&config, document, project_dir, !inputs);
     let mut errors = services::check(&config, document, &checked);
     errors.splice(0..0, checked.errors);
     if inputs {
