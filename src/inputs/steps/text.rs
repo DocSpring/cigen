@@ -171,6 +171,14 @@ impl Walk<'_> {
         let named: BTreeSet<&str> = raw.chain(shell).chain(whole).collect();
         for word in named {
             for relative in dirs.iter().flat_map(|dir| resolve_each(dir, word)) {
+                // A symbolic link out of the project (`tools/x.log -> /etc/apt/apt.conf.d/x`)
+                // makes a project path name a file outside it, which a write may reach.
+                if let Some(link) = link_out_of(root, &relative) {
+                    self.unplaced.insert(format!(
+                        "`{word}`, through `{link}`, a symbolic link out of the project"
+                    ));
+                    continue;
+                }
                 // A file inside a submodule counts by the submodule's pin, as git tracks it,
                 // whether the submodule is checked out or not.
                 if let Some(submodule) = self.submodule_holding(&relative) {
@@ -181,4 +189,27 @@ impl Walk<'_> {
             }
         }
     }
+}
+
+/// The first symbolic link on the way to `relative` (a path in the project) that leads out of
+/// `root`, or nowhere.
+fn link_out_of(root: &std::path::Path, relative: &str) -> Option<String> {
+    let mut prefix = std::path::PathBuf::new();
+    for part in relative.split('/').filter(|part| !part.is_empty()) {
+        prefix.push(part);
+        let path = root.join(&prefix);
+        let Ok(meta) = std::fs::symlink_metadata(&path) else {
+            return None;
+        };
+        if meta.file_type().is_symlink() {
+            let inside = match (path.canonicalize(), root.canonicalize()) {
+                (Ok(target), Ok(root)) => target.starts_with(root),
+                _ => false,
+            };
+            if !inside {
+                return Some(prefix.to_string_lossy().into_owned());
+            }
+        }
+    }
+    None
 }

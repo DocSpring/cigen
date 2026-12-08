@@ -401,12 +401,15 @@ file an inline `python -c` or `awk` program opens), list it.
   it is on an allow-list. A `tee` whose input is redirected (`… | tee f < g`) writes `g`, not the pipe, so cigen sees
   none of it. Any other write outside the project (a copy into those files or their
   directories, `cat f | sudo tee`, content off the allow-list, any other file in `/etc`, `/usr/local/bin` or another
-  directory, a dotfile or folder in the home directory, a target built from a variable) makes the job always run, even
+  directory, a dotfile or folder in the home directory, a target built from a variable or a relative path that climbs
+  out of the checkout) makes the job always run, even
   as a step's last command, since a later step may run what it wrote (unreleased, on main). Such a path is read with
-  `.`, `..` and repeated `/` resolved. The one exception is a log or report (the extensions above) in `/tmp`,
-  `$RUNNER_TEMP` or directly in the home directory (`~/test.log`): a later step of the job that names it other than to
-  read or print it (`sh /tmp/x.log`, `apt-get -c /tmp/x.log`, `echo APT_CONFIG=/tmp/x.log >> "$GITHUB_ENV"`) makes the
-  job always run.
+  `.`, `..` and repeated `/` resolved. The exceptions are anything but a dotfile in or under `/tmp` or `$RUNNER_TEMP`
+  (`/tmp/junit.xml`, `cp coverage.xml /tmp/artifacts/`, `tar -C /tmp -x`) and a log or report (the extensions above)
+  directly in the home directory (`~/test.log`, but not `~/ws/target`: write a workspace there as a log, or in
+  `/tmp`). A later step of the job that names such a file, or a copy's or extraction's source or directory, other than
+  to read or print it (`sh /tmp/x.log`, `apt-get -c /tmp/x.log`, `echo APT_CONFIG=/tmp/x.log >> "$GITHUB_ENV"`) makes
+  the job always run, and so does a path through a symbolic link in the checkout that leads out of it.
   In apt's files that's a few settings such as `Acquire::Retries` (never `DPkg::Post-Invoke` or
   `Dir::Bin::*`), and `deb` lines and mirrors with an `http` or `https` URL whose host is a domain name (no `[…]`
   options, `file:`, `localhost` or address). In daemon.json it's `registry-mirrors`, `log-driver`, `log-opts`, `dns` and
