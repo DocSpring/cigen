@@ -370,7 +370,9 @@ What the code does today, checked against the code in December 2026. Where cigen
     order, and then the job's own settings, before the job is read (`templates/merge.rs`), so it's checked, hashed and
     generated as merged and a template's change reruns exactly the jobs that extend it. `env`, `github`, `circleci`
     and `checkout` merge by key; `image`, `runner_platform`, `always_run` and `skip` are replaced; `inputs`,
-    `services` and `after` are joined (a null or empty map or list adds nothing, so it keeps the templates' entries);
+    `services` and `after` are joined (a null or empty map or list adds nothing, so it keeps the templates' entries;
+    `inputs` written as `{ include, exclude }` on either side joins as that form, the includes and the excludes each in
+    order, `join_inputs`, #436, `tests/job_templates_inputs.rs`);
     `modules` and `artifacts` may be set in one place only. A template with
     `needs`, `matrix`, `steps`, `run_if_flag` or `extends` (one level only), an empty one, an unknown key, a value a job couldn't
     take, and an `extends` naming an undefined template, none, or one twice are `invalid_template` errors; a template
