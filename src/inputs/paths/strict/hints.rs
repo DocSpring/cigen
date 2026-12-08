@@ -228,6 +228,7 @@ impl Why {
             | Why::Exec
             | Why::Fc
             | Why::FindRuns
+            | Why::FindDeletesUnconfined
             | Why::History
             | Why::Kill
             | Why::Let

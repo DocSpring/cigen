@@ -533,10 +533,11 @@ file an inline `python -c` or `awk` program opens), list it.
   which isn't always the project): plain relative paths without `..`, nothing followed through a symlink (`-L`, `-H`
   and `-follow` are refused), tests that pick by name, path, type or depth (`-name`, `-iname`, `-path`, `-ipath`,
   `-type`, `-mindepth`, `-maxdepth`, `-empty`, `-prune`, `-depth`, with `!`, `-o` and quoted parentheses), and `rm`
-  with only its delete options and `{}` as its last word before `+` or `;`. A pattern after `-name`, `-iname`, `-path`
+  with only its delete options and `{}` as its last word before `+` or `;`. A `find … -delete` keeps to the same shape:
+  `find .. -delete` or `find -L . -delete` makes the job always run. A pattern after `-name`, `-iname`, `-path`
   or `-ipath` may be a quoted glob (`-name '*.pyc'`); an unquoted one is the shell's to expand, so it's refused.
-  `xargs` must be `xargs -0 [-r] rm` straight after one plain `find … -print0`: not a `{ }` group, a function named
-  `find`, or a redirection. Any other `find -exec` or `xargs rm` still makes the job always run. A lone `{}` is a plain
+  `xargs` must be `xargs -0 [-r] rm` straight after one plain `find … -print0`: not a `{ }` group or a redirection, and
+  a step that defines a function named `find` anywhere always runs. Any other `find -exec` or `xargs rm` still makes the job always run. A lone `{}` is a plain
   word, as bash reads it; inside a word (`a{}b`) it's still a brace expansion.
 
   The hash is taken before any of the job's steps run, so a delete can't hide a change from it. A delete can still

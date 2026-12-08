@@ -32,6 +32,7 @@ fn refused_line(why: Why) -> (bool, &'static str) {
         Why::Builtin => (false, "builtin echo x"),
         Why::CommandBuiltin => (false, "command echo x"),
         Why::FindRuns => (false, "find . -exec rm x +"),
+        Why::FindDeletesUnconfined => (false, "find .. -delete"),
         Why::XargsRuns => (false, "ls | xargs sh"),
         Why::SetExpansion => (false, "set $X"),
         Why::SetOption => (false, "set -k"),
