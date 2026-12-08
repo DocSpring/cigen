@@ -134,6 +134,13 @@ can't be hashed, so the job runs every time, and the hash step says why in a war
 skip. Remote specs (versions and tags, `npm:` aliases, git and tarball URLs including `git+file:`, `workspace:`,
 `catalog:`) are pinned by the lockfile, which is hashed already, so they add nothing.
 
+A frozen install or the cache needs the lockfile, so without one the module refuses them. With `install: false` and
+`cache: false` and no lockfile for the package manager in `path` or a folder above it (`package-lock.json` or
+`npm-shrinkwrap.json` for npm), an install the job runs itself picks the dependencies' versions then, and a new release
+of one changes nothing cigen hashes: a job that passed keeps skipping. `cigen validate` notes each such `path` (code
+`lockfile_missing`), and `cigen explain` notes it beside the lockfile's line (unreleased, on main). Commit the lockfile,
+or rely on a scheduled run (`triggers: schedules`), which runs every job. The note changes no hash.
+
 ## Pinned actions
 
 The module writes `actions/setup-node` and `pnpm/action-setup`, each pinned to a full commit SHA with its release in a comment. The pins come

@@ -142,6 +142,22 @@ fn load(params: &Mapping, context: &Context) -> Result<Box<dyn Module>> {
 }
 
 impl Module for Node {
+    fn missing_lockfile(&self, root: &Path) -> Option<super::lockfile_note::MissingLockfile> {
+        // A workspace's lockfile is at its root, in `path` or a folder above it.
+        let manager = self.manager.manager;
+        let lockfiles: &[&str] = match manager {
+            Manager::Npm => &["package-lock.json", "npm-shrinkwrap.json"],
+            _ => &[manager.lockfile()],
+        };
+        super::lockfile_note::MissingLockfile::unless_found(
+            root,
+            &self.path,
+            lockfiles,
+            true,
+            manager.name(),
+        )
+    }
+
     fn resolved(&self) -> serde_json::Value {
         let version = match &self.version {
             Version::File {
