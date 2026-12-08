@@ -49,7 +49,7 @@ workflows:
 | `matrix`          | Run the job once per combination of values. See below.                                                                                          |
 | `packages`        | GitHub only: `rust` or `node` adds a dependency cache restore step.                                                                             |
 | `checkout`        | GitHub only: options for the `actions/checkout` step cigen adds, such as `fetch-depth`.                                                         |
-| `artifacts`       | Accepted, but neither provider generates anything from it yet.                                                                                  |
+| `artifacts`       | Generates nothing yet. With `retention`, a `pass_store` or a matrix, a config error (unreleased, on main).                                      |
 | `toolchains`      | Hash only the lockfiles and pins of the toolchains listed, the job's modules' and those its steps name. See [inputs](/docs/inputs/#toolchains). |
 | `always_run`      | `true` runs the job on every push, even when nothing it hashes changed. See below.                                                              |
 | `run_if_flag`     | CircleCI only: run the job only when the commit sets one of these [flags](/docs/configuration/#commit-flags).                                   |
