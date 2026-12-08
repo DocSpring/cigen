@@ -37,7 +37,7 @@ Usage: cigen validate [OPTIONS]
 
 Options:
   -c, --config <CONFIG>      The config: a cigen.yml file or a .cigen/ directory (found in --base-dir by default)
-      --base-dir <BASE_DIR>  The project root, where input patterns, step paths and module files are looked up [default: .]
+      --base-dir <BASE_DIR>  The project root, where input patterns, step paths and module files are looked up (default: the folder that holds the config, as for generate)
       --format <FORMAT>      Output format [default: text] [possible values: text, json]
   -v, --verbose...           Enable verbose output (use -vv for debug output)
   -h, --help                 Print help

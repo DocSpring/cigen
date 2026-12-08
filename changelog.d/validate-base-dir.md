@@ -1,5 +1,7 @@
 ### Commands
 
-- `cigen validate` looks every file up in `--base-dir` (default: the current directory), as `explain`, `hash` and
-  `replay` do, and finds the config there without `--config`. It used the config's folder, so a config kept outside
-  the repository saw no files: every exclude was said to remove nothing, and modules couldn't find their files.
+- `cigen validate --base-dir <dir>` checks a config against another folder than the one that holds it: a config kept
+  outside the repository it describes is checked with `cigen validate --config ../trial/cigen.yml --base-dir .`.
+  Without it, such a config saw no files, so every exclude was said to remove nothing; `validate` now says so and gives
+  that command (code `validate_base_dir`). The default is unchanged: the folder that holds the config, as for
+  `generate`.

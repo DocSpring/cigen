@@ -1,5 +1,6 @@
 //! `cigen validate`: load the config and report every problem in it.
 
+use super::generate::project_root;
 use super::report::{OutputFormat, print_json};
 use anyhow::{Context, Result};
 use cigen::config::{ConfigErrors, find, load_for};
@@ -15,8 +16,9 @@ pub struct ValidateArgs {
     pub config: Option<PathBuf>,
 
     /// The project root, where input patterns, step paths and module files are looked up
-    #[arg(long = "base-dir", default_value = ".")]
-    pub base_dir: PathBuf,
+    /// (default: the folder that holds the config, as for generate)
+    #[arg(long = "base-dir")]
+    pub base_dir: Option<PathBuf>,
 
     /// Output format
     #[arg(long, value_enum, default_value_t = OutputFormat::Text)]
@@ -35,18 +37,34 @@ struct Report<'a> {
 /// Returns whether the config is valid. Errors in text form go to stderr through the caller,
 /// like every other command's config errors; JSON goes to stdout either way.
 pub fn validate_command(args: ValidateArgs) -> Result<bool> {
-    // Every file is looked up in `--base-dir`, as `explain`, `hash` and `replay` look them up,
-    // wherever the config is (#379): a config outside the repository still names repository
-    // paths. A relative `--config` is in `--base-dir` too, as for those commands.
-    let root = args.base_dir.as_path();
-    let path = match args.config {
-        Some(path) => Ok(path),
-        None => find(root).map_err(ConfigErrors::from),
+    // validate predicts generate, so files are looked up in the project generate writes for: the
+    // folder that holds the config. `--base-dir` overrides it, for a config kept outside the
+    // repository it describes (#379), and then a relative `--config` is read inside it, as
+    // `explain` and `hash` read theirs.
+    let base_dir = args.base_dir.as_deref();
+    let (path, config_path) = match args.config {
+        Some(path) => {
+            let resolved = base_dir.map_or_else(|| path.clone(), |dir| in_base_dir(dir, &path));
+            (Ok(path), Some(resolved))
+        }
+        None => match find(base_dir.unwrap_or(Path::new("."))) {
+            Ok(found) => (Ok(found.clone()), Some(found)),
+            Err(error) => (Err(ConfigErrors::from(error)), None),
+        },
     };
+    let root = match (base_dir, &config_path) {
+        (Some(dir), _) => dir.to_path_buf(),
+        (None, Some(config)) => project_root(config),
+        (None, None) => PathBuf::from("."),
+    };
+    let root = root.as_path();
     let result = path
         .as_ref()
         .map_err(Clone::clone)
-        .and_then(|path| load_for(&in_base_dir(root, path), root).map(|config| (path, config)))
+        .and_then(|path| {
+            let config = config_path.as_deref().unwrap_or(path);
+            load_for(config, root).map(|config| (path, config))
+        })
         .and_then(|(path, config)| {
             let refused = cigen::orchestrator::after_checks::check_providers(&config, root);
             if refused.is_empty() {
@@ -116,10 +134,17 @@ pub fn validate_command(args: ValidateArgs) -> Result<bool> {
                             message: message.clone(),
                         }),
                 )
-                .collect()
+                .collect::<Vec<_>>()
         }
         Err(_) => Vec::new(),
     };
+    let mut warnings = warnings;
+    if base_dir.is_none()
+        && let Some(config) = &config_path
+        && let Some(hint) = base_dir_hint(config, root, &warnings)
+    {
+        warnings.push(hint);
+    }
     let result = result.map(|(_, config)| (config.jobs.len(), config.workflows.len()));
     match args.format {
         OutputFormat::Json => {
@@ -156,3 +181,31 @@ fn in_base_dir(base_dir: &Path, path: &Path) -> PathBuf {
         base_dir.join(path)
     }
 }
+
+/// The hint for a config kept outside the current directory whose excludes, looked up in its
+/// own folder, remove nothing: it may describe the repository here (#379), which `--base-dir .`
+/// names.
+fn base_dir_hint(
+    config: &Path,
+    root: &Path,
+    warnings: &[cigen::report::Warning],
+) -> Option<cigen::report::Warning> {
+    let excludes = warnings
+        .iter()
+        .any(|warning| warning.code == cigen::hashing::excludes::CODE);
+    let here = std::env::current_dir().ok()?;
+    let project = std::fs::canonicalize(root).ok()?;
+    (excludes && !project.starts_with(&here)).then(|| cigen::report::Warning {
+        code: BASE_DIR_HINT.to_string(),
+        message: format!(
+            "the config is outside the current directory, so its files were looked up in `{}`, \
+             the folder that holds it, where `generate` would write; if it describes the \
+             repository here, run `cigen validate --config {} --base-dir .`",
+            root.display(),
+            config.display()
+        ),
+    })
+}
+
+/// The hint's code, stable for `--format json`.
+const BASE_DIR_HINT: &str = "validate_base_dir";
