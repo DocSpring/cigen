@@ -1877,7 +1877,7 @@ What the code does today, checked against the code in December 2026. Where cigen
    `--compress-program`, `find -exec`, `-execdir`, `-ok` or `-okdir` but a confined delete (#434,
    `strict/deletes.rs`: start paths relative and literal, no `..`, no `-L`/`-H`/`-follow`, only name, path, type and
    depth tests (a quoted glob allowed as `-name`, `-iname`, `-path` or `-ipath`'s pattern; an unquoted one, which
-   `Word.globs` marks, still refused), `-delete`, and each `-exec`/`-execdir` exactly `rm [delete options] {} +` or
+   `Word.glob` marks, still refused; `strict/patterns.rs` reads the pattern), `-delete`, and each `-exec`/`-execdir` exactly `rm [delete options] {} +` or
    `;`; a lone `{}` lexes as a word, not in PowerShell, and a lone `\;` as the word `;`; tested by `strict/tests/review434.rs` and `tests/find_deletes.rs`),
    `run-parts`, `parallel`, and any `xargs` but `xargs [-0] [-r] [-n N] rustfmt` and that delete, each wherever it stands in a command,
    so behind a wrapper too), a function named like a command cigen trusts (`cat() { xargs sh; }`, `xargs() { sh; }`, or
