@@ -75,7 +75,16 @@ fn validate_job(job_id: &str, job: &Job, errors: &mut Vec<ConfigError>) {
         let Step::Modules { modules } = step else {
             continue;
         };
-        let index_text = index.to_string();
+        // A step a command put in is shown at the job's step that called the command.
+        let through = job.inlined_markers.get(&index);
+        let index_text = through.map_or(index, |(_, call)| *call).to_string();
+        let (by, this_step) = match through {
+            Some((command, _)) => (
+                format!(" (through command `{command}`)"),
+                format!("command `{command}`'s `- modules:` step"),
+            ),
+            None => (String::new(), "this step".to_string()),
+        };
         let at = [
             "workflows",
             workflow,
@@ -102,7 +111,7 @@ fn validate_job(job_id: &str, job: &Job, errors: &mut Vec<ConfigError>) {
         };
         if names.is_empty() {
             errors.push(error(
-                format!("job `{job_id}` has a `- modules:` step that names no module"),
+                format!("job `{job_id}` has a `- modules:` step{by} that names no module"),
                 "Name the modules to place here (`- modules: [ruby]`), or `- modules: all`."
                     .to_string(),
             ));
@@ -110,12 +119,12 @@ fn validate_job(job_id: &str, job: &Job, errors: &mut Vec<ConfigError>) {
         for name in names {
             if !listed.contains(&name) {
                 errors.push(error(
-                    format!("job `{job_id}` places module `{name}`, which it doesn't list"),
-                    format!("List `{name}` under the job's `modules:`, or take it out of this step. Its modules: {}.", listed.join(", ")),
+                    format!("job `{job_id}` places module `{name}`{by}, which it doesn't list"),
+                    format!("List `{name}` under the job's `modules:`, or take it out of {this_step}. Its modules: {}.", listed.join(", ")),
                 ));
             } else if placed.insert(name, index).is_some() {
                 errors.push(error(
-                    format!("job `{job_id}` places module `{name}` twice"),
+                    format!("job `{job_id}` places module `{name}` twice{by}"),
                     format!("Place `{name}` with one `- modules:` step."),
                 ));
             }

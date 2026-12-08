@@ -2,13 +2,20 @@
 //! parameters filled in, before the job's modules are placed: the modules a job lists differ from
 //! job to job, so such a command can't be one shared CircleCI command. Every other command stays
 //! as it was written, rendered by its provider. Commands are filled as the GitHub provider fills
-//! them (`<< parameters.x >>`, a whole-value template keeping its type), and checked first: a
-//! parameter the command doesn't declare, or a required one not given, fails naming the command
-//! and the job before anything is put in.
+//! them (`<< parameters.x >>`, a whole-value template keeping its type), with CircleCI's rules
+//! (its `\<<` escape kept for the provider) when the config generates for CircleCI. Each call is
+//! checked first: a parameter the command doesn't declare, a required one not given, or a value
+//! its type doesn't allow fails naming the command and the job before anything is put in. A call
+//! inlining can't put in (nested in another step, or not `- name` / `- name: {…}`) is refused,
+//! since the command is no longer defined for it to call.
+
+mod nested;
+mod resolve;
 
 use super::{ConfigError, ErrorCode};
 use crate::schema::{CigenConfig, CommandDefinition, Step};
 use crate::templates::{self, Rules};
+use resolve::{resolve, shown};
 use serde_yaml::{Mapping, Value};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -26,23 +33,17 @@ pub(super) fn inline(config: &mut CigenConfig) -> Vec<ConfigError> {
     }
     let mut errors = Vec::new();
     for (name, command) in &config.commands {
-        for called in command
-            .steps
-            .iter()
-            .filter_map(|step| call(step).map(|(called, _)| called))
-        {
-            if placing.contains(&called) {
-                errors.push(
-                    ConfigError::new(
-                        ErrorCode::ModulePlacement,
-                        format!("command `{name}` uses command `{called}`, which has a `- modules:` step"),
-                    )
-                    .at(&["commands", name, "steps"])
-                    .suggest(format!(
-                        "Use `{called}` in a job's own `steps:`: cigen puts its steps, with the job's modules, into the job."
-                    )),
-                );
-            }
+        if let Some(called) = nested::called(&command.steps, &placing) {
+            errors.push(
+                ConfigError::new(
+                    ErrorCode::ModulePlacement,
+                    format!("command `{name}` uses command `{called}`, which has a `- modules:` step"),
+                )
+                .at(&["commands", name, "steps"])
+                .suggest(format!(
+                    "Use `{called}` in a job's own `steps:`: cigen puts its steps, with the job's modules, into the job."
+                )),
+            );
         }
     }
     let commands: BTreeMap<String, CommandDefinition> = placing
@@ -54,6 +55,15 @@ pub(super) fn inline(config: &mut CigenConfig) -> Vec<ConfigError> {
                 .map(|command| (name.clone(), command))
         })
         .collect();
+    let circleci = config
+        .providers
+        .iter()
+        .any(|provider| provider == "circleci");
+    let rules = if circleci {
+        Rules::CircleCi
+    } else {
+        Rules::GitHub
+    };
     for (job_id, job) in &mut config.jobs {
         let workflow = job.workflow.clone().unwrap_or_default();
         let lists_modules = !job.modules.is_empty();
@@ -61,9 +71,13 @@ pub(super) fn inline(config: &mut CigenConfig) -> Vec<ConfigError> {
         for (index, step) in std::mem::take(&mut job.steps).into_iter().enumerate() {
             let Some((name, given)) = call(&step).filter(|(name, _)| commands.contains_key(name))
             else {
+                if let Some(called) = nested::called(std::slice::from_ref(&step), &placing) {
+                    errors.push(left_in(job_id, called, &workflow, index));
+                }
                 steps.push(step);
                 continue;
             };
+            let call_index = index;
             let index = index.to_string();
             let at = [
                 "workflows",
@@ -87,8 +101,16 @@ pub(super) fn inline(config: &mut CigenConfig) -> Vec<ConfigError> {
                 );
                 continue;
             }
-            match expand(&name, &commands[&name], &given) {
-                Ok(inlined) => steps.extend(inlined),
+            match expand(&name, &commands[&name], &given, circleci, rules) {
+                Ok(inlined) => {
+                    for step in inlined {
+                        if is_marker(&step) {
+                            job.inlined_markers
+                                .insert(steps.len(), (name.clone(), call_index));
+                        }
+                        steps.push(step);
+                    }
+                }
                 Err(message) => errors.push(
                     ConfigError::new(
                         ErrorCode::InvalidValue,
@@ -101,6 +123,23 @@ pub(super) fn inline(config: &mut CigenConfig) -> Vec<ConfigError> {
         job.steps = steps;
     }
     errors
+}
+
+/// A call of a command with `- modules:` that isn't one of the job's own steps written
+/// `- name` or `- name: { … }`.
+fn left_in(job_id: &str, called: &str, workflow: &str, index: usize) -> ConfigError {
+    let index = index.to_string();
+    ConfigError::new(
+        ErrorCode::ModulePlacement,
+        format!(
+            "job `{job_id}` uses command `{called}`, which has a `- modules:` step, in a form cigen \
+             can't put into the job: nested in another step, or with a value that isn't a mapping"
+        ),
+    )
+    .at(&["workflows", workflow, "jobs", job_id, "steps", index.as_str()])
+    .suggest(format!(
+        "Call `{called}` as one of the job's own steps, `- {called}` or `- {called}: {{ parameter: value }}`."
+    ))
 }
 
 fn is_marker(step: &Step) -> bool {
@@ -125,8 +164,14 @@ fn call(step: &Step) -> Option<(String, Mapping)> {
 }
 
 /// The command's steps for one call, its parameters filled in.
-fn expand(name: &str, command: &CommandDefinition, given: &Mapping) -> Result<Vec<Step>, String> {
-    let values = resolve(command, given)?;
+fn expand(
+    name: &str,
+    command: &CommandDefinition,
+    given: &Mapping,
+    circleci: bool,
+    rules: Rules,
+) -> Result<Vec<Step>, String> {
+    let values = resolve(command, given, circleci)?;
     command
         .steps
         .iter()
@@ -135,7 +180,7 @@ fn expand(name: &str, command: &CommandDefinition, given: &Mapping) -> Result<Ve
                 return Ok(step.clone());
             }
             let mut value = serde_yaml::to_value(step).map_err(|error| error.to_string())?;
-            substitute(&mut value, &values)?;
+            substitute(&mut value, &values, rules)?;
             serde_yaml::from_value(value).map_err(|error| {
                 format!("a step of command `{name}` can't be read once filled in: {error}")
             })
@@ -143,90 +188,46 @@ fn expand(name: &str, command: &CommandDefinition, given: &Mapping) -> Result<Ve
         .collect()
 }
 
-/// The value of each parameter the command declares, for one call.
-fn resolve(
-    command: &CommandDefinition,
-    given: &Mapping,
-) -> Result<BTreeMap<String, Value>, String> {
-    for key in given.keys() {
-        let key = key.as_str().unwrap_or_default();
-        if !command.parameters.contains_key(key) {
-            let declared: Vec<&str> = command.parameters.keys().map(String::as_str).collect();
-            return Err(format!(
-                "it has no parameter `{key}` (it declares: {})",
-                if declared.is_empty() {
-                    "none".to_string()
-                } else {
-                    declared.join(", ")
-                }
-            ));
-        }
-    }
-    let mut values = BTreeMap::new();
-    for (parameter, declared) in &command.parameters {
-        if declared.parameter_type.as_deref() == Some("steps") {
-            return Err(format!(
-                "its parameter `{parameter}` takes steps, which a command with `- modules:` can't"
-            ));
-        }
-        let value = match (given.get(parameter.as_str()), &declared.default) {
-            (Some(value), _) | (None, Some(value)) => value.clone(),
-            (None, None) => {
-                return Err(format!(
-                    "it needs a value for parameter `{parameter}`, which has no default"
-                ));
-            }
-        };
-        if matches!(value, Value::Sequence(_) | Value::Mapping(_) | Value::Null) {
-            return Err(format!(
-                "parameter `{parameter}` must be a string, number or boolean"
-            ));
-        }
-        if let Some(Value::Sequence(allowed)) = declared.extra.get("enum")
-            && !allowed.contains(&value)
-        {
-            return Err(format!(
-                "parameter `{parameter}` must be one of {allowed:?}"
-            ));
-        }
-        values.insert(parameter.clone(), value);
-    }
-    Ok(values)
-}
-
 /// `value` with each `<< parameters.x >>` filled in. A string that's only a template takes the
 /// value itself, so `true` stays a boolean. Other templates (`<< pipeline.x >>`) stay for the
-/// provider, and a parameter the command doesn't declare is an error.
-fn substitute(value: &mut Value, values: &BTreeMap<String, Value>) -> Result<(), String> {
+/// provider, and a parameter the command doesn't declare is an error. CircleCI's `\<<` escape
+/// is kept, for the provider to render as CircleCI does.
+fn substitute(
+    value: &mut Value,
+    values: &BTreeMap<String, Value>,
+    rules: Rules,
+) -> Result<(), String> {
     match value {
         Value::String(text) => {
-            if text.contains("\\<<") {
-                return Err(format!(
-                    "its step text `{text}` escapes `<<` (`\\<<`), which cigen can't put into a job unchanged"
-                ));
-            }
             if let Some(whole) = whole_parameter(text).and_then(|name| values.get(name)) {
                 *value = whole.clone();
                 return Ok(());
             }
-            *text = templates::fill(text, Rules::GitHub, |inner| {
+            // `fill` drops an escape's backslash; the provider needs it, so it's put back.
+            const KEPT: &str = "\u{0}cigen-escaped\u{0}";
+            let kept = match rules {
+                Rules::CircleCi => text.replace("\\<<", KEPT),
+                Rules::GitHub => text.clone(),
+            };
+            let filled = templates::fill(&kept, rules, |inner| {
                 match inner.strip_prefix("parameters.") {
                     Some(name) => values
                         .get(name)
-                        .map(scalar_text)
+                        .map(shown)
                         .ok_or_else(|| format!("`<< {inner} >>` isn't one of its parameters")),
                     None => Ok(format!("<< {inner} >>")),
                 }
             })?;
+            *text = filled.replace(KEPT, "\\<<");
         }
         Value::Sequence(items) => {
             for item in items {
-                substitute(item, values)?;
+                substitute(item, values, rules)?;
             }
         }
         Value::Mapping(mapping) => {
             for (_, item) in mapping.iter_mut() {
-                substitute(item, values)?;
+                substitute(item, values, rules)?;
             }
         }
         _ => {}
@@ -240,13 +241,4 @@ fn whole_parameter(text: &str) -> Option<&str> {
         .strip_suffix(">>")?
         .trim()
         .strip_prefix("parameters.")
-}
-
-fn scalar_text(value: &Value) -> String {
-    match value {
-        Value::String(text) => text.clone(),
-        Value::Bool(flag) => flag.to_string(),
-        Value::Number(number) => number.to_string(),
-        _ => String::new(),
-    }
 }

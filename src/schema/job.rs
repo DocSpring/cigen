@@ -134,6 +134,11 @@ pub struct Job {
     #[serde(skip)]
     pub template_origins: Vec<super::template::TemplateOrigin>,
 
+    /// Each `- modules:` step a command put into `steps` (set by the loader, #436): its index
+    /// there, the command, and the index of the job's step that called it, for errors
+    #[serde(skip)]
+    pub inlined_markers: std::collections::BTreeMap<usize, (String, usize)>,
+
     /// Workflow this job belongs to (set by the loader)
     #[serde(skip)]
     pub workflow: Option<String>,

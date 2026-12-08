@@ -105,9 +105,13 @@ workflows:
 ```
 
 Each job's modules differ, so cigen puts such a command's steps into each job that uses it, its parameters filled in,
-rather than rendering it as a CircleCI command; a command without the marker stays one. A parameter the command doesn't
-declare, or a required one the job doesn't give, is an error naming the command and the job. A job that uses it must
-list modules, and another command can't use it.
+rather than rendering it as a CircleCI command; a command without the marker stays one. Each call's values are checked
+first, and an error names the command and the job: a parameter the command doesn't declare, a required one the job
+doesn't give, or a value its `type` (`boolean`, `integer`, `string`, `env_var_name`) or `enum` doesn't allow. Such a
+command can't take a `type: steps` parameter. A job that uses it must list modules, and must call it as one of its own
+steps (`- setup` or `- setup: { drop: tmp }`), not inside a `when:`; another command can't use it. On CircleCI, write
+`\<<` for a literal `<<` in its steps (a here-doc), as in any CircleCI command; a value passed to it can't hold a bare
+`<<`, which CircleCI would read as a template once it's in the job.
 
 A module's setup runs where it's placed, so the job's steps before the marker run without it. Place `services` (which
 waits for its containers) and a toolchain module (`node`, `ruby`, `rust`) before the steps that use them: with
