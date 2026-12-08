@@ -43,6 +43,9 @@ impl Simulator {
         kept: &BTreeMap<String, JobReport>,
     ) -> Result<RunReport> {
         let mut reports: BTreeMap<String, JobReport> = BTreeMap::new();
+        if attempt > 1 {
+            self.db.reopen_run(run_id)?;
+        }
         let github = origin.event.github_context(
             "",
             run_id,

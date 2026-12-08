@@ -8,12 +8,15 @@
 
 mod actions;
 mod api;
+mod api_query;
+mod api_runs;
 mod artifacts;
 mod attempt;
 mod cache;
 mod checks;
 mod circleci;
 mod db;
+mod db_runs;
 mod environments;
 mod event;
 pub mod expr;
@@ -49,7 +52,7 @@ pub use db::CacheEvent;
 pub use event::Event;
 pub use oidc::{CircleciOidcClaims, OidcClaims, OidcGrant, OidcProvider};
 pub use report::{JobReport, Outcome, RunReport, StepReport};
-pub use sim::Simulator;
+pub use sim::{Simulator, TokenDefault};
 
 /// Writes `text` to `path` as an executable file, from a child process.
 ///

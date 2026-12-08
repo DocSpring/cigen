@@ -9,6 +9,12 @@ use anyhow::Result;
 use std::path::{Path, PathBuf};
 
 impl Simulator {
+    /// The repository's default token permissions (restricted unless a test says otherwise).
+    pub fn default_token_permissions(&mut self, default: crate::TokenDefault) -> &mut Self {
+        self.token_default = default;
+        self
+    }
+
     /// Places `source` at `destination` (relative to the workspace) after every checkout.
     pub fn provide_file(&mut self, destination: &str, source: impl AsRef<Path>) -> &mut Self {
         self.files

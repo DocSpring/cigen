@@ -50,8 +50,8 @@ pub struct Job {
     /// Whether the job may request an OIDC token (`id-token: write`, its own or the workflow's).
     pub id_token: bool,
     /// Whether the job's token may read the Actions API (`actions: read`, its own or the
-    /// workflow's; GitHub's permissive default without either).
-    pub actions_read: bool,
+    /// workflow's), or `None` when neither sets `permissions`: the repository's default decides.
+    pub actions_read: Option<bool>,
     pub steps: Vec<Step>,
     /// The job's service containers, by id. mockci starts none.
     pub services: BTreeMap<String, Service>,
@@ -122,7 +122,7 @@ pub fn parse(text: &str) -> Result<Workflow> {
         bail!("workflow has no `jobs:` mapping");
     };
     let workflow_id_token = grants_id_token(root.get("permissions"))?.unwrap_or(false);
-    let workflow_actions_read = grants_actions_read(root.get("permissions"))?.unwrap_or(true);
+    let workflow_actions_read = grants_actions_read(root.get("permissions"))?;
     let workflow_defaults = rules::run_defaults(&root).context("in the workflow's `defaults`")?;
     let mut jobs = BTreeMap::new();
     for (id, job) in jobs_map {
@@ -134,7 +134,7 @@ pub fn parse(text: &str) -> Result<Workflow> {
             .unwrap_or(workflow_id_token);
         parsed.actions_read = grants_actions_read(job.get("permissions"))
             .with_context(|| format!("in job `{id}`"))?
-            .unwrap_or(workflow_actions_read);
+            .or(workflow_actions_read);
         // GitHub takes the most specific `defaults.run`: the job's, then the workflow's, for each
         // key on its own.
         parsed.shell = parsed.shell.or_else(|| workflow_defaults.shell.clone());
@@ -228,28 +228,15 @@ fn parse_job(id: &str, job: &Yaml) -> Result<Job> {
         outputs: string_map(map, "outputs")?,
         shell: defaults.shell,
         working_directory: defaults.working_directory,
-        continue_on_error: job_continue_on_error(map)?,
+        continue_on_error: rules::job_continue_on_error(map)?,
         timeout_minutes: rules::timeout_minutes(map)?,
         strategy,
         id_token: false,
-        actions_read: true,
+        actions_read: None,
         steps,
         services: services::parse(map)?,
         environment: rules::environment(map)?,
     })
-}
-
-/// A job's `continue-on-error`. GitHub takes an expression too, most often one that reads the
-/// matrix (`${{ matrix.experimental }}`) so that some entries may fail; mockci takes only true or
-/// false.
-fn job_continue_on_error(map: &Mapping) -> Result<bool> {
-    match map.get("continue-on-error") {
-        Some(Yaml::String(text)) if text.contains("${{") => bail!(
-            "mockci doesn't evaluate an expression in a job's `continue-on-error` (`{text}`), such \
-             as one that lets some entries of a GitHub matrix fail: write true or false"
-        ),
-        _ => optional_bool(map, "continue-on-error"),
-    }
 }
 
 pub(crate) fn parse_step(index: usize, step: &Yaml) -> Result<Step> {

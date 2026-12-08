@@ -83,9 +83,23 @@ pub(crate) fn download(with: &BTreeMap<String, String>, ctx: &JobContext) -> Res
         .into_iter()
         .find(|dir| target.starts_with(dir))
         .unwrap_or(&ctx.workspace);
-    // Another run's artifact: with that run's id and a token that may read the Actions API.
-    if let Some(run_id) = with.get("run-id").filter(|id| !id.trim().is_empty()) {
-        return from_run(run_id.trim(), name, with, ctx, &target, root);
+    // As the action does: with a `github-token` it goes through the Actions API for the run
+    // `run-id` names (`github.run_id` when left out), so the token must read Actions; without
+    // one it ignores `run-id` and `repository` and reads the current run.
+    let token = with.get("github-token").map_or("", |token| token.trim());
+    if !token.is_empty() {
+        let run_id = with
+            .get("run-id")
+            .map_or_else(|| ctx.run_id.to_string(), |id| id.trim().to_string());
+        return from_run(&run_id, name, token, with, ctx, &target, root);
+    }
+    if let Some(run_id) = with
+        .get("run-id")
+        .filter(|id| !id.trim().is_empty() && id.trim() != ctx.run_id.to_string())
+    {
+        bail!(
+            "actions/download-artifact ignores `run-id: {run_id}` without a `github-token` and downloads from the current run instead; give it `github-token`, or drop `run-id`"
+        );
     }
     // An empty name (GitHub trims inputs) downloads every artifact of the run, each into a
     // folder of its own, and passes when there are none.
@@ -116,11 +130,14 @@ pub(crate) fn download(with: &BTreeMap<String, String>, ctx: &JobContext) -> Res
     Ok(ActionResult::ok(format!("downloaded artifact {name}")))
 }
 
-/// Downloads the artifact `name` that run `run_id` uploaded, from its latest attempt that did.
-/// The action needs `github-token` for another run, and the token needs `actions: read`.
+/// Downloads through the Actions API, as the action does with a `github-token`: the artifact
+/// `name` that run `run_id` uploaded, from its latest attempt that did. The token needs
+/// `actions: read`, and a `run-id` that isn't a number (an empty one too) fails the step, as
+/// the action's `parseInt` does.
 fn from_run(
     run_id: &str,
     name: &str,
+    token: &str,
     with: &BTreeMap<String, String>,
     ctx: &JobContext,
     target: &Path,
@@ -132,12 +149,16 @@ fn from_run(
     {
         bail!("mockci has one repository, mockci/repo: it can't download from another");
     }
-    let token = with.get("github-token").map_or("", |token| token.trim());
+    if name.trim().is_empty() {
+        bail!(
+            "mockci doesn't model downloading every artifact of a run through the API (`github-token` with no `name`)"
+        );
+    }
     match ctx.sim.api.can_read(token) {
         None => {
-            return Ok(ActionResult::failed(format!(
-                "Unable to download artifact(s): `run-id: {run_id}` needs a `github-token` that is valid"
-            )));
+            return Ok(ActionResult::failed(
+                "Unable to download artifact(s): Bad credentials".to_string(),
+            ));
         }
         Some(false) => {
             return Ok(ActionResult::failed(
@@ -152,9 +173,15 @@ fn from_run(
             "Unable to download artifact(s): `run-id: {run_id}` isn't a run id"
         )));
     };
-    let Some(attempt) = ctx.sim.db.artifact_attempt(run, u32::MAX, name)? else {
+    // The current run's artifacts so far; another run's from any attempt.
+    let up_to = if run == ctx.run_id {
+        ctx.attempt
+    } else {
+        u32::MAX
+    };
+    let Some(attempt) = ctx.sim.db.artifact_attempt(run, up_to, name)? else {
         return Ok(ActionResult::failed(format!(
-            "Unable to download artifact(s): Artifact not found for name: {name}"
+            "Unable to download artifact(s): Artifact not found for name: {name}. Please ensure that your artifact is not expired and the artifact was uploaded using a compatible version of toolkit/upload-artifact"
         )));
     };
     let source = ctx
