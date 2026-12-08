@@ -143,7 +143,7 @@ impl Parser<'_> {
             self.check_exports(&words, at)?;
             self.check_substitutions(&words, &redirects, at)?;
             self.check_background_write(None, &[], &redirects, at)?;
-            self.record_written(None, &[], &redirects, None);
+            self.record_written(None, &[], &redirects, None, at)?;
             self.record_substituted(words.iter().chain(redirects.iter().map(|r| &r.target)), at)?;
             self.moves.push(Move::Command);
             return Ok(());

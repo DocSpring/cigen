@@ -7,7 +7,11 @@ impl Lexer<'_> {
     /// A redirection: its operator, then its target word unless the operator names a
     /// descriptor (`>&2`). Here-docs, here-strings and process substitutions are refused: where
     /// a here-doc's body ends is something bash and a reader disagree on.
-    pub(super) fn redirect(&mut self, at: usize) -> Result<Option<Token>, (Why, usize)> {
+    pub(super) fn redirect(
+        &mut self,
+        at: usize,
+        descriptor_number: Option<char>,
+    ) -> Result<Option<Token>, (Why, usize)> {
         let rest = self.rest();
         if rest.starts_with("<<<") {
             return Err((Why::HereString, at));
@@ -61,6 +65,10 @@ impl Lexer<'_> {
                 target,
                 reads: operator == "<" || operator == "<>",
                 writes: !matches!(operator, "<" | "<&"),
+                stdin: match descriptor_number {
+                    Some(number) => number == '0',
+                    None => operator.starts_with('<'),
+                },
             }),
             at,
         }))

@@ -105,6 +105,13 @@ impl Parser<'_> {
         {
             return Err((Why::ConfigDirectory, at));
         }
+        // A copy, link or download into a program's settings writes what cigen didn't see, and
+        // a later step may run the program: refused wherever it is in the step.
+        if args.iter().any(|word| {
+            super::system::holds_settings(word.text.trim_start_matches("--target-directory="))
+        }) {
+            return Err((Why::SystemSettings, at));
+        }
         if self.unseen_write.is_none() {
             self.unseen_write = Some(why);
         }
@@ -135,7 +142,7 @@ impl Parser<'_> {
         } else {
             super::system::printed(program, given)
         };
-        self.record_written(Some(program), given, redirects, printed.as_deref());
+        self.record_written(Some(program), given, redirects, printed.as_deref(), at)?;
         // What it prints goes down a pipe unless a redirection takes it.
         self.printed = printed
             .filter(|_| !redirects.iter().any(|r| r.writes))

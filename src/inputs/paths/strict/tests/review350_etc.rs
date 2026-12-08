@@ -7,6 +7,9 @@ use super::{moves, refused};
 /// Why a command after a write a program may read is refused.
 const WRITE: &str = "a command after a write to a file a program may read";
 
+/// Why a write to apt's or dockerd's settings is refused, wherever it is in the step (#410).
+const SETTINGS: &str = "a write to a program's settings";
+
 /// `write`, then a command that reads the file it wrote.
 fn then_apt(write: &str) -> String {
     format!("{write}\nsudo apt-get update && sudo apt-get install -y jq")
@@ -55,7 +58,7 @@ fn apt_conf_keys_that_name_a_program_are_refused() {
         "echo 'Acquire::Retries \"x.sh\";' | sudo tee /etc/apt/apt.conf.d/99x",
         "echo 'Acquire::http::Proxy \"http://127.0.0.1:8000/\";' | sudo tee /etc/apt/apt.conf.d/99x",
     ] {
-        refused_because(&then_apt(write), WRITE);
+        refused_because(&then_apt(write), SETTINGS);
     }
 }
 
@@ -76,7 +79,7 @@ fn sources_and_mirrors_only_name_remote_repositories() {
         "printf 'http://127.0.0.1:8000/\\n' | sudo tee /etc/apt/apt-mirrors.txt",
         "printf 'https://x.example.com/\\tpriority:x\\n' | sudo tee /etc/apt/apt-mirrors.txt",
     ] {
-        refused_because(&then_apt(write), WRITE);
+        refused_because(&then_apt(write), SETTINGS);
     }
 }
 
@@ -89,7 +92,7 @@ fn daemon_json_keys_that_name_a_program_or_path_are_refused() {
         "echo '{\"log-driver\": \"./x\"}' | sudo tee /etc/docker/daemon.json",
         "echo '[]' | sudo tee /etc/docker/daemon.json",
     ] {
-        refused_because(&then_apt(write), WRITE);
+        refused_because(&then_apt(write), SETTINGS);
     }
 }
 
@@ -106,12 +109,12 @@ fn content_cigen_doesnt_see_in_full_is_refused() {
         "{ cat ci/x; printf 'Acquire::Retries \"3\";'; } | sudo tee /etc/apt/apt.conf.d/99x",
         "sudo tee /etc/apt/apt.conf.d/99x < ci/x",
     ] {
-        refused_because(&then_apt(write), WRITE);
+        refused_because(&then_apt(write), SETTINGS);
     }
-    // The copy #350 tried writes what cigen didn't see.
+    // The copy #350 tried writes what cigen didn't see, refused at the copy (#410).
     refused_because(
         &then_apt("sudo cp /tmp/apt-mirrors.txt /etc/apt/apt-mirrors.txt"),
-        "a command after a copy",
+        SETTINGS,
     );
 }
 

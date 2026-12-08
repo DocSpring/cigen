@@ -1674,9 +1674,14 @@ What the code does today, checked against the code in December 2026. Where cigen
    follows no option and holds no `..` (`strict/patterns.rs`); and a write to `/etc/hosts` or
    `/etc/apt/preferences.d/<name>` with any content, or to `/etc/apt/apt.conf.d/<name>`,
    `/etc/apt/sources.list.d/<name>.list`, `/etc/apt/apt-mirrors.txt` or `/etc/docker/daemon.json` with content cigen
-   reads in full (`printf` or `echo` of literal words into a redirection, or piped into `tee` or `sudo tee`) and allows
-   key by key and line by line (`strict/system.rs`, `strict/system/keys.rs`). Each refusal is a `Why` (`strict/why.rs`),
-   and the warning gives its hint, a spelling the grammar reads (`strict/hints.rs`): `strict/tests/hints.rs` checks a
+   reads in full (`printf` or `echo` of literal words into a redirection, or piped into `tee` or `sudo tee` with no
+   input redirection of its own) and allows key by key and line by line (`strict/system.rs`, `strict/system/keys.rs`).
+   Any other write to those four, a copy into them or their directories included, is refused where it stands, even as
+   a step's last command, since a later step may run apt or dockerd (`SystemSettings`). A path word holding a backslash
+   is hashed both as bash reads it (a character of the name) and as Windows does (a separator), and a whole shell word
+   is a name too, so a quoted name with a space is hashed (`paths::readings`, `steps/text.rs`). Each refusal is a `Why`
+   (`strict/why.rs`), and the warning gives its hint, a spelling the grammar reads (`strict/hints.rs`):
+   `strict/tests/hints.rs` checks a
    refused line and the hint's example for every reason, and `tests/strict_hints_hashed.rs` that each file a hint names
    is hashed. The raw-text check (move words even split by quotes, `$'…'`, `/dev/stdin`, the directory options of `env`,
    `make`, `git`, `pnpm`, `docker` and `podman`) is an extra refusal only: it never places a step. PowerShell and cmd

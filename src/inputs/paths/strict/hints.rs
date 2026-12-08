@@ -4,7 +4,8 @@
 
 use super::why::Why;
 
-const SCRIPT: &str = "Move these commands into a script file the step runs by name, which cigen hashes, as in \
+const SCRIPT: &str = "Move these commands into a script file the step runs by name, and add the files it runs or \
+                      reads to the job's `inputs`: cigen hashes the script's text, not what it runs, as in \
                       `bash ci/step.sh`.";
 
 const BASH: &str =
@@ -52,16 +53,19 @@ impl Why {
                  `$GITHUB_OUTPUT` or `$GITHUB_STEP_SUMMARY`; commit any other file instead of writing it (a \
                  program can read it without being told: `make` a `Makefile`, git `.git/config`); or put the write \
                  in a step of its own after the others, or with the commands after it in a script file the step \
-                 names, as in `bash ci/step.sh`."
+                 names and the files they read in the job's `inputs` (cigen hashes only the script's text), as in \
+                 `bash ci/step.sh`."
             }
             Why::AfterCopy => {
                 "Put the copy, download or extraction in a step of its own after the others, commit what it makes, \
-                 or move it and the commands after it into a script file the step names: cigen can't tell what a \
-                 program runs from what it brings in, as in `bash ci/step.sh`."
+                 or move it and the commands after it into a script file the step names, with what it copies or \
+                 runs in the job's `inputs` (cigen hashes only the script's text): cigen can't tell what a program \
+                 runs from what it brings in, as in `bash ci/step.sh`."
             }
             Why::AfterInline => {
                 "Put the `sed`, `awk` or one-line program in a step of its own after the others, or move it into \
-                 a script file the step names: it can write a file a later command runs, as in `bash ci/step.sh`."
+                 a script file the step names, with the files it reads in the job's `inputs`: it can write a file a \
+                 later command runs, as in `bash ci/step.sh`."
             }
             Why::SubstitutionAfterWrite => {
                 "Run the command substitution before the write, as in `echo \"$(git rev-parse HEAD)\" > out.log`."
@@ -69,6 +73,13 @@ impl Why {
             Why::RunsWritten => {
                 "Commit the script and name it in the step, instead of writing it and running it there, as in \
                  `sh tools/build.sh`."
+            }
+            Why::SystemSettings => {
+                "Write the settings with `printf` or `echo` of text written out, piped into `tee` (with `sudo` if \
+                 needed) with no other input: cigen reads that text and allows settings that run nothing. A copy \
+                 (`sudo cp ci/mirrors.txt /etc/apt/apt-mirrors.txt`) or other output is refused, since it could \
+                 make apt or dockerd run a program from the repository, as in \
+                 `echo 'deb http://archive.example.com/ubuntu noble main' | sudo tee /etc/apt/sources.list.d/a.list`."
             }
             Why::FunctionAfterWrite => {
                 "Write the files before defining the function, as in `echo x > out.log; f() { cat out.log; }; f`."

@@ -5,6 +5,7 @@
 //! don't move (see `compound`). Anything else is an error, so whatever the grammar can't read
 //! costs a run, never a skip.
 
+mod background;
 mod built;
 mod checks;
 mod compound;

@@ -15,10 +15,10 @@
 //! ([`super::written`]).
 
 mod keys;
+mod printed;
 
 use keys::Value;
-
-use super::lex::Word;
+pub(super) use printed::printed;
 
 /// The file `text` names when it is one of the system files above, written plainly.
 pub(super) fn listed(text: &str) -> Option<String> {
@@ -44,6 +44,38 @@ pub(super) fn listed(text: &str) -> Option<String> {
     (plain && !name.is_empty() && !name.starts_with('.')).then(|| text.to_string())
 }
 
+/// Whether a program reads the system file `path`'s content as settings that can make it run
+/// something (apt's configuration and sources, its mirror list, dockerd's), so a write to it is
+/// refused outright unless cigen saw what it writes and allows it, wherever it is in the step: a
+/// later step may run that program.
+pub(super) fn settings(path: &str) -> bool {
+    path.starts_with("/etc/apt/apt.conf.d/")
+        || path.starts_with("/etc/apt/sources.list.d/")
+        || path == "/etc/apt/apt-mirrors.txt"
+        || path == "/etc/docker/daemon.json"
+}
+
+/// Whether `text`, a path a copy, link or download may write to, is one of [`settings`] or a
+/// directory that holds one (`/etc/apt/`, `/etc`, `/`), with repeated and trailing `/` ignored.
+pub(super) fn holds_settings(text: &str) -> bool {
+    let mut path = String::new();
+    for c in text.chars() {
+        if !(c == '/' && path.ends_with('/')) {
+            path.push(c);
+        }
+    }
+    let path = path.trim_end_matches('/');
+    settings(path)
+        || matches!(
+            path,
+            "" | "/etc"
+                | "/etc/apt"
+                | "/etc/docker"
+                | "/etc/apt/apt.conf.d"
+                | "/etc/apt/sources.list.d"
+        )
+}
+
 /// Whether writing `content` (None: content cigen didn't see) to the system file `path` leaves
 /// every program alone.
 pub(super) fn harmless(path: &str, content: Option<&str>) -> bool {
@@ -64,68 +96,6 @@ pub(super) fn harmless(path: &str, content: Option<&str>) -> bool {
     } else {
         false
     }
-}
-
-/// What `name` with `args` prints when it's `printf` or `echo` of literal words, as bash runs
-/// it; None for anything else (an expansion, an escape or conversion this doesn't read).
-pub(super) fn printed(name: &str, args: &[Word]) -> Option<String> {
-    let visible = args
-        .iter()
-        .all(|word| !word.expands && !word.glob && !word.braced && word.expansions.is_empty());
-    if !visible {
-        return None;
-    }
-    let texts: Vec<&str> = args.iter().map(|word| word.text.as_str()).collect();
-    match name {
-        "printf" => printf(&texts),
-        "echo" => {
-            // `sh` may be dash, whose `echo` reads escapes: none is read.
-            let words: Vec<&str> = (texts.iter().copied())
-                .skip_while(|text| *text == "-n" || *text == "-E")
-                .collect();
-            if texts
-                .iter()
-                .any(|text| text.contains('\\') || *text == "-e")
-            {
-                return None;
-            }
-            let newline = if texts.contains(&"-n") { "" } else { "\n" };
-            Some(format!("{}{newline}", words.join(" ")))
-        }
-        _ => None,
-    }
-}
-
-/// `printf FORMAT ARG…` with `\n`, `\t`, `\\`, `%s` and `%%`, each `%s` taking one argument.
-fn printf(texts: &[&str]) -> Option<String> {
-    let (format, mut args) = texts.split_first()?;
-    if format.starts_with('-') {
-        return None;
-    }
-    let mut out = String::new();
-    let mut chars = format.chars();
-    while let Some(c) = chars.next() {
-        match c {
-            '\\' => out.push(match chars.next()? {
-                'n' => '\n',
-                't' => '\t',
-                '\\' => '\\',
-                _ => return None,
-            }),
-            '%' => match chars.next()? {
-                '%' => out.push('%'),
-                's' => {
-                    let (arg, rest) = args.split_first()?;
-                    out.push_str(arg);
-                    args = rest;
-                }
-                _ => return None,
-            },
-            c => out.push(c),
-        }
-    }
-    // Left over arguments run the format again.
-    args.is_empty().then_some(out)
 }
 
 /// Whether `value` is a plain word: letters, digits, `-` and `_`.
@@ -149,9 +119,10 @@ fn allowed(kind: Value, value: &str) -> bool {
     }
 }
 
-/// Whether `text` is an `http` or `https` URL whose host is a domain name: not `localhost`, not
-/// an address (a loopback or private one may be served from the checkout), with no user part,
-/// and with nothing but path characters after it.
+/// Whether `text` is an `http` or `https` URL whose host is a domain name (not `localhost` or an
+/// address), with no user part, and with nothing but path characters after it. This keeps the
+/// lines plain; it doesn't keep apt off the runner itself, since `/etc/hosts` takes any name.
+/// apt checks a repository's signatures, so a source can't add packages it doesn't sign.
 pub(super) fn url(text: &str) -> bool {
     let Some(rest) = text
         .strip_prefix("https://")

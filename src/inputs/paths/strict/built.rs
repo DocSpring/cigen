@@ -49,7 +49,7 @@ impl Parser<'_> {
         if self.runs_written("{", &[], &redirects) {
             return Err((Why::RunsWritten, at));
         }
-        self.record_written(None, &[], &redirects, None);
+        self.record_written(None, &[], &redirects, None, at)?;
         self.record_substituted(redirects.iter().map(|r| &r.target), at)
     }
 

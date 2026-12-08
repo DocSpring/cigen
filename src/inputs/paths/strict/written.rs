@@ -38,7 +38,7 @@ pub(super) const CONFIG_DIRECTORIES: &[&str] = &[".git", ".cargo", ".bundle", ".
 
 /// Whether a write to `path` (as [`Parser::named`] gives it) leaves every program alone: a
 /// device, or a log or report in the project, outside the directories that configure programs.
-fn harmless(path: &str) -> bool {
+pub(super) fn harmless(path: &str) -> bool {
     if super::targets::device(path) {
         return true;
     }
@@ -69,7 +69,7 @@ const RUNNER_FILES: &[&str] = &["GITHUB_OUTPUT", "GITHUB_STEP_SUMMARY", "GITHUB_
 /// A target whose file is GitHub's or one `env_files` reads, quoted or not (bash never splits
 /// a redirection's target): no script runs from it. The grammar refuses a step that sets one
 /// of these variables (`checks.rs`).
-fn runner_target(word: &Word) -> bool {
+pub(super) fn runner_target(word: &Word) -> bool {
     let text = word.text.trim_matches('"');
     runner_file(word)
         || RUNNER_FILES
@@ -115,7 +115,8 @@ impl Parser<'_> {
         args: &[Word],
         redirects: &[Redirect],
         printed: Option<&str>,
-    ) {
+        at: usize,
+    ) -> Result<(), super::Refusal> {
         let tee = (if name == Some("tee") { args } else { &[] })
             .iter()
             .filter(|word| !word.text.starts_with('-'));
@@ -136,7 +137,10 @@ impl Parser<'_> {
         };
         // A descriptor (`>&2`) has no target. Each target comes with what goes into it, when
         // cigen saw all of it.
-        let piped = self.piped.clone();
+        // A `<` on `tee` itself (`… | tee f < g`) replaces the pipe, so it writes g instead.
+        let piped = (!redirects.iter().any(|redirect| redirect.stdin))
+            .then(|| self.piped.clone())
+            .flatten();
         let targets: Vec<(&Word, &str, Option<&str>)> = (redirects.iter().filter(|r| r.writes))
             .filter(|r| !r.target.text.is_empty())
             .map(|r| (&r.target, r.target.text.as_str(), printed))
@@ -149,6 +153,17 @@ impl Parser<'_> {
             .into_iter()
             .map(|(word, text, content)| (word, self.named(word, text), content))
             .collect();
+        // A program's settings that can make it run something: refused unless cigen allows what
+        // it saw, even as the step's last command, since a later step may run the program.
+        let settings = targets.iter().any(|(word, path, content)| match path {
+            Some(path) if !runner_target(word) && super::system::holds_settings(path) => {
+                !super::system::harmless(path, *content)
+            }
+            _ => false,
+        });
+        if settings {
+            return Err((Why::SystemSettings, at));
+        }
         if self.unseen_write.is_none() {
             self.unseen_write = targets.iter().find_map(|(word, path, content)| match path {
                 _ if runner_target(word) => None,
@@ -166,6 +181,7 @@ impl Parser<'_> {
             .map(|path| file_name(&path).to_string())
             .filter(|name| !name.is_empty() && !matches!(name.as_str(), "." | ".."));
         self.written.extend(written);
+        Ok(())
     }
 
     /// Refuses a command substitution after a write: its commands (`out=$(sh gen.sh)`,
@@ -194,37 +210,6 @@ impl Parser<'_> {
             .any(substitutes)
         {
             return Err((Why::SubstitutionAfterWrite, at));
-        }
-        Ok(())
-    }
-
-    /// Refuses a write, while a command sent to the background may still run, to anything but
-    /// GitHub's files, a device and a log or report: the command may run what the step writes
-    /// after it in the text (`sh gen.sh & printf … > gen.sh`).
-    pub(super) fn check_background_write(
-        &self,
-        name: Option<&str>,
-        args: &[Word],
-        redirects: &[Redirect],
-        at: usize,
-    ) -> Result<(), super::Refusal> {
-        if !self.background {
-            return Ok(());
-        }
-        let tee = (if name == Some("tee") { args } else { &[] })
-            .iter()
-            .filter(|word| !word.text.starts_with('-'));
-        let writes = redirects
-            .iter()
-            .filter(|r| r.writes && !r.target.text.is_empty())
-            .map(|r| &r.target)
-            .chain(tee)
-            .any(|word| {
-                let named = self.named(word, &word.text);
-                !runner_target(word) && !named.is_some_and(|path| harmless(&path))
-            });
-        if writes {
-            return Err((Why::BackgroundWrite, at));
         }
         Ok(())
     }

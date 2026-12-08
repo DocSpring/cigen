@@ -55,7 +55,9 @@ fn pattern(name: &str, args: &[Word], index: usize) -> bool {
 
 /// A glob among `tar`'s files that can only match paths under the directory it starts from: it
 /// starts with a plain name, not `-` (a file named like an option), `/`, `~` or `..`, and isn't
-/// the value of an option (`-f out*.tgz`, `-C dir*`, or the archive after `tar czf`).
+/// the value of an option (`-f out*.tgz`, `-C dir*`, or a value of the old-style letters, in
+/// order: the archive and `C`'s directory after `tar cfC`). Its files are archived, listed or
+/// extracted, never run, and they aren't hashed: declare them in `inputs` if the result matters.
 fn tar_file(name: &str, args: &[Word], index: usize) -> bool {
     if !matches!(name, "tar" | "bsdtar" | "gtar") {
         return false;
@@ -68,8 +70,18 @@ fn tar_file(name: &str, args: &[Word], index: usize) -> bool {
     let leaves = text.split('/').any(|part| part == "..");
     let after_option = index > 0 && {
         let previous = &args[index - 1].text;
-        (previous.starts_with('-') && !previous.contains('='))
-            || (index == 1 && !previous.starts_with('-'))
+        previous.starts_with('-') && !previous.contains('=')
     };
-    starts_plain && !leaves && !after_option
+    // Old-style letters (`tar cfC out.tar dir`) each take the next word, in order.
+    let old_style_value = args.first().is_some_and(|first| {
+        !first.text.starts_with('-')
+            && index > 0
+            && index
+                <= first
+                    .text
+                    .chars()
+                    .filter(|c| "bCfFgHKLNTVX".contains(*c))
+                    .count()
+    });
+    starts_plain && !leaves && !after_option && !old_style_value
 }

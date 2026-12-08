@@ -144,11 +144,25 @@ pub(crate) fn project_path(word: &str) -> Option<String> {
 /// out of a symbolic link: the kernel follows the link first and goes back from where it leads,
 /// so the name cigen resolves isn't where the path goes.
 pub(super) fn pops_a_link(root: &Path, dir: &str, path: &str) -> bool {
+    readings(path).iter().any(|path| pops(root, dir, path))
+}
+
+/// A path as each shell may read it: as written, where a backslash is a character of the name
+/// (bash, `"tools\run.sh"` is one file), and with backslashes as separators (Windows). cigen
+/// takes both, so a file either shell would use is hashed.
+fn readings(path: &str) -> Vec<String> {
+    let mut readings = vec![path.to_string()];
+    if path.contains('\\') {
+        readings.push(path.replace('\\', "/"));
+    }
+    readings
+}
+
+fn pops(root: &Path, dir: &str, path: &str) -> bool {
     let (dir, path) = match path.strip_prefix(ROOT) {
         Some(rest) => ("", rest.trim_start_matches('/')),
         None => (dir, path),
     };
-    let path = path.replace('\\', "/");
     let mut parts: Vec<String> = (dir.split('/'))
         .filter(|part| !part.is_empty())
         .map(String::from)
@@ -172,17 +186,25 @@ pub(super) fn pops_a_link(root: &Path, dir: &str, path: &str) -> bool {
 /// project, `""` for the root), with `..` resolved. None for an absolute path, one that leaves
 /// the project, or one that resolves to the root itself.
 pub(super) fn resolve(dir: &str, word: &str) -> Option<String> {
-    join(dir, word).filter(|path| !path.is_empty())
+    join(dir, &word.replace('\\', "/")).filter(|path| !path.is_empty())
+}
+
+/// [`resolve`] for each way a shell may read `word` ([`readings`]): a backslash as a character
+/// of the name, and as a Windows separator.
+pub(super) fn resolve_each(dir: &str, word: &str) -> Vec<String> {
+    readings(word)
+        .iter()
+        .filter_map(|path| join(dir, path).filter(|path| !path.is_empty()))
+        .collect()
 }
 
 /// `path` from `dir`, both inside the project, `..` resolved; `""` for the root. A path that
-/// starts with [`ROOT`] starts from the root, and a Windows path's backslashes are separators.
+/// starts with [`ROOT`] starts from the root. A backslash is a character of a name here.
 fn join(dir: &str, path: &str) -> Option<String> {
     let (dir, path) = match path.strip_prefix(ROOT) {
         Some(rest) => ("", rest.trim_start_matches('/')),
         None => (dir, path),
     };
-    let path = path.replace('\\', "/");
     let mut parts: Vec<&str> = dir.split('/').filter(|part| !part.is_empty()).collect();
     for component in Path::new(&path).components() {
         match component {

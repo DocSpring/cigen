@@ -49,6 +49,7 @@ fn refused_line(why: Why) -> (bool, &'static str) {
         Why::Tilde => (false, "ls ~root"),
         Why::BackslashEscape => (false, "echo a\\ b"),
         Why::BackslashInDoubleQuotes => (false, "echo \"a\\\nb\""),
+        Why::SystemSettings => (false, "cat tools/x.conf | sudo tee /etc/apt/apt.conf.d/x"),
         Why::Brace => (false, "echo a}"),
         Why::BraceBesideExpansion => (false, "echo $X{a,b}"),
         Why::BraceInRedirection => (false, "echo x > {a,b}"),

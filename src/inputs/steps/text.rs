@@ -4,7 +4,7 @@ use super::parameters::Filled;
 use super::{BACKSLASH, BASH_WITHOUT_ERREXIT, MAX_CDS, Starts, Walk};
 use crate::inputs::paths::{
     Move, Place, Shell, cd_moves, lines_joined, may_change_directory, normalize, pops_a_link,
-    resolve, shell_tokens, strict_moves, templates_restored, words,
+    resolve_each, shell_tokens, strict_moves, templates_restored, words,
 };
 use crate::templates;
 use std::collections::BTreeSet;
@@ -162,12 +162,11 @@ impl Walk<'_> {
         }
         let raw = words(text);
         let shell = tokens.iter().flat_map(|token| words(token));
-        let named: BTreeSet<&str> = raw.chain(shell).collect();
+        // A whole shell word too: a quoted name may hold a space (`"tools/a b.sh"`).
+        let whole = tokens.iter().map(String::as_str);
+        let named: BTreeSet<&str> = raw.chain(shell).chain(whole).collect();
         for word in named {
-            for dir in &dirs {
-                let Some(relative) = resolve(dir, word) else {
-                    continue;
-                };
+            for relative in dirs.iter().flat_map(|dir| resolve_each(dir, word)) {
                 // A file inside a submodule counts by the submodule's pin, as git tracks it,
                 // whether the submodule is checked out or not.
                 if let Some(submodule) = self.submodule_holding(&relative) {

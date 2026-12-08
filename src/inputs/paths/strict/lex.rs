@@ -29,6 +29,9 @@ pub(super) struct Redirect {
     pub reads: bool,
     /// It writes its target: every operator but `<` (`<>` opens it to read and write).
     pub writes: bool,
+    /// It replaces the command's standard input: any `<` operator without a descriptor
+    /// (`<`, `<&3`, `<>`), or one on descriptor 0 (`0<`, `0>&3`).
+    pub stdin: bool,
 }
 
 /// A word, quotes removed.
@@ -151,7 +154,7 @@ impl Lexer<'_> {
             (';', Some('&')) => return Err((Why::CaseFallsThrough, at)),
             (';', _) => (op(";"), 1),
             ('&', Some('&')) => (op("&&"), 2),
-            ('&', Some('>')) => return self.redirect(at),
+            ('&', Some('>')) => return self.redirect(at, None),
             ('&', _) => (op("&"), 1),
             ('|', Some('|')) => (op("||"), 2),
             ('|', Some('&')) => return Err((Why::PipeBoth, at)),
@@ -162,10 +165,10 @@ impl Lexer<'_> {
             // `!` negates a pipeline only where a command starts; elsewhere it's an argument
             // (`test ! -f x`, `find . ! -name x`), which the word below reads.
             ('!', Some(' ' | '\t')) if starts_a_command(previous) => (op("!"), 1),
-            ('<' | '>', _) => return self.redirect(at),
+            ('<' | '>', _) => return self.redirect(at, None),
             (digit, Some('<' | '>')) if digit.is_ascii_digit() => {
                 self.index += 1;
-                return self.redirect(at);
+                return self.redirect(at, Some(digit));
             }
             ('{', next) if next.is_none_or(char::is_whitespace) => (op("{"), 1),
             ('}', next)
