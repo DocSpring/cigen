@@ -10,11 +10,10 @@ use std::process::Stdio;
 /// The object IDs `git add` would store for `paths` (relative to `top`, the top level), in
 /// order.
 pub(super) fn hash_objects(base: &Path, paths: &[String]) -> Result<Vec<String>> {
-    // `--stdin-paths` reads one path a line, so a name with a newline is hashed on its own.
     let (lined, alone): (Vec<_>, Vec<_>) = paths
         .iter()
         .enumerate()
-        .partition(|(_, path)| !path.contains('\n'));
+        .partition(|(_, path)| reads_back(path));
     let mut ids = vec![String::new(); paths.len()];
     if !lined.is_empty() {
         let input: Vec<u8> = lined
@@ -44,6 +43,13 @@ pub(super) fn hash_objects(base: &Path, paths: &[String]) -> Result<Vec<String>>
         ids[at] = String::from_utf8_lossy(&output).trim().to_string();
     }
     Ok(ids)
+}
+
+/// Whether `--stdin-paths` reads `path` back as itself. It reads one path a line, drops a
+/// trailing CR and C-unquotes a line that starts with `"`, so a name with a newline or a CR, or
+/// one starting with a quote, is hashed on its own: in a line it would name another file.
+fn reads_back(path: &str) -> bool {
+    !path.contains(['\n', '\r']) && !path.starts_with('"')
 }
 
 /// The index's entries (`git ls-files -s -v`), by path.

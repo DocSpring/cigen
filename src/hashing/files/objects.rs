@@ -21,8 +21,17 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 
-/// The attributes that decide a blob's checkout bytes, in the order they're hashed.
-const ATTRIBUTES: [&str; 5] = ["text", "eol", "filter", "working-tree-encoding", "ident"];
+/// The attributes that decide a blob's checkout bytes, in the order they're hashed: every one
+/// git's `convert.c` reads. The legacy `crlf` still counts when `text` is unset (`-crlf` is
+/// `-text`, `crlf=input` is `eol=lf`).
+const ATTRIBUTES: [&str; 6] = [
+    "text",
+    "eol",
+    "filter",
+    "working-tree-encoding",
+    "ident",
+    "crlf",
+];
 
 /// One index entry: its mode and object ID, and whether git is told not to look at it on disk
 /// (assume-unchanged, a lower-case `ls-files -v` tag, or skip-worktree, `S`).
