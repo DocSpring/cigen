@@ -130,3 +130,17 @@ fn an_input_not_committed_yet_is_no_warning() {
     assert!(valid, "{report:#}");
     assert_eq!(unmatched(&report), Vec::<String>::new(), "{report:#}");
 }
+
+/// An ignored file CI's checkout never has doesn't silence the warning: a stale local copy with
+/// the misspelled name, or a build output folder.
+#[test]
+fn an_ignored_file_with_the_name_is_still_a_warning() {
+    let repo = repo();
+    repo.write(".gitignore", "/lit-localize.json\n/web/src/locales/\n")
+        .write("lit-localize.json", "{}\n")
+        .write("web/src/locales/en.json", "{}\n");
+    repo.commit("ignore");
+    let (valid, report) = validate(&repo, &[]);
+    assert!(valid, "{report:#}");
+    assert_eq!(unmatched(&report).len(), 2, "{report:#}");
+}
