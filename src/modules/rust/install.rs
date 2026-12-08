@@ -22,9 +22,20 @@ const TOOLS: &[(&str, &str)] = &[
 const ACTIVE: &str = "\"$(rustup show active-toolchain | cut -d' ' -f1)\"";
 
 impl Rust {
-    pub(super) fn install_step(&self) -> Step {
+    pub(super) fn install_step(&self, provider: &str) -> Step {
+        let mut command = self.install_command();
+        // The job's channel over the toolchain file, for the job's later steps too: rustup reads
+        // `RUSTUP_TOOLCHAIN` before any file.
+        if let (Some(_), Toolchain::Channel(channel)) = (&self.overrides, &self.toolchain) {
+            command.push_str(&match provider {
+                "circleci" => {
+                    format!("echo 'export RUSTUP_TOOLCHAIN={channel}' >> \"$BASH_ENV\"\n")
+                }
+                _ => format!("echo \"RUSTUP_TOOLCHAIN={channel}\" >> \"$GITHUB_ENV\"\n"),
+            });
+        }
         Step::Run(RunStep {
-            run: RunCommand::Command(self.install_command()),
+            run: RunCommand::Command(command),
             name: Some("Install Rust toolchain".to_string()),
             env: BTreeMap::new(),
             condition: None,

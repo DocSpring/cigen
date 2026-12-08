@@ -39,7 +39,7 @@ pub(super) fn device(path: &str) -> bool {
 impl Parser<'_> {
     /// The path a write's target `text` (`word`'s, or the part of it after `of=`) names, when
     /// cigen can name it: a path in the project (from the workspace root, or relative, without
-    /// leaving it), a device, a file in a temporary directory (`/tmp`, `$RUNNER_TEMP`), or one
+    /// leaving it), a device, a temporary directory or a file in or under one (`/tmp`, `$RUNNER_TEMP/a/b`), or one
     /// directly in the home directory that isn't a dotfile (`$HOME/out.log`). None for any other
     /// target: one cigen can't see, or an absolute or home path where a program may look for
     /// itself or its configuration (`/home/runner/.cargo/bin/rustfmt`, `~/.gitconfig`).
@@ -50,11 +50,18 @@ impl Parser<'_> {
             .strip_prefix('/')
             .filter(|_| plain(text))
             .map(|rest| normalised(rest).map(|rest| format!("/{rest}")));
-        let absolute = match absolute {
+        let mut absolute = match absolute {
             Some(None) => return None,
             Some(Some(path)) => path,
             None => text.to_string(),
         };
+        // A temporary directory itself (`tar -C /tmp`) is its root.
+        if matches!(
+            absolute.as_str(),
+            "/tmp" | "$RUNNER_TEMP" | "${RUNNER_TEMP}"
+        ) {
+            absolute.push('/');
+        }
         let text = absolute.as_str();
         if device(text) {
             return Some(text.to_string());
@@ -90,11 +97,14 @@ impl Parser<'_> {
     }
 
     /// Whether a write to `word` (named `path`) outside the project may change what a program
-    /// runs, in this step or a later one, so the step is refused where it stands: anything outside
-    /// the project but the system files [`super::system`] allows with what's written, a device,
-    /// GitHub's files, and a log or report in a temporary folder or the home directory
-    /// (`/tmp/build.log`). A target cigen can't name that may be outside (`"$X"`, `/opt/x`,
-    /// `~/.bashrc`) counts too.
+    /// runs, in this step or a later one, so the step is refused where it stands. A write outside
+    /// the project is allowed only to a device, GitHub's files, a system file [`super::system`]
+    /// allows with what's written, anything but a dotfile in or under a temporary directory
+    /// (`/tmp/junit.xml`, `/tmp/artifacts/`, `$RUNNER_TEMP/out`), and a log or report directly in
+    /// the home directory (`~/test.log`). Every name written there is carried into the job's later
+    /// steps (`carried`). A target cigen can't name counts as outside, whatever its spelling: one
+    /// built from a variable (`"$OUT"`), or a relative path that climbs out of the project
+    /// (`../../../etc/apt/apt.conf.d/x`, `../../../.gitconfig`).
     pub(super) fn outside_write(
         &self,
         word: &Word,
@@ -104,15 +114,18 @@ impl Parser<'_> {
         if super::written::runner_target(word) {
             return false;
         }
-        match path {
-            Some(path) if device(path) => false,
-            Some(path) if path.starts_with("/etc/") => !super::system::harmless(path, content),
-            Some(path) if path.starts_with(['/', '~', '$']) => !super::written::data_file(path),
-            Some(_) => false,
-            None => {
-                let text = word.text.trim_matches(['"', '\'']);
-                word.expands || text.starts_with(['/', '~', '$'])
-            }
+        let Some(path) = path else {
+            return true;
+        };
+        let temporary = ["/tmp/", "$RUNNER_TEMP/", "${RUNNER_TEMP}/"]
+            .iter()
+            .find_map(|temp| path.strip_prefix(temp));
+        match temporary {
+            Some(rest) => rest.split('/').any(|part| part.starts_with('.')),
+            None if device(path) => false,
+            None if path.starts_with("/etc/") => !super::system::harmless(path, content),
+            None if path.starts_with(['/', '~', '$']) => !super::written::data_file(path),
+            None => false,
         }
     }
 }

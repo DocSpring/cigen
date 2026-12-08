@@ -29,9 +29,14 @@ enum Commands {
         #[arg(short, long)]
         config: Option<String>,
 
-        /// Output directory for generated files (default: .)
+        /// Output directory for generated files (default: --base-dir, else the folder that holds the config)
         #[arg(short, long)]
         output: Option<String>,
+
+        /// The project root, where input patterns, step paths and module files are looked up
+        /// (default: the folder that holds the config)
+        #[arg(long = "base-dir")]
+        base_dir: Option<String>,
 
         /// Output format: JSON prints the files written and the warnings, or the errors, on stdout
         #[arg(long, value_enum, default_value_t = commands::report::OutputFormat::Text)]
@@ -158,12 +163,14 @@ fn run(cli: Cli) -> Result<bool> {
         Some(Commands::Generate {
             config,
             output,
+            base_dir,
             format,
             check,
         }) => {
             return commands::generate_command(commands::GenerateArgs {
                 config,
                 output,
+                base_dir,
                 format,
                 check,
             });
@@ -190,6 +197,7 @@ fn run(cli: Cli) -> Result<bool> {
             return commands::generate_command(commands::GenerateArgs {
                 config: None,
                 output: None,
+                base_dir: None,
                 format: OutputFormat::Text,
                 check: false,
             });

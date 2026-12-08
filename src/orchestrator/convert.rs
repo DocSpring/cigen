@@ -73,6 +73,8 @@ pub fn config_to_proto(
         provider_config: BTreeMap::new(),
         raw_config_yaml: serialize_value(&Value::Mapping(raw)),
         config_file: config_file.to_string(),
+        // The orchestrator sets it for the output directory; `.` is the project itself.
+        base_dir: String::new(),
         act_node: config.act.as_ref().is_some_and(|act| act.node),
         commit_flags: !config.flags.is_empty(),
         cigen_install_job: match &config.cigen_install {
@@ -169,6 +171,13 @@ fn job_to_proto(
         skip_flow: skip_flow(config, skip_flows, id, provider),
         always_run: job.always_run,
         run_if_flag: job.run_if_flag.clone(),
+        artifacts: job
+            .artifacts
+            .iter()
+            .map(|artifact| artifact.path.clone())
+            .collect(),
+        // Read across jobs, from the config with modules expanded: filled in by `workflow.rs`.
+        restores: Vec::new(),
         skip_mode: skip_mode(config, job).to_string(),
         config_id: job.config_id.clone().unwrap_or_else(|| id.to_string()),
         runner_platform: job.runner_platform.clone().unwrap_or_default(),

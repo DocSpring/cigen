@@ -16,6 +16,7 @@
 
 mod decide;
 mod linux_only;
+mod lookups;
 mod outputs;
 mod pairs;
 pub(crate) mod store;
@@ -23,9 +24,10 @@ pub(crate) mod store;
 use super::hash::{ToHash, job_hashes};
 use anyhow::{Result, bail};
 use clap::Args;
-use decide::{Lookups, decide};
+use decide::decide;
+use lookups::lookups;
 use outputs::{handed, summarize, write_outputs};
-use pairs::{edges, pairs};
+use pairs::pairs;
 use std::collections::BTreeMap;
 use std::path::Path;
 
@@ -90,6 +92,16 @@ pub struct GithubPlanArgs {
     #[arg(long = "after", value_name = "JOB=AFTER")]
     pub after: Vec<String>,
 
+    /// A restored edge: `<job>=<a need whose artifacts it restores>` (with `--github-decide`,
+    /// also given as `--needs`). The job takes nothing else from it, so it may skip while the
+    /// job runs. Only `--github-decide` reads it.
+    #[arg(
+        long = "restores",
+        value_name = "JOB=NEED",
+        conflicts_with_all = ["github_hashes", "circleci_continue"]
+    )]
+    pub restores: Vec<String>,
+
     /// `github.run_attempt`: above 1 ("re-run all jobs"), every job runs
     #[arg(long = "run-attempt", default_value = "1")]
     pub run_attempt: String,
@@ -117,6 +129,7 @@ impl GithubPlanArgs {
             (!self.always.is_empty(), "--always"),
             (!self.needs.is_empty(), "--needs"),
             (!self.after.is_empty(), "--after"),
+            (!self.restores.is_empty(), "--restores"),
             (self.run_attempt != "1", "--run-attempt"),
             (!self.force.is_empty(), "--force"),
             (!self.event.is_empty(), "--event"),
@@ -240,47 +253,4 @@ fn hashes(
         outputs.push((format!("hash_{name}"), hash));
     }
     Ok(outputs)
-}
-
-fn lookups(args: &GithubPlanArgs) -> Result<Lookups> {
-    // Checked first, so a malformed `--hash` is refused under `act` too.
-    let hashes: BTreeMap<String, String> = pairs(&args.store_hashes, "hash")?.into_iter().collect();
-    let hits: BTreeMap<String, String> = match &args.store_url {
-        // A local `act` run never reads the shared store, as it skips the cache lookups: every
-        // job runs.
-        Some(_) if super::store_env::under_act() => {
-            println!("cigen plan: under act, the pass store isn't read, so every job runs");
-            BTreeMap::new()
-        }
-        Some(url) => store::store_hits(url, &args.s3, args.generation, &hashes),
-        None => pairs(&args.hits, "hit")?.into_iter().collect(),
-    };
-    let mut lookups = Lookups {
-        always: pairs(&args.always, "always")?.into_iter().collect(),
-        // Anything but a plain number (empty, an expression GitHub didn't expand) is attempt 1.
-        run_attempt: args.run_attempt.trim().parse().unwrap_or(1),
-        force: args.force.trim() == "true",
-        scheduled: args.event.trim() == "schedule",
-        ..Lookups::default()
-    };
-    for job in &args.github_jobs {
-        let (name, _, _) = parse_job(job)?;
-        let hit = hits.get(&name).cloned().unwrap_or_default();
-        lookups.planned.insert(name, hit);
-    }
-    for (job, need) in edges(&args.needs)? {
-        lookups.needs.entry(job).or_default().insert(need);
-    }
-    for (job, after) in edges(&args.after)? {
-        // An order-only edge is an edge first: one that isn't would be a generation bug.
-        if !lookups
-            .needs
-            .get(&job)
-            .is_some_and(|needs| needs.contains(&after))
-        {
-            bail!("`--after {job}={after}` isn't also given as `--needs {job}={after}`");
-        }
-        lookups.after.insert((job, after));
-    }
-    Ok(lookups)
 }

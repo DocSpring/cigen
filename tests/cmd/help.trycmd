@@ -39,6 +39,7 @@ Options:
   -c, --config <CONFIG>      The config: a cigen.yml file or a .cigen/ directory (found in --base-dir by default)
       --base-dir <BASE_DIR>  The project root, where input patterns, step paths and module files are looked up (default: the folder that holds the config, as for generate)
       --format <FORMAT>      Output format [default: text] [possible values: text, json]
+      --strict               Fail when there's a warning, too: an input that matches no file, say
   -v, --verbose...           Enable verbose output (use -vv for debug output)
   -h, --help                 Print help
 
@@ -161,12 +162,13 @@ Generate CI configuration (default command)
 Usage: cigen generate [OPTIONS]
 
 Options:
-  -c, --config <CONFIG>  Path to .cigen directory or cigen.yml file
-  -o, --output <OUTPUT>  Output directory for generated files (default: .)
-      --format <FORMAT>  Output format: JSON prints the files written and the warnings, or the errors, on stdout [default: text] [possible values: text, json]
-      --check            Write nothing: compare the generated files with the ones on disk, and fail with a diff and the command that fixes them when any is out of date
-  -v, --verbose...       Enable verbose output (use -vv for debug output)
-  -h, --help             Print help
+  -c, --config <CONFIG>      Path to .cigen directory or cigen.yml file
+  -o, --output <OUTPUT>      Output directory for generated files (default: --base-dir, else the folder that holds the config)
+      --base-dir <BASE_DIR>  The project root, where input patterns, step paths and module files are looked up (default: the folder that holds the config)
+      --format <FORMAT>      Output format: JSON prints the files written and the warnings, or the errors, on stdout [default: text] [possible values: text, json]
+      --check                Write nothing: compare the generated files with the ones on disk, and fail with a diff and the command that fixes them when any is out of date
+  -v, --verbose...           Enable verbose output (use -vv for debug output)
+  -h, --help                 Print help
 
 ```
 
@@ -231,6 +233,8 @@ Options:
           An edge of the workflow's job graph: `<job>=<a job it needs>`
       --after <JOB=AFTER>
           An order-only edge: `<job>=<a job in its after>` (with `--github-decide`, also given as `--needs`; with `--circleci-continue`, also in the job's `requires`). The job consumes nothing from it, so it may skip while the job runs
+      --restores <JOB=NEED>
+          A restored edge: `<job>=<a need whose artifacts it restores>` (with `--github-decide`, also given as `--needs`). The job takes nothing else from it, so it may skip while the job runs. Only `--github-decide` reads it
       --run-attempt <RUN_ATTEMPT>
           `github.run_attempt`: above 1 ("re-run all jobs"), every job runs [default: 1]
       --force <FORCE>

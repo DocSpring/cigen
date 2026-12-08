@@ -3,6 +3,8 @@
 //! (`-e`), and ssh's and scp's (`-o ProxyCommand=`, `-F`, `-S`). Programs accept a long option
 //! abbreviated (`--to-c`), so a long option must be one of the list in full.
 
+mod members;
+
 use super::Refusal;
 use super::Word;
 use crate::inputs::paths::strict::why::Why;
@@ -132,8 +134,11 @@ const SSH_KEYS: &[&str] = &[
 /// Refuses the options of `program` with `args` that may run a program.
 pub(super) fn check(program: &str, args: &[Word], at: usize) -> Result<(), Refusal> {
     let texts: Vec<&str> = args.iter().map(|word| word.text.as_str()).collect();
+    if members::leave(program, &texts) {
+        return Err((Why::SystemSettings, at));
+    }
     let fine = match program {
-        "tar" | "gtar" | "bsdtar" => tar(&texts),
+        "tar" | "gtar" | "bsdtar" => tar(program, &texts),
         "rsync" => rsync(&texts),
         "ssh" | "scp" | "sftp" => ssh(&texts, program),
         _ => true,
@@ -146,8 +151,11 @@ pub(super) fn check(program: &str, args: &[Word], at: usize) -> Result<(), Refus
 }
 
 /// Whether tar's options run nothing: each long one is on [`TAR_LONG`], each letter of a cluster
-/// (or of the first word, in tar's old style: `tar czf a.tgz src`) on [`TAR_SHORT`].
-fn tar(texts: &[&str]) -> bool {
+/// (or of the first word, in tar's old style: `tar czf a.tgz src`) on [`TAR_SHORT`]. bsdtar's
+/// `-s` takes a pattern (`-s/old/new/`), GNU tar's none.
+fn tar(program: &str, texts: &[&str]) -> bool {
+    let takes_value =
+        |letter: char| TAR_SHORT.1.contains(letter) || program == "bsdtar" && letter == 's';
     let mut rest = texts.iter().enumerate();
     while let Some((index, text)) = rest.next() {
         if *text == "--" {
@@ -167,7 +175,7 @@ fn tar(texts: &[&str]) -> bool {
             _ => continue,
         };
         for (at, letter) in letters.char_indices() {
-            if TAR_SHORT.1.contains(letter) {
+            if takes_value(letter) {
                 // A value joined to it (`-Cdir`) ends the cluster; in the old style each takes
                 // the next word.
                 if at + 1 == letters.len() || index == 0 && !text.starts_with('-') {

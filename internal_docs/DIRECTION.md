@@ -438,9 +438,19 @@ them, and cigen builds the same design on each provider's own cache, never a cac
 - **The config.** A producer names what its dependents use with `artifacts:` (paths, as globs are matched today). The
   key is accepted now and generates nothing; once this is built it means "saved with the pass, restored where a
   dependent runs". `retention` is refused while the outputs live in the pass's own record (below): they expire with it.
+- **When the producer may skip while a dependent runs** (`after_checks::restored_needs`, sent as
+  `JobDefinition.restores`; the planner's `--restores JOB=NEED`, which must also be a `--needs` edge). The dependent
+  restores a need's outputs only when the need has `artifacts:` and is a `needs` edge (not `after`), and neither the
+  dependent nor any job downstream of it takes anything else from the need or from a job upstream of the need that
+  only the need keeps running: no `needs.<need>` read (outputs, `result`, in an `if:` too), no artifact download, no
+  cache restore that could find a key they save, no CircleCI workspace attach to a persist. These are the `after`
+  checks (`reasons`, `producers`), with the dependent's edge to the need read as order-only. Any of them keeps the
+  need running whenever the dependent runs. The plan then skips the need only on its own hit, and only while every
+  running job that needs it restores it; with no restored edges the plan is unchanged. The provider sends `--restores`
+  only for a planned need it generates the restore for.
 - **One record (the default).** The producer's pass and its outputs are one store entry. On GitHub that's one
-  `actions/cache` entry holding the pass marker and the output paths, saved by the record step after every other step
-  succeeded. The planner's lookup stays lookup-only (nothing is downloaded), so a hit means the outputs are there
+  `actions/cache` entry holding a tar of the outputs, saved by the producer itself after every other step succeeded
+  (the gate doesn't have its files); the entry's existence is the pass. The planner's lookup stays lookup-only (nothing is downloaded), so a hit means the outputs are there
   too, and an evicted entry takes both: the producer runs again on its own. GitHub evicts per entry (least recently
   used past the repository's limit, or unused for 7 days), which is why the outputs can't sit in an entry of their
   own beside the pass: two entries of the same age can be evicted apart.
@@ -449,6 +459,11 @@ them, and cigen builds the same design on each provider's own cache, never a cac
   fresh copy with a fresh pass, so neither ages past the other. The planner hands each running dependent the exact
   key it matched (`cache-matched-key`), so the dependent restores that entry whatever runner it's on, rather than
   building a key from its own `runner.os`.
+- **The outputs travel with the run when the producer runs** (built in sc-9471 B2, after mockci showed a dependent
+  on its own runner had nothing on the first run). Before it passes, the producer checks its outputs, packs the tar
+  and uploads it as the run artifact `cigen-outputs-<job>`, on every trigger, so a run that may not write the cache
+  still hands them on. A dependent downloads it when the producer ran and restores the cache entry when the plan
+  skipped it, after its checkout (whose clean would delete what it restored), then unpacks and checks.
 - **The restore fails closed.** Where a dependent runs and its producer skipped, a step before the dependent's own
   restores the producer's entry and checks every output path exists. A miss fails the job with an error naming the
   producer, its hash, the missing output and the likely cause (evicted after the plan looked it up, or recorded
@@ -1531,12 +1546,19 @@ as the workflow's `on:`; and on CircleCI, `pushes`, `pull_requests` (any branch,
 check on real CircleCI: that a continued config whose every workflow's `when` is false is accepted (a push to a branch
 no workflow takes), that `matches` takes the `(?s:...)` groups, and what a schedule name with a quote in it does to a
 `when` that compares `<< pipeline.schedule.name >>` (CircleCI pastes the name in raw; a config that no longer parses
-fails the pipeline, which runs nothing rather than skipping). Next:
-
-1. CircleCI tags: a tag pipeline runs a job only when its `filters` take tags, the setup job's and every continued
-   job's, so `tags` needs tag filters on them and `matches` on `<< pipeline.git.tag >>`. A tag pipeline's branch is
-   empty, and the setup job's cache and pass lookups are scoped by branch, so tag pipelines need a scope of their own
-   before they can skip, or must never skip. mockci refuses a tag push on CircleCI until it models that.
+fails the pipeline, which runs nothing rather than skipping). CircleCI `tags` are built too: the legacy tag filter on
+every job of a workflow with `tags` and on the setup job, `matches` on `<< pipeline.git.tag >>`, and a tag pipeline
+that never skips and never records. A scope of its own (`tag:<name>:`) would be safe but almost never reused, since a
+tag is pushed once, and a branch's pass says nothing about a release. To check on real CircleCI as well: that the
+setup job runs for a tag with the filter, and that a tag no workflow takes (the setup job's filter takes every tag)
+meets the continuation check above. And, in a GitHub App project as well as an OAuth one, what an empty pipeline value
+is. CircleCI's docs disagree: the pipeline values table says `<< pipeline.git.tag >>` is empty on a branch, but the
+expressions reference says a value with nothing in it is undefined, and equal to nothing, outside GitHub OAuth
+projects. If it's undefined there, `equal: ['', << pipeline.git.tag >>]` is false on every branch, so a workflow with
+both `tags` and `pushes` or `pull_requests` never runs on a branch, and its gate never reports (a broken pipeline, not
+a false skip). The same goes for `<< pipeline.git.branch >>` in a tag pipeline, which every other workflow's
+`matches` reads. mockci models only the OAuth reading. Check a branch push to a workflow with `tags` and `pushes`, and
+a tag push beside a workflow with `pushes` only.
 
 ## Not building
 

@@ -35,6 +35,7 @@ mod runner;
 pub mod services;
 mod shell;
 mod sim;
+mod sim_cache;
 mod state;
 pub mod workflow;
 mod yaml;

@@ -8,7 +8,7 @@ use crate::options::{
 };
 use crate::setup_config::generate_setup_config;
 use anyhow::{Context, Result, bail};
-use cigen::plugin::config_file::config_flag;
+use cigen::plugin::config_file::cigen_flags;
 use cigen::plugin::protocol::{CigenSchema, Fragment, JobDefinition};
 use serde_yaml::Value;
 use std::collections::BTreeMap;
@@ -143,7 +143,7 @@ fn build_context<'a>(schema: &'a CigenSchema, core_version: &str) -> Result<Circ
         workflow_conditions: extract_workflow_conditions(schema)?,
         triggers,
         raw_config,
-        config_flag: config_flag(&schema.config_file)?,
+        config_flag: cigen_flags(&schema.config_file, &schema.base_dir)?,
         version: core_version.to_string(),
         orbs_without_pipeline_values,
         pipeline: Default::default(),

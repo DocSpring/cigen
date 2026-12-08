@@ -6,6 +6,7 @@
 
 #![allow(dead_code)]
 
+pub mod artifacts;
 pub mod background;
 #[cfg(unix)]
 pub mod breaking;
@@ -19,6 +20,7 @@ pub mod plan_reasons;
 pub mod planner;
 pub mod planner_steps;
 pub mod playwright;
+pub mod python;
 pub mod registry;
 pub mod release;
 pub mod replay;

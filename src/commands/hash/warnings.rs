@@ -25,14 +25,22 @@ pub(super) fn planned_release_warnings(
 ) -> Vec<String> {
     planned
         .iter()
-        .filter_map(|(spec, tag)| match hashed.get(spec) {
-            None => Some(format!(
-                "::warning title=cigen hash::the planner's Node release for `{spec}` ({tag}) matches no Node version of this job"
-            )),
-            Some(release) if tag.trim_start_matches('v') != release => Some(format!(
-                "::warning title=cigen hash::the planner's Node release for `{spec}` ({tag}) isn't a release `{spec}` takes in, so this job resolved it to v{release} itself"
-            )),
-            Some(_) => None,
+        .filter_map(|(key, tag)| {
+            // Python's and uv's are keyed by toolchain (`python:3.12`), Node's by version alone.
+            let (tool, spec, v) = match key.split_once(':') {
+                Some(("python", spec)) => ("Python", spec, ""),
+                Some(("uv", spec)) => ("uv", spec, ""),
+                _ => ("Node", key.as_str(), "v"),
+            };
+            match hashed.get(key) {
+                None => Some(format!(
+                    "::warning title=cigen hash::the planner's {tool} release for `{spec}` ({tag}) matches no {tool} version of this job"
+                )),
+                Some(release) if tag.trim_start_matches('v') != release => Some(format!(
+                    "::warning title=cigen hash::the planner's {tool} release for `{spec}` ({tag}) isn't a release `{spec}` takes in, so this job resolved it to {v}{release} itself"
+                )),
+                Some(_) => None,
+            }
         })
         .collect()
 }

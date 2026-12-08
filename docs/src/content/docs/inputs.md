@@ -33,6 +33,15 @@ match the files git tracks (`git ls-files`), so build output and untracked files
 same rules apply to the files on disk. A checkout owned by another user, as in a container job, works too. If git fails
 for any other reason, `cigen hash` stops with git's message rather than guess at the files.
 
+Files cigen finds by itself (unreleased, on main), such as a module's lockfile and version files or a script a step
+names, are read as CI's checkout would have them. A file git ignores never counts, so a local `Cargo.lock`, a
+`.node-version` only you have, or build output changes neither what a module picks nor the hash. A tracked file counts
+with its content from disk. An untracked file git doesn't ignore counts as the disk has it, since it's about to be
+committed; before a project's first commit, that's every file it doesn't ignore. Your repository decides, never a
+nested one inside it that it doesn't track as a submodule. A tracked file a sparse checkout left off the disk is an
+error, since cigen can't read it: `cigen hash` fails when a module needs it, and the job runs. Outside a git repository
+the disk answers.
+
 In a git repository each file is hashed the way git stores it (unreleased, on main): by its git object ID (the blob
 `git add` would store), its mode, and what decides the bytes a checkout writes for it. Those are its `text`, `eol`,
 `filter`, `working-tree-encoding`, `ident` and legacy `crlf` attributes, a filter's own config, and `core.autocrlf`
@@ -96,6 +105,17 @@ spelling.
 A glob that starts with `!` is an error. In gitignore it would exclude files, but in a list of inputs it would be a glob
 of its own that matches nothing. Use an [exclude](#excludes) instead. A `!` later in a glob is an ordinary character
 (`docs/!notes.md`), `[!x]` is a negated character class, and `/!notes.md` names a root file whose name starts with `!`.
+
+### Inputs that match nothing
+
+A misspelled input leaves the file the job reads out of its hash, so the job skips when only that file changes.
+`cigen validate` warns about an include that matches no file git tracks (unreleased, on main), code
+`input_matches_nothing`: a path, naming a tracked file of the same name when there is one (`/lit-localize.json` when git
+has `web/lit-localize.json`), and a glob only when its fixed folder doesn't exist (`web/src/locales/**` with no
+`web/src/locales/`). A glob such as `**/*.snap` may be meant for files added later, and a file git doesn't track yet but
+doesn't ignore is about to be added, so neither is warned about. An ignored file, a stale local copy or build output,
+doesn't count: CI's checkout never has it.
+`cigen validate --strict` fails on any warning, for CI.
 
 ## Excludes
 
@@ -321,7 +341,7 @@ file an inline `python -c` or `awk` program opens), list it.
   `/home/runner//work/…`), as are the old `::add-path::` and `::set-env::` workflow commands. A variable that makes a
   program run another one or load files (`RUSTC_WRAPPER`, `RUSTC`, `CC`, `CC_<target>`, `TARGET_CC`,
   `CARGO_TARGET_<triple>_RUNNER` or `_LINKER`, `RUSTUP_TOOLCHAIN`, `GOCACHEPROG`, `GIT_SSH`; directories and files such
-  as `CARGO_HOME`, `RUSTUP_HOME`, `GOROOT`, `GOENV`, `MAKEFILES`, `LD_PRELOAD` and `PYTHONPATH`; flags such as
+  as `CARGO_HOME`, `RUSTUP_HOME`, `GOROOT`, `GOENV`, `MAKEFILES`, `LD_PRELOAD`, `PYTHONPATH` and apt's `APT_CONFIG` (unreleased, on main); flags such as
   `RUSTFLAGS`, `CFLAGS`, `GOFLAGS=-toolexec=…`, `NODE_OPTIONS` and `MAKEFLAGS`; and `GIT_CONFIG_*`) may name only a
   program by name or a path outside the checkout, wherever it's set (in the step, in `$GITHUB_ENV`, in `env:`):
   `RUSTC_WRAPPER=sccache` is read, `RUSTC_WRAPPER=$W/check.sh`, `CARGO_HOME=ch` and `RUSTFLAGS=@args` aren't. Any other
@@ -401,12 +421,27 @@ file an inline `python -c` or `awk` program opens), list it.
   it is on an allow-list. A `tee` whose input is redirected (`… | tee f < g`) writes `g`, not the pipe, so cigen sees
   none of it. Any other write outside the project (a copy into those files or their
   directories, `cat f | sudo tee`, content off the allow-list, any other file in `/etc`, `/usr/local/bin` or another
-  directory, a dotfile or folder in the home directory, a target built from a variable) makes the job always run, even
+  directory, a dotfile or folder in the home directory, a target built from a variable or a relative path that climbs
+  out of the checkout) makes the job always run, even
   as a step's last command, since a later step may run what it wrote (unreleased, on main). Such a path is read with
-  `.`, `..` and repeated `/` resolved. The one exception is a log or report (the extensions above) in `/tmp`,
-  `$RUNNER_TEMP` or directly in the home directory (`~/test.log`): a later step of the job that names it other than to
-  read or print it (`sh /tmp/x.log`, `apt-get -c /tmp/x.log`, `echo APT_CONFIG=/tmp/x.log >> "$GITHUB_ENV"`) makes the
-  job always run.
+  `.`, `..` and repeated `/` resolved. The exceptions are anything but a dotfile in or under `/tmp` or `$RUNNER_TEMP`
+  (`/tmp/junit.xml`, `cp coverage.xml /tmp/artifacts/`, `tar -C /tmp -x`) and a log or report (the extensions above)
+  directly in the home directory (`~/test.log`). On CircleCI, a `persist_to_workspace` root in the home directory
+  (`mkdir -p ~/ws && echo x > ~/ws/target`) makes the job always run; a root under `/tmp` (`root: /tmp/ws`) keeps
+  it skipping. A later step of the job that names such a file, or a copy's or extraction's source or directory (written
+  alone or in an option, `--target-directory=/tmp/d`), other than to read or print it (`sh /tmp/x.log`,
+  `apt-get -c /tmp/x.log`, `echo APT_CONFIG=/tmp/x.log >> "$GITHUB_ENV"`), makes the job always run. That includes a
+  write into a directory a copy filled: after `cp coverage.xml /tmp/artifacts/`,
+  `pytest --junitxml=/tmp/artifacts/junit.xml` makes the job always run, so write reports to a directory of their own.
+  A path through a symbolic link in the checkout that leads out of it makes the job always run, and so does an
+  extraction that keeps its members' absolute or `..` paths (`tar -P`, `--absolute-names`, `unzip -:`), wherever it
+  points. Only an option that names a directory counts as where a copy or extraction writes (`-C./build`,
+  `--target-directory=/tmp/d`), so `rsync --exclude=/node_modules` and `cp --suffix=/x` don't (unreleased, on main).
+  Running a script from a temporary directory as the command or by a shell or interpreter (`sh /tmp/d/x.sh`,
+  `python3 $RUNNER_TEMP/x.py`) makes the job always run in any step. After an `actions/cache` or
+  `actions/download-artifact` step restores into a temporary directory (`path: /tmp/d`), so does any later word naming
+  a path under it, however it runs (`nohup /tmp/d/x`); a restore elsewhere (`~/.cache/d`) isn't checked
+  (unreleased, on main). Run scripts from the project.
   In apt's files that's a few settings such as `Acquire::Retries` (never `DPkg::Post-Invoke` or
   `Dir::Bin::*`), and `deb` lines and mirrors with an `http` or `https` URL whose host is a domain name (no `[…]`
   options, `file:`, `localhost` or address). In daemon.json it's `registry-mirrors`, `log-driver`, `log-opts`, `dns` and
@@ -444,7 +479,14 @@ file an inline `python -c` or `awk` program opens), list it.
   such an expression where cigen knows each value: each instance of a [`matrix:` job](/docs/jobs/#matrix) is read with
   its own values, as it runs (from 0.3.0), so `cd ${{ matrix.dir }}` is followed into each instance's directory,
   `cargo +${{ matrix.toolchain }} test` is a literal argument, and only an instance whose own directory can't be placed
-  always runs; a GitHub `strategy.matrix` is read once per value when every value is a plain word. This errs towards running: a
+  always runs; a GitHub `strategy.matrix` is read once per value when every value is a plain word. An expression that
+  picks between string literals, `${{ matrix.project == 'webkit' && '--workers=1' || '' }}` (or a chain,
+  `a && 'x' || b && 'y' || 'z'`), is read once with each literal when each is a plain word or empty (unreleased, on
+  main): GitHub puts the expression's value in before the shell runs, so its `&&` and `||` never reach the shell, and
+  its value is always one of them. Matrix instances and literals share one limit: a step is read at most 64 times in
+  all. Only on GitHub: CircleCI's shell sees `${{ }}` as it's written. Any other expression still always runs the job,
+  including some that would be safe: parentheses around a term (`(c && 'a') || 'b'`), a literal holding a space or other
+  shell syntax, an empty literal after `&&`, and a conditional in `working-directory:`. This errs towards running: a
   step with no change of directory at all still always runs when the grammar can't read it (`git commit -m "cd fix"`, an
   arithmetic expansion).
 - A value cigen can't see (a variable, a command's output, a glob, or a `$` or backtick in quoted text another program

@@ -1,0 +1,7 @@
+on: pull_request
+concurrency: ci-${{ github.ref }}
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - run: make test

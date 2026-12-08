@@ -22,6 +22,7 @@ fn broken_project() -> TempDir {
         &cigen.join("config.yml"),
         "provider: github\ninput_groups:\n  rust: ['src/**']\n",
     );
+    write(&dir.path().join("src/lib.rs"), "");
     write(
         &cigen.join("workflows/ci/jobs/lint.yml"),
         "stpes:\n  - run: cargo clippy\n",

@@ -8,6 +8,7 @@ use crate::inputs::paths::{
 };
 use crate::templates;
 use std::collections::BTreeSet;
+use std::path::Path;
 
 impl Walk<'_> {
     /// The files `text` names, from where the script may be when it names them. A `script`
@@ -56,12 +57,41 @@ impl Walk<'_> {
     /// not read again. `filled` says the command's parameters are already in.
     fn text_with_matrix(&mut self, text: &str, starts: &Starts, script: bool, filled: bool) {
         if let Some(texts) = super::matrix::instances(text, &self.matrix) {
-            for text in texts {
-                self.read(&text, starts, script, filled);
+            // One budget for both: each matrix instance gets its share.
+            let most = super::conditional::MOST_TEXTS / texts.len().max(1);
+            for text in &texts {
+                self.with_choices(text, starts, script, filled, most);
             }
             return;
         }
-        self.read(text, starts, script, filled);
+        self.with_choices(text, starts, script, filled, super::conditional::MOST_TEXTS);
+    }
+
+    /// `text` read once with each value its conditional expressions can give
+    /// (`cond && 'a' || 'b'`, [`super::conditional`]), at most `most` times, or as it stands.
+    /// Only GitHub puts an expression's value in before the shell runs: on CircleCI the text is
+    /// the shell's as it stands.
+    fn with_choices(
+        &mut self,
+        text: &str,
+        starts: &Starts,
+        script: bool,
+        filled: bool,
+        most: usize,
+    ) {
+        let choices = if self.rules.circleci() {
+            None
+        } else {
+            super::conditional::instances(text, most)
+        };
+        match choices {
+            Some(texts) => {
+                for text in texts {
+                    self.read(&text, starts, script, filled);
+                }
+            }
+            None => self.read(text, starts, script, filled),
+        }
     }
 
     /// The files `text` names, read as it stands. Text whose templates are filled already is
@@ -155,15 +185,21 @@ impl Walk<'_> {
             return;
         }
         for target in targets {
-            let reached: Vec<String> = dirs
-                .iter()
-                .filter_map(|from| match self.rules.directory(from, target) {
-                    Place::Inside(dir) if !dirs.contains(&dir) && root.join(&dir).is_dir() => {
-                        Some(dir)
+            let mut reached = Vec::new();
+            for from in &dirs {
+                if let Place::Inside(dir) = self.rules.directory(from, target)
+                    && !dirs.contains(&dir)
+                {
+                    match crate::tree::is_dir(root, Path::new(&dir)) {
+                        Ok(true) => reached.push(dir),
+                        Ok(false) => {}
+                        Err(error) => {
+                            self.unplaced.insert(format!("`{dir}`: {error}"));
+                            return;
+                        }
                     }
-                    _ => None,
-                })
-                .collect();
+                }
+            }
             dirs.extend(reached);
         }
         // A glob `compgen -G` matches: whether a tracked file matches it decides the step.
@@ -183,52 +219,34 @@ impl Walk<'_> {
         let named: BTreeSet<&str> = raw.chain(shell).chain(whole).collect();
         for word in named {
             for relative in dirs.iter().flat_map(|dir| resolve_each(dir, word)) {
+                // A symbolic link out of the project (`tools/x.log -> /etc/apt/apt.conf.d/x`)
+                // makes a project path name a file outside it, which a write may reach.
+                if let Some(link) = link_out_of(root, &relative) {
+                    self.unplaced.insert(format!(
+                        "`{word}`, through `{link}`, a symbolic link out of the project"
+                    ));
+                    continue;
+                }
                 // A file inside a submodule counts by the submodule's pin, as git tracks it,
                 // whether the submodule is checked out or not.
                 if let Some(submodule) = self.submodule_holding(&relative) {
                     self.files.insert(submodule);
-                } else if root.join(&relative).is_file() {
-                    self.files.insert(relative);
+                    continue;
+                }
+                // An ignored file isn't one: CI's checkout never has it. One cigen can't read
+                // (a sparse checkout left it out) makes the job run.
+                match crate::tree::is_file(root, Path::new(&relative)) {
+                    Ok(true) => {
+                        self.files.insert(relative);
+                    }
+                    Ok(false) => {}
+                    Err(error) => {
+                        self.unplaced.insert(format!("`{relative}`: {error}"));
+                    }
                 }
             }
         }
     }
-}
-
-impl Walk<'_> {
-    /// Each directory word cigen couldn't place in `text` since `before`, with the line that
-    /// holds it (`` `$DIR` in `cd "$DIR" && make` ``), so a warning names the step (#430).
-    fn name_lines(&mut self, before: &BTreeSet<String>, text: &str) {
-        let added: Vec<String> = self.unplaced.difference(before).cloned().collect();
-        for entry in added {
-            let Some(word) = entry
-                .strip_prefix('`')
-                .and_then(|rest| rest.strip_suffix('`'))
-            else {
-                continue;
-            };
-            let Some(line) = text.lines().find(|line| holds_word(line, word)) else {
-                continue;
-            };
-            let line: String = line.split_whitespace().collect::<Vec<_>>().join(" ");
-            let line = match line.char_indices().nth(60) {
-                Some((at, _)) => format!("{}…", &line[..at]),
-                None => line,
-            };
-            self.unplaced.remove(&entry);
-            self.unplaced.insert(format!("{entry} in `{line}`"));
-        }
-    }
-}
-
-/// Whether `line` holds `word` whole: not as part of a longer name (`$D` in `$DIR`).
-fn holds_word(line: &str, word: &str) -> bool {
-    let name = |c: char| c.is_ascii_alphanumeric() || c == '_';
-    line.match_indices(word).any(|(at, _)| {
-        let after = line[at + word.len()..].chars().next();
-        !(word.ends_with(name) && after.is_some_and(name))
-            && !(word.starts_with(name) && line[..at].chars().next_back().is_some_and(name))
-    })
 }
 
 /// The globs `compgen -G` matches among a script's `tokens`, where they stay in the project.
@@ -237,4 +255,37 @@ fn compgen_globs(tokens: &[String]) -> impl Iterator<Item = &str> {
         .windows(3)
         .filter(|three| three[0] == "compgen" && three[1] == "-G" && project_glob(&three[2]))
         .map(|three| three[2].as_str())
+}
+
+/// The first symbolic link on the way to `relative` (a path in the project) that leads out of
+/// `root`, or nowhere.
+fn link_out_of(root: &std::path::Path, relative: &str) -> Option<String> {
+    let mut prefix = std::path::PathBuf::new();
+    for part in relative.split('/').filter(|part| !part.is_empty()) {
+        prefix.push(part);
+        let path = root.join(&prefix);
+        // tree: whether a path the checkout has is a symbolic link
+        let Ok(meta) = std::fs::symlink_metadata(&path) else {
+            return None;
+        };
+        // tree: the metadata just read, of a path the checkout has
+        if meta.file_type().is_symlink() {
+            // A link git ignores isn't in CI's checkout; one cigen can't ask about counts as
+            // one out.
+            match crate::tree::entry(root, &prefix) {
+                Ok(crate::tree::Entry::Ignored) => return None,
+                Ok(_) => {}
+                Err(_) => return Some(prefix.to_string_lossy().into_owned()),
+            }
+            // tree: where a tracked link leads
+            let inside = match (path.canonicalize(), root.canonicalize()) {
+                (Ok(target), Ok(root)) => target.starts_with(root),
+                _ => false,
+            };
+            if !inside {
+                return Some(prefix.to_string_lossy().into_owned());
+            }
+        }
+    }
+    None
 }

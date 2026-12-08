@@ -99,7 +99,8 @@ fn a_planned_workflow_or_one_without_the_planner_gets_no_warning() {
         ".cigen/config.yml",
         "provider: github\nworkflows:\n  ci:\n    jobs:\n      build:\n        image: rust:latest\n        \
          inputs: ['src/**']\n        checkout:\n          path: app\n        steps:\n          - run: make\n",
-    );
+    )
+    .write("src/build.sh", "echo building\n");
     let output = support::cigen()
         .current_dir(repo.path())
         .args(["generate", "--config", ".cigen"])

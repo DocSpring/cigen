@@ -1,9 +1,9 @@
 //! `cigen validate`: load the config and report every problem in it.
 
-use super::generate::project_root;
+use super::project::{CONFIG_OUTSIDE, hash_config, locate};
 use super::report::{OutputFormat, print_json};
-use anyhow::{Context, Result};
-use cigen::config::{ConfigErrors, find, load_for};
+use anyhow::Result;
+use cigen::config::{ConfigErrors, load_for};
 use cigen::planning::warnings::nothing_planned;
 use clap::Args;
 use serde::Serialize;
@@ -23,6 +23,10 @@ pub struct ValidateArgs {
     /// Output format
     #[arg(long, value_enum, default_value_t = OutputFormat::Text)]
     pub format: OutputFormat,
+
+    /// Fail when there's a warning, too: an input that matches no file, say
+    #[arg(long)]
+    pub strict: bool,
 }
 
 #[derive(Serialize)]
@@ -37,25 +41,21 @@ struct Report<'a> {
 /// Returns whether the config is valid. Errors in text form go to stderr through the caller,
 /// like every other command's config errors; JSON goes to stdout either way.
 pub fn validate_command(args: ValidateArgs) -> Result<bool> {
-    // validate predicts generate, so files are looked up in the project generate writes for: the
-    // folder that holds the config. `--base-dir` overrides it, for a config kept outside the
-    // repository it describes (#379), and then a relative `--config` is read inside it, as
-    // `explain` and `hash` read theirs.
+    // validate predicts generate, so it checks the config against the project generate writes
+    // for, and `--base-dir` overrides it the same way (`super::project`).
+    let located = locate(args.config.as_deref(), args.base_dir.as_deref());
     let base_dir = args.base_dir.as_deref();
-    let (path, config_path) = match args.config {
-        Some(path) => {
-            let resolved = base_dir.map_or_else(|| path.clone(), |dir| in_base_dir(dir, &path));
-            (Ok(path), Some(resolved))
-        }
-        None => match find(base_dir.unwrap_or(Path::new("."))) {
-            Ok(found) => (Ok(found.clone()), Some(found)),
-            Err(error) => (Err(ConfigErrors::from(error)), None),
-        },
-    };
-    let root = match (base_dir, &config_path) {
-        (Some(dir), _) => dir.to_path_buf(),
-        (None, Some(config)) => project_root(config),
-        (None, None) => PathBuf::from("."),
+    let (path, config_path, root) = match &located {
+        Ok(found) => (
+            Ok(found.shown.clone()),
+            Some(found.config.clone()),
+            found.root.clone(),
+        ),
+        Err(error) => (
+            Err(ConfigErrors::from(error.clone())),
+            None,
+            PathBuf::from("."),
+        ),
     };
     let root = root.as_path();
     let result = path
@@ -72,14 +72,22 @@ pub fn validate_command(args: ValidateArgs) -> Result<bool> {
             } else {
                 Err(ConfigErrors(refused))
             }
+        })
+        .and_then(|(path, config)| {
+            // How generate would name the config to CI, refusing what generate refuses.
+            let located = located
+                .as_ref()
+                .map_err(|error| ConfigErrors::from(error.clone()))?;
+            let hash = hash_config(located).map_err(ConfigErrors::from)?;
+            Ok((path, config, hash))
         });
     let warnings = match &result {
-        Ok((path, config)) => {
-            let config_file = path
-                .file_name()
-                .and_then(|name| name.to_str())
-                .with_context(|| format!("the config path has no file name: {}", path.display()))?;
-            nothing_planned(config, config_file, root)?
+        Ok((_, config, hash)) => {
+            let outside = hash.warning.iter().map(|message| cigen::report::Warning {
+                code: CONFIG_OUTSIDE.to_string(),
+                message: message.clone(),
+            });
+            nothing_planned(config, &hash.file, root)?
                 .into_iter()
                 .map(|message| cigen::report::Warning {
                     code: cigen::planning::warnings::CODE.to_string(),
@@ -134,6 +142,22 @@ pub fn validate_command(args: ValidateArgs) -> Result<bool> {
                         }),
                 )
                 .chain(
+                    cigen::config::unmatched_inputs::warnings(config, root)
+                        .into_iter()
+                        .map(|message| cigen::report::Warning {
+                            code: cigen::config::unmatched_inputs::CODE.to_string(),
+                            message,
+                        }),
+                )
+                .chain(
+                    cigen::config::template_excludes::warnings(config, root)
+                        .into_iter()
+                        .map(|message| cigen::report::Warning {
+                            code: cigen::config::template_excludes::CODE.to_string(),
+                            message,
+                        }),
+                )
+                .chain(
                     config
                         .unused_templates
                         .iter()
@@ -142,6 +166,7 @@ pub fn validate_command(args: ValidateArgs) -> Result<bool> {
                             message: message.clone(),
                         }),
                 )
+                .chain(outside)
                 .collect::<Vec<_>>()
         }
         Err(_) => Vec::new(),
@@ -153,40 +178,40 @@ pub fn validate_command(args: ValidateArgs) -> Result<bool> {
     {
         warnings.push(hint);
     }
-    let result = result.map(|(_, config)| (config.jobs.len(), config.workflows.len()));
+    let result = result.map(|(_, config, _)| (config.jobs.len(), config.workflows.len()));
+    // `--strict` fails a config that loads but has a warning.
+    let strict_failure = args.strict && result.is_ok() && !warnings.is_empty();
     match args.format {
         OutputFormat::Json => {
             let none = ConfigErrors(Vec::new());
             print_json(&Report {
-                valid: result.is_ok(),
+                valid: result.is_ok() && !strict_failure,
                 config: path.as_deref().ok(),
                 errors: result.as_ref().err().unwrap_or(&none),
                 warnings: &warnings,
             })?;
-            Ok(result.is_ok())
+            Ok(result.is_ok() && !strict_failure)
         }
         OutputFormat::Text => {
             let (jobs, workflows) = result?;
             let path = path.expect("the config loaded, so it was found");
-            println!(
-                "{} is valid: {jobs} job(s) in {workflows} workflow(s).",
-                path.display()
-            );
+            if !strict_failure {
+                println!(
+                    "{} is valid: {jobs} job(s) in {workflows} workflow(s).",
+                    path.display()
+                );
+            }
             for warning in &warnings {
                 eprintln!("warning: {}", warning.message);
             }
-            Ok(true)
+            if strict_failure {
+                eprintln!(
+                    "error: {} warning(s), and --strict fails on any warning",
+                    warnings.len()
+                );
+            }
+            Ok(!strict_failure)
         }
-    }
-}
-
-/// `path` as given when it's absolute or `base_dir` is the current directory (so messages name it
-/// as the user wrote it), else inside `base_dir`.
-fn in_base_dir(base_dir: &Path, path: &Path) -> PathBuf {
-    if path.is_absolute() || base_dir == Path::new(".") {
-        path.to_path_buf()
-    } else {
-        base_dir.join(path)
     }
 }
 

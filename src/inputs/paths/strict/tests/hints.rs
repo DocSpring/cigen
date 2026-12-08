@@ -73,6 +73,9 @@ fn refused_line(why: Why) -> (bool, &'static str) {
         Why::ConfigDirectory => (false, "cp a .git/hooks/"),
         Why::DatabaseRuns => (false, "psql -c '\\! sh x'"),
         Why::RunsWritten => (false, "echo x > a.txt; sh a.txt"),
+        Why::RunsTemporary => (false, "sh /tmp/d/x.sh"),
+        // After a cache restored into `/tmp/d` (`moves`).
+        Why::NamesRestored => (false, "nohup /tmp/d/x"),
         Why::FunctionAfterWrite => (false, "f() { cat a.txt; }; echo x > a.txt; f"),
         Why::Function => (false, "echo f() { echo; }"),
         Why::FunctionBody => (false, "f() echo x"),
@@ -138,12 +141,22 @@ fn example(hint: &str) -> &str {
     &hint[start + 1..end]
 }
 
+/// What the grammar reads in `line`, after a cache restored into `/tmp/d` for
+/// [`Why::NamesRestored`].
+fn moves(why: Why, line: &str, windows: bool) -> Vec<Move> {
+    let mut carried = super::super::Carried::default();
+    if matches!(why, Why::NamesRestored) {
+        carried.restored.push("/tmp/d".to_string());
+    }
+    super::super::strict_moves_after(line, windows, &Rules::default(), &mut carried)
+}
+
 #[test]
 fn each_reason_has_a_line_it_refuses_and_a_hint_whose_example_is_read() {
     let mut failures = Vec::new();
     for why in Why::ALL.iter().copied() {
         let (windows, line) = refused_line(why);
-        match strict_moves(line, windows, &Rules::default()).as_slice() {
+        match moves(why, line, windows).as_slice() {
             [Unreadable(text)] if text.starts_with(&format!("{} (", why.text())) => {
                 // The warning finds this reason's hint from the entry, not a shorter reason's.
                 if super::super::refusal_hint(text) != Some(why.hint()) {

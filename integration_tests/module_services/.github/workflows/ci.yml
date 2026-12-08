@@ -36,7 +36,7 @@ jobs:
         cigen hash \
           --job migrate \
           --base-dir . \
-          --modules-digest f73447fc2d3baf10 \
+          --modules-digest 9ee444611e19eb41 \
           --matrix "$CIGEN_MATRIX" \
           --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json" \
           --output job_hash \
@@ -57,12 +57,12 @@ jobs:
       run: |
         host=${{ job.container.id && 'postgres' || '127.0.0.1' }}
         port=${{ job.container.id && '5432' || job.services.postgres.ports['5432'] }}
-        echo "PGHOST=$host" >> "$GITHUB_ENV"
-        echo "PGPORT=$port" >> "$GITHUB_ENV"
-        echo "PGUSER=postgres" >> "$GITHUB_ENV"
-        echo "PGPASSWORD=postgres" >> "$GITHUB_ENV"
-        echo "PGDATABASE=postgres" >> "$GITHUB_ENV"
-        echo "DATABASE_URL=postgres://postgres:postgres@$host:$port/postgres" >> "$GITHUB_ENV"
+        printf '%s\n' "PGHOST=$host" >> "$GITHUB_ENV"
+        printf '%s\n' "PGPORT=$port" >> "$GITHUB_ENV"
+        printf '%s\n' "PGUSER=postgres" >> "$GITHUB_ENV"
+        printf '%s\n' "PGPASSWORD=postgres" >> "$GITHUB_ENV"
+        printf '%s\n' "PGDATABASE=postgres" >> "$GITHUB_ENV"
+        printf '%s\n' "DATABASE_URL=postgres://postgres:postgres@$host:$port/postgres" >> "$GITHUB_ENV"
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
     - run: psql -v ON_ERROR_STOP=1 -c 'create table users (id serial primary key)'
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
@@ -111,7 +111,7 @@ jobs:
         cigen hash \
           --job migrate \
           --base-dir . \
-          --modules-digest ff5e7d90ada14350 \
+          --modules-digest ab2d5789375181e6 \
           --matrix "$CIGEN_MATRIX" \
           --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json" \
           --output job_hash \
@@ -132,12 +132,12 @@ jobs:
       run: |
         host=${{ job.container.id && 'postgres' || '127.0.0.1' }}
         port=${{ job.container.id && '5432' || job.services.postgres.ports['5432'] }}
-        echo "PGHOST=$host" >> "$GITHUB_ENV"
-        echo "PGPORT=$port" >> "$GITHUB_ENV"
-        echo "PGUSER=postgres" >> "$GITHUB_ENV"
-        echo "PGPASSWORD=postgres" >> "$GITHUB_ENV"
-        echo "PGDATABASE=postgres" >> "$GITHUB_ENV"
-        echo "DATABASE_URL=postgres://postgres:postgres@$host:$port/postgres" >> "$GITHUB_ENV"
+        printf '%s\n' "PGHOST=$host" >> "$GITHUB_ENV"
+        printf '%s\n' "PGPORT=$port" >> "$GITHUB_ENV"
+        printf '%s\n' "PGUSER=postgres" >> "$GITHUB_ENV"
+        printf '%s\n' "PGPASSWORD=postgres" >> "$GITHUB_ENV"
+        printf '%s\n' "PGDATABASE=postgres" >> "$GITHUB_ENV"
+        printf '%s\n' "DATABASE_URL=postgres://postgres:postgres@$host:$port/postgres" >> "$GITHUB_ENV"
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
     - run: psql -v ON_ERROR_STOP=1 -c 'create table users (id serial primary key)'
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
@@ -170,7 +170,7 @@ jobs:
           MYSQL_ROOT_PASSWORD: mysql
         ports:
         - '3306'
-        options: --health-cmd "mysqladmin ping -h 127.0.0.1 -P 3306 --silent" --health-interval 2s --health-timeout 5s --health-retries 30
+        options: --health-cmd "mariadb-admin ping -h 127.0.0.1 -P 3306 --silent || mysqladmin ping -h 127.0.0.1 -P 3306 --silent" --health-interval 2s --health-timeout 5s --health-retries 30
     steps:
     - name: Checkout repository
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -187,7 +187,7 @@ jobs:
         cigen hash \
           --job mysql \
           --base-dir . \
-          --modules-digest 9de1f31c479ed2ea \
+          --modules-digest cec6a5fe13a9d747 \
           --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json" \
           --output job_hash \
           --cache "${RUNNER_TEMP:-/tmp}/cigen/file-hashes.json"
@@ -205,9 +205,9 @@ jobs:
       run: |
         host=${{ job.container.id && 'mysql' || '127.0.0.1' }}
         port=${{ job.container.id && '3306' || job.services.mysql.ports['3306'] }}
-        echo "MYSQL_HOST=$host" >> "$GITHUB_ENV"
-        echo "MYSQL_TCP_PORT=$port" >> "$GITHUB_ENV"
-        echo "DATABASE_URL=mysql://root:mysql@$host:$port/app_test" >> "$GITHUB_ENV"
+        printf '%s\n' "MYSQL_HOST=$host" >> "$GITHUB_ENV"
+        printf '%s\n' "MYSQL_TCP_PORT=$port" >> "$GITHUB_ENV"
+        printf '%s\n' "DATABASE_URL=mysql://root:mysql@$host:$port/app_test" >> "$GITHUB_ENV"
         printf '%s\n' "[client]" "user=root" "password=mysql" "host=$host" "port=$port" "[mysql]" "database=app_test" > "$HOME/.my.cnf"
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
     - run: mysql -e 'select 1'
@@ -262,7 +262,7 @@ jobs:
         cigen hash \
           --job test \
           --base-dir . \
-          --modules-digest 4d805a009a093784 \
+          --modules-digest f403c1ff4204d9d9 \
           --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json" \
           --output job_hash \
           --cache "${RUNNER_TEMP:-/tmp}/cigen/file-hashes.json"
@@ -280,17 +280,17 @@ jobs:
       run: |
         host=${{ job.container.id && 'postgres' || '127.0.0.1' }}
         port=${{ job.container.id && '5432' || job.services.postgres.ports['5432'] }}
-        echo "PGHOST=$host" >> "$GITHUB_ENV"
-        echo "PGPORT=$port" >> "$GITHUB_ENV"
-        echo "PGUSER=postgres" >> "$GITHUB_ENV"
-        echo "PGPASSWORD=postgres" >> "$GITHUB_ENV"
-        echo "PGDATABASE=postgres" >> "$GITHUB_ENV"
-        echo "DATABASE_URL=postgres://postgres:postgres@$host:$port/postgres" >> "$GITHUB_ENV"
+        printf '%s\n' "PGHOST=$host" >> "$GITHUB_ENV"
+        printf '%s\n' "PGPORT=$port" >> "$GITHUB_ENV"
+        printf '%s\n' "PGUSER=postgres" >> "$GITHUB_ENV"
+        printf '%s\n' "PGPASSWORD=postgres" >> "$GITHUB_ENV"
+        printf '%s\n' "PGDATABASE=postgres" >> "$GITHUB_ENV"
+        printf '%s\n' "DATABASE_URL=postgres://postgres:postgres@$host:$port/postgres" >> "$GITHUB_ENV"
         host=${{ job.container.id && 'redis' || '127.0.0.1' }}
         port=${{ job.container.id && '6379' || job.services.redis.ports['6379'] }}
-        echo "REDIS_HOST=$host" >> "$GITHUB_ENV"
-        echo "REDIS_PORT=$port" >> "$GITHUB_ENV"
-        echo "REDIS_URL=redis://$host:$port" >> "$GITHUB_ENV"
+        printf '%s\n' "REDIS_HOST=$host" >> "$GITHUB_ENV"
+        printf '%s\n' "REDIS_PORT=$port" >> "$GITHUB_ENV"
+        printf '%s\n' "REDIS_URL=redis://$host:$port" >> "$GITHUB_ENV"
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
     - run: psql -c 'select 1' && sh src/ping-redis.sh
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'

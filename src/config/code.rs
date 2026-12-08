@@ -23,6 +23,15 @@ macro_rules! error_codes {
 error_codes! {
     /// No config at the path given, or none in the project
     ConfigNotFound,
+    /// A config outside the project (`--base-dir`) where the project has its own config at the path
+    /// the generated `cigen hash` steps read, so CI would hash with that one
+    ConfigShadowed,
+    /// `--output` above the project that isn't the root of the repository it's in, where CI runs
+    /// the generated steps
+    OutputNotRepositoryRoot,
+    /// A generated file `generate` would write that another config in the same output directory
+    /// wrote, by its `Source:` header: two configs with a workflow of the same name
+    GeneratedFileOwned,
     /// Both a cigen.yml and a .cigen/ directory
     BothLayouts,
     /// A config file or directory that can't be read
@@ -35,7 +44,7 @@ error_codes! {
     NotAMapping,
     /// A key or name that isn't a string
     NonStringKey,
-    /// A file name that isn't valid UTF-8
+    /// A file name that isn't valid UTF-8, or a config path a generated shell command can't name
     InvalidFileName,
     /// The same key, or job id, defined in two places
     DefinedTwice,
@@ -119,6 +128,10 @@ error_codes! {
     /// A job template that isn't valid, or an `extends:` that can't take it (an unknown
     /// template, a key a template can't hold, a list set in two places that can't be merged)
     InvalidTemplate,
+    /// A job's `artifacts:` that cigen can't keep with its pass: one with `retention`, one outside
+    /// the checkout, one in a config with a `pass_store`, or one on a matrix job; or a step's own
+    /// upload named `cigen-outputs-...`
+    InvalidArtifacts,
     /// A provider plugin's own error, with its code in `provider_code`
     ProviderError,
     /// Any other failure (the file system, the network)
@@ -144,6 +157,9 @@ mod tests {
     /// Add new codes here; never change or remove one.
     const NAMES: &[&str] = &[
         "config_not_found",
+        "config_shadowed",
+        "output_not_repository_root",
+        "generated_file_owned",
         "both_layouts",
         "unreadable",
         "invalid_yaml",
@@ -188,6 +204,7 @@ mod tests {
         "misplaced_always_run",
         "invalid_flag",
         "invalid_template",
+        "invalid_artifacts",
         "provider_error",
         "error",
     ];

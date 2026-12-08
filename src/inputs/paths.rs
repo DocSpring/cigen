@@ -15,7 +15,8 @@ pub(super) use moves::{Move, Shell, cd_moves};
 pub(super) use shell::{shell_tokens, unquote};
 pub(crate) use strict::refusal_hint;
 pub(super) use strict::{
-    project_glob, strict_moves_after, variable_changes_commands, wrapper_safe,
+    Carried, project_glob, restored_prefix, strict_moves_after, variable_changes_commands,
+    wrapper_safe,
 };
 
 /// Stands for the project root at the start of a path: the workspace written as an expression
@@ -173,6 +174,7 @@ fn pops(root: &Path, dir: &str, path: &str) -> bool {
         match component {
             Component::Normal(part) => parts.push(part.to_string_lossy().into_owned()),
             Component::ParentDir => {
+                // tree: a `..` after a link climbs from where it leads, so it can't be placed
                 if !parts.is_empty() && root.join(parts.join("/")).is_symlink() {
                     return true;
                 }

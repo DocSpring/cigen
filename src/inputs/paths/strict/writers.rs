@@ -111,15 +111,13 @@ impl Parser<'_> {
         let copies = WRITERS.contains(&name)
             || COMPRESSORS.contains(&name)
             || matches!(name, "tar" | "bsdtar" | "gtar");
-        let outside = |word: &Word| {
-            let text = word.text.trim_start_matches("--target-directory=");
-            !text.starts_with('-')
-                && self.outside_write(word, self.named(word, text).as_deref(), None)
-        };
-        if copies && args.iter().any(outside) {
+        let outside = super::carried::targets::paths(name, args)
+            .into_iter()
+            .any(|(word, text)| self.outside_write(word, self.named(word, text).as_deref(), None));
+        if copies && outside {
             return Err((Why::SystemSettings, at));
         }
-        self.note_outside_args(args);
+        self.note_outside_args(name, args);
         if self.unseen_write.is_none() {
             self.unseen_write = Some(why);
         }
@@ -209,6 +207,7 @@ impl Parser<'_> {
             rules: self.rules,
             written: std::mem::take(&mut self.written),
             carried: std::mem::take(&mut self.carried),
+            restored: self.restored,
             outside: std::mem::take(&mut self.outside),
             unseen_write: self.unseen_write,
             functions: self.functions.clone(),

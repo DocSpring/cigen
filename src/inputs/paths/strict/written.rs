@@ -255,8 +255,9 @@ impl Parser<'_> {
     pub(super) fn names_written(&self, text: &str) -> bool {
         text.split(|c: char| c.is_whitespace() || ";&|<>()=:,\"'`$".contains(c))
             .any(|part| {
-                let mut names = self.written.iter().chain(&self.carried);
-                !part.is_empty() && names.any(|name| part.contains(name.as_str()))
+                !part.is_empty()
+                    && (self.written.iter().any(|name| part.contains(name.as_str()))
+                        || self.names_carried(part))
             })
     }
 

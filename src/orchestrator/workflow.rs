@@ -28,12 +28,14 @@ impl WorkflowOrchestrator {
 
     /// Execute the full workflow: detect → plan → generate → merge. `config_file` is the
     /// config's path from the project root (`cigen.yml`, `.cigen`); `project_root` is the
-    /// project the config belongs to, which modules read (`rust-toolchain.toml`, lockfiles).
+    /// project the config belongs to, which modules read (`rust-toolchain.toml`, lockfiles);
+    /// `base_dir` is that project's path from where CI runs the generated steps (`.` for itself).
     pub async fn execute(
         &mut self,
         mut config: CigenConfig,
         config_file: &str,
         project_root: &Path,
+        base_dir: &str,
     ) -> Result<GenerationResult> {
         // 1-2. One job per matrix instance, as the plugins receive them
         expand_instances(&mut config)?;
@@ -71,6 +73,7 @@ impl WorkflowOrchestrator {
             crate::modules::expand_jobs(&mut provider_config, provider, project_root)?;
             super::after_checks::check(&provider_config, provider)?;
             let mut proto_schema = config_to_proto(&provider_config, provider, config_file);
+            proto_schema.base_dir = base_dir.to_string();
             // Which jobs' hashes meet an action's tag or branch, whose commits a GitHub plan
             // hands them. From the job before its modules expand, as `cigen hash` reads it
             // (`config.jobs` is keyed by the name each instance is generated as).
@@ -79,6 +82,11 @@ impl WorkflowOrchestrator {
                     job.action_refs =
                         crate::inputs::resolves_action_refs(&config, &job.id, project_root);
                 }
+            }
+            // The needs each job may restore the outputs of while the plan skips them.
+            for job in &mut proto_schema.jobs {
+                job.restores =
+                    super::after_checks::restored_needs(&provider_config, provider, &job.id);
             }
             // Send PlanRequest
             let plan_request = PlanRequest {
