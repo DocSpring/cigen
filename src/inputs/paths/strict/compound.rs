@@ -63,8 +63,8 @@ impl Parser<'_> {
             return Err((Why::Function, at));
         }
         // A function named like a command cigen trusts (`cat() { xargs sh; }`, `xargs() { sh; }`)
-        // would run in its place.
-        if programs::trusted(&name.text) {
+        // would run in its place, and so would one named `find` before a `xargs rm` (#478).
+        if programs::trusted(&name.text) || name.text == "find" {
             return Err((Why::FunctionNamedTrusted, at));
         }
         self.index += 1;
