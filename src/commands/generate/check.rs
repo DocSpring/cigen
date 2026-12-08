@@ -131,7 +131,7 @@ fn diff(path: &str, old: &str, new: &str) -> String {
         .to_string()
 }
 
-/// `cigen generate`, with the `--config` and `--output` this run was given.
+/// `cigen generate`, with the `--config`, `--output` and `--base-dir` this run was given.
 fn fix_command(args: &GenerateArgs) -> String {
     let mut command = "cigen generate".to_string();
     if let Some(config) = &args.config {
@@ -139,6 +139,9 @@ fn fix_command(args: &GenerateArgs) -> String {
     }
     if let Some(output) = &args.output {
         command.push_str(&format!(" --output {}", shell_word(output)));
+    }
+    if let Some(base_dir) = &args.base_dir {
+        command.push_str(&format!(" --base-dir {}", shell_word(base_dir)));
     }
     command
 }
