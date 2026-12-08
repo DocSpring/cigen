@@ -1638,7 +1638,11 @@ What the code does today, checked against the code in December 2026. Where cigen
    the project, an absolute, home or temporary path, over 64 directory changes in a step, over 16 places, `pushd -n`, a
    `popd` or `cd -` with nowhere to go back to, a backslash on a runner cigen can't tell is Windows or not), or a step
    the grammar refuses, always runs (`AlwaysRuns::UnplacedDirectory`, decided from the config alone), with a warning
-   from `cigen generate`. A step with no change of directory that the grammar can't read always runs too, so this
+   from `cigen generate`. A `matrix:` job is judged instance by instance, each with its entry's values in its steps, as
+   generating it does (`inputs::unplaced_instances` through `orchestrator::job_instances`, which `JobDAG::build` uses):
+   `explain` and `validate` refuse the written job when any instance can't be placed (`job_never_skips` names those
+   instances when the others can skip), and replay asks each instance alone
+   (`SkipFlows::of_instance`), so the generated workflow, `explain` and replay agree (#407, `tests/matrix_written_dirs.rs`). A step with no change of directory that the grammar can't read always runs too, so this
    over-reaches, and the warning shows each refused line as written with advice per reason
    (`src/orchestrator/convert/always_runs.rs`). A program that writes `$GITHUB_ENV` or `$BASH_ENV` itself with no `$` in
    its text isn't seen (`python -c` reading `os.environ`), nor a script a literal path names that runs another by a
