@@ -5,19 +5,19 @@ Guidance for coding agents working in this repository. `AGENTS.md` is a symlink 
 ## Read first
 
 - [internal_docs/STATUS.md](internal_docs/STATUS.md): what the code does today, and its known problems.
-- [internal_docs/DIRECTION.md](internal_docs/DIRECTION.md): where cigen is going (an agent-first CI compiler whose job is
-  skipping work that already passed) and the order of work.
+- [internal_docs/DIRECTION.md](internal_docs/DIRECTION.md): where cigen is going (an agent-first CI compiler whose job
+  is doing CI best practices for you: less config, fast defaults, an analyzer, and skipping) and the order of work.
 - [internal_docs/MOCK_CI.md](internal_docs/MOCK_CI.md): mockci, the GitHub Actions simulator the end-to-end skip tests
   run in.
 
-Keep STATUS.md true: when you change behaviour, update it in the same commit. Docs must describe what exists; plans go in
-DIRECTION.md, never in user-facing docs as if they were built.
+Keep STATUS.md true: when you change behaviour, update it in the same commit. Docs must describe what exists; plans go
+in DIRECTION.md, never in user-facing docs as if they were built.
 
 ## Project overview
 
-`cigen` is a Rust CLI that generates CI configuration from a `.cigen/` config. The core (`src/`) loads config, builds the
-job graph and spawns provider plugins (`plugins/provider-github`, `plugins/provider-circleci`) as separate binaries over
-a protobuf stdio protocol (`proto/plugin.proto`). Providers return files, which the core writes.
+`cigen` is a Rust CLI that generates CI configuration from a `.cigen/` config. The core (`src/`) loads config, builds
+the job graph and spawns provider plugins (`plugins/provider-github`, `plugins/provider-circleci`) as separate binaries
+over a protobuf stdio protocol (`proto/plugin.proto`). Providers return files, which the core writes.
 
 ## Git commit rules
 
@@ -32,6 +32,15 @@ passes.
 - **Fixture output in `integration_tests/<fixture>/.circleci/` and `.github/` is a golden file.** After an intended
   change, refresh it with `CIGEN_UPDATE_GOLDEN=1 cargo test --test golden_fixtures` and review the diff before
   committing. `src/modules/README.md` is generated too (`CIGEN_UPDATE_GOLDEN=1 cargo test --test module_catalogue`).
+- **A Dependabot PR that bumps `src/actions/action.yml` fails CI until an agent regenerates.** The pins are in every
+  golden, in cigen's own workflows and in the `cigen explain` snapshot. Nothing with write access runs on Dependabot
+  branches, by choice. On the PR's branch, run the command below, review the diff (only pins, tag comments and hashes
+  should change), commit through the hook and push:
+
+  ```sh
+  CIGEN_UPDATE_GOLDEN=1 cargo test --test golden_fixtures && TRYCMD=overwrite cargo test --test cli && cargo build --workspace && cargo run -- generate --config .cigen
+  ```
+
 - Generated files are excluded from prettier (`.prettierignore`) so they stay exactly what cigen writes.
 
 ## Rules learned the hard way
@@ -48,15 +57,44 @@ passes.
 - **A skip must never depend on parsing shell fully.** Check the raw text first, place only what a small strict
   grammar accepts, and make everything else always run. Six review rounds on #126 found a shell tokenizer's holes one
   by one, each a false skip.
+- **Changelog entries go in `changelog.d/`, never in CHANGELOG.md.** A PR that changes behaviour adds one fragment file
+  named after its branch ([changelog.d/README.md](changelog.d/README.md)); CI fails an `## Unreleased` section. A
+  release assembles the fragments, so PRs no longer conflict over the same lines.
+- **Known problems in STATUS.md are numbered by position.** They're a Markdown ordered list, and the commit hook's
+  prettier renumbers it, so a new item can only take main's highest number + 1. When two open PRs each add one, the one
+  that merges second gets renumbered by its next main merge: put the other's item above yours there.
+- **Run git through `cigen::git::command`, in tests too.** Inside a commit hook git sets `GIT_DIR` and
+  `GIT_INDEX_FILE`, and a bare `Command::new("git")` inherits them: a test's `git init` and `git config` once rewrote
+  the repository's shared config (`core.bare`, a test identity) and committed into the branch being committed to.
+  `tests/git_env_hygiene.rs` fails any `Command::new("git")` that doesn't clear its environment, call site by call site.
+- **Worktrees share one `.git/hooks`, so lefthook never installs itself.** Left on, lefthook rewrote the shared hooks
+  whenever a commit ran with a `lefthook.yml` different from the one they came from (a branch older or newer than
+  another worktree's), and a commit in another worktree that ran the hook mid-rewrite failed with a syntax error.
+  `lefthook.yml` sets `no_auto_install: true`. In a new worktree, run `pnpm install --frozen-lockfile` before its first
+  commit: the hook fails, rather than skips, without lefthook in `node_modules` (`scripts/lefthook-rc`).
 - **No tests may depend on `docspring/`.** It's a gitignored symlink to a private repository that only exists on one
   machine.
 
 ## Validation before committing
 
-1. Run the core command for what you changed (`cargo fmt --all --check`, `cargo clippy --all-targets --all-features
---workspace -- -D warnings`, `cargo test --workspace`).
-2. Run `task ci` and make sure it passes with no warnings.
+1. Run the core command for what you changed (`cargo clippy --all-targets --all-features --workspace -- -D warnings`,
+   `cargo test --workspace`).
+2. Run `task ci` (lint, clippy and test) and make sure it passes with no warnings.
 3. If you changed CI config or generated workflows, run the affected job with `act` (below) before pushing.
+
+Formatting is never a CI check: the commit hook formats staged files (rustfmt for Rust, prettier for YAML and Markdown,
+biome through ultracite for JS, JSON and CSS), fixes their typos (`typos -w`) and stages the result. CI's `lint` job
+checks spelling (typos), workflows (actionlint), changelog fragments (`scripts/changelog check`) and lints the scripts
+in `.github/` (`biome lint`; the hook's `ultracite fix` can't fix a lint error, so it reports one); the docs build
+checks the site's links offline (lychee). `scripts/tool` pins typos, actionlint, lychee and cargo-nextest (CI's test
+shards), so the hook and CI run the same versions. biome and prettier stay until the JS lint and format move to oxlint
+and oxfmt.
+
+## Builds on a remote box
+
+With a `.dev-host` (gitignored), run builds and tests as `scripts/on-dev <command>`, such as `scripts/on-dev task ci`
+or `scripts/on-dev cargo test --test golden_fixtures`, and the commit hook builds there too. See
+[internal_docs/REMOTE_BUILDS.md](internal_docs/REMOTE_BUILDS.md).
 
 ## Working with `act`
 
@@ -67,7 +105,7 @@ passes.
   ```bash
   mkdir -p tmp/artifacts
   timeout 600 act --artifact-server-path tmp/artifacts --pull=false --action-offline-mode \
-    --container-architecture linux/arm64 -j fmt
+    --container-architecture linux/arm64 -j lint
   ```
 
 - Remove `tmp/artifacts` between runs so stale artifacts don't mask problems. Rebuild the runner image when
@@ -82,6 +120,10 @@ passes.
   find goes in.
 - Every YAML block in the docs and the README starts with a line saying what it is (`# cigen.yml`, `# .cigen/<path>`,
   `# fragment` or `# generated: <path>`), and `tests/docs_examples.rs` runs the configs through `cigen generate`.
+- **Case studies show cigen's broader benefits, never job skipping alone.** A study is worth publishing when it shows a
+  project's CI with much less boilerplate, complex workflows built from simple YAML files and modules, and job skipping
+  where it works well. Skipping alone is one feature a project can build without cigen. Never publish a study whose
+  result is bad or neutral for cigen: keep it `draft: true` (its configs still run in `tests/docs_examples.rs`).
 
 ## Rust code style
 
@@ -121,7 +163,15 @@ cigen's skipping: describe its ideas, never copy its code or config.
 1. Update the version in `Cargo.toml`, `plugins/provider-circleci/Cargo.toml` and `plugins/provider-github/Cargo.toml`.
 2. Run `cargo update -p cigen`, then `CIGEN_UPDATE_GOLDEN=1 cargo test --test golden_fixtures`: generated install steps
    pin the version, so fixture workflows with skip jobs change.
-3. Commit the version bump and release notes.
+3. Run `sh scripts/changelog preview` to read the release notes, then `sh scripts/changelog assemble X.Y.Z`: it writes
+   the fragments in `changelog.d/` into CHANGELOG.md as `## X.Y.Z` and deletes them, leaving earlier releases
+   unchanged. Remove every `(unreleased, on main)` marker from `docs/` (`grep -rn "(unreleased, on main)" docs/src`),
+   rewording the sentence around it, and drop any note on what the previous release does instead.
+   `tests/docs_examples.rs` fails while a marker remains and `changelog.d/` is empty. Commit the version bump and
+   release notes.
 4. Tag with `git tag vX.Y.Z` and push the tag, or run `.github/workflows/release.yml` manually. The workflow builds
-   macOS and Linux archives, publishes a GitHub release, and pushes `docspringcom/cigen:<version>` and `:latest`.
+   macOS and Linux archives, publishes a GitHub release, and pushes `docspringcom/cigen:<version>` and `:latest`. Its
+   `release_build` jobs wait for a green `cigen_gate` on the tagged commit, so tag only a commit that has one. A patch
+   release from a `release/vX.Y.Z` branch: fast-forward the branch to the pull request's head rather than merging with
+   a merge commit, so the commit you tag is the one CI checked (pushes to `release/**` run CI as well).
 5. If `docker/ci-runner/Dockerfile` depends on the version, rebuild and push it with `scripts/build-ci-runner.sh`.

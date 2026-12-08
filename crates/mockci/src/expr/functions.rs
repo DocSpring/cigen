@@ -165,7 +165,7 @@ fn hash_files(args: &[Value], scope: &Scope) -> Result<Value> {
     Ok(Value::String(hex::encode(outer.finalize())))
 }
 
-fn to_json(value: &Value) -> serde_json::Value {
+pub(crate) fn to_json(value: &Value) -> serde_json::Value {
     match value {
         Value::Null => serde_json::Value::Null,
         Value::Bool(b) => serde_json::Value::Bool(*b),

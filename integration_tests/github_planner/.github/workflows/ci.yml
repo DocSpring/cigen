@@ -2,19 +2,29 @@
 # Source: cigen.yml
 # Regenerate with: cigen generate
 #
-name: CI
 on:
   merge_group: {}
   pull_request: {}
   push:
     branches:
     - main
+  workflow_dispatch:
+    inputs:
+      cigen_force:
+        description: Run every job, even one that passed before with the same inputs
+        type: boolean
+        default: false
+name: CI
 jobs:
   cigen_plan:
     runs-on: ubuntu-latest
     outputs:
       plan_build: ${{ steps.decide.outputs.plan_build }}
       hash_build: ${{ steps.hashes.outputs.hash_build }}
+      plan_package: ${{ steps.decide.outputs.plan_package }}
+      hash_package: ${{ steps.hashes.outputs.hash_package }}
+      plan_platforms: ${{ steps.decide.outputs.plan_platforms }}
+      hash_platforms: ${{ steps.hashes.outputs.hash_platforms }}
       plan_test: ${{ steps.decide.outputs.plan_test }}
       hash_test: ${{ steps.hashes.outputs.hash_test }}
       plan_toolchains-beta: ${{ steps.decide.outputs.plan_toolchains-beta }}
@@ -24,66 +34,15 @@ jobs:
       plan_web: ${{ steps.decide.outputs.plan_web }}
       hash_web: ${{ steps.hashes.outputs.hash_web }}
       node_releases_web: ${{ steps.hashes.outputs.node_releases_web }}
+      rust_channels_web: ${{ steps.hashes.outputs.rust_channels_web }}
     steps:
     - name: Checkout repository
-      uses: actions/checkout@v4
-    - name: Install cigen 0.2.0
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
+    - name: Install cigen 0.2.1
       run: |
-        set -eu
-        version=0.2.0
-        base="${CIGEN_RELEASE_URL:-https://github.com/DocSpring/cigen/releases/download}"
-        system=$(uname -s)
-        case "$system" in
-          Linux) os=unknown-linux-musl ;;
-          Darwin) os=apple-darwin ;;
-          MINGW32* | CLANG32*) echo "cigen has no release for 32-bit Windows ($system): use 64-bit Git Bash" >&2; exit 1 ;;
-          # Git Bash (MINGW64), and MSYS2's other shells (UCRT64 is its default) and Cygwin.
-          MINGW* | MSYS* | UCRT64* | CLANG64* | CLANGARM64* | CYGWIN*) os=pc-windows-msvc ;;
-          *) echo "cigen has no release for $system" >&2; exit 1 ;;
-        esac
-        if [ "$os" = pc-windows-msvc ]; then
-          # Git Bash runs emulated as x64 on Windows on Arm, so `uname -m` says x86_64 there; only
-          # `uname -s` (MINGW64_NT-10.0-26200-ARM64) names the machine. MSYS2's CLANGARM64 is native Arm.
-          case "$system" in
-            *-ARM64 | CLANGARM64*) arch=aarch64 ;;
-            *) arch=x86_64 ;;
-          esac
-        else
-          case "$(uname -m)" in
-            x86_64 | amd64) arch=x86_64 ;;
-            aarch64 | arm64) arch=aarch64 ;;
-            *) echo "cigen has no release for $(uname -m)" >&2; exit 1 ;;
-          esac
-        fi
-        asset="cigen-$arch-$os.tar.gz"
-        dir="${RUNNER_TEMP:-/tmp}/cigen"
-        mkdir -p "$dir/bin"
-        fetch() {
-          if command -v curl >/dev/null 2>&1; then
-            curl -fsSL --retry 3 "$1" -o "$2"
-          else
-            wget -q "$1" -O "$2"
-          fi
-        }
-        fetch "$base/v$version/$asset" "$dir/$asset"
-        fetch "$base/v$version/$asset.sha256" "$dir/$asset.sha256"
-        expected=$(cut -d ' ' -f 1 "$dir/$asset.sha256")
-        # From stdin: given a path with `\` in it (RUNNER_TEMP is D:\a\_temp on Windows), sha256sum
-        # puts a `\` before the hash.
-        if command -v sha256sum >/dev/null 2>&1; then
-          actual=$(sha256sum < "$dir/$asset" | cut -d ' ' -f 1)
-        else
-          actual=$(shasum -a 256 < "$dir/$asset" | cut -d ' ' -f 1)
-        fi
-        # A SHA-256 is 64 hex digits: an empty .sha256 must not match a sha tool that printed nothing.
-        if [ ${#expected} -ne 64 ] || [ "$actual" != "$expected" ]; then
-          echo "cigen $version: $asset doesn't match its checksum (expected ${expected:-nothing}, got ${actual:-nothing})" >&2
-          exit 1
-        fi
-        # From inside $dir: GNU tar (Git Bash's) reads an archive name with a `:` in it (D:\a\_temp\...) as
-        # a remote host.
-        (cd "$dir" && tar -xzf "$asset" -C bin)
-        echo "$dir/bin" >> "$GITHUB_PATH"
+        sh "$GITHUB_WORKSPACE/.github/cigen/install.sh" 0.2.1
       shell: bash
     - name: Hash the planned jobs
       id: hashes
@@ -91,6 +50,8 @@ jobs:
         set -euo pipefail
         cigen plan --github-hashes \
           --github-job build:build \
+          --github-job package:package \
+          --github-job platforms:platforms \
           --github-job test:test \
           --github-job toolchains-beta:toolchains \
           --github-matrix 'toolchains-beta={"toolchain":"beta"}' \
@@ -102,45 +63,63 @@ jobs:
       id: lookup_build
       if: ${{ env.ACT != 'true' }}
       continue-on-error: true
-      uses: actions/cache/restore@v4
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
-        path: .cigen/skip-cache/build
+        path: ~/.cache/cigen/skip-cache/build
         key: cigen/1/0/build/${{ steps.hashes.outputs.hash_build }}
+        lookup-only: true
+    - name: Look up package
+      id: lookup_package
+      if: ${{ env.ACT != 'true' }}
+      continue-on-error: true
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.cache/cigen/skip-cache/package
+        key: cigen/1/0/package/${{ steps.hashes.outputs.hash_package }}
+        lookup-only: true
+    - name: Look up platforms
+      id: lookup_platforms
+      if: ${{ env.ACT != 'true' }}
+      continue-on-error: true
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.cache/cigen/skip-cache/platforms
+        key: cigen/1/0/platforms/${{ steps.hashes.outputs.hash_platforms }}
         lookup-only: true
     - name: Look up test
       id: lookup_test
       if: ${{ env.ACT != 'true' }}
       continue-on-error: true
-      uses: actions/cache/restore@v4
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
-        path: .cigen/skip-cache/test
+        path: ~/.cache/cigen/skip-cache/test
         key: cigen/1/0/test/${{ steps.hashes.outputs.hash_test }}
         lookup-only: true
     - name: Look up toolchains-beta
       id: lookup_toolchains-beta
       if: ${{ env.ACT != 'true' }}
       continue-on-error: true
-      uses: actions/cache/restore@v4
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
-        path: .cigen/skip-cache/toolchains-beta
+        path: ~/.cache/cigen/skip-cache/toolchains-beta
         key: cigen/1/0/toolchains-beta/${{ steps.hashes.outputs.hash_toolchains-beta }}
         lookup-only: true
     - name: Look up toolchains-stable
       id: lookup_toolchains-stable
       if: ${{ env.ACT != 'true' }}
       continue-on-error: true
-      uses: actions/cache/restore@v4
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
-        path: .cigen/skip-cache/toolchains-stable
+        path: ~/.cache/cigen/skip-cache/toolchains-stable
         key: cigen/1/0/toolchains-stable/${{ steps.hashes.outputs.hash_toolchains-stable }}
         lookup-only: true
     - name: Look up web
       id: lookup_web
       if: ${{ env.ACT != 'true' }}
       continue-on-error: true
-      uses: actions/cache/restore@v4
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
-        path: .cigen/skip-cache/web
+        path: ~/.cache/cigen/skip-cache/web
         key: cigen/1/0/web/${{ steps.hashes.outputs.hash_web }}
         lookup-only: true
     - name: Plan the jobs
@@ -157,6 +136,10 @@ jobs:
           --event "$CIGEN_EVENT" \
           --github-job build \
           --hit "build=${{ steps.lookup_build.outputs.cache-hit }}" \
+          --github-job package \
+          --hit "package=${{ steps.lookup_package.outputs.cache-hit }}" \
+          --github-job platforms \
+          --hit "platforms=${{ steps.lookup_platforms.outputs.cache-hit }}" \
           --github-job test \
           --hit "test=${{ steps.lookup_test.outputs.cache-hit }}" \
           --github-job toolchains-beta \
@@ -167,9 +150,13 @@ jobs:
           --hit "web=${{ steps.lookup_web.outputs.cache-hit }}" \
           --always 'lint=`skip: in_job`' \
           --always 'notify=it has no inputs to check' \
-          --always 'platforms=it runs GitHub'\''s own matrix, so each entry checks its own pass' \
+          --always 'release=it has no inputs to check' \
           --needs notify=test \
+          --needs package=build \
+          --needs package=test \
           --needs platforms=build \
+          --needs release=build \
+          --after release=build \
           --needs test=build
       shell: bash
   build:
@@ -178,76 +165,23 @@ jobs:
       image: rust:latest
     steps:
     - name: Checkout repository
-      uses: actions/checkout@v4
-    - name: Install cigen 0.2.0
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
+    - name: Install cigen 0.2.1
       run: |
-        set -eu
-        version=0.2.0
-        base="${CIGEN_RELEASE_URL:-https://github.com/DocSpring/cigen/releases/download}"
-        system=$(uname -s)
-        case "$system" in
-          Linux) os=unknown-linux-musl ;;
-          Darwin) os=apple-darwin ;;
-          MINGW32* | CLANG32*) echo "cigen has no release for 32-bit Windows ($system): use 64-bit Git Bash" >&2; exit 1 ;;
-          # Git Bash (MINGW64), and MSYS2's other shells (UCRT64 is its default) and Cygwin.
-          MINGW* | MSYS* | UCRT64* | CLANG64* | CLANGARM64* | CYGWIN*) os=pc-windows-msvc ;;
-          *) echo "cigen has no release for $system" >&2; exit 1 ;;
-        esac
-        if [ "$os" = pc-windows-msvc ]; then
-          # Git Bash runs emulated as x64 on Windows on Arm, so `uname -m` says x86_64 there; only
-          # `uname -s` (MINGW64_NT-10.0-26200-ARM64) names the machine. MSYS2's CLANGARM64 is native Arm.
-          case "$system" in
-            *-ARM64 | CLANGARM64*) arch=aarch64 ;;
-            *) arch=x86_64 ;;
-          esac
-        else
-          case "$(uname -m)" in
-            x86_64 | amd64) arch=x86_64 ;;
-            aarch64 | arm64) arch=aarch64 ;;
-            *) echo "cigen has no release for $(uname -m)" >&2; exit 1 ;;
-          esac
-        fi
-        asset="cigen-$arch-$os.tar.gz"
-        dir="${RUNNER_TEMP:-/tmp}/cigen"
-        mkdir -p "$dir/bin"
-        fetch() {
-          if command -v curl >/dev/null 2>&1; then
-            curl -fsSL --retry 3 "$1" -o "$2"
-          else
-            wget -q "$1" -O "$2"
-          fi
-        }
-        fetch "$base/v$version/$asset" "$dir/$asset"
-        fetch "$base/v$version/$asset.sha256" "$dir/$asset.sha256"
-        expected=$(cut -d ' ' -f 1 "$dir/$asset.sha256")
-        # From stdin: given a path with `\` in it (RUNNER_TEMP is D:\a\_temp on Windows), sha256sum
-        # puts a `\` before the hash.
-        if command -v sha256sum >/dev/null 2>&1; then
-          actual=$(sha256sum < "$dir/$asset" | cut -d ' ' -f 1)
-        else
-          actual=$(shasum -a 256 < "$dir/$asset" | cut -d ' ' -f 1)
-        fi
-        # A SHA-256 is 64 hex digits: an empty .sha256 must not match a sha tool that printed nothing.
-        if [ ${#expected} -ne 64 ] || [ "$actual" != "$expected" ]; then
-          echo "cigen $version: $asset doesn't match its checksum (expected ${expected:-nothing}, got ${actual:-nothing})" >&2
-          exit 1
-        fi
-        # From inside $dir: GNU tar (Git Bash's) reads an archive name with a `:` in it (D:\a\_temp\...) as
-        # a remote host.
-        (cd "$dir" && tar -xzf "$asset" -C bin)
-        echo "$dir/bin" >> "$GITHUB_PATH"
+        sh "$GITHUB_WORKSPACE/.github/cigen/install.sh" 0.2.1
     - name: Compute source hash
       id: compute_hash
       run: |
-        set -euo pipefail
-        mkdir -p .cigen/skip-cache
-        mkdir -p .cigen/cache
+        set -eu
+        mkdir -p "${RUNNER_TEMP:-/tmp}/cigen"
         cigen hash \
           --job build \
           --base-dir . \
           --expect "$CIGEN_EXPECT" \
           --output job_hash \
-          --cache .cigen/cache/file-hashes.json
+          --cache "${RUNNER_TEMP:-/tmp}/cigen/file-hashes.json"
       env:
         CIGEN_EXPECT: ${{ needs.cigen_plan.outputs.hash_build }}
     - run: cargo build
@@ -262,87 +196,35 @@ jobs:
     outputs:
       cigen_hash: ${{ steps.compute_hash.outputs.job_hash }}
       cigen_passed: ${{ steps.cigen_passed.outputs.cigen_passed }}
+      cigen_unplanned: ${{ needs.cigen_plan.outputs.plan_build == '' && 'true' || '' }}
   lint:
     runs-on: ubuntu-latest
     container:
       image: rust:latest
     steps:
     - name: Checkout repository
-      uses: actions/checkout@v4
-    - name: Install cigen 0.2.0
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
+    - name: Install cigen 0.2.1
       run: |
-        set -eu
-        version=0.2.0
-        base="${CIGEN_RELEASE_URL:-https://github.com/DocSpring/cigen/releases/download}"
-        system=$(uname -s)
-        case "$system" in
-          Linux) os=unknown-linux-musl ;;
-          Darwin) os=apple-darwin ;;
-          MINGW32* | CLANG32*) echo "cigen has no release for 32-bit Windows ($system): use 64-bit Git Bash" >&2; exit 1 ;;
-          # Git Bash (MINGW64), and MSYS2's other shells (UCRT64 is its default) and Cygwin.
-          MINGW* | MSYS* | UCRT64* | CLANG64* | CLANGARM64* | CYGWIN*) os=pc-windows-msvc ;;
-          *) echo "cigen has no release for $system" >&2; exit 1 ;;
-        esac
-        if [ "$os" = pc-windows-msvc ]; then
-          # Git Bash runs emulated as x64 on Windows on Arm, so `uname -m` says x86_64 there; only
-          # `uname -s` (MINGW64_NT-10.0-26200-ARM64) names the machine. MSYS2's CLANGARM64 is native Arm.
-          case "$system" in
-            *-ARM64 | CLANGARM64*) arch=aarch64 ;;
-            *) arch=x86_64 ;;
-          esac
-        else
-          case "$(uname -m)" in
-            x86_64 | amd64) arch=x86_64 ;;
-            aarch64 | arm64) arch=aarch64 ;;
-            *) echo "cigen has no release for $(uname -m)" >&2; exit 1 ;;
-          esac
-        fi
-        asset="cigen-$arch-$os.tar.gz"
-        dir="${RUNNER_TEMP:-/tmp}/cigen"
-        mkdir -p "$dir/bin"
-        fetch() {
-          if command -v curl >/dev/null 2>&1; then
-            curl -fsSL --retry 3 "$1" -o "$2"
-          else
-            wget -q "$1" -O "$2"
-          fi
-        }
-        fetch "$base/v$version/$asset" "$dir/$asset"
-        fetch "$base/v$version/$asset.sha256" "$dir/$asset.sha256"
-        expected=$(cut -d ' ' -f 1 "$dir/$asset.sha256")
-        # From stdin: given a path with `\` in it (RUNNER_TEMP is D:\a\_temp on Windows), sha256sum
-        # puts a `\` before the hash.
-        if command -v sha256sum >/dev/null 2>&1; then
-          actual=$(sha256sum < "$dir/$asset" | cut -d ' ' -f 1)
-        else
-          actual=$(shasum -a 256 < "$dir/$asset" | cut -d ' ' -f 1)
-        fi
-        # A SHA-256 is 64 hex digits: an empty .sha256 must not match a sha tool that printed nothing.
-        if [ ${#expected} -ne 64 ] || [ "$actual" != "$expected" ]; then
-          echo "cigen $version: $asset doesn't match its checksum (expected ${expected:-nothing}, got ${actual:-nothing})" >&2
-          exit 1
-        fi
-        # From inside $dir: GNU tar (Git Bash's) reads an archive name with a `:` in it (D:\a\_temp\...) as
-        # a remote host.
-        (cd "$dir" && tar -xzf "$asset" -C bin)
-        echo "$dir/bin" >> "$GITHUB_PATH"
+        sh "$GITHUB_WORKSPACE/.github/cigen/install.sh" 0.2.1
     - name: Compute source hash
       id: compute_hash
       run: |
-        set -euo pipefail
-        mkdir -p .cigen/skip-cache
-        mkdir -p .cigen/cache
+        set -eu
+        mkdir -p "${RUNNER_TEMP:-/tmp}/cigen"
         cigen hash \
           --job lint \
           --base-dir . \
           --output job_hash \
-          --cache .cigen/cache/file-hashes.json
+          --cache "${RUNNER_TEMP:-/tmp}/cigen/file-hashes.json"
     - name: Restore skip cache
       id: job_skip_cache
-      uses: actions/cache/restore@v4
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
-        path: .cigen/skip-cache/lint
-        key: job-skip-${{ runner.os }}-lint-${{ steps.compute_hash.outputs.job_hash }}
+        path: ~/.cache/cigen/skip-cache/lint
+        key: job-skip-${{ runner.os }}-${{ runner.arch }}-lint-${{ steps.compute_hash.outputs.job_hash }}
       if: ${{ env.ACT != 'true' }}
     - name: Skip job (cached)
       if: steps.job_skip_cache.outputs.cache-hit == 'true' && github.event_name != 'schedule'
@@ -350,42 +232,73 @@ jobs:
     - name: Prepare Node runtime for actions
       if: (env.ACT == 'true') && (steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule')
       run: |
-        set -e
-        if ! command -v node >/dev/null 2>&1 || ! command -v protoc >/dev/null 2>&1; then
-          apt-get update
-          apt-get install -y nodejs npm protobuf-compiler
-        fi
+        sh "$GITHUB_WORKSPACE/.github/cigen/act-node.sh"
     - run: cargo clippy
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
     - name: Record job completion
       if: success() && (steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule') && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
       run: |
-        set -e
-        HASH="${JOB_HASH}"
-        if [ -z "$HASH" ]; then
-          echo 'JOB_HASH missing' >&2
-          exit 1
-        fi
-        MARKER=.cigen/skip-cache/lint/$HASH
-        mkdir -p "$(dirname "$MARKER")"
-        date > "$MARKER"
+        sh "$GITHUB_WORKSPACE/.github/cigen/record.sh" lint
       env:
         JOB_HASH: ${{ steps.compute_hash.outputs.job_hash }}
     - name: Save skip cache
-      uses: actions/cache/save@v4
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
-        path: .cigen/skip-cache/lint
-        key: job-skip-${{ runner.os }}-lint-${{ steps.compute_hash.outputs.job_hash }}
+        path: ~/.cache/cigen/skip-cache/lint
+        key: job-skip-${{ runner.os }}-${{ runner.arch }}-lint-${{ steps.compute_hash.outputs.job_hash }}
       if: env.ACT != 'true' && success() && steps.job_skip_cache.outputs.cache-hit != 'true' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
   notify:
     runs-on: ubuntu-latest
     needs:
     - test
+    - cigen_plan
     steps:
     - name: Checkout repository
-      uses: actions/checkout@v4
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
     - run: echo done
     if: ${{ !cancelled() && (needs.test.result == 'success' || needs.cigen_plan.outputs.plan_test == 'skip') }}
+  package:
+    runs-on: ubuntu-latest
+    container:
+      image: rust:latest
+    needs:
+    - build
+    - test
+    - cigen_plan
+    steps:
+    - name: Checkout repository
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
+    - name: Install cigen 0.2.1
+      run: |
+        sh "$GITHUB_WORKSPACE/.github/cigen/install.sh" 0.2.1
+    - name: Compute source hash
+      id: compute_hash
+      run: |
+        set -eu
+        mkdir -p "${RUNNER_TEMP:-/tmp}/cigen"
+        cigen hash \
+          --job package \
+          --base-dir . \
+          --expect "$CIGEN_EXPECT" \
+          --output job_hash \
+          --cache "${RUNNER_TEMP:-/tmp}/cigen/file-hashes.json"
+      env:
+        CIGEN_EXPECT: ${{ needs.cigen_plan.outputs.hash_package }}
+    - run: cargo package
+    - name: Mark the job passed
+      id: cigen_passed
+      if: ${{ success() }}
+      run: |
+        echo "cigen_passed=true" >> "$GITHUB_OUTPUT"
+    if: ${{ !cancelled() && needs.cigen_plan.outputs.plan_package != 'skip' && (needs.build.result == 'success' || needs.cigen_plan.outputs.plan_build == 'skip') && (needs.test.result == 'success' || needs.cigen_plan.outputs.plan_test == 'skip') }}
+    outputs:
+      cigen_hash: ${{ steps.compute_hash.outputs.job_hash }}
+      cigen_passed: ${{ steps.cigen_passed.outputs.cigen_passed }}
+      cigen_unplanned: ${{ needs.cigen_plan.outputs.plan_package == '' && 'true' || '' }}
   platforms:
     strategy:
       matrix:
@@ -395,88 +308,39 @@ jobs:
     runs-on: ubuntu-latest
     needs:
     - build
+    - cigen_plan
     steps:
     - name: Checkout repository
-      uses: actions/checkout@v4
-    - name: Install cigen 0.2.0
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
+    - name: Install cigen 0.2.1
       run: |
-        set -eu
-        version=0.2.0
-        base="${CIGEN_RELEASE_URL:-https://github.com/DocSpring/cigen/releases/download}"
-        system=$(uname -s)
-        case "$system" in
-          Linux) os=unknown-linux-musl ;;
-          Darwin) os=apple-darwin ;;
-          MINGW32* | CLANG32*) echo "cigen has no release for 32-bit Windows ($system): use 64-bit Git Bash" >&2; exit 1 ;;
-          # Git Bash (MINGW64), and MSYS2's other shells (UCRT64 is its default) and Cygwin.
-          MINGW* | MSYS* | UCRT64* | CLANG64* | CLANGARM64* | CYGWIN*) os=pc-windows-msvc ;;
-          *) echo "cigen has no release for $system" >&2; exit 1 ;;
-        esac
-        if [ "$os" = pc-windows-msvc ]; then
-          # Git Bash runs emulated as x64 on Windows on Arm, so `uname -m` says x86_64 there; only
-          # `uname -s` (MINGW64_NT-10.0-26200-ARM64) names the machine. MSYS2's CLANGARM64 is native Arm.
-          case "$system" in
-            *-ARM64 | CLANGARM64*) arch=aarch64 ;;
-            *) arch=x86_64 ;;
-          esac
-        else
-          case "$(uname -m)" in
-            x86_64 | amd64) arch=x86_64 ;;
-            aarch64 | arm64) arch=aarch64 ;;
-            *) echo "cigen has no release for $(uname -m)" >&2; exit 1 ;;
-          esac
-        fi
-        asset="cigen-$arch-$os.tar.gz"
-        dir="${RUNNER_TEMP:-/tmp}/cigen"
-        mkdir -p "$dir/bin"
-        fetch() {
-          if command -v curl >/dev/null 2>&1; then
-            curl -fsSL --retry 3 "$1" -o "$2"
-          else
-            wget -q "$1" -O "$2"
-          fi
-        }
-        fetch "$base/v$version/$asset" "$dir/$asset"
-        fetch "$base/v$version/$asset.sha256" "$dir/$asset.sha256"
-        expected=$(cut -d ' ' -f 1 "$dir/$asset.sha256")
-        # From stdin: given a path with `\` in it (RUNNER_TEMP is D:\a\_temp on Windows), sha256sum
-        # puts a `\` before the hash.
-        if command -v sha256sum >/dev/null 2>&1; then
-          actual=$(sha256sum < "$dir/$asset" | cut -d ' ' -f 1)
-        else
-          actual=$(shasum -a 256 < "$dir/$asset" | cut -d ' ' -f 1)
-        fi
-        # A SHA-256 is 64 hex digits: an empty .sha256 must not match a sha tool that printed nothing.
-        if [ ${#expected} -ne 64 ] || [ "$actual" != "$expected" ]; then
-          echo "cigen $version: $asset doesn't match its checksum (expected ${expected:-nothing}, got ${actual:-nothing})" >&2
-          exit 1
-        fi
-        # From inside $dir: GNU tar (Git Bash's) reads an archive name with a `:` in it (D:\a\_temp\...) as
-        # a remote host.
-        (cd "$dir" && tar -xzf "$asset" -C bin)
-        echo "$dir/bin" >> "$GITHUB_PATH"
+        sh "$GITHUB_WORKSPACE/.github/cigen/install.sh" 0.2.1
       shell: bash
     - name: Compute source hash
       id: compute_hash
       run: |
-        set -euo pipefail
-        mkdir -p .cigen/skip-cache
-        mkdir -p .cigen/cache
+        set -eu
+        mkdir -p "${RUNNER_TEMP:-/tmp}/cigen"
         cigen hash \
           --job platforms \
           --base-dir . \
           --matrix "$CIGEN_MATRIX" \
+          --unit-output unit_hash \
+          --expect-unit "$CIGEN_EXPECT" \
           --output job_hash \
-          --cache .cigen/cache/file-hashes.json
+          --cache "${RUNNER_TEMP:-/tmp}/cigen/file-hashes.json"
       env:
         CIGEN_MATRIX: ${{ toJSON(matrix) }}
+        CIGEN_EXPECT: ${{ needs.cigen_plan.outputs.hash_platforms }}
       shell: bash
     - name: Restore skip cache
       id: job_skip_cache
-      uses: actions/cache/restore@v4
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
-        path: .cigen/skip-cache/platforms
-        key: job-skip-${{ runner.os }}-platforms-${{ steps.compute_hash.outputs.job_hash }}
+        path: ~/.cache/cigen/skip-cache/platforms
+        key: job-skip-${{ runner.os }}-${{ runner.arch }}-platforms-${{ steps.compute_hash.outputs.job_hash }}
       if: ${{ env.ACT != 'true' }}
     - name: Skip job (cached)
       if: steps.job_skip_cache.outputs.cache-hit == 'true' && github.event_name != 'schedule'
@@ -485,109 +349,67 @@ jobs:
     - name: Prepare Node runtime for actions
       if: (env.ACT == 'true') && (steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule')
       run: |
-        set -e
-        if ! command -v node >/dev/null 2>&1 || ! command -v protoc >/dev/null 2>&1; then
-          apt-get update
-          apt-get install -y nodejs npm protobuf-compiler
-        fi
+        sh "$GITHUB_WORKSPACE/.github/cigen/act-node.sh"
       shell: bash
     - run: echo "${{ matrix.target }}"
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
     - name: Record job completion
       if: success() && (steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule') && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
       run: |
-        set -e
-        HASH="${JOB_HASH}"
-        if [ -z "$HASH" ]; then
-          echo 'JOB_HASH missing' >&2
-          exit 1
-        fi
-        MARKER=.cigen/skip-cache/platforms/$HASH
-        mkdir -p "$(dirname "$MARKER")"
-        date > "$MARKER"
+        sh "$GITHUB_WORKSPACE/.github/cigen/record.sh" platforms
       env:
         JOB_HASH: ${{ steps.compute_hash.outputs.job_hash }}
       shell: bash
     - name: Save skip cache
-      uses: actions/cache/save@v4
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
-        path: .cigen/skip-cache/platforms
-        key: job-skip-${{ runner.os }}-platforms-${{ steps.compute_hash.outputs.job_hash }}
+        path: ~/.cache/cigen/skip-cache/platforms
+        key: job-skip-${{ runner.os }}-${{ runner.arch }}-platforms-${{ steps.compute_hash.outputs.job_hash }}
       if: env.ACT != 'true' && success() && steps.job_skip_cache.outputs.cache-hit != 'true' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
+    - name: Mark the job passed
+      id: cigen_passed
+      if: ${{ success() }}
+      run: |
+        echo "cigen_passed=true" >> "$GITHUB_OUTPUT"
+      shell: bash
+    if: ${{ !cancelled() && needs.cigen_plan.outputs.plan_platforms != 'skip' && (needs.build.result == 'success' || needs.cigen_plan.outputs.plan_build == 'skip') }}
+    outputs:
+      cigen_unchecked: ${{ steps.cigen_passed.outputs.cigen_unchecked }}
+      cigen_hash: ${{ steps.compute_hash.outputs.unit_hash }}
+      cigen_passed: ${{ steps.cigen_passed.outputs.cigen_passed }}
+      cigen_unplanned: ${{ needs.cigen_plan.outputs.plan_platforms == '' && 'true' || '' }}
+  release:
+    runs-on: ubuntu-latest
+    needs:
+    - build
+    - cigen_plan
+    steps:
+    - name: Checkout repository
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
+    - run: echo release
     if: ${{ !cancelled() && (needs.build.result == 'success' || needs.cigen_plan.outputs.plan_build == 'skip') }}
   test:
     steps:
     - name: Checkout repository
-      uses: actions/checkout@v4
-    - name: Install cigen 0.2.0
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
+    - name: Install cigen 0.2.1
       run: |
-        set -eu
-        version=0.2.0
-        base="${CIGEN_RELEASE_URL:-https://github.com/DocSpring/cigen/releases/download}"
-        system=$(uname -s)
-        case "$system" in
-          Linux) os=unknown-linux-musl ;;
-          Darwin) os=apple-darwin ;;
-          MINGW32* | CLANG32*) echo "cigen has no release for 32-bit Windows ($system): use 64-bit Git Bash" >&2; exit 1 ;;
-          # Git Bash (MINGW64), and MSYS2's other shells (UCRT64 is its default) and Cygwin.
-          MINGW* | MSYS* | UCRT64* | CLANG64* | CLANGARM64* | CYGWIN*) os=pc-windows-msvc ;;
-          *) echo "cigen has no release for $system" >&2; exit 1 ;;
-        esac
-        if [ "$os" = pc-windows-msvc ]; then
-          # Git Bash runs emulated as x64 on Windows on Arm, so `uname -m` says x86_64 there; only
-          # `uname -s` (MINGW64_NT-10.0-26200-ARM64) names the machine. MSYS2's CLANGARM64 is native Arm.
-          case "$system" in
-            *-ARM64 | CLANGARM64*) arch=aarch64 ;;
-            *) arch=x86_64 ;;
-          esac
-        else
-          case "$(uname -m)" in
-            x86_64 | amd64) arch=x86_64 ;;
-            aarch64 | arm64) arch=aarch64 ;;
-            *) echo "cigen has no release for $(uname -m)" >&2; exit 1 ;;
-          esac
-        fi
-        asset="cigen-$arch-$os.tar.gz"
-        dir="${RUNNER_TEMP:-/tmp}/cigen"
-        mkdir -p "$dir/bin"
-        fetch() {
-          if command -v curl >/dev/null 2>&1; then
-            curl -fsSL --retry 3 "$1" -o "$2"
-          else
-            wget -q "$1" -O "$2"
-          fi
-        }
-        fetch "$base/v$version/$asset" "$dir/$asset"
-        fetch "$base/v$version/$asset.sha256" "$dir/$asset.sha256"
-        expected=$(cut -d ' ' -f 1 "$dir/$asset.sha256")
-        # From stdin: given a path with `\` in it (RUNNER_TEMP is D:\a\_temp on Windows), sha256sum
-        # puts a `\` before the hash.
-        if command -v sha256sum >/dev/null 2>&1; then
-          actual=$(sha256sum < "$dir/$asset" | cut -d ' ' -f 1)
-        else
-          actual=$(shasum -a 256 < "$dir/$asset" | cut -d ' ' -f 1)
-        fi
-        # A SHA-256 is 64 hex digits: an empty .sha256 must not match a sha tool that printed nothing.
-        if [ ${#expected} -ne 64 ] || [ "$actual" != "$expected" ]; then
-          echo "cigen $version: $asset doesn't match its checksum (expected ${expected:-nothing}, got ${actual:-nothing})" >&2
-          exit 1
-        fi
-        # From inside $dir: GNU tar (Git Bash's) reads an archive name with a `:` in it (D:\a\_temp\...) as
-        # a remote host.
-        (cd "$dir" && tar -xzf "$asset" -C bin)
-        echo "$dir/bin" >> "$GITHUB_PATH"
+        sh "$GITHUB_WORKSPACE/.github/cigen/install.sh" 0.2.1
     - name: Compute source hash
       id: compute_hash
       run: |
-        set -euo pipefail
-        mkdir -p .cigen/skip-cache
-        mkdir -p .cigen/cache
+        set -eu
+        mkdir -p "${RUNNER_TEMP:-/tmp}/cigen"
         cigen hash \
           --job test \
           --base-dir . \
           --expect "$CIGEN_EXPECT" \
           --output job_hash \
-          --cache .cigen/cache/file-hashes.json
+          --cache "${RUNNER_TEMP:-/tmp}/cigen/file-hashes.json"
       env:
         CIGEN_EXPECT: ${{ needs.cigen_plan.outputs.hash_test }}
     - run: cargo test
@@ -606,83 +428,31 @@ jobs:
     outputs:
       cigen_hash: ${{ steps.compute_hash.outputs.job_hash }}
       cigen_passed: ${{ steps.cigen_passed.outputs.cigen_passed }}
+      cigen_unplanned: ${{ needs.cigen_plan.outputs.plan_test == '' && 'true' || '' }}
   toolchains-beta:
     runs-on: ubuntu-latest
     container:
       image: rust:latest
     steps:
     - name: Checkout repository
-      uses: actions/checkout@v4
-    - name: Install cigen 0.2.0
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
+    - name: Install cigen 0.2.1
       run: |
-        set -eu
-        version=0.2.0
-        base="${CIGEN_RELEASE_URL:-https://github.com/DocSpring/cigen/releases/download}"
-        system=$(uname -s)
-        case "$system" in
-          Linux) os=unknown-linux-musl ;;
-          Darwin) os=apple-darwin ;;
-          MINGW32* | CLANG32*) echo "cigen has no release for 32-bit Windows ($system): use 64-bit Git Bash" >&2; exit 1 ;;
-          # Git Bash (MINGW64), and MSYS2's other shells (UCRT64 is its default) and Cygwin.
-          MINGW* | MSYS* | UCRT64* | CLANG64* | CLANGARM64* | CYGWIN*) os=pc-windows-msvc ;;
-          *) echo "cigen has no release for $system" >&2; exit 1 ;;
-        esac
-        if [ "$os" = pc-windows-msvc ]; then
-          # Git Bash runs emulated as x64 on Windows on Arm, so `uname -m` says x86_64 there; only
-          # `uname -s` (MINGW64_NT-10.0-26200-ARM64) names the machine. MSYS2's CLANGARM64 is native Arm.
-          case "$system" in
-            *-ARM64 | CLANGARM64*) arch=aarch64 ;;
-            *) arch=x86_64 ;;
-          esac
-        else
-          case "$(uname -m)" in
-            x86_64 | amd64) arch=x86_64 ;;
-            aarch64 | arm64) arch=aarch64 ;;
-            *) echo "cigen has no release for $(uname -m)" >&2; exit 1 ;;
-          esac
-        fi
-        asset="cigen-$arch-$os.tar.gz"
-        dir="${RUNNER_TEMP:-/tmp}/cigen"
-        mkdir -p "$dir/bin"
-        fetch() {
-          if command -v curl >/dev/null 2>&1; then
-            curl -fsSL --retry 3 "$1" -o "$2"
-          else
-            wget -q "$1" -O "$2"
-          fi
-        }
-        fetch "$base/v$version/$asset" "$dir/$asset"
-        fetch "$base/v$version/$asset.sha256" "$dir/$asset.sha256"
-        expected=$(cut -d ' ' -f 1 "$dir/$asset.sha256")
-        # From stdin: given a path with `\` in it (RUNNER_TEMP is D:\a\_temp on Windows), sha256sum
-        # puts a `\` before the hash.
-        if command -v sha256sum >/dev/null 2>&1; then
-          actual=$(sha256sum < "$dir/$asset" | cut -d ' ' -f 1)
-        else
-          actual=$(shasum -a 256 < "$dir/$asset" | cut -d ' ' -f 1)
-        fi
-        # A SHA-256 is 64 hex digits: an empty .sha256 must not match a sha tool that printed nothing.
-        if [ ${#expected} -ne 64 ] || [ "$actual" != "$expected" ]; then
-          echo "cigen $version: $asset doesn't match its checksum (expected ${expected:-nothing}, got ${actual:-nothing})" >&2
-          exit 1
-        fi
-        # From inside $dir: GNU tar (Git Bash's) reads an archive name with a `:` in it (D:\a\_temp\...) as
-        # a remote host.
-        (cd "$dir" && tar -xzf "$asset" -C bin)
-        echo "$dir/bin" >> "$GITHUB_PATH"
+        sh "$GITHUB_WORKSPACE/.github/cigen/install.sh" 0.2.1
     - name: Compute source hash
       id: compute_hash
       run: |
-        set -euo pipefail
-        mkdir -p .cigen/skip-cache
-        mkdir -p .cigen/cache
+        set -eu
+        mkdir -p "${RUNNER_TEMP:-/tmp}/cigen"
         cigen hash \
           --job toolchains \
           --base-dir . \
           --matrix "$CIGEN_MATRIX" \
           --expect "$CIGEN_EXPECT" \
           --output job_hash \
-          --cache .cigen/cache/file-hashes.json
+          --cache "${RUNNER_TEMP:-/tmp}/cigen/file-hashes.json"
       env:
         CIGEN_MATRIX: '{"toolchain":"beta"}'
         CIGEN_EXPECT: ${{ needs.cigen_plan.outputs.hash_toolchains-beta }}
@@ -698,83 +468,31 @@ jobs:
     outputs:
       cigen_hash: ${{ steps.compute_hash.outputs.job_hash }}
       cigen_passed: ${{ steps.cigen_passed.outputs.cigen_passed }}
+      cigen_unplanned: ${{ needs.cigen_plan.outputs.plan_toolchains-beta == '' && 'true' || '' }}
   toolchains-stable:
     runs-on: ubuntu-latest
     container:
       image: rust:latest
     steps:
     - name: Checkout repository
-      uses: actions/checkout@v4
-    - name: Install cigen 0.2.0
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
+    - name: Install cigen 0.2.1
       run: |
-        set -eu
-        version=0.2.0
-        base="${CIGEN_RELEASE_URL:-https://github.com/DocSpring/cigen/releases/download}"
-        system=$(uname -s)
-        case "$system" in
-          Linux) os=unknown-linux-musl ;;
-          Darwin) os=apple-darwin ;;
-          MINGW32* | CLANG32*) echo "cigen has no release for 32-bit Windows ($system): use 64-bit Git Bash" >&2; exit 1 ;;
-          # Git Bash (MINGW64), and MSYS2's other shells (UCRT64 is its default) and Cygwin.
-          MINGW* | MSYS* | UCRT64* | CLANG64* | CLANGARM64* | CYGWIN*) os=pc-windows-msvc ;;
-          *) echo "cigen has no release for $system" >&2; exit 1 ;;
-        esac
-        if [ "$os" = pc-windows-msvc ]; then
-          # Git Bash runs emulated as x64 on Windows on Arm, so `uname -m` says x86_64 there; only
-          # `uname -s` (MINGW64_NT-10.0-26200-ARM64) names the machine. MSYS2's CLANGARM64 is native Arm.
-          case "$system" in
-            *-ARM64 | CLANGARM64*) arch=aarch64 ;;
-            *) arch=x86_64 ;;
-          esac
-        else
-          case "$(uname -m)" in
-            x86_64 | amd64) arch=x86_64 ;;
-            aarch64 | arm64) arch=aarch64 ;;
-            *) echo "cigen has no release for $(uname -m)" >&2; exit 1 ;;
-          esac
-        fi
-        asset="cigen-$arch-$os.tar.gz"
-        dir="${RUNNER_TEMP:-/tmp}/cigen"
-        mkdir -p "$dir/bin"
-        fetch() {
-          if command -v curl >/dev/null 2>&1; then
-            curl -fsSL --retry 3 "$1" -o "$2"
-          else
-            wget -q "$1" -O "$2"
-          fi
-        }
-        fetch "$base/v$version/$asset" "$dir/$asset"
-        fetch "$base/v$version/$asset.sha256" "$dir/$asset.sha256"
-        expected=$(cut -d ' ' -f 1 "$dir/$asset.sha256")
-        # From stdin: given a path with `\` in it (RUNNER_TEMP is D:\a\_temp on Windows), sha256sum
-        # puts a `\` before the hash.
-        if command -v sha256sum >/dev/null 2>&1; then
-          actual=$(sha256sum < "$dir/$asset" | cut -d ' ' -f 1)
-        else
-          actual=$(shasum -a 256 < "$dir/$asset" | cut -d ' ' -f 1)
-        fi
-        # A SHA-256 is 64 hex digits: an empty .sha256 must not match a sha tool that printed nothing.
-        if [ ${#expected} -ne 64 ] || [ "$actual" != "$expected" ]; then
-          echo "cigen $version: $asset doesn't match its checksum (expected ${expected:-nothing}, got ${actual:-nothing})" >&2
-          exit 1
-        fi
-        # From inside $dir: GNU tar (Git Bash's) reads an archive name with a `:` in it (D:\a\_temp\...) as
-        # a remote host.
-        (cd "$dir" && tar -xzf "$asset" -C bin)
-        echo "$dir/bin" >> "$GITHUB_PATH"
+        sh "$GITHUB_WORKSPACE/.github/cigen/install.sh" 0.2.1
     - name: Compute source hash
       id: compute_hash
       run: |
-        set -euo pipefail
-        mkdir -p .cigen/skip-cache
-        mkdir -p .cigen/cache
+        set -eu
+        mkdir -p "${RUNNER_TEMP:-/tmp}/cigen"
         cigen hash \
           --job toolchains \
           --base-dir . \
           --matrix "$CIGEN_MATRIX" \
           --expect "$CIGEN_EXPECT" \
           --output job_hash \
-          --cache .cigen/cache/file-hashes.json
+          --cache "${RUNNER_TEMP:-/tmp}/cigen/file-hashes.json"
       env:
         CIGEN_MATRIX: '{"toolchain":"stable"}'
         CIGEN_EXPECT: ${{ needs.cigen_plan.outputs.hash_toolchains-stable }}
@@ -790,15 +508,94 @@ jobs:
     outputs:
       cigen_hash: ${{ steps.compute_hash.outputs.job_hash }}
       cigen_passed: ${{ steps.cigen_passed.outputs.cigen_passed }}
+      cigen_unplanned: ${{ needs.cigen_plan.outputs.plan_toolchains-stable == '' && 'true' || '' }}
   web:
     runs-on: ubuntu-latest
     steps:
     - name: Checkout repository
-      uses: actions/checkout@v4
-    - name: Install cigen 0.2.0
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
+    - name: Install cigen 0.2.1
+      run: |
+        sh "$GITHUB_WORKSPACE/.github/cigen/install.sh" 0.2.1
+      shell: bash
+    - name: Compute source hash
+      id: compute_hash
       run: |
         set -eu
-        version=0.2.0
+        mkdir -p "${RUNNER_TEMP:-/tmp}/cigen"
+        cigen hash \
+          --job web \
+          --base-dir . \
+          --modules-digest 843100b47a9f9abb \
+          --expect "$CIGEN_EXPECT" \
+          --node-releases "$CIGEN_NODE_RELEASES" \
+          --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json" \
+          --output job_hash \
+          --cache "${RUNNER_TEMP:-/tmp}/cigen/file-hashes.json"
+      env:
+        CIGEN_EXPECT: ${{ needs.cigen_plan.outputs.hash_web }}
+        CIGEN_NODE_RELEASES: ${{ needs.cigen_plan.outputs.node_releases_web }}
+        CIGEN_RUST_CHANNELS: ${{ needs.cigen_plan.outputs.rust_channels_web }}
+      shell: bash
+    - name: Prepare Node runtime for actions
+      if: ${{ env.ACT == 'true' }}
+      run: |
+        sh "$GITHUB_WORKSPACE/.github/cigen/act-node.sh"
+      shell: bash
+    - name: Set up Node
+      uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        check-latest: true
+        node-version: ${{ steps.compute_hash.outputs.node_release_cdb4ee2aea69 || '22' }}
+        package-manager-cache: false
+    - run: node --version
+    - name: Mark the job passed
+      id: cigen_passed
+      if: ${{ success() }}
+      run: |
+        if cigen check-toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json" --hash "${JOB_HASH:-}"; then
+          echo "cigen_passed=true" >> "$GITHUB_OUTPUT"
+        fi
+      env:
+        JOB_HASH: ${{ steps.compute_hash.outputs.job_hash }}
+      shell: bash
+    if: ${{ !cancelled() && needs.cigen_plan.outputs.plan_web != 'skip' }}
+    needs:
+    - cigen_plan
+    outputs:
+      cigen_hash: ${{ steps.compute_hash.outputs.job_hash }}
+      cigen_passed: ${{ steps.cigen_passed.outputs.cigen_passed }}
+      cigen_unplanned: ${{ needs.cigen_plan.outputs.plan_web == '' && 'true' || '' }}
+  cigen_gate:
+    needs:
+    - build
+    - lint
+    - notify
+    - package
+    - platforms
+    - release
+    - test
+    - toolchains-beta
+    - toolchains-stable
+    - web
+    - cigen_plan
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    steps:
+    - name: Warn if the planner made no plan
+      if: ${{ contains(needs.*.outputs.cigen_unplanned, 'true') }}
+      continue-on-error: true
+      run: |
+        echo "::warning title=Skipping was off::cigen_plan made no plan for this run (it failed, was cancelled, timed out or didn't run), so skipping was off and the plan skipped no job. This check still judges the jobs' own results. Look at the cigen_plan job to get skipping back."
+        echo "## Skipping was off" >> "$GITHUB_STEP_SUMMARY"
+        echo "cigen_plan made no plan for this run (it failed, was cancelled, timed out or didn't run), so skipping was off and the plan skipped no job. This check still judges the jobs' own results. Look at the cigen_plan job to get skipping back." >> "$GITHUB_STEP_SUMMARY"
+      shell: bash
+    - name: Install cigen 0.2.1
+      run: |
+        set -eu
+        version=0.2.1
         base="${CIGEN_RELEASE_URL:-https://github.com/DocSpring/cigen/releases/download}"
         system=$(uname -s)
         case "$system" in
@@ -852,156 +649,160 @@ jobs:
         # a remote host.
         (cd "$dir" && tar -xzf "$asset" -C bin)
         echo "$dir/bin" >> "$GITHUB_PATH"
+      id: cigen_gate_install_0
+      if: ${{ !cancelled() }}
+      continue-on-error: true
       shell: bash
-    - name: Compute source hash
-      id: compute_hash
+    - name: Write the record script
+      if: (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
       run: |
-        set -euo pipefail
-        mkdir -p .cigen/skip-cache
-        mkdir -p .cigen/cache
-        cigen hash \
-          --job web \
-          --base-dir . \
-          --modules-digest 843100b47a9f9abb \
-          --expect "$CIGEN_EXPECT" \
-          --node-releases "$CIGEN_NODE_RELEASES" \
-          --output job_hash \
-          --cache .cigen/cache/file-hashes.json
-      env:
-        CIGEN_EXPECT: ${{ needs.cigen_plan.outputs.hash_web }}
-        CIGEN_NODE_RELEASES: ${{ needs.cigen_plan.outputs.node_releases_web }}
-      shell: bash
-    - name: Prepare Node runtime for actions
-      if: ${{ env.ACT == 'true' }}
-      run: |
+        mkdir -p "${RUNNER_TEMP:-/tmp}/cigen"
+        cat > "${RUNNER_TEMP:-/tmp}/cigen/record.sh" <<'CIGEN_RECORD'
         set -e
-        if ! command -v node >/dev/null 2>&1 || ! command -v protoc >/dev/null 2>&1; then
-          apt-get update
-          apt-get install -y nodejs npm protobuf-compiler
+        if [ -z "${JOB_HASH:-}" ]; then
+          echo 'JOB_HASH missing' >&2
+          exit 1
         fi
+        rm -rf "$HOME/.cache/cigen/skip-cache/$1" 2>/dev/null || true
+        if ! { mkdir -p "$HOME/.cache/cigen/skip-cache/$1" && date > "$HOME/.cache/cigen/skip-cache/$1"/"$JOB_HASH"; } 2>/dev/null; then
+          echo "::warning::cigen couldn't write its pass marker under $HOME, so this pass isn't recorded and the job runs next time"
+        fi
+        CIGEN_RECORD
       shell: bash
-    - name: Set up Node
-      uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
-      with:
-        check-latest: true
-        node-version: ${{ steps.compute_hash.outputs.node_release_cdb4ee2aea69 || '22' }}
-        package-manager-cache: false
-    - run: node --version
-    - name: Mark the job passed
-      id: cigen_passed
-      if: ${{ success() }}
-      run: |
-        echo "cigen_passed=true" >> "$GITHUB_OUTPUT"
-      shell: bash
-    if: ${{ !cancelled() && needs.cigen_plan.outputs.plan_web != 'skip' }}
-    needs:
-    - cigen_plan
-    outputs:
-      cigen_hash: ${{ steps.compute_hash.outputs.job_hash }}
-      cigen_passed: ${{ steps.cigen_passed.outputs.cigen_passed }}
-  cigen_gate:
-    needs:
-    - build
-    - lint
-    - notify
-    - platforms
-    - test
-    - toolchains-beta
-    - toolchains-stable
-    - web
-    if: ${{ always() }}
-    runs-on: ubuntu-latest
-    steps:
     - name: Record build
       if: needs.build.result == 'success' && needs.build.outputs.cigen_passed == 'true' && needs.build.outputs.cigen_hash != '' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
       env:
         JOB_HASH: ${{ needs.build.outputs.cigen_hash }}
       run: |
-        set -e
-        mkdir -p .cigen/skip-cache/build
-        date > ".cigen/skip-cache/build/$JOB_HASH"
+        sh "${RUNNER_TEMP:-/tmp}/cigen/record.sh" build
       shell: bash
     - name: Save build
       if: env.ACT != 'true' && needs.build.result == 'success' && needs.build.outputs.cigen_passed == 'true' && needs.build.outputs.cigen_hash != '' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
       continue-on-error: true
-      uses: actions/cache/save@v4
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
-        path: .cigen/skip-cache/build
+        path: ~/.cache/cigen/skip-cache/build
         key: cigen/1/0/build/${{ needs.build.outputs.cigen_hash }}
+    - name: Record package
+      if: needs.package.result == 'success' && needs.package.outputs.cigen_passed == 'true' && needs.package.outputs.cigen_hash != '' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
+      env:
+        JOB_HASH: ${{ needs.package.outputs.cigen_hash }}
+      run: |
+        sh "${RUNNER_TEMP:-/tmp}/cigen/record.sh" package
+      shell: bash
+    - name: Save package
+      if: env.ACT != 'true' && needs.package.result == 'success' && needs.package.outputs.cigen_passed == 'true' && needs.package.outputs.cigen_hash != '' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
+      continue-on-error: true
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.cache/cigen/skip-cache/package
+        key: cigen/1/0/package/${{ needs.package.outputs.cigen_hash }}
+    - name: Record platforms
+      if: needs.platforms.result == 'success' && needs.platforms.outputs.cigen_passed == 'true' && needs.platforms.outputs.cigen_hash != '' && needs.platforms.outputs.cigen_unchecked != 'true' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
+      env:
+        JOB_HASH: ${{ needs.platforms.outputs.cigen_hash }}
+      run: |
+        sh "${RUNNER_TEMP:-/tmp}/cigen/record.sh" platforms
+      shell: bash
+    - name: Save platforms
+      if: env.ACT != 'true' && needs.platforms.result == 'success' && needs.platforms.outputs.cigen_passed == 'true' && needs.platforms.outputs.cigen_hash != '' && needs.platforms.outputs.cigen_unchecked != 'true' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
+      continue-on-error: true
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.cache/cigen/skip-cache/platforms
+        key: cigen/1/0/platforms/${{ needs.platforms.outputs.cigen_hash }}
     - name: Record test
       if: needs.test.result == 'success' && needs.test.outputs.cigen_passed == 'true' && needs.test.outputs.cigen_hash != '' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
       env:
         JOB_HASH: ${{ needs.test.outputs.cigen_hash }}
       run: |
-        set -e
-        mkdir -p .cigen/skip-cache/test
-        date > ".cigen/skip-cache/test/$JOB_HASH"
+        sh "${RUNNER_TEMP:-/tmp}/cigen/record.sh" test
       shell: bash
     - name: Save test
       if: env.ACT != 'true' && needs.test.result == 'success' && needs.test.outputs.cigen_passed == 'true' && needs.test.outputs.cigen_hash != '' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
       continue-on-error: true
-      uses: actions/cache/save@v4
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
-        path: .cigen/skip-cache/test
+        path: ~/.cache/cigen/skip-cache/test
         key: cigen/1/0/test/${{ needs.test.outputs.cigen_hash }}
     - name: Record toolchains-beta
       if: needs.toolchains-beta.result == 'success' && needs.toolchains-beta.outputs.cigen_passed == 'true' && needs.toolchains-beta.outputs.cigen_hash != '' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
       env:
         JOB_HASH: ${{ needs.toolchains-beta.outputs.cigen_hash }}
       run: |
-        set -e
-        mkdir -p .cigen/skip-cache/toolchains-beta
-        date > ".cigen/skip-cache/toolchains-beta/$JOB_HASH"
+        sh "${RUNNER_TEMP:-/tmp}/cigen/record.sh" toolchains-beta
       shell: bash
     - name: Save toolchains-beta
       if: env.ACT != 'true' && needs.toolchains-beta.result == 'success' && needs.toolchains-beta.outputs.cigen_passed == 'true' && needs.toolchains-beta.outputs.cigen_hash != '' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
       continue-on-error: true
-      uses: actions/cache/save@v4
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
-        path: .cigen/skip-cache/toolchains-beta
+        path: ~/.cache/cigen/skip-cache/toolchains-beta
         key: cigen/1/0/toolchains-beta/${{ needs.toolchains-beta.outputs.cigen_hash }}
     - name: Record toolchains-stable
       if: needs.toolchains-stable.result == 'success' && needs.toolchains-stable.outputs.cigen_passed == 'true' && needs.toolchains-stable.outputs.cigen_hash != '' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
       env:
         JOB_HASH: ${{ needs.toolchains-stable.outputs.cigen_hash }}
       run: |
-        set -e
-        mkdir -p .cigen/skip-cache/toolchains-stable
-        date > ".cigen/skip-cache/toolchains-stable/$JOB_HASH"
+        sh "${RUNNER_TEMP:-/tmp}/cigen/record.sh" toolchains-stable
       shell: bash
     - name: Save toolchains-stable
       if: env.ACT != 'true' && needs.toolchains-stable.result == 'success' && needs.toolchains-stable.outputs.cigen_passed == 'true' && needs.toolchains-stable.outputs.cigen_hash != '' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
       continue-on-error: true
-      uses: actions/cache/save@v4
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
-        path: .cigen/skip-cache/toolchains-stable
+        path: ~/.cache/cigen/skip-cache/toolchains-stable
         key: cigen/1/0/toolchains-stable/${{ needs.toolchains-stable.outputs.cigen_hash }}
     - name: Record web
       if: needs.web.result == 'success' && needs.web.outputs.cigen_passed == 'true' && needs.web.outputs.cigen_hash != '' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
       env:
         JOB_HASH: ${{ needs.web.outputs.cigen_hash }}
       run: |
-        set -e
-        mkdir -p .cigen/skip-cache/web
-        date > ".cigen/skip-cache/web/$JOB_HASH"
+        sh "${RUNNER_TEMP:-/tmp}/cigen/record.sh" web
       shell: bash
     - name: Save web
       if: env.ACT != 'true' && needs.web.result == 'success' && needs.web.outputs.cigen_passed == 'true' && needs.web.outputs.cigen_hash != '' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
       continue-on-error: true
-      uses: actions/cache/save@v4
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
-        path: .cigen/skip-cache/web
+        path: ~/.cache/cigen/skip-cache/web
         key: cigen/1/0/web/${{ needs.web.outputs.cigen_hash }}
-    - name: Fail if any job failed or was cancelled
-      if: ${{ cancelled() || contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
+    - name: Check the jobs' results
+      if: ${{ !cancelled() }}
+      env:
+        CIGEN_GATE_INSTALLED: ${{ steps.cigen_gate_install_0.outcome == 'success' }}
+        CIGEN_GATE_PLANNER: ${{ needs.cigen_plan.result }}
+        CIGEN_GATE_RESULT_0: ${{ needs.build.result }}
+        CIGEN_GATE_PLAN_0: ${{ needs.cigen_plan.outputs.plan_build }}
+        CIGEN_GATE_RESULT_1: ${{ needs.lint.result }}
+        CIGEN_GATE_RESULT_2: ${{ needs.notify.result }}
+        CIGEN_GATE_RESULT_3: ${{ needs.package.result }}
+        CIGEN_GATE_PLAN_3: ${{ needs.cigen_plan.outputs.plan_package }}
+        CIGEN_GATE_RESULT_4: ${{ needs.platforms.result }}
+        CIGEN_GATE_PLAN_4: ${{ needs.cigen_plan.outputs.plan_platforms }}
+        CIGEN_GATE_RESULT_5: ${{ needs.release.result }}
+        CIGEN_GATE_RESULT_6: ${{ needs.test.result }}
+        CIGEN_GATE_PLAN_6: ${{ needs.cigen_plan.outputs.plan_test }}
+        CIGEN_GATE_RESULT_7: ${{ needs.toolchains-beta.result }}
+        CIGEN_GATE_PLAN_7: ${{ needs.cigen_plan.outputs.plan_toolchains-beta }}
+        CIGEN_GATE_RESULT_8: ${{ needs.toolchains-stable.result }}
+        CIGEN_GATE_PLAN_8: ${{ needs.cigen_plan.outputs.plan_toolchains-stable }}
+        CIGEN_GATE_RESULT_9: ${{ needs.web.result }}
+        CIGEN_GATE_PLAN_9: ${{ needs.cigen_plan.outputs.plan_web }}
       run: |
-        echo 'build: ${{ needs.build.result }}'
-        echo 'lint: ${{ needs.lint.result }}'
-        echo 'notify: ${{ needs.notify.result }}'
-        echo 'platforms: ${{ needs.platforms.result }}'
-        echo 'test: ${{ needs.test.result }}'
-        echo 'toolchains-beta: ${{ needs.toolchains-beta.result }}'
-        echo 'toolchains-stable: ${{ needs.toolchains-stable.result }}'
-        echo 'web: ${{ needs.web.result }}'
-        exit 1
+        if [ "$CIGEN_GATE_INSTALLED" != true ]; then
+          echo "::error title=cigen gate::cigen couldn't be installed on this runner, so the gate can't check the jobs' results: see the install step above"
+          exit 1
+        fi
+        cigen gate-check \
+          --job build=plan --planned build \
+          --job 'lint=never*' \
+          --job notify=never:test \
+          --job 'package=plan:build,test' --planned package \
+          --job platforms=plan:build --planned platforms \
+          --job release=never:build \
+          --job test=if:build --planned test \
+          --job toolchains-beta=plan --planned toolchains-beta \
+          --job toolchains-stable=plan --planned toolchains-stable \
+          --job web=plan --planned web
       shell: bash

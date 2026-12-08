@@ -1,4 +1,4 @@
-provider: github
+provider: [github, circleci]
 workflows:
   ci:
     github:
@@ -8,13 +8,13 @@ workflows:
         pull_request:
     jobs:
       e2e:
-        image: ubuntu-24.04
+        image: cimg/node:22.12.0
         modules: [node, playwright]
         inputs: ["src/**", "e2e/**"]
         steps:
           - run: pnpm exec playwright test
       cross_browser:
-        image: ubuntu-24.04
+        image: cimg/node:22.12.0
         modules:
           - node
           - playwright: { browsers: [firefox, webkit], deb_cache: false }

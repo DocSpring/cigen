@@ -2,19 +2,26 @@
 use anyhow::Result;
 use cigen::plugin::protocol::*;
 
+mod artifacts;
 mod context;
 mod hash_step;
 mod install;
 mod job;
 mod params;
+mod pin_comments;
 mod planner;
+mod producers;
 mod runner;
+mod runs_on;
+mod scripts;
 mod services;
 mod setup;
 mod skip;
+mod state_paths;
 mod steps;
 mod user_steps;
 mod workflow;
+mod working_directory;
 mod yaml;
 
 use workflow::build_workflow_fragments;

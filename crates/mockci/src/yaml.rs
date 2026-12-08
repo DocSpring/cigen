@@ -40,16 +40,18 @@ pub fn optional_bool(map: &Mapping, key: &str) -> Result<bool> {
     }
 }
 
+/// A mapping of strings (`with`, `env`). GitHub reads a null value (`name:`) as an empty string.
 pub fn string_map(map: &Mapping, key: &str) -> Result<BTreeMap<String, String>> {
     match map.get(key) {
         None | Some(Yaml::Null) => Ok(BTreeMap::new()),
         Some(Yaml::Mapping(entries)) => entries
             .iter()
             .map(|(k, v)| {
-                Ok((
-                    scalar(k)?,
-                    scalar(v).with_context(|| format!("in `{key}`"))?,
-                ))
+                let value = match v {
+                    Yaml::Null => String::new(),
+                    v => scalar(v).with_context(|| format!("in `{key}`"))?,
+                };
+                Ok((scalar(k)?, value))
             })
             .collect(),
         Some(other) => bail!("`{key}` must be a mapping, found {other:?}"),

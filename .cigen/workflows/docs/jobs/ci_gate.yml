@@ -1,8 +1,13 @@
 image: ubuntu-latest
 
+# wait-for-checks.js polls every 10 seconds, 180 times (30 minutes) by default. A slow CI run
+# takes over 30 minutes, so wait up to 60.
+env:
+  CIGEN_WAIT_CHECKS_ATTEMPTS: "360"
+
 steps:
   - name: Wait for CI checks to complete
-    uses: actions/github-script@v7
+    uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7
     with:
       script: |
         const wait = require('./.github/wait-for-checks.js');

@@ -1,0 +1,32 @@
+# A planned workflow whose jobs take cigen from a `cigen_install` job, with a job and a reusable
+# workflow caller that run `after` a planned job. The caller runs no steps, so it takes no cigen:
+# its `needs` and its condition name only its own jobs and the planner.
+provider: github
+cigen_install:
+  job: build_cigen
+workflows:
+  ci:
+    skip: planner
+    jobs:
+      build_cigen:
+        image: rust:latest
+        steps:
+          - run: cargo build --release
+          - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+            with:
+              name: cigen-bin
+              path: target/release/cigen
+      lint:
+        image: rust:latest
+        inputs: ["src/**"]
+        steps:
+          - run: cargo clippy
+      images:
+        image: ubuntu-latest
+        after: [lint]
+        steps:
+          - run: echo images
+      fuzz:
+        after: [lint]
+        github:
+          uses: ./.github/workflows/fuzz.yml

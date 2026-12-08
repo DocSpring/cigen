@@ -43,6 +43,15 @@ pub fn warn(code: &str, message: impl Into<String>, text: impl Display) {
             code: code.to_string(),
             message: message.into(),
         }),
-        None => eprintln!("{text}"),
+        None => line(text),
     }
+}
+
+/// Prints `text` and a newline to stderr in one write. `eprintln!` writes a formatted line in
+/// pieces, and a provider plugin shares cigen's stderr, so its log lines could land inside one.
+pub fn line(text: impl Display) {
+    use std::io::Write;
+    let line = format!("{text}\n");
+    // A failed write to stderr has nowhere to be reported.
+    let _ = std::io::stderr().lock().write_all(line.as_bytes());
 }

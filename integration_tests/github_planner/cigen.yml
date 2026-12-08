@@ -1,9 +1,19 @@
 # A workflow planned before any job starts (`skip: planner`): the planner skips jobs that
 # passed with the same inputs, and `cigen_gate` is the one required check.
 provider: github
+# Runs under `act` too: its jobs install Node for their actions there.
+act:
+  node: true
 workflows:
   ci:
     skip: planner
+    # A manual run gets a `cigen_force` input: cigen declares it, and `true` runs every job.
+    github:
+      on:
+        merge_group: {}
+        pull_request: {}
+        push: { branches: [main] }
+        workflow_dispatch: {}
     jobs:
       build:
         image: rust:latest
@@ -53,8 +63,22 @@ workflows:
               cache: false
         steps:
           - run: node --version
+      package:
+        image: rust:latest
+        # Two needs: the decide step gets one `--needs` per edge.
+        needs: [build, test]
+        inputs: ["src/**"]
+        steps:
+          - run: cargo package
       notify:
         image: ubuntu-latest
         needs: [test]
         steps:
           - run: echo done
+      release:
+        image: ubuntu-latest
+        # Left out (no inputs), and runs after `build` without taking anything from it: it
+        # waits for the planner too, whose plan may skip `build`.
+        after: [build]
+        steps:
+          - run: echo release

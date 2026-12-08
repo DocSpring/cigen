@@ -22,6 +22,9 @@ const AFTER_TEST: &str = "      report:\n        image: rust:latest\n        nee
 /// `cigen_plan` would skip `report` and `publish` without the condition cigen gives them.
 #[test]
 fn jobs_after_planned_ones_run_when_the_planner_crashes() {
+    if support::case_folding::planned_skips_refused() {
+        return;
+    }
     let repo = fixture_with_jobs("", "", AFTER_TEST);
     let mut sim = simulator(&repo);
     green(&run(&mut sim, &push(&repo.commit("initial"))));
@@ -64,6 +67,9 @@ fn jobs_after_planned_ones_run_when_the_planner_crashes() {
 /// does: MOCK_CI.md cites the run), so the gate checks the job's own `cigen_passed` output.
 #[test]
 fn a_failure_hidden_by_continue_on_error_is_never_recorded() {
+    if support::case_folding::planned_skips_refused() {
+        return;
+    }
     let repo = fixture_with("        github:\n          continue-on-error: true\n", "");
     repo.write("tests/test.sh", "echo failing; exit 1\n");
     let mut sim = simulator(&repo);
@@ -93,6 +99,9 @@ fn a_failure_hidden_by_continue_on_error_is_never_recorded() {
 /// the planner leaves its `if` alone, and doesn't run the jobs it needs for it.
 #[test]
 fn a_job_with_its_own_status_function_keeps_it() {
+    if support::case_folding::planned_skips_refused() {
+        return;
+    }
     let notify = "      notify:\n        image: rust:latest\n        needs: [test]\n        \
                   inputs: ['src/**']\n        github:\n          if: failure()\n        \
                   steps:\n          - run: { name: Notify, command: echo notify }\n";
@@ -130,6 +139,9 @@ fn gate_failed(run: &RunReport) {
 
 #[test]
 fn a_cancelled_job_fails_the_gate_and_runs_again() {
+    if support::case_folding::planned_skips_refused() {
+        return;
+    }
     let repo = fixture();
     let mut sim = simulator(&repo);
     let sha = repo.commit("initial");
@@ -156,6 +168,9 @@ fn a_cancelled_job_fails_the_gate_and_runs_again() {
 /// `!cancelled()` is false), so the gate sees `cancelled`, and nothing is recorded.
 #[test]
 fn a_cancel_during_the_planner_fails_the_gate_and_runs_everything_next_time() {
+    if support::case_folding::planned_skips_refused() {
+        return;
+    }
     let repo = fixture();
     let mut sim = simulator(&repo);
     let sha = repo.commit("initial");
@@ -214,6 +229,9 @@ fn several_planned_workflows_each_name_their_gate() {
 /// any other and runs when its inputs change.
 #[test]
 fn a_job_whose_if_uses_success_runs_when_its_inputs_change() {
+    if support::case_folding::planned_skips_refused() {
+        return;
+    }
     let integ = "      integ:\n        image: rust:latest\n        needs: [build]\n        \
                  inputs: ['integ/**']\n        github:\n          \
                  if: ${{ success() && github.event_name == 'push' }}\n        \
@@ -242,6 +260,9 @@ fn a_job_whose_if_uses_success_runs_when_its_inputs_change() {
 /// MOCK_CI.md): the gate fails on it, nothing records it, and it runs again.
 #[test]
 fn a_planned_job_that_times_out_fails_the_gate_and_runs_again() {
+    if support::case_folding::planned_skips_refused() {
+        return;
+    }
     let repo = fixture_with("        github:\n          timeout-minutes: 10\n", "");
     let mut sim = simulator(&repo);
     let sha = repo.commit("initial");
@@ -272,6 +293,9 @@ fn a_planned_job_that_times_out_fails_the_gate_and_runs_again() {
 /// the run isn't cancelled), the gate fails, and only the job that passed is recorded.
 #[test]
 fn a_needed_job_that_times_out_skips_its_dependents() {
+    if support::case_folding::planned_skips_refused() {
+        return;
+    }
     let repo = fixture();
     let sha = break_planner(&repo, "  build:\n", "  build:\n    timeout-minutes: 10\n");
     let mut sim = simulator(&repo);
@@ -304,6 +328,9 @@ fn a_needed_job_that_times_out_skips_its_dependents() {
 /// and it runs again.
 #[test]
 fn a_timeout_hidden_by_continue_on_error_is_never_recorded() {
+    if support::case_folding::planned_skips_refused() {
+        return;
+    }
     let repo = fixture_with(
         "        github:\n          continue-on-error: true\n          timeout-minutes: 10\n",
         "",
@@ -336,6 +363,9 @@ fn a_timeout_hidden_by_continue_on_error_is_never_recorded() {
 /// runs (`!cancelled()` holds) and the gate, which doesn't need `cigen_plan`, judges them.
 #[test]
 fn a_planner_that_times_out_runs_everything() {
+    if support::case_folding::planned_skips_refused() {
+        return;
+    }
     let repo = fixture();
     let mut sim = simulator(&repo);
     green(&run(&mut sim, &push(&repo.commit("initial"))));
@@ -362,6 +392,9 @@ fn a_planner_that_times_out_runs_everything() {
 /// they say `shell: bash`, which their scripts are written for.
 #[test]
 fn the_planner_and_gate_keep_bash_under_a_default_shell() {
+    if support::case_folding::planned_skips_refused() {
+        return;
+    }
     let repo = fixture();
     let config = std::fs::read_to_string(repo.path().join(".cigen/config.yml")).unwrap();
     repo.write(
@@ -390,4 +423,81 @@ fn the_planner_and_gate_keep_bash_under_a_default_shell() {
     let again = run(&mut sim, &push(&sha));
     green(&again);
     assert!(ran(&again).is_empty(), "{again}");
+}
+
+const WARN: &str = "Warn if the planner made no plan";
+const WARNING: &str = "::warning title=Skipping was off::cigen_plan made no plan for this run";
+
+/// The gate passes on the jobs' own results when the planner fails, but says skipping was off,
+/// with an annotation, so a broken planner doesn't go unnoticed. A planner that works, whether
+/// its plan runs jobs or skips them all, gets no warning.
+#[test]
+fn the_gate_warns_when_the_planner_made_no_plan() {
+    let breakages = [
+        (
+            "        cigen plan --github-hashes",
+            "        exit 3\n        cigen plan --github-hashes",
+        ),
+        (
+            "        cigen plan --github-decide",
+            "        exit 3\n        cigen plan --github-decide",
+        ),
+        ("  cigen_plan:\n", "  cigen_plan:\n    if: ${{ false }}\n"),
+    ];
+    for (from, to) in breakages {
+        let repo = fixture();
+        let mut sim = simulator(&repo);
+        let first = run(&mut sim, &push(&repo.commit("initial")));
+        green(&first);
+        assert!(!first.job("cigen_gate").ran(WARN), "{first}");
+        let skipped = run(&mut sim, &push(&repo.commit("again")));
+        green(&skipped);
+        assert!(ran(&skipped).is_empty(), "{skipped}");
+        assert!(!skipped.job("cigen_gate").ran(WARN), "{skipped}");
+
+        let sha = break_planner(&repo, from, to);
+        let broken = run(&mut sim, &push(&sha));
+        green(&broken);
+        assert_eq!(ran(&broken), PLANNED, "{to}\n{broken}");
+        let gate = broken.job("cigen_gate");
+        assert!(gate.ran(WARN), "{to}\n{broken}");
+        assert!(gate.step(WARN).log.contains(WARNING), "{to}\n{broken}");
+    }
+}
+
+/// A planner that times out made no plan either.
+#[test]
+fn the_gate_warns_when_the_planner_times_out() {
+    let repo = fixture();
+    let mut sim = simulator(&repo);
+    green(&run(&mut sim, &push(&repo.commit("initial"))));
+    let sha = break_planner(
+        &repo,
+        "  cigen_plan:\n",
+        "  cigen_plan:\n    timeout-minutes: 5\n",
+    );
+    sim.time_out_during("cigen_plan", "Plan the jobs");
+    let timed_out = run(&mut sim, &push(&sha));
+    green(&timed_out);
+    let gate = timed_out.job("cigen_gate");
+    assert!(gate.step(WARN).log.contains(WARNING), "{timed_out}");
+}
+
+/// A job that fails while the planner is broken still fails the gate: the warning never
+/// replaces the check.
+#[test]
+fn a_failing_job_still_fails_the_gate_when_the_planner_made_no_plan() {
+    let repo = fixture();
+    let mut sim = simulator(&repo);
+    green(&run(&mut sim, &push(&repo.commit("initial"))));
+    repo.write("tests/test.sh", "echo failing; exit 1\n");
+    let sha = break_planner(
+        &repo,
+        "        cigen plan --github-hashes",
+        "        exit 3\n        cigen plan --github-hashes",
+    );
+    let broken = run(&mut sim, &push(&sha));
+    let gate = broken.job("cigen_gate");
+    assert!(gate.ran(WARN), "{broken}");
+    assert_eq!(gate.result, Outcome::Failure, "{broken}");
 }

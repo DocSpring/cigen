@@ -1,37 +1,60 @@
 //! Config types: jobs, workflows, commands and steps as written in a config, and the
 //! flattened `CigenConfig` the generator works from.
+mod act;
 mod command;
 mod config;
+mod default_runner;
 mod document;
 mod env;
+mod flags;
+mod github_job;
 mod github_matrix;
 mod github_runner;
+mod inputs;
 mod install;
 mod job;
 pub mod json;
 mod module_use;
+mod needs;
 mod pass_store;
+mod passed_on;
+pub mod placement;
+mod planner;
 mod platform;
 mod runner_os;
+mod runs_on_value;
 mod step;
 mod step_parse;
+mod template;
+mod triggers;
+mod vendor_labels;
 mod workflow;
 
+pub use act::ActConfig;
 pub use command::{CommandDefinition, CommandParameter};
 pub use config::CigenConfig;
 pub use document::{ConfigDocument, WorkflowDocument};
+pub use flags::{FlagConfig, FlagEffect};
+pub use github_job::is_reusable_caller;
 pub use github_matrix::matrix_entries;
 pub use github_runner::is_container_image;
+pub use inputs::{Excluding, GroupGlob, InputList};
 pub use install::CigenInstall;
 pub use job::{Job, JobMatrix, MatrixScalar};
 pub use module_use::ModuleUse;
-pub use pass_store::PassStoreConfig;
-pub use platform::{Arch, Platform, build_platform, can_run_build};
+pub use pass_store::{PassStoreConfig, S3PassStoreConfig, WRITE_ENVIRONMENT};
+pub use planner::{DEFAULT_PLANNER_RUNNER, PlannerConfig, RunnerLabels};
+pub use platform::{
+    Arch, Platform, STATED_PLATFORMS, build_platform, can_run_build, parse_stated, with_stated,
+};
 pub use runner_os::{RunnerOs, labels as runner_labels, runner_oses, runner_platforms};
+pub use runs_on_value::{runner_reads_vars, runs_on_value};
 pub use step::{
     Artifact, RestoreCacheDefinition, RunCommand, RunStep, RunStepOptions, SaveCacheDefinition,
     Step, UsesStep,
 };
+pub use template::{JobTemplate, Replaced, TemplateOrigin, added_by};
+pub use triggers::{PullRequests, Schedule, Triggers};
 pub use workflow::{
     SkipMode, StageDefinition, WorkflowCondition, WorkflowConditionKind, WorkflowConfig,
 };

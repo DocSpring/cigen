@@ -77,6 +77,27 @@ pub(crate) fn download(with: &BTreeMap<String, String>, ctx: &JobContext) -> Res
     let target = ctx
         .workspace
         .join(with.get("path").map_or(".", String::as_str));
+    // The action writes wherever `path` says; mockci keeps it to the job's own directories:
+    // its workspace, its `RUNNER_TEMP` or its home.
+    let root = [&ctx.temp, &ctx.home]
+        .into_iter()
+        .find(|dir| target.starts_with(dir))
+        .unwrap_or(&ctx.workspace);
+    // An empty name (GitHub trims inputs) downloads every artifact of the run, each into a
+    // folder of its own, and passes when there are none.
+    if name.trim().is_empty() {
+        let artifacts = ctx.sim.db.artifacts(ctx.run_id, ctx.attempt)?;
+        for (name, attempt) in &artifacts {
+            let source = ctx.artifact_dir(*attempt, name);
+            if source.exists() {
+                copy_tree(&source, &target.join(name), root)?;
+            }
+        }
+        return Ok(ActionResult::ok(format!(
+            "downloaded {} artifact(s)",
+            artifacts.len()
+        )));
+    }
     // The latest attempt that uploaded it: a re-run of failed jobs downloads what the jobs it
     // kept uploaded in an earlier attempt.
     let Some(attempt) = ctx.sim.db.artifact_attempt(ctx.run_id, ctx.attempt, name)? else {
@@ -86,7 +107,7 @@ pub(crate) fn download(with: &BTreeMap<String, String>, ctx: &JobContext) -> Res
     };
     let source = ctx.artifact_dir(attempt, name);
     if source.exists() {
-        copy_tree(&source, &target, &ctx.workspace)?;
+        copy_tree(&source, &target, root)?;
     }
     Ok(ActionResult::ok(format!("downloaded artifact {name}")))
 }

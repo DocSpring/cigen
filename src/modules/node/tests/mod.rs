@@ -58,7 +58,7 @@ fn summary(steps: &[Step]) -> Vec<String> {
                 save_cache.key.as_deref().unwrap(),
                 save_cache.paths.join(",")
             ),
-            Step::Custom(_) => "custom".to_string(),
+            Step::Custom(_) | Step::Modules { .. } => "custom".to_string(),
         })
         .collect()
 }
@@ -145,11 +145,15 @@ fn mistakes_fail_with_a_fix() {
     ]);
     assert!(error(node("{}", &dir)).contains("pnpm needs a version in `packageManager`"));
     let dir = project(&[
-        ("package.json", "{}"),
+        ("package.json", r#"{"packageManager": "npm@10.9.0"}"#),
+        ("package-lock.json", "{}"),
         (".nvmrc", "22"),
-        (".node-version", "22"),
+        (".node-version", "20"),
     ]);
-    assert!(error(node("{}", &dir)).contains("both pin Node; keep one"));
+    assert!(error(node("{}", &dir)).contains(
+        "`.nvmrc` pins Node `22` but `.node-version` pins `20`; setup-node reads `.nvmrc`, so change \
+         `.node-version` to `22` (or delete it)"
+    ));
     let dir = project(&[
         ("package.json", r#"{"packageManager": "npm@10.9.0"}"#),
         (".nvmrc", "22"),
@@ -229,4 +233,28 @@ fn without_a_version_file_engines_pins_node() {
     ]);
     let module = node("{}", &dir).unwrap();
     assert_eq!(module.resolved()["version"]["file"], ".nvmrc");
+}
+
+/// #368: an `.nvmrc` and a `.node-version` that name the same version (a leading `v` aside) are
+/// both kept, as nvm and fnm users each need one, and both are hashed. setup-node reads `.nvmrc`.
+#[test]
+fn version_files_that_agree_are_both_hashed() {
+    for (nvmrc, node_version) in [("v24.22.3", "v24.22.3"), ("22", "v22")] {
+        let dir = project(&[
+            ("package.json", r#"{"packageManager": "npm@10.9.0"}"#),
+            ("package-lock.json", "{}"),
+            (".nvmrc", nvmrc),
+            (".node-version", node_version),
+        ]);
+        let module = node("{}", &dir).unwrap();
+        let inputs = module.inputs();
+        assert!(inputs.contains(&".nvmrc".to_string()), "{inputs:?}");
+        assert!(inputs.contains(&".node-version".to_string()), "{inputs:?}");
+        let resolved = module.resolved();
+        assert_eq!(resolved["version"]["file"], ".nvmrc", "{resolved}");
+        assert_eq!(
+            resolved["version"]["also"][0], ".node-version",
+            "{resolved}"
+        );
+    }
 }

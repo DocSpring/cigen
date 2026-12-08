@@ -59,6 +59,9 @@ fn cancelled_run(sim: &mut Simulator, sha: &str, job: &str, step: &str) -> RunRe
 
 #[test]
 fn a_cancelled_planner_runs_no_job_and_leaves_no_pass() {
+    if support::case_folding::planned_skips_refused() {
+        return;
+    }
     for (repo, mut sim, passes) in both() {
         let sha = repo.commit("initial");
         let cancelled = cancelled_run(&mut sim, &sha, "cigen_plan", "Plan the jobs");
@@ -80,6 +83,9 @@ fn a_cancelled_planner_runs_no_job_and_leaves_no_pass() {
 
 #[test]
 fn a_cancelled_job_leaves_no_pass_and_its_dependent_doesnt_skip() {
+    if support::case_folding::planned_skips_refused() {
+        return;
+    }
     for (repo, mut sim, passes) in both() {
         let sha = repo.commit("initial");
         // `test` needs `build`: cancelled while building, both end cancelled (`test` with no
@@ -96,6 +102,11 @@ fn a_cancelled_job_leaves_no_pass_and_its_dependent_doesnt_skip() {
             "{cancelled}"
         );
         assert!(cancelled.job("test").steps.is_empty(), "{cancelled}");
+        let check = &cancelled
+            .job("cigen_gate")
+            .step("Check the jobs' results")
+            .log;
+        assert!(check.contains("`build` was cancelled"), "{cancelled}");
         let (done, unfinished) = finished(&cancelled);
         if let Some(jobs) = stored(&passes) {
             assert_eq!(jobs, done, "only a job that finished has a pass");
@@ -111,6 +122,9 @@ fn a_cancelled_job_leaves_no_pass_and_its_dependent_doesnt_skip() {
 
 #[test]
 fn a_job_cancelled_after_its_work_still_has_no_pass() {
+    if support::case_folding::planned_skips_refused() {
+        return;
+    }
     for (repo, mut sim, passes) in both() {
         let sha = repo.commit("initial");
         // Cancelled at the very step that marks the job passed: its tests ran, but it didn't

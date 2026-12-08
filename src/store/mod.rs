@@ -3,7 +3,8 @@
 //!
 //! The GitHub Actions cache is the default store, and it lives in the generated workflow
 //! (lookup-only cache restores and saves), not here. This module holds the stores cigen talks
-//! to itself: today the HTTP protocol (`http.rs`), which VisualCI implements.
+//! to itself: the HTTP protocol (`http.rs`), which VisualCI implements, and an S3-compatible
+//! bucket (`s3.rs`).
 //!
 //! Every store fails open. A lookup that fails, for any reason, is an error, and an error
 //! means "no passes": every job runs. A record that fails leaves no pass, which only costs a
@@ -12,16 +13,21 @@
 mod http;
 mod key;
 mod oidc;
+mod s3;
 
 pub use http::{Auth, CALL_TIMEOUT, HttpStore, LOOKUP_DEADLINE, MAX_LOOKUP_KEYS, may_carry_token};
 pub use key::PassKey;
-pub use oidc::{AUDIENCE, github_oidc_token, request_oidc_token};
+pub use oidc::{AUDIENCE, circleci_oidc_token, github_oidc_token, request_oidc_token};
+pub use s3::{S3Credentials, S3Location, S3Store};
 
 use anyhow::Result;
 use std::collections::BTreeMap;
 
 /// The events that may record passes: those that run the code of the ref they're on.
 pub use crate::github_events::RECORDING_EVENTS;
+
+/// The `event` of a CircleCI job's run identity: CircleCI's token names no event.
+pub const CIRCLECI_EVENT: &str = "circleci";
 
 /// The run asking: what a record says about who wrote it. A store that authenticates the run
 /// (the HTTP store, with an OIDC token) decides the scope from the token, never from this.
@@ -38,9 +44,10 @@ pub struct RunIdentity {
 }
 
 impl RunIdentity {
-    /// Whether this run's event may record passes (`RECORDING_EVENTS`).
+    /// Whether this run's event may record passes (`RECORDING_EVENTS`), or it's a CircleCI job,
+    /// which runs its own ref's code under its own config whatever started its pipeline.
     pub fn may_record(&self) -> bool {
-        RECORDING_EVENTS.contains(&self.event.as_str())
+        self.event == CIRCLECI_EVENT || RECORDING_EVENTS.contains(&self.event.as_str())
     }
 }
 

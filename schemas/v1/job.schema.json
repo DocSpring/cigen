@@ -5,6 +5,14 @@
   "description": "A job, as written in a config. Unknown keys are errors; settings only one provider\nunderstands go in its `github:` or `circleci:` block.",
   "type": "object",
   "properties": {
+    "after": {
+      "description": "Jobs that must succeed first (or have passed before), from which the job consumes nothing:\nno outputs, artifacts, caches or workspace. Generated like `needs`, and still in the\njob's hash, but a planned run may skip one while this job runs. Loading adds them to\n`needs` as well, so everything that waits on `needs` waits on them.",
+      "$ref": "#/$defs/OneOrMany"
+    },
+    "always_run": {
+      "description": "Run on every push, even when nothing the job hashes changed: it never skips on a pass,\nand never records one. It isn't in the job's hash, so the jobs that need it still skip\non theirs. Under the planner it also runs the jobs it `needs` (not those only in its\n`after`). It doesn't run after a failure: a job it needs that fails still stops it.",
+      "type": "boolean"
+    },
     "artifacts": {
       "description": "Artifacts to store",
       "type": "array",
@@ -19,7 +27,9 @@
         "object",
         "null"
       ],
-      "additionalProperties": true,
+      "additionalProperties": {
+        "$ref": "#/$defs/PassedOnValue"
+      },
       "default": null
     },
     "circleci": {
@@ -28,7 +38,9 @@
         "object",
         "null"
       ],
-      "additionalProperties": true
+      "additionalProperties": {
+        "$ref": "#/$defs/PassedOnValue"
+      }
     },
     "env": {
       "description": "Environment variables: text, numbers or booleans, each passed on as text",
@@ -38,13 +50,19 @@
       },
       "default": {}
     },
+    "extends": {
+      "description": "Job templates (top-level `templates:`) whose settings the job starts from, in order: a\nlater one's value wins, and the job's own wins over all of them. Loading merges them in,\nso the job is hashed as merged; the names alone aren't hashed.",
+      "$ref": "#/$defs/OneOrMany"
+    },
     "github": {
       "description": "Keys passed untouched to the GitHub Actions job",
       "type": [
         "object",
         "null"
       ],
-      "additionalProperties": true
+      "additionalProperties": {
+        "$ref": "#/$defs/PassedOnValue"
+      }
     },
     "image": {
       "description": "Docker image or runner label (e.g. \"rust:latest\", \"ubuntu-latest\")",
@@ -52,8 +70,8 @@
       "default": "ubuntu-latest"
     },
     "inputs": {
-      "description": "What the job's result depends on: globs, or `@group` references to `input_groups`",
-      "$ref": "#/$defs/OneOrMany"
+      "description": "What the job's result depends on: globs, or `@group` references to `input_groups`, or\n`{ include: [...], exclude: [...] }`",
+      "$ref": "#/$defs/InputList"
     },
     "matrix": {
       "description": "Matrix build configuration",
@@ -78,6 +96,17 @@
       "description": "Jobs that must finish first",
       "$ref": "#/$defs/OneOrMany",
       "default": []
+    },
+    "run_if_flag": {
+      "description": "Commit flags the job waits for: it runs only when the commit sets one of them, and is\nleft out of the pipeline otherwise",
+      "$ref": "#/$defs/OneOrMany"
+    },
+    "runner_platform": {
+      "description": "GitHub only: the platform a job runs on when cigen can't resolve its `runs-on`, which is an\nexpression (`${{ fromJSON(vars.RUNNER || '\"ubuntu-latest\"') }}`): `linux`, `macos` or\n`windows`, optionally with `-x64` or `-arm64` (`linux-x64`). The planner then plans the job,\nand it can take `cigen_install`'s build, as it would with a label naming that platform.",
+      "type": [
+        "string",
+        "null"
+      ]
     },
     "services": {
       "description": "Service containers, by name from the top-level `services`",
@@ -105,10 +134,25 @@
       "items": {
         "$ref": "#/$defs/Step"
       }
+    },
+    "toolchains": {
+      "description": "The toolchains this job uses, each one of go, java, node, php, python, ruby, rust,\nterraform. The job then hashes the lockfiles and pins of only these, its modules' and\nthose whose commands its steps name. You vouch for the list: if a script, hook, alias or\ntool the job runs uses another toolchain (a package script that runs `cargo`), the job\nskips when that toolchain's lockfile changes. Without the key a job hashes every\ntoolchain's.",
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "minItems": 1
     }
   },
   "additionalProperties": false,
   "$defs": {
+    "AllModules": {
+      "description": "The word `all`.",
+      "type": "string",
+      "enum": [
+        "all"
+      ]
+    },
     "Artifact": {
       "description": "Artifact definition",
       "type": "object",
@@ -142,6 +186,51 @@
         },
         {
           "type": "boolean"
+        }
+      ]
+    },
+    "IncludeExclude": {
+      "description": "`{ include: [...], exclude: [...] }`.",
+      "type": "object",
+      "properties": {
+        "exclude": {
+          "description": "Globs whose files are left out of what `include` matches. They never remove a file the\njob's steps name or a module adds. An exclude is your promise that the job doesn't read\nthose files at run time.",
+          "type": [
+            "array",
+            "null"
+          ],
+          "default": null,
+          "items": {
+            "type": "string"
+          }
+        },
+        "include": {
+          "description": "Globs and `@group` references, as in the list form.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "include"
+      ]
+    },
+    "InputList": {
+      "description": "A glob, a list of globs and `@group` references, or a mapping of `include` and `exclude`.",
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        {
+          "$ref": "#/$defs/IncludeExclude"
         }
       ]
     },
@@ -189,6 +278,22 @@
         }
       ]
     },
+    "ModulePlacement": {
+      "description": "The modules a `- modules:` step places: every module the job lists, or the ones named.",
+      "anyOf": [
+        {
+          "description": "`all`: every module the job lists",
+          "$ref": "#/$defs/AllModules"
+        },
+        {
+          "description": "The modules to place here, by name",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      ]
+    },
     "ModuleUse": {
       "description": "A module: its name, or a one-key map from its name to its parameters",
       "oneOf": [
@@ -213,11 +318,20 @@
                 "null"
               ],
               "properties": {
+                "manifest_key": {
+                  "description": "GitHub, with `remote`: kache-action's `manifest-key`, the name of the manifest of what the job compiled, which the next run prefetches; it also turns on kache-action's sharded prefetch and upload (default: none: kache-action's own)"
+                },
+                "remote": {
+                  "description": "an S3-compatible bucket kache shares compiles through: `bucket`, and optionally `region` (`us-east-1`), `endpoint` (`https://` only) and `prefix` (`artifacts`); on GitHub each may be `${{ vars.NAME }}` or `${{ secrets.NAME }}`, and `access_key_secret` and `secret_key_secret` name the secrets holding the keys (`KACHE_S3_ACCESS_KEY`, `KACHE_S3_SECRET_KEY`) (default: none: the store is kept in the CI provider's cache)"
+                },
                 "save_branch": {
                   "description": "the only branch that saves the kache store; other branches read it (default: `main`)"
                 },
                 "version": {
                   "description": "a kache release, such as `2.5.0` (default: the release the module pins (`2.5.0`))"
+                },
+                "write_environment": {
+                  "description": "GitHub: the environment holding the remote's write keys, named only on a push to `save_branch`; `null` names none (default: `kache-write`, when `remote` is set)"
                 }
               },
               "additionalProperties": false
@@ -264,7 +378,7 @@
                   "description": "the directory whose `package.json` depends on Playwright (default: `.`)"
                 },
                 "save_branch": {
-                  "description": "the only branch that saves the `.deb` cache; other branches read it (default: `main`)"
+                  "description": "the branch whose caches other branches fall back to; on GitHub the only one that saves the `.deb` cache (default: `main`)"
                 },
                 "system_deps": {
                   "description": "install the system packages the browsers need (`--with-deps`) (default: `true`)"
@@ -285,6 +399,9 @@
                 "install": {
                   "description": "run `bundle install` with the lockfile frozen (default: `true`)"
                 },
+                "only": {
+                  "description": "install only these Bundler groups (`BUNDLE_ONLY`), such as `[default, test]`; not with `with` or `without` (default: `[]`)"
+                },
                 "path": {
                   "description": "the directory holding the `Gemfile` (default: `.`)"
                 },
@@ -293,6 +410,9 @@
                 },
                 "version": {
                   "description": "a Ruby version (`3.4.1`, `3.4`, `jruby-9.4`), or `preinstalled` for the Ruby the image or runner already has (default: what `.ruby-version` or `.tool-versions` in `path` or the nearest folder above it says, else an error)"
+                },
+                "with": {
+                  "description": "optional Bundler groups to install too (`BUNDLE_WITH`), such as `[pam_authentication]` (default: `[]`)"
                 },
                 "without": {
                   "description": "Bundler groups to leave out (`BUNDLE_WITHOUT`), such as `[development]` (default: `[]`)"
@@ -332,14 +452,17 @@
                 "null"
               ],
               "properties": {
+                "database_url": {
+                  "description": "the variable the database's URL goes in, or `false` for none (Rails' parallel tests name a database per worker) (default: DATABASE_URL)"
+                },
                 "mysql": {
-                  "description": "a version (the official image's tag), or `{ version | image, name, env }` (default: none)"
+                  "description": "a version (the official image's tag), or `{ version | image, name, env, credentials, port, variables }` (default: none)"
                 },
                 "postgres": {
-                  "description": "a version (the official image's tag), or `{ version | image, name, env }` (default: none)"
+                  "description": "a version (the official image's tag), or `{ version | image, name, env, credentials, port, variables }` (default: none)"
                 },
                 "redis": {
-                  "description": "a version (the official image's tag), or `{ version | image, name, env }` (default: none)"
+                  "description": "a version (the official image's tag), or `{ version | image, name, env, credentials, port, variables }` (default: none)"
                 }
               },
               "additionalProperties": false
@@ -364,6 +487,12 @@
           }
         }
       ]
+    },
+    "PassedOnValue": {
+      "description": "Passed on as written: any value but empty (null)",
+      "not": {
+        "type": "null"
+      }
     },
     "RestoreCacheDefinition": {
       "description": "restore_cache step options",
@@ -557,6 +686,18 @@
           },
           "required": [
             "save_cache"
+          ]
+        },
+        {
+          "description": "Where the job's modules put their steps: `- modules: [ruby]` or `- modules: all`. Only in\na job's own `steps:`; generation replaces it with the modules' steps.",
+          "type": "object",
+          "properties": {
+            "modules": {
+              "$ref": "#/$defs/ModulePlacement"
+            }
+          },
+          "required": [
+            "modules"
           ]
         },
         {

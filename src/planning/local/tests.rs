@@ -91,6 +91,51 @@ fn a_job_that_decides_itself_doesnt_run_its_needs() {
     assert!(plan["build"].runs_if.is_empty());
 }
 
+/// A planned job that needs a job whose own `if` decides for itself runs what that job needs:
+/// it may read what they made, through it (`decide::running`).
+#[test]
+fn a_planned_job_runs_the_needs_of_a_job_that_decides_itself() {
+    let mut mid = job("mid", &["low"]);
+    mid.extra.insert("if".into(), "always()".into());
+    let jobs = [job("low", &[]), mid, job("report", &["mid"])];
+    let plan = plan(&jobs);
+    assert_eq!(plan["mid"].verdict, Verdict::DecidesItself);
+    assert_eq!(plan["low"].verdict, Verdict::LooksUp);
+    assert_eq!(plan["low"].runs_if, ["report"]);
+    // A job that always runs and needs `mid` runs `low` whatever its pass.
+    let mut notify = job("notify", &["mid"]);
+    notify.skip_flow = false;
+    let mut jobs = jobs.to_vec();
+    jobs.push(notify);
+    let plan = plan_with(&jobs, &hashes(&jobs));
+    assert_eq!(plan["low"].verdict, Verdict::Runs);
+    assert_eq!(plan["low"].reason, "`mid` needs it and runs");
+}
+
+/// A job that runs only when something failed never runs on a green run, so a job that always
+/// runs and needs it doesn't run what it needs.
+#[test]
+fn a_failure_job_runs_nothing_it_needs() {
+    let mut notify = job("notify", &["build"]);
+    notify.extra.insert("if".into(), "failure()".into());
+    let mut always = job("always", &["notify"]);
+    always.skip_flow = false;
+    let jobs = [job("build", &[]), notify, always];
+    let plan = plan_with(&jobs, &hashes(&jobs));
+    assert_eq!(plan["notify"].verdict, Verdict::DecidesItself);
+    assert_eq!(
+        plan["build"].verdict,
+        Verdict::LooksUp,
+        "{}",
+        plan["build"].reason
+    );
+    assert!(
+        plan["build"].runs_if.is_empty(),
+        "{:?}",
+        plan["build"].runs_if
+    );
+}
+
 #[test]
 fn an_in_job_job_checks_its_own_key_once_it_starts() {
     let mut own = job("own", &[]);
@@ -102,7 +147,7 @@ fn an_in_job_job_checks_its_own_key_once_it_starts() {
     assert_eq!(plan["own"].verdict, Verdict::Runs);
     assert_eq!(
         plan["own"].key.as_deref(),
-        Some("job-skip-<runner.os>-own-hown")
+        Some("job-skip-<runner.os>-<runner.arch>-own-hown")
     );
     assert!(
         plan["own"].reason.starts_with("`skip: in_job`: it starts"),
@@ -147,4 +192,31 @@ fn a_workflow_with_nothing_planned_has_no_planner() {
     lint.skip_flow = false;
     let plan = plan_workflow("ci", &[lint], None, &BTreeMap::new(), false).unwrap();
     assert!(!plan.planner);
+}
+
+/// A job with inputs whose need, directly or through another job, has none: the reason names
+/// that job, and the need it's reached through.
+#[test]
+fn a_job_whose_need_has_no_inputs_says_which() {
+    let inputs = |mut job: JobDefinition, skip_flow: bool| {
+        job.source_files = vec!["src/**".into()];
+        job.skip_flow = skip_flow;
+        job
+    };
+    let mut floating = job("floating", &[]);
+    floating.skip_flow = false;
+    let jobs = [
+        floating,
+        inputs(job("middle", &["floating"]), false),
+        inputs(job("test", &["middle"]), false),
+    ];
+    let plan = plan(&jobs);
+    assert_eq!(
+        plan["middle"].reason,
+        "`floating`, which it needs, has no inputs, so it runs on every commit, and what this job uses can change on any commit"
+    );
+    assert_eq!(
+        plan["test"].reason,
+        "`floating`, which it needs through `middle`, has no inputs, so it runs on every commit, and what this job uses can change on any commit"
+    );
 }

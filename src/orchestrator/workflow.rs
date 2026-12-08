@@ -40,6 +40,24 @@ impl WorkflowOrchestrator {
 
         // 3. Detect which plugins are needed
         let providers = self.detect_providers(&config)?;
+        // Once, not per provider: the rule is the same on GitHub and CircleCI.
+        if let Some(provider) = providers
+            .iter()
+            .find(|provider| matches!(provider.as_str(), "github" | "circleci"))
+        {
+            crate::skip_flow::warn_no_inputs_needs(&config, provider);
+        }
+        if providers.iter().any(|provider| provider == "circleci") {
+            crate::skip_flow::warn_circleci_windows(&config);
+        }
+        crate::config::warn_case_collisions(&config, project_root);
+        for message in crate::hashing::excludes::warnings(&config, project_root)? {
+            crate::report::warn(
+                crate::hashing::excludes::CODE,
+                message.clone(),
+                format!("warning: {message}"),
+            );
+        }
 
         // 5. Spawn plugins
         let plugin_ids = self.spawn_plugins(&providers).await?;
@@ -51,7 +69,17 @@ impl WorkflowOrchestrator {
             // provider blocks.
             let mut provider_config = config.clone();
             crate::modules::expand_jobs(&mut provider_config, provider, project_root)?;
-            let proto_schema = config_to_proto(&provider_config, provider, config_file);
+            super::after_checks::check(&provider_config, provider)?;
+            let mut proto_schema = config_to_proto(&provider_config, provider, config_file);
+            // Which jobs' hashes meet an action's tag or branch, whose commits a GitHub plan
+            // hands them. From the job before its modules expand, as `cigen hash` reads it
+            // (`config.jobs` is keyed by the name each instance is generated as).
+            if provider == "github" {
+                for job in &mut proto_schema.jobs {
+                    job.action_refs =
+                        crate::inputs::resolves_action_refs(&config, &job.id, project_root);
+                }
+            }
             // Send PlanRequest
             let plan_request = PlanRequest {
                 capabilities: vec![],      // TODO: Collect from all plugins

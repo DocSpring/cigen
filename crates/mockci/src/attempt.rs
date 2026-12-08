@@ -1,15 +1,35 @@
-//! One attempt of a run: its jobs in order, each run or skipped by its `if`, a cancel or
-//! time-out applied where the test asked for one, and the run's conclusion.
+//! One attempt of a run: its jobs in order, each run or skipped by its `if`, a GitHub matrix job
+//! once per entry, a cancel or time-out applied where the test asked for one, and the run's
+//! conclusion.
 
+mod matrix_job;
+
+use crate::expr::Value;
 use crate::graph::{job_order, needs_context};
-use crate::interrupt::Interruption;
+use crate::interrupt::{Interrupt, Interruption};
 use crate::job::{self, JobContext};
 use crate::job_if;
+use crate::matrix::Entry;
 use crate::report::{JobReport, Outcome, RunOrigin, RunReport};
 use crate::sim::Simulator;
-use crate::workflow::Workflow;
+use crate::workflow::{Job, Workflow};
 use anyhow::{Result, bail};
 use std::collections::BTreeMap;
+
+/// What running a job of an attempt needs, and what it may change for the jobs after it.
+pub(crate) struct Running<'a> {
+    workflow: &'a Workflow,
+    origin: &'a RunOrigin,
+    run_id: i64,
+    attempt: u32,
+    github: &'a Value,
+    /// The cancel or time-out the test asked for, if any.
+    interrupt: Option<&'a Interrupt>,
+    /// The run was cancelled.
+    cancelled: bool,
+    /// The interruption happened.
+    interrupted: bool,
+}
 
 impl Simulator {
     /// Runs one attempt of a triggered run. Jobs in `kept` aren't run again: their results and
@@ -22,12 +42,14 @@ impl Simulator {
         attempt: u32,
         kept: &BTreeMap<String, JobReport>,
     ) -> Result<RunReport> {
-        let event = &origin.event;
-        if let Some(job) = workflow.jobs.values().find(|job| job.has_matrix) {
-            bail!("job `{}` uses a matrix, which mockci can't run yet", job.id);
-        }
         let mut reports: BTreeMap<String, JobReport> = BTreeMap::new();
-        let github = event.github_context("", run_id, attempt, self.repository_ids);
+        let github = origin.event.github_context(
+            "",
+            run_id,
+            attempt,
+            self.repository_ids,
+            &self.default_branch,
+        );
         let interrupt = self.interrupt.take();
         if let Some(interrupt) = interrupt
             .as_ref()
@@ -35,9 +57,16 @@ impl Simulator {
         {
             interrupt.check_timeout(workflow)?;
         }
-        // The run was cancelled.
-        let mut cancelled = false;
-        let mut interrupted = false;
+        let mut running = Running {
+            workflow,
+            origin: &origin,
+            run_id,
+            attempt,
+            github: &github,
+            interrupt: interrupt.as_ref(),
+            cancelled: false,
+            interrupted: false,
+        };
         for id in job_order(workflow)? {
             if let Some(report) = kept.get(&id) {
                 reports.insert(id, report.clone());
@@ -45,85 +74,36 @@ impl Simulator {
             }
             let job = &workflow.jobs[&id];
             let needs = needs_context(&job.needs, &reports);
-            let job_row = self.db.start_job(run_id, attempt, &id)?;
-            let report = if job_if::should_run(workflow, job, &needs, &reports, &github, cancelled)?
-            {
-                let ctx = JobContext {
-                    runner_os: job.runner_os(),
-                    sim: self,
-                    event,
-                    workflow_path: &origin.workflow,
-                    run_id,
-                    attempt,
-                    job_row,
-                    workspace: self
-                        .runs_dir
-                        .join(format!("{run_id}-{attempt}"))
-                        .join(&id)
-                        .join("workspace"),
-                    temp: self
-                        .runs_dir
-                        .join(format!("{run_id}-{attempt}"))
-                        .join(&id)
-                        .join("temp"),
-                    home: self
-                        .runs_dir
-                        .join(format!("{run_id}-{attempt}"))
-                        .join(&id)
-                        .join("home"),
-                    interrupt: interrupt
-                        .as_ref()
-                        .filter(|interrupt| interrupt.job == id && !cancelled)
-                        .map(|interrupt| (interrupt.step.as_str(), interrupt.kind)),
-                };
-                job::run(&ctx, workflow, job, &needs)?
-            } else {
-                JobReport {
-                    id: id.clone(),
-                    name: job.check_name(),
-                    // Once the run is cancelled, a job that doesn't run is cancelled, not skipped.
-                    result: if cancelled {
-                        Outcome::Cancelled
-                    } else {
-                        Outcome::Skipped
-                    },
-                    steps: Vec::new(),
-                    outputs: BTreeMap::new(),
-                    cache_events: Vec::new(),
+            // GitHub decides a job's `if` before it reads its `strategy`: a matrix job that
+            // doesn't run never has its matrix evaluated.
+            let runs = job_if::should_run(
+                workflow,
+                job,
+                &needs,
+                &reports,
+                &github,
+                // A job's `if:` sees the repository's variables, not its environment's.
+                &self.vars_context(None),
+                running.cancelled,
+            )?;
+            let report = match (&job.strategy, runs) {
+                (_, false) => self.not_run(&running, job, &job.check_name())?,
+                (Some(strategy), true) => self.run_matrix(&mut running, job, strategy, &needs)?,
+                (None, true) => {
+                    let strategy = crate::matrix::strategy_context(0, 1, true, 1);
+                    self.run_job(&mut running, job, &needs, None, strategy)?
                 }
             };
-            for (position, step) in report.steps.iter().enumerate() {
-                self.db.record_step(
-                    job_row,
-                    position,
-                    &step.name,
-                    step.outcome.as_str(),
-                    step.conclusion.as_str(),
-                    &step.log,
-                )?;
-            }
-            self.db
-                .finish_job(job_row, report.check_conclusion().as_str())?;
-            if let Some(interrupt) = interrupt.as_ref().filter(|i| i.job == id) {
-                let stopped = report.steps.iter().any(|step| {
-                    step.name == interrupt.step
-                        && matches!(step.outcome, Outcome::Cancelled | Outcome::Failure)
-                });
-                if stopped && !interrupted {
-                    interrupted = true;
-                    cancelled = interrupt.kind == Interruption::Cancel;
-                }
-            }
             reports.insert(id, report);
         }
-        if let Some(interrupt) = interrupt.filter(|_| !interrupted) {
+        if let Some(interrupt) = interrupt.as_ref().filter(|_| !running.interrupted) {
             bail!(
                 "the run was to be interrupted at step `{}` of job `{}`, which never ran",
                 interrupt.step,
                 interrupt.job
             );
         }
-        let conclusion = conclusion(cancelled, &reports);
+        let conclusion = conclusion(running.cancelled, &reports);
         self.db.finish_run(run_id, conclusion.as_str())?;
         Ok(RunReport {
             run_id,
@@ -133,6 +113,126 @@ impl Simulator {
             jobs: reports,
             origin: Some(origin),
         })
+    }
+
+    /// Runs `job`, or one entry of its matrix (`entry`, with its position), as a job of its own,
+    /// with the `strategy` context it sees.
+    fn run_job(
+        &self,
+        running: &mut Running,
+        job: &Job,
+        needs: &Value,
+        entry: Option<(usize, &Entry)>,
+        strategy: Value,
+    ) -> Result<JobReport> {
+        let matrix = entry.map_or_else(|| Value::object::<&str>([]), |(_, entry)| entry.context());
+        let resolved;
+        let job = match self.resolve_runs_on(job, running.github, &matrix) {
+            Some(job) => {
+                resolved = job;
+                &resolved
+            }
+            None => job,
+        };
+        let name = match entry {
+            Some((_, entry)) => entry.job_name(&job.check_name()),
+            None => job.check_name(),
+        };
+        // Each entry has a runner of its own.
+        let mut dir = self
+            .runs_dir
+            .join(format!("{}-{}", running.run_id, running.attempt))
+            .join(&job.id);
+        if let Some((index, _)) = entry {
+            dir = dir.join(format!("entry-{index}"));
+        }
+        let job_row = self.db.start_job(running.run_id, running.attempt, &name)?;
+        let ctx = JobContext {
+            runner_os: job.runner_os(),
+            sim: self,
+            event: &running.origin.event,
+            workflow_path: &running.origin.workflow,
+            run_id: running.run_id,
+            attempt: running.attempt,
+            job_row,
+            workspace: dir.join("workspace"),
+            temp: dir.join("temp"),
+            home: self.shared_home.clone().unwrap_or_else(|| dir.join("home")),
+            // The interruption happens once, in the first entry that reaches its step.
+            interrupt: running
+                .interrupt
+                .filter(|interrupt| {
+                    interrupt.job == job.id && !running.cancelled && !running.interrupted
+                })
+                .map(|interrupt| (interrupt.step.as_str(), interrupt.kind)),
+            matrix,
+            strategy,
+        };
+        let mut report = job::run(&ctx, running.workflow, job, needs)?;
+        report.name = name;
+        self.finish(job_row, &report)?;
+        if let Some(interrupt) = running.interrupt.filter(|i| i.job == job.id) {
+            let stopped = report.steps.iter().any(|step| {
+                step.name == interrupt.step
+                    && matches!(step.outcome, Outcome::Cancelled | Outcome::Failure)
+            });
+            if stopped && !running.interrupted {
+                running.interrupted = true;
+                running.cancelled = interrupt.kind == Interruption::Cancel;
+            }
+        }
+        Ok(report)
+    }
+
+    /// A job (or a matrix entry, `name`) that doesn't run: skipped by its `if`, or, once the run
+    /// is cancelled, cancelled.
+    fn not_run(&self, running: &Running, job: &Job, name: &str) -> Result<JobReport> {
+        let result = if running.cancelled {
+            Outcome::Cancelled
+        } else {
+            Outcome::Skipped
+        };
+        self.never_started(running, job, name, result)
+    }
+
+    /// A job (or matrix entry) that never started, with the result GitHub gives it.
+    fn never_started(
+        &self,
+        running: &Running,
+        job: &Job,
+        name: &str,
+        result: Outcome,
+    ) -> Result<JobReport> {
+        let report = JobReport {
+            id: job.id.clone(),
+            name: name.to_string(),
+            result,
+            steps: Vec::new(),
+            outputs: BTreeMap::new(),
+            cache_events: Vec::new(),
+            environment: None,
+            error: None,
+            entries: Vec::new(),
+        };
+        let job_row = self.db.start_job(running.run_id, running.attempt, name)?;
+        self.finish(job_row, &report)?;
+        Ok(report)
+    }
+
+    /// Writes a job's steps and conclusion to its row.
+    fn finish(&self, job_row: i64, report: &JobReport) -> Result<()> {
+        for (position, step) in report.steps.iter().enumerate() {
+            self.db.record_step(
+                job_row,
+                position,
+                &step.name,
+                step.outcome.as_str(),
+                step.conclusion.as_str(),
+                &step.log,
+            )?;
+        }
+        self.db
+            .finish_job(job_row, report.check_conclusion().as_str())
     }
 }
 

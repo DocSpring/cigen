@@ -1,5 +1,5 @@
 //! Floating toolchains: a pin that names a moving target (Rust's `toolchain: stable`, `nightly`,
-//! `1.80`; Node's `22`, `lts/*`, an `engines.node` range). Hashing the name would keep a job's
+//! `1.80`; Node's `22`, `lts/*`, an `engines.node` range; an image tag; an action's tag or branch). Hashing the name would keep a job's
 //! hash when a new release ships, so a job that only fails with the new release would keep
 //! skipping. Instead the hash covers what the name resolves to: for Rust, the channel's current
 //! manifest from the Rust dist server; for Node, the newest release it takes in from Node's
@@ -11,22 +11,34 @@
 //! - Replay resolves a pin as of each commit's date instead (`Source::AsOf`), or not at all
 //!   with `--no-resolve` (`Source::Fixed`).
 
+mod action;
 mod channel;
 mod context;
+mod fetch;
 mod image;
 mod index;
 mod node;
+mod planned;
 mod replay;
 mod rust;
 
-pub use channel::{floating as floating_rust_channel, from_file as rust_channel_from_file};
+pub use action::{
+    commit_now as action_commit_now, is_commit as is_action_commit, key as action_key,
+    moved_since_plan, resolved_an_action_ref_itself, take_resolved_action_refs,
+    with_planned_action_refs,
+};
+pub use channel::from_file as rust_channel_from_file;
 pub use context::{ImageContext, image_context, with_image_context};
+pub(super) use fetch::fetch;
 pub use image::{ImageRef, docker_hub_last_pushed};
 pub use index::{ManifestIndex, utc_date};
 pub use node::{NodeIndex, NodeSpec, parse_spec as node_spec};
+pub use planned::{
+    is_checksum, resolved_a_rust_channel_itself, take_resolved_rust_channels,
+    with_planned_rust_channels,
+};
 pub use replay::ReplayChannels;
 
-use anyhow::{Context, Result};
 use serde::Serialize;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -48,19 +60,36 @@ pub struct FloatingPin {
     /// (Node's: `node_release_<digest of the module's path>`). Not hashed.
     #[serde(skip)]
     pub output: Option<String>,
+    /// The host a Rust toolchain names (`stable-aarch64-apple-darwin`), whose toolchain rustup
+    /// installs, for `cigen check-toolchains`. Not hashed: the name it's in already is.
+    #[serde(skip)]
+    pub host: Option<String>,
 }
 
 /// The `toolchain` of a pin that stands for something the job depends on that cigen can't hash.
 const UNHASHABLE: &str = "unhashable";
 /// The `toolchain` of a container image's pin.
 pub const IMAGE: &str = "image";
+/// The `toolchain` of an action's pin: one from another repository, by tag or branch.
+pub const ACTION: &str = "action";
 
 impl FloatingPin {
-    pub fn rust(channel: String) -> Self {
-        Self {
+    /// The floating Rust toolchain `spec` (`stable`, `1.80-aarch64-apple-darwin`), if it floats.
+    pub fn rust(spec: &str) -> Option<Self> {
+        let channel = channel::floating(spec)?;
+        Some(Self {
             toolchain: "rust".to_string(),
+            host: channel::host(spec),
             channel,
             output: None,
+        })
+    }
+
+    /// The name rustup knows the toolchain by: the channel, with its host when it names one.
+    pub fn rust_toolchain(&self) -> String {
+        match &self.host {
+            Some(host) => format!("{}-{host}", self.channel),
+            None => self.channel.clone(),
         }
     }
 
@@ -72,6 +101,7 @@ impl FloatingPin {
             toolchain: UNHASHABLE.to_string(),
             channel: reason,
             output: None,
+            host: None,
         }
     }
 
@@ -82,6 +112,18 @@ impl FloatingPin {
             toolchain: IMAGE.to_string(),
             channel: reference,
             output: None,
+            host: None,
+        }
+    }
+
+    /// An action from another repository by tag or branch, as `owner/repo@ref` (`action_key`),
+    /// resolved to the commit the ref points to.
+    pub fn action(key: String) -> Self {
+        Self {
+            toolchain: ACTION.to_string(),
+            channel: key,
+            output: None,
+            host: None,
         }
     }
 
@@ -91,6 +133,7 @@ impl FloatingPin {
             toolchain: "node".to_string(),
             channel: spec,
             output: Some(node_release_output(path)),
+            host: None,
         }
     }
 }
@@ -189,8 +232,11 @@ pub fn resolve(pin: &FloatingPin) -> Resolution {
     if toolchain == IMAGE {
         return image::resolve(channel, &source);
     }
+    if toolchain == ACTION {
+        return action::resolve(channel, &source);
+    }
     match source {
-        Source::Live => rust::live(channel),
+        Source::Live => planned::live_rust(channel),
         Source::AsOf { date, channels } => match channels.index() {
             Ok(index) => rust::as_of(channel, &date, index),
             Err(error) => unresolved(&rust::name(channel), error),
@@ -209,6 +255,14 @@ pub(super) fn fixed(name: &str) -> Resolution {
 
 thread_local! {
     static USED_ONCE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// How many values used once this thread has resolved, so a hasher can tell which pins
+    /// got one.
+    static USED_ONCE_COUNT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// How many values used once this thread has resolved so far.
+pub fn used_once_count() -> usize {
+    USED_ONCE_COUNT.with(std::cell::Cell::get)
 }
 
 /// Whether anything hashed on this thread so far, a needed job's pins included, got a value
@@ -220,6 +274,7 @@ pub fn hashed_a_value_used_once() -> bool {
 /// A value no other run hashes, so no pass matches it and the job runs.
 pub(super) fn unresolved(name: &str, error: &str) -> Resolution {
     USED_ONCE.with(|used| used.set(true));
+    USED_ONCE_COUNT.with(|count| count.set(count.get() + 1));
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|elapsed| elapsed.as_nanos())
@@ -232,32 +287,6 @@ pub(super) fn unresolved(name: &str, error: &str) -> Resolution {
         ),
         release: None,
     }
-}
-
-/// The text at `path` under the base URL in `base_var`, else `default`.
-pub(super) fn fetch(
-    base_var: &str,
-    default: &str,
-    path: &str,
-    timeout: Duration,
-) -> Result<String> {
-    let base = std::env::var(base_var).unwrap_or_else(|_| default.to_string());
-    let url = format!("{}/{path}", base.trim_end_matches('/'));
-    if let Some(local) = url.strip_prefix("file://") {
-        return std::fs::read_to_string(local).with_context(|| format!("reading {url}"));
-    }
-    let agent: ureq::Agent = ureq::Agent::config_builder()
-        .timeout_global(Some(timeout))
-        .build()
-        .into();
-    let mut response = agent
-        .get(&url)
-        .call()
-        .with_context(|| format!("fetching {url}"))?;
-    response
-        .body_mut()
-        .read_to_string()
-        .with_context(|| format!("reading {url}"))
 }
 
 #[cfg(test)]

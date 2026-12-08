@@ -9,12 +9,27 @@ use std::collections::BTreeMap;
 /// than it does on GitHub, however the job ends.
 pub(crate) struct GrantGuard<'a>(Option<(&'a dyn OidcProvider, OidcGrant)>);
 
+impl<'a> GrantGuard<'a> {
+    pub(crate) fn new(provider: &'a dyn OidcProvider, grant: OidcGrant) -> Self {
+        Self(Some((provider, grant)))
+    }
+
+    pub(crate) fn none() -> Self {
+        Self(None)
+    }
+}
+
 impl Drop for GrantGuard<'_> {
     fn drop(&mut self) {
         if let Some((provider, grant)) = self.0.take() {
             provider.revoke(&grant);
         }
     }
+}
+
+/// Where the job finds the event's payload: under `RUNNER_TEMP`, as on GitHub.
+pub(crate) fn event_path(ctx: &JobContext) -> std::path::PathBuf {
+    ctx.temp.join("_github_workflow").join("event.json")
 }
 
 /// The runner's own environment, with GitHub's variables set over it, and the guard of the
@@ -29,6 +44,10 @@ pub(crate) fn defaults<'a>(
         ("CI".into(), "true".into()),
         ("GITHUB_ACTIONS".into(), "true".into()),
         ("GITHUB_EVENT_NAME".into(), ctx.event.name().into()),
+        (
+            "GITHUB_EVENT_PATH".into(),
+            event_path(ctx).to_string_lossy().into_owned(),
+        ),
         ("GITHUB_JOB".into(), job.id.clone()),
         ("GITHUB_REF".into(), ctx.event.git_ref()),
         (
@@ -41,6 +60,7 @@ pub(crate) fn defaults<'a>(
         ("GITHUB_WORKSPACE".into(), workspace),
         ("HOME".into(), ctx.home.to_string_lossy().into_owned()),
         ("RUNNER_OS".into(), job.runner_os().into()),
+        ("RUNNER_ARCH".into(), job.runner_arch().into()),
         (
             "RUNNER_TEMP".into(),
             ctx.temp.to_string_lossy().into_owned(),

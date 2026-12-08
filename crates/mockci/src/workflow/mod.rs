@@ -9,10 +9,13 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 mod rules;
+mod step_groups;
+
+pub use step_groups::StepGroup;
 
 use crate::services::{self, Service};
 use crate::yaml::{check_keys, optional_bool, optional_scalar, scalar, string_map};
-use rules::{JOB_KEYS, STEP_KEYS, WORKFLOW_KEYS, check_runner_label};
+use rules::{JOB_KEYS, STEP_KEYS, WORKFLOW_KEYS, runner_labels};
 
 #[derive(Debug, Clone)]
 pub struct Workflow {
@@ -27,24 +30,31 @@ pub struct Job {
     pub id: String,
     /// The job's `name:`, which names its check run. Expressions in it aren't evaluated.
     pub name: Option<String>,
-    pub runs_on: String,
+    /// Its runner labels: one, or the list a self-hosted runner must all have.
+    pub runs_on: Vec<String>,
     pub container: Option<String>,
     pub needs: Vec<String>,
     pub condition: Option<String>,
     pub env: BTreeMap<String, String>,
     pub outputs: BTreeMap<String, String>,
     pub shell: Option<String>,
+    /// `defaults.run.working-directory`: the job's, else the workflow's. A `run` step without
+    /// its own runs there, relative to the workspace.
+    pub working_directory: Option<String>,
     pub continue_on_error: bool,
     /// `timeout-minutes`, as written. mockci doesn't time anything; `Simulator::time_out_during`
     /// says when it runs out.
     pub timeout_minutes: Option<String>,
-    /// True when `strategy.matrix` is set; mockci can parse these but not run them yet.
-    pub has_matrix: bool,
+    /// `strategy`, when it sets a `matrix`: the job runs once per entry (`crate::matrix`).
+    pub strategy: Option<crate::matrix::Strategy>,
     /// Whether the job may request an OIDC token (`id-token: write`, its own or the workflow's).
     pub id_token: bool,
     pub steps: Vec<Step>,
     /// The job's service containers, by id. mockci starts none.
     pub services: BTreeMap<String, Service>,
+    /// The environment's name as written (`environment: <name>` or `environment.name`), which
+    /// may be an expression; one that comes to `''` names no environment.
+    pub environment: Option<String>,
 }
 
 impl Job {
@@ -69,6 +79,10 @@ pub struct Step {
     pub continue_on_error: bool,
     /// `timeout-minutes`, as written (see `Job::timeout_minutes`).
     pub timeout_minutes: Option<String>,
+    /// `background:` as written (`true`, or an expression evaluated when the step starts).
+    pub background: Option<String>,
+    /// A step that waits for, stops or groups background steps instead of running anything.
+    pub group: Option<StepGroup>,
 }
 
 impl Step {
@@ -76,6 +90,9 @@ impl Step {
     pub fn display_name(&self) -> String {
         if let Some(name) = &self.name {
             return name.clone();
+        }
+        if let Some(group) = &self.group {
+            return group.display_name();
         }
         if let Some(uses) = &self.uses {
             return format!("Run {uses}");
@@ -102,7 +119,7 @@ pub fn parse(text: &str) -> Result<Workflow> {
         bail!("workflow has no `jobs:` mapping");
     };
     let workflow_id_token = grants_id_token(root.get("permissions"))?.unwrap_or(false);
-    let workflow_shell = default_shell(&root).context("in the workflow's `defaults`")?;
+    let workflow_defaults = rules::run_defaults(&root).context("in the workflow's `defaults`")?;
     let mut jobs = BTreeMap::new();
     for (id, job) in jobs_map {
         let id = scalar(id).context("job ids must be strings")?;
@@ -111,8 +128,12 @@ pub fn parse(text: &str) -> Result<Workflow> {
         parsed.id_token = grants_id_token(job.get("permissions"))
             .with_context(|| format!("in job `{id}`"))?
             .unwrap_or(workflow_id_token);
-        // GitHub takes the most specific `defaults.run.shell`: the job's, then the workflow's.
-        parsed.shell = parsed.shell.or_else(|| workflow_shell.clone());
+        // GitHub takes the most specific `defaults.run`: the job's, then the workflow's, for each
+        // key on its own.
+        parsed.shell = parsed.shell.or_else(|| workflow_defaults.shell.clone());
+        parsed.working_directory = parsed
+            .working_directory
+            .or_else(|| workflow_defaults.working_directory.clone());
         jobs.insert(id, parsed);
     }
     for job in jobs.values() {
@@ -130,24 +151,31 @@ pub fn parse(text: &str) -> Result<Workflow> {
     })
 }
 
-/// `defaults.run.shell` of a workflow or job mapping.
-fn default_shell(map: &Mapping) -> Result<Option<String>> {
-    match map.get("defaults").and_then(|d| d.get("run")) {
-        Some(Yaml::Mapping(run)) => optional_scalar(run, "shell"),
-        _ => Ok(None),
-    }
-}
-
 fn parse_job(id: &str, job: &Yaml) -> Result<Job> {
     let Yaml::Mapping(map) = job else {
         bail!("job is not a mapping");
     };
     check_keys(map, JOB_KEYS, "job")?;
-    let has_matrix = map
-        .get("strategy")
-        .is_some_and(|strategy| strategy.get("matrix").is_some());
-    let runs_on = optional_scalar(map, "runs-on")?.context("job has no `runs-on`")?;
-    check_runner_label(&runs_on)?;
+    let strategy = match map.get("strategy") {
+        None => None,
+        Some(Yaml::Mapping(strategy)) => {
+            for key in strategy.keys() {
+                let key = key.as_str().unwrap_or_default();
+                if !matches!(key, "matrix" | "fail-fast" | "max-parallel") {
+                    bail!("mockci doesn't model `strategy.{key}`");
+                }
+            }
+            strategy
+                .get("matrix")
+                .map(|matrix| crate::matrix::Strategy {
+                    matrix: matrix.clone(),
+                    fail_fast: strategy.get("fail-fast").cloned(),
+                    max_parallel: strategy.get("max-parallel").cloned(),
+                })
+        }
+        Some(other) => bail!("`strategy` must be a mapping, got {other:?}"),
+    };
+    let runs_on = runner_labels(map.get("runs-on").context("job has no `runs-on`")?)?;
     let container = match map.get("container") {
         None => None,
         Some(Yaml::Mapping(container)) => optional_scalar(container, "image")?,
@@ -168,10 +196,13 @@ fn parse_job(id: &str, job: &Yaml) -> Result<Job> {
             parse_step(index, step).with_context(|| format!("in step {}", index + 1))
         })
         .collect::<Result<Vec<_>>>()?;
-    let shell = default_shell(map)?;
+    let defaults = rules::run_defaults(map)?;
     let name = optional_scalar(map, "name")?;
     if name.as_deref().is_some_and(|name| name.contains("${{")) {
         bail!("mockci doesn't evaluate expressions in a job's `name` yet");
+    }
+    if let Some(condition) = optional_scalar(map, "if")? {
+        crate::expr::check_job_condition(&condition).with_context(|| format!("in job `{id}`"))?;
     }
     for text in string_map(map, "env")?
         .values()
@@ -188,20 +219,38 @@ fn parse_job(id: &str, job: &Yaml) -> Result<Job> {
         condition: optional_scalar(map, "if")?,
         env: string_map(map, "env")?,
         outputs: string_map(map, "outputs")?,
-        shell,
-        continue_on_error: optional_bool(map, "continue-on-error")?,
+        shell: defaults.shell,
+        working_directory: defaults.working_directory,
+        continue_on_error: job_continue_on_error(map)?,
         timeout_minutes: rules::timeout_minutes(map)?,
-        has_matrix,
+        strategy,
         id_token: false,
         steps,
         services: services::parse(map)?,
+        environment: rules::environment(map)?,
     })
 }
 
-fn parse_step(index: usize, step: &Yaml) -> Result<Step> {
+/// A job's `continue-on-error`. GitHub takes an expression too, most often one that reads the
+/// matrix (`${{ matrix.experimental }}`) so that some entries may fail; mockci takes only true or
+/// false.
+fn job_continue_on_error(map: &Mapping) -> Result<bool> {
+    match map.get("continue-on-error") {
+        Some(Yaml::String(text)) if text.contains("${{") => bail!(
+            "mockci doesn't evaluate an expression in a job's `continue-on-error` (`{text}`), such \
+             as one that lets some entries of a GitHub matrix fail: write true or false"
+        ),
+        _ => optional_bool(map, "continue-on-error"),
+    }
+}
+
+pub(crate) fn parse_step(index: usize, step: &Yaml) -> Result<Step> {
     let Yaml::Mapping(map) = step else {
         bail!("step is not a mapping");
     };
+    if let Some(step) = step_groups::parse(index, map)? {
+        return Ok(step);
+    }
     check_keys(map, STEP_KEYS, "step")?;
     let step = Step {
         index,
@@ -216,6 +265,8 @@ fn parse_step(index: usize, step: &Yaml) -> Result<Step> {
         working_directory: optional_scalar(map, "working-directory")?,
         continue_on_error: optional_bool(map, "continue-on-error")?,
         timeout_minutes: rules::timeout_minutes(map)?,
+        background: step_groups::background(map)?,
+        group: None,
     };
     match (&step.uses, &step.run) {
         (Some(_), Some(_)) => bail!("a step can't have both `uses` and `run`"),
@@ -239,62 +290,4 @@ fn parse_step(index: usize, step: &Yaml) -> Result<Step> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    const MINIMAL: &str =
-        "on: push\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n    - run: echo hi\n";
-
-    #[test]
-    fn parses_a_minimal_workflow() {
-        let workflow = parse(MINIMAL).unwrap();
-        assert_eq!(workflow.jobs["a"].steps[0].display_name(), "Run echo hi");
-    }
-
-    #[test]
-    fn rejects_unknown_keys() {
-        let text = MINIMAL.replace("    steps:", "    enviroment: x\n    steps:");
-        let error = format!("{:#}", parse(&text).unwrap_err());
-        assert!(error.contains("unknown job key `enviroment`"), "{error}");
-    }
-
-    #[test]
-    fn rejects_a_container_image_as_a_runner() {
-        let text = MINIMAL.replace("ubuntu-latest", "ubuntu:latest");
-        assert!(format!("{:#}", parse(&text).unwrap_err()).contains("container image"));
-    }
-
-    #[test]
-    fn checks_timeout_minutes() {
-        for (value, accepted) in [
-            ("30", true),
-            ("1.5", true),
-            ("'${{ inputs.minutes }}'", true),
-            ("banana", false),
-            ("0", false),
-            ("-5", false),
-            ("[1]", false),
-        ] {
-            let text = MINIMAL.replace(
-                "    steps:",
-                &format!("    timeout-minutes: {value}\n    steps:"),
-            );
-            assert_eq!(parse(&text).is_ok(), accepted, "timeout-minutes: {value}");
-            let text = MINIMAL.replace(
-                "    - run: echo hi",
-                &format!("    - run: echo hi\n      timeout-minutes: {value}"),
-            );
-            assert_eq!(
-                parse(&text).is_ok(),
-                accepted,
-                "step timeout-minutes: {value}"
-            );
-        }
-    }
-
-    #[test]
-    fn rejects_needs_on_a_missing_job() {
-        let text = MINIMAL.replace("    steps:", "    needs: [b]\n    steps:");
-        assert!(format!("{:#}", parse(&text).unwrap_err()).contains("doesn't exist"));
-    }
-}
+mod tests;

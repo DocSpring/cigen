@@ -76,6 +76,9 @@ fn planned_fixture(later: &Path) -> FixtureRepo {
 
 #[test]
 fn a_planned_job_installs_the_release_its_plan_hashed() {
+    if support::case_folding::planned_skips_refused() {
+        return;
+    }
     let planned = tempfile::tempdir().unwrap();
     publish(planned.path(), &["v22.11.0"]);
     let later = tempfile::tempdir().unwrap();
@@ -153,8 +156,11 @@ fn cigen_hash_warns_about_planned_releases_it_didnt_take() {
     let dist = tempfile::tempdir().unwrap();
     publish(dist.path(), &["v22.12.0", "v22.11.0"]);
     let hash = |releases: &str| {
-        let output = assert_cmd::Command::cargo_bin("cigen")
-            .unwrap()
+        let mut command = assert_cmd::Command::cargo_bin("cigen").unwrap();
+        for name in support::inherited_to_drop(&[]) {
+            command.env_remove(name);
+        }
+        let output = command
             .current_dir(repo.path())
             .env(
                 "CIGEN_NODE_DIST_URL",

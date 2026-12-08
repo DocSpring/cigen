@@ -57,6 +57,10 @@ pub struct PlanArgs {
     #[arg(long = "passed", value_name = "DIR", requires = "circleci_continue")]
     pub passed: Option<PathBuf>,
 
+    /// The directory `cigen flags` wrote: the jobs its `off` lists are left out
+    #[arg(long = "flags-dir", value_name = "DIR", requires = "circleci_continue")]
+    pub flags_dir: Option<PathBuf>,
+
     /// Where to write the planned config
     #[arg(long = "output", value_name = "FILE", requires = "circleci_continue")]
     pub output: Option<PathBuf>,
@@ -83,14 +87,43 @@ pub struct PlanArgs {
 }
 
 pub fn plan_command(args: PlanArgs) -> Result<()> {
+    // On GitHub Actions, a checkout that isn't `$GITHUB_SHA`'s makes each job run.
+    cigen::checkout_guard::enable();
     if args.github.requested() {
-        return plan_github::run(&args.github, &args.base_dir, args.config.as_deref());
+        return plan_github::run(
+            &args.github,
+            &args.pipeline.runs_on,
+            &args.base_dir,
+            args.config.as_deref(),
+        );
     }
     if let Some(main) = &args.circleci_continue {
         let (Some(passed), Some(output)) = (&args.passed, &args.output) else {
             bail!("`--circleci-continue` needs `--passed <dir>` and `--output <file>`");
         };
-        return plan_circleci::continue_config(main, passed, args.hash_dir.as_deref(), output);
+        if let Some(url) = &args.github.store_url {
+            let Some(hash_dir) = &args.hash_dir else {
+                bail!("`--circleci-continue --store-url` needs `--hash-dir <dir>`");
+            };
+            plan_circleci::look_up(
+                url,
+                &args.github.s3,
+                args.github.generation,
+                hash_dir,
+                passed,
+            )?;
+        }
+        return plan_circleci::continue_config(
+            main,
+            passed,
+            args.hash_dir.as_deref(),
+            args.flags_dir.as_deref(),
+            &args.github.after,
+            output,
+        );
+    }
+    if args.github.store_url.is_some() {
+        bail!("`--store-url` needs `--github-decide` or `--circleci-continue`");
     }
     if let Some(flag) = args.github.ci_only_flag() {
         bail!("`{flag}` needs `--github-hashes` or `--github-decide`");
@@ -102,6 +135,11 @@ pub fn plan_command(args: PlanArgs) -> Result<()> {
         if !args.pipeline.values.is_empty() || !args.pipeline.uses.is_empty() {
             bail!(
                 "a local `cigen plan` plans GitHub Actions workflows, which have no pipeline values: leave out `--pipeline-value` and `--uses-pipeline-value`"
+            );
+        }
+        if !args.pipeline.runs_on.is_empty() {
+            bail!(
+                "a local `cigen plan` can't tell what a `runs-on` resolves to in a run: leave out `--runs-on`"
             );
         }
         return plan_local::run(
@@ -169,7 +207,12 @@ fn write_hashes(args: &PlanArgs, dir: &Path) -> Result<()> {
     std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
     let hashes: Vec<Option<Result<cigen::hashing::JobHash>>> =
         match job_hashes(&args.base_dir, args.config.as_deref(), &to_hash, &pipeline) {
-            Ok(hashes) => hashes.into_iter().map(Some).collect(),
+            Ok(hashes) if hashes.len() == jobs.len() => hashes.into_iter().map(Some).collect(),
+            Ok(hashes) => bail!(
+                "cigen plan hashed {} jobs of {}: this is a cigen bug, please report it",
+                hashes.len(),
+                jobs.len()
+            ),
             Err(error) => {
                 eprintln!(
                     "warning: cigen plan can't load the config, so every job runs: {error:#}"
@@ -180,20 +223,33 @@ fn write_hashes(args: &PlanArgs, dir: &Path) -> Result<()> {
     // Each job on its own: one that can't be hashed or written runs, and the rest still plan.
     for ((job, hash), planned) in jobs.into_iter().zip(hashes).zip(&to_hash) {
         let id = job.name;
-        let hash = hash.unwrap_or_else(|| Err(anyhow::anyhow!("the config didn't load")));
         let value = match hash {
-            Ok(job_hash) => {
+            // The config didn't load, which the warning above said once for every job.
+            None => super::unplanned::value(Some(super::unplanned::Reason::ConfigDidntLoad)),
+            Some(Ok(job_hash)) => {
                 if job_hash.runs_matrix && planned.matrix_entry.is_none() {
                     eprintln!(
                         "warning: job `{id}` runs a matrix, and `cigen plan` got no `--matrix {id}=...`: its hash is the job's, which matches no entry's (`cigen hash --matrix`), so no pass will match it"
                     );
                 }
                 println!("{id} {}", job_hash.hash);
+                // The manifests its Rust channels resolved to, which the continued config
+                // hands the job, so it hashes them without fetching.
+                if !job_hash.rust_channels.is_empty() {
+                    let json = serde_json::to_string(&job_hash.rust_channels)
+                        .expect("a map of strings serializes");
+                    let channels = dir.join(super::plan_circleci::channels::DIR);
+                    if let Err(error) = write_hash(&channels, &format!("{id}.json"), &json) {
+                        eprintln!(
+                            "warning: cigen plan can't write job `{id}`'s Rust channels, so it resolves them itself: {error:#}"
+                        );
+                    }
+                }
                 job_hash.hash
             }
-            Err(error) => {
+            Some(Err(error)) => {
                 eprintln!("warning: cigen plan can't hash job `{id}`, so it runs: {error:#}");
-                unplanned()
+                super::unplanned::value(Some(super::unplanned::Reason::CantHash))
             }
         };
         if let Err(error) = write_hash(dir, &id, &value) {
@@ -223,40 +279,5 @@ fn write_hash(dir: &Path, id: &str, value: &str) -> Result<()> {
     std::fs::write(&path, value).with_context(|| format!("writing {}", path.display()))
 }
 
-/// A value no job records a pass under, so the job's lookup misses and it runs.
-pub(super) fn unplanned() -> String {
-    let nanos = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_nanos());
-    format!("unplanned-{}-{nanos}", std::process::id())
-}
-
 #[cfg(test)]
-mod tests {
-    use super::parse_job;
-
-    #[test]
-    fn a_job_arg_names_its_file_its_config_id_and_its_digest() {
-        let parse = |arg: &str| {
-            let job = parse_job(arg);
-            (job.name, job.config_id, job.digest)
-        };
-        assert_eq!(parse("test"), ("test".into(), "test".into(), None));
-        assert_eq!(
-            parse("test=4f1c"),
-            ("test".into(), "test".into(), Some("4f1c".into()))
-        );
-        assert_eq!(
-            parse("build_test:build/test=4f1c"),
-            (
-                "build_test".into(),
-                "build/test".into(),
-                Some("4f1c".into())
-            )
-        );
-        assert_eq!(
-            parse("test:build/test"),
-            ("test".into(), "build/test".into(), None)
-        );
-    }
-}
+mod tests;

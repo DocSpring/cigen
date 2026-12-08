@@ -1,6 +1,6 @@
 //! Converts a job's own steps to GitHub steps.
 use anyhow::{Result, bail};
-use cigen::plugin::protocol::{RunStep, UsesStep};
+use cigen::plugin::protocol::{JobDefinition, RunStep, UsesStep};
 use serde_yaml::{Mapping, Value};
 use std::collections::BTreeMap;
 
@@ -56,13 +56,20 @@ pub(crate) fn convert_uses_step(uses: &UsesStep) -> Result<Mapping> {
 
 /// GitHub step keys cigen doesn't model, which it passes through untouched.
 const RUN_STEP_KEYS: &[&str] = &[
+    "background",
     "continue-on-error",
     "id",
     "shell",
     "timeout-minutes",
     "working-directory",
 ];
-const USES_STEP_KEYS: &[&str] = &["continue-on-error", "env", "id", "timeout-minutes"];
+const USES_STEP_KEYS: &[&str] = &[
+    "background",
+    "continue-on-error",
+    "env",
+    "id",
+    "timeout-minutes",
+];
 
 /// Copies a step's other keys into it, failing on any key a GitHub step of that kind can't have.
 fn insert_extra_keys(
@@ -84,16 +91,45 @@ fn insert_extra_keys(
     Ok(())
 }
 
+/// [`apply_condition`] for a job's own step, which may be one of GitHub's step groups: a
+/// `parallel:` group's steps each get the condition, and `wait`, `wait-all` and `cancel` steps,
+/// which GitHub always runs and which take no `if:`, get none (they wait on or cancel steps the
+/// condition already skipped).
+pub(crate) fn apply_step_condition(step: &mut Mapping, condition: &str) {
+    if let Some(Value::Sequence(group)) = step.get_mut("parallel") {
+        for inner in group {
+            if let Value::Mapping(inner) = inner {
+                apply_condition(inner, condition);
+            }
+        }
+    } else if !["wait", "wait-all", "cancel"]
+        .iter()
+        .any(|key| step.contains_key(*key))
+    {
+        apply_condition(step, condition);
+    }
+}
+
+/// Fails when `job`'s own `if:` has text outside its `${{ }}` (`github_expr::check_condition`):
+/// GitHub would run it always, and cigen's plan or skip combined with it would be lost.
+pub(crate) fn check_job_condition(job: &JobDefinition) -> anyhow::Result<()> {
+    let Some(yaml) = job.extra.get("if") else {
+        return Ok(());
+    };
+    if let Ok(Value::String(condition)) = serde_yaml::from_str::<Value>(yaml) {
+        cigen::github_expr::check_condition(&condition)
+            .map_err(|error| anyhow::anyhow!("job '{}': {error}", job.id))?;
+    }
+    Ok(())
+}
+
+/// ANDs `condition` into the step's `if:`. A render refused an `if:` with text outside its
+/// `${{ }}` (`github_expr::check_condition`), so the step's is one whole expression or none.
 pub(crate) fn apply_condition(step: &mut Mapping, condition: &str) {
     let key = Value::String("if".into());
     if let Some(existing) = step.get(&key).and_then(Value::as_str) {
         // Strip ${{ }} from existing condition if present
-        let existing_expr = existing
-            .trim()
-            .strip_prefix("${{")
-            .and_then(|s| s.strip_suffix("}}"))
-            .map(|s| s.trim())
-            .unwrap_or(existing);
+        let existing_expr = cigen::github_expr::whole_expression(existing).unwrap_or(existing);
         // Combine expressions properly
         let combined = format!("({existing_expr}) && ({condition})");
         step.insert(key, Value::String(combined));
@@ -172,6 +208,20 @@ mod tests {
         assert!(
             error.contains("`shell` is not a GitHub step key"),
             "{error}"
+        );
+    }
+
+    #[test]
+    fn only_a_whole_expression_loses_its_braces_when_combined() {
+        let mut step = Mapping::new();
+        step.insert(
+            Value::String("if".into()),
+            Value::String("${{ format('}}', a) == 'x' }}".into()),
+        );
+        apply_condition(&mut step, "c");
+        assert_eq!(
+            step.get("if").and_then(Value::as_str),
+            Some("(format('}}', a) == 'x') && (c)")
         );
     }
 }

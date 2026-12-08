@@ -9,21 +9,24 @@
 pub mod catalogue;
 mod expand;
 pub mod kache;
+pub mod lockfile_note;
 pub mod node;
 mod paths;
+#[cfg(test)]
+mod plain_parameters;
 pub mod playwright;
 mod problem;
 pub mod ruby;
 pub mod rust;
 mod service;
 pub mod services;
-mod shell;
+pub(crate) mod shell;
 mod steps;
 mod versions;
 
-pub use expand::{JobModules, expand_jobs, for_job};
+pub use expand::{JobModules, expand_jobs, for_job, missing_lockfiles};
 pub use problem::Problem;
-pub use service::{Service, add_to_job};
+pub use service::{Credentials, Service, add_to_job, service_id};
 
 use crate::schema::{ModuleUse, Step};
 use anyhow::{Context as _, Result, bail};
@@ -109,6 +112,11 @@ pub trait Module {
     ) -> Result<Vec<crate::hashing::floating::FloatingPin>> {
         Ok(Vec::new())
     }
+    /// The lockfile the module's package manager would read, when the project doesn't have it
+    /// (`root` is the project root). Only a note: the hash is the same either way.
+    fn missing_lockfile(&self, _root: &Path) -> Option<lockfile_note::MissingLockfile> {
+        None
+    }
 }
 
 /// What a module adds to a job: steps `before` its own steps and `after` them, and service
@@ -120,6 +128,10 @@ pub struct Expansion {
     /// Left out of the hash entry when empty, so modules without services hash as before.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub services: BTreeMap<String, Service>,
+    /// Keys the module sets on the GitHub job itself (kache's `environment`), refused if the
+    /// job's own `github:` sets them. Left out of the hash entry when empty, like `services`.
+    #[serde(skip_serializing_if = "serde_yaml::Mapping::is_empty")]
+    pub github_job: serde_yaml::Mapping,
 }
 
 /// The module registered as `name`, or an error naming the closest one.
@@ -202,9 +214,21 @@ pub fn module_path(path: &str, project_root: &Path) -> Result<String> {
     };
     shell::check_token("path", &normalized, "/")?;
     if !project_root.join(&normalized).is_dir() {
+        if let Some(error) = in_unchecked_submodule(project_root, &normalized) {
+            return Err(error);
+        }
         bail!("`path: {normalized}` isn't a directory in the project");
     }
     Ok(normalized)
+}
+
+/// The error for a module whose `path` is inside a submodule that isn't checked out, so its
+/// manifest and lockfile can't be read: hashing needs submodules checked out first.
+pub fn in_unchecked_submodule(project_root: &Path, path: &str) -> Option<anyhow::Error> {
+    let submodule = crate::pathspec::unchecked_submodule(project_root, path)?;
+    Some(anyhow::anyhow!(
+        "`path: {path}` is inside the submodule `{submodule}`, which isn't checked out: check submodules out before the hash step (`submodules: true` on `actions/checkout`)"
+    ))
 }
 
 /// `file` inside the module's `path`, relative to the project root.
@@ -234,47 +258,4 @@ fn quoted(names: &[&str]) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn module(yaml: &str) -> ModuleUse {
-        serde_yaml::from_str(yaml).unwrap()
-    }
-
-    #[test]
-    fn an_unknown_module_names_the_closest() {
-        let error = spec("rsut").err().unwrap().to_string();
-        assert!(error.contains("did you mean `rust`?"), "{error}");
-        let error = spec("elixir").err().unwrap().to_string();
-        assert!(
-            error.contains(
-                "the modules are `kache`, `node`, `playwright`, `ruby`, `rust`, `services`"
-            ),
-            "{error}"
-        );
-    }
-
-    #[test]
-    fn an_unknown_parameter_names_the_closest() {
-        let dir = tempfile::tempdir().unwrap();
-        let error = load(
-            &module("rust: { component: [clippy] }"),
-            &Context::project(dir.path()),
-        )
-        .err()
-        .unwrap()
-        .to_string();
-        assert!(error.contains("did you mean `components`?"), "{error}");
-    }
-
-    #[test]
-    fn paths_stay_inside_the_project() {
-        let dir = tempfile::tempdir().unwrap();
-        std::fs::create_dir(dir.path().join("docs")).unwrap();
-        assert_eq!(module_path(".", dir.path()).unwrap(), ".");
-        assert_eq!(module_path("./docs/", dir.path()).unwrap(), "docs");
-        assert!(module_path("../x", dir.path()).is_err());
-        assert!(module_path("missing", dir.path()).is_err());
-        assert!(module_path("docs;rm", dir.path()).is_err());
-    }
-}
+mod tests;

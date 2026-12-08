@@ -3,7 +3,7 @@
 //! `services` and provider blocks), an instance has the entry's value instead. A module then
 //! validates and expands each instance's literal value, and each instance hashes what it runs.
 pub use super::matrix_expr::Entry;
-use super::matrix_expr::substitute_text;
+use super::matrix_expr::{substitute_text, whole_typed_value};
 use crate::schema::{Job, MatrixScalar};
 use anyhow::{Result, bail};
 use serde_yaml::Value;
@@ -19,6 +19,7 @@ pub fn substitute(job: &Job, entry: &Entry) -> Result<Job> {
     let mut instance: Job = serde_yaml::from_value(value)?;
     // Set by the loader, and never serialized.
     instance.workflow = job.workflow.clone();
+    instance.image_written = job.image_written;
     instance.stage = job.stage.clone();
     instance.modules_digest = job.modules_digest.clone();
     instance.matrix_entry = job.matrix_entry.clone();
@@ -78,7 +79,16 @@ pub(super) enum Place {
     Step,
     StepRun,
     Github,
+    /// The job's `github: { strategy: }`, `concurrency:` and `environment:`, which each hold one
+    /// key GitHub reads with a type.
+    GithubStrategy,
+    GithubConcurrency,
+    GithubEnvironment,
     Condition,
+    /// A value GitHub's workflow schema types as a boolean or a number: a whole matrix value
+    /// goes in with its YAML type, not as text. Every other value stays text, as GitHub reads
+    /// most of them (`env`, `name`, `runs-on`).
+    Typed,
     Other,
 }
 
@@ -91,23 +101,36 @@ impl Place {
             (Place::Job, Some("github")) => Place::Github,
             (Place::Step, Some("run")) => Place::StepRun,
             (Place::Step | Place::StepRun | Place::Github, Some("if")) => Place::Condition,
+            (Place::Github, Some("continue-on-error" | "timeout-minutes")) => Place::Typed,
+            (Place::Github, Some("strategy")) => Place::GithubStrategy,
+            (Place::Github, Some("concurrency")) => Place::GithubConcurrency,
+            (Place::Github, Some("environment")) => Place::GithubEnvironment,
+            (Place::GithubStrategy, Some("fail-fast" | "max-parallel"))
+            | (Place::GithubConcurrency, Some("cancel-in-progress"))
+            | (Place::GithubEnvironment, Some("deployment")) => Place::Typed,
+            (
+                Place::Step | Place::StepRun,
+                Some("continue-on-error" | "timeout-minutes" | "background" | "wait-all"),
+            ) => Place::Typed,
             _ => Place::Other,
         }
     }
 
     /// The place of an item in a sequence at this place.
     pub(super) fn item(self) -> Place {
-        if self == Place::Steps {
-            Place::Step
-        } else {
-            Place::Other
+        match self {
+            Place::Steps => Place::Step,
+            _ => Place::Other,
         }
     }
 }
 
 fn substitute_in(value: &mut Value, entry: &Entry, place: Place) -> Result<()> {
     match value {
-        Value::String(text) => *text = substitute_text(text, entry, place == Place::Condition)?,
+        Value::String(text) => match whole_typed_value(text, entry) {
+            Some(typed) if place == Place::Typed => *value = typed,
+            _ => *text = substitute_text(text, entry, place == Place::Condition)?,
+        },
         Value::Sequence(items) => {
             for item in items {
                 substitute_in(item, entry, place.item())?;
@@ -219,5 +242,105 @@ mod tests {
         assert!(steps.contains(r#""when":"matrix.os""#), "{steps}");
         let github = serde_json::to_string(&instance.github).unwrap();
         assert!(github.contains("'linux' == 'linux'"), "{github}");
+    }
+
+    /// An entry with typed values, as a `matrix:` row of booleans, numbers and text.
+    fn typed(row: &[(&str, MatrixScalar)]) -> Entry {
+        let row: BTreeMap<String, MatrixScalar> = row
+            .iter()
+            .map(|(key, value)| (key.to_string(), value.clone()))
+            .collect();
+        Entry::new(texts(&row).unwrap(), literals(&row))
+    }
+
+    #[test]
+    fn a_whole_value_keeps_its_type_where_github_reads_one() {
+        let job = job(concat!(
+            "matrix: { xfail: [false], minutes: [30], python: ['3.12'] }\n",
+            "github:\n",
+            "  continue-on-error: ${{ matrix.xfail }}\n",
+            "  timeout-minutes: '${{ matrix.minutes }}'\n",
+            "  env: { PY: '${{ matrix.python }}', LABEL: 'py${{ matrix.minutes }}' }\n",
+            "steps:\n",
+            "  - run: pytest\n    continue-on-error: ${{ matrix.xfail }}\n    timeout-minutes: ${{ matrix.minutes }}\n",
+            "  - run: { command: make, continue-on-error: '${{ matrix.xfail }}' }\n",
+            "  - uses: some/action@v1\n    continue-on-error: ${{ matrix.xfail }}\n    with: { flag: '${{ matrix.xfail }}' }\n",
+        ));
+        let entry = typed(&[
+            ("xfail", MatrixScalar::Bool(false)),
+            ("minutes", MatrixScalar::Int(30)),
+            ("python", MatrixScalar::Text("3.12".into())),
+        ]);
+        let instance = substitute(&job, &entry).unwrap();
+        let github = serde_yaml::to_string(&instance.github).unwrap();
+        assert!(github.contains("continue-on-error: false\n"), "{github}");
+        assert!(github.contains("timeout-minutes: 30\n"), "{github}");
+        // Text stays text, and a value inside other text is text.
+        assert!(github.contains("PY: '3.12'"), "{github}");
+        assert!(github.contains("LABEL: py30"), "{github}");
+        let steps = serde_yaml::to_string(&instance.steps).unwrap();
+        assert_eq!(
+            steps.matches("continue-on-error: false\n").count(),
+            3,
+            "{steps}"
+        );
+        assert!(steps.contains("timeout-minutes: 30\n"), "{steps}");
+        // An action's input is text on GitHub whatever its YAML type.
+        assert!(steps.contains("flag: 'false'"), "{steps}");
+    }
+
+    #[test]
+    fn only_the_keys_githubs_schema_types_get_a_typed_value() {
+        let job = job(concat!(
+            "matrix: { flag: [true], count: [3], ratio: ['2.5'] }\n",
+            "github:\n",
+            "  name: '${{ matrix.flag }}'\n",
+            "  runs-on: ${{ matrix.count }}\n",
+            "  env: { FLAG: '${{ matrix.flag }}', COUNT: '${{ matrix.count }}', RATIO: '${{ matrix.ratio }}' }\n",
+            "  concurrency: { group: '${{ matrix.count }}', cancel-in-progress: '${{ matrix.flag }}' }\n",
+            "  strategy: { fail-fast: '${{ matrix.flag }}', max-parallel: '${{ matrix.count }}' }\n",
+            "  environment: { name: '${{ matrix.flag }}', deployment: '${{ matrix.flag }}' }\n",
+            "  container: { image: '${{ matrix.count }}' }\n",
+            "  timeout-minutes: '${{ matrix.ratio }}'\n",
+            "steps:\n",
+            "  - run: make\n    background: ${{ matrix.flag }}\n    env: { N: '${{ matrix.count }}' }\n",
+        ));
+        let entry = typed(&[
+            ("flag", MatrixScalar::Bool(true)),
+            ("count", MatrixScalar::Int(3)),
+            // An unquoted number with a fraction is refused (YAML may have shortened it), so it
+            // is always text, even where GitHub reads a number.
+            ("ratio", MatrixScalar::Text("2.5".into())),
+        ]);
+        let instance = substitute(&job, &entry).unwrap();
+        let github = serde_yaml::to_string(&instance.github).unwrap();
+        // Text, as before: GitHub reads these as strings.
+        for text in [
+            "name: 'true'\n",
+            "runs-on: '3'\n",
+            "FLAG: 'true'\n",
+            "COUNT: '3'\n",
+            "RATIO: '2.5'\n",
+            "group: '3'\n",
+            "image: '3'\n",
+            "timeout-minutes: '2.5'\n",
+        ] {
+            assert!(github.contains(text), "{text}{github}");
+        }
+        assert!(
+            github.contains("name: 'true'\n  deployment: true\n"),
+            "{github}"
+        );
+        // Typed: the schema's boolean and number keys.
+        for typed in [
+            "cancel-in-progress: true\n",
+            "fail-fast: true\n",
+            "max-parallel: 3\n",
+        ] {
+            assert!(github.contains(typed), "{typed}{github}");
+        }
+        let steps = serde_yaml::to_string(&instance.steps).unwrap();
+        assert!(steps.contains("background: true\n"), "{steps}");
+        assert!(steps.contains("N: '3'\n"), "{steps}");
     }
 }

@@ -34,7 +34,10 @@ pub(crate) fn marker_steps(job: &JobDefinition) -> Vec<Value> {
 }
 
 /// The gate's definition: `jobs` are the jobs it checks, with their container counts.
-pub(crate) fn gate_job(jobs: &[&JobDefinition]) -> Result<Value> {
+pub(crate) fn gate_job(
+    jobs: &[&JobDefinition],
+    context: &crate::context::CircleciContext,
+) -> Result<Value> {
     let list = jobs
         .iter()
         .map(|job| {
@@ -58,7 +61,8 @@ for entry in $CIGEN_GATE_JOBS; do
   want=1
   case "$entry" in *:*) want="${entry#*:}" ;; esac
   have=0
-  if [ -d "$dir/$job" ]; then have=$(find "$dir/$job" -type f | wc -l | tr -d ' '); fi
+  # Only the markers directly in the job's directory: its recorder's copies sit below them.
+  if [ -d "$dir/$job" ]; then have=$(find "$dir/$job" -maxdepth 1 -type f | wc -l | tr -d ' '); fi
   if [ "$have" -lt "$want" ]; then missing="$missing $job"; fi
 done
 if [ -n "$missing" ]; then
@@ -73,13 +77,16 @@ echo "Every job passed or was skipped because it already passed."
         Value::Sequence(vec![Value::Mapping(image)]),
     );
     job.insert("environment".into(), Value::Mapping(env));
-    job.insert(
-        "steps".into(),
-        Value::Sequence(vec![
-            single("attach_workspace", Value::Mapping(attach)),
-            run_step("Check every job passed", check, None),
-        ]),
-    );
+    let mut steps = vec![single("attach_workspace", Value::Mapping(attach))];
+    if let Some(store) = &context.store {
+        steps.push(crate::install::install_step(&context.version));
+        steps.push(crate::store::record_step(store));
+    }
+    if context.schema.commit_flags {
+        steps.push(crate::flag_gates::gate_step());
+    }
+    steps.push(run_step("Check every job passed", check, None));
+    job.insert("steps".into(), Value::Sequence(steps));
     Ok(Value::Mapping(job))
 }
 

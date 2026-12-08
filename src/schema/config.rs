@@ -2,10 +2,10 @@ use anyhow::Context;
 use serde_yaml::Mapping;
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::config::suggest::closest;
 use crate::config::{ConfigError, ErrorCode};
 
 use super::command::CommandDefinition;
+use super::github_job::{container_image_conflict, reusable_caller_errors};
 use super::install::CigenInstall;
 use super::job::Job;
 use super::workflow::{WorkflowConditionKind, WorkflowConfig};
@@ -18,7 +18,10 @@ pub struct CigenConfig {
     pub providers: Vec<String>,
 
     /// Named groups of inputs, referenced from jobs as `@name`
-    pub input_groups: BTreeMap<String, Vec<String>>,
+    pub input_groups: BTreeMap<String, super::InputList>,
+
+    /// Globs of files no job needs as an input, on purpose (`cigen unclaimed`)
+    pub unclaimed: Vec<String>,
 
     /// Service containers jobs can name
     pub services: Mapping,
@@ -38,11 +41,22 @@ pub struct CigenConfig {
     /// An HTTP pass-record store for `skip: planner` workflows, if the config names one
     pub pass_store: Option<super::PassStoreConfig>,
 
+    /// The planner's and the gate's settings for every `skip: planner` workflow without its own
+    pub planner: Option<super::PlannerConfig>,
+
+    /// Settings for running the generated GitHub workflows with `act`
+    pub act: Option<super::ActConfig>,
+    /// Commit flags, by name
+    pub flags: BTreeMap<String, super::FlagConfig>,
+
     /// Top-level keys passed untouched to the GitHub provider
     pub github: Option<Mapping>,
 
     /// Top-level keys passed untouched to the CircleCI provider
     pub circleci: Option<Mapping>,
+
+    /// A warning for each job template no job extends (set by the loader)
+    pub unused_templates: Vec<String>,
 }
 
 impl CigenConfig {
@@ -58,7 +72,7 @@ impl CigenConfig {
     /// Checks across jobs and workflows. `broken` names jobs that exist but failed to parse,
     /// so naming one in `needs` isn't reported again. Errors carry key paths, not files.
     pub fn validate(&self, broken: &BTreeSet<String>) -> Vec<ConfigError> {
-        let mut errors = Vec::new();
+        let mut errors = super::placement::validate(self);
         if self.jobs.is_empty() && broken.is_empty() {
             errors.push(
                 ConfigError::new(ErrorCode::NoJobs, "the config defines no jobs")
@@ -67,33 +81,7 @@ impl CigenConfig {
             );
         }
 
-        let ids: Vec<&str> = self.jobs.keys().map(String::as_str).collect();
-        for (job_id, job) in &self.jobs {
-            let workflow = job.workflow.as_deref().unwrap_or_default();
-            let at = ["workflows", workflow, "jobs", job_id, "needs"];
-            for needed_job in &job.needs {
-                if needed_job == job_id {
-                    errors.push(
-                        ConfigError::new(
-                            ErrorCode::NeedsItself,
-                            format!("job `{job_id}` needs itself"),
-                        )
-                        .at(&at)
-                        .suggest(format!("Remove `{job_id}` from its `needs`.")),
-                    );
-                } else if !self.jobs.contains_key(needed_job) && !broken.contains(needed_job) {
-                    let error = ConfigError::new(
-                        ErrorCode::UnknownNeed,
-                        format!("job `{job_id}` needs `{needed_job}`, which isn't a job"),
-                    )
-                    .at(&at);
-                    errors.push(match closest(needed_job, &ids) {
-                        Some(close) => error.suggest(format!("did you mean `{close}`?")),
-                        None => error.suggest(format!("Job ids: {}.", ids.join(", "))),
-                    });
-                }
-            }
-        }
+        errors.extend(super::needs::validate(self, broken));
 
         for (job_id, job) in &self.jobs {
             let has_strategy = job
@@ -115,6 +103,17 @@ impl CigenConfig {
         }
 
         let providers = self.get_providers();
+        for (job_id, job) in &self.jobs {
+            errors.extend(reusable_caller_errors(job_id, job));
+            errors.extend(container_image_conflict(job_id, job));
+            errors.extend(super::github_runner::runner_platform_error(
+                job_id,
+                job,
+                self.default_runs_on(job),
+                &providers,
+            ));
+        }
+
         for (workflow_id, workflow) in &self.workflows {
             for (index, condition) in workflow.run_when.iter().enumerate() {
                 let index = index.to_string();
@@ -188,15 +187,30 @@ impl CigenConfig {
     /// unknown group or a cycle, so a reference can never be hashed as a literal pattern.
     pub fn input_group_patterns(&self, name: &str) -> anyhow::Result<Vec<String>> {
         let mut patterns = Vec::new();
-        self.expand_group(name, &mut Vec::new(), &mut patterns)?;
+        for glob in self.input_group_globs(name)? {
+            if !patterns.contains(&glob.pattern) {
+                patterns.push(glob.pattern);
+            }
+        }
         Ok(patterns)
+    }
+
+    /// Each glob of an input group, with the excludes that apply to it: its own group's, and
+    /// those of every group that includes that one on the way down from `name` (a list's
+    /// excludes remove files from everything it declares, groups included). The same glob
+    /// reached with the same excludes is listed once.
+    pub fn input_group_globs(&self, name: &str) -> anyhow::Result<Vec<super::GroupGlob>> {
+        let mut out = Vec::new();
+        self.expand_group(name, &mut Vec::new(), &[], &mut out)?;
+        Ok(out)
     }
 
     fn expand_group(
         &self,
         name: &str,
         stack: &mut Vec<String>,
-        out: &mut Vec<String>,
+        outer: &[super::Excluding],
+        out: &mut Vec<super::GroupGlob>,
     ) -> anyhow::Result<()> {
         if stack.iter().any(|seen| seen == name) {
             stack.push(name.to_string());
@@ -205,17 +219,26 @@ impl CigenConfig {
                 stack.join(" -> ")
             );
         }
-        let entries = self
+        let list = self
             .input_groups
             .get(name)
             .with_context(|| format!("There's no input group named `{name}`"))?;
         stack.push(name.to_string());
-        for entry in entries {
+        let mut excludes = outer.to_vec();
+        excludes.extend(list.exclude.iter().map(|pattern| super::Excluding {
+            pattern: pattern.clone(),
+            from: format!("@{name}"),
+        }));
+        for entry in &list.include {
             match entry.strip_prefix('@') {
-                Some(inner) => self.expand_group(inner, stack, out)?,
+                Some(inner) => self.expand_group(inner, stack, &excludes, out)?,
                 None => {
-                    if !out.contains(entry) {
-                        out.push(entry.clone());
+                    let glob = super::GroupGlob {
+                        pattern: entry.clone(),
+                        excludes: excludes.clone(),
+                    };
+                    if !out.contains(&glob) {
+                        out.push(glob);
                     }
                 }
             }

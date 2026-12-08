@@ -22,7 +22,7 @@ fn label(step: &Step) -> String {
         Step::RestoreCache { .. } => "restore".to_string(),
         Step::SaveCache { .. } => "save".to_string(),
         Step::Uses(uses) => uses.uses.split('@').next().unwrap().to_string(),
-        Step::Custom(_) => "custom".to_string(),
+        Step::Custom(_) | Step::Modules { .. } => "custom".to_string(),
     }
 }
 
@@ -36,7 +36,7 @@ fn modules_wrap_the_job_steps_in_order() {
     assert_eq!(
         steps,
         [
-            "rustup toolchain install stable --profile minimal",
+            "cigen_rust_install() {",
             "restore",
             "cd tool",
             "cargo test",
@@ -44,6 +44,8 @@ fn modules_wrap_the_job_steps_in_order() {
         ]
     );
     assert_eq!(job.modules_digest.as_deref().map(str::len), Some(16));
+    // Every step but the job's own `cargo test` is a module's, which the strict grammar skips.
+    assert_eq!(job.module_steps, BTreeSet::from([0, 1, 2, 4]));
 }
 
 #[test]
@@ -144,4 +146,60 @@ fn a_module_that_needs_another_must_come_after_it() {
             );
         }
     }
+}
+
+/// A job with `steps`, using the rust module, on CircleCI.
+fn placed(project: &Path, steps: &str) -> CigenConfig {
+    std::fs::write(project.join("Cargo.toml"), "").unwrap();
+    let job: Job = serde_yaml::from_str(&format!("modules: [rust]\nsteps:\n{steps}")).unwrap();
+    CigenConfig {
+        providers: vec!["circleci".to_string()],
+        jobs: BTreeMap::from([("test".to_string(), job)]),
+        ..Default::default()
+    }
+}
+
+#[test]
+fn a_marker_puts_the_modules_steps_where_it_is() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut config = placed(
+        dir.path(),
+        "  - run: apt-get install -y libssl-dev\n  - modules: [rust]\n  - run: cargo test\n",
+    );
+    expand_jobs(&mut config, "circleci", dir.path()).unwrap();
+    let steps: Vec<String> = config.jobs["test"].steps.iter().map(label).collect();
+    assert_eq!(
+        steps,
+        [
+            "apt-get install -y libssl-dev",
+            "cigen_rust_install() {",
+            "restore",
+            "cargo test",
+            "save",
+        ],
+        "the steps it adds after the job's own stay at the end"
+    );
+    assert_eq!(config.jobs["test"].module_steps, BTreeSet::from([1, 2, 4]));
+}
+
+/// Moving a marker changes the generated config, so it changes the digest; a job with no
+/// marker digests as it did before markers existed.
+#[test]
+fn the_digest_follows_the_marker() {
+    let dir = tempfile::tempdir().unwrap();
+    let digest = |steps: &str| {
+        for_job(&placed(dir.path(), steps), "test", dir.path())
+            .unwrap()
+            .digest
+    };
+    let none = digest("  - run: a\n  - run: b\n");
+    let after_a = digest("  - run: a\n  - modules: all\n  - run: b\n");
+    let after_b = digest("  - run: a\n  - run: b\n  - modules: all\n");
+    assert_ne!(none, after_a);
+    assert_ne!(after_a, after_b);
+    assert_eq!(
+        none,
+        digest("  - run: a\n  - run: c\n"),
+        "own steps aren't in it"
+    );
 }

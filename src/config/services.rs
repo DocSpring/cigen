@@ -3,21 +3,63 @@
 //! named that service without the module would run the module's container while its hash
 //! covered no definition at all. The services modules add are then defined and named the way
 //! `generate` does it, for each provider, so a clash is a config error at the module.
+use super::code::ErrorCode;
 use super::error::ConfigError;
 use super::layout::Document;
 use super::modules::{Checked, Expanded, Instance, job_path, report};
 use crate::modules::{Problem, add_to_job};
 use crate::schema::CigenConfig;
+use crate::schema::added_by;
 use std::collections::{BTreeMap, BTreeSet};
 
 pub fn check(config: &CigenConfig, document: &Document, checked: &Checked) -> Vec<ConfigError> {
-    let mut errors = undefined(config, document, &checked.instances, &checked.expanded);
+    let mut errors = top_level_credentials(config, document);
+    errors.extend(undefined(
+        config,
+        document,
+        &checked.instances,
+        &checked.expanded,
+    ));
     errors.extend(clashes(
         config,
         document,
         &checked.instances,
         &checked.expanded,
     ));
+    errors
+}
+
+/// A top-level service's name, and its `credentials`, checked as the `services` module's are: each provider
+/// gets them as written (CircleCI as the image's `auth`), so a typo or a password in the clear
+/// would reach the generated config.
+fn top_level_credentials(config: &CigenConfig, document: &Document) -> Vec<ConfigError> {
+    let mut errors = Vec::new();
+    for (name, definition) in &config.services {
+        // cigen keeps a module's service that two jobs define differently under `<id>@<job>`: a
+        // name written that way would stand in for that job's module service, unhashed.
+        if let Some(name) = name.as_str().filter(|name| name.contains('@')) {
+            let path = ["services".to_string(), name.to_string()];
+            errors.push(
+                document
+                    .error_at(
+                        ErrorCode::InvalidValue,
+                        &path,
+                        format!("the service name `{name}` holds an `@`, which cigen keeps for a module's service that belongs to one job"),
+                    )
+                    .suggest("Name it without an `@` (`postgres-b`).".to_string()),
+            );
+        }
+        let Some(credentials) = definition.get("credentials") else {
+            continue;
+        };
+        if let Err(error) =
+            crate::modules::services::check_top_level(credentials, &config.providers)
+        {
+            let name = name.as_str().unwrap_or_default().to_string();
+            let path = ["services".to_string(), name, "credentials".to_string()];
+            errors.push(document.error_at(ErrorCode::InvalidValue, &path, error.to_string()));
+        }
+    }
     errors
 }
 
@@ -45,12 +87,28 @@ fn undefined(
             if config.services.contains_key(name.as_str()) {
                 continue;
             }
-            let mut path = job_path(&instance.config_id, &instance.job);
-            path.extend(["services".to_string(), index.to_string()]);
-            let problem = Problem::new(
-                &[],
-                format!("service `{name}` isn't defined under the top-level `services`"),
-            );
+            let from = added_by(&instance.job.template_origins, "services", name);
+            let (path, message) = match from {
+                Some(template) => (
+                    vec![
+                        "templates".to_string(),
+                        template.to_string(),
+                        "services".to_string(),
+                    ],
+                    format!(
+                        "template `{template}` (extended by job `{id}`) names service `{name}`, which isn't defined under the top-level `services`"
+                    ),
+                ),
+                None => {
+                    let mut path = job_path(&instance.config_id, &instance.job);
+                    path.extend(["services".to_string(), index.to_string()]);
+                    (
+                        path,
+                        format!("service `{name}` isn't defined under the top-level `services`"),
+                    )
+                }
+            };
+            let problem = Problem::new(&[], message);
             let error = report(
                 document,
                 &path,

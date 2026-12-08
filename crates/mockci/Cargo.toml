@@ -9,8 +9,10 @@ publish = false
 [dependencies]
 anyhow.workspace = true
 base64 = "0.22.1"
+cigen-filterpattern = { version = "0.1.0", path = "../filterpattern" }
 globset = "0.4.22"
 hex = "0.4.3"
+regex = "1.13.2"
 rusqlite = { version = "0.43.0", features = ["bundled"] }
 serde_json.workspace = true
 serde_yaml = "0.9.34"

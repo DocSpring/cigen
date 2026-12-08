@@ -24,8 +24,12 @@ fn cli_coverage() {
     // on the filesystem, as they are in the sandboxes, which aren't repositories.
     let no_git = support::repo_root().join("target/no-git-here");
     cases.env("GIT_DIR", no_git.display().to_string());
+    // Run inside GitHub Actions, the cases mustn't see it: the checkout guard would find the
+    // sandboxes aren't `GITHUB_SHA` (`cigen::checkout_guard`). trycmd can't unset it either.
+    cases.env("GITHUB_ACTIONS", "");
     // Stand-in image digests, so no case asks a real registry.
     cases.env("CIGEN_IMAGE_DIGESTS", support::image_digests_url());
+    cases.env("CIGEN_ACTION_REFS_FILE", support::action_refs_url());
     // Refresh the snapshots after an intended change with
     // `TRYCMD=overwrite cargo test --test cli -- cli_coverage`, and review the diff.
     cases.case("tests/cmd/*.trycmd");
@@ -59,6 +63,22 @@ fn hash_subcommand_produces_deterministic_output() -> Result<(), Box<dyn std::er
     Ok(())
 }
 
+/// Waits out the hash cache's racy window (`RACY_WINDOW_NS`, a second), so the files just
+/// written are kept.
+fn settle() {
+    std::thread::sleep(Duration::from_millis(1100));
+}
+
+/// The hash cache's key for `relative` in the checkout at `root`: its absolute path, so two
+/// checkouts sharing a cache file keep their entries apart.
+fn cache_key(root: &std::path::Path, relative: &str) -> String {
+    fs::canonicalize(root)
+        .unwrap()
+        .join(relative)
+        .to_string_lossy()
+        .into_owned()
+}
+
 #[test]
 fn hash_subcommand_persists_cache_entries() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempdir()?;
@@ -66,6 +86,8 @@ fn hash_subcommand_persists_cache_entries() -> Result<(), Box<dyn std::error::Er
     let file_path = dir.path().join("example.txt");
     fs::create_dir_all(dir.path().join(".cigen/cache"))?;
     fs::write(&file_path, "cached content")?;
+    // A file changed within a second of the run isn't kept (racy, #394): let it settle.
+    settle();
 
     let mut cmd = support::cigen();
     cmd.current_dir(dir.path()).args([
@@ -78,12 +100,16 @@ fn hash_subcommand_persists_cache_entries() -> Result<(), Box<dyn std::error::Er
     let first_hash = String::from_utf8(cmd.assert().success().get_output().stdout.clone())?;
 
     let cache_contents = fs::read_to_string(&cache_path)?;
-    let cache: Value = serde_json::from_str(&cache_contents)?;
+    let file: Value = serde_json::from_str(&cache_contents)?;
+    assert_eq!(file.get("version").and_then(Value::as_u64), Some(2));
+    let cache = &file["entries"];
     let entry = cache
-        .get("example.txt")
+        .get(cache_key(dir.path(), "example.txt"))
         .ok_or("missing cache entry for example.txt")?;
     assert!(entry.get("hash").and_then(Value::as_str).is_some());
-    assert!(entry.get("modified").is_some());
+    assert!(entry.get("modified_ns").and_then(Value::as_str).is_some());
+    assert!(entry.get("changed_ns").is_some());
+    assert!(entry.get("inode").is_some());
     assert!(entry.get("size").is_some());
 
     // Subsequent run with the same metadata should hit the cache and keep the same hash.
@@ -177,6 +203,7 @@ fn hash_job_mode_reflects_config_and_source_changes() -> Result<(), Box<dyn std:
         .current_dir(repo)
         .status()?;
     assert!(status.success(), "initial commit failed");
+    settle();
 
     let mut cmd = support::cigen();
     cmd.current_dir(repo).args([
@@ -191,9 +218,11 @@ fn hash_job_mode_reflects_config_and_source_changes() -> Result<(), Box<dyn std:
     let digest_one = String::from_utf8(cmd.assert().success().get_output().stdout.clone())?;
 
     let cache_contents = fs::read_to_string(repo.join(".cigen/cache/file-hashes.json"))?;
-    let cache: Value = serde_json::from_str(&cache_contents)?;
-    assert!(cache.get("Cargo.toml").is_some());
-    assert!(cache.get("src/lib.rs").is_some());
+    let file: Value = serde_json::from_str(&cache_contents)?;
+    assert_eq!(file.get("version").and_then(Value::as_u64), Some(2));
+    let cache = &file["entries"];
+    assert!(cache.get(cache_key(repo, "Cargo.toml")).is_some());
+    assert!(cache.get(cache_key(repo, "src/lib.rs")).is_some());
 
     // Modify tracked source file; the hash should change on the next run.
     std::thread::sleep(Duration::from_secs(1));

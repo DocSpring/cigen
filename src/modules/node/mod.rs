@@ -108,6 +108,9 @@ fn load(params: &Mapping, context: &Context) -> Result<Box<dyn Module>> {
     let path = module_path(&params.path, root)?;
     let package_json = in_path(&path, "package.json");
     if !root.join(&package_json).is_file() {
+        if let Some(error) = super::in_unchecked_submodule(root, &path) {
+            return Err(error);
+        }
         bail!("there's no `package.json` in `{path}`; set `path:` to the directory that has it");
     }
     let version = Version::find(root, &path, params.version.as_deref(), &package_json)?;
@@ -139,10 +142,34 @@ fn load(params: &Mapping, context: &Context) -> Result<Box<dyn Module>> {
 }
 
 impl Module for Node {
+    fn missing_lockfile(&self, root: &Path) -> Option<super::lockfile_note::MissingLockfile> {
+        // A workspace's lockfile is at its root, in `path` or a folder above it.
+        let manager = self.manager.manager;
+        let lockfiles: &[&str] = match manager {
+            Manager::Npm => &["package-lock.json", "npm-shrinkwrap.json"],
+            _ => &[manager.lockfile()],
+        };
+        super::lockfile_note::MissingLockfile::unless_found(
+            root,
+            &self.path,
+            lockfiles,
+            true,
+            manager.name(),
+        )
+    }
+
     fn resolved(&self) -> serde_json::Value {
         let version = match &self.version {
-            Version::File { file, version } => {
-                serde_json::json!({ "file": file, "version": version })
+            Version::File {
+                file,
+                version,
+                also,
+            } => {
+                let mut resolved = serde_json::json!({ "file": file, "version": version });
+                if !also.is_empty() {
+                    resolved["also"] = serde_json::json!(also);
+                }
+                resolved
             }
             Version::Given(version) => serde_json::json!({ "given": version }),
             Version::Engines { file, range } => {
@@ -164,8 +191,9 @@ impl Module for Node {
 
     fn inputs(&self) -> Vec<String> {
         let mut inputs = inputs::patterns(&self.path, &self.custom_inputs);
-        if let Version::File { file, .. } = &self.version {
+        if let Version::File { file, also, .. } = &self.version {
             inputs.push(file.clone());
+            inputs.extend(also.iter().cloned());
         }
         inputs.sort();
         inputs.dedup();

@@ -44,6 +44,10 @@ fn run_step(script: &str, cwd: &Path, env: &[(&str, String)]) -> Option<Output> 
     command
         .args(["--noprofile", "--norc", "-eo", "pipefail", "-c", script])
         .current_dir(cwd);
+    let keep: Vec<&str> = env.iter().map(|(name, _)| *name).collect();
+    for name in support::inherited_to_drop(&keep) {
+        command.env_remove(name);
+    }
     for (name, value) in env {
         command.env(name, value);
     }
@@ -102,12 +106,7 @@ fn install(release: &Path, temp: &Path, version: &str, stubs: &[(&str, String)])
     let stub_dir = tempdir().unwrap();
     for (name, body) in stubs {
         let stub = stub_dir.path().join(name);
-        fs::write(&stub, format!("#!/bin/sh\n{body}\n")).unwrap();
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            fs::set_permissions(&stub, fs::Permissions::from_mode(0o755)).unwrap();
-        }
+        cigen_mockci::write_executable(&stub, &format!("#!/bin/sh\n{body}\n")).unwrap();
     }
     let path = format!(
         "{}:{}",
@@ -244,6 +243,8 @@ fn the_generated_install_and_hash_steps_run_and_agree() {
                 "GITHUB_PATH",
                 temp.path().join("path").display().to_string(),
             ),
+            // The step runs the shared script from the checkout.
+            ("GITHUB_WORKSPACE", unix(repo.path())),
         ],
     )
     .expect("bash was found above");
@@ -265,6 +266,9 @@ fn the_generated_install_and_hash_steps_run_and_agree() {
             &[
                 ("GITHUB_OUTPUT", output_file.display().to_string()),
                 ("PATH", path),
+                // The job's own `RUNNER_TEMP`, as the install step had: the hash step keeps its
+                // file-hash cache there, never in a `/tmp/cigen` every test run shares.
+                ("RUNNER_TEMP", temp.path().display().to_string()),
             ],
         )
         .expect("bash was found above");

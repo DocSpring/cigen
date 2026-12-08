@@ -20,6 +20,9 @@ use anyhow::{Context, Result, bail};
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 
+/// The warning `actions/cache/save` gives when none of its paths exists, and saves nothing.
+pub const CACHE_PATH_MISSING: &str = "Warning: Path Validation Error: Path(s) specified in the action for caching do(es) not exist, hence no cache is being saved.";
+
 pub const EVICTION_SECONDS: i64 = 7 * 24 * 60 * 60;
 
 pub struct Cache<'a> {
@@ -37,6 +40,9 @@ pub struct Restored {
     /// `'true'`, `'false'` or empty, as the `cache-hit` output.
     pub cache_hit: String,
     pub matched_key: Option<String>,
+    /// Why the entry was found but couldn't be written (a home the job can't write): GitHub's
+    /// action warns and reports a miss, and the step still succeeds.
+    pub failed: Option<String>,
 }
 
 pub fn parse_paths(input: &str) -> Result<Vec<String>> {
@@ -94,13 +100,25 @@ impl Cache<'_> {
             return Ok(Restored {
                 cache_hit: String::new(),
                 matched_key: None,
+                failed: None,
             });
         };
         self.db.touch_cache_entry(entry.id, self.now)?;
         for (index, path) in paths.iter().enumerate() {
             let stored = self.blob_path(entry.id, index);
-            if !lookup_only && stored.exists() {
-                copy_tree(&stored, &self.resolve(path), self.root(path))?;
+            if !lookup_only
+                && stored.exists()
+                && let Err(error) = copy_tree(&stored, &self.resolve(path), self.root(path))
+            {
+                if error.downcast_ref::<Escape>().is_some() {
+                    return Err(error);
+                }
+                self.record(action, key, Some(&entry.key), Some(&entry.scope), "failed")?;
+                return Ok(Restored {
+                    cache_hit: String::new(),
+                    matched_key: None,
+                    failed: Some(format!("{error:#}")),
+                });
             }
         }
         let exact = entry.key == key;
@@ -109,6 +127,7 @@ impl Cache<'_> {
         Ok(Restored {
             cache_hit: exact.to_string(),
             matched_key: Some(entry.key),
+            failed: None,
         })
     }
 
@@ -132,18 +151,22 @@ impl Cache<'_> {
         Ok(None)
     }
 
-    /// Saves `paths` under `key` in `scope`, unless the key already exists there.
-    pub fn save(&self, key: &str, paths: &[String], scope: &str) -> Result<()> {
+    /// Saves `paths` under `key` in `scope`, unless the key already exists there or none of the
+    /// paths exists (GitHub's `actions/cache/save` then saves nothing, with a warning). Says
+    /// what it did, as the step's log.
+    pub fn save(&self, key: &str, paths: &[String], scope: &str) -> Result<&'static str> {
         let version = version(paths);
         if self
             .db
             .find_exact_cache_entry(key, &version, scope)?
             .is_some()
         {
-            return self.record("save", key, None, Some(scope), "exists");
+            self.record("save", key, None, Some(scope), "exists")?;
+            return Ok("cache not saved: the key already exists");
         }
         if !paths.iter().any(|path| self.resolve(path).exists()) {
-            return self.record("save", key, None, Some(scope), "no-files");
+            self.record("save", key, None, Some(scope), "no-files")?;
+            return Ok(CACHE_PATH_MISSING);
         }
         let id = self.db.insert_cache_entry(key, &version, scope, self.now)?;
         for (index, path) in paths.iter().enumerate() {
@@ -152,7 +175,8 @@ impl Cache<'_> {
                 copy_tree(&source, &self.blob_path(id, index), self.blobs)?;
             }
         }
-        self.record("save", key, None, Some(scope), "saved")
+        self.record("save", key, None, Some(scope), "saved")?;
+        Ok("cache saved")
     }
 
     /// Where a cached path is on the runner.
@@ -197,6 +221,19 @@ impl Cache<'_> {
     }
 }
 
+/// mockci's refusal to write through a symlink out of a job's directory: a guard on the
+/// simulator itself, so it fails the run rather than reading as a failed restore.
+#[derive(Debug)]
+pub struct Escape(String);
+
+impl std::fmt::Display for Escape {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for Escape {}
+
 /// Copies a file or a directory tree to `destination`, which must stay inside `root` (a job's
 /// workspace or directory, or the cache's own store), replacing files that exist there.
 /// Symlinks are copied as symlinks, never followed, as tar does for caches. Nothing is written
@@ -215,11 +252,11 @@ pub fn copy_tree(source: &Path, destination: &Path, root: &Path) -> Result<()> {
             .find(|ancestor| ancestor.symlink_metadata().is_ok())
             .context("a path with no existing ancestor")?;
         if !existing.canonicalize()?.starts_with(&root) {
-            bail!(
+            return Err(anyhow::Error::new(Escape(format!(
                 "writing {} would go through a symlink to outside {}",
                 path.display(),
                 root.display()
-            );
+            ))));
         }
         Ok(())
     };

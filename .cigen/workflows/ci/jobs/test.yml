@@ -1,8 +1,17 @@
+# The suite runs in three shards, each a third of the tests by nextest's hash partition, run in
+# parallel on the runner's cores (cargo test runs one test binary at a time: 24 minutes in one
+# job). Each shard skips on its own: one that failed reruns alone.
 image: rust:latest
+matrix:
+  shard: ["1", "2", "3"]
 inputs:
   - "@rust"
+  - "@compiled"
   - "@tests"
+  - "@test_reads"
   - "@docs_examples"
+modules:
+  - rust
 
 steps:
   - run:
@@ -13,7 +22,17 @@ steps:
         apt-get install -y protobuf-compiler jq
   - run:
       name: Build workspace
-      command: cargo build --workspace --all-targets
+      command: cargo build --workspace --all-targets --all-features
   - run:
       name: Run tests
-      command: cargo test --workspace --all-features
+      command: scripts/tool cargo-nextest nextest run --workspace --all-features --no-fail-fast --partition hash:${{ matrix.shard }}/3
+  # nextest doesn't run doctests, so the first shard does. (An `if:` on the step would be a
+  # constant in each shard's job, which actionlint refuses.)
+  - run:
+      name: Run doctests
+      command: |
+        if [ "$SHARD" = 1 ]; then
+          cargo test --workspace --all-features --doc
+        fi
+      env:
+        SHARD: ${{ matrix.shard }}

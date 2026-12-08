@@ -4,8 +4,9 @@
 //! change to one of them must make it run too.
 
 use super::files::FileHasher;
-use super::job::{DeclaredInput, DerivedFile, DerivedInputs, DerivedPattern, JobHash, NeededJob};
+use super::job::{DerivedFile, DerivedInputs, DerivedPattern, JobHash, NeededJob};
 use super::needs;
+use super::patterns::Reach;
 use super::pipeline::PipelineValues;
 use crate::inputs;
 use crate::schema::CigenConfig;
@@ -13,6 +14,14 @@ use anyhow::{Context, Result};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::path::Path;
+
+mod action_pins;
+mod declared;
+mod floating_pins;
+mod job_json;
+mod needed;
+
+use job_json::hashed_json;
 
 pub(super) struct JobHasher<'a, 'f> {
     pub config: &'a CigenConfig,
@@ -30,6 +39,14 @@ pub(super) struct JobHasher<'a, 'f> {
     github_entry: Option<serde_json::Map<String, serde_json::Value>>,
     /// The image tags (not digests) of every job hashed so far, the needed jobs' included.
     image_tags: std::collections::BTreeSet<String>,
+    /// The actions by tag or branch (not commit) of every job hashed so far, needed jobs' included.
+    action_tags: std::collections::BTreeSet<String>,
+    /// The values used once (a pin cigen can't hash, `floating::unresolved`) of every job hashed
+    /// so far, needed jobs' included, as `explain` describes them: no later hash can match.
+    used_once: std::collections::BTreeSet<String>,
+    /// Every job's needs as generated, stage needs included (`orchestrator::generated_needs`),
+    /// worked out on first use.
+    generated_needs: Option<BTreeMap<String, std::collections::BTreeSet<String>>>,
 }
 
 impl<'a, 'f> JobHasher<'a, 'f> {
@@ -44,6 +61,9 @@ impl<'a, 'f> JobHasher<'a, 'f> {
             pipeline: &super::pipeline::NONE,
             github_entry: None,
             image_tags: Default::default(),
+            action_tags: Default::default(),
+            used_once: Default::default(),
+            generated_needs: None,
         }
     }
 
@@ -77,49 +97,6 @@ impl<'a, 'f> JobHasher<'a, 'f> {
         Ok(explained)
     }
 
-    /// The raw digest of a job another job needs.
-    fn digest(&mut self, job_id: &str) -> Result<Vec<u8>> {
-        if let Some(digest) = self.done.get(job_id) {
-            return Ok(digest.clone());
-        }
-        self.enter(job_id)?;
-        let matrix = self
-            .config
-            .jobs
-            .get(job_id)
-            .is_some_and(|job| job.matrix.is_some());
-        let digest = if matrix {
-            self.instances_digest(job_id)?
-        } else {
-            self.compute(job_id, None, None)?.0
-        };
-        self.chain.pop();
-        self.done.insert(job_id.to_string(), digest.clone());
-        Ok(digest)
-    }
-
-    /// A needed cigen `matrix:` job, hashed instance by instance (see `matrix::instances_digest`).
-    fn instances_digest(&mut self, job_id: &str) -> Result<Vec<u8>> {
-        let (base_dir, chain, pipeline) = (self.base_dir, &self.chain, self.pipeline);
-        let files = &mut *self.files;
-        let mut image_tags = std::collections::BTreeSet::new();
-        let digest = super::matrix::instances_digest(self.config, job_id, |config| {
-            let mut hasher = JobHasher::new(config, base_dir, files).with_pipeline_values(pipeline);
-            hasher.chain = chain.clone();
-            let digest = hasher.compute(job_id, None, None)?.0;
-            image_tags.append(&mut hasher.image_tags);
-            Ok(digest)
-        });
-        self.image_tags.append(&mut image_tags);
-        digest
-    }
-
-    fn enter(&mut self, job_id: &str) -> Result<()> {
-        needs::check_chain(&self.chain, job_id)?;
-        self.chain.push(job_id.to_string());
-        Ok(())
-    }
-
     fn compute(
         &mut self,
         job_id: &str,
@@ -142,17 +119,32 @@ impl<'a, 'f> JobHasher<'a, 'f> {
         hasher.update([0u8]);
         hasher.update(workflow.as_bytes());
         hasher.update([0u8]);
-        hasher.update(inputs::canonical_json(job)?.as_bytes());
+        // A services module's registry login stays out (see `services::hashed_job`), and so
+        // does `always_run` (see `hashed_json`).
+        let hashed = crate::modules::services::hashed_job(job);
+        hasher.update(hashed_json(hashed.as_ref())?.as_bytes());
 
         // The workflow's settings (environment, provider blocks) can change what the job does.
+        // Its `runs_on` goes only into the jobs that run on it, below: a job that names its own
+        // runner doesn't rerun when the default changes.
         let workflow_settings = config
             .workflows
             .get(&workflow)
-            .map(inputs::canonical_json)
+            .map(|settings| {
+                inputs::canonical_json(&crate::schema::WorkflowConfig {
+                    runs_on: None,
+                    ..settings.clone()
+                })
+            })
             .transpose()?
             .unwrap_or_default();
         hasher.update(b"\0workflow\0");
         hasher.update(workflow_settings.as_bytes());
+        let default_runner = config.default_runs_on(job);
+        if let Some(runner) = default_runner {
+            hasher.update(b"\0default-runs-on\0");
+            hasher.update(inputs::canonical_json(runner)?.as_bytes());
+        }
 
         // The job's images are filled in with its own matrix entry and pipeline values.
         let pipeline_values = self.pipeline.used_by(job_id)?;
@@ -160,9 +152,15 @@ impl<'a, 'f> JobHasher<'a, 'f> {
             github_entry,
             pipeline: pipeline_values.clone(),
         };
-        let derived = super::floating::with_image_context(context, || {
+        let mut derived = super::floating::with_image_context(context, || {
             inputs::derive(config, job_id, base_dir)
         })?;
+        // On GitHub Actions, a tree that isn't `$GITHUB_SHA`'s makes the hash a value used once.
+        if let Some(problem) = crate::checkout_guard::problem(base_dir) {
+            derived
+                .floating
+                .push(super::floating::FloatingPin::unhashable(problem));
+        }
         super::derived_config::update(&mut hasher, &derived.config);
         for rel in &derived.files {
             let digest = self.files.hash_file(&base_dir.join(rel), Path::new(rel))?;
@@ -173,12 +171,18 @@ impl<'a, 'f> JobHasher<'a, 'f> {
         }
         let mut derived_patterns = Vec::new();
         for pattern in &derived.patterns {
-            let (digest, found) = self.patterns.hash(pattern, base_dir, self.files)?;
+            let (digest, found) =
+                self.patterns
+                    .hash(pattern, Reach::Literal, base_dir, self.files)?;
             hasher.update(b"\0module-input\0");
             hasher.update(pattern.as_bytes());
             hasher.update([0u8]);
             hasher.update(&digest);
-            derived_patterns.push(DerivedPattern::new(found));
+            let mut derived = DerivedPattern::new(found);
+            if derived.reason == "from a module" {
+                derived.modules = job.modules.iter().map(|m| m.name.clone()).collect();
+            }
+            derived_patterns.push(derived);
         }
 
         let mut also_hashed = vec![
@@ -186,6 +190,11 @@ impl<'a, 'f> JobHasher<'a, 'f> {
             format!("the job's definition (workflows.{workflow}.jobs.{job_id})"),
             format!("the settings of workflow `{workflow}`"),
         ];
+        if default_runner.is_some() {
+            also_hashed.push(format!(
+                "the runner it takes from workflow `{workflow}` (`runs_on`)"
+            ));
+        }
         let modules_digest = match generated {
             Some(generated) => {
                 super::job::warn_on_stale_modules(job_id, generated, &derived.modules_digest);
@@ -201,45 +210,36 @@ impl<'a, 'f> JobHasher<'a, 'f> {
             ));
         }
 
+        // The actions cigen writes into the job's generated steps (`crate::actions`).
+        action_pins::update(&mut hasher, config, &derived.config, &mut also_hashed);
+
         // What each floating pin resolves to now: a new release changes the hash.
-        let mut node_releases = std::collections::BTreeMap::new();
-        let mut release_outputs = std::collections::BTreeMap::new();
-        for pin in &derived.floating {
-            let resolution = super::floating::resolve(pin);
-            if let Some(release) = &resolution.release {
-                node_releases.insert(pin.channel.clone(), release.clone());
-                if let Some(output) = &pin.output {
-                    release_outputs.insert(output.clone(), release.clone());
-                }
-            }
-            if pin.toolchain == super::floating::IMAGE
-                && !matches!(super::floating::ImageRef::parse(&pin.channel), Ok(None))
-            {
-                self.image_tags.insert(pin.channel.clone());
-            }
-            hasher.update(b"\0floating\0");
-            hasher.update(pin.toolchain.as_bytes());
-            hasher.update([0u8]);
-            hasher.update(pin.channel.as_bytes());
-            hasher.update([0u8]);
-            hasher.update(resolution.value.as_bytes());
-            also_hashed.push(resolution.described);
-        }
+        let resolved = self.mix_floating(&derived.floating, &mut hasher, &mut also_hashed);
 
         let declared = self.declared_inputs(job_id, &job.inputs, &mut hasher)?;
 
-        // The jobs it needs, each by its whole hash (see `needs`).
+        // The jobs it needs as generated, its stage's included, each by its whole hash.
+        let job_needs = self.needs_of(job_id)?;
         let mut needs = Vec::new();
-        needs::hash_needs(job_id, &job.needs, &mut hasher, &mut |need| {
+        needs::hash_needs(job_id, &job_needs, &mut hasher, &mut |need| {
             let digest = self.digest(need)?;
             needs.push(NeededJob {
                 job: need.to_string(),
                 hash: hex::encode(&digest),
+                after: job.after.iter().any(|after| after == need),
             });
             Ok(digest)
         })?;
 
         super::pipeline::mix(&mut hasher, &pipeline_values);
+
+        // A runner from an expression with a stated platform: what it resolved to in the run,
+        // since no file or config text changes when its variable does (`super::runs_on`).
+        // A cigen `matrix:` instance's value is its own, keyed by the name it's generated as.
+        if job.runner_platform.is_some() {
+            let key = job.matrix_instance.as_deref().unwrap_or(job_id);
+            also_hashed.push(super::runs_on::mix(&mut hasher, self.pipeline.runs_on(key)));
+        }
 
         let digest = hasher.finalize().to_vec();
         let explained = JobHash {
@@ -250,6 +250,7 @@ impl<'a, 'f> JobHasher<'a, 'f> {
                 config: derived.config.into_iter().map(|(label, _)| label).collect(),
                 files: derived.files.into_iter().map(DerivedFile::new).collect(),
                 patterns: derived_patterns,
+                toolchains: derived.narrowing.reported(),
             },
             needs,
             also_hashed,
@@ -258,63 +259,20 @@ impl<'a, 'f> JobHasher<'a, 'f> {
                 .as_ref()
                 .is_some_and(|block| block.contains_key("strategy")),
             matrix_entry: None,
+            unit_hash: None,
             pipeline_values,
             hash: hex::encode(&digest),
-            node_releases,
-            release_outputs,
+            templates: Vec::new(),
+            always_runs: None,
+            node_releases: resolved.node_releases,
+            release_outputs: resolved.release_outputs,
             image_tags: self.image_tags.iter().cloned().collect(),
+            action_tags: self.action_tags.iter().cloned().collect(),
+            used_once: self.used_once.iter().cloned().collect(),
+            rust_channels: std::collections::BTreeMap::new(),
+            own_rust_channels: resolved.own_rust_channels,
+            action_refs: std::collections::BTreeMap::new(),
         };
         Ok((digest, explained))
-    }
-
-    /// Hashes the job's `inputs` in order, returning each with the files it matched.
-    fn declared_inputs(
-        &mut self,
-        job_id: &str,
-        entries: &[String],
-        hasher: &mut Sha256,
-    ) -> Result<Vec<DeclaredInput>> {
-        let mut declared = Vec::new();
-        for entry in entries {
-            let (tag, name, digest, matched) = match entry.strip_prefix('@') {
-                Some(group) => {
-                    let mut list = self
-                        .config
-                        .input_group_patterns(group)
-                        .with_context(|| format!("Job '{job_id}' uses `@{group}`"))?;
-                    list.sort();
-                    let mut group_hasher = Sha256::new();
-                    group_hasher.update(group.as_bytes());
-                    group_hasher.update([0u8]);
-                    if list.is_empty() {
-                        group_hasher.update(b"empty-group");
-                    }
-                    let mut matched = Vec::new();
-                    for pattern in &list {
-                        let (digest, found) =
-                            self.patterns.hash(pattern, self.base_dir, self.files)?;
-                        group_hasher.update(pattern.as_bytes());
-                        group_hasher.update([0u8]);
-                        group_hasher.update(&digest);
-                        matched.push(found);
-                    }
-                    ("group", group, group_hasher.finalize().to_vec(), matched)
-                }
-                None => {
-                    let (digest, found) = self.patterns.hash(entry, self.base_dir, self.files)?;
-                    ("pattern", entry.as_str(), digest, vec![found])
-                }
-            };
-            hasher.update(tag.as_bytes());
-            hasher.update([0u8]);
-            hasher.update(name.as_bytes());
-            hasher.update([0u8]);
-            hasher.update(&digest);
-            declared.push(DeclaredInput {
-                entry: entry.clone(),
-                patterns: matched,
-            });
-        }
-        Ok(declared)
     }
 }

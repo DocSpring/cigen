@@ -22,15 +22,24 @@ cigen replay --last 100 --format json   # the same, as data
 2. Loads the config: the commit's own, or the one given with `--config`.
 3. Picks the workflows that run on every push to the replayed branch, reading each workflow's `on` (see
    [triggers](#triggers)).
-4. Leaves out jobs with an `if:` and the jobs that need them, and counts a job that can't skip in generated CI as
+4. Leaves out jobs whose `if:` doesn't hold on a push, or may not, and the jobs that need them, and counts a job that can't skip in generated CI as
    **ran**: one with no `inputs`, the `cigen_install` job, and a run that can't run the `cigen_install` job's build.
 5. Hashes every other job exactly as [`cigen hash --job`](/docs/cli/#cigen-hash) does in CI, with the job's declared inputs and
    everything cigen [derives](/docs/inputs/#derived-inputs): lockfiles, toolchain pins, files the steps name, the files
    its modules contribute, the job's definition, and the hashes of the jobs it `needs`. So a job reruns when a job it
    needs would have run, as in CI. A [floating Rust channel or loose Node version](/docs/skipping/#floating-toolchains)
    is resolved as of the commit's date rather than today (see [the model](#the-model)).
-6. Counts the job as **skipped** if a run of the same job with the same hash already passed on an earlier commit of the
-   replay and its marker hasn't expired; otherwise as **ran**.
+6. Counts the job as **skipped** if a run of the same job with the same hash already passed and recorded its pass on an
+   earlier commit of the replay, and its marker hasn't expired; otherwise as **ran**. A run records as the generated
+   workflow does (unreleased, on main): a job whose download may pass on nothing (`continue-on-error`, an `if:`, a
+   `pattern` and the rest) records only when each job it downloads from that checks its own pass in the job ran its
+   steps, and never behind one it can't read (see [artifacts between jobs](/docs/skipping/#artifacts-between-jobs)).
+7. In a [`skip: planner`](/docs/skipping/#the-planner) workflow, counts a job that would have skipped as **ran** when
+   a job that needs it runs, directly or through other jobs, or one the planner leaves out needs it: the planner runs
+   every job a running job needs, since a skipped job leaves no outputs or artifacts behind. A job in a running job's
+   [`after`](/docs/jobs/#after) can still skip. The jobs table notes both: "ran after passing when `build` ran" and
+   "skipped while `build` ran" (`ran_for` and `skipped_while` in JSON). Under `skip: in_job` each job checks its own
+   pass, so a job skips even when a job that needs it runs.
 
 For this config, over five commits:
 
@@ -103,9 +112,26 @@ top-level `github:` block, then cigen's default (pushes to `main`, pull requests
 Counting such a workflow would credit cigen with runs GitHub's own filter saved. The output lists each workflow it left
 out and why (`left_out` in JSON). Name a workflow with `--workflow` to count it anyway.
 
-A job whose `github:` block has an `if:` is left out too, with every job that needs it: replay can't evaluate the
-condition, and many (pull requests only, tags only) never hold on a push. They're listed the same way
-(`left_out_jobs` in JSON).
+A job whose `github:` block has an `if:` counts only when its condition holds on every push to the replayed branch.
+Replay reads it as GitHub would on a push: `github.event_name` is `push`, `github.ref` and `github.ref_name` name the
+branch, `github.base_ref` and `github.head_ref` are empty, `github.event.pull_request` is null, the push didn't create
+or delete the branch, and the jobs before it passed. So `github.event_name != 'pull_request'` and
+`!github.event.pull_request.head.repo.fork` count. A condition that's false on a push (pull requests only, tags only) is
+left out, with every job that needs it (a job in a stage that needs its stage included), and so is one that depends on what replay can't tell: who pushed
+(`github.actor`), a job's outputs, `vars`, the commit message. A cigen `matrix:` job's `if:` is read per instance, with
+the instance's values filled in, so an instance whose `if:` is false (`matrix.os == 'linux'` for the `mac` instance) is
+left out on its own, and a job that needs it is left out too. They're listed the same way, each with why
+(`left_out_jobs` in JSON). Replay takes every push as an update to a branch that exists, so `github.event.created` and
+`github.event.deleted` are false. An `if:` with text around a `${{ }}` (`${{ github.event_name }} == 'push'`) is a
+string to GitHub, and holds whenever it isn't empty.
+
+Replay takes a job it leaves out as never running on a push, whether its `if:` is false or replay can't tell: CI
+records a pass only when a job runs and passes, so it never has one. Under `skip: planner` the planner plans a job
+whatever its `if:` says about the push (it reads only `failure()`, `always()` and `cancelled()`), so it plans that job
+on every push, and the jobs it needs run every time too. That **understates** the skips of those needs when an `if:`
+replay can't tell holds on most pushes (`github.actor != 'dependabot[bot]'`). If replay can't read a `skip: planner`
+workflow as the planner would (a config `cigen generate` refuses), every run at that commit counts as ran, and the
+report says so in a note.
 
 ## The model
 
@@ -134,11 +160,16 @@ Everything the estimate assumes, and which way each assumption moves the number:
 - **A job or matrix entry on Windows skips like any other, from 0.2.1.** The install step installs the release that
   generated the workflow, and 0.2.1 is the first with Windows builds. When the release replay models is older, every
   Windows run always runs, and the output says so. Replay models its own version; set `CIGEN_REPLAY_VERSION` (`0.2.1`)
-  to model another. With
-  [`cigen_install: { job }`](/docs/skipping/#installing-cigen-on-the-runner), a run on another OS or architecture than
-  the install job (or on a runner cigen can't resolve) always runs, as it can't run that job's build, and when cigen
-  can't tell the install job's own platform, every run but a Linux one does. A runner's platform comes from its labels
-  (`windows-latest`, `macos-15`, `ubuntu-24.04-arm`, or `windows` among a self-hosted runner's labels).
+  to model another. With [`cigen_install: { job }`](/docs/skipping/#installing-cigen-on-the-runner), a run on another OS
+  or architecture than the install job (or on a runner cigen can't resolve) always runs, as it can't run that job's
+  build, and when cigen can't tell the install job's own platform, every run but a Linux one does. A runner's platform
+  comes from its labels (`windows-latest`, `macos-15`, `ubuntu-24.04-arm`, or `windows` among a self-hosted runner's
+  labels; Depot's labels (unreleased, on main) read as the GitHub label they mirror, so `depot-windows-2025` is
+  Windows), with each matrix entry's values filled in, a nested key included (`${{ matrix.platform.runs-on }}`). Entries
+  are built as GitHub builds them: an `exclude` or `include` matches leaf by leaf, ignoring case, and a matching
+  `include` adds only its keys that aren't the matrix's own. A run whose runner is any other expression
+  (`${{ inputs.runner }}`, `${{ matrix.os || 'ubuntu-latest' }}`, a runner group named by an expression with no labels)
+  can't be told, so it always runs, under either install.
 - **A change to `.gitattributes` doesn't rerun Windows jobs.** On a Windows runner it can change the bytes checked out
   (line endings), and so the hash, but replay hashes each commit's files as one Linux checkout and only counts
   `.gitattributes` where a job's inputs name it. Replay **overstates** the skips of Windows jobs at such commits.
@@ -160,10 +191,22 @@ Everything the estimate assumes, and which way each assumption moves the number:
   every tag as never changing instead, which **overstates** them (as does `--no-resolve`). Run both for the range the
   real number lies in. With either, the note says when Docker Hub last pushed each tag, if that's on or after the
   first commit replayed, since such a tag moved at least once. An image pinned by digest is exact and skips as usual.
+- **A job that uses an action by tag or branch counts the same way** (unreleased, on main). In CI its hash covers the
+  commit the tag or branch (`actions/setup-node@v4`) points to (see
+  [actions by tag](/docs/skipping/#actions-by-tag-or-branch)), and no server keeps where a ref pointed in the past, so
+  by default the job runs on every commit, and `--assume-fixed-images` treats the ref as never changing. An action
+  pinned to a full commit SHA skips as usual.
 - **The first commit runs everything**: there are no passes yet, as when a project starts using cigen.
 - **The hash comes from the cigen you run.** Its version is part of every hash, so it's the same for the whole replay.
 
-Ctrl-C or SIGTERM stops a replay between commits and removes its worktree. A worktree left by a replay that was killed
+A replay says how far it has got on stderr, every 10 commits or every 30 seconds, with an estimate of the time left
+at its pace so far (unreleased, on main). `--records <file>` writes each commit's result to the file as a JSON line as
+soon as it's replayed, the same record as in the JSON report's `commits`, so a replay stopped by a timeout keeps what it
+finished.
+
+Ctrl-C or SIGTERM stops a replay between commits and removes its worktree. It still prints its report, over the commits
+it finished, with `interrupted` (`after` commits of the `of` asked for) in JSON and the count in the text, and exits
+with status 130, never as if the replay were complete (unreleased, on main). A worktree left by a replay that was killed
 outright is removed at the start of the next one. Replay turns off the repository's git hooks and Git LFS downloads
 while it checks commits out.
 
@@ -195,8 +238,9 @@ whose config has no GitHub provider is listed with `no_github` and left out.
 | `--workflow <name>`     | Replay only this workflow, whatever its triggers. Repeat it for several.                                            |
 | `--no-expiry`           | Never expire a pass.                                                                                                |
 | `--no-resolve`          | Don't resolve floating Rust channels or Node versions: treat `stable` or `22` as never changing (overstates skips). |
-| `--assume-fixed-images` | Treat image tags (`rust:latest`) as never changing, for the upper bound (overstates skips).                         |
+| `--assume-fixed-images` | Treat image tags (`rust:latest`) and action refs (`@v4`) as never changing, for the upper bound (overstates skips). |
 | `--durations <file>`    | Average minutes per run, by job (`{"test": 12, "docs": 3}`), to estimate CI minutes saved.                          |
+| `--records <file>`      | Write each commit's result to the file as a JSON line as soon as it's replayed (unreleased, on main).               |
 | `--commits`             | List every commit with the jobs it ran and skipped (text output).                                                   |
 | `--format text\|json`   | Text (the default) or JSON.                                                                                         |
 
@@ -260,6 +304,8 @@ assumptions:
 replayed, `replayed_branch` is `null` when git can't name the branch, and `config` is `per-commit` or the path given with
 `--config`. `resolve_channels` is `false` with `--no-resolve`, `assume_fixed_images` is `true` with
 `--assume-fixed-images`, and `floating_channels` lists the floating channels the replay met, as `<toolchain> <channel>` (left out when there are none). A commit can also carry `no_config: true`, a `config_error`, a `module_error` (counted, every job as ran),
-`no_github: true` or `hash_errors` (each with its `job` and `error`). A job that can't always skip has `always_runs_because`, the reasons, and a matrix job has `entries`, its runs per
+`no_github: true` or `hash_errors` (each with its `job` and `error`), and `hashes` maps each run replay hashed to its
+hash, the one `cigen hash` prints for it at that commit (`--matrix` with its entry for a matrix instance) (unreleased,
+on main). A job that can't always skip has `always_runs_because`, the reasons, and `always_runs: true` when it could skip at no commit, a job whose hash holds a value used once included, in every mode (unreleased, on main); under the planner, `ran_for` and `skipped_while` name the jobs it ran with or skipped beside; and a matrix job has `entries`, its runs per
 push. `left_out`, when present, maps each
 workflow left out to why.

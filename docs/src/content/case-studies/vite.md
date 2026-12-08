@@ -11,10 +11,11 @@ draft: true
 ---
 
 <!--
-Before publishing:
-- 0.2.1 must be released: Vite's tracked symlinks to directories fail `cigen hash` in 0.2.0 (#97, fixed in #100).
-- Rerun the replay with the released build and update the figures if anything moved.
-- Check the Node versions in the config are still the latest of each line, or say on what date they were.
+Not for publishing as it stands: it shows job skipping alone, with a neutral result. A case study must show cigen's
+broader benefits (CLAUDE.md, "Docs and website"). Kept as a draft because `tests/docs_examples.rs` runs its configs.
+
+Checked on 5 December 2026 (UTC) with the released cigen 0.2.1: the replay figures are unchanged, and the pinned Node
+versions are still the latest of each line. Stays a draft until publishing is approved.
 -->
 
 Vite is a frontend build tool and dev server, written in TypeScript: a pnpm workspace of packages, with an end-to-end
@@ -31,8 +32,8 @@ every run had passed, as `cigen replay` assumes, it's 36 (5.1%). Vite's filter s
 So for Vite, cigen would skip less than the filter it already has, and the reasons are below: one of them is a skip
 cigen gets right and the filter doesn't.
 
-The figures come from `cigen replay` built from `main`, with features that come in 0.2.1 (unreleased, on `main`). In
-0.2.0, Vite's symlinks to directories fail `cigen hash` ([#97](https://github.com/DocSpring/cigen/issues/97), fixed in
+The figures come from `cigen replay` in cigen 0.2.1, and use features that are new in it. In 0.2.0, Vite's symlinks to
+directories fail `cigen hash` ([#97](https://github.com/DocSpring/cigen/issues/97), fixed in
 [#100](https://github.com/DocSpring/cigen/pull/100)), so every job would fail before it started.
 
 ## The project's CI
@@ -226,7 +227,7 @@ How to read it:
 - **The matrix is GitHub's own**, passed through in a `github:` block. cigen hashes each entry into the job's hash, so
   an entry that failed never reuses another entry's pass.
 - **The Node versions are exact.** Vite's matrix says `20`, `22`, `24` and `26`, and `pnpm/setup` installs the latest
-  release of each line. From 0.2.1 (unreleased, on `main`), cigen's `node` module resolves a loose Node version to the
+  release of each line. From 0.2.1, cigen's `node` module resolves a loose Node version to the
   newest release when hashing, but Vite installs Node with `pnpm/setup` from a matrix value, and cigen hashes that value
   as it's written. With `26`, the jobs would keep skipping after Node 26.15 shipped. So the config pins the latest of
   each line on 5 December 2026: 20.20.2, 22.23.5, 24.23.0 and 26.14.0. The cost is that someone has to bump them, where
@@ -276,7 +277,7 @@ Vite's filter skipped `test` on seven commits. cigen skips it on six of the same
   there, because the README is under `packages/`, which `test` reads. That's the case cigen is built for: it hashes what
   a job reads, rather than guessing from paths what can't matter. The filter was right on 99 of 100 commits, and on the
   hundredth it happened not to matter.
-- **Windows.** From 0.2.1 (unreleased, on `main`), the Windows entry skips like the others
+- **Windows.** From 0.2.1, the Windows entry skips like the others
   ([#45](https://github.com/DocSpring/cigen/issues/45)), and replay counts it that way. It skips on four of the six
   commits; on the other two its last run had failed. Windows is about 19% of Vite's test and lint minutes a commit.
 - **After a failure.** On the commits above, the filter skipped `test` after the last run of `test` had failed Node 20,
@@ -316,7 +317,7 @@ cigen replay --config path/to/cigen.yml --repo path/to/vite --last 100
 - **Vite's symlinks to directories failed `cigen hash`** ([#97](https://github.com/DocSpring/cigen/issues/97)). Vite
   tracks six symlinks in its tests and playground, two of them to directories, and hashing one failed with "Is a
   directory", so every job would have failed at the hash step. Fixed in
-  [#100](https://github.com/DocSpring/cigen/pull/100), from 0.2.1 (unreleased, on `main`): a symlink hashes by its text
+  [#100](https://github.com/DocSpring/cigen/pull/100), from 0.2.1: a symlink hashes by its text
   and what it points to.
 - **Our first config for lint missed inputs.** It listed `docs/`, `scripts/`, Markdown and the lint configs, and replay
   skipped lint on the `.github/workflows/bot.yml` commit. But oxfmt formats YAML, so that file was an input. That was

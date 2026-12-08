@@ -6,39 +6,7 @@ mod support;
 
 use support::fixture_repo::FixtureRepo;
 use support::replay::{counts, notes, report, run};
-
-const DAY: i64 = 86_400;
-const START: i64 = 1_767_225_600; // 2026-01-01
-
-/// Three commits: c1 adds everything, c2 and c3 change only the README, so every job with
-/// `src/**` inputs could skip on c2 and c3.
-/// Each test job's image, pinned by digest: replay counts a job on an image tag as running
-/// on every commit.
-const IMAGE: &str =
-    "image: 'rust:latest@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'";
-
-fn history(config: &str) -> FixtureRepo {
-    let repo = FixtureRepo::new();
-    repo.write("cigen.yml", config)
-        .write("src/lib.rs", "v1")
-        .write("README.md", "v1");
-    repo.commit_at("c1", START);
-    repo.write("README.md", "v2");
-    repo.commit_at("c2", START + DAY);
-    repo.write("README.md", "v3");
-    repo.commit_at("c3", START + 2 * DAY);
-    repo
-}
-
-fn job(id: &str, extra: &str) -> String {
-    format!(
-        "      {id}:\n        {IMAGE}\n        inputs: ['src/**']\n{extra}        steps:\n          - run: cargo test\n"
-    )
-}
-
-fn config(provider: &str, workflow_github: &str, jobs: &str) -> String {
-    format!("provider: {provider}\nworkflows:\n  ci:\n{workflow_github}    jobs:\n{jobs}")
-}
+use support::replay_history::{DAY, START, config, five_commits, history, job};
 
 #[test]
 fn a_config_without_github_is_refused() {
@@ -154,20 +122,6 @@ fn a_job_with_inputs_at_some_commits_doesnt_always_run() {
     assert_eq!(report["jobs"]["test"]["always_runs"], false);
 }
 
-/// Five commits: c1 adds everything, c2 to c5 change only the README.
-fn five_commits(config: &str) -> FixtureRepo {
-    let repo = FixtureRepo::new();
-    repo.write("cigen.yml", config)
-        .write("src/lib.rs", "v1")
-        .write("README.md", "v1");
-    repo.commit_at("c1", START);
-    for n in 2..=5 {
-        repo.write("README.md", &format!("v{n}"));
-        repo.commit_at(&format!("c{n}"), START + n * DAY);
-    }
-    repo
-}
-
 #[test]
 fn each_instance_of_a_cigen_matrix_job_counts_as_a_job() {
     let matrix = "        matrix:\n          rust: ['1.80', '1.81', '1.82', '1.83']\n";
@@ -184,157 +138,31 @@ fn each_instance_of_a_cigen_matrix_job_counts_as_a_job() {
     assert_eq!(counts(&report, "lint"), (1, 4));
 }
 
-/// Each entry of a GitHub matrix is a run. A Windows entry skips like the others: the install
-/// step installs cigen's Windows build (from 0.2.1), and a Windows job checks its own pass (#45).
+/// One input every instance hashes moves every instance; one entry's value moves only that
+/// instance (#360: replay lists the files once per commit, and each instance still hashes its own
+/// entry).
 #[test]
-fn a_github_matrix_counts_its_entries_and_windows_entries_skip_too() {
-    let strategy = "        github:\n          strategy:\n            matrix:\n              os: [ubuntu-latest, macos-latest, windows-latest]\n";
-    let jobs = job("test", strategy).replace(IMAGE, "image: '${{ matrix.os }}'");
-    let report = report(
-        five_commits(&config("github", "", &jobs)).path(),
-        &["--last", "5"],
-        &[("CIGEN_REPLAY_VERSION", "0.2.1")],
-    );
-    // Three entries a commit; on c2 to c5 every entry skips.
-    assert_eq!(counts(&report, "test"), (3, 12));
-    assert_eq!(report["jobs"]["test"]["entries"], 3);
-    assert!(!notes(&report).contains("Windows"), "{}", notes(&report));
-}
-
-/// Before 0.2.1 there's no Windows release: the release install step fails on Windows, so a
-/// Windows run never skips.
-#[test]
-fn without_a_windows_release_windows_runs_always_run() {
-    let strategy = "        github:\n          strategy:\n            matrix:\n              os: [ubuntu-latest, macos-latest, windows-latest]\n";
-    let jobs = job("test", strategy).replace(IMAGE, "image: '${{ matrix.os }}'");
-    let report = report(
-        five_commits(&config("github", "", &jobs)).path(),
-        &["--last", "5"],
-        &[("CIGEN_REPLAY_VERSION", "0.2.0")],
-    );
-    assert_eq!(counts(&report, "test"), (3 + 4, 8));
-    let notes = notes(&report);
-    assert!(
-        notes.contains("cigen 0.2.0 has no Windows release"),
-        "{notes}"
-    );
-}
-
-/// When cigen can't tell the install job's platform, only Linux runs can take its build; and a
-/// run on another architecture can't either.
-#[test]
-fn a_run_that_cant_run_the_install_jobs_build_always_runs() {
-    let unknown = job(
-        "build_cigen",
-        "        github:\n          runs-on: '${{ vars.BUILDER }}'\n",
-    ) + &job("lint", "").replace(IMAGE, "image: ubuntu-latest")
-        + &job("win", "").replace(IMAGE, "image: windows-latest");
-    let unknown_report = report(
-        five_commits(&install_job_config(&unknown)).path(),
-        &["--last", "5"],
-        &[],
-    );
-    assert_eq!(counts(&unknown_report, "lint"), (1, 4));
-    assert_eq!(counts(&unknown_report, "win"), (5, 0));
-
-    let arm = job("build_cigen", "") + &job("arm", "").replace(IMAGE, "image: ubuntu-24.04-arm");
-    let report = report(
-        five_commits(&install_job_config(&arm)).path(),
-        &["--last", "5"],
-        &[],
-    );
-    assert_eq!(counts(&report, "arm"), (5, 0));
-}
-
-fn install_job_config(jobs: &str) -> String {
-    config("github", "", jobs).replace(
-        "workflows:",
-        "cigen_install:\n  job: build_cigen\nworkflows:",
+fn an_input_reruns_every_instance_and_an_entry_only_its_own() {
+    let matrix = |values: &str| format!("        matrix:\n          rust: [{values}]\n");
+    let repo = FixtureRepo::new();
+    repo.write(
+        "cigen.yml",
+        &config("github", "", &job("test", &matrix("stable, beta"))),
     )
-}
-
-/// With `cigen_install: { job }`, a run on another OS than the install job can't run its cigen
-/// build, so it can't skip (`cigen generate` refuses such a job's inputs): replay counts it as
-/// always running and says why.
-#[test]
-fn with_an_install_job_a_run_on_another_os_always_runs() {
-    let strategy = "        github:\n          strategy:\n            matrix:\n              os: [ubuntu-latest, windows-latest]\n";
-    let jobs = job("build_cigen", "")
-        + &job("test", strategy).replace(IMAGE, "image: '${{ matrix.os }}'")
-        + &job("mac", "").replace(IMAGE, "image: macos-15");
-    let config = config("github", "", &jobs).replace(
-        "workflows:",
-        "cigen_install:\n  job: build_cigen\nworkflows:",
+    .write("src/lib.rs", "v1")
+    .write("README.md", "v1");
+    repo.commit_at("c1", START);
+    repo.write("src/lib.rs", "v2");
+    repo.commit_at("c2: an input", START + DAY);
+    repo.write(
+        "cigen.yml",
+        &config("github", "", &job("test", &matrix("stable, nightly"))),
     );
-    let report = report(five_commits(&config).path(), &["--last", "5"], &[]);
-    // The Linux entry runs once and skips four times; the Windows entry runs every time.
-    assert_eq!(counts(&report, "test"), (1 + 5, 4));
-    assert_eq!(counts(&report, "mac"), (5, 0));
-    let notes = notes(&report);
-    assert!(
-        notes.contains("can't run the cigen the `cigen_install` job builds"),
-        "{notes}"
-    );
-}
-
-#[test]
-fn a_container_job_counts_every_entry_of_its_matrix() {
-    let matrix = "        github:\n          strategy:\n            matrix:\n              rust: [stable, beta, nightly]\n";
-    let container = "        github:\n          container: 'rust:latest@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'\n          strategy:\n            matrix:\n              rust: [stable, beta]\n";
-    let empty = "        github:\n          strategy:\n            matrix: {}\n";
-    let jobs = job("image", matrix) + &job("container", container) + &job("empty", empty);
-    let report = report(
-        five_commits(&config("github", "", &jobs)).path(),
-        &["--last", "5"],
-        &[],
-    );
-    // A container image (`image: rust:latest@sha256:…`) or a `container:` runs every entry on Linux.
-    assert_eq!(report["jobs"]["image"]["entries"], 3);
-    assert_eq!(counts(&report, "image"), (3, 12));
-    assert_eq!(report["jobs"]["container"]["entries"], 2);
-    assert_eq!(counts(&report, "container"), (2, 8));
-    // A matrix with no entries runs nothing.
-    assert_eq!(report["jobs"]["empty"]["entries"], 0);
-    assert_eq!(counts(&report, "empty"), (0, 0));
-}
-
-#[test]
-fn a_github_matrix_from_an_expression_counts_as_one_run_and_says_so() {
-    let strategy = "        github:\n          strategy:\n            matrix: '${{ fromJSON(vars.MATRIX) }}'\n";
-    let report = report(
-        five_commits(&config("github", "", &job("test", strategy))).path(),
-        &["--last", "5"],
-        &[],
-    );
-    assert_eq!(counts(&report, "test"), (1, 4));
-    assert!(notes(&report).contains("comes from an expression"));
-}
-
-#[test]
-fn a_job_with_an_if_and_the_jobs_that_need_it_are_left_out() {
-    let gated = "        github:\n          if: github.event_name == 'pull_request'\n";
-    let jobs =
-        job("preview", gated) + &job("comment", "        needs: [preview]\n") + &job("test", "");
-    let report = report(
-        five_commits(&config("github", "", &jobs)).path(),
-        &["--last", "5"],
-        &[],
-    );
-    assert_eq!(counts(&report, "test"), (1, 4));
-    assert!(report["jobs"].get("preview").is_none());
-    let left_out = &report["left_out_jobs"];
-    assert!(
-        left_out["preview"]
-            .as_str()
-            .unwrap()
-            .contains("pull_request"),
-        "{left_out}"
-    );
-    assert!(
-        left_out["comment"]
-            .as_str()
-            .unwrap()
-            .contains("needs `preview`"),
-        "{left_out}"
-    );
+    repo.commit_at("c3: beta becomes nightly", START + 2 * DAY);
+    repo.write("README.md", "v2");
+    repo.commit_at("c4: not an input", START + 3 * DAY);
+    let report = report(repo.path(), &["--last", "4"], &[]);
+    assert_eq!(counts(&report, "test-stable"), (2, 2));
+    assert_eq!(counts(&report, "test-beta"), (2, 0));
+    assert_eq!(counts(&report, "test-nightly"), (1, 1));
 }

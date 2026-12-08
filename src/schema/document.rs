@@ -29,7 +29,12 @@ pub struct ConfigDocument {
 
     /// Named groups of inputs. Jobs and other groups reference them as `@name`.
     #[serde(default)]
-    pub input_groups: BTreeMap<String, Vec<String>>,
+    pub input_groups: BTreeMap<String, super::InputList>,
+
+    /// Globs of tracked files no job needs as an input, on purpose (a README, docs, generated
+    /// CI config): `cigen unclaimed` doesn't report them. Hashes don't change with it.
+    #[serde(default)]
+    pub unclaimed: Vec<String>,
 
     /// Service containers jobs can name, passed to the provider as written
     #[serde(default)]
@@ -55,6 +60,25 @@ pub struct ConfigDocument {
     /// cache: `{ url: https://…, generation: 0 }`
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pass_store: Option<super::PassStoreConfig>,
+
+    /// The planner's and the gate's settings for every `skip: planner` workflow, which a
+    /// workflow's own `planner:` replaces: `{ runs_on: <label or labels> }`
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub planner: Option<super::PlannerConfig>,
+
+    /// Settings for running the generated GitHub workflows with `act`: `{ node: true }` adds a
+    /// step that installs Node for actions, under `act` only
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub act: Option<super::ActConfig>,
+    /// Commit flags: a text in the built commit's subject that makes more run, by name:
+    /// `{ run_all: { subject: '[run all]', effect: rerun } }`
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub flags: BTreeMap<String, super::FlagConfig>,
+
+    /// Job templates, by name: settings several jobs share, which a job takes with `extends:`
+    #[serde(default)]
+    #[schemars(with = "BTreeMap<String, super::JobTemplate>")]
+    pub templates: BTreeMap<String, Value>,
 
     /// Top-level keys passed untouched to GitHub Actions
     #[serde(default)]

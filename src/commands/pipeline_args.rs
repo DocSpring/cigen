@@ -16,10 +16,16 @@ pub struct PipelineValueArgs {
     /// value goes into that job's hash, and so into the hash of every job that needs it
     #[arg(long = "uses-pipeline-value", value_name = "JOB=NAME")]
     pub uses: Vec<String>,
+
+    /// GitHub: what a job's `runs-on` resolved to in this run, by config id, for a job that
+    /// states `runner_platform` (`test="ubuntu-latest"`). It goes into that job's hash, and so
+    /// into the hash of every job that needs it
+    #[arg(long = "runs-on", value_name = "JOB=VALUE")]
+    pub runs_on: Vec<String>,
 }
 
 impl PipelineValueArgs {
     pub fn parse(&self) -> Result<PipelineValues> {
-        PipelineValues::parse(&self.values, &self.uses)
+        PipelineValues::parse(&self.values, &self.uses)?.with_runs_on(&self.runs_on)
     }
 }

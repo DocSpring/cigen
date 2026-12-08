@@ -26,12 +26,21 @@ jobs:
   `PGDATABASE`, `REDIS_URL`, `MYSQL_HOST`/`MYSQL_TCP_PORT`. The `mysql` client logs in from the `~/.my.cnf` the
   module writes, so `mysql -e 'select 1'` works as is. Don't hard-code `localhost` or a port: on GitHub
   the host and port differ between container and runner jobs.
+- Rails with parallel tests (`parallelize`) needs `database_url: false`: a `DATABASE_URL` overrides `database.yml` for
+  every worker, so they'd share one database. `database_url: TEST_DATABASE_URL` puts the URL in another variable; it needs exactly one database, and a name the
+  module or CI already sets is refused.
+- A suite that connects to Redis at `localhost:6379` itself, or picks a Redis database per test worker unless
+  `REDIS_URL` is set: `redis: { version: '7.4', port: default, variables: false }`. `port: default` publishes the
+  service's own port on the runner; `variables: false` sets none of that service's variables.
 - Set a database name or user with `env`, such as `postgres: { version: '17', env: { POSTGRES_DB: app_test } }`.
   Credentials must be letters, digits, `.`, `_` or `-`.
 - On CircleCI, the job needs a container `image` with bash in it (the module waits for the services' ports with bash).
 - Every job that uses a database lists the module itself: naming another job's module service in `services:` is an
-  error. Don't also list the service in the same job's `services:`, or define one of the same name at the top level.
-  Give a second, different Postgres its own `name:`.
+  error. Don't also list the service in the same job's `services:`. Two jobs, or the entries of a `matrix:`
+  (`postgres: '${{ matrix.postgres }}'`), may each run a different version under the same name. Give a second
+  Postgres in one job its own `name:`.
+- Without `POSTGRES_DB`, `DATABASE_URL` names the `postgres` database, which `db:drop` can't drop: set
+  `env: { POSTGRES_DB: app_test }`. An app config with its own `password:` overrides `PGPASSWORD`.
 
-Parameters: `postgres`, `redis`, `mysql`, each a version or `{ version | image, name, env }`. An unknown parameter is
+Parameters: `postgres`, `redis`, `mysql`, each a version or `{ version | image, name, env, credentials, port, variables }`. An unknown parameter is
 an error that names the closest one.

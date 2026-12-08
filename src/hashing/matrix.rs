@@ -7,10 +7,11 @@
 //! A cigen `matrix:` job is generated as one job per entry, each with the entry's values in its
 //! steps and modules. Its hash step passes that entry too, and the job is hashed as that instance
 //! runs it, so changing one entry leaves the other entries' hashes as they were. A job that
-//! needs it hashes every instance the same way, so it reruns when any one of them does.
+//! needs it hashes every instance the same way, so it reruns when any one of them does; a job
+//! that waits for only some instances (`needs: ['build-${{ matrix.arch }}']`) hashes those.
 
-use crate::orchestrator::{job_instances, matrix::describe};
-use crate::schema::{CigenConfig, Job};
+use crate::orchestrator::{ConcreteJob, job_instances, matrix::describe};
+use crate::schema::CigenConfig;
 use anyhow::{Context, Result, bail};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
@@ -38,12 +39,19 @@ pub(super) fn instance_config(
             entries.join(", ")
         );
     };
-    Ok(with_instance(config, job_id, &instance.job))
+    Ok(with_instance(config, job_id, instance))
 }
 
-fn with_instance(config: &CigenConfig, job_id: &str, instance: &Job) -> CigenConfig {
+/// `config` with `job_id` replaced by `instance`, which knows its generated name.
+fn with_instance(config: &CigenConfig, job_id: &str, instance: &ConcreteJob) -> CigenConfig {
     let mut config = config.clone();
-    config.jobs.insert(job_id.to_string(), instance.clone());
+    let mut job = instance.job.clone();
+    job.matrix_instance = Some(instance.instance_id.clone());
+    let source = &config.jobs[job_id];
+    job.matrix_source = Some(Box::new(
+        source.matrix_source.as_deref().unwrap_or(source).clone(),
+    ));
+    config.jobs.insert(job_id.to_string(), job);
     config
 }
 
@@ -61,13 +69,51 @@ pub(super) fn instances_digest(
     let mut hasher = Sha256::new();
     for instance in instances {
         let entry = serde_json::to_string(&instance.matrix_values)?;
-        let digest = hash(&with_instance(config, job_id, &instance.job))
+        let digest = hash(&with_instance(config, job_id, &instance))
             .with_context(|| format!("job `{}`", instance.instance_id))?;
         hasher.update(instance.instance_id.as_bytes());
         hasher.update([0u8]);
         hasher.update(with_matrix_entry(&digest, &entry)?);
     }
     Ok(hasher.finalize().to_vec())
+}
+
+/// The digest of one instance of a cigen `matrix:` job, by the name it's generated as
+/// (`build-amd64`), for a job that waits for it alone: hashed as that instance's own hash step
+/// hashes it, as `instances_digest` hashes each instance. `hash` gets the config with the
+/// instance in place and the instance's job id.
+pub(super) fn instance_digest(
+    config: &CigenConfig,
+    instance_name: &str,
+    hash: impl FnOnce(&CigenConfig, &str) -> Result<Vec<u8>>,
+) -> Result<Vec<u8>> {
+    for (job_id, job) in &config.jobs {
+        if job.matrix.is_none() && job.matrix_source.is_none() {
+            continue;
+        }
+        let instances = job_instances(config, job_id)?;
+        if let Some(instance) = instances
+            .iter()
+            .find(|instance| instance.instance_id == instance_name)
+        {
+            let entry = serde_json::to_string(&instance.matrix_values)?;
+            let digest = hash(&with_instance(config, job_id, instance), job_id)
+                .with_context(|| format!("job `{instance_name}`"))?;
+            return with_matrix_entry(&digest, &entry);
+        }
+    }
+    bail!("`{instance_name}` is neither a job nor an instance of a `matrix:` job")
+}
+
+/// The hash of a GitHub matrix job as one unit, all its entries together: `digest` (the job,
+/// its `strategy` block as written and its needs) marked as a unit, so it never equals the hash
+/// of any one entry, or of a job with the same digest and no matrix. The planner looks the
+/// matrix's pass up under it, and the gate records it only when every entry succeeded.
+pub fn unit_hash(digest: &[u8]) -> Vec<u8> {
+    let mut hasher = Sha256::new();
+    hasher.update(digest);
+    hasher.update(b"\0matrix-unit\0");
+    hasher.finalize().to_vec()
 }
 
 /// `digest` with the matrix entry mixed in. The entry is JSON, compared with its keys sorted, so

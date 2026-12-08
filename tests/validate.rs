@@ -80,7 +80,14 @@ fn json_errors_carry_file_path_message_and_suggestion_as_fields() {
 fn a_valid_config_passes() {
     let dir = broken_project();
     let jobs = dir.path().join(".cigen/workflows/ci/jobs");
-    write(&jobs.join("lint.yml"), "steps:\n  - run: cargo clippy\n");
+    // `lint` and `build` have inputs, so `test`, which needs them, can skip: a need that always
+    // runs would give a `job_never_skips` warning.
+    for job in ["lint", "build"] {
+        write(
+            &jobs.join(format!("{job}.yml")),
+            "inputs: ['@rust']\nsteps:\n  - run: cargo clippy\n",
+        );
+    }
     write(
         &jobs.join("test.yml"),
         "needs: [lint, build]\ninputs: ['@rust']\nsteps:\n  - run: cargo test\n",
@@ -89,7 +96,7 @@ fn a_valid_config_passes() {
     assert!(success);
     assert_eq!(
         report,
-        serde_json::json!({ "valid": true, "config": ".cigen", "errors": [] })
+        serde_json::json!({ "valid": true, "config": ".cigen", "errors": [], "warnings": [] })
     );
 
     let output = support::cigen()

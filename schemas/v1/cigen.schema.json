@@ -13,6 +13,17 @@
       ],
       "default": null
     },
+    "act": {
+      "description": "Settings for running the generated GitHub workflows with `act`: `{ node: true }` adds a\nstep that installs Node for actions, under `act` only",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ActConfig"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "cigen_install": {
       "description": "How generated workflows get cigen onto the runner: `release` (the default) or\n`{ job: <id> }`",
       "$ref": "#/$defs/CigenInstall"
@@ -34,6 +45,13 @@
       },
       "default": {}
     },
+    "flags": {
+      "description": "Commit flags: a text in the built commit's subject that makes more run, by name:\n`{ run_all: { subject: '[run all]', effect: rerun } }`",
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/FlagConfig"
+      }
+    },
     "github": {
       "description": "Top-level keys passed untouched to GitHub Actions",
       "type": [
@@ -47,10 +65,7 @@
       "description": "Named groups of inputs. Jobs and other groups reference them as `@name`.",
       "type": "object",
       "additionalProperties": {
-        "type": "array",
-        "items": {
-          "type": "string"
-        }
+        "$ref": "#/$defs/InputList"
       },
       "default": {}
     },
@@ -59,6 +74,17 @@
       "anyOf": [
         {
           "$ref": "#/$defs/PassStoreConfig"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "planner": {
+      "description": "The planner's and the gate's settings for every `skip: planner` workflow, which a\nworkflow's own `planner:` replaces: `{ runs_on: <label or labels> }`",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/PlannerConfig"
         },
         {
           "type": "null"
@@ -83,6 +109,22 @@
       "additionalProperties": true,
       "default": {}
     },
+    "templates": {
+      "description": "Job templates, by name: settings several jobs share, which a job takes with `extends:`",
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/JobTemplate"
+      },
+      "default": {}
+    },
+    "unclaimed": {
+      "description": "Globs of tracked files no job needs as an input, on purpose (a README, docs, generated\nCI config): `cigen unclaimed` doesn't report them. Hashes don't change with it.",
+      "type": "array",
+      "default": [],
+      "items": {
+        "type": "string"
+      }
+    },
     "workflows": {
       "description": "Workflows, by name",
       "type": "object",
@@ -94,6 +136,25 @@
   },
   "additionalProperties": false,
   "$defs": {
+    "ActConfig": {
+      "description": "Settings for running the generated GitHub workflows locally with `act`.",
+      "type": "object",
+      "properties": {
+        "node": {
+          "description": "Give each job that skips, downloads an artifact or uses one of a fixed list of `actions/*`\nJavaScript actions (`is_node_action` in the GitHub provider) a step that installs Node, run only under `act`\n(`env.ACT`), for a job image without Node. GitHub's runners provide Node to actions\nthemselves, so it's off by default.",
+          "type": "boolean",
+          "default": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "AllModules": {
+      "description": "The word `all`.",
+      "type": "string",
+      "enum": [
+        "all"
+      ]
+    },
     "Artifact": {
       "description": "Artifact definition",
       "type": "object",
@@ -201,6 +262,90 @@
         }
       ]
     },
+    "FlagConfig": {
+      "description": "One commit flag.",
+      "type": "object",
+      "properties": {
+        "effect": {
+          "description": "What the flag does besides switching on the jobs that wait for it: `rerun` runs every\njob, as `skip_cache` does, and still records their passes",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FlagEffect"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "forks": {
+          "description": "Whether a pull request from a fork may set the flag. Off by default, so a fork's author\ncan't make the pipeline run more than its defaults",
+          "type": "boolean"
+        },
+        "subject": {
+          "description": "The text that sets the flag when the commit's subject contains it, matched literally\nand with case (`[run all]`)",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "subject"
+      ]
+    },
+    "FlagEffect": {
+      "description": "What a flag does to the whole pipeline.",
+      "oneOf": [
+        {
+          "description": "Every job runs, whatever passed before, and records its pass",
+          "type": "string",
+          "const": "rerun"
+        }
+      ]
+    },
+    "IncludeExclude": {
+      "description": "`{ include: [...], exclude: [...] }`.",
+      "type": "object",
+      "properties": {
+        "exclude": {
+          "description": "Globs whose files are left out of what `include` matches. They never remove a file the\njob's steps name or a module adds. An exclude is your promise that the job doesn't read\nthose files at run time.",
+          "type": [
+            "array",
+            "null"
+          ],
+          "default": null,
+          "items": {
+            "type": "string"
+          }
+        },
+        "include": {
+          "description": "Globs and `@group` references, as in the list form.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "include"
+      ]
+    },
+    "InputList": {
+      "description": "A glob, a list of globs and `@group` references, or a mapping of `include` and `exclude`.",
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        {
+          "$ref": "#/$defs/IncludeExclude"
+        }
+      ]
+    },
     "InstallJob": {
       "type": "object",
       "properties": {
@@ -224,6 +369,14 @@
       "description": "A job, as written in a config. Unknown keys are errors; settings only one provider\nunderstands go in its `github:` or `circleci:` block.",
       "type": "object",
       "properties": {
+        "after": {
+          "description": "Jobs that must succeed first (or have passed before), from which the job consumes nothing:\nno outputs, artifacts, caches or workspace. Generated like `needs`, and still in the\njob's hash, but a planned run may skip one while this job runs. Loading adds them to\n`needs` as well, so everything that waits on `needs` waits on them.",
+          "$ref": "#/$defs/OneOrMany"
+        },
+        "always_run": {
+          "description": "Run on every push, even when nothing the job hashes changed: it never skips on a pass,\nand never records one. It isn't in the job's hash, so the jobs that need it still skip\non theirs. Under the planner it also runs the jobs it `needs` (not those only in its\n`after`). It doesn't run after a failure: a job it needs that fails still stops it.",
+          "type": "boolean"
+        },
         "artifacts": {
           "description": "Artifacts to store",
           "type": "array",
@@ -238,7 +391,9 @@
             "object",
             "null"
           ],
-          "additionalProperties": true,
+          "additionalProperties": {
+            "$ref": "#/$defs/PassedOnValue"
+          },
           "default": null
         },
         "circleci": {
@@ -247,7 +402,9 @@
             "object",
             "null"
           ],
-          "additionalProperties": true
+          "additionalProperties": {
+            "$ref": "#/$defs/PassedOnValue"
+          }
         },
         "env": {
           "description": "Environment variables: text, numbers or booleans, each passed on as text",
@@ -257,13 +414,19 @@
           },
           "default": {}
         },
+        "extends": {
+          "description": "Job templates (top-level `templates:`) whose settings the job starts from, in order: a\nlater one's value wins, and the job's own wins over all of them. Loading merges them in,\nso the job is hashed as merged; the names alone aren't hashed.",
+          "$ref": "#/$defs/OneOrMany"
+        },
         "github": {
           "description": "Keys passed untouched to the GitHub Actions job",
           "type": [
             "object",
             "null"
           ],
-          "additionalProperties": true
+          "additionalProperties": {
+            "$ref": "#/$defs/PassedOnValue"
+          }
         },
         "image": {
           "description": "Docker image or runner label (e.g. \"rust:latest\", \"ubuntu-latest\")",
@@ -271,8 +434,8 @@
           "default": "ubuntu-latest"
         },
         "inputs": {
-          "description": "What the job's result depends on: globs, or `@group` references to `input_groups`",
-          "$ref": "#/$defs/OneOrMany"
+          "description": "What the job's result depends on: globs, or `@group` references to `input_groups`, or\n`{ include: [...], exclude: [...] }`",
+          "$ref": "#/$defs/InputList"
         },
         "matrix": {
           "description": "Matrix build configuration",
@@ -297,6 +460,17 @@
           "description": "Jobs that must finish first",
           "$ref": "#/$defs/OneOrMany",
           "default": []
+        },
+        "run_if_flag": {
+          "description": "Commit flags the job waits for: it runs only when the commit sets one of them, and is\nleft out of the pipeline otherwise",
+          "$ref": "#/$defs/OneOrMany"
+        },
+        "runner_platform": {
+          "description": "GitHub only: the platform a job runs on when cigen can't resolve its `runs-on`, which is an\nexpression (`${{ fromJSON(vars.RUNNER || '\"ubuntu-latest\"') }}`): `linux`, `macos` or\n`windows`, optionally with `-x64` or `-arm64` (`linux-x64`). The planner then plans the job,\nand it can take `cigen_install`'s build, as it would with a label naming that platform.",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "services": {
           "description": "Service containers, by name from the top-level `services`",
@@ -324,6 +498,14 @@
           "items": {
             "$ref": "#/$defs/Step"
           }
+        },
+        "toolchains": {
+          "description": "The toolchains this job uses, each one of go, java, node, php, python, ruby, rust,\nterraform. The job then hashes the lockfiles and pins of only these, its modules' and\nthose whose commands its steps name. You vouch for the list: if a script, hook, alias or\ntool the job runs uses another toolchain (a package script that runs `cargo`), the job\nskips when that toolchain's lockfile changes. Without the key a job hashes every\ntoolchain's.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1
         }
       },
       "additionalProperties": false
@@ -353,6 +535,122 @@
         }
       ]
     },
+    "JobTemplate": {
+      "description": "A job template: the job settings it shares. `needs`, `matrix` and `steps` stay in each job.",
+      "type": "object",
+      "properties": {
+        "after": {
+          "description": "Jobs it runs after, added to the job's own",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/OneOrMany"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "always_run": {
+          "description": "Run on every push",
+          "type": "boolean"
+        },
+        "artifacts": {
+          "description": "Artifacts: set in one place only (the template or the job)",
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "$ref": "#/$defs/Artifact"
+          }
+        },
+        "checkout": {
+          "description": "Checkout overrides, merged by key",
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": {
+            "$ref": "#/$defs/PassedOnValue"
+          }
+        },
+        "circleci": {
+          "description": "Keys passed to the CircleCI job, merged by key",
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": {
+            "$ref": "#/$defs/PassedOnValue"
+          }
+        },
+        "env": {
+          "description": "Environment variables, merged by name: a job's own (or a later template's) value wins",
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": {
+            "$ref": "#/$defs/EnvValue"
+          }
+        },
+        "github": {
+          "description": "Keys passed to the GitHub Actions job, merged by key",
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": {
+            "$ref": "#/$defs/PassedOnValue"
+          }
+        },
+        "image": {
+          "description": "The image or runner label, which the job's own replaces",
+          "type": "string"
+        },
+        "inputs": {
+          "description": "Inputs every job that extends it hashes, added to the job's own",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/OneOrMany"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "modules": {
+          "description": "Modules: set in one place only (the template or the job)",
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "$ref": "#/$defs/ModuleUse"
+          }
+        },
+        "runner_platform": {
+          "description": "GitHub only: the platform when `runs-on` is an expression",
+          "type": "string"
+        },
+        "services": {
+          "description": "Service containers, added to the job's own",
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          }
+        },
+        "skip": {
+          "description": "`in_job` takes the job out of its workflow's planner",
+          "$ref": "#/$defs/SkipMode"
+        }
+      },
+      "additionalProperties": false,
+      "minProperties": 1
+    },
     "MatrixScalar": {
       "description": "One matrix value: a string, a boolean or a number, kept as written so an expression compares\nit as a provider matrix would (`!matrix.experimental` with `false` is true).",
       "anyOf": [
@@ -369,6 +667,22 @@
         },
         {
           "type": "string"
+        }
+      ]
+    },
+    "ModulePlacement": {
+      "description": "The modules a `- modules:` step places: every module the job lists, or the ones named.",
+      "anyOf": [
+        {
+          "description": "`all`: every module the job lists",
+          "$ref": "#/$defs/AllModules"
+        },
+        {
+          "description": "The modules to place here, by name",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
         }
       ]
     },
@@ -396,11 +710,20 @@
                 "null"
               ],
               "properties": {
+                "manifest_key": {
+                  "description": "GitHub, with `remote`: kache-action's `manifest-key`, the name of the manifest of what the job compiled, which the next run prefetches; it also turns on kache-action's sharded prefetch and upload (default: none: kache-action's own)"
+                },
+                "remote": {
+                  "description": "an S3-compatible bucket kache shares compiles through: `bucket`, and optionally `region` (`us-east-1`), `endpoint` (`https://` only) and `prefix` (`artifacts`); on GitHub each may be `${{ vars.NAME }}` or `${{ secrets.NAME }}`, and `access_key_secret` and `secret_key_secret` name the secrets holding the keys (`KACHE_S3_ACCESS_KEY`, `KACHE_S3_SECRET_KEY`) (default: none: the store is kept in the CI provider's cache)"
+                },
                 "save_branch": {
                   "description": "the only branch that saves the kache store; other branches read it (default: `main`)"
                 },
                 "version": {
                   "description": "a kache release, such as `2.5.0` (default: the release the module pins (`2.5.0`))"
+                },
+                "write_environment": {
+                  "description": "GitHub: the environment holding the remote's write keys, named only on a push to `save_branch`; `null` names none (default: `kache-write`, when `remote` is set)"
                 }
               },
               "additionalProperties": false
@@ -447,7 +770,7 @@
                   "description": "the directory whose `package.json` depends on Playwright (default: `.`)"
                 },
                 "save_branch": {
-                  "description": "the only branch that saves the `.deb` cache; other branches read it (default: `main`)"
+                  "description": "the branch whose caches other branches fall back to; on GitHub the only one that saves the `.deb` cache (default: `main`)"
                 },
                 "system_deps": {
                   "description": "install the system packages the browsers need (`--with-deps`) (default: `true`)"
@@ -468,6 +791,9 @@
                 "install": {
                   "description": "run `bundle install` with the lockfile frozen (default: `true`)"
                 },
+                "only": {
+                  "description": "install only these Bundler groups (`BUNDLE_ONLY`), such as `[default, test]`; not with `with` or `without` (default: `[]`)"
+                },
                 "path": {
                   "description": "the directory holding the `Gemfile` (default: `.`)"
                 },
@@ -476,6 +802,9 @@
                 },
                 "version": {
                   "description": "a Ruby version (`3.4.1`, `3.4`, `jruby-9.4`), or `preinstalled` for the Ruby the image or runner already has (default: what `.ruby-version` or `.tool-versions` in `path` or the nearest folder above it says, else an error)"
+                },
+                "with": {
+                  "description": "optional Bundler groups to install too (`BUNDLE_WITH`), such as `[pam_authentication]` (default: `[]`)"
                 },
                 "without": {
                   "description": "Bundler groups to leave out (`BUNDLE_WITHOUT`), such as `[development]` (default: `[]`)"
@@ -515,14 +844,17 @@
                 "null"
               ],
               "properties": {
+                "database_url": {
+                  "description": "the variable the database's URL goes in, or `false` for none (Rails' parallel tests name a database per worker) (default: DATABASE_URL)"
+                },
                 "mysql": {
-                  "description": "a version (the official image's tag), or `{ version | image, name, env }` (default: none)"
+                  "description": "a version (the official image's tag), or `{ version | image, name, env, credentials, port, variables }` (default: none)"
                 },
                 "postgres": {
-                  "description": "a version (the official image's tag), or `{ version | image, name, env }` (default: none)"
+                  "description": "a version (the official image's tag), or `{ version | image, name, env, credentials, port, variables }` (default: none)"
                 },
                 "redis": {
-                  "description": "a version (the official image's tag), or `{ version | image, name, env }` (default: none)"
+                  "description": "a version (the official image's tag), or `{ version | image, name, env, credentials, port, variables }` (default: none)"
                 }
               },
               "additionalProperties": false
@@ -549,7 +881,7 @@
       ]
     },
     "PassStoreConfig": {
-      "description": "An HTTP pass-record store (DIRECTION.md, \"The protocol\"), such as VisualCI's, in place of\nthe GitHub Actions cache. Used by workflows with `skip: planner` on GitHub Actions.",
+      "description": "Where `skip: planner` workflows on GitHub Actions keep their passes, in place of the GitHub\nActions cache: an HTTP pass-record store (`url`, DIRECTION.md \"The protocol\"), such as\nVisualCI's, or an S3-compatible bucket (`s3`). Exactly one of the two.",
       "type": "object",
       "properties": {
         "generation": {
@@ -559,14 +891,45 @@
           "default": 0,
           "minimum": 0
         },
+        "s3": {
+          "description": "An S3-compatible bucket (AWS S3, Cloudflare R2, MinIO)",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/S3PassStoreConfig"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "url": {
-          "description": "The store's base URL (`https://…`): the protocol's paths are relative to it",
-          "type": "string"
+          "description": "The HTTP store's base URL (`https://…`): the protocol's paths are relative to it",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "PassedOnValue": {
+      "description": "Passed on as written: any value but empty (null)",
+      "not": {
+        "type": "null"
+      }
+    },
+    "PlannerConfig": {
+      "description": "The planner's and the gate's settings, at the top level (every workflow) or on a workflow.",
+      "type": "object",
+      "properties": {
+        "runs_on": {
+          "description": "The runner both the planner and the gate run on, as GitHub's `runs-on` takes it: one\nlabel (`ubuntu-24.04-arm`, a larger or third-party runner's) or a list of labels a\nself-hosted runner must all have (`[self-hosted, linux]`). A Linux runner; the default is\n`ubuntu-latest`.",
+          "$ref": "#/$defs/RunnerLabels"
         }
       },
       "additionalProperties": false,
       "required": [
-        "url"
+        "runs_on"
       ]
     },
     "ProviderName": {
@@ -586,6 +949,20 @@
           "type": "array",
           "items": {
             "$ref": "#/$defs/ProviderName"
+          }
+        }
+      ]
+    },
+    "PullRequests": {
+      "description": "`pull_requests: true`, or the base branches' patterns.",
+      "anyOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "array",
+          "items": {
+            "type": "string"
           }
         }
       ]
@@ -706,6 +1083,66 @@
         "command"
       ]
     },
+    "RunnerLabels": {
+      "description": "One runner label or a list of them, as written.",
+      "anyOf": [
+        {
+          "description": "One runner label",
+          "type": "string"
+        },
+        {
+          "description": "Labels a self-hosted runner must all have",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      ]
+    },
+    "S3PassStoreConfig": {
+      "description": "An S3-compatible bucket of passes: one object per pass. The repository's secrets\n`CIGEN_S3_ACCESS_KEY_ID` and `CIGEN_S3_SECRET_ACCESS_KEY` hold a key that may only read;\n`write_environment`'s secrets of the same names hold a key that may write, and only a push to\na trusted branch names that environment.",
+      "type": "object",
+      "properties": {
+        "bucket": {
+          "type": "string"
+        },
+        "endpoint": {
+          "description": "The S3 API's base URL (`https://<account>.r2.cloudflarestorage.com`); AWS's regional\nendpoint when left out",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "prefix": {
+          "description": "Put before every pass's key (`ci/`); the bucket's root when left out",
+          "type": "string"
+        },
+        "region": {
+          "description": "The bucket's region: `auto` for Cloudflare R2",
+          "type": "string"
+        },
+        "trusted_branches": {
+          "description": "The branches whose pushes record passes; the repository's default branch when left out",
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          }
+        },
+        "write_environment": {
+          "description": "The GitHub environment holding the write key: its deployment branches must be the\ntrusted branches. Never `null`: the write key never goes in repository secrets",
+          "type": "string",
+          "default": "cigen-pass-write"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "bucket",
+        "region"
+      ]
+    },
     "SaveCacheDefinition": {
       "description": "save_cache step options",
       "type": "object",
@@ -733,6 +1170,25 @@
         }
       },
       "additionalProperties": true
+    },
+    "Schedule": {
+      "description": "One scheduled run.",
+      "type": "object",
+      "properties": {
+        "cron": {
+          "description": "When it runs, as five cron fields in UTC: `\"0 3 * * *\"`",
+          "type": "string"
+        },
+        "name": {
+          "description": "The schedule's name: a CircleCI schedule of this name starts the workflow",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "cron"
+      ]
     },
     "SkipMode": {
       "description": "How a workflow's jobs skip work that already passed. GitHub Actions only.",
@@ -803,9 +1259,70 @@
           ]
         },
         {
+          "description": "Where the job's modules put their steps: `- modules: [ruby]` or `- modules: all`. Only in\na job's own `steps:`; generation replaces it with the modules' steps.",
+          "type": "object",
+          "properties": {
+            "modules": {
+              "$ref": "#/$defs/ModulePlacement"
+            }
+          },
+          "required": [
+            "modules"
+          ]
+        },
+        {
           "description": "Any other step type (a command, or a provider-specific step) - preserved as raw YAML value"
         }
       ]
+    },
+    "Triggers": {
+      "description": "What starts the workflow. Without it, each provider's default applies (on GitHub Actions,\npull requests, pushes to `main` and merge queues).",
+      "type": "object",
+      "properties": {
+        "manual": {
+          "description": "Runs started by hand (GitHub's `workflow_dispatch`)",
+          "type": "boolean"
+        },
+        "pull_requests": {
+          "description": "Pull requests (and merge queues): `true` for any base branch, or patterns the base branch\nmust match",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PullRequests"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "pushes": {
+          "description": "Pushes to branches these patterns select, in order: `[main, 'release/**', '!release/old']`",
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          }
+        },
+        "schedules": {
+          "description": "Scheduled runs, each with a name and a five-field cron schedule (UTC)",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Schedule"
+          }
+        },
+        "tags": {
+          "description": "Pushes of tags these patterns select, in order: `['v*']`",
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false
     },
     "UsesStep": {
       "description": "A provider's own reference, such as a GitHub action (`uses: actions/checkout@v7`), passed\nthrough. Modules are listed under a job's `modules:`, never here.",
@@ -919,6 +1436,17 @@
           },
           "default": {}
         },
+        "planner": {
+          "description": "With `skip: planner`, the planner's and the gate's settings, in place of the top-level\n`planner:`: `{ runs_on: <label or labels> }`",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PlannerConfig"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "run_when": {
           "description": "Conditions that decide whether the workflow runs",
           "type": "array",
@@ -926,6 +1454,17 @@
           "items": {
             "$ref": "#/$defs/WorkflowCondition"
           }
+        },
+        "runs_on": {
+          "description": "The runner of each job in the workflow that names none of its own, as GitHub's `runs-on`\ntakes it: one label or a list of labels. A job with a runner label in `image:` or a\n`runs-on` in its `github:` block keeps its own; a job with a container `image:` runs that\ncontainer on it. GitHub Actions only; without it, such a job runs on `ubuntu-latest`",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RunnerLabels"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "skip": {
           "description": "How its jobs skip work that already passed: `in_job` (the default) or `planner`",
@@ -952,6 +1491,17 @@
           "items": {
             "$ref": "#/$defs/StageDefinition"
           }
+        },
+        "triggers": {
+          "description": "What starts the workflow, on every provider: `pushes`, `tags`, `pull_requests`,\n`schedules` and `manual`. Can't be set with an `on` in the workflow's `github:` block",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Triggers"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "additionalProperties": false

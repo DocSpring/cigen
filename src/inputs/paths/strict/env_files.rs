@@ -1,0 +1,172 @@
+//! Writes to the files that change later steps: `$GITHUB_ENV` sets their environment, and
+//! `$BASH_ENV` holds a script bash sources before each of them (on CircleCI, before each step).
+//! The grammar accepts one shape only: `echo LINE >> "$GITHUB_ENV"` (or `$BASH_ENV`), where
+//! LINE sets a variable that can't change how a later script runs or where it goes, to a value
+//! whose only expansions are directories the runner sets. Any other mention of either file is
+//! refused, so a write cigen can't read never leaves a later step's moves unseen.
+
+use super::Refusal;
+use super::checks::{DIRECTORY_VARIABLES, STARTUP_VARIABLES};
+use super::lex::Word;
+use super::path_var;
+use super::wrappers;
+
+/// The files, by the variable that names them.
+pub(super) const ENV_FILES: &[&str] = &["GITHUB_ENV", "GITHUB_PATH", "BASH_ENV"];
+
+/// Variables a value may expand: directories the runner sets before the step starts.
+const RUNNER_DIRECTORIES: &[&str] = &["PWD", "GITHUB_WORKSPACE", "HOME", "RUNNER_TEMP"];
+
+const REFUSED: &str = "a write to `$GITHUB_ENV`, `$GITHUB_PATH` or `$BASH_ENV` cigen can't read";
+
+/// Whether `text` names one of the files.
+pub(super) fn mentions(text: &str) -> bool {
+    ENV_FILES.iter().any(|file| text.contains(file))
+}
+
+/// Checks a simple command (`words`, redirection `targets`) that mentions one of the files.
+pub(super) fn check(
+    words: &[Word],
+    targets: &[String],
+    at: usize,
+    rooted: &dyn Fn(&str) -> String,
+) -> Result<(), Refusal> {
+    let file = targets.iter().find_map(|target| {
+        ENV_FILES
+            .iter()
+            .find(|file| [format!("${file}"), format!("${{{file}}}")].contains(target))
+    });
+    let others_mention = targets.iter().filter(|target| mentions(target)).count() > 1
+        || words.iter().any(|word| mentions(&word.text));
+    let (Some(file), false) = (file, others_mention) else {
+        return Err((REFUSED, at));
+    };
+    let [echo, args @ ..] = words else {
+        return Err((REFUSED, at));
+    };
+    let options = args.iter().any(|word| word.text.starts_with('-'));
+    if echo.text != "echo" || !echo.literal || args.is_empty() || options {
+        return Err((REFUSED, at));
+    }
+    let line = args
+        .iter()
+        .map(|word| word.text.as_str())
+        .collect::<Vec<_>>()
+        .join(" ");
+    // A line of `$GITHUB_PATH` is a directory put in front of later steps' `PATH`.
+    if *file == "GITHUB_PATH" {
+        return match path_var::safe(&line, true, rooted) {
+            true => Ok(()),
+            false => Err((REFUSED, at)),
+        };
+    }
+    // Only a script bash sources needs `export`, and reads quotes.
+    let sourced = *file == "BASH_ENV";
+    let assignment = match line.strip_prefix("export ") {
+        Some(rest) if sourced => rest,
+        _ => line.as_str(),
+    };
+    // `export PATH=…` in the sourced script reads like a `PATH` change in the step.
+    let path = match assignment.split_once('=') {
+        Some(("PATH", value)) => path_var::safe(value, false, rooted),
+        // A program another one runs must be outside the project too.
+        Some((name, value)) => {
+            wrappers::exported_safe(name, value, rooted) && safe_assignment(assignment, sourced)
+        }
+        None => false,
+    };
+    if path { Ok(()) } else { Err((REFUSED, at)) }
+}
+
+/// `NAME=VALUE`, where NAME is neither a startup nor a directory variable and VALUE is plain
+/// text and runner directories (in double quotes, when `quotes`).
+fn safe_assignment(text: &str, quotes: bool) -> bool {
+    let Some((name, value)) = text.split_once('=') else {
+        return false;
+    };
+    let named = !name.is_empty()
+        && !name.starts_with(|c: char| c.is_ascii_digit())
+        && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
+    if !named || STARTUP_VARIABLES.contains(&name) || DIRECTORY_VARIABLES.contains(&name) {
+        return false;
+    }
+    let value = match value.strip_prefix('"').and_then(|v| v.strip_suffix('"')) {
+        Some(inner) if quotes => inner,
+        _ => value,
+    };
+    plain_value(value)
+}
+
+/// Letters, digits, `_-./:@+,%`, and `$NAME` or `${NAME}` for a runner directory.
+fn plain_value(value: &str) -> bool {
+    let mut rest = value;
+    while let Some(c) = rest.chars().next() {
+        if c == '$' {
+            let after = &rest[1..];
+            let (name, length) = match after.strip_prefix('{') {
+                Some(inner) => match inner.find('}') {
+                    Some(close) => (&inner[..close], close + 2),
+                    None => return false,
+                },
+                None => {
+                    let length = after
+                        .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+                        .unwrap_or(after.len());
+                    (&after[..length], length)
+                }
+            };
+            if !RUNNER_DIRECTORIES.contains(&name) {
+                return false;
+            }
+            rest = &after[length..];
+        } else if c.is_ascii_alphanumeric() || "_-./:@+,%".contains(c) {
+            rest = &rest[1..];
+        } else {
+            return false;
+        }
+    }
+    true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::safe_assignment;
+
+    #[test]
+    fn only_plain_values_of_harmless_variables_are_safe() {
+        for safe in [
+            "BUNDLE_PATH=$PWD/vendor/bundle",
+            "CACHE=${HOME}/.cache/x",
+            "TOOL=$RUNNER_TEMP/tool",
+            "X=1.2.3",
+        ] {
+            assert!(safe_assignment(safe, false), "{safe}");
+        }
+        assert!(safe_assignment("KACHE_DIR=\"$HOME/.cache/kache\"", true));
+        for unsafe_ in [
+            "BASH_ENV=tools/env.sh",
+            "ENV=x",
+            "PROMPT_COMMAND=cd",
+            "SHELLOPTS=x",
+            "CDPATH=tools",
+            "HOME=tools",
+            "PATH=$HOME/bin:$PATH",
+            "X=$OTHER",
+            "X=$(cd ..)",
+            "X=`pwd`",
+            "X=a b",
+            "X=a;cd ..",
+            "X=a\\nENV=b",
+            "X=${HOME:-x}",
+            "=x",
+            "1X=x",
+            "X",
+        ] {
+            assert!(!safe_assignment(unsafe_, true), "{unsafe_}");
+        }
+        assert!(
+            !safe_assignment("X=\"$HOME\"", false),
+            "quotes only where sourced"
+        );
+    }
+}

@@ -1,7 +1,11 @@
+import { postPath, posts } from "./blog";
+import { caseStudies, caseStudyPath } from "./case-studies";
+import { comparePath, comparisons } from "./compare";
 import { BASE_PATH, docMarkdown, orderedDocs, sections } from "./docs";
+import { markdownPath } from "./markdown";
 
 const SUMMARY =
-  "cigen compiles one strict CI config (cigen.yml, or the same document split under .cigen/) into native GitHub Actions workflows and CircleCI config, and skips jobs whose inputs already passed.";
+  "cigen generates native GitHub Actions workflows and CircleCI config from one small, strict config (cigen.yml, or the same document split under .cigen/), with modules for toolchains, caches and services, and skips jobs whose inputs already passed.";
 
 /** An absolute URL on the site, for files agents fetch. */
 export function absolute(site: URL | undefined, path: string): string {
@@ -29,6 +33,40 @@ export async function llmsIndex(site: URL | undefined): Promise<string> {
           `- [${doc.data.title}](${absolute(site, `/docs/${id}.md`)}): ${doc.data.description}`
         );
       }
+    }
+    lines.push("");
+  }
+  const pages: [
+    string,
+    { title: string; path: string; description: string }[],
+  ][] = [
+    [
+      "Blog",
+      (await posts()).map((post) => ({ ...post.data, path: postPath(post) })),
+    ],
+    [
+      "Comparisons",
+      (await comparisons()).map((entry) => ({
+        ...entry.data,
+        path: comparePath(entry),
+      })),
+    ],
+    [
+      "Case studies",
+      (await caseStudies()).map((study) => ({
+        ...study.data,
+        path: caseStudyPath(study),
+      })),
+    ],
+  ];
+  for (const [title, entries] of pages) {
+    if (entries.length === 0) {
+      continue;
+    }
+    lines.push(`## ${title}`, "");
+    for (const entry of entries) {
+      const md = absolute(site, markdownPath(entry.path));
+      lines.push(`- [${entry.title}](${md}): ${entry.description}`);
     }
     lines.push("");
   }

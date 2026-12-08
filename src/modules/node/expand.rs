@@ -8,9 +8,9 @@ use serde_yaml::Value;
 use std::collections::BTreeMap;
 
 /// `actions/setup-node` v7.2.0.
-pub const SETUP_NODE: &str = "actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce";
+pub const SETUP_NODE: &str = crate::actions::SETUP_NODE;
 /// `pnpm/action-setup` v6.1.1.
-pub const PNPM_SETUP: &str = "pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115";
+pub const PNPM_SETUP: &str = crate::actions::PNPM;
 /// Corepack, installed with npm when the Node in use doesn't bundle it (Node 25 and later).
 pub const COREPACK: &str = "corepack@0.36.0";
 

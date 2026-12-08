@@ -31,10 +31,21 @@ pub struct JobHash {
     pub runs_matrix: bool,
     /// The matrix entry hashed in (`--matrix`), with its keys sorted
     pub matrix_entry: Option<serde_json::Value>,
+    /// For an entry of GitHub's own matrix, the job's hash without the entry: the hash the
+    /// planner looks the whole matrix's pass up under (`cigen hash --unit-output`)
+    #[serde(skip)]
+    pub unit_hash: Option<String>,
     /// The pipeline values the job uses, hashed in (`--pipeline-value`)
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub pipeline_values: BTreeMap<String, String>,
     pub hash: String,
+    /// The settings the job's templates touched, and where each came from
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub templates: Vec<crate::schema::TemplateOrigin>,
+    /// Why the job never skips, though it has a hash: it gets no skip flow (`cigen::skip_flow`),
+    /// so it runs on every commit.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub always_runs: Option<String>,
     /// The exact Node release each Node version resolved to (`22` → `22.12.0`), which the
     /// planner hands the job. `cigen explain` names it in `also_hashed`.
     #[serde(skip)]
@@ -47,6 +58,26 @@ pub struct JobHash {
     /// jobs it needs run in or beside: their digests were resolved, and can move.
     #[serde(skip)]
     pub image_tags: Vec<String>,
+    /// The actions by tag or branch (`actions/setup-node@v4`), not commit, that the job and the
+    /// jobs it needs use: their commits were resolved, and can move.
+    #[serde(skip)]
+    pub action_tags: Vec<String>,
+    /// What in the job's hash, or a needed job's, is used once, as `explain` describes it: a
+    /// hash holding one never matches a pass, so the job never skips.
+    #[serde(skip)]
+    pub used_once: Vec<String>,
+    /// The checksum each Rust channel resolved to while hashing the job, its needed jobs'
+    /// included (`stable` → sha256), which the planner hands the job (`CIGEN_RUST_CHANNELS`).
+    #[serde(skip)]
+    pub rust_channels: std::collections::BTreeMap<String, String>,
+    /// The job's own Rust channels among them: the toolchains it installs, which
+    /// `cigen check-toolchains` compares with what rustup installed before the job records.
+    #[serde(skip)]
+    pub own_rust_channels: std::collections::BTreeMap<String, String>,
+    /// The commit each action's tag or branch resolved to, its needed jobs' included
+    /// (`actions/setup-node@v4` → commit), which the planner hands the job (`CIGEN_ACTION_REFS`).
+    #[serde(skip)]
+    pub action_refs: std::collections::BTreeMap<String, String>,
 }
 
 /// One entry of a job's `inputs`.
@@ -63,6 +94,31 @@ pub struct PatternFiles {
     pub pattern: String,
     /// Files relative to the project root, sorted
     pub files: Vec<String>,
+    /// Submodules it counts, each by the commit it's pinned to, sorted
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub submodules: Vec<Submodule>,
+    /// The excludes that apply to it, each with the files it took out of `files` and
+    /// `submodules` (#346)
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub excluded: Vec<ExcludedFiles>,
+}
+
+/// An exclude and what it removed from a pattern's files.
+#[derive(Debug, Clone, Serialize)]
+pub struct ExcludedFiles {
+    pub pattern: String,
+    /// The list it was written in: `@<group>`, or `inputs` for the job's own
+    pub from: String,
+    /// Files and submodule paths it removed, sorted
+    pub files: Vec<String>,
+}
+
+/// A submodule an input counts: its path relative to the project root, and the commit the
+/// index pins it to.
+#[derive(Debug, Clone, Serialize)]
+pub struct Submodule {
+    pub path: String,
+    pub pin: String,
 }
 
 #[derive(Debug, Serialize)]
@@ -73,6 +129,9 @@ pub struct DerivedInputs {
     pub files: Vec<DerivedFile>,
     /// Patterns of tracked files: those the job's modules contribute, and every `package.json`
     pub patterns: Vec<DerivedPattern>,
+    /// For a job that lists `toolchains`: each toolchain, whether the job hashes its lockfiles and pins, and why
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub toolchains: Vec<crate::inputs::narrow::Choice>,
 }
 
 #[derive(Debug, Serialize)]
@@ -82,6 +141,14 @@ pub struct DerivedPattern {
     pub reason: &'static str,
     /// Files relative to the project root, sorted
     pub files: Vec<String>,
+    /// Submodules it names itself, each by its pin: a pattern cigen adds never reaches inside
+    /// one
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub submodules: Vec<Submodule>,
+    /// The job's modules, for a pattern from a module: explain names them beside a file an
+    /// exclude covers but can't remove (#346). Not in the JSON.
+    #[serde(skip)]
+    pub modules: Vec<String>,
 }
 
 impl DerivedPattern {
@@ -95,6 +162,8 @@ impl DerivedPattern {
             pattern: found.pattern,
             reason,
             files: found.files,
+            submodules: found.submodules,
+            modules: Vec::new(),
         }
     }
 }
@@ -124,6 +193,10 @@ impl DerivedFile {
 pub struct NeededJob {
     pub job: String,
     pub hash: String,
+    /// It's in the job's `after`: hashed like a need, but the job consumes nothing from it, so a
+    /// planned run may skip it while the job runs.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub after: bool,
 }
 
 /// Hashes `job_id`. `base_dir` is the project root, where patterns and step paths are looked up.
@@ -162,11 +235,30 @@ pub fn hash_job(
             .and_then(|value| value.as_object().cloned()),
         _ => None,
     };
+    // Forget what an earlier job resolved, so the record is this job's and its needs' alone.
+    let _ = super::floating::take_resolved_rust_channels();
+    let _ = super::floating::take_resolved_action_refs();
     let (digest, mut explained) = JobHasher::new(config, base_dir, files)
         .with_pipeline_values(pipeline)
         .with_github_matrix_entry(github_entry)
         .explain(job_id, modules_digest)?;
+    explained.rust_channels = super::floating::take_resolved_rust_channels();
+    explained.action_refs = super::floating::take_resolved_action_refs();
     explained.runs_matrix |= cigen_matrix;
+    // A job of GitHub's own matrix: without an entry, it's hashed as one unit (what the planner
+    // looks up and the gate records); an entry also writes that hash (`--unit-output`).
+    let github_matrix = !cigen_matrix
+        && job
+            .github
+            .as_ref()
+            .is_some_and(|block| block.contains_key("strategy"));
+    if github_matrix {
+        let unit = hex::encode(matrix::unit_hash(&digest));
+        explained.unit_hash = Some(unit.clone());
+        if matrix_entry.is_none() {
+            explained.hash = unit;
+        }
+    }
     if let Some(entry) = matrix_entry {
         explained.hash = hex::encode(matrix::with_matrix_entry(&digest, entry)?);
         explained.matrix_entry = Some(serde_json::from_str(entry)?);

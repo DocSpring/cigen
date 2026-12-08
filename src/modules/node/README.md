@@ -22,8 +22,9 @@ jobs:
 | `cache`           | `true`                                                                                                           | cache the package manager's downloads                                                         |
 | `path`            | `.`                                                                                                              | the directory holding `package.json` and the lockfile                                         |
 
-- The version file is `.nvmrc` or `.node-version` in `path`, else at the root. Two in one directory, or a file and
-  `version:`, are an error. `version: preinstalled` ignores them.
+- The version file is `.nvmrc` or `.node-version` in `path`, else at the root. Both in one directory are fine when they
+  name the same version (a leading `v` aside): setup-node reads `.nvmrc`, and both are hashed. When they disagree, it's
+  an error naming the file to change. A file and `version:` are an error. `version: preinstalled` ignores them.
 - Without a version file, `engines.node` in `path`'s `package.json` pins Node: GitHub's `setup-node` takes the range
   (`>=20 <23`) and installs the newest Node in it. On CircleCI the image must match: its tag must be an exact version
   in the range. A version file wins over `engines`: it's the exact version, and `engines` the range
@@ -45,7 +46,12 @@ jobs:
   written (or the version file) with `check-latest: true`, so it doesn't take an older Node from the runner's tool
   cache. A version file gets `check-latest: true` whatever it says, since it can hold a loose version by the time the
   job runs, and goes to `setup-node` only when the hash step's output is empty. A version cigen can't resolve (`lts/-1`,
-  `stable`) is an error. `preinstalled` is the runner's Node, outside the hash.
+  `stable`) is an error. `lts/-1` (the LTS line before the newest, as `setup-node` reads it) moves to another line
+  whenever a new LTS line starts, so name the line instead: `lts/iron`, or its major version (`20`). `preinstalled` is the runner's Node, outside the hash.
+- In a [`matrix:` job](/docs/jobs/#matrix), `version: '${{ matrix.node }}'` gives each instance its own Node. Each
+  instance's hash resolves its own version, so a new 22.x release reruns only the `22` instance, and its `setup-node`
+  installs the release its hash step resolved. A GitHub `strategy` matrix value (in a `github:` block) is known only
+  when the job runs, so cigen can't resolve it, and refuses it: use a cigen `matrix:`.
 - On CircleCI, Node comes from the job's image: a `node` or `cimg/node` image tagged with an exact version the pin
   takes in (`cimg/node:22.12.0` for `22`), never a tag that moves (`cimg/node:22`, `node:lts`). A digest pins the
   image, so its tag only has to match. The image is in the hash, so a new tag reruns the job.
@@ -107,8 +113,9 @@ the folder of the file that names it.
   root, which may be any folder above the manifest, so the patch is looked for in each. Yarn's built-in patches
   (`builtin<compat/...>`) come with Yarn.
 - **Local tarballs and directories:** a `file:` tarball, or every tracked file in a `file:` directory (npm's bare
-  `./lib` and `../lib` are `file:` too). pnpm and Yarn copy a `file:` directory in and npm links it; either way the job
-  uses every file in it.
+  `./lib` and `../lib` are `file:` too; a bare spec is a path when it starts with `.` (`.lib/pkg`, and `.` for the
+  manifest's own folder), `/`, `~/` or a drive (`C:`), as npm reads it, so a tilde range such as `~1.2.3` is a registry
+  range). pnpm and Yarn copy a `file:` directory in and npm links it; either way the job uses every file in it.
 - **Linked packages:** a `link:` or `portal:` package's `package.json`. Its source is the job's `inputs`, as a workspace
   package's is, and its own lockfile and `patches/` aren't hashed, since the install that links it doesn't read them.
 - **Yarn's `exec:` scripts**, which build a package.
@@ -127,9 +134,14 @@ can't be hashed, so the job runs every time, and the hash step says why in a war
 skip. Remote specs (versions and tags, `npm:` aliases, git and tarball URLs including `git+file:`, `workspace:`,
 `catalog:`) are pinned by the lockfile, which is hashed already, so they add nothing.
 
+A frozen install or the cache needs the lockfile, so without one the module refuses them. With `install: false` and
+`cache: false` and no lockfile for the package manager in `path` or a folder above it (`package-lock.json` or
+`npm-shrinkwrap.json` for npm), an install the job runs itself picks the dependencies' versions then, and a new release
+of one changes nothing cigen hashes: a job that passed keeps skipping. `cigen validate` notes each such `path` (code
+`lockfile_missing`), and `cigen explain` notes it beside the lockfile's line (unreleased, on main). Commit the lockfile,
+or rely on a scheduled run (`triggers: schedules`), which runs every job. The note changes no hash.
+
 ## Pinned actions
 
-| Action               | Release | Commit                                     |
-| -------------------- | ------- | ------------------------------------------ |
-| `actions/setup-node` | v7.2.0  | `8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce` |
-| `pnpm/action-setup`  | v6.1.1  | `73e46992e05b19abd31f2f3c20e0e7370d762115` |
+The module writes `actions/setup-node` and `pnpm/action-setup`, each pinned to a full commit SHA with its release in a comment. The pins come
+from cigen's one table, `src/actions/action.yml`, which Dependabot keeps current.

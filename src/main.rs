@@ -36,11 +36,16 @@ enum Commands {
         /// Output format: JSON prints the files written and the warnings, or the errors, on stdout
         #[arg(long, value_enum, default_value_t = commands::report::OutputFormat::Text)]
         format: commands::report::OutputFormat,
+
+        /// Write nothing: compare the generated files with the ones on disk, and fail with a
+        /// diff and the command that fixes them when any is out of date
+        #[arg(long)]
+        check: bool,
     },
     /// Compute hashes for file patterns or jobs
     Hash {
         #[command(flatten)]
-        args: commands::HashArgs,
+        args: Box<commands::HashArgs>,
     },
     /// Show what a job's hash covers: its inputs, the files they match, and the hash
     Explain {
@@ -62,6 +67,11 @@ enum Commands {
         #[command(flatten)]
         args: Box<commands::PlanArgs>,
     },
+    /// Read the commit flags the checked-out commit's subject sets, for a CircleCI setup job
+    Flags {
+        #[command(flatten)]
+        args: commands::FlagsArgs,
+    },
     /// Record the passes a GitHub Actions run earned in an HTTP pass-record store
     Record {
         #[command(flatten)]
@@ -72,10 +82,31 @@ enum Commands {
         #[command(flatten)]
         args: commands::ReplayArgs,
     },
+    /// Check a job installed the Rust toolchains its hash covered, before it records its pass
+    CheckToolchains {
+        #[command(flatten)]
+        args: commands::CheckToolchainsArgs,
+    },
+    /// Fail `cigen_gate` when a job failed, was cancelled, or skipped for no reason it may skip
+    #[command(hide = true)]
+    GateCheck {
+        #[command(flatten)]
+        args: commands::GateCheckArgs,
+    },
+    /// List the tracked files no job's hash reads, so a missing input shows before it skips a job
+    Unclaimed {
+        #[command(flatten)]
+        args: commands::UnclaimedArgs,
+    },
     /// Check the config and list every problem in it
     Validate {
         #[command(flatten)]
         args: commands::ValidateArgs,
+    },
+    /// Report the CI best practices the repository's CI has and misses, with fixes for agents
+    Analyze {
+        #[command(flatten)]
+        args: commands::AnalyzeArgs,
     },
 }
 
@@ -88,13 +119,18 @@ impl Commands {
             Commands::Plan { args } => args.format,
             Commands::Replay { args } => args.format,
             Commands::Validate { args } => args.format,
+            Commands::Analyze { args } => args.format,
+            Commands::Unclaimed { args } => args.format,
             Commands::Modules { command } => command.format(),
             Commands::Expand { args } if args.format == commands::DocumentFormat::Json => {
                 OutputFormat::Json
             }
-            Commands::Expand { .. } | Commands::Hash { .. } | Commands::Record { .. } => {
-                OutputFormat::Text
-            }
+            Commands::Expand { .. }
+            | Commands::Hash { .. }
+            | Commands::Record { .. }
+            | Commands::Flags { .. }
+            | Commands::CheckToolchains { .. }
+            | Commands::GateCheck { .. } => OutputFormat::Text,
         }
     }
 }
@@ -123,22 +159,40 @@ fn run(cli: Cli) -> Result<bool> {
             config,
             output,
             format,
+            check,
         }) => {
-            commands::generate_command(config, output, format)?;
+            return commands::generate_command(commands::GenerateArgs {
+                config,
+                output,
+                format,
+                check,
+            });
         }
         Some(Commands::Hash { args }) => {
-            commands::hash_command(args)?;
+            commands::hash_command(*args)?;
         }
         Some(Commands::Expand { args }) => commands::expand_command(args)?,
         Some(Commands::Explain { args }) => commands::explain_command(args)?,
         Some(Commands::Modules { command }) => commands::modules_command(command)?,
         Some(Commands::Plan { args }) => commands::plan_command(*args)?,
         Some(Commands::Record { args }) => commands::record_command(args)?,
+        Some(Commands::Flags { args }) => commands::flags_command(args)?,
         Some(Commands::Replay { args }) => commands::replay_command(args)?,
         Some(Commands::Validate { args }) => return commands::validate_command(args),
+        Some(Commands::Analyze { args }) => return commands::analyze_command(args),
+        Some(Commands::Unclaimed { args }) => return commands::unclaimed_command(args),
+        Some(Commands::CheckToolchains { args }) => {
+            return commands::check_toolchains_command(args);
+        }
+        Some(Commands::GateCheck { args }) => return commands::gate_check_command(args),
         None => {
             // Default to generate command
-            commands::generate_command(None, None, OutputFormat::Text)?;
+            return commands::generate_command(commands::GenerateArgs {
+                config: None,
+                output: None,
+                format: OutputFormat::Text,
+                check: false,
+            });
         }
     }
 

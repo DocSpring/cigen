@@ -89,12 +89,34 @@ message CigenSchema {
   string pass_store_url = 15;
   // The key generation for `pass_store_url`
   uint32 pass_store_generation = 16;
+  // Set when `pass_store_url` is `s3://<bucket>/<prefix>`: the bucket's settings
+  S3PassStore pass_store_s3 = 17;
+  // `act: { node: true }`: give jobs whose actions need Node a step that installs it under `act`
+  bool act_node = 18;
+  // Set when the config defines commit flags (`flags:`): the CircleCI setup job reads them with
+  // `cigen flags`.
+  bool commit_flags = 19;
+}
+
+// An S3-compatible bucket of passes (`pass_store: { s3 }`)
+message S3PassStore {
+  string region = 1;
+  // The S3 API's base URL; empty for AWS's regional endpoint
+  string endpoint = 2;
+  // The branches whose pushes record; empty for the repository's default branch
+  repeated string trusted_branches = 3;
+  // The environment holding the write key
+  string write_environment = 4;
 }
 
 message WorkflowDefinition {
   string id = 1;
   string yaml = 2;
   repeated WorkflowCondition run_when = 3;
+  // The runner labels of the planner and the gate with `skip: planner`; empty for `ubuntu-latest`
+  repeated string planner_runs_on = 4;
+  // The workflow's `triggers:` as YAML (`schema::Triggers`); empty when it has none
+  string triggers_yaml = 5;
 }
 
 message WorkflowCondition {
@@ -143,6 +165,12 @@ message JobDefinition {
   string config_id = 20;               // The job's id in the config (`build/test`), which `cigen hash --job` takes; `id` is the name it's generated as (`test`)
   string matrix_entry = 21;            // A cigen `matrix:` instance's entry as JSON, which `cigen hash --matrix` takes; empty otherwise
   string skip_mode = 22;               // How a job with `skip_flow` skips: "planner" (its workflow's planner job decides) or "in_job" (it checks its own pass)
+  repeated string after = 23;          // The subset of `needs` the job consumes nothing from (its `after`): a planned run may skip one while this job runs
+  bool action_refs = 24;               // Whether hashing the job resolves an action's tag or branch (`uses: owner/repo@v1`), whose commit a plan hands it
+  string runner_platform = 25;         // GitHub: the platform a job whose `runs-on` cigen can't resolve states (`linux-x64`); empty otherwise
+  repeated string default_runs_on = 26; // The runner labels the job takes from its workflow's `runs_on` (it names no runner of its own); empty for none
+  bool always_run = 27;                 // `always_run: true`: the job has no skip flow of its own (`skip_flow` is false), though the jobs that need it may
+  repeated string run_if_flag = 28;     // The commit flags the job waits for (`run_if_flag`): it runs only when the commit sets one; empty for an ordinary job
   reserved 4, 14;                      // packages, package_specs: replaced by modules
 }
 

@@ -1,7 +1,8 @@
 //! A job that runs GitHub's own matrix (`github: { strategy: { matrix } }`) must give each entry
 //! its own skip key. Otherwise an entry that failed reuses the pass of one that succeeded: a
-//! false skip. mockci can't run a matrix yet, so this runs the generated hash step itself, once
-//! per entry, as GitHub would, and plays the scenario out against a set of recorded passes.
+//! false skip. This runs the generated hash step itself, once per entry, as GitHub would, and
+//! plays the scenario out against a set of recorded passes; `tests/github_matrix_entries_skip.rs`
+//! runs the whole workflow in mockci.
 
 mod support;
 
@@ -56,6 +57,9 @@ fn skip_key(repo: &FixtureRepo, job: &str, matrix: Option<&str>) -> String {
     let workflow = workflow(repo);
     let compute = step(&workflow, job, "Compute source hash");
     let output = tempfile::NamedTempFile::new().unwrap();
+    // Its own `RUNNER_TEMP`, as each job has on GitHub: the step keeps its file-hash cache there,
+    // and a shared fallback (`/tmp/cigen`) would mix every test's and every checkout's caches.
+    let runner_temp = tempfile::tempdir().unwrap();
     let cigen_dir = assert_cmd::cargo::cargo_bin("cigen")
         .parent()
         .unwrap()
@@ -67,11 +71,10 @@ fn skip_key(repo: &FixtureRepo, job: &str, matrix: Option<&str>) -> String {
         .current_dir(repo.path())
         .env("PATH", path)
         .env("GITHUB_OUTPUT", output.path())
+        .env("RUNNER_TEMP", runner_temp.path())
         .env("CIGEN_IMAGE_DIGESTS", support::image_digests_url());
-    for (name, _) in std::env::vars_os() {
-        if name.to_string_lossy().starts_with("GIT_") {
-            command.env_remove(name);
-        }
+    for name in support::inherited_to_drop(&["GITHUB_OUTPUT"]) {
+        command.env_remove(name);
     }
     if let Some(matrix) = matrix {
         assert_eq!(

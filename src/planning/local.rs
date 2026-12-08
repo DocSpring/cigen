@@ -7,7 +7,7 @@
 //! (`expand_instances`, the modules, `config_to_proto`, [`super::unplanned_reason`]), and the
 //! hashes from `cigen hash --job`'s, so the local plan names the keys CI looks up.
 
-use super::{SELF_DECIDED, install_job, pass_key, unplanned_reason};
+use super::{SELF_DECIDED, install_job, pass_key, workflow_planning};
 use crate::plugin::protocol::JobDefinition;
 use anyhow::Result;
 use serde::Serialize;
@@ -106,16 +106,26 @@ pub fn plan_workflow(
             (job.id.as_str(), needs)
         })
         .collect();
-    let mut reasons: BTreeMap<&str, Option<&'static str>> = BTreeMap::new();
-    for job in jobs {
-        reasons.insert(job.id.as_str(), unplanned_reason(job, install_job)?);
-    }
+    let reasons = workflow_planning(jobs, install_job)?.reasons;
     let planned: BTreeSet<&str> = reasons
         .iter()
         .filter(|(_, reason)| reason.is_none())
         .map(|(id, _)| *id)
         .collect();
     let hash = |id: &str| hashes.get(id).cloned();
+    // `(job, a job in its after)`: it consumes nothing from that job, which needn't run with it.
+    let after: BTreeSet<(&str, &str)> = jobs
+        .iter()
+        .flat_map(|job| {
+            job.after
+                .iter()
+                .map(move |after| (job.id.as_str(), after.as_str()))
+        })
+        .collect();
+    // The dependents that make `id` run when they run: those that need it, not just after it.
+    let forcing = |id: &str, dependent: &str, needs: &Vec<&str>| {
+        needs.contains(&id) && !after.contains(&(dependent, id))
+    };
 
     // As `--github-decide` reads them: the jobs it doesn't plan, but for those whose own `if`
     // decides, always run, as does a planned job that can't hash (its key is never recorded).
@@ -123,7 +133,11 @@ pub fn plan_workflow(
     for (id, reason) in &reasons {
         match reason {
             Some(reason) if *reason != SELF_DECIDED => {
-                running.insert(id, (*reason).to_string());
+                let job = jobs
+                    .iter()
+                    .find(|job| job.id == *id)
+                    .expect("a workflow job");
+                running.insert(id, super::reason_text(reason, job, jobs, install_job));
             }
             Some(_) => {}
             None => {
@@ -133,22 +147,69 @@ pub fn plan_workflow(
             }
         }
     }
-    // A planned job runs if a job that needs it runs. Repeat until nothing changes.
+    // Not one that runs only when something failed or was cancelled: it never runs on a green
+    // run, so it makes nothing it needs run (as `cigen plan-github` leaves out its edges).
+    let decides_itself = |id: &str| {
+        reasons
+            .get(id)
+            .is_some_and(|reason| *reason == Some(SELF_DECIDED))
+            && !jobs.iter().any(|job| {
+                job.id == id
+                    && super::condition::configured_condition(job)
+                        .ok()
+                        .flatten()
+                        .is_some_and(|own| super::condition::runs_only_on_failure_or_cancel(&own))
+            })
+    };
+    // A planned job runs if a job that needs it runs. So does a job whose own `if` decides for
+    // itself, as far as the jobs it needs go: a running job that needs it may read what they
+    // made, through it (`decide::running`). Repeat until nothing changes.
+    let mut through: BTreeSet<&str> = BTreeSet::new();
     loop {
+        let runs = |id: &str| running.contains_key(id) || through.contains(id);
+        let forced = |id: &str| {
+            needs
+                .iter()
+                .find(|(dependent, needs)| forcing(id, dependent, needs) && runs(dependent))
+                .map(|(dependent, _)| *dependent)
+        };
         let mut changed = Vec::new();
         for id in planned.iter().filter(|id| !running.contains_key(*id)) {
-            let dependent = needs
-                .iter()
-                .find(|(dependent, needs)| needs.contains(id) && running.contains_key(*dependent));
-            if let Some((dependent, _)) = dependent {
+            if let Some(dependent) = forced(id) {
                 changed.push((*id, format!("`{dependent}` needs it and runs")));
             }
         }
-        if changed.is_empty() {
+        let reached: Vec<&str> = reasons
+            .keys()
+            .copied()
+            .filter(|id| decides_itself(id) && !through.contains(id) && forced(id).is_some())
+            .collect();
+        if changed.is_empty() && reached.is_empty() {
             break;
         }
         running.extend(changed);
+        through.extend(reached);
     }
+    // The planned jobs that make `id` run when they run: those that need it, and those that need
+    // a job whose own `if` decides for itself that needs it, through any number of such jobs.
+    let runs_if_of = |id: &str| -> Vec<String> {
+        let mut found = BTreeSet::new();
+        let mut seen = BTreeSet::new();
+        let mut queue = vec![id];
+        while let Some(job) = queue.pop() {
+            for (dependent, needs) in &needs {
+                if !forcing(job, dependent, needs) {
+                    continue;
+                }
+                if planned.contains(*dependent) {
+                    found.insert(dependent.to_string());
+                } else if decides_itself(dependent) && seen.insert(*dependent) {
+                    queue.push(dependent);
+                }
+            }
+        }
+        found.into_iter().collect()
+    };
 
     let mut plans = Vec::new();
     for id in topological(jobs, &needs) {
@@ -157,18 +218,19 @@ pub fn plan_workflow(
             .find(|job| job.id == id)
             .expect("ordered jobs are the workflow's");
         // Each entry of GitHub's own matrix hashes with its entry, so the job's own hash is
-        // none CI uses.
+        // none CI uses, except as the pass of a planned matrix, all its entries as one.
+        let matrix = super::runs_github_matrix(job);
         let hash_value = hash(id)
             .and_then(|hashed| hashed.ok())
-            .filter(|_| !job.extra.contains_key("strategy"));
+            .filter(|_| !matrix || planned.contains(id));
         let (verdict, key, runs_if, reason) = if let Some(reason) = running.get(id) {
             // A `skip: in_job` job checks its own pass once it has a runner, under a key that
-            // holds the runner's OS.
+            // holds the runner's OS and architecture.
             let in_job = reasons[id] == Some("`skip: in_job`");
             let key = hash_value
                 .as_ref()
                 .filter(|_| in_job && job.skip_flow)
-                .map(|hash| format!("job-skip-<runner.os>-{id}-{hash}"));
+                .map(|hash| format!("job-skip-<runner.os>-<runner.arch>-{id}-{hash}"));
             let reason = if key.is_some() {
                 format!(
                     "{reason}: it starts, then skips its steps if a pass is recorded under its key"
@@ -178,7 +240,7 @@ pub fn plan_workflow(
                     "{reason}: each entry of its GitHub matrix starts, then skips its steps if a pass is recorded under its own key"
                 )
             } else if in_job && !job.skip_flow {
-                "it has no inputs to check".to_string()
+                super::reason_text(super::no_skip_flow_reason(job), job, jobs, install_job)
             } else {
                 reason.clone()
             };
@@ -191,12 +253,7 @@ pub fn plan_workflow(
                 SELF_DECIDED.into(),
             )
         } else {
-            let runs_if: Vec<String> = needs
-                .iter()
-                .filter(|(_, needs)| needs.contains(&id))
-                .filter(|(dependent, _)| planned.contains(*dependent))
-                .map(|(dependent, _)| dependent.to_string())
-                .collect();
+            let runs_if = runs_if_of(id);
             let mut reason = "runs unless a pass is recorded under its key".to_string();
             if !runs_if.is_empty() {
                 let names: Vec<String> = runs_if.iter().map(|name| format!("`{name}`")).collect();
@@ -204,6 +261,29 @@ pub fn plan_workflow(
                     ", and runs anyway if {} runs (it needs this job)",
                     names.join(" or ")
                 ));
+            }
+            let after_of: Vec<String> = after
+                .iter()
+                .filter(|(_, job)| *job == id)
+                .map(|(dependent, _)| format!("`{dependent}`"))
+                .collect();
+            if !after_of.is_empty() {
+                let (consume, they) = if after_of.len() == 1 {
+                    ("consumes", "it runs")
+                } else {
+                    ("consume", "they run")
+                };
+                reason.push_str(&format!(
+                    "; it's in the `after` of {}, which {consume} nothing from it, so it can skip \
+                     while {they}",
+                    after_of.join(" and ")
+                ));
+            }
+            if matrix {
+                reason.push_str(
+                    "; its pass covers every entry of its GitHub matrix, and when it runs, each \
+                     entry skips its steps if a pass is recorded under its own key",
+                );
             }
             let key = hash_value.as_ref().map(|hash| pass_key(id, hash));
             (Verdict::LooksUp, key, runs_if, reason)

@@ -59,6 +59,14 @@ error_codes! {
     NeedsItself,
     /// A job that needs a job that isn't defined
     UnknownNeed,
+    /// A job named in both a job's `needs` and its `after`
+    NeedsAndAfter,
+    /// A job that consumes something from a job in its `after` (an output, an artifact, a cache,
+    /// the workspace), or names one of cigen's own jobs there
+    AfterConsumed,
+    /// A job whose `after` job has a CircleCI approval upstream of it that the job doesn't need
+    /// itself, which leaving the `after` job out would leave out too
+    AfterApproval,
     /// A job with both a cigen `matrix:` and a GitHub `strategy`
     MatrixAndStrategy,
     /// A workflow condition with no kind, or an empty expression
@@ -69,18 +77,48 @@ error_codes! {
     InvalidInput,
     /// A job input naming an `@group` that isn't defined
     UnknownInputGroup,
-    /// A `pass_store` URL that can't carry the run's token
+    /// A `pass_store` URL that can't carry the run's token, or an S3 endpoint that can't carry
+    /// the bucket's keys
     InsecurePassStore,
+    /// A `pass_store` with both or neither of `url` and `s3`, or an `s3` setting that isn't valid
+    InvalidPassStore,
     /// A `pass_store` no workflow uses
     UnusedPassStore,
     /// `skip: planner` where there's no planner (no GitHub provider, or a workflow without one)
     NoPlanner,
+    /// A `planner: { runs_on }` the planner can't run on (Windows, macOS, an expression, an image)
+    InvalidPlannerRunner,
+    /// A `planner:` no workflow uses
+    UnusedPlanner,
+    /// An `act:` in a config that generates no GitHub Actions workflow
+    UnusedAct,
+    /// A workflow `runs_on` that names a container image, or that GitHub Actions doesn't run
+    InvalidWorkflowRunner,
+    /// A workflow `triggers:` that isn't valid: a bad filter pattern or cron, an empty list, or
+    /// one set with a GitHub `on:` or on a provider that doesn't render it
+    InvalidTriggers,
     /// A module that isn't in the registry
     UnknownModule,
     /// A module parameter the module doesn't take
     UnknownModuleParameter,
     /// A module whose parameters, project files or order in `modules:` are wrong
     InvalidModule,
+    /// A `- modules:` step that can't place its modules (one the job doesn't list, one placed
+    /// twice, one before a module it needs, or a marker outside a job's own steps)
+    ModulePlacement,
+    /// A job that calls a reusable workflow and has a key only a job with steps can have
+    ReusableCaller,
+    /// A generated GitHub workflow file over the 512,000 bytes GitHub runs
+    WorkflowTooLarge,
+    /// `always_run` on a step, or on a job with no `inputs`, where it can't change anything
+    MisplacedAlwaysRun,
+    /// A commit flag that isn't valid (an empty subject, a name that isn't one), a
+    /// `run_if_flag` naming no flag, a job that needs a flag-gated job without waiting for the
+    /// same flags, or flags on a provider that doesn't read them
+    InvalidFlag,
+    /// A job template that isn't valid, or an `extends:` that can't take it (an unknown
+    /// template, a key a template can't hold, a list set in two places that can't be merged)
+    InvalidTemplate,
     /// A provider plugin's own error, with its code in `provider_code`
     ProviderError,
     /// Any other failure (the file system, the network)
@@ -124,17 +162,32 @@ mod tests {
         "no_jobs",
         "needs_itself",
         "unknown_need",
+        "needs_and_after",
+        "after_consumed",
+        "after_approval",
         "matrix_and_strategy",
         "invalid_condition",
         "unsupported_condition",
         "invalid_input",
         "unknown_input_group",
         "insecure_pass_store",
+        "invalid_pass_store",
         "unused_pass_store",
         "no_planner",
+        "invalid_planner_runner",
+        "unused_planner",
+        "unused_act",
+        "invalid_workflow_runner",
+        "invalid_triggers",
         "unknown_module",
         "unknown_module_parameter",
         "invalid_module",
+        "module_placement",
+        "reusable_caller",
+        "workflow_too_large",
+        "misplaced_always_run",
+        "invalid_flag",
+        "invalid_template",
         "provider_error",
         "error",
     ];

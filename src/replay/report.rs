@@ -10,6 +10,9 @@ pub struct Report {
     pub estimate: bool,
     pub model: Model,
     pub range: RangeInfo,
+    /// Ctrl-C or SIGTERM stopped the replay: the report covers the commits it finished.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub interrupted: Option<Interrupted>,
     pub commits: Vec<CommitResult>,
     pub jobs: BTreeMap<String, JobTotals>,
     /// Workflows left out because GitHub's trigger filters keep them from running on every push
@@ -48,6 +51,13 @@ pub struct Model {
     pub floating_channels: Vec<String>,
 }
 
+/// How far a stopped replay got: `after` commits of the `of` it was asked for.
+#[derive(Debug, Serialize)]
+pub struct Interrupted {
+    pub after: usize,
+    pub of: usize,
+}
+
 #[derive(Debug, Serialize)]
 pub struct RangeInfo {
     pub from: Option<String>,
@@ -81,6 +91,10 @@ pub struct CommitResult {
     /// and a failed run records no pass.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub hash_errors: Vec<HashError>,
+    /// Each run's hash at this commit, by name, as `cigen hash` computes it in CI (a matrix
+    /// instance with its entry): the runs replay hashed, so not those that always run.
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub hashes: std::collections::BTreeMap<String, String>,
 }
 
 impl CommitResult {
@@ -96,6 +110,7 @@ impl CommitResult {
             module_error: None,
             no_github: false,
             hash_errors: Vec::new(),
+            hashes: Default::default(),
         }
     }
 
@@ -125,6 +140,14 @@ pub struct JobTotals {
     /// Runs without a skip flow
     #[serde(skip)]
     pub always_ran: u64,
+    /// Under the planner, jobs that need this one and ran at a commit where it had passed, so it
+    /// ran too: a skipped job gets no runner, and leaves nothing for a job that consumes from it
+    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
+    pub ran_for: BTreeSet<String>,
+    /// Under the planner, jobs that have this one in their `after` and ran at a commit where it
+    /// skipped: they consume nothing from it, so it didn't have to run with them
+    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
+    pub skipped_while: BTreeSet<String>,
     /// Runs per push, when that isn't one: the entries of a GitHub `strategy.matrix`
     #[serde(skip_serializing_if = "Option::is_none")]
     pub entries: Option<u64>,

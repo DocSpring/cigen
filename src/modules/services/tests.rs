@@ -98,7 +98,7 @@ fn circleci_runs_them_beside_the_job_and_waits_for_their_ports() {
     assert!(!wait.contains("MYSQL_PWD"), "{wait}");
 
     // No image, or a runner label (the default), leaves nothing for services to run beside.
-    for image in ["", "ubuntu-latest", "ubuntu-24.04"] {
+    for image in ["", "ubuntu-latest", "ubuntu-24.04", "depot-ubuntu-24.04"] {
         let module = services("{redis: \"7.4\"}", image).unwrap();
         let message = format!("{:#}", module.expand("circleci").unwrap_err());
         assert!(
@@ -152,6 +152,8 @@ fn what_runs_is_in_the_resolved_parameters() {
         "{postgres: { version: \"17\", name: db }}",
         "{postgres: { version: \"17\", env: { POSTGRES_DB: other } }}",
         "{postgres: \"17\", redis: \"7.4\"}",
+        "{postgres: { version: \"17\", port: default }}",
+        "{postgres: { version: \"17\", variables: false }}",
     ] {
         assert_ne!(resolved(changed), base, "{changed}");
     }
@@ -170,7 +172,19 @@ fn mistakes_fail_with_a_fix() {
         ),
         (
             "{postgres: { version: \"17\", port: 5433 }}",
-            "unknown setting `port`",
+            "must be `default`",
+        ),
+        (
+            "{postgres: { version: \"17\", variables: none }}",
+            "must be `false`",
+        ),
+        (
+            "{postgres: { version: \"17\", socket: true }}",
+            "unknown setting `socket`",
+        ),
+        (
+            "{postgres: { version: \"17\", variables: false }, database_url: TEST_DATABASE_URL}",
+            "no database (`postgres` or `mysql`) that sets its variables",
         ),
         (
             "{postgres: { version: \"17\", name: 1db }}",
@@ -204,3 +218,36 @@ fn mistakes_fail_with_a_fix() {
     // A whole number is a tag as it is.
     assert!(services("{redis: 7}", "").is_ok());
 }
+
+/// `port: default` publishes the port as itself on GitHub; `variables: false` sets none, and
+/// leaves the other database the one `DATABASE_URL` names.
+#[test]
+fn a_default_port_and_no_variables() {
+    let module = services(
+        "{postgres: \"17\", mysql: { version: \"8.4\", variables: false }, redis: { version: \"7\", port: default, variables: false }}",
+        "cimg/base:current",
+    )
+    .unwrap();
+    let github = module.expand("github").unwrap();
+    assert_eq!(github.services["redis"].ports, ["6379:6379"]);
+    assert_eq!(github.services["postgres"].ports, ["5432"]);
+    let connect = script(&github.before[0]).to_string();
+    assert!(connect.contains("DATABASE_URL=postgres://"), "{connect}");
+    assert!(
+        !connect.contains("REDIS_") && !connect.contains("MYSQL_"),
+        "{connect}"
+    );
+    assert!(!connect.contains(".my.cnf"), "{connect}");
+
+    // CircleCI still waits for every port, and sets only Postgres's variables.
+    let circleci = module.expand("circleci").unwrap();
+    let wait = script(&circleci.before[0]).to_string();
+    assert!(wait.contains("for port in 5432 6379 3306; do"), "{wait}");
+    assert!(
+        !wait.contains("REDIS_") && !wait.contains("MYSQL_"),
+        "{wait}"
+    );
+    assert!(wait.contains("PGHOST=127.0.0.1"), "{wait}");
+}
+
+mod database_url;

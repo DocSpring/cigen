@@ -74,6 +74,10 @@ impl JobDAG {
                 .unwrap_or(&default_config);
 
             let mut new_needs = BTreeSet::new();
+            // The instances its `after` entries name, which consume nothing (also in `needs`).
+            let mut new_after = BTreeSet::new();
+            // The instances some other `needs` entry, or its stage, names: those it may consume.
+            let mut consumed = BTreeSet::new();
 
             // 2a. Explicit Dependencies: an exact instance id, or every instance of a job id.
             // With stage prefixing, a job takes the instances in its own stage when there are
@@ -93,8 +97,14 @@ impl JobDAG {
                         needed_job_id
                     );
                 }
+                let after = concrete_job.job.after.contains(needed_job_id);
                 for candidate_id in matched {
                     graph.update_edge(node_map[&candidate_id], dependent_node, ());
+                    if after {
+                        new_after.insert(candidate_id.clone());
+                    } else {
+                        consumed.insert(candidate_id.clone());
+                    }
                     new_needs.insert(candidate_id);
                 }
             }
@@ -110,6 +120,7 @@ impl JobDAG {
                         if &candidate.stage == needed_stage_name {
                             // Only depend on jobs in the same workflow
                             if candidate.job.workflow == concrete_job.job.workflow {
+                                consumed.insert(candidate_id.clone());
                                 new_needs.insert(candidate_id.clone());
                                 graph.update_edge(node_map[candidate_id], dependent_node, ());
                             }
@@ -121,6 +132,8 @@ impl JobDAG {
             // Update the job with fully resolved needs
             concrete_job.job.needs = new_needs.into_iter().collect();
             concrete_job.job.needs.sort(); // Deterministic output
+            // An instance a consuming entry also names is a need: `after` never weakens one.
+            concrete_job.job.after = new_after.difference(&consumed).cloned().collect();
             jobs.insert(instance_id, concrete_job);
         }
 
@@ -222,9 +235,11 @@ impl JobDAG {
 }
 
 /// The instances of `job_id`, named as they're generated: the job itself, or one per entry of
-/// its `matrix:`.
+/// its `matrix:`. A job that stands for one instance (a hash step's view, `matrix_source` set)
+/// has its matrix job's instances, so the other jobs' needs on them still resolve.
 pub fn job_instances(config: &CigenConfig, job_id: &str) -> Result<Vec<ConcreteJob>> {
     let job = &config.jobs[job_id];
+    let job = job.matrix_source.as_deref().unwrap_or(job);
     let default_config = WorkflowConfig::default();
     let wf_config = config
         .workflows
@@ -241,6 +256,17 @@ pub fn job_instances(config: &CigenConfig, job_id: &str) -> Result<Vec<ConcreteJ
     let mut instances = expand_matrix_job(job_id, job, wf_config)?;
     for instance in &mut instances {
         instance.instance_id = job_names::provider_job_name(job_id, &instance.instance_id)?;
+        // A paired entry (`build-${{ matrix.v }}`) names an instance, so it's cleaned as instance
+        // names are: with `v: '3.2'` it waits for `build-3_2`.
+        let paired = |written: &[String], resolved: &mut Vec<String>| {
+            for (written, resolved) in written.iter().zip(resolved.iter_mut()) {
+                if written.contains("${{") {
+                    *resolved = job_names::clean(resolved);
+                }
+            }
+        };
+        paired(&job.needs, &mut instance.job.needs);
+        paired(&job.after, &mut instance.job.after);
     }
     Ok(instances)
 }

@@ -39,11 +39,25 @@ pub fn step_script<'a>(
 
 /// Runs `script` with bash in `dir`, with `env`, as a step would, and returns what it wrote to
 /// `$GITHUB_OUTPUT`.
-pub fn run_step(
+pub fn run_step(dir: &Path, step: (&str, Vec<(String, String)>)) -> BTreeMap<String, String> {
+    let script = step.0;
+    let (outputs, stdout, _) = run_step_printing(dir, step);
+    assert!(
+        !stdout.contains("::warning"),
+        "the step warned:\n{script}\n{stdout}"
+    );
+    outputs
+}
+
+/// [`run_step`], allowing warnings: what it wrote to `$GITHUB_OUTPUT`, its stdout and its stderr.
+pub fn run_step_printing(
     dir: &Path,
     (script, env): (&str, Vec<(String, String)>),
-) -> BTreeMap<String, String> {
+) -> (BTreeMap<String, String>, String, String) {
     let output_file = tempfile::NamedTempFile::new().unwrap();
+    // Its own `RUNNER_TEMP`, as each job has on GitHub: the hash step keeps its file-hash cache
+    // there, and a shared fallback (`/tmp/cigen`) would mix every test's and checkout's caches.
+    let runner_temp = tempfile::tempdir().unwrap();
     let cigen = assert_cmd::cargo::cargo_bin("cigen");
     let path = format!(
         "{}:{}",
@@ -56,16 +70,17 @@ pub fn run_step(
         .current_dir(dir)
         .env("PATH", path)
         .env("GITHUB_OUTPUT", output_file.path())
+        .env("RUNNER_TEMP", runner_temp.path())
         .env("CIGEN_EXPECT", "")
         .env("CIGEN_NODE_RELEASES", "")
         .env("CIGEN_NODE_DIST_URL", super::node_dist_url())
         .env("CIGEN_RUST_DIST_URL", super::rust_dist_url())
         .env("CIGEN_IMAGE_DIGESTS", super::image_digests_url())
-        .envs(env);
-    for (name, _) in std::env::vars_os() {
-        if name.to_string_lossy().starts_with("GIT_") {
-            command.env_remove(name);
-        }
+        .envs(env.iter().cloned());
+    let mut keep: Vec<&str> = env.iter().map(|(name, _)| name.as_str()).collect();
+    keep.push("GITHUB_OUTPUT");
+    for name in super::inherited_to_drop(&keep) {
+        command.env_remove(name);
     }
     let output = command.output().expect("run bash");
     assert!(
@@ -74,17 +89,15 @@ pub fn run_step(
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
     );
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    assert!(
-        !stdout.contains("::warning"),
-        "the step warned:\n{script}\n{stdout}"
-    );
-    std::fs::read_to_string(output_file.path())
+    let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
+    let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
+    let outputs = std::fs::read_to_string(output_file.path())
         .unwrap()
         .lines()
         .filter_map(|line| line.split_once('='))
         .map(|(name, value)| (name.to_string(), value.to_string()))
-        .collect()
+        .collect();
+    (outputs, stdout, stderr)
 }
 
 /// A git repository holding a copy of the fixture at `source`.

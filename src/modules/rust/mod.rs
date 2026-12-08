@@ -4,9 +4,7 @@ use super::shell::check_token;
 use super::{
     Context, Expansion, Module, ModuleSpec, Parameter, in_path, module_path, parse_params, paths,
 };
-use crate::schema::{
-    RestoreCacheDefinition, RunCommand, RunStep, SaveCacheDefinition, Step, UsesStep,
-};
+use crate::schema::{RestoreCacheDefinition, SaveCacheDefinition, Step, UsesStep};
 use anyhow::{Result, bail};
 use serde::Deserialize;
 use serde_yaml::Mapping;
@@ -14,9 +12,13 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 mod floating;
+mod install;
+mod toolchain_file;
+
+use toolchain_file::toolchain_file;
 
 /// `Swatinem/rust-cache` v2.9.3.
-const RUST_CACHE: &str = "Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0";
+const RUST_CACHE: &str = crate::actions::RUST_CACHE;
 
 /// The toolchain files rustup reads, in the order it prefers them.
 const TOOLCHAIN_FILES: &[&str] = &["rust-toolchain", "rust-toolchain.toml"];
@@ -124,6 +126,13 @@ fn load(params: &Mapping, context: &Context) -> Result<Box<dyn Module>> {
         (None, channel) => {
             let channel = channel.unwrap_or_else(|| "stable".to_string());
             check_token("toolchain", &channel, "")?;
+            // The install step removes `toolchains/<channel>` when an uninstall fails: `..`
+            // would be rustup's whole home. rustup never names a toolchain this way.
+            if channel.starts_with('.') {
+                bail!(
+                    "`toolchain: {channel}` isn't a toolchain: name a channel such as `stable`, `nightly` or `1.85.0`"
+                );
+            }
             Toolchain::Channel(channel)
         }
     };
@@ -148,84 +157,7 @@ fn load(params: &Mapping, context: &Context) -> Result<Box<dyn Module>> {
     }))
 }
 
-/// The toolchain file rustup would read in `path`: the nearest one in it or a parent, up to
-/// the project root.
-fn toolchain_file(path: &str, root: &Path) -> Result<Option<String>> {
-    let mut dir = Some(path.to_string());
-    while let Some(current) = dir {
-        let found: Vec<String> = TOOLCHAIN_FILES
-            .iter()
-            .map(|file| in_path(&current, file))
-            .filter(|file| root.join(file).is_file())
-            .collect();
-        match found.as_slice() {
-            [] => {}
-            [file] => return Ok(Some(file.clone())),
-            _ => bail!(
-                "`{}` and `{}` both pin the toolchain; remove one",
-                found[0],
-                found[1]
-            ),
-        }
-        dir = match current.rsplit_once('/') {
-            Some((parent, _)) => Some(parent.to_string()),
-            None if current != "." => Some(".".to_string()),
-            None => None,
-        };
-    }
-    Ok(None)
-}
-
 impl Rust {
-    fn install_command(&self) -> String {
-        let mut lines = Vec::new();
-        if self.path != "." {
-            lines.push(format!("cd {}", self.path));
-        }
-        match &self.toolchain {
-            Toolchain::File(_) => {
-                lines.push("rustup toolchain install".to_string());
-                // `install` keeps a channel the runner image already has, however old, so the job
-                // would build with an older release than the one its hash resolved.
-                lines.push(
-                    "rustup update --no-self-update \"$(rustup show active-toolchain | cut -d' ' -f1)\""
-                        .to_string(),
-                );
-                if !self.components.is_empty() {
-                    lines.push(format!(
-                        "rustup component add {}",
-                        self.components.join(" ")
-                    ));
-                }
-                if !self.targets.is_empty() {
-                    lines.push(format!("rustup target add {}", self.targets.join(" ")));
-                }
-            }
-            Toolchain::Channel(channel) => {
-                let mut install = format!("rustup toolchain install {channel} --profile minimal");
-                if !self.components.is_empty() {
-                    install.push_str(&format!(" --component {}", self.components.join(",")));
-                }
-                if !self.targets.is_empty() {
-                    install.push_str(&format!(" --target {}", self.targets.join(",")));
-                }
-                lines.push(install);
-                lines.push(format!("rustup default {channel}"));
-            }
-        }
-        lines.join("\n") + "\n"
-    }
-
-    fn install_step(&self) -> Step {
-        Step::Run(RunStep {
-            run: RunCommand::Command(self.install_command()),
-            name: Some("Install Rust toolchain".to_string()),
-            env: BTreeMap::new(),
-            condition: None,
-            extra: BTreeMap::new(),
-        })
-    }
-
     fn github_cache_step(&self) -> Step {
         let mut with = BTreeMap::new();
         if self.path != "." {
@@ -255,6 +187,17 @@ impl Rust {
 }
 
 impl Module for Rust {
+    fn missing_lockfile(&self, root: &Path) -> Option<super::lockfile_note::MissingLockfile> {
+        // Cargo reads the lockfile at the workspace root, in `path` or a folder above it.
+        super::lockfile_note::MissingLockfile::unless_found(
+            root,
+            &self.path,
+            &["Cargo.lock"],
+            true,
+            "cargo",
+        )
+    }
+
     fn resolved(&self) -> serde_json::Value {
         let toolchain = match &self.toolchain {
             Toolchain::File(file) => serde_json::json!({ "file": file }),

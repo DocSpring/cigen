@@ -12,7 +12,17 @@ workflows:
           - services: { postgres: "17", redis: "7.4" }
         inputs: ["src/**"]
         steps:
-          - run: psql -c 'select 1' && redis-cli -u "$REDIS_URL" ping
+          - run: psql -c 'select 1' && sh src/ping-redis.sh
+      # Each entry of the matrix runs its own Postgres, under the same name.
+      migrate:
+        image: cimg/base:current
+        matrix:
+          postgres: ["16", "17"]
+        modules:
+          - services: { postgres: "${{ matrix.postgres }}" }
+        inputs: ["src/**"]
+        steps:
+          - run: psql -f src/schema.sql
       mysql:
         image: cimg/base:current
         modules:

@@ -69,6 +69,10 @@ fn condition(step: &Step) -> Option<String> {
     }
 }
 
+mod circleci;
+// They run the generated shell under `sh`, with stubs on `PATH` and a symlink: Unix only.
+#[cfg(unix)]
+mod macos;
 mod runners;
 
 #[test]
@@ -227,10 +231,13 @@ fn mistakes_fail_with_a_fix() {
     let message = error(
         playwright("{}", &dir)
             .unwrap()
-            .expand("circleci")
+            .expand("gitlab")
             .map(|_| -> Box<dyn Module> { unreachable!() }),
     );
-    assert!(message.contains("GitHub Actions only"), "{message}");
+    assert!(
+        message.contains("supports GitHub Actions and CircleCI, not `gitlab`"),
+        "{message}"
+    );
 
     let without = project(&[("package.json", "{}"), ("package-lock.json", "{}")]);
     let message = error(playwright("{}", &without));

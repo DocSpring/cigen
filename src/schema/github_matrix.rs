@@ -2,26 +2,92 @@
 use serde_yaml::{Mapping, Value};
 use std::collections::BTreeSet;
 
-/// `labels` with `${{ matrix.<key> }}` filled in from `entry`.
+mod compare;
+
+/// `labels` with each `${{ matrix.<key> }}` filled in from `entry`: a nested key included
+/// (`${{ matrix.platform.runs-on }}`), in any case (`matrix.OS`) or indexed (`matrix['os']`). A
+/// label that is only the expression, whose value is a list of labels, becomes those labels. Any
+/// other expression (`${{ matrix.os || 'x' }}`), or a key the entry lacks or that holds a map,
+/// stays as written, so the label stays one cigen can't resolve.
 pub(super) fn fill_matrix(labels: &[String], entry: &Mapping) -> Vec<String> {
     labels
         .iter()
-        .map(|label| {
-            let mut label = label.clone();
-            for (key, value) in entry {
-                let (Some(key), Some(value)) = (key.as_str(), value.as_str()) else {
-                    continue;
-                };
-                for form in [
-                    format!("${{{{ matrix.{key} }}}}"),
-                    format!("${{{{matrix.{key}}}}}"),
-                ] {
-                    label = label.replace(&form, value);
-                }
-            }
-            label
+        .flat_map(|label| match whole_list(label, entry) {
+            Some(list) => list,
+            None => vec![fill_label(label, entry)],
         })
         .collect()
+}
+
+/// The labels a label that is just `${{ matrix.<key> }}` names, when its value is a list of them.
+fn whole_list(label: &str, entry: &Mapping) -> Option<Vec<String>> {
+    let inner = crate::github_expr::whole_expression(label)?;
+    match matrix_entry(inner, entry)? {
+        Value::Sequence(items) => items.iter().map(scalar).collect(),
+        _ => None,
+    }
+}
+
+fn fill_label(label: &str, entry: &Mapping) -> String {
+    let mut out = String::new();
+    let mut rest = label;
+    while let Some(start) = rest.find("${{") {
+        let Some(len) = crate::github_expr::closing(&rest[start + 3..]) else {
+            break;
+        };
+        let end = start + 3 + len + 2;
+        out.push_str(&rest[..start]);
+        let inner = rest[start + 3..end - 2].trim();
+        match matrix_entry(inner, entry).and_then(scalar) {
+            Some(value) => out.push_str(&value),
+            None => out.push_str(&rest[start..end]),
+        }
+        rest = &rest[end..];
+    }
+    out.push_str(rest);
+    out
+}
+
+/// The value `matrix.<key>[.<key>...]` (or `matrix['<key>']`) names in `entry`, keys matched
+/// ignoring case as GitHub's contexts are.
+fn matrix_entry<'a>(expression: &str, entry: &'a Mapping) -> Option<&'a Value> {
+    let mut rest = expression.strip_prefix("matrix")?;
+    let mut value: Option<&Value> = None;
+    let named = |c: char| c.is_ascii_alphanumeric() || c == '_' || c == '-';
+    while !rest.is_empty() {
+        let key = if let Some(after) = rest.strip_prefix('.') {
+            let len = after.find(|c: char| !named(c)).unwrap_or(after.len());
+            let (key, tail) = after.split_at(len);
+            rest = tail;
+            key
+        } else {
+            let after = rest.strip_prefix('[')?;
+            let quote = after.chars().next().filter(|c| *c == '\'' || *c == '"')?;
+            let close = after[1..].find(quote)? + 1;
+            let key = &after[1..close];
+            rest = after[close + 1..].strip_prefix(']')?;
+            key
+        };
+        if key.is_empty() {
+            return None;
+        }
+        let map = match value {
+            None => entry,
+            Some(value) => value.as_mapping()?,
+        };
+        value = Some(compare::lookup(map, &Value::String(key.to_string()))?);
+    }
+    value
+}
+
+/// A scalar value as text.
+fn scalar(value: &Value) -> Option<String> {
+    match value {
+        Value::String(text) => Some(text.clone()),
+        Value::Number(number) => Some(number.to_string()),
+        Value::Bool(flag) => Some(flag.to_string()),
+        _ => None,
+    }
 }
 
 /// The entries of a GitHub matrix, as GitHub builds them: the combinations of its dimensions,
@@ -62,25 +128,25 @@ pub fn matrix_entries(matrix: &Value) -> Option<Vec<Mapping>> {
             })
             .collect();
     }
-    combos.retain(|combo| {
-        !exclude
-            .iter()
-            .any(|ex| ex.iter().all(|(k, v)| combo.get(k) == Some(v)))
-    });
+    combos.retain(|combo| !exclude.iter().any(|ex| compare::matches(ex, combo)));
+    // An include's keys that are the matrix's own dimensions (told by their text, ignoring case,
+    // as GitHub's lookups are) filter the entries it merges into; its other keys are what it adds. A match
+    // only adds those, never writing over a dimension's value.
     let original: BTreeSet<String> = dims
         .iter()
-        .filter_map(|(key, _)| key.as_str().map(str::to_string))
+        .filter_map(|(key, _)| compare::folded(key))
         .collect();
     let base = combos.len();
     for entry in &include {
+        let (filter, extra): (Mapping, Mapping) = entry
+            .iter()
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .partition(|(k, _)| compare::folded(k).is_some_and(|k| original.contains(&k)));
         let mut merged = false;
         for combo in combos.iter_mut().take(base) {
-            let keeps_originals = entry.iter().all(|(k, v)| {
-                !k.as_str().is_some_and(|k| original.contains(k)) || combo.get(k) == Some(v)
-            });
-            if keeps_originals {
-                for (k, v) in entry {
-                    combo.insert(k.clone(), v.clone());
+            if compare::matches(&filter, combo) {
+                for (k, v) in &extra {
+                    compare::insert(combo, k, v);
                 }
                 merged = true;
             }
@@ -90,4 +156,23 @@ pub fn matrix_entries(matrix: &Value) -> Option<Vec<Mapping>> {
         }
     }
     Some(combos)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::fill_matrix;
+
+    /// A `}}` inside a literal doesn't end the expression, so a `${{ matrix.os }}` written inside
+    /// the literal is text, not a read to fill in.
+    #[test]
+    fn braces_in_a_literal_dont_end_the_expression() {
+        let entry: serde_yaml::Mapping = serde_yaml::from_str("os: linux").unwrap();
+        let fill = |label: &str| fill_matrix(&[label.to_string()], &entry);
+        let literal = "${{ format('}}${{ matrix.os }}') }}";
+        assert_eq!(fill(literal), [literal]);
+        assert_eq!(
+            fill("${{ format('{0}}}', 'x') }}-${{ matrix.os }}"),
+            ["${{ format('{0}}}', 'x') }}-linux"]
+        );
+    }
 }

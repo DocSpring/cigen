@@ -7,16 +7,20 @@ A CLI tool that generates CI pipeline configurations
 Usage: cigen [OPTIONS] [COMMAND]
 
 Commands:
-  generate  Generate CI configuration (default command)
-  hash      Compute hashes for file patterns or jobs
-  explain   Show what a job's hash covers: its inputs, the files they match, and the hash
-  modules   List the modules a job can use, or show one's parameters and docs
-  expand    Print the whole config as one cigen.yml document, the way the loader sees it
-  plan      Show what the GitHub planner would do with each job, or run a CI planner's steps
-  record    Record the passes a GitHub Actions run earned in an HTTP pass-record store
-  replay    Estimate how many job runs cigen would have skipped over the project's git history
-  validate  Check the config and list every problem in it
-  help      Print this message or the help of the given subcommand(s)
+  generate          Generate CI configuration (default command)
+  hash              Compute hashes for file patterns or jobs
+  explain           Show what a job's hash covers: its inputs, the files they match, and the hash
+  modules           List the modules a job can use, or show one's parameters and docs
+  expand            Print the whole config as one cigen.yml document, the way the loader sees it
+  plan              Show what the GitHub planner would do with each job, or run a CI planner's steps
+  flags             Read the commit flags the checked-out commit's subject sets, for a CircleCI setup job
+  record            Record the passes a GitHub Actions run earned in an HTTP pass-record store
+  replay            Estimate how many job runs cigen would have skipped over the project's git history
+  check-toolchains  Check a job installed the Rust toolchains its hash covered, before it records its pass
+  unclaimed         List the tracked files no job's hash reads, so a missing input shows before it skips a job
+  validate          Check the config and list every problem in it
+  analyze           Report the CI best practices the repository's CI has and misses, with fixes for agents
+  help              Print this message or the help of the given subcommand(s)
 
 Options:
   -v, --verbose...  Enable verbose output (use -vv for debug output)
@@ -55,6 +59,7 @@ Options:
       --matrix <MATRIX>                 A matrix entry as JSON, for a job that runs a matrix (GitHub's own or a cigen `matrix:`): the hash is that entry's, as its CI hash step computes it
       --pipeline-value <NAME=VALUE>     A pipeline value, as CircleCI filled it in (`pipeline.parameters.suite=quick`). The first `=` ends the name; the value is the rest, whatever it holds
       --uses-pipeline-value <JOB=NAME>  A job that uses a pipeline value, by config id (`build=pipeline.parameters.suite`). The value goes into that job's hash, and so into the hash of every job that needs it
+      --runs-on <JOB=VALUE>             GitHub: what a job's `runs-on` resolved to in this run, by config id, for a job that states `runner_platform` (`test="ubuntu-latest"`). It goes into that job's hash, and so into the hash of every job that needs it
   -v, --verbose...                      Enable verbose output (use -vv for debug output)
   -h, --help                            Print help
 
@@ -91,7 +96,8 @@ Options:
       --no-expiry            Never expire a pass. By default a pass expires after 7 days unused, as GitHub's cache evicts it
       --durations <FILE>     A JSON file of average minutes per job (`{"test": 12.5}`), to estimate minutes saved
       --no-resolve           Treat floating Rust toolchains (`stable`, `nightly`, `1.80`) as never changing, for replaying offline. By default each resolves as of the commit's date from static.rust-lang.org, as CI resolves it when hashing. Overstates skips
-      --assume-fixed-images  Treat image tags (`rust:latest`, `postgres:17`) as never changing, for an upper bound. By default a job that runs in or beside an image by tag counts as running on every commit: no registry keeps a tag's past digests, so replay can't know when it moved. Overstates skips
+      --assume-fixed-images  Treat image tags (`rust:latest`, `postgres:17`) and actions by tag or branch (`actions/setup-node@v4`) as never changing, for an upper bound. By default a job with one counts as running on every commit: no registry or server keeps where a tag pointed, so replay can't know when it moved. Overstates skips
+      --records <FILE>       Write each commit's result to FILE as a JSON line as soon as it's replayed (the same record as in `--format json`'s `commits`), so a replay that's stopped keeps what it finished
       --commits              List every commit with the jobs it ran and skipped (text output)
       --format <FORMAT>      Output format [default: text] [possible values: text, json]
   -v, --verbose...           Enable verbose output (use -vv for debug output)
@@ -126,12 +132,22 @@ Options:
           A pipeline value, as CircleCI filled it in (`pipeline.parameters.suite=quick`). The first `=` ends the name; the value is the rest, whatever it holds
       --uses-pipeline-value <JOB=NAME>
           A job that uses a pipeline value, by config id (`build=pipeline.parameters.suite`). The value goes into that job's hash, and so into the hash of every job that needs it
-  -v, --verbose...
-          Enable verbose output (use -vv for debug output)
+      --runs-on <JOB=VALUE>
+          GitHub: what a job's `runs-on` resolved to in this run, by config id, for a job that states `runner_platform` (`test="ubuntu-latest"`). It goes into that job's hash, and so into the hash of every job that needs it
       --expect <EXPECT>
-          The hash the planner computed for this job. A different hash is a cigen bug: it prints a warning annotation and carries on with the hash it computed. Empty means no plan
+          The hash the planner computed for this job. If this job's hash differs, it prints a warning annotation (naming the reason when it knows one, such as a moved image tag) and carries on with the hash it computed. Empty means no plan
+      --unit-output <NAME>
+          For an entry of GitHub's own matrix (`--matrix`): write the job's hash without the entry to this step output. The planner looks a matrix job up, and the gate records it, under that hash, as one unit
+      --expect-unit <EXPECT_UNIT>
+          As `--expect`, for the hash `--unit-output` writes: the planner hashes a matrix job without an entry
       --node-releases <NODE_RELEASES>
           The Node releases the planner resolved this job's loose Node versions to, as JSON (`{"22": "v22.12.0"}`). The job hashes and installs those rather than a release published since. Empty means no plan
+  -v, --verbose...
+          Enable verbose output (use -vv for debug output)
+      --rust-channels <RUST_CHANNELS>
+          The checksums the planner resolved this job's Rust channels to, as JSON (`{"stable": "<sha256>"}`). The job hashes those rather than fetching the channels, so only the plan needs to reach the dist server. Empty means no plan. Without it, `--job` reads `CIGEN_RUST_CHANNELS`
+      --toolchains <FILE>
+          Write the checksum each of the job's own Rust channels resolved to here, as JSON, for `cigen check-toolchains` to compare with the toolchains the job installs
   -h, --help
           Print help
 
@@ -147,6 +163,7 @@ Options:
   -c, --config <CONFIG>  Path to .cigen directory or cigen.yml file
   -o, --output <OUTPUT>  Output directory for generated files (default: .)
       --format <FORMAT>  Output format: JSON prints the files written and the warnings, or the errors, on stdout [default: text] [possible values: text, json]
+      --check            Write nothing: compare the generated files with the ones on disk, and fail with a diff and the command that fixes them when any is out of date
   -v, --verbose...       Enable verbose output (use -vv for debug output)
   -h, --help             Print help
 
@@ -169,6 +186,8 @@ Options:
           A pipeline value, as CircleCI filled it in (`pipeline.parameters.suite=quick`). The first `=` ends the name; the value is the rest, whatever it holds
       --uses-pipeline-value <JOB=NAME>
           A job that uses a pipeline value, by config id (`build=pipeline.parameters.suite`). The value goes into that job's hash, and so into the hash of every job that needs it
+      --runs-on <JOB=VALUE>
+          GitHub: what a job's `runs-on` resolved to in this run, by config id, for a job that states `runner_platform` (`test="ubuntu-latest"`). It goes into that job's hash, and so into the hash of every job that needs it
       --config <CONFIG>
           The config: a cigen.yml file or a .cigen/ directory (found in --base-dir by default)
       --base-dir <BASE_DIR>
@@ -177,30 +196,40 @@ Options:
           The CircleCI config to continue with (the generated `.circleci/main.yml`)
       --passed <DIR>
           A directory holding a file named after each job whose pass was found
+      --flags-dir <DIR>
+          The directory `cigen flags` wrote: the jobs its `off` lists are left out
       --output <FILE>
           Where to write the planned config
-  -v, --verbose...
-          Enable verbose output (use -vv for debug output)
       --github-hashes
           Write each `--github-job`'s hash to $GITHUB_OUTPUT as `hash_<name>`
       --github-decide
           Write `plan_<name>=run|skip` to $GITHUB_OUTPUT for each `--github-job`, from the `--hit`s
       --github-job <NAME[:ID][=DIGEST]>
           A planned job: `<generated name>:<config id>`, then `=<modules digest>` if its hash step passes one. `--github-decide` needs only the name
+  -v, --verbose...
+          Enable verbose output (use -vv for debug output)
       --github-matrix <NAME=JSON>
           The matrix entry of a planned job that is one instance of a cigen `matrix:` job: `<name>=<entry as JSON>`, as its hash step passes it to `cigen hash --matrix`
       --hit <NAME=VALUE>
           A job's lookup result, `<name>=<cache-hit output>` (empty when the lookup failed)
       --store-url <STORE_URL>
-          Look the planned jobs up in the HTTP pass-record store at this base URL, instead of taking `--hit`s. Needs each job's `--hash`
+          Look the planned jobs up in the pass-record store at this URL, instead of taking `--hit`s: an HTTP store's base URL, or `s3://<bucket>/<prefix>` (with `--s3-region`). With `--github-decide`, needs each job's `--hash`; with `--circleci-continue`, looks up the hashes in `--hash-dir` and counts the ones it finds as passed
+      --s3-region <REGION>
+          The bucket's region (`auto` for Cloudflare R2), for an `s3://` store
+      --s3-endpoint <ENDPOINT>
+          The S3 API's base URL, for an `s3://` store; AWS's regional endpoint when left out
+      --s3-repository <REPOSITORY>
+          The repository whose passes these are (`github.repository_id`), for an `s3://` store: its passes live under `<prefix><repository>/`, so repositories sharing a bucket never read each other's
       --hash <NAME=HASH>
           A planned job's hash, `<name>=<hash>`, for `--store-url`
       --generation <GENERATION>
-          The key generation (`skip.generation`), for `--store-url` [default: 0]
+          The key generation (`pass_store.generation`), for `--store-url` [default: 0]
       --always <NAME=REASON>
           A job the planner doesn't plan, which always runs: `<name>=<reason>`
       --needs <JOB=NEED>
           An edge of the workflow's job graph: `<job>=<a job it needs>`
+      --after <JOB=AFTER>
+          An order-only edge: `<job>=<a job in its after>` (with `--github-decide`, also given as `--needs`; with `--circleci-continue`, also in the job's `requires`). The job consumes nothing from it, so it may skip while the job runs
       --run-attempt <RUN_ATTEMPT>
           `github.run_attempt`: above 1 ("re-run all jobs"), every job runs [default: 1]
       --force <FORCE>
@@ -213,5 +242,26 @@ Options:
           Run locally: the plan's format [default: text] [possible values: text, json]
   -h, --help
           Print help
+
+$ cigen analyze --help
+? success
+Report the CI best practices the repository's CI has and misses, with fixes for agents
+
+Usage: cigen analyze [OPTIONS]
+
+Options:
+      --base-dir <BASE_DIR>  The repository root [default: .]
+      --format <FORMAT>      Output format: JSON is the contract for coding agents (findings, edits, prompts, checks) [default: text] [possible values: text, json]
+      --rule <RULES>         Run only this rule (repeatable)
+      --path <PATH>          Report only findings in this workflow file (relative to the root); an error when it names no workflow file
+      --finding <ID>         Report only this finding, by id (repeatable): each finding's `verify` runs it
+      --baseline <BASELINE>  The baseline of accepted findings [default: .cigen/analyze-baseline.yml, when it exists]
+      --write-baseline       Write every current finding into the baseline (keeping accepted ones' reasons)
+      --prune                With --write-baseline, drop the entries of the rules that ran that no finding matches any more. It checks every workflow, so it can't be combined with --path or --finding
+      --fail-on-new          Exit 1 when there's a finding the baseline doesn't accept, or a workflow file cigen couldn't read
+      --fix <ID>             Apply these findings' edits (by id); `pin` edits resolve the action's ref over the network
+      --fix-safe             Apply every new finding's edits whose rule is high confidence and keeps assurance
+  -v, --verbose...           Enable verbose output (use -vv for debug output)
+  -h, --help                 Print help
 
 ```

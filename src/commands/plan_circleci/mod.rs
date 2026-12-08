@@ -10,14 +10,25 @@
 //! `matrix` entry, or the same name for different jobs in two workflows. Before writing, it
 //! checks that every remaining `requires` names an entry still in its workflow.
 
+mod approvals;
+pub(crate) mod channels;
+mod continuation;
 mod entries;
+mod look_up;
 mod rewrite;
+mod stale;
+
+#[cfg(test)]
+mod after_tests;
+#[cfg(test)]
+mod flags_tests;
 
 use anyhow::{Context, Result, bail};
-use entries::{Entry, workflows};
+pub use continuation::continue_config;
+use entries::{check_names, workflows};
+pub use look_up::look_up;
 use serde_yaml::Value;
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::Path;
 
 /// The job that stands for the whole workflow in required checks.
 pub const GATE: &str = "cigen_gate";
@@ -73,91 +84,47 @@ fn gates(root: &Value) -> BTreeSet<String> {
         .collect()
 }
 
-/// Writes `main` without the passed jobs to `output`. With `hash_dir`, a job's pass counts only
-/// if its file holds the job's hash from there. If it can't plan, it writes `main` unchanged,
-/// so every job runs.
-pub fn continue_config(
-    main: &Path,
-    passed_dir: &Path,
-    hash_dir: Option<&Path>,
-    output: &Path,
-) -> Result<()> {
-    let original =
-        std::fs::read_to_string(main).with_context(|| format!("reading {}", main.display()))?;
-    let passed = passed_jobs(passed_dir, hash_dir);
-    let planned = match plan(&original, &passed) {
-        Ok(planned) => {
-            if planned.skipped.is_empty() {
-                println!("cigen plan: every job runs");
-            } else {
-                let names: Vec<_> = planned.skipped.into_iter().collect();
-                println!("cigen plan: skipping {} (passed)", names.join(", "));
-            }
-            if !planned.dropped_approvals.is_empty() {
-                let names: Vec<_> = planned.dropped_approvals.into_iter().collect();
-                println!(
-                    "cigen plan: leaving out {} (nothing left waits on it)",
-                    names.join(", ")
-                );
-            }
-            planned.text
-        }
-        Err(error) => {
-            eprintln!(
-                "warning: cigen plan can't plan {}, so every job runs: {error:#}",
-                main.display()
-            );
-            original
-        }
-    };
-    std::fs::write(output, planned).with_context(|| format!("writing {}", output.display()))
-}
-
-/// The jobs with a file in `dir` (holding the job's hash from `hash_dir`, when given). A
-/// missing directory means none passed.
-fn passed_jobs(dir: &Path, hash_dir: Option<&Path>) -> BTreeSet<String> {
-    let read = |path: &Path| std::fs::read_to_string(path).map(|text| text.trim().to_string());
-    std::fs::read_dir(dir)
-        .into_iter()
-        .flatten()
-        .flatten()
-        .filter(|entry| entry.path().is_file())
-        .filter(|entry| {
-            let Some(hashes) = hash_dir else {
-                return true;
-            };
-            match (read(&entry.path()), read(&hashes.join(entry.file_name()))) {
-                (Ok(passed), Ok(hash)) if !hash.is_empty() && passed == hash => true,
-                _ => {
-                    eprintln!(
-                        "cigen plan: the pass found for {} isn't for its current hash, so it runs",
-                        entry.file_name().to_string_lossy()
-                    );
-                    false
-                }
-            }
-        })
-        .map(|entry| entry.file_name().to_string_lossy().into_owned())
-        .collect()
-}
-
+#[derive(Debug)]
 pub struct Planned {
     /// The config to continue with.
     pub text: String,
     /// The passed jobs it leaves out.
     pub skipped: BTreeSet<String>,
+    /// The jobs it leaves out because they wait for a commit flag that isn't set.
+    pub off: BTreeSet<String>,
     /// The approval jobs it leaves out, since everything after them was.
     pub dropped_approvals: BTreeSet<String>,
 }
 
-/// Plans `text` with the `passed` jobs left out.
-pub fn plan(text: &str, passed: &BTreeSet<String>) -> Result<Planned> {
+/// Plans `text` with the `passed` jobs left out, and each job that runs given the Rust
+/// `channels` its plan resolved (job name → JSON). A job in a staying job's `after`, an
+/// `(entry, required job)` pair in `after`, may still leave: that job consumes nothing from it.
+#[cfg(test)]
+pub fn plan(
+    text: &str,
+    passed: &BTreeSet<String>,
+    channels: &BTreeMap<String, String>,
+    after: &BTreeSet<(String, String)>,
+) -> Result<Planned> {
+    plan_with_off(text, passed, &BTreeSet::new(), channels, after)
+}
+
+/// [`plan`], also leaving out the `off` jobs, which wait for a commit flag that isn't set. A job
+/// that stays and requires one is an error (generation refuses such a config), so the caller
+/// continues with every job.
+pub fn plan_with_off(
+    text: &str,
+    passed: &BTreeSet<String>,
+    off: &BTreeSet<String>,
+    channels: &BTreeMap<String, String>,
+    after: &BTreeSet<(String, String)>,
+) -> Result<Planned> {
     let mut root: Value = serde_yaml::from_str(text).context("parsing the config")?;
     root.apply_merge().context("applying `<<` merge keys")?;
 
     let gates = gates(&root);
     let recorders = recorders(&root);
-    let (names, approvals, dependents) = {
+    let (names, approvals, dependents, requires_of) = {
         let workflows = workflows(&root)?;
         check_names(&workflows)?;
         let mut names = BTreeSet::new();
@@ -165,11 +132,23 @@ pub fn plan(text: &str, passed: &BTreeSet<String>) -> Result<Planned> {
         // Who requires whom. The gate requires everything, and a recorder leaves with its job,
         // so neither keeps a job.
         let mut dependents: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+        // The `after` edges found as `requires`: one that isn't would be a generation bug.
+        let mut order_only = BTreeSet::new();
+        // Every `requires` edge, `after` ones too.
+        let mut requires_of: BTreeMap<String, Vec<String>> = BTreeMap::new();
         for (_, entries) in &workflows {
             for entry in entries.iter().filter(|entry| {
                 !gates.contains(&entry.name) && !recorders.contains_key(&entry.name)
             }) {
                 for required in entry.requires()? {
+                    requires_of
+                        .entry(entry.name.clone())
+                        .or_default()
+                        .push(required.clone());
+                    if after.contains(&(entry.name.clone(), required.clone())) {
+                        order_only.insert((entry.name.clone(), required));
+                        continue;
+                    }
                     dependents
                         .entry(required)
                         .or_default()
@@ -181,12 +160,27 @@ pub fn plan(text: &str, passed: &BTreeSet<String>) -> Result<Planned> {
                 names.insert(entry.name.clone());
             }
         }
-        (names, approvals, dependents)
+        if let Some((job, missing)) = after.difference(&order_only).next() {
+            bail!("`--after {job}={missing}`: `{job}` doesn't require `{missing}`");
+        }
+        // An approval in a job's `after` still holds that job back: it passes nothing on, but
+        // leaving it out would run the job unapproved.
+        for (job, required) in &order_only {
+            if approvals.contains(required) {
+                dependents
+                    .entry(required.clone())
+                    .or_default()
+                    .insert(job.clone());
+            }
+        }
+        (names, approvals, dependents, requires_of)
     };
 
     // Passed jobs, and approvals something waits on, can go; then keep each one that something
     // staying requires, until nothing changes.
+    let off: BTreeSet<String> = names.intersection(off).cloned().collect();
     let mut leaving: BTreeSet<String> = names.intersection(passed).cloned().collect();
+    leaving.extend(off.iter().cloned());
     leaving.extend(
         approvals
             .iter()
@@ -206,25 +200,39 @@ pub fn plan(text: &str, passed: &BTreeSet<String>) -> Result<Planned> {
         if kept.is_empty() {
             break;
         }
+        if let Some(job) = kept.iter().find(|job| off.contains(*job)) {
+            bail!(
+                "`{job}` waits for a commit flag that isn't set, but a job that stays requires it"
+            );
+        }
         for job in kept {
             leaving.remove(&job);
         }
     }
-    let (dropped_approvals, skipped): (BTreeSet<String>, BTreeSet<String>) = leaving
+    let gained = approvals::kept(&names, &approvals, &requires_of, &mut leaving);
+    let (mut dropped_approvals, mut skipped): (BTreeSet<String>, BTreeSet<String>) = leaving
         .iter()
         .cloned()
         .partition(|name| approvals.contains(name));
-    if skipped.is_empty() {
-        return Ok(Planned {
-            text: text.to_string(),
-            skipped,
-            dropped_approvals: BTreeSet::new(),
-        });
+    skipped.retain(|name| !off.contains(name));
+    if skipped.is_empty() && off.is_empty() {
+        // An approval goes only with a job that skips.
+        leaving.clear();
+        dropped_approvals.clear();
     }
-
     // Rewriting writes every value as YAML 1.2 read it; a plain scalar CircleCI's YAML 1.1
     // reads differently (`default: no`, `RETRIES: 1_000`) would change meaning.
     let ambiguous = cigen::yaml11::plain_scalars_read_differently(text)?;
+    // With nothing to skip, the config is rewritten only to hand jobs their Rust channels, and
+    // left as it is when it can't be: each job then resolves its channels itself.
+    if skipped.is_empty() && off.is_empty() && (channels.is_empty() || !ambiguous.is_empty()) {
+        return Ok(Planned {
+            text: text.to_string(),
+            skipped,
+            off,
+            dropped_approvals,
+        });
+    }
     if !ambiguous.is_empty() {
         let listed: Vec<String> = ambiguous
             .iter()
@@ -243,46 +251,17 @@ pub fn plan(text: &str, passed: &BTreeSet<String>) -> Result<Planned> {
         .map(|(name, _)| name.clone())
         .collect();
     leaving.extend(idle);
+    rewrite::add_requires(&mut root, &gained)?;
     rewrite::without(&mut root, &leaving, &gates)?;
     rewrite::check_requires(&root)?;
+    channels::apply(&mut root, channels);
     // JSON is YAML, and quotes every string: re-serialised YAML would write `"yes"`, `"1:20"`
     // or `"1_000"` bare, and CircleCI reads YAML 1.1, where those are a boolean and numbers.
     let text = serde_json::to_string_pretty(&root).context("writing the planned config")?;
     Ok(Planned {
         text: format!("{text}\n"),
         skipped,
+        off,
         dropped_approvals,
     })
-}
-
-/// Refuses what the name model can't plan: a `matrix` entry (its instances and its `alias`
-/// have names cigen doesn't derive), or one name for different entries, since a pass is
-/// recorded by name.
-fn check_names(workflows: &[(String, Vec<Entry<'_>>)]) -> Result<()> {
-    let mut seen: BTreeMap<&str, (&str, &Entry<'_>)> = BTreeMap::new();
-    for (workflow, entries) in workflows {
-        let mut in_workflow = BTreeSet::new();
-        for entry in entries {
-            if entry.has("matrix") {
-                bail!(
-                    "workflow `{workflow}` runs `{}` with `matrix`, which cigen plan doesn't model",
-                    entry.job
-                );
-            }
-            if !in_workflow.insert(entry.name.as_str()) {
-                bail!("workflow `{workflow}` has two jobs named `{}`", entry.name);
-            }
-            if let Some((other, earlier)) = seen.get(entry.name.as_str()) {
-                if earlier.job != entry.job || earlier.settings != entry.settings {
-                    bail!(
-                        "workflows `{other}` and `{workflow}` both have a job named `{}`, running different jobs or settings",
-                        entry.name
-                    );
-                }
-            } else {
-                seen.insert(&entry.name, (workflow, entry));
-            }
-        }
-    }
-    Ok(())
 }

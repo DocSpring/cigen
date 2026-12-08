@@ -1,20 +1,28 @@
 //! Finding and loading a config. One schema, two layouts: a `cigen.yml` file, or the same
 //! document split into files under `.cigen/` (see `layout`).
 
+mod always_run;
 mod code;
 mod error;
+pub mod flags;
 mod input_matches;
 mod layout;
 mod lower;
 mod matrix_values;
 mod modules;
+mod narrow;
 mod parse;
+mod planner_runner;
 mod services;
 mod skip_mode;
 pub(crate) mod suggest;
+pub mod templates;
+pub mod triggers;
+mod workflow_runner;
 
 pub use code::ErrorCode;
 pub use error::{ConfigError, ConfigErrors};
+pub use input_matches::warn_case_collisions;
 
 use crate::schema::CigenConfig;
 use std::path::{Path, PathBuf};
@@ -48,7 +56,7 @@ pub fn find(project_dir: &Path) -> Result<PathBuf, ConfigError> {
 /// holds config files.
 fn holds_split_config(dir: &Path) -> bool {
     dir.join("config.yml").is_file()
-        || ["config", "commands", "workflows"]
+        || ["config", "commands", "templates", "workflows"]
             .iter()
             .any(|part| dir.join(part).is_dir())
 }
@@ -71,16 +79,29 @@ fn own_project(path: &Path) -> &Path {
 /// it (`--config ../cigen.yml`): modules are checked against `project_dir`, where they run.
 pub fn load_for(path: &Path, project_dir: &Path) -> Result<CigenConfig, ConfigErrors> {
     let document = read(path)?;
-    check(&document, project_dir)
+    check(&document, project_dir, true)
+}
+
+/// [`load_for`] for `cigen hash`, which checks the inputs of each job it hashes as it lists them,
+/// so loading doesn't check every job's (#301: on a large project that doubled a hash's time).
+pub fn load_for_hashing(path: &Path, project_dir: &Path) -> Result<CigenConfig, ConfigErrors> {
+    let document = read(path)?;
+    check(&document, project_dir, false)
 }
 
 /// Lowers the document and runs every job's modules through the registry and the project.
-fn check(document: &layout::Document, project_dir: &Path) -> Result<CigenConfig, ConfigErrors> {
+fn check(
+    document: &layout::Document,
+    project_dir: &Path,
+    inputs: bool,
+) -> Result<CigenConfig, ConfigErrors> {
     let config = lower::lower(document)?;
     let checked = modules::check(&config, document, project_dir);
     let mut errors = services::check(&config, document, &checked);
     errors.splice(0..0, checked.errors);
-    errors.extend(input_matches::check(&config, project_dir));
+    if inputs {
+        errors.extend(input_matches::check(&config, project_dir));
+    }
     if errors.is_empty() {
         Ok(config)
     } else {
@@ -120,7 +141,7 @@ fn read(path: &Path) -> Result<layout::Document, ConfigErrors> {
 /// way the loader merges them. The config is checked first, so the document always loads.
 pub fn expand(path: &Path) -> Result<serde_yaml::Mapping, ConfigErrors> {
     let document = read(path)?;
-    check(&document, own_project(path))?;
+    check(&document, own_project(path), true)?;
     Ok(document.root)
 }
 

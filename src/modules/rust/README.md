@@ -35,24 +35,19 @@ that entry. A floating value resolves per instance, so a new stable release reru
 
 ## What it adds to a job
 
-Both providers get a run step that installs the toolchain (GitHub's runners and the Rust images ship rustup):
+Both providers get a run step that installs the toolchain (GitHub's runners and the Rust images ship rustup). With
+a toolchain file it runs `rustup toolchain install`, then `rustup update --no-self-update` on the active toolchain and
+`rustup component add` for the extra components; without one, `rustup toolchain install stable --profile minimal
+--component clippy` and `rustup default stable`. With `path`, the step starts with `cd <path>`.
 
-```yaml
-# With a toolchain file
-- name: Install Rust toolchain
-  run: |
-    rustup toolchain install
-    rustup update --no-self-update "$(rustup show active-toolchain | cut -d' ' -f1)"
-    rustup component add clippy
-
-# Without one
-- name: Install Rust toolchain
-  run: |
-    rustup toolchain install stable --profile minimal --component clippy
-    rustup default stable
-```
-
-With `path`, the step starts with `cd <path>`.
+rustup can fail on a runner image that already holds part of the toolchain ("detected conflict:
+'bin/cargo-clippy'"), or finish with a tool missing ("'cargo' is not installed for the toolchain"). So after
+installing, the step runs `rustc`, `cargo` and the tools of the components the job asked for (`cargo-clippy`,
+`rustfmt`, `rust-analyzer`, `cargo-miri`) through `rustup run`. If the install or a tool fails, it prints a warning,
+uninstalls the toolchain, and installs it once more. When the uninstall fails too, it removes the toolchain's directory
+under `toolchains/`, never for a name that starts with `.` or holds a `/` (the module refuses such a `toolchain:`). If
+the second attempt fails as well, the step fails with "<toolchain> still isn't installed whole after a second
+attempt".
 
 The cache, when `cache` is true:
 
@@ -69,6 +64,13 @@ root, and rustup the nearest toolchain file, so the module adds `Cargo.toml`, `C
 project root, to the hash of every job that uses it. It also adds the same files at any depth under `path`, since a
 step can `cd` into a nested workspace (a fuzz crate) that reads its own lockfile, config and toolchain file, and the
 toolchain file it found. Its parameters and the steps it adds go into the hash too, so a job reruns when either changes.
+
+Without a `Cargo.lock` in `path` or a folder above it (a library that doesn't commit one), cargo picks the dependencies'
+versions when the job runs: the newest each requirement in `Cargo.toml` allows. Changing a requirement reruns the job,
+but a dependency's new release changes nothing cigen hashes, so a job that passed keeps skipping while the crates it
+would now build differ. `cigen validate` notes each workspace without a lockfile (code `lockfile_missing`), and
+`cigen explain` notes it beside the `Cargo.lock` line (unreleased, on main). Commit the lockfile, or rely on a scheduled
+run (`triggers: schedules`), which runs every job. The note changes no hash.
 
 A toolchain that moves (`stable`, `beta`, `nightly`, or a version without its patch, such as `1.80`), from `toolchain:`
 or the toolchain file, is resolved when the job is hashed: cigen fetches what the channel points to now from

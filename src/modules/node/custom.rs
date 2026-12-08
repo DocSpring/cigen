@@ -125,7 +125,9 @@ pub(super) fn resolve(dir: &str, file: &str, key: &str, config: &str) -> Result<
             "`{key}: {file}` in `{config}` isn't a plain path inside the project, so cigen can't hash it; move it into the project and name it by a relative path"
         )
     };
-    if file.is_empty() || file.starts_with(['/', '~']) || file.contains(['$', '\\']) {
+    // A drive (`C:/x`) is outside the project too.
+    let drive = file.as_bytes().get(1) == Some(&b':') && file.as_bytes()[0].is_ascii_alphabetic();
+    if file.is_empty() || file.starts_with(['/', '~']) || file.contains(['$', '\\']) || drive {
         return Err(outside());
     }
     // `..` may climb out of the config's folder, but not out of the project.

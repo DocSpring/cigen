@@ -1,10 +1,11 @@
 //! `cigen explain <job>`: what a job's hash covers, and the hash itself.
 
-use super::hash::job_hash;
+use super::hash::{job_hash, lockfile_notes};
 use super::pipeline_args::PipelineValueArgs;
 use super::report::{OutputFormat, print_json};
 use anyhow::Result;
 use cigen::hashing::{JobHash, PatternFiles};
+use cigen::modules::lockfile_note::MissingLockfile;
 use clap::Args;
 use std::path::PathBuf;
 
@@ -44,17 +45,35 @@ pub fn explain_command(args: ExplainArgs) -> Result<()> {
         args.matrix.as_deref(),
         &args.pipeline.parse()?,
     )?;
+    let missing = lockfile_notes(&args.base_dir, args.config.as_deref(), &args.job)?;
     match args.format {
-        OutputFormat::Json => print_json(&explained),
+        OutputFormat::Json => print_json(&Explained {
+            job: &explained,
+            lockfile_notes: missing.iter().map(MissingLockfile::note).collect(),
+        }),
         OutputFormat::Text => {
-            print!("{}", render(&explained));
+            print!("{}", render(&explained, &missing));
             Ok(())
         }
     }
 }
 
-fn render(job: &JobHash) -> String {
+/// The job's hash, with the notes `explain` adds beside its inputs, which aren't hashed.
+#[derive(serde::Serialize)]
+struct Explained<'a> {
+    #[serde(flatten)]
+    job: &'a JobHash,
+    /// A lockfile the job's modules would read is missing (`cigen::modules::lockfile_note`)
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    lockfile_notes: Vec<String>,
+}
+
+fn render(job: &JobHash, missing: &[MissingLockfile]) -> String {
     let mut out = format!("Job `{}` in workflow `{}`\n", job.job, job.workflow);
+
+    if let Some(reason) = &job.always_runs {
+        out.push_str(&format!("\nIt never skips: {reason}.\n"));
+    }
 
     out.push_str("\nDeclared inputs:\n");
     if job.inputs.is_empty() {
@@ -67,7 +86,7 @@ fn render(job: &JobHash) -> String {
         }
         let indent = if grouped { "    " } else { "  " };
         for pattern in &input.patterns {
-            push_pattern(&mut out, indent, pattern, "");
+            push_pattern(&mut out, indent, pattern, "", &|_| String::new());
         }
     }
 
@@ -79,21 +98,113 @@ fn render(job: &JobHash) -> String {
     for label in &job.derived.config {
         out.push_str(&format!("  {label}\n"));
     }
+    // A file an exclude covers stays an input when the job derives it (#346).
+    let excluded: std::collections::BTreeSet<&str> = job
+        .inputs
+        .iter()
+        .flat_map(|input| &input.patterns)
+        .flat_map(|pattern| &pattern.excluded)
+        .flat_map(|exclude| exclude.files.iter().map(String::as_str))
+        .collect();
+    let kept = |path: &str| -> &'static str {
+        if excluded.contains(path) {
+            "; inside an exclude, kept: derived inputs can't be excluded"
+        } else {
+            ""
+        }
+    };
     for file in &job.derived.files {
-        out.push_str(&format!("  {} ({})\n", file.path, file.reason));
+        out.push_str(&format!(
+            "  {} ({}{})\n",
+            file.path,
+            file.reason,
+            kept(&file.path)
+        ));
     }
+    let mut noted = vec![false; missing.len()];
     for derived in &job.derived.patterns {
         let pattern = PatternFiles {
             pattern: derived.pattern.clone(),
             files: derived.files.clone(),
+            submodules: derived.submodules.clone(),
+            excluded: Vec::new(),
         };
-        push_pattern(&mut out, "  ", &pattern, &format!("{}, ", derived.reason));
+        push_pattern(
+            &mut out,
+            "  ",
+            &pattern,
+            &format!("{}, ", derived.reason),
+            &|path| {
+                if kept(path).is_empty() {
+                    String::new()
+                } else if derived.modules.is_empty() {
+                    " (inside an exclude, kept)".to_string()
+                } else {
+                    format!(
+                        " (inside an exclude, kept: module {} adds it)",
+                        derived.modules.join(", ")
+                    )
+                }
+            },
+        );
+        // Each missing lockfile's note, beside its pattern in the module's `path`.
+        if derived.files.is_empty() {
+            for (index, note) in missing.iter().enumerate() {
+                if !noted[index] && derived.pattern == note.pattern() {
+                    out.push_str(&format!("    note: {}\n", note.note()));
+                    noted[index] = true;
+                }
+            }
+        }
+    }
+    for (note, _) in missing.iter().zip(&noted).filter(|(_, noted)| !**noted) {
+        out.push_str(&format!("  note: {}\n", note.note()));
     }
 
-    if !job.needs.is_empty() {
+    if !derived.toolchains.is_empty() {
+        out.push_str("\nToolchains (root lockfiles and pins added to the hash; a file `inputs` or a step names is hashed anyway):\n");
+        for choice in &derived.toolchains {
+            let hashed = if choice.included {
+                "added"
+            } else {
+                "not added"
+            };
+            out.push_str(&format!(
+                "  {}: {hashed}, {}\n",
+                choice.family, choice.reason
+            ));
+        }
+    }
+
+    if job.needs.iter().any(|need| !need.after) {
         out.push_str("\nNeeds (each job's own hash):\n");
-        for need in &job.needs {
+        for need in job.needs.iter().filter(|need| !need.after) {
             out.push_str(&format!("  {} {}\n", need.job, need.hash));
+        }
+    }
+    if job.needs.iter().any(|need| need.after) {
+        out.push_str(&format!(
+            "\nAfter (hashed like needs; {} consumes nothing from them, so a planned run may skip \
+             one while {} runs):\n",
+            job.job, job.job
+        ));
+        for need in job.needs.iter().filter(|need| need.after) {
+            out.push_str(&format!("  {} {}\n", need.job, need.hash));
+        }
+    }
+
+    if !job.templates.is_empty() {
+        out.push_str("\nFrom templates (`extends`), merged into the job before it's hashed:\n");
+        for origin in &job.templates {
+            let replaced = origin
+                .replaced
+                .as_ref()
+                .map(|replaced| format!(", replacing {} from {}", replaced.value, replaced.from))
+                .unwrap_or_default();
+            out.push_str(&format!(
+                "  {} = {} ({}{replaced})\n",
+                origin.key, origin.value, origin.from
+            ));
         }
     }
 
@@ -118,14 +229,59 @@ fn render(job: &JobHash) -> String {
 }
 
 /// A pattern with how many files it matches, then the files.
-fn push_pattern(out: &mut String, indent: &str, pattern: &PatternFiles, note: &str) {
-    let count = match pattern.files.len() {
+fn push_pattern(
+    out: &mut String,
+    indent: &str,
+    pattern: &PatternFiles,
+    note: &str,
+    kept: &dyn Fn(&str) -> String,
+) {
+    let mut count = match pattern.files.len() {
         0 => "no files".to_string(),
         1 => "1 file".to_string(),
         n => format!("{n} files"),
     };
+    match pattern.submodules.len() {
+        0 => {}
+        1 => count.push_str(", 1 submodule"),
+        n => count.push_str(&format!(", {n} submodules")),
+    }
+    // A file two excludes both match counts once.
+    let removed = pattern
+        .excluded
+        .iter()
+        .flat_map(|e| &e.files)
+        .collect::<std::collections::BTreeSet<_>>()
+        .len();
+    if !pattern.excluded.is_empty() {
+        count.push_str(&format!("; {removed} excluded"));
+    }
     out.push_str(&format!("{indent}{} ({note}{count})\n", pattern.pattern));
+    // Each exclude, where it was written (a group's own, or the job's taking files from a
+    // group) and what it took out.
+    for exclude in &pattern.excluded {
+        let from = match exclude.from.as_str() {
+            "inputs" => "the job's exclude".to_string(),
+            group => format!("{group}'s exclude"),
+        };
+        let took = match exclude.files.len() {
+            0 => "removes nothing".to_string(),
+            1 => "1 file".to_string(),
+            n => format!("{n} files"),
+        };
+        out.push_str(&format!(
+            "{indent}  excluding {} ({from}: {took})\n",
+            exclude.pattern
+        ));
+    }
     for file in &pattern.files {
-        out.push_str(&format!("{indent}  {file}\n"));
+        out.push_str(&format!("{indent}  {file}{}\n", kept(file)));
+    }
+    // A submodule counts by the commit it's pinned to, not by the files in it.
+    for submodule in &pattern.submodules {
+        out.push_str(&format!(
+            "{indent}  submodule {} at {}\n",
+            submodule.path, submodule.pin
+        ));
     }
 }

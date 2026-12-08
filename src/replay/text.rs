@@ -51,7 +51,18 @@ impl Report {
                  runs; name it with --workflow to count it anyway."
             );
         }
-        let _ = writeln!(out, "Commits: {}", self.range.commits);
+        match &self.interrupted {
+            Some(stopped) => {
+                let _ = writeln!(
+                    out,
+                    "Commits: {} of {} (interrupted: the counts cover the commits replayed)",
+                    stopped.after, stopped.of
+                );
+            }
+            None => {
+                let _ = writeln!(out, "Commits: {}", self.range.commits);
+            }
+        }
         let missing = self.commits.iter().filter(|c| c.no_config).count();
         if missing > 0 {
             let _ = writeln!(out, "  {missing} have no cigen config and aren't counted.");
@@ -162,6 +173,18 @@ impl Report {
                     parts.push(format!("some runs can't skip: {}", reasons.join("; ")));
                 }
             }
+            if !job.ran_for.is_empty() {
+                parts.push(format!(
+                    "ran after passing when {} ran: they need it",
+                    names(&job.ran_for)
+                ));
+            }
+            if !job.skipped_while.is_empty() {
+                parts.push(format!(
+                    "skipped while {} ran: it's in their `after`, and they consume nothing from it",
+                    names(&job.skipped_while)
+                ));
+            }
             let note = if parts.is_empty() {
                 String::new()
             } else {
@@ -219,4 +242,11 @@ fn percent(rate: f64) -> String {
     } else {
         format!("{value:.1}%")
     }
+}
+
+fn names(jobs: &std::collections::BTreeSet<String>) -> String {
+    jobs.iter()
+        .map(|job| format!("`{job}`"))
+        .collect::<Vec<_>>()
+        .join(", ")
 }

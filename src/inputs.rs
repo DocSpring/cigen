@@ -7,8 +7,17 @@
 //! - **Top-level provider blocks** (`github:`, `circleci:`), which shape every generated job.
 //! - **Files its steps name**: any word in a step (a run command, an action's inputs) that is a
 //!   path to a file in the project, such as `sh scripts/test.sh` or
-//!   `require('./.github/wait-for-checks.js')`. A local action (`uses: ./path`) brings every file
-//!   in its directory. Files those files mention are not followed.
+//!   `require('./.github/wait-for-checks.js')`. A word is looked up from the project root and
+//!   from every directory the step may start in: its `working-directory` (GitHub) or
+//!   `working_directory` (a CircleCI run step), GitHub's `defaults.run.working-directory` (the
+//!   job's, its workflow's or the top-level `github:` block's), and each directory a `cd` or
+//!   `pushd` in the step names (each from wherever the step may be by then; see `steps`). The
+//!   workspace written as `${{ github.workspace }}`, `$GITHUB_WORKSPACE` or the CircleCI job's
+//!   `working_directory` counts as the root. A job with a directory cigen can't place (a
+//!   variable, an expression, a glob, a path outside the project) always runs
+//!   (`crate::skip_flow`). A local action (`uses: ./path` or `$/path`) brings every file in its
+//!   directory and what its `action.yml` names, and a `uses:` cigen can't place makes the job
+//!   always run (see `named`). Files other files mention are not followed.
 //! - **Toolchain pins and lockfiles** in the project root (`rust-toolchain.toml`, `.ruby-version`,
 //!   `Cargo.lock`, `pnpm-lock.yaml`, and so on), `package.json`'s `packageManager`, and every
 //!   tracked `package.json` (its scripts are what `npm run` runs), for every job: cigen can't
@@ -16,17 +25,27 @@
 //! - **Modules**: each module's resolved parameters and its steps for every provider, and the
 //!   files it contributes (see `crate::modules`).
 
+mod canonical;
+pub mod families;
 mod images;
+mod named;
+pub mod narrow;
 mod packages;
+mod paths;
+mod steps;
+mod unplaced;
 
 use crate::schema::{CigenConfig, Job};
 use anyhow::{Context, Result, bail};
+pub use canonical::canonical_json;
 pub use packages::PACKAGE_FILES;
 use packages::package_manager;
-use serde::Serialize;
-use serde_json::{Map, Value};
+pub(crate) use paths::project_path;
+use paths::words;
+use serde_json::Value;
 use std::collections::BTreeSet;
-use std::path::{Component, Path};
+use std::path::Path;
+pub use unplaced::{unplaced_directories, unplaced_instances};
 
 /// Toolchain version files, hashed into every job that has them in its project root.
 pub const TOOLCHAIN_PINS: &[&str] = &[
@@ -74,6 +93,8 @@ pub struct Derived {
     pub modules_digest: String,
     /// Pins whose toolchain the hash resolves (see `crate::hashing::floating`).
     pub floating: Vec<crate::hashing::floating::FloatingPin>,
+    /// Which toolchains' lockfiles and pins are among `files`, and why (see [`narrow`]).
+    pub narrowing: narrow::Narrowing,
 }
 
 /// The inputs `job_id` depends on beyond its declared `inputs`. `project_root` is the directory
@@ -100,9 +121,14 @@ pub fn derive(config: &CigenConfig, job_id: &str, project_root: &Path) -> Result
                 "job `{job_id}` names service `{name}`, which isn't defined under the top-level `services`; define it there, or use the services module in this job"
             );
         };
+        // A registry login doesn't change what runs, and rotating it mustn't rerun the job.
+        let mut definition = definition.clone();
+        if let serde_yaml::Value::Mapping(map) = &mut definition {
+            map.remove("credentials");
+        }
         derived
             .config
-            .push((format!("service:{name}"), canonical_json(definition)?));
+            .push((format!("service:{name}"), canonical_json(&definition)?));
     }
     for (provider, block) in [("github", &config.github), ("circleci", &config.circleci)] {
         if let Some(block) = block {
@@ -119,31 +145,98 @@ pub fn derive(config: &CigenConfig, job_id: &str, project_root: &Path) -> Result
     derived.floating.extend(images::pins(config, job_id, job));
     derived.floating.sort();
     derived.floating.dedup();
+
+    let submodules: Vec<String> = crate::pathspec::submodule_pins(project_root)?
+        .into_keys()
+        .map(|path| crate::pathspec::slash(&path))
+        .collect();
+    let mut walk = steps::Walk::new(Some(project_root)).with_submodules(submodules.clone());
+    walk.job(config, job, &commands)?;
+    // Local actions, and what can't be hashed in them (`named`).
+    let named = named_in_steps(config, job, &commands, project_root, submodules)?;
+    use crate::hashing::floating::FloatingPin;
+    // What the walk couldn't place: from the config alone, the job has no skip flow already
+    // (`unplaced_directories`); what only the checkout shows (a `..` after a symbolic link)
+    // makes it unhashable here, so it runs.
+    derived.floating.extend(
+        (named.unhashable.into_iter())
+            .chain(walk.unplaced.iter().cloned())
+            .map(FloatingPin::unhashable),
+    );
     derived
-        .patterns
-        .extend(PACKAGE_FILES.iter().map(|p| p.to_string()));
-    if let Some(manager) = package_manager(project_root)? {
+        .floating
+        .extend(named.actions.into_iter().map(FloatingPin::action));
+    derived
+        .floating
+        .extend(named.images.into_iter().map(FloatingPin::image));
+    let mut files = named.files;
+    files.extend(walk.files);
+    let mut steps: Vec<&crate::schema::Step> = job.steps.iter().collect();
+    steps.extend(
+        commands
+            .iter()
+            .flat_map(|name| &config.commands[name].steps),
+    );
+    let texts = narrow::texts::gather(&steps, &files, project_root)?;
+    derived.narrowing = narrow::choose(job, &texts);
+    // Every `package.json` and the package manager's pin are node's: a job narrowed away from
+    // node runs no package script.
+    if derived.narrowing.includes("node") {
         derived
-            .config
-            .push(("package.json:packageManager".to_string(), manager));
+            .patterns
+            .extend(PACKAGE_FILES.iter().map(|p| p.to_string()));
+        if let Some(manager) = package_manager(project_root)? {
+            derived
+                .config
+                .push(("package.json:packageManager".to_string(), manager));
+        }
     }
     derived.config.sort();
-
-    let mut files = BTreeSet::new();
-    let mut steps = vec![serde_json::to_value(&job.steps)?];
-    for name in &commands {
-        steps.push(serde_json::to_value(&config.commands[name].steps)?);
-    }
-    for value in &steps {
-        files_named(value, project_root, &mut files)?;
-    }
     for pin in TOOLCHAIN_PINS.iter().chain(LOCKFILES) {
-        if project_root.join(pin).is_file() {
+        if derived.narrowing.hashes(pin) && project_root.join(pin).is_file() {
             files.insert((*pin).to_string());
         }
     }
     derived.files = files.into_iter().collect();
     Ok(derived)
+}
+
+/// What the steps of `job` and of the `commands` it uses name: files, actions, images.
+fn named_in_steps<'a>(
+    config: &CigenConfig,
+    job: &Job,
+    commands: &BTreeSet<String>,
+    project_root: &'a Path,
+    submodules: Vec<String>,
+) -> Result<named::Named<'a>> {
+    let mut steps = vec![serde_json::to_value(&job.steps)?];
+    for name in commands {
+        steps.push(serde_json::to_value(&config.commands[name].steps)?);
+    }
+    let mut named = named::Named::new(project_root, submodules);
+    for value in &steps {
+        named.steps(value)?;
+    }
+    Ok(named)
+}
+
+/// Whether hashing `job_id` resolves an action's tag or branch (`uses: owner/repo@v1`, in its
+/// steps or a local action's), so a plan hands the job the commits it resolved. When cigen
+/// can't tell (the job or a local action can't be read), it says yes: the plan's output is then
+/// only empty.
+pub fn resolves_action_refs(config: &CigenConfig, job_id: &str, project_root: &Path) -> bool {
+    let Some(job) = config.jobs.get(job_id) else {
+        return true;
+    };
+    let submodules = crate::pathspec::submodule_pins(project_root).map(|pins| {
+        pins.into_keys()
+            .map(|path| crate::pathspec::slash(&path))
+            .collect()
+    });
+    commands_used(config, job)
+        .and_then(|commands| named_in_steps(config, job, &commands, project_root, submodules?))
+        .ok()
+        .is_none_or(|named| !named.actions.is_empty())
 }
 
 /// Commands the job's steps use, directly or through other commands. A step uses a command by
@@ -177,98 +270,6 @@ fn strings_and_keys(value: &Value, out: &mut BTreeSet<String>) {
             }
         }
         _ => {}
-    }
-}
-
-/// Adds every file in the project that a string in `value` names.
-fn files_named(value: &Value, root: &Path, files: &mut BTreeSet<String>) -> Result<()> {
-    match value {
-        Value::String(text) => {
-            for word in words(text) {
-                let Some(relative) = project_path(word) else {
-                    continue;
-                };
-                let path = root.join(&relative);
-                if path.is_file() {
-                    files.insert(relative);
-                }
-            }
-        }
-        Value::Array(items) => {
-            for item in items {
-                files_named(item, root, files)?;
-            }
-        }
-        Value::Object(map) => {
-            local_action(map, root, files)?;
-            for item in map.values() {
-                files_named(item, root, files)?;
-            }
-        }
-        _ => {}
-    }
-    Ok(())
-}
-
-/// `uses: ./path/to/action` depends on every file in the action's directory.
-fn local_action(map: &Map<String, Value>, root: &Path, files: &mut BTreeSet<String>) -> Result<()> {
-    let Some(Value::String(uses)) = map.get("uses") else {
-        return Ok(());
-    };
-    let Some(relative) = uses.strip_prefix("./").and_then(project_path) else {
-        return Ok(());
-    };
-    let dir = root.join(&relative);
-    if !dir.is_dir() {
-        return Ok(());
-    }
-    for entry in walkdir::WalkDir::new(&dir).sort_by_file_name() {
-        let entry = entry?;
-        if entry.file_type().is_file() {
-            let path = entry.path().strip_prefix(root)?;
-            files.insert(path.to_string_lossy().replace('\\', "/"));
-        }
-    }
-    Ok(())
-}
-
-/// The words of a step's text: split on whitespace, quotes and shell punctuation, so
-/// `FOO=1 ./bin/run --config=ci/a.yml` gives `./bin/run` and `ci/a.yml`.
-fn words(text: &str) -> impl Iterator<Item = &str> {
-    text.split(|c: char| c.is_whitespace() || "'\"`;|&()<>=,{}[]".contains(c))
-        .filter(|word| !word.is_empty())
-}
-
-/// A word as a path inside the project, or None for absolute paths and paths that leave it.
-pub(crate) fn project_path(word: &str) -> Option<String> {
-    let path = Path::new(word.strip_prefix("./").unwrap_or(word));
-    let mut parts = Vec::new();
-    for component in path.components() {
-        match component {
-            Component::Normal(part) => parts.push(part.to_str()?),
-            Component::CurDir => {}
-            _ => return None,
-        }
-    }
-    (!parts.is_empty()).then(|| parts.join("/"))
-}
-
-/// JSON with object keys sorted, so equal values always hash the same.
-pub fn canonical_json(value: &impl Serialize) -> Result<String> {
-    let value = sort_keys(serde_json::to_value(value)?);
-    serde_json::to_string(&value).context("Failed to serialize canonical JSON")
-}
-
-fn sort_keys(value: Value) -> Value {
-    match value {
-        Value::Object(map) => {
-            let mut entries: Vec<(String, Value)> =
-                map.into_iter().map(|(k, v)| (k, sort_keys(v))).collect();
-            entries.sort_by(|a, b| a.0.cmp(&b.0));
-            Value::Object(entries.into_iter().collect())
-        }
-        Value::Array(items) => Value::Array(items.into_iter().map(sort_keys).collect()),
-        other => other,
     }
 }
 

@@ -9,6 +9,9 @@ draft: true
 ---
 
 <!--
+Not for publishing as it stands: it shows job skipping alone, with a neutral result. A case study must show cigen's
+broader benefits (CLAUDE.md, "Docs and website"). Kept as a draft because `tests/docs_examples.rs` runs its configs.
+
 Before publishing:
 - cigen replay must be released (it waits on #14), so readers can run the method themselves.
 - Rerun the replay with the released build and update the table if anything moved.
@@ -374,8 +377,8 @@ And gaps, filed as issues:
   Bootstrap pins every action to a commit SHA, and cigen gives it no way to pin these two.
 - [#33](https://github.com/DocSpring/cigen/issues/33): `# v7.1.0` comments after pinned SHAs are dropped, and
   Dependabot reads them to update the pins.
-- [#34](https://github.com/DocSpring/cigen/issues/34): every job gets a step that only runs under `act`, for local
-  testing.
+- [#34](https://github.com/DocSpring/cigen/issues/34): every job got a step that only runs under `act`, for local
+  testing. Fixed (unreleased, on main): the step is generated only with `act: { node: true }`.
 - [#35](https://github.com/DocSpring/cigen/issues/35): bundlewatch reports sizes to a service, and the JS job uploads
   coverage to Coveralls. A skipped run reports nothing, so those services see a gap for that commit.
 - [#36](https://github.com/DocSpring/cigen/issues/36): triggers have to be written as GitHub YAML.

@@ -1,13 +1,17 @@
 use std::collections::BTreeMap;
 
 use crate::plugin::protocol::{
-    self, CigenSchema, CommandDefinition as ProtoCommandDefinition,
-    CommandParameter as ProtoCommandParameter, CustomStep, JobDefinition, MatrixRow, MatrixValue,
-    RestoreCacheStep, RunStep, SaveCacheStep, Step, StringList, UsesStep,
-    WorkflowConditionKind as ProtoWorkflowConditionKind, WorkflowDefinition,
+    self, CigenSchema, JobDefinition, MatrixRow, MatrixValue, S3PassStore as ProtoS3PassStore,
+    StringList, WorkflowConditionKind as ProtoWorkflowConditionKind, WorkflowDefinition,
 };
 use crate::schema::{self, JobMatrix, MatrixScalar};
 use serde_yaml::{Mapping, Value};
+
+mod commands;
+mod steps;
+use commands::command_to_proto;
+pub use steps::step_to_proto;
+use steps::{mapping_to_string_map, serialize_value};
 
 /// Converts a config into what one provider receives. Each provider gets the shared config
 /// plus its own `github:` or `circleci:` blocks, merged in as if their keys were written beside
@@ -31,6 +35,7 @@ pub fn config_to_proto(
         }
     }
 
+    let skip_flows = crate::skip_flow::SkipFlows::new(config);
     CigenSchema {
         version: "1".to_string(),
         project: None,
@@ -38,7 +43,7 @@ pub fn config_to_proto(
         jobs: config
             .jobs
             .iter()
-            .map(|(id, job)| job_to_proto(config, id, job, provider))
+            .map(|(id, job)| job_to_proto(config, &skip_flows, id, job, provider))
             .collect(),
         caches: BTreeMap::new(),
         runners: BTreeMap::new(),
@@ -46,7 +51,7 @@ pub fn config_to_proto(
         workflows: config
             .workflows
             .iter()
-            .map(|(id, workflow)| workflow_to_proto(id, workflow, provider))
+            .map(|(id, workflow)| workflow_to_proto(config, id, workflow, provider))
             .collect(),
         source_file_groups: config
             .input_groups
@@ -55,7 +60,7 @@ pub fn config_to_proto(
                 (
                     id.clone(),
                     StringList {
-                        values: values.clone(),
+                        values: values.include.clone(),
                     },
                 )
             })
@@ -68,6 +73,8 @@ pub fn config_to_proto(
         provider_config: BTreeMap::new(),
         raw_config_yaml: serialize_value(&Value::Mapping(raw)),
         config_file: config_file.to_string(),
+        act_node: config.act.as_ref().is_some_and(|act| act.node),
+        commit_flags: !config.flags.is_empty(),
         cigen_install_job: match &config.cigen_install {
             schema::CigenInstall::Release => String::new(),
             schema::CigenInstall::Job(job) => job.clone(),
@@ -75,8 +82,18 @@ pub fn config_to_proto(
         pass_store_url: config
             .pass_store
             .as_ref()
-            .map(|store| store.url.clone())
+            .map(schema::PassStoreConfig::store_url)
             .unwrap_or_default(),
+        pass_store_s3: config
+            .pass_store
+            .as_ref()
+            .and_then(|store| store.s3.as_ref())
+            .map(|s3| ProtoS3PassStore {
+                region: s3.region.clone(),
+                endpoint: s3.endpoint.clone().unwrap_or_default(),
+                trusted_branches: s3.trusted_branches.clone().unwrap_or_default(),
+                write_environment: s3.write_environment.clone(),
+            }),
         pass_store_generation: config
             .pass_store
             .as_ref()
@@ -84,38 +101,9 @@ pub fn config_to_proto(
     }
 }
 
-fn command_to_proto(command: &schema::CommandDefinition) -> ProtoCommandDefinition {
-    ProtoCommandDefinition {
-        description: command.description.clone().unwrap_or_default(),
-        parameters: command
-            .parameters
-            .iter()
-            .map(|(name, parameter)| (name.clone(), command_parameter_to_proto(parameter)))
-            .collect(),
-        steps: command.steps.iter().map(step_to_proto).collect(),
-        extra: command
-            .extra
-            .iter()
-            .map(|(k, v)| (k.clone(), serialize_value(v)))
-            .collect(),
-    }
-}
-
-fn command_parameter_to_proto(parameter: &schema::CommandParameter) -> ProtoCommandParameter {
-    ProtoCommandParameter {
-        r#type: parameter.parameter_type.clone().unwrap_or_default(),
-        description: parameter.description.clone().unwrap_or_default(),
-        default_yaml: parameter
-            .default
-            .as_ref()
-            .map(serialize_value)
-            .unwrap_or_default(),
-        extra: mapping_to_string_map(&parameter.extra),
-    }
-}
-
 fn job_to_proto(
     config: &schema::CigenConfig,
+    skip_flows: &crate::skip_flow::SkipFlows,
     id: &str,
     job: &schema::Job,
     provider: &str,
@@ -151,6 +139,7 @@ fn job_to_proto(
     JobDefinition {
         id: id.to_string(),
         needs: job.needs.clone(),
+        after: job.after.clone(),
         matrix: matrix_dimensions_map,
         matrix_rows: matrix_rows_vec,
         steps: job.steps.iter().map(step_to_proto).collect(),
@@ -173,18 +162,31 @@ fn job_to_proto(
             .provider_block(provider)
             .map(mapping_to_string_map)
             .unwrap_or_default(),
-        source_files: job.inputs.clone(),
+        source_files: job.inputs.include.clone(),
         services: job.services.clone(),
         stage: job.stage.clone().unwrap_or_default(),
         modules_digest: job.modules_digest.clone().unwrap_or_default(),
-        skip_flow: crate::skip_flow::skip_flow(config, id, provider).is_ok(),
+        skip_flow: skip_flow(config, skip_flows, id, provider),
+        always_run: job.always_run,
+        run_if_flag: job.run_if_flag.clone(),
         skip_mode: skip_mode(config, job).to_string(),
         config_id: job.config_id.clone().unwrap_or_else(|| id.to_string()),
+        runner_platform: job.runner_platform.clone().unwrap_or_default(),
         matrix_entry: if job.matrix_entry.is_empty() {
             String::new()
         } else {
             serde_json::to_string(&job.matrix_entry).expect("a map of strings serializes")
         },
+        default_runs_on: if provider == "github" {
+            config
+                .default_runs_on(job)
+                .map(|labels| labels.0.clone())
+                .unwrap_or_default()
+        } else {
+            Vec::new()
+        },
+        // Set by the orchestrator, which knows the project root (`inputs::resolves_action_refs`).
+        action_refs: false,
     }
 }
 
@@ -203,6 +205,7 @@ fn skip_mode(config: &schema::CigenConfig, job: &schema::Job) -> &'static str {
 }
 
 fn workflow_to_proto(
+    config: &schema::CigenConfig,
     id: &str,
     workflow: &schema::WorkflowConfig,
     provider: &str,
@@ -219,6 +222,16 @@ fn workflow_to_proto(
             .iter()
             .map(workflow_condition_to_proto)
             .collect(),
+        planner_runs_on: config.planner_runs_on(id),
+        triggers_yaml: workflow
+            .triggers
+            .as_ref()
+            .map(|triggers| {
+                serialize_value(
+                    &serde_yaml::to_value(triggers).expect("triggers serialize to YAML"),
+                )
+            })
+            .unwrap_or_default(),
     }
 }
 
@@ -244,222 +257,32 @@ fn workflow_condition_to_proto(
     }
 }
 
-fn step_to_proto(step: &schema::Step) -> Step {
-    match step {
-        schema::Step::Run(run) => Step {
-            step_type: Some(protocol::step::StepType::Run(run_step_to_proto(run))),
-        },
-        schema::Step::Uses(uses) => Step {
-            step_type: Some(protocol::step::StepType::Uses(UsesStep {
-                name: uses.name.clone().unwrap_or_default(),
-                module: uses.uses.clone(),
-                with: uses
-                    .with
-                    .iter()
-                    .map(|(k, v)| (k.clone(), serialize_value(v)))
-                    .collect(),
-                r#if: uses.condition.clone().unwrap_or_default(),
-                extra: value_map_to_strings(&uses.extra),
-            })),
-        },
-        schema::Step::RestoreCache { restore_cache } => {
-            // CircleCI takes `key` or `keys`; a step with `keys` gets only those.
-            let key = restore_cache.key.clone().unwrap_or_default();
-            Step {
-                step_type: Some(protocol::step::StepType::RestoreCache(RestoreCacheStep {
-                    name: restore_cache.name.clone().unwrap_or_default(),
-                    key,
-                    keys: restore_cache.keys.clone(),
-                    restore_keys: restore_cache.restore_keys.clone(),
-                    extra: restore_cache
-                        .extra
-                        .iter()
-                        .map(|(k, v)| (k.clone(), serialize_value(v)))
-                        .collect(),
-                })),
-            }
+/// Whether the job gets a skip flow. One that would but for a directory cigen can't place
+/// gets a warning, since it loses its skipping silently otherwise.
+fn skip_flow(
+    config: &schema::CigenConfig,
+    skip_flows: &crate::skip_flow::SkipFlows,
+    id: &str,
+    provider: &str,
+) -> bool {
+    match skip_flows.of(id, provider) {
+        Ok(()) => true,
+        Err(crate::skip_flow::AlwaysRuns::UnplacedDirectory) => {
+            // Each entry is a word in backticks, as written, or a description.
+            let unplaced: Vec<String> = match crate::inputs::unplaced_directories(config, id) {
+                Ok(unplaced) => unplaced.into_iter().collect(),
+                Err(error) => vec![format!("a step cigen couldn't read ({error:#})")],
+            };
+            crate::report::line(format!(
+                "warning: job `{id}` always runs: {}",
+                always_runs::why(&unplaced, provider)
+            ));
+            false
         }
-        schema::Step::SaveCache { save_cache } => Step {
-            step_type: Some(protocol::step::StepType::SaveCache(SaveCacheStep {
-                name: save_cache.name.clone().unwrap_or_default(),
-                key: save_cache.key.clone().unwrap_or_default(),
-                paths: save_cache.paths.clone(),
-                extra: save_cache
-                    .extra
-                    .iter()
-                    .map(|(k, v)| (k.clone(), serialize_value(v)))
-                    .collect(),
-            })),
-        },
-        schema::Step::Custom(value) => {
-            let kind = step_kind(value);
-            Step {
-                step_type: Some(protocol::step::StepType::Custom(CustomStep {
-                    kind,
-                    yaml: serialize_value(value),
-                })),
-            }
-        }
+        Err(_) => false,
     }
 }
 
-/// A run step's keys can sit beside `run:` (GitHub style) or inside it (CircleCI style); both
-/// end up in one protocol step. A key given in both places takes the value inside `run:`.
-fn run_step_to_proto(step: &schema::RunStep) -> RunStep {
-    let mut name = step.name.clone().unwrap_or_default();
-    let mut env: BTreeMap<String, String> = step.env.clone();
-    let mut condition = step.condition.clone().unwrap_or_default();
-    let mut extra = value_map_to_strings(&step.extra);
-    let command = match &step.run {
-        schema::RunCommand::Command(command) => command.clone(),
-        schema::RunCommand::Options(options) => {
-            if let Some(inner) = &options.name {
-                name = inner.clone();
-            }
-            env.extend(options.env.clone());
-            if let Some(inner) = &options.condition {
-                condition = inner.clone();
-            }
-            extra.extend(value_map_to_strings(&options.extra));
-            options.command.clone()
-        }
-    };
-    RunStep {
-        name,
-        command,
-        env,
-        r#if: condition,
-        extra,
-    }
-}
-
-fn value_map_to_strings(map: &BTreeMap<String, Value>) -> BTreeMap<String, String> {
-    map.iter()
-        .map(|(k, v)| (k.clone(), serialize_value(v)))
-        .collect()
-}
-
-fn step_kind(value: &Value) -> String {
-    match value {
-        Value::Mapping(map) => map
-            .keys()
-            .next()
-            .and_then(|k| k.as_str())
-            .unwrap_or("custom")
-            .to_string(),
-        Value::String(s) => s.clone(),
-        _ => "custom".to_string(),
-    }
-}
-
-fn serialize_value(value: &Value) -> String {
-    match serde_yaml::to_string(value) {
-        Ok(mut s) => {
-            if s.ends_with('\n') {
-                s.pop();
-                if s.ends_with('\r') {
-                    s.pop();
-                }
-            }
-            s
-        }
-        Err(_) => String::new(),
-    }
-}
-
-fn mapping_to_string_map(mapping: &serde_yaml::Mapping) -> BTreeMap<String, String> {
-    let mut result = BTreeMap::new();
-    for (key, value) in mapping {
-        if let Some(key_str) = key.as_str() {
-            result.insert(key_str.to_string(), serialize_value(value));
-        }
-    }
-    result
-}
-
+mod always_runs;
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use std::collections::BTreeMap;
-
-    fn create_simple_config() -> schema::CigenConfig {
-        let job: schema::Job =
-            serde_yaml::from_str("steps:\n  - run: bundle exec rspec\n").unwrap();
-        schema::CigenConfig {
-            providers: vec!["github".to_string()],
-            jobs: BTreeMap::from([("test".to_string(), job)]),
-            ..Default::default()
-        }
-    }
-
-    #[test]
-    fn test_config_to_proto() {
-        let config = create_simple_config();
-        let proto = config_to_proto(&config, "github", "cigen.yml");
-
-        assert_eq!(proto.version, "1");
-        assert_eq!(proto.jobs.len(), 1);
-        assert_eq!(proto.jobs[0].id, "test");
-        assert_eq!(proto.jobs[0].steps.len(), 1);
-    }
-
-    #[test]
-    fn test_step_conversion() {
-        let simple_run: schema::Step = serde_yaml::from_str("run: echo hello").unwrap();
-
-        let proto = step_to_proto(&simple_run);
-        match proto.step_type {
-            Some(protocol::step::StepType::Run(run)) => {
-                assert_eq!(run.command, "echo hello");
-            }
-            _ => panic!("Expected Run step"),
-        }
-    }
-
-    #[test]
-    fn test_custom_step_conversion() {
-        let value: Value = serde_yaml::from_str(
-            r#"
-store_artifacts:
-  path: logs
-"#,
-        )
-        .unwrap();
-        let step = schema::Step::Custom(value);
-
-        let proto = step_to_proto(&step);
-        match proto.step_type {
-            Some(protocol::step::StepType::Custom(custom)) => {
-                assert_eq!(custom.kind, "store_artifacts");
-            }
-            other => panic!("Expected custom step, got {:?}", other),
-        }
-    }
-
-    #[test]
-    fn run_step_keys_beside_and_inside_run_are_kept() {
-        let step: schema::Step = serde_yaml::from_str(
-            "name: Outer\nshell: bash\nrun:\n  name: Inner\n  command: make\n  when: always\n",
-        )
-        .unwrap();
-        let Some(protocol::step::StepType::Run(run)) = step_to_proto(&step).step_type else {
-            panic!("Expected Run step");
-        };
-        assert_eq!(run.name, "Inner");
-        assert_eq!(run.command, "make");
-        assert_eq!(run.extra.get("shell").map(String::as_str), Some("bash"));
-        assert_eq!(run.extra.get("when").map(String::as_str), Some("always"));
-    }
-
-    #[test]
-    fn uses_steps_keep_their_name() {
-        let step: schema::Step =
-            serde_yaml::from_str("name: Setup Node.js\nuses: actions/setup-node@v4\nid: node\n")
-                .unwrap();
-        let Some(protocol::step::StepType::Uses(uses)) = step_to_proto(&step).step_type else {
-            panic!("Expected Uses step");
-        };
-        assert_eq!(uses.name, "Setup Node.js");
-        assert_eq!(uses.extra.get("id").map(String::as_str), Some("node"));
-    }
-}
+mod tests;

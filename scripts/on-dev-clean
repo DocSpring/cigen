@@ -1,0 +1,50 @@
+# Sourced by `scripts/on-dev clean --merged`, with its variables (`boxes`, `machine`) and functions (`place`, `on`).
+# shellcheck shell=sh
+
+# `clean --merged`: on every box, the copies this machine made (`.on-dev-owner`) of worktrees that are `finished`,
+# unless a lease names the copy. A copy with no owner, from before owners, is kept and listed.
+prune_merged() {
+  leases=$(fleetlayer lease list 2> /dev/null || true)
+  tab=$(printf '\t')
+  for host in $(printf '%s\n' "$boxes" | awk '{print $1}'); do
+    place
+    on "for c in '$root/checkouts'/*; do
+      [ -d \"\$c\" ] || continue
+      printf '%s\t' \"\${c##*/}\"
+      if [ -f \"\$c/.on-dev-owner\" ]; then tr '\\n' '\\t' < \"\$c/.on-dev-owner\"; else printf -; fi
+      echo
+    done" | while IFS=$tab read -r copy_name owner tree _; do
+      if [ "$owner" = - ]; then
+        size=$(on "du -sh '$root/checkouts/$copy_name'" < /dev/null | cut -f1)
+        echo "scripts/on-dev: keeping $copy_name on $host ($size): it names no worktree; delete it by hand if it's done"
+        continue
+      fi
+      [ "$owner" = "$machine" ] || continue
+      printf '%s\n' "$leases" | grep -qF "($copy_name)" && continue
+      finished "$tree" || continue
+      echo "scripts/on-dev: removing $copy_name on $host"
+      on "rm -rf '$root/checkouts/$copy_name' '$root/tmp/$copy_name'" < /dev/null
+    done
+  done
+}
+
+# Whether the worktree at `$1` is gone (no checkout of its own there), or done: not a main checkout, clean, merged
+# into its repository's origin/main but not its tip (a worktree just branched keeps its warm copy), and unlocked.
+finished() {
+  [ "$(git -C "$1" rev-parse --show-toplevel 2> /dev/null)" = "$1" ] || return 0
+  [ "$(git -C "$1" rev-parse --path-format=absolute --git-dir --git-common-dir | sort -u | wc -l)" -eq 2 ] || return 1
+  git -C "$1" fetch -q origin main 2> /dev/null < /dev/null || true
+  head=$(git -C "$1" rev-parse HEAD)
+  [ "$head" != "$(git -C "$1" rev-parse origin/main 2> /dev/null)" ] &&
+    git -C "$1" merge-base --is-ancestor "$head" origin/main 2> /dev/null &&
+    [ -z "$(git -C "$1" status --porcelain 2> /dev/null)" ] &&
+    ! locked "$(git -C "$1" rev-parse --absolute-git-dir)/on-dev-locks"
+}
+
+# Whether a live process holds a lock in the directory `$1` (`lock` in scripts/on-dev).
+locked() {
+  for pid_file in "$1"/*/pid; do
+    [ -f "$pid_file" ] && kill -0 "$(cat "$pid_file")" 2> /dev/null && return 0
+  done
+  return 1
+}

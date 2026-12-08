@@ -7,12 +7,18 @@ export const BASE_PATH = import.meta.env.BASE_URL.replace(/\/$/, "");
 
 /** The docs sidebar, in order. Every page must be listed here exactly once. */
 export const sections: { title: string; pages: string[] }[] = [
-  { title: "Start", pages: ["index", "install", "quick-start", "setup"] },
+  {
+    title: "Start",
+    pages: ["index", "install", "quick-start", "setup", "converting"],
+  },
   {
     title: "Configure",
     pages: ["configuration", "jobs", "steps-and-commands", "inputs", "modules"],
   },
-  { title: "Run", pages: ["skipping", "replay", "providers", "cli"] },
+  {
+    title: "Run",
+    pages: ["skipping", "replay", "analyze", "providers", "cli"],
+  },
   { title: "Project", pages: ["roadmap"] },
 ];
 

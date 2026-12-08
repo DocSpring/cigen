@@ -1,0 +1,37 @@
+# Every action cigen writes into a generated workflow, pinned to a full commit SHA with its
+# release tag in the comment. This isn't an action anyone runs: cigen embeds this file
+# (`src/actions/mod.rs`) and reads each step's `id` (its role) and `uses`. It's written as a
+# composite action so Dependabot keeps the pins current (`.github/dependabot.yml`). A pin bump
+# changes the hash of every job whose generated steps use that action.
+name: cigen action pins
+description: The actions cigen writes, pinned. Not meant to be run.
+runs:
+  using: composite
+  steps:
+    # Every GitHub job's checkout.
+    - id: checkout
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+    # The skip flow's and the planner's pass lookups, and the modules' caches.
+    - id: cache
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+    - id: cache_restore
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+    - id: cache_save
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+    # The `cigen-bin` artifact a `cigen_install` job uploads.
+    - id: download_artifact
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+    # The `node` module.
+    - id: setup_node
+      uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+    - id: pnpm
+      uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+    # The `ruby` module.
+    - id: setup_ruby
+      uses: ruby/setup-ruby@7eaac3fe3108dfb746bef3a3c1a21344d57923c7 # v1.348.0
+    # The `rust` module.
+    - id: rust_cache
+      uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+    # The `kache` module.
+    - id: kache
+      uses: kunobi-ninja/kache-action@061011817fd04b0e460f79d6bb3c115b1fc8f029 # v1

@@ -12,18 +12,37 @@ use crate::modules::steps::{
 };
 use crate::schema::Step;
 
-/// Where Playwright keeps its browsers on Linux, and where apt keeps the `.deb` files.
-const BROWSERS_DIR: &str = "~/.cache/ms-playwright";
-const DEBS_DIR: &str = "~/.cache/playwright-debs";
+/// Where Playwright keeps its browsers on Linux (and, through a link, on macOS), and where apt
+/// keeps the `.deb` files.
+pub(super) const BROWSERS_DIR: &str = "~/.cache/ms-playwright";
+pub(super) const DEBS_DIR: &str = "~/.cache/playwright-debs";
 /// The apt configuration the module writes while it installs, and removes after.
 const APT_CONF: &str = "/etc/apt/apt.conf.d/90cigen-playwright-debs";
 
-const VERSION_ID: &str = "playwright_version";
+pub(super) const VERSION_ID: &str = "playwright_version";
 const DEBS_ID: &str = "playwright_debs";
 const PRUNE_ID: &str = "playwright_debs_prune";
 
+/// A checksum of the runner's OS release: Playwright downloads a build per distribution, and
+/// per macOS release (its major and minor version; macOS has no `/etc/os-release`). On Linux it
+/// reads the same bytes it always has, so Linux keys don't change.
+pub(super) const OS_RELEASE: &str = "{ if [ \"$(uname -s)\" = Darwin ]; then sw_vers -productVersion | cut -d . -f 1,2; else cat /etc/os-release 2>/dev/null; fi; } | cksum | cut -d ' ' -f 1";
+
+/// On macOS Playwright keeps its browsers in `~/Library/Caches/ms-playwright`. Linking that to
+/// [`BROWSERS_DIR`] puts them where the cache saves and restores on every OS, and the tests find
+/// them through the link with no setting of their own. A directory already there (a runner
+/// that has browsers) is left alone.
+const MACOS_BROWSERS_LINK: &str = r#"if [ "$(uname -s)" = Darwin ]; then
+  library="$HOME/Library/Caches/ms-playwright"
+  mkdir -p "$HOME/.cache/ms-playwright" "$HOME/Library/Caches"
+  if [ ! -e "$library" ] && [ ! -L "$library" ]; then
+    ln -s "$HOME/.cache/ms-playwright" "$library"
+  fi
+fi
+"#;
+
 /// Root has no `sudo` in many container images, and needs none.
-const SUDO: &str = "SUDO=$([ \"$(id -u)\" = 0 ] || echo sudo)\n";
+pub(super) const SUDO: &str = "SUDO=$([ \"$(id -u)\" = 0 ] || echo sudo)\n";
 
 impl Playwright {
     pub(super) fn github(&self) -> Expansion {
@@ -31,7 +50,13 @@ impl Playwright {
         let version = self.id(VERSION_ID);
         let mut before = vec![
             with_id(
-                run("Find Playwright's version", self.version_script()),
+                run(
+                    "Find Playwright's version",
+                    self.version_script(&format!(
+                        "echo \"version=$version\" >> \"$GITHUB_OUTPUT\"\n\
+                         echo \"os=$({OS_RELEASE})\" >> \"$GITHUB_OUTPUT\"\n"
+                    )),
+                ),
                 &version,
             ),
             // Playwright downloads a build per distribution into the same directory, so the
@@ -71,13 +96,14 @@ impl Playwright {
     }
 
     /// A step id, suffixed with `path` so two playwright modules in one job don't share one.
-    fn id(&self, base: &str) -> String {
+    pub(super) fn id(&self, base: &str) -> String {
         step_id(base, &self.path)
     }
 
-    /// Writes the installed Playwright's version, and a checksum of the runner's OS release,
-    /// to the step's outputs. Fails when Playwright isn't installed: `exec` never downloads it.
-    fn version_script(&self) -> String {
+    /// Finds the installed Playwright's `$version`, links macOS's browser directory to the cached
+    /// one ([`MACOS_BROWSERS_LINK`]), then runs `write` to keep the version with the OS release
+    /// ([`OS_RELEASE`]). Fails when Playwright isn't installed: `exec` never downloads it.
+    pub(super) fn version_script(&self, write: &str) -> String {
         let find = self.in_path(&format!("{} playwright --version", self.exec));
         format!(
             "version=$({find} | sed -n 's/^Version //p')\n\
@@ -85,8 +111,7 @@ impl Playwright {
                echo \"Playwright isn't installed in {place}; install the project's dependencies first (the node module does)\" >&2\n  \
                exit 1\n\
              fi\n\
-             echo \"version=$version\" >> \"$GITHUB_OUTPUT\"\n\
-             echo \"os=$(cat /etc/os-release 2>/dev/null | cksum | cut -d ' ' -f 1)\" >> \"$GITHUB_OUTPUT\"\n",
+             {MACOS_BROWSERS_LINK}{write}",
             place = if self.path == "." {
                 "the project".to_string()
             } else {
@@ -103,22 +128,15 @@ impl Playwright {
         let (version, debs, prune) = (self.id(VERSION_ID), self.id(DEBS_ID), self.id(PRUNE_ID));
         // Jobs with other browsers need other packages, so each browser set has its own
         // caches. Browser names have no `+` or `_`, so one set's prefix never starts another's.
-        let mut set: Vec<&str> = self.browsers.iter().map(String::as_str).collect();
-        set.sort_unstable();
-        set.dedup();
+        let set = self.browser_set();
         let prefix = format!(
             "playwright-debs-v2-${{{{ runner.arch }}}}-${{{{ steps.{version}.outputs.os }}}}-{}_",
             set.join("+")
         );
-        let install = format!(
-            "{SUDO}debs=\"$HOME/.cache/playwright-debs\"\n\
-             mkdir -p \"$debs/partial\"\n\
-             echo \"Dir::Cache::Archives \\\"$debs/\\\"; APT::Keep-Downloaded-Packages \\\"true\\\";\" | $SUDO tee {APT_CONF} >/dev/null\n\
-             {}\n",
-            self.in_path(&format!("{} playwright install-deps {browsers}", self.exec))
-        );
+        let install = format!("{SUDO}{}", self.install_deps_script(browsers));
         let prune_script = format!(
-            "{SUDO}{PRUNE_SCRIPT}names=$(ls \"$debs\" | sort | cksum | cut -d ' ' -f 1)\n\
+            "{SUDO}{PRUNE_SCRIPT}echo \"count=$count\" >> \"$GITHUB_OUTPUT\"\n\
+             names=$(ls \"$debs\" | sort | cksum | cut -d ' ' -f 1)\n\
              echo \"key={prefix}$names\" >> \"$GITHUB_OUTPUT\"\n"
         );
         vec![
@@ -160,7 +178,19 @@ impl Playwright {
         ]
     }
 
-    fn in_path(&self, command: &str) -> String {
+    /// Points apt's archive directory at the `.deb` cache, keeping what it downloads, and installs
+    /// the browsers' system packages. Runs after `SUDO` is set.
+    pub(super) fn install_deps_script(&self, browsers: &str) -> String {
+        format!(
+            "debs=\"$HOME/.cache/playwright-debs\"\n\
+             mkdir -p \"$debs/partial\"\n\
+             echo \"Dir::Cache::Archives \\\"$debs/\\\"; APT::Keep-Downloaded-Packages \\\"true\\\";\" | $SUDO tee {APT_CONF} >/dev/null\n\
+             {}\n",
+            self.in_path(&format!("{} playwright install-deps {browsers}", self.exec))
+        )
+    }
+
+    pub(super) fn in_path(&self, command: &str) -> String {
         if self.path == "." {
             command.to_string()
         } else {
@@ -170,12 +200,16 @@ impl Playwright {
 }
 
 /// Removes the apt configuration (always, so a self-hosted runner isn't left with it), then
-/// keeps only the `.deb` files of packages installed at exactly that version, and counts them.
-/// Runs after `SUDO` is set.
-const PRUNE_SCRIPT: &str = r#"$SUDO rm -f /etc/apt/apt.conf.d/90cigen-playwright-debs
+/// keeps only the `.deb` files of packages installed at exactly that version, and counts them in
+/// `$count`. Runs after `SUDO` is set.
+///
+/// `env $SUDO …`, not `$SUDO …`: a command word that expands could be `cd` as far as cigen's
+/// working-directory check can tell, which would make every job using the module always run.
+/// `env` runs a program, never a builtin, so the check passes. Keep the `env`.
+pub(super) const PRUNE_SCRIPT: &str = r#"env $SUDO rm -f /etc/apt/apt.conf.d/90cigen-playwright-debs
 debs="$HOME/.cache/playwright-debs"
 mkdir -p "$debs"
-$SUDO chown -R "$(id -u):$(id -g)" "$debs"
+env $SUDO chown -R "$(id -u):$(id -g)" "$debs"
 rm -rf "$debs/partial" "$debs/lock"
 count=0
 for deb in "$debs"/*.deb; do
@@ -188,5 +222,4 @@ for deb in "$debs"/*.deb; do
     rm -f "$deb"
   fi
 done
-echo "count=$count" >> "$GITHUB_OUTPUT"
 "#;

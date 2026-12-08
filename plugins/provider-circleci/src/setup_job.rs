@@ -1,10 +1,11 @@
 //! The setup job: installs cigen, hashes the planned jobs, looks up their passes and continues
 //! with the main config minus the jobs that passed (`cigen plan`, `passes.rs`).
 use crate::context::{CircleciContext, JobVariant};
+use crate::flag_steps;
 use crate::heredoc::read_value;
 use crate::install::install_step;
 use crate::job::build_checkout_invocation;
-use crate::options::SelfCheckOptions;
+use crate::options::{ScheduledSignal, SelfCheckOptions};
 use crate::passes::{is_planned, lookup_step, pipeline_value_args, plan_job_arg};
 use crate::yaml::run_step;
 use anyhow::{Result, bail};
@@ -39,10 +40,52 @@ pub(crate) fn build_setup_job(
     }
     if !planned.is_empty() {
         steps.push(hash_jobs_step(&planned, context));
-        steps.extend(planned.iter().map(|job| lookup_step(job)));
+        // With a pass store, `cigen plan` looks them all up itself.
+        if context.store.is_none() {
+            steps.extend(planned.iter().map(|job| lookup_step(job)));
+        }
     }
-    steps.push(plan_step());
+    // The edges a job consumes nothing over: a job in its `after` may stay out while it runs.
+    // Job names are only letters, digits, `_` and `-`, so they need no quoting.
+    let after: Vec<String> = job_variants
+        .iter()
+        .flat_map(|variant| {
+            variant
+                .job
+                .after
+                .iter()
+                .map(|after| format!(" --after {}={after}", variant.variant_name))
+        })
+        .collect();
+    let store = context
+        .store
+        .as_ref()
+        .map(|store| {
+            format!(
+                " --store-url '{}' --generation {}",
+                store.url.replace('\'', "'\\''"),
+                store.generation
+            )
+        })
+        .unwrap_or_default();
+    if context.schema.commit_flags {
+        steps.push(flag_steps::flags_step(&context.config_flag));
+        steps.push(flag_steps::flagged_plan_step(
+            context.scheduled_signal,
+            &after.concat(),
+            &store,
+            crate::flag_gates::fallback(context.schema),
+        ));
+    } else {
+        steps.push(plan_step(
+            context.scheduled_signal,
+            &format!("{}{store}", after.concat()),
+        ));
+    }
     steps.extend(build_continuation_steps(&context.raw_config)?);
+    if context.schema.commit_flags {
+        steps.push(flag_steps::check_step());
+    }
     job.insert("steps".into(), Value::Sequence(steps));
     Ok(Value::Mapping(job))
 }
@@ -95,23 +138,38 @@ cigen plan --hash-dir \"$dir\" {}{values}{config_flag} || echo \"cigen plan fail
     run_step("Hash jobs", &command, None)
 }
 
-/// Writes the config to continue with. `skip_cache` (or a failed plan) continues with every job.
-fn plan_step() -> Value {
-    let command = r#"set -eu
-if [ "<< pipeline.parameters.skip_cache >>" = "true" ]; then
+/// Writes the config to continue with. `skip_cache`, a scheduled pipeline (which exists to catch
+/// what changed outside the inputs, so it never skips) or a failed plan continues with every job.
+fn plan_step(scheduled: ScheduledSignal, after: &str) -> Value {
+    let (read, scheduled) = scheduled.test().unzip();
+    let read = read.unwrap_or_default();
+    let scheduled = scheduled
+        .map(|test| {
+            format!(
+                "elif {test}; then
+  echo \"A scheduled pipeline, so every job runs\"
+  cp .circleci/main.yml .circleci/planned.yml
+"
+            )
+        })
+        .unwrap_or_default();
+    let command = format!(
+        r#"set -eu
+{read}if [ "<< pipeline.parameters.skip_cache >>" = "true" ]; then
   echo "skip_cache is set, so every job runs"
   cp .circleci/main.yml .circleci/planned.yml
-else
-  cigen plan --circleci-continue .circleci/main.yml --passed "${TMPDIR:-/tmp}/cigen/passed" --hash-dir "${TMPDIR:-/tmp}/cigen/hashes" --output .circleci/planned.yml \
-    || cp .circleci/main.yml .circleci/planned.yml
+{scheduled}else
+  cigen plan --circleci-continue .circleci/main.yml --passed "${{TMPDIR:-/tmp}}/cigen/passed" --hash-dir "${{TMPDIR:-/tmp}}/cigen/hashes"{after} --output .circleci/planned.yml \
+    || {{ echo "WARNING: cigen plan failed, so skipping is off for this pipeline: every job runs"; cp .circleci/main.yml .circleci/planned.yml; }}
 fi
-"#;
-    run_step("Plan jobs", command, None)
+"#
+    );
+    run_step("Plan jobs", &command, None)
 }
 
 pub(crate) fn build_self_check_step(options: &SelfCheckOptions) -> Value {
     let mut lines = vec![
-        "set -euo pipefail".to_string(),
+        "set -eu".to_string(),
         "cp -f .circleci/config.yml .circleci/config.yml.bak".to_string(),
         "cigen generate".to_string(),
         "if ! diff -q .circleci/config.yml .circleci/config.yml.bak > /dev/null 2>&1; then"
@@ -180,10 +238,14 @@ pub(crate) fn build_continuation_steps(raw_config: &Value) -> Result<Vec<Value>>
                 );
             }
             let variable = format!("v{index}");
-            command.push_str(&read_value(
-                &variable,
-                &format!("pipeline.parameters.{name}"),
-            ));
+            if name == crate::flag_gates::UNHONOURED {
+                command.push_str(&crate::flag_gates::continuation_value(&variable));
+            } else {
+                command.push_str(&read_value(
+                    &variable,
+                    &format!("pipeline.parameters.{name}"),
+                ));
+            }
             // Booleans and integers are JSON as CircleCI writes them; anything else is a string.
             let flag = if type_ == "boolean" || type_ == "integer" {
                 "--argjson"

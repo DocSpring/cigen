@@ -32,13 +32,22 @@ impl Services {
                 Service {
                     image: service.image.clone(),
                     environment: service.env.clone(),
-                    ports: vec![port.to_string()],
+                    // `port: default` publishes the port as itself; otherwise Docker picks one.
+                    ports: vec![if service.default_port {
+                        format!("{port}:{port}")
+                    } else {
+                        port.to_string()
+                    }],
+                    credentials: service.credentials.clone(),
                     options: Some(format!(
                         "--health-cmd \"{}\" --health-interval {HEALTH_INTERVAL_SECONDS}s --health-timeout 5s --health-retries {HEALTH_RETRIES}",
                         service.kind.health
                     )),
                 },
             );
+            if !service.variables {
+                continue;
+            }
             script.push_str(&format!(
                 "host=${{{{ job.container.id && '{name}' || '127.0.0.1' }}}}\n\
                  port=${{{{ job.container.id && '{port}' || job.services.{name}.ports['{port}'] }}}}\n"
@@ -52,10 +61,17 @@ impl Services {
                 script.push_str(&write_home_file(file, &contents));
             }
         }
+        // With `variables: false` on every service there's nothing to set.
+        let before = if script.is_empty() {
+            Vec::new()
+        } else {
+            vec![run("Connect to the job's services", script)]
+        };
         Ok(Expansion {
-            before: vec![run("Connect to the job's services", script)],
+            before,
             after: Vec::new(),
             services,
+            ..Default::default()
         })
     }
 
@@ -77,8 +93,13 @@ impl Services {
                     environment: service.env.clone(),
                     ports: Vec::new(),
                     options: None,
+                    credentials: service.credentials.clone(),
                 },
             );
+            ports.push(port.clone());
+            if !service.variables {
+                continue;
+            }
             for (key, value) in self.exports(service, "127.0.0.1", &port)? {
                 exports.push_str(&format!("echo 'export {key}={value}' >> \"$BASH_ENV\"\n"));
             }
@@ -89,7 +110,6 @@ impl Services {
             {
                 exports.push_str(&write_home_file(file, &contents));
             }
-            ports.push(port);
         }
         let script = format!(
             "command -v bash >/dev/null || {{ echo \"Waiting for the job's services needs bash in the job's image\" >&2; exit 1; }}\n\
@@ -111,10 +131,12 @@ impl Services {
             before: vec![run("Wait for the job's services", script)],
             after: Vec::new(),
             services,
+            ..Default::default()
         })
     }
 
-    /// The service's connection variables. `DATABASE_URL` only when it's the one database.
+    /// The service's connection variables. The database URL only when it's the one database,
+    /// in the variable `database_url` names (`DATABASE_URL`), and not with `database_url: false`.
     fn exports(
         &self,
         service: &Configured,
@@ -124,11 +146,18 @@ impl Services {
         let databases = self
             .services
             .iter()
-            .filter(|service| service.kind.database)
+            .filter(|service| service.kind.database && service.variables)
             .count();
         let mut vars = service.kind.exports(&service.env, host, port)?;
-        if databases > 1 {
-            vars.retain(|(key, _)| key != "DATABASE_URL");
+        match &self.database_url {
+            Some(name) if databases == 1 => {
+                for (key, _) in &mut vars {
+                    if key == "DATABASE_URL" {
+                        key.clone_from(name);
+                    }
+                }
+            }
+            _ => vars.retain(|(key, _)| key != "DATABASE_URL"),
         }
         Ok(vars)
     }
