@@ -104,6 +104,9 @@ pub fn derive(config: &CigenConfig, job_id: &str, project_root: &Path) -> Result
         .jobs
         .get(job_id)
         .with_context(|| format!("Job '{job_id}' not found"))?;
+    // Nothing may write files or the index while derive runs: each repository's listing is read
+    // once for every path a step names (inside replay's snapshot, that one is reused).
+    let _snapshot = crate::pathspec::Snapshot::begin();
     let mut derived = Derived::default();
 
     let commands = commands_used(config, job)?;
@@ -193,7 +196,7 @@ pub fn derive(config: &CigenConfig, job_id: &str, project_root: &Path) -> Result
     }
     derived.config.sort();
     for pin in TOOLCHAIN_PINS.iter().chain(LOCKFILES) {
-        if derived.narrowing.hashes(pin) && project_root.join(pin).is_file() {
+        if derived.narrowing.hashes(pin) && crate::tree::is_file(project_root, Path::new(pin))? {
             files.insert((*pin).to_string());
         }
     }

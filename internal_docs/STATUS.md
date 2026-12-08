@@ -9,12 +9,27 @@ What the code does today, checked against the code in December 2026. Where cigen
   per-job hashes, finding the config in `--base-dir` unless `--config` names it, with a file-hash cache and GitHub output support; `--expect <hash>` prints a warning annotation when a job's hash
   differs from the planner's, and a planned job passes the planner's hash to it; for an `unplanned-<reason>-…` value, a
   job the planner didn't plan, it prints a notice with the reason instead (`cant-hash`, `config-didnt-load`, `planner-not-linux`, `case-insensitive-workspace`, `case-unchecked`), `src/commands/unplanned.rs`). Without `--output`, generated files go in the
-  project that holds the config, wherever cigen runs. `cigen validate [--config <path>] [--base-dir <dir>] [--format
+  project: the folder that holds the config, wherever cigen runs, or `--base-dir` when given (#421, shared with
+  `validate` in `src/commands/project.rs`: a relative `--config` is then read inside it, and without `--config` the
+  config is found there); the generated `cigen hash` steps name the config by its path from the project, and the
+  project by its path from the output directory, where CI runs them (`--base-dir`, through the provider request's
+  `base_dir` and `cigen::plugin::config_file::cigen_flags`, for every generated `cigen` command; `.` when the output
+  isn't above the project; #439, `tests/generate_output_project.rs`), and a config
+  outside it (or linked from outside) warns that CI's checkout won't have it (`config_outside_base_dir`,
+  `tests/generate_base_dir.rs`); an outside config where the project has its own at the path the hash steps read is
+  refused (`config_shadowed`: CI would hash the other config's inputs, a false skip), and validate refuses and warns
+  the same (`hash_config`, `tests/generate_base_dir_edges.rs`). The header's regenerate line keeps `--base-dir .` for
+  a config in a folder of the project. `cigen validate [--config <path>] [--base-dir <dir>] [--format
   text|json]` loads the config and exits non-zero with every problem it found; it looks every file up in the project `generate`
   writes for, the folder that holds the config, or in `--base-dir` when given (#379, `tests/validate_base_dir.rs`): a
   config kept outside the repository is checked with `--base-dir .`, a relative `--config` is then read inside
   `--base-dir`, and without `--config` the config is found there; a config outside the current directory whose
-  excludes remove nothing gets a `validate_base_dir` hint naming that command; `--format json` prints
+  excludes remove nothing gets a `validate_base_dir` hint naming that command; it warns about a job's include input
+  that matches no file (`input_matches_nothing`, #449, `src/config/unmatched_inputs.rs`,
+  `tests/validate_unmatched_inputs.rs`): a path, with a tracked file of the same name (`**/<name>`) as "did you mean",
+  and a glob only when its fixed folder doesn't exist; a file or folder on disk that git doesn't track yet
+  isn't warned about; only
+  `validate` lists it; `--strict` fails a config that loads with any warning (`valid: false`); `--format json` prints
   `{valid, config, errors: [{code, file, line, path, message, suggestion}]}` on stdout. Every command prints config errors
   the same way (`src/commands/report.rs`); one run with `--format json` (`generate --format json` included) prints a
   failure as `{errors: [...]}` on stdout instead, each with a stable code (`src/config/code.rs`, names pinned by a
@@ -232,8 +247,9 @@ What the code does today, checked against the code in December 2026. Where cigen
   must parse to the original with exactly that change. An edit inside one job is placed and checked on that job's
   lines alone when no anchor or layout can reach across jobs (`edits/local.rs`), so a report stays linear in the
   number of jobs. A finding whose edits can't all be placed (a flow mapping, CRLF, a workflow cigen generated, two
-  edits to one path) has none, and is low confidence. Five static rules: `pr-concurrency-cancel` and `pin-actions`
-  (high confidence: 20 of 20 hand-read corpus findings right), `setup-cache` and `job-timeout` (low), and
+  edits to one path) has none, and is low confidence. Six static rules: `pr-concurrency-cancel` and `pin-actions`
+  (high confidence: 20 of 20 hand-read corpus findings right), `pin-reusable-workflows` (high: a job's `uses:` of
+  another repository's workflow by tag or branch, pinned as an action is, by `owner/repo@ref`; #374), `setup-cache` and `job-timeout` (low), and
   `service-health-interval` (prompt only: a service's `--health-interval` above zero, which Docker reads as unset, and under a second, read from the job fact
   `service_health_intervals_ms`, `facts/services.rs`; #335); `checkout-depth`
   was right on none of its corpus findings and waits for a better test (#385). Findings carry an id (`<rule>:<16 hex>`,
@@ -251,7 +267,11 @@ What the code does today, checked against the code in December 2026. Where cigen
   them, a baseline's unknown rule names included, and the JSON writes them as `\uXXXX` (an astral one as a surrogate
   pair). A generated workflow's source path goes in `generated_from`, never the prompt, and only when it's a relative
   config path with no `.git` part and no part starting with `-` (null otherwise, with a prompt that says so)
-  (`tests/analyze_hostile.rs`). `setup-cache` counts
+  (`tests/analyze_hostile.rs`). `pr-concurrency-cancel` reads `pull_request_target` as `pull_request`, and fires on a
+  workflow group without `cancel-in-progress` (absent or `false`; an expression is quiet), a plain-string group as a
+  prompt only (#375, #376). `setup-cache` reads a job's local composite actions one level deep
+  (`facts/local_actions.rs`: a regular file inside the repository, never through a link) and is quiet when one caches
+  or can't be read (#387). `setup-cache` counts
   yarn only as an install (bare `yarn`, `yarn install`, `--frozen-lockfile`, `--immutable`), and `pin-actions` fires
   only on a path-shaped action and ref.
   `--fix` and `--fix-safe` place every fix before writing, apply those that place and report the rest (exit 1); `pin`
@@ -370,7 +390,12 @@ What the code does today, checked against the code in December 2026. Where cigen
     order, and then the job's own settings, before the job is read (`templates/merge.rs`), so it's checked, hashed and
     generated as merged and a template's change reruns exactly the jobs that extend it. `env`, `github`, `circleci`
     and `checkout` merge by key; `image`, `runner_platform`, `always_run` and `skip` are replaced; `inputs`,
-    `services` and `after` are joined (a null or empty map or list adds nothing, so it keeps the templates' entries);
+    `services` and `after` are joined (a null or empty map or list adds nothing, so it keeps the templates' entries;
+    `inputs` written as `{ include, exclude }` on either side joins as that form, the includes and the excludes each in
+    order, `join_inputs`, #436, `tests/job_templates_inputs.rs`; each exclude a template adds is recorded as a
+    `inputs.exclude` origin, and `validate` warns when one removes a file the job's own include, or a group it lists,
+    names, `template_exclude_removes_job_input`, #449, `config/template_excludes.rs`,
+    `tests/validate_template_excludes.rs`);
     `modules` and `artifacts` may be set in one place only. A template with
     `needs`, `matrix`, `steps`, `run_if_flag` or `extends` (one level only), an empty one, an unknown key, a value a job couldn't
     take, and an `extends` naming an undefined template, none, or one twice are `invalid_template` errors; a template
@@ -522,6 +547,27 @@ What the code does today, checked against the code in December 2026. Where cigen
   changes each run the job in mockci; an unrelated commit skips) and `tests/hash_git_objects_edges.rs` (a legacy
   `-crlf` attribute under `core.autocrlf=true`, a same-size edit with its mtime put back under `core.trustctime=false`
   or `core.checkStat=minimal`, files named `"b"` and `src/c<CR>`).
+- **Planning reads through `cigen::tree`** (`src/tree.rs`, fast defaults PR 2a): every question a module or step
+  asks about the project's files in `src/inputs` and `src/modules` (which lockfile, which version file, does the
+  script a step names exist, the files under a local action) answers as CI's checkout would. An ignored file never
+  counts; a tracked file counts with its content from disk; an untracked file git doesn't ignore counts as the disk has
+  it (so before the first commit, every unignored file counts); a skip-worktree file absent from disk is an error.
+  Outside git, or for a path outside the work tree, the disk answers. The repository the project is in answers: a
+  nested `.git` it doesn't track as a gitlink (a stray `git init`, an upstream cloned over a vendored copy) never
+  does, and a file inside one isn't there; a submodule's index answers inside it (the nearest directory above the path
+  with a `.git` that the outer index has as mode 160000). Untracked files are listed one by one (never
+  `--directory`, which prints a directory whose files are all ignored), so the snapshot and per-path answers agree
+  (`tests/untracked_probes.rs` checks both). `files_under` leaves out a tracked file deleted from disk, as hashing
+  does. A local action's escape check walks the tree's files too, following links to directories once each, so an
+  ignored file there counts for nothing. `inputs::derive` opens a snapshot (reusing replay's), so each repository's
+  listing is read once per job; elsewhere it runs one `git ls-files` per path (two for an untracked one). A read that
+  fails (a skip-worktree file, git failing) fails the hash with the error when a module asks, and makes the hash a
+  value used once when a step's text asks; either way the job runs. `tests/tree_reads_only.rs` fails any other disk
+  read there (a `// tree: <why>` comment waives one; only the item a `#[cfg(test)]` gates is skipped); the rust
+  module reads its toolchain file through the tree too. Tests: `tests/tree_api.rs`, `tests/untracked_probes.rs` (an
+  ignored lockfile, toolchain, version file or build output moves nothing, with the directory or its files ignored,
+  or a negated pattern; an untracked, unignored file a step names does; a nested repository; a local action's
+  ignored and deleted files).
 - **Submodules** (`src/hashing/files.rs`): `git ls-files` lists a submodule as one entry, its gitlink, and it hashes
   by the commit the index pins it to (`git ls-files -s`, mode 160000), checked out, empty or gone; nothing inside it
   counts. A listed directory that isn't a gitlink fails with that message. A glob that could match a path inside a
@@ -628,7 +674,10 @@ What the code does today, checked against the code in December 2026. Where cigen
     variable `database_url` names; `false` for none), `PG*`, `REDIS_URL` and `MYSQL_*` from the `job` context (the
     service's name in a container job, `127.0.0.1` and the published port on the runner). CircleCI gets secondary
     images, needs a container `image` (a runner label such as the default `ubuntu-latest` is an error), and waits for
-    each port with bash's `/dev/tcp`. MySQL gets `~/.my.cnf`, since its client takes no user from the environment. A
+    each port with bash's `/dev/tcp`. MySQL gets `~/.my.cnf`, since its client takes no user from the environment. MySQL's health check runs
+    `mariadb-admin ping || mysqladmin ping` (#435): MariaDB 11.0 and later ship only `mariadb-admin` and MySQL only
+    `mysqladmin`, so a MariaDB `image` gets healthy too (checked by hand against mysql 8.0, 8.4 and latest, mariadb
+    10.6, 10.11, 11.4 and latest). A
     module's service belongs to its job: one that another job (another entry of a `matrix:`, with a matrix value as the
     version) or the top-level `services` defines differently is kept under `<name>@<job>` in the config's `services`
     and rendered and hashed under its name (`modules::service_id`; #319). One also named in the job's `services:`
@@ -873,7 +922,18 @@ What the code does today, checked against the code in December 2026. Where cigen
     warning), `manual` as a declared boolean parameter `run_<workflow>`, all `and` any `run_when`, and all of these
     `and` not scheduled; `schedules` match a scheduled pipeline by `scheduled_pipeline_signal`
     (`pipeline.schedule.name` by name; `pipeline.trigger.type` any schedule, so workflows naming different schedules
-    are `invalid_triggers`; `none` makes `schedules` an error). `tags` are `invalid_triggers` on CircleCI for now.
+    are `invalid_triggers`; `none` makes `schedules` an error). `tags` (`tag_pipelines.rs`) match a non-empty
+    `<< pipeline.git.tag >>` against the patterns, and their workflow's `pushes` and `pull_requests` also need an
+    empty tag (only values are compared: GitHub OAuth projects read an empty value as true). Every entry of such a
+    workflow (approvals, recorders, the gate) and the setup workflow's job get the legacy
+    `filters: { tags: { only: /.*/ } }`, without which CircleCI runs no job for a tag; configs without `tags` are
+    unchanged. A tag pipeline never skips and never records: both plan steps continue with every job ("A tag
+    pipeline, so every job runs"), and the record steps (a job's, a recorder's, the store-mode gate's) stop first
+    ("A tag pipeline records no pass."), each reading the tag from the plan's value in a quoted heredoc or from
+    `$CIRCLE_TAG`. A branch's pass says nothing about a tag, and a tag's empty branch would save under `branch::`,
+    which the next tag looks up first (`tests/circleci_tag_pipelines.rs`, `tests/circleci_tag_pass_store.rs`).
+    mockci models tag pipelines (`circleci/tag_filter.rs`): a job runs for a tag only with a tag filter that takes
+    it, and requiring a job without one is an error.
     `pushes` selects every pipeline on a matching branch that isn't scheduled, API and manual ones without
     `run_<workflow>` included (extra runs, never a skip). A workflow whose triggers take pushes or tags and leave out pull requests gets the
     `gate_without_pull_requests` warning, naming `cigen_gate_<workflow>` when there are several workflows, unless its
@@ -1661,7 +1721,7 @@ What the code does today, checked against the code in December 2026. Where cigen
    variable the runner sets (`GITHUB_WORKSPACE`, `RUNNER_TEMP`, GitHub's output files), a variable that makes a program
    run another one or load files set to anything but a program by name or a path outside the checkout, or named without
    a value (`strict/wrappers.rs`: programs such as `RUSTC_WRAPPER`, `CC_<target>`, `CARGO_TARGET_<triple>_RUNNER`,
-   paths such as `CARGO_HOME`, `GOENV`, `LD_PRELOAD`, flags such as `RUSTFLAGS` (no `@argfile`), `CFLAGS` (no `-B`),
+   paths such as `CARGO_HOME`, `GOENV`, `LD_PRELOAD`, `APT_CONFIG`, flags such as `RUSTFLAGS` (no `@argfile`), `CFLAGS` (no `-B`),
    `NODE_OPTIONS` and `MAKEFLAGS`, and `GIT_CONFIG_*`), any variable a program can read (`env:`, `$GITHUB_ENV`,
    `export`, `env`, one set for a command: `strict/exports.rs`) set to a script, module or library that may be in the
    checkout, any command but one that runs nothing or a filter, and any command substitution, after a write to
@@ -1842,7 +1902,10 @@ What the code does today, checked against the code in December 2026. Where cigen
     so changing one entry reruns only that instance (#47). (Job names were fixed in PR #31: characters neither GitHub
     nor CircleCI allows become `_`, so `1.90` gives `test-1_90` instead of a name both rejected, and collisions are
     errors.)
-17. A job's `artifacts:` loads, but neither provider generates anything from it.
+17. A job's `artifacts:` loads, but neither provider generates anything from it (sc-9471 builds it: DIRECTION.md,
+    "Restoring a skipped producer's outputs"). It's sent as `JobDefinition.artifacts` (its paths), and `cigen validate`
+    refuses an artifact's `retention`, `artifacts:` beside a `pass_store`, and `artifacts:` on a cigen `matrix:` or GitHub
+    `strategy` job (`invalid_artifacts`, `src/config/artifacts.rs`). Its paths are in the job's hash.
 18. The install step downloads the release whose version generated the workflow, with the asset names of the
     v0.2.0 release workflow (PR #23), the first release with those assets. A workflow generated by an unreleased build
     (from source, on `main`) fails at that step until its version is released. Set `CIGEN_RELEASE_URL` on the runner to
@@ -2103,7 +2166,14 @@ What the code does today, checked against the code in December 2026. Where cigen
     script is one of the job's inputs; so do `lfs.fetchinclude` and `lfs.fetchexclude`, which decide whether Git LFS
     writes a pointer or the content. Before object IDs, the checked-out bytes were hashed. A filter has to be set up in
     CI before the checkout for this to matter. Add the script to the job's `inputs`.
-55. **A file a step writes outside the project can be read by a path inside a committed file.** A step may write a
+55. **CircleCI tag pipelines use legacy job filters.** A workflow with `triggers: tags` gives its jobs
+    `filters: { tags: { only: /.*/ } }`, the branch-and-tag filters CircleCI marks deprecated in favour of expression
+    filters. If CircleCI removes them, `tag_pipelines::filter()` (the one place it's written, pinned by its unit test)
+    becomes an expression filter that compares `<< pipeline.git.tag >>`, such as
+    `filters: pipeline.git.branch != "" or pipeline.git.tag != ""` (compared, since GitHub OAuth projects read an
+    empty value as true), and mockci's `tag_filter.rs` models that instead.
+
+56. **A file a step writes outside the project can be read by a path inside a committed file.** A step may write a
     file of content cigen didn't see in or under `/tmp` or `$RUNNER_TEMP`, or a log or report directly in the home
     directory, and its name is carried into the job's later steps, which may not name it other than to read or print it
     (`strict/carried.rs`). A build tool, interpreter or test runner in a later step that reads it by a path written
@@ -2111,7 +2181,8 @@ What the code does today, checked against the code in December 2026. Where cigen
     when the file is filled from content cigen doesn't read: `sh tools/gen.sh > /tmp/x.log`, where `gen.sh` prints
     `tools/evil.mk`, so editing `tools/evil.mk` doesn't move the hash. (With `cat tools/evil.mk > /tmp/x.log` it does,
     since the step names it.)
-56. **A CircleCI workspace root in the home directory makes its job always run.** A write of content cigen didn't see
+
+57. **A CircleCI workspace root in the home directory makes its job always run.** A write of content cigen didn't see
     into a folder of the home directory is refused (`targets::outside_write`). The strict reader carries names across a
     job's `run` steps, but `persist_to_workspace` isn't one, so it can't tell a folder that step declares as its root
     (`root: ~/ws`) from any other. A job that writes its workspace there (`echo x > ~/ws/target`) never skips. A root

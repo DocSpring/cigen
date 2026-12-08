@@ -170,7 +170,7 @@ jobs:
           MYSQL_ROOT_PASSWORD: mysql
         ports:
         - '3306'
-        options: --health-cmd "mysqladmin ping -h 127.0.0.1 -P 3306 --silent" --health-interval 2s --health-timeout 5s --health-retries 30
+        options: --health-cmd "mariadb-admin ping -h 127.0.0.1 -P 3306 --silent || mysqladmin ping -h 127.0.0.1 -P 3306 --silent" --health-interval 2s --health-timeout 5s --health-retries 30
     steps:
     - name: Checkout repository
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -187,7 +187,7 @@ jobs:
         cigen hash \
           --job mysql \
           --base-dir . \
-          --modules-digest 9de1f31c479ed2ea \
+          --modules-digest 4f40f6450c4cc47b \
           --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json" \
           --output job_hash \
           --cache "${RUNNER_TEMP:-/tmp}/cigen/file-hashes.json"

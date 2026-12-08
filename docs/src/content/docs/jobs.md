@@ -49,7 +49,7 @@ workflows:
 | `matrix`          | Run the job once per combination of values. See below.                                                                                          |
 | `packages`        | GitHub only: `rust` or `node` adds a dependency cache restore step.                                                                             |
 | `checkout`        | GitHub only: options for the `actions/checkout` step cigen adds, such as `fetch-depth`.                                                         |
-| `artifacts`       | Accepted, but neither provider generates anything from it yet.                                                                                  |
+| `artifacts`       | Generates nothing yet. With `retention`, a `pass_store` or a matrix, a config error (unreleased, on main).                                      |
 | `toolchains`      | Hash only the lockfiles and pins of the toolchains listed, the job's modules' and those its steps name. See [inputs](/docs/inputs/#toolchains). |
 | `always_run`      | `true` runs the job on every push, even when nothing it hashes changed. See below.                                                              |
 | `run_if_flag`     | CircleCI only: run the job only when the commit sets one of these [flags](/docs/configuration/#commit-flags).                                   |
@@ -434,6 +434,13 @@ merge in the order the job lists them, and then the job's own settings go on top
 | `image`, `runner_platform`, `always_run`, `skip` | Replaced by a later template's value, or the job's.                                                                                                    |
 | `inputs`, `services`, `after`                    | Joined, never replaced: dropping a template's input would let a job skip when a file it depends on changed.                                            |
 | `modules`, `artifacts`                           | Set in one place only, a template or the job. Their order and entries both matter, so no merge is right for every job: setting them twice is an error. |
+
+When a template or the job writes `inputs` as `{ include, exclude }` (unreleased, on main), they join as that form:
+the includes join in order, then the excludes, so a template's excludes leave files out of the job's own inputs, and a
+job that extends a template can still leave files out. A template's exclude (`**/*.md`) applies to the job's own
+includes too, so `cigen validate` warns when it removes a file one of them names (`docs/**`), naming the template, the
+exclude and one of the files: the job doesn't hash those files, so it would skip when only they change (unreleased, on
+main). Narrow the exclude, or move it into the jobs that want it.
 
 A map or list left empty (`env:` with nothing under it, `env: {}` or `inputs: []`) adds nothing, so it keeps what the
 templates set. An entry left empty inside a map (`github: { timeout-minutes: }`) is an error, in a job or a template,

@@ -16,3 +16,24 @@ pub(super) fn hashed_json(job: &crate::schema::Job) -> Result<String> {
     }
     inputs::canonical_json(&value)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::hashed_json;
+    use crate::schema::Job;
+
+    fn job(yaml: &str) -> Job {
+        serde_yaml::from_str(yaml).unwrap()
+    }
+
+    /// A pass recorded before `artifacts:` was added carries no outputs, so it must not count as
+    /// the pass of the job with them: adding or changing an output path changes the hash.
+    #[test]
+    fn artifacts_are_part_of_the_hash() {
+        let plain = hashed_json(&job("steps: [{run: make}]\n")).unwrap();
+        let with = hashed_json(&job("steps: [{run: make}]\nartifacts: [{path: dist}]\n")).unwrap();
+        let other = hashed_json(&job("steps: [{run: make}]\nartifacts: [{path: out}]\n")).unwrap();
+        assert_ne!(plain, with, "adding `artifacts:` kept the job's hash");
+        assert_ne!(with, other, "changing an artifact path kept the job's hash");
+    }
+}

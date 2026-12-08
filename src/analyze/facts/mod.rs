@@ -3,6 +3,7 @@
 //! `serde_yaml` for the values and [`super::positions`] for where each node is.
 
 pub(crate) mod files;
+mod local_actions;
 mod services;
 mod steps;
 
@@ -60,7 +61,19 @@ pub fn read(root: &Path) -> Result<Read> {
     let read: Vec<String> = texts.iter().map(|(file, _)| file.clone()).collect();
     for (file, text) in texts {
         match workflow(&file, text) {
-            Ok(workflow) => workflows.push(workflow),
+            Ok(mut workflow) => {
+                // What the local composite actions each job uses do in their own steps.
+                for job in &mut workflow.jobs {
+                    let uses: Vec<&str> = job.facts["step_uses"]
+                        .as_array()
+                        .map(|uses| uses.iter().filter_map(Json::as_str).collect())
+                        .unwrap_or_default();
+                    let (steps, unread) = local_actions::local_actions(root, &uses);
+                    job.facts["local_action_steps"] = Json::Array(steps);
+                    job.facts["local_actions_unread"] = json!(unread);
+                }
+                workflows.push(workflow);
+            }
             Err(error) => unreadable.push(Unreadable {
                 error: format!("{error:#}"),
                 file,
@@ -169,7 +182,22 @@ fn workflow(file: &str, text: String) -> Result<Workflow> {
             .and_then(Value::as_sequence)
             .map(|types| types.iter().map(scalar).collect::<Vec<_>>())
             .unwrap_or_default(),
+        // The same for `pull_request_target`, which starts a run per push in the same way.
+        "pull_request_target_types": value
+            .get("on")
+            .and_then(|on| on.get("pull_request_target"))
+            .and_then(|pr| pr.get("types"))
+            .and_then(Value::as_sequence)
+            .map(|types| types.iter().map(scalar).collect::<Vec<_>>())
+            .unwrap_or_default(),
         "concurrency": concurrency.map(scalar).unwrap_or_default(),
+        // How `concurrency:` is written: absent (""), a group as a plain `string`, or a `mapping`
+        // (`group:` and `cancel-in-progress:`), which decides the edit that fits.
+        "concurrency_form": match concurrency {
+            None | Some(Value::Null) => "",
+            Some(Value::Mapping(_)) => "mapping",
+            Some(_) => "string",
+        },
         "cancel_in_progress": concurrency
             .and_then(|c| c.get("cancel-in-progress"))
             .map(scalar)

@@ -59,6 +59,8 @@ pub(super) fn merge(
             } else if SCALAR_KEYS.contains(&name) {
                 let previous = merged.job.insert(key.clone(), value.clone());
                 merged.set(name.to_string(), value, source, previous);
+            } else if name == "inputs" && join_inputs(&mut merged, key, value, source) {
+                // One side was `{ include, exclude }`: joined as that form.
             } else if JOINED_KEYS.contains(&name) {
                 join(&mut merged, key, name, value, source);
             } else if ONE_PLACE_KEYS.contains(&name) {
@@ -161,5 +163,78 @@ fn join(merged: &mut Merged, key: &Value, name: &str, value: &Value, source: &st
                 .origins
                 .push(origin(name.to_string(), &item, source, None));
         }
+    }
+}
+
+/// Joins `inputs` when the job's so far or `value` is `{ include, exclude }` (#436): the includes
+/// join in order, then the excludes, so a template's excludes apply to the job's list and a
+/// job's to the template's. False when neither is that form, or one isn't a form cigen reads
+/// (reading the job then reports it).
+fn join_inputs(merged: &mut Merged, key: &Value, value: &Value, source: &str) -> bool {
+    let target = merged.job.get(key);
+    if !value.is_mapping() && !target.is_some_and(Value::is_mapping) {
+        return false;
+    }
+    let (Some((mut include, mut exclude)), Some((more_include, more_exclude))) = (
+        target.map_or(Some((Vec::new(), Vec::new())), input_parts),
+        input_parts(value),
+    ) else {
+        return false;
+    };
+    for item in more_include {
+        if include.contains(&item) {
+            continue;
+        }
+        if source != THE_JOB {
+            merged
+                .origins
+                .push(origin("inputs".to_string(), &item, source, None));
+        }
+        include.push(item);
+    }
+    for item in more_exclude {
+        if exclude.contains(&item) {
+            continue;
+        }
+        // Recorded so validate can warn when it removes a file the job's own include names.
+        if source != THE_JOB {
+            merged
+                .origins
+                .push(origin("inputs.exclude".to_string(), &item, source, None));
+        }
+        exclude.push(item);
+    }
+    let mut joined = Mapping::new();
+    joined.insert("include".into(), Value::Sequence(include));
+    // An empty `exclude` is refused when written, so it's left out.
+    if !exclude.is_empty() {
+        joined.insert("exclude".into(), Value::Sequence(exclude));
+    }
+    merged.job.insert(key.clone(), Value::Mapping(joined));
+    true
+}
+
+/// `inputs` as its includes and excludes: one glob, a list, or `{ include, exclude }` with only
+/// lists. `None` for anything else.
+fn input_parts(value: &Value) -> Option<(Vec<Value>, Vec<Value>)> {
+    match value {
+        Value::Null => Some((Vec::new(), Vec::new())),
+        Value::String(_) => Some((vec![value.clone()], Vec::new())),
+        Value::Sequence(items) => Some((items.clone(), Vec::new())),
+        Value::Mapping(mapping) => {
+            if mapping
+                .keys()
+                .any(|key| !matches!(key.as_str(), Some("include" | "exclude")))
+            {
+                return None;
+            }
+            let list = |name: &str| match mapping.get(name) {
+                None | Some(Value::Null) => Some(Vec::new()),
+                Some(Value::Sequence(items)) => Some(items.clone()),
+                Some(_) => None,
+            };
+            Some((list("include")?, list("exclude")?))
+        }
+        _ => None,
     }
 }

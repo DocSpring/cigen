@@ -1,0 +1,4 @@
+on: push
+jobs:
+  shared:
+    uses: octo-org/shared/.github/workflows/test.yml@0123456789abcdef0123456789abcdef01234567 # v2

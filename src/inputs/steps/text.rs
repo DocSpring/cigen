@@ -8,6 +8,7 @@ use crate::inputs::paths::{
 };
 use crate::templates;
 use std::collections::BTreeSet;
+use std::path::Path;
 
 impl Walk<'_> {
     /// The files `text` names, from where the script may be when it names them. A `script`
@@ -153,15 +154,21 @@ impl Walk<'_> {
             return;
         }
         for target in targets {
-            let reached: Vec<String> = dirs
-                .iter()
-                .filter_map(|from| match self.rules.directory(from, target) {
-                    Place::Inside(dir) if !dirs.contains(&dir) && root.join(&dir).is_dir() => {
-                        Some(dir)
+            let mut reached = Vec::new();
+            for from in &dirs {
+                if let Place::Inside(dir) = self.rules.directory(from, target)
+                    && !dirs.contains(&dir)
+                {
+                    match crate::tree::is_dir(root, Path::new(&dir)) {
+                        Ok(true) => reached.push(dir),
+                        Ok(false) => {}
+                        Err(error) => {
+                            self.unplaced.insert(format!("`{dir}`: {error}"));
+                            return;
+                        }
                     }
-                    _ => None,
-                })
-                .collect();
+                }
+            }
             dirs.extend(reached);
         }
         let raw = words(text);
@@ -183,8 +190,18 @@ impl Walk<'_> {
                 // whether the submodule is checked out or not.
                 if let Some(submodule) = self.submodule_holding(&relative) {
                     self.files.insert(submodule);
-                } else if root.join(&relative).is_file() {
-                    self.files.insert(relative);
+                    continue;
+                }
+                // An ignored file isn't one: CI's checkout never has it. One cigen can't read
+                // (a sparse checkout left it out) makes the job run.
+                match crate::tree::is_file(root, Path::new(&relative)) {
+                    Ok(true) => {
+                        self.files.insert(relative);
+                    }
+                    Ok(false) => {}
+                    Err(error) => {
+                        self.unplaced.insert(format!("`{relative}`: {error}"));
+                    }
                 }
             }
         }
@@ -197,11 +214,20 @@ fn link_out_of(root: &std::path::Path, relative: &str) -> Option<String> {
     let mut prefix = std::path::PathBuf::new();
     for part in relative.split('/').filter(|part| !part.is_empty()) {
         prefix.push(part);
+        // A link git ignores isn't in CI's checkout; one cigen can't ask about counts as one out.
+        match crate::tree::entry(root, &prefix) {
+            Ok(crate::tree::Entry::Ignored) => return None,
+            Ok(_) => {}
+            Err(_) => return Some(prefix.to_string_lossy().into_owned()),
+        }
         let path = root.join(&prefix);
+        // tree: whether a path the checkout has is a symbolic link
         let Ok(meta) = std::fs::symlink_metadata(&path) else {
             return None;
         };
+        // tree: the metadata just read, of a path the checkout has
         if meta.file_type().is_symlink() {
+            // tree: where a tracked link leads
             let inside = match (path.canonicalize(), root.canonicalize()) {
                 (Ok(target), Ok(root)) => target.starts_with(root),
                 _ => false,

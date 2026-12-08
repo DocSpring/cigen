@@ -41,6 +41,12 @@ pub fn host(spec: &str) -> Option<String> {
 pub fn from_file(path: &Path) -> Result<Option<String>> {
     let text = std::fs::read_to_string(path)
         .with_context(|| format!("reading the toolchain file {}", path.display()))?;
+    from_text(&text, path)
+}
+
+/// [`from_file`] for a toolchain file's `text`, already read (the rust module reads it through
+/// `crate::tree`); `path` names it in errors.
+pub fn from_text(text: &str, path: &Path) -> Result<Option<String>> {
     let trimmed = text.trim();
     if !trimmed.contains('[') && !trimmed.contains('=') {
         // The legacy format: just the toolchain's name.

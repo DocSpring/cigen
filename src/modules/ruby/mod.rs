@@ -141,7 +141,9 @@ fn load_ruby(params: &Mapping, context: &Context) -> Result<Ruby> {
     let path = module_path(&params.path, root)?;
     let (gemfile, lockfile) = gemfile(root, &path)?;
     let version = version::detect(root, &path, params.version.as_deref())?;
-    if (params.install || params.cache) && !root.join(&lockfile).is_file() {
+    if (params.install || params.cache)
+        && !crate::tree::is_file(root, std::path::Path::new(&lockfile))?
+    {
         bail!(
             "there's no `{lockfile}`, which a frozen install and the cache need; commit it, or set `install: false` and `cache: false`"
         );
@@ -164,9 +166,9 @@ fn load_ruby(params: &Mapping, context: &Context) -> Result<Ruby> {
         bail!("`only` names every group to install; set `only`, or `with` and `without`, not both");
     }
     shell::check_token("save_branch", &params.save_branch, "/")?;
-    let path_gems = match std::fs::read_to_string(root.join(&lockfile)) {
-        Ok(text) => lockfile::gemspec_inputs(&text, &lockfile, &path)?,
-        Err(_) => Vec::new(),
+    let path_gems = match crate::tree::read_to_string(root, std::path::Path::new(&lockfile))? {
+        Some(text) => lockfile::gemspec_inputs(&text, &lockfile, &path)?,
+        None => Vec::new(),
     };
     let circleci_image_error = expand::circleci_image_error(context.image, &version);
     Ok(Ruby {
@@ -187,11 +189,13 @@ fn load_ruby(params: &Mapping, context: &Context) -> Result<Ruby> {
 
 /// The Gemfile in `path` (`Gemfile`, or `gems.rb`) and its lockfile.
 fn gemfile(root: &std::path::Path, path: &str) -> Result<(String, String)> {
-    let found: Vec<(String, String)> = [("Gemfile", "Gemfile.lock"), ("gems.rb", "gems.locked")]
-        .iter()
-        .map(|(file, lock)| (in_path(path, file), in_path(path, lock)))
-        .filter(|(file, _)| root.join(file).is_file())
-        .collect();
+    let mut found: Vec<(String, String)> = Vec::new();
+    for (file, lock) in [("Gemfile", "Gemfile.lock"), ("gems.rb", "gems.locked")] {
+        let (file, lock) = (in_path(path, file), in_path(path, lock));
+        if crate::tree::is_file(root, std::path::Path::new(&file))? {
+            found.push((file, lock));
+        }
+    }
     match found.as_slice() {
         [] => match super::in_unchecked_submodule(root, path) {
             Some(error) => Err(error),

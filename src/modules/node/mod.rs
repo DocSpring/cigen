@@ -107,7 +107,7 @@ fn load(params: &Mapping, context: &Context) -> Result<Box<dyn Module>> {
     let params: Params = parse_params(params)?;
     let path = module_path(&params.path, root)?;
     let package_json = in_path(&path, "package.json");
-    if !root.join(&package_json).is_file() {
+    if !crate::tree::is_file(root, std::path::Path::new(&package_json))? {
         if let Some(error) = super::in_unchecked_submodule(root, &path) {
             return Err(error);
         }
@@ -116,7 +116,9 @@ fn load(params: &Mapping, context: &Context) -> Result<Box<dyn Module>> {
     let version = Version::find(root, &path, params.version.as_deref(), &package_json)?;
     let manager = manager::detect(root, &path, params.package_manager.as_deref())?;
     let lockfile = in_path(&path, manager.manager.lockfile());
-    if (params.install || params.cache) && !root.join(&lockfile).is_file() {
+    if (params.install || params.cache)
+        && !crate::tree::is_file(root, std::path::Path::new(&lockfile))?
+    {
         bail!(
             "there's no `{lockfile}`, which a frozen install and the cache need; commit it, or set `install: false` and `cache: false`"
         );

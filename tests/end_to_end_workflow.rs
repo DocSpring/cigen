@@ -34,7 +34,7 @@ workflows:
 
     // Execute the workflow with github provider
     let result = orchestrator
-        .execute(config, "cigen.yml", std::path::Path::new("."))
+        .execute(config, "cigen.yml", std::path::Path::new("."), ".")
         .await
         .expect("Failed to execute workflow");
 
@@ -89,7 +89,7 @@ workflows:
     let mut orchestrator = WorkflowOrchestrator::new(plugin_dir);
 
     let result = orchestrator
-        .execute(config, "cigen.yml", std::path::Path::new("."))
+        .execute(config, "cigen.yml", std::path::Path::new("."), ".")
         .await
         .expect("Failed to execute workflow");
 

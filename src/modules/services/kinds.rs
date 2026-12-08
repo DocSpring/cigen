@@ -39,7 +39,7 @@ pub const KINDS: &[Kind] = &[
         image: "mysql",
         port: 3306,
         defaults: &[("MYSQL_DATABASE", "test"), ("MYSQL_ROOT_PASSWORD", "mysql")],
-        health: "mysqladmin ping -h 127.0.0.1 -P 3306 --silent",
+        health: "mariadb-admin ping -h 127.0.0.1 -P 3306 --silent || mysqladmin ping -h 127.0.0.1 -P 3306 --silent",
         database: true,
     },
 ];

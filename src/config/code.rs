@@ -23,6 +23,9 @@ macro_rules! error_codes {
 error_codes! {
     /// No config at the path given, or none in the project
     ConfigNotFound,
+    /// A config outside the project (`--base-dir`) where the project has its own config at the path
+    /// the generated `cigen hash` steps read, so CI would hash with that one
+    ConfigShadowed,
     /// Both a cigen.yml and a .cigen/ directory
     BothLayouts,
     /// A config file or directory that can't be read
@@ -35,7 +38,7 @@ error_codes! {
     NotAMapping,
     /// A key or name that isn't a string
     NonStringKey,
-    /// A file name that isn't valid UTF-8
+    /// A file name that isn't valid UTF-8, or a config path a generated shell command can't name
     InvalidFileName,
     /// The same key, or job id, defined in two places
     DefinedTwice,
@@ -119,6 +122,9 @@ error_codes! {
     /// A job template that isn't valid, or an `extends:` that can't take it (an unknown
     /// template, a key a template can't hold, a list set in two places that can't be merged)
     InvalidTemplate,
+    /// A job's `artifacts:` that cigen can't keep with its pass: one with `retention`, one in a
+    /// config with a `pass_store`, or one on a matrix job
+    InvalidArtifacts,
     /// A provider plugin's own error, with its code in `provider_code`
     ProviderError,
     /// Any other failure (the file system, the network)
@@ -144,6 +150,7 @@ mod tests {
     /// Add new codes here; never change or remove one.
     const NAMES: &[&str] = &[
         "config_not_found",
+        "config_shadowed",
         "both_layouts",
         "unreadable",
         "invalid_yaml",
@@ -188,6 +195,7 @@ mod tests {
         "misplaced_always_run",
         "invalid_flag",
         "invalid_template",
+        "invalid_artifacts",
         "provider_error",
         "error",
     ];

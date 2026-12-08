@@ -26,6 +26,14 @@ pub fn branch(event: &Event) -> String {
     }
 }
 
+/// The tag a tag pipeline builds; empty for any other pipeline, as `<< pipeline.git.tag >>` is.
+pub fn tag(event: &Event) -> String {
+    match event {
+        Event::TagPush { tag, .. } => tag.clone(),
+        _ => String::new(),
+    }
+}
+
 impl Simulator {
     /// The repository's name, as CircleCI's variables and OIDC claims give it: the fixture's
     /// directory name, under the `mockci` organization.
@@ -71,6 +79,9 @@ impl Simulator {
                 format!("https://github.com/mockci/{repo_name}/pull/{number}"),
             );
         }
+        if let Event::TagPush { tag, .. } = event {
+            env.insert("CIRCLE_TAG".into(), tag.clone());
+        }
         if self.is_fork_run(event) {
             env.insert("CIRCLE_PR_USERNAME".into(), "mockci-contributor".into());
             env.insert("CIRCLE_PR_REPONAME".into(), repo_name.clone());
@@ -93,6 +104,7 @@ pub fn pipeline_values(
     let resolved = params::resolve(&config.parameters, &json_to_yaml(given)?, "the pipeline")?;
     let mut values = Values::from([
         ("pipeline.git.branch".to_string(), branch(event)),
+        ("pipeline.git.tag".to_string(), tag(event)),
         ("pipeline.git.revision".to_string(), event.sha().to_string()),
         ("pipeline.id".to_string(), id.to_string()),
     ]);
