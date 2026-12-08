@@ -28,6 +28,7 @@ fn node_on(params: &str, dir: &TempDir, image: &str) -> Result<Box<dyn Module>> 
             image,
             job: "test",
             hashed: false,
+            env: Vec::new(),
         },
     )
 }

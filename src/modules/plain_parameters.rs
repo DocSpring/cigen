@@ -130,6 +130,7 @@ fn no_module_puts_a_parameter_into_a_step_unchecked() {
             image,
             job: "test",
             hashed: true,
+            env: Vec::new(),
         };
         let base: Mapping = serde_yaml::from_str(params).unwrap();
         let module = (spec.load)(&base, &context)

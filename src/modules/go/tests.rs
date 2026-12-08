@@ -18,6 +18,7 @@ fn load_in(dir: &tempfile::TempDir, params: &str, hashed: bool) -> Result<Go> {
         image: "ubuntu-latest",
         job: "test",
         hashed,
+        env: Vec::new(),
     };
     load_go(&params, &context)
 }
@@ -122,6 +123,7 @@ fn a_module_in_a_folder_downloads_there_and_keys_its_own_sum() {
             "api/go.sum",
             "api/go.work",
             "api/go.work.sum",
+            "api/vendor/modules.txt",
         ]
     );
 }
@@ -195,4 +197,41 @@ fn the_go_line_floats_as_a_pin_named_by_path() {
     let go = load_in(&project(&[GOMOD]), "{}", true).unwrap();
     let pins = go.floating(Path::new("."), &[]).unwrap();
     assert_eq!(pins, [FloatingPin::go("1.23".to_string(), ".")]);
+}
+
+/// A restored `GOCACHE` would replay `go test` results, passing a test whose outcome hangs on
+/// something the go command doesn't track (#483 review): they're expired right after the restore.
+#[test]
+fn restored_test_results_are_expired_unless_test_cache_is_on() {
+    let dir = project(&[GOMOD]);
+    let names = |go: &Go| -> Vec<String> {
+        go.expand("github")
+            .unwrap()
+            .before
+            .iter()
+            .map(|step| yaml(std::slice::from_ref(step)))
+            .collect()
+    };
+    let steps = names(&load_in(&dir, "{}", true).unwrap());
+    assert!(steps[2].contains("Restore the Go caches"), "{steps:?}");
+    assert_eq!(
+        steps[3],
+        "- run: |\n    GOFLAGS= GOWORK=off go clean -testcache\n  name: Expire the restored Go test results\n"
+    );
+    assert!(steps[4].contains("go mod download"), "{steps:?}");
+    let steps = names(&load_in(&dir, "{test_cache: true}", true).unwrap());
+    assert!(!steps.concat().contains("-testcache"), "{steps:?}");
+    let steps = names(&load_in(&dir, "{cache: false}", true).unwrap());
+    assert!(!steps.concat().contains("-testcache"), "{steps:?}");
+    let error = load_in(&dir, "{cache: false, test_cache: true}", true)
+        .err()
+        .unwrap()
+        .to_string();
+    assert!(error.contains("remove one of them"), "{error}");
+}
+
+#[test]
+fn a_vendor_folder_s_modules_txt_is_an_input() {
+    let go = load_in(&project(&[GOMOD]), "{}", true).unwrap();
+    assert!(go.inputs().contains(&"vendor/modules.txt".to_string()));
 }

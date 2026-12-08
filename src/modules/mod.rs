@@ -77,6 +77,8 @@ pub struct Context<'a> {
     /// Whether the job, generated for GitHub, has a hash step (`steps.compute_hash`, from its
     /// skip flow or the planner), whose outputs a module's steps can read.
     pub hashed: bool,
+    /// The variables the job sets in its `env:`, then those each of its steps sets, as written.
+    pub env: Vec<(&'a str, &'a str)>,
 }
 
 impl<'a> Context<'a> {
@@ -87,8 +89,35 @@ impl<'a> Context<'a> {
             image: "",
             job: "test",
             hashed: false,
+            env: Vec::new(),
         }
     }
+}
+
+/// The variables `job` sets in its `env:`, then those each of its steps sets, for
+/// [`Context::env`].
+pub fn job_env(job: &crate::schema::Job) -> Vec<(&str, &str)> {
+    let mut env: Vec<(&str, &str)> = job
+        .env
+        .iter()
+        .map(|(name, value)| (name.as_str(), value.as_str()))
+        .collect();
+    for step in &job.steps {
+        let crate::schema::Step::Run(step) = step else {
+            continue;
+        };
+        let options = match &step.run {
+            crate::schema::RunCommand::Options(options) => Some(&options.env),
+            crate::schema::RunCommand::Command(_) => None,
+        };
+        for vars in std::iter::once(&step.env).chain(options) {
+            env.extend(
+                vars.iter()
+                    .map(|(name, value)| (name.as_str(), value.as_str())),
+            );
+        }
+    }
+    env
 }
 
 /// One parameter, as documented in the module's README and named in its errors.

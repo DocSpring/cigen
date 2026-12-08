@@ -2,6 +2,7 @@
 //! pick Go's version, and the folders in the repository the go command reads besides `path`:
 //! the modules `go.work` uses, and the local targets of `replace` directives. Their `go.mod` and
 //! `go.sum` are inputs, so a new requirement in one reruns the job.
+use super::lex::{self, Token};
 use crate::modules::paths;
 use anyhow::{Result, bail};
 use std::path::Path;
@@ -24,44 +25,46 @@ pub(super) fn read(root: &Path, file: &str) -> Result<Option<Manifest>> {
     Ok(crate::tree::read_to_string(root, Path::new(file))?.map(|text| parse(&text)))
 }
 
-/// The directives the module reads. Lines are read as the go command writes them; a directive
-/// cigen doesn't need is left alone.
+/// The directives the module reads, from the lines of tokens the go command's lexer would make
+/// ([`super::lex`]). A line ending in `(` opens a block of the directive it starts with, closed
+/// by a line starting with `)`; a directive cigen doesn't need is left alone.
 pub(super) fn parse(text: &str) -> Manifest {
     let mut manifest = Manifest::default();
     let mut block: Option<String> = None;
-    for line in text.lines() {
-        let line = line.split("//").next().unwrap_or("").trim();
-        if line.is_empty() {
-            continue;
-        }
-        if block.is_some() && line == ")" {
-            block = None;
-            continue;
-        }
-        let (directive, rest) = match &block {
-            Some(directive) => (directive.clone(), line),
-            None => {
-                let (directive, rest) = line.split_once(char::is_whitespace).unwrap_or((line, ""));
-                let rest = rest.trim();
-                if rest == "(" {
-                    block = Some(directive.to_string());
-                    continue;
-                }
-                (directive.to_string(), rest)
+    for line in lex::lines(text) {
+        if block.is_some() {
+            if line[0].is(')') {
+                block = None;
+                continue;
             }
+        } else if line.len() >= 2 && line[line.len() - 1].is('(') {
+            block = line[0].text().map(str::to_string);
+            continue;
+        }
+        let (directive, args) = match &block {
+            Some(directive) => (directive.as_str(), &line[..]),
+            None => match line[0].text() {
+                Some(directive) => (directive, &line[1..]),
+                None => continue,
+            },
         };
-        match directive.as_str() {
-            "go" => manifest.go = Some(unquote(rest).to_string()),
-            "toolchain" if unquote(rest) != "default" => {
-                manifest.toolchain = Some(unquote(rest).to_string());
+        // Every argument a word or a string: a `(` in the middle of a line is an error to the
+        // go command.
+        let Some(args) = args.iter().map(Token::text).collect::<Option<Vec<_>>>() else {
+            continue;
+        };
+        match (directive, args.as_slice()) {
+            ("go", [version]) => manifest.go = Some(version.to_string()),
+            ("toolchain", [name]) if *name != "default" => {
+                manifest.toolchain = Some(name.to_string());
             }
-            "use" => manifest.uses.push(unquote(rest).to_string()),
-            "replace" => {
-                if let Some((_, target)) = rest.split_once("=>") {
-                    let target = unquote(target.split_whitespace().next().unwrap_or(""));
-                    if is_local(target) {
-                        manifest.replaces.push(target.to_string());
-                    }
+            ("use", [folder]) => manifest.uses.push(folder.to_string()),
+            ("replace", args) => {
+                if let Some(arrow) = args.iter().position(|arg| *arg == "=>")
+                    && let [target] = &args[arrow + 1..]
+                    && is_local(target)
+                {
+                    manifest.replaces.push(target.to_string());
                 }
             }
             _ => {}
@@ -78,17 +81,6 @@ fn is_local(target: &str) -> bool {
         || target.starts_with('/')
         || target == "."
         || target == ".."
-}
-
-fn unquote(text: &str) -> &str {
-    let text = text.trim();
-    text.strip_prefix('"')
-        .and_then(|text| text.strip_suffix('"'))
-        .or_else(|| {
-            text.strip_prefix('`')
-                .and_then(|text| text.strip_suffix('`'))
-        })
-        .unwrap_or(text)
 }
 
 /// The folder, relative to the project root, that `folder` in `file` (in `dir`) names.
@@ -130,6 +122,27 @@ mod tests {
         );
         assert_eq!(module.replaces, ["../a", "./third_party/b"]);
         assert!(module.uses.is_empty());
+    }
+
+    /// The go command reads `replace(` and `use(` as the directive and a `(` (#483 review).
+    #[test]
+    fn a_block_opened_without_a_space() {
+        let module = parse(
+            "module x\n\nrequire(\n\texample.com/a v1.0.0\n)\n\nreplace(\n\texample.com/a => ./lib\n)\n",
+        );
+        assert_eq!(module.replaces, ["./lib"]);
+        let work = parse("go 1.23.0\n\nuse(\n\t.\n\t./tools\n)\n");
+        assert_eq!(work.uses, [".", "./tools"]);
+        let work = parse("go 1.23.0\nuse(./one)\nexclude(\n\tuse v1\n)\nuse ./two\n");
+        assert_eq!(work.uses, ["./two"]);
+    }
+
+    #[test]
+    fn a_quoted_folder_keeps_its_slashes_and_spaces() {
+        let work = parse("use \"./a//b\" // c\nuse `./c d`\n");
+        assert_eq!(work.uses, ["./a//b", "./c d"]);
+        let module = parse("replace x => \"./third party\" // vendored\n");
+        assert_eq!(module.replaces, ["./third party"]);
     }
 
     #[test]

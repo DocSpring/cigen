@@ -798,14 +798,25 @@ What the code does today, checked against the code in December 2026. Where cigen
     resolves it to the newest stable release in `https://go.dev/dl/?mode=json&include=all` (`CIGEN_GO_RELEASES_URL`, a
     whole URL, through `fetch::fetch_url`), the planner records it under `go:<spec>`, and setup-go installs it (output
     `go_release_<digest>`, with `go-version-file` only when that's empty). Replay hashes it by name (the list has no
-    dates); prereleases are refused. Inputs: `go.mod` and `go.sum` in `path`; `go.work`, `go.work.sum` and
-    `.go-version` in `path` and above; and the `go.mod` and `go.sum` of each `use` folder and local `replace` target
-    of `go.work` and the main modules (one outside the repository is an error); never their `.go` files or `vendor/`.
+    dates); prereleases are refused. setup-go gets a `.go-version` as `go-version-file` only when the file is the
+    version alone (it reads the file whole). `go.mod` and `go.work` are split into tokens as the go command's lexer
+    splits them (`gomod.rs`, `lex.rs`: `(` and `)` are tokens wherever they are, so `replace(` opens a block; `//`
+    comments; quoted strings). Inputs: `go.mod`, `go.sum` and `vendor/modules.txt` in `path`; `go.work`,
+    `go.work.sum` and `.go-version` in `path` and above; and the `go.mod` and `go.sum` of each `use` folder and local
+    `replace` target of `go.work` and the main modules (one outside the repository is an error); never their `.go`
+    files or the packages under `vendor/`. A folder reached through tracked symbolic links resolves to where they lead,
+    each link an input (`links.rs`, the node module's walk); a link out of the repository is an error. `GOWORK` in the
+    job's or a step's `env:` (`Context::env`, `env.rs`): `off` turns workspace mode off,
+    `${{ github.workspace }}/<path>` names the workspace file (with its `.sum` and `vendor/modules.txt`), anything else
+    is an error; `GOENV` and `GOFLAGS=-modfile=` in the checkout are already used-once by the inputs' wrapper rules.
     The cache key covers the OS, architecture, the Go that runs and the `go.sum` files (`path`'s, `go.work.sum` and
     the workspace modules'); unlike python's, the save is an `after` step, since `GOCACHE` fills only while the job's
-    own steps build, on a miss, on success and only under a recording event (`integration_tests/module_go`,
-    `tests/module_go.rs`, `tests/module_go_versions.rs`; mockci can't cache `$RUNNER_TEMP`, so the end-to-end tests
-    run with `cache: false` and the unit tests check the cache steps).
+    own steps build, on a miss, on success and only under a recording event. After the restore,
+    `GOFLAGS= GOWORK=off go clean -testcache` expires the restored `go test` results (the go command writes
+    `testexpire.txt` in `GOCACHE`; results saved before it are ignored), unless `test_cache: true`, so a test that
+    depends on what the test cache doesn't track runs again (`integration_tests/module_go`, `tests/module_go.rs`,
+    `tests/module_go_versions.rs`, `tests/module_go_inputs.rs`; mockci can't cache `$RUNNER_TEMP`, so the end-to-end
+    tests run with `cache: false` and the unit tests check the cache steps).
 - **Job graph** (`src/orchestrator/dag.rs`): dependency resolution and matrix expansion, with job names both providers
   accept (`src/orchestrator/job_names.rs`). Each instance of a cigen `matrix:` job gets its entry's values wherever the
   job says `${{ matrix.<key> }}` (steps, module parameters, `image`, `env`, `inputs`, `services`, provider
@@ -2221,6 +2232,11 @@ What the code does today, checked against the code in December 2026. Where cigen
     becomes an expression filter that compares `<< pipeline.git.tag >>`, such as
     `filters: pipeline.git.branch != "" or pipeline.git.tag != ""` (compared, since GitHub OAuth projects read an
     empty value as true), and mockci's `tag_filter.rs` models that instead.
+56. **A cgo build depends on the runner image, which the `go` module doesn't hash.** With cgo on (the default where a C
+    compiler is found), `go build` and `go test` compile `.c` files and link with the runner image's C compiler and
+    system libraries. A hosted runner label (`ubuntu-latest`) isn't resolved to an image version (known problem 1),
+    so a new runner image that changes them doesn't rerun the job. Set `CGO_ENABLED: "0"` where the project doesn't
+    need cgo, or run the job in a container `image`, whose digest the hash covers.
 
 ## Next
 

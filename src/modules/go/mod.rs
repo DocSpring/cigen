@@ -10,8 +10,11 @@ use serde::Deserialize;
 use serde_yaml::Mapping;
 use std::path::Path;
 
+mod env;
 mod expand;
 mod gomod;
+mod lex;
+mod links;
 mod version;
 
 use gomod::Manifest;
@@ -40,6 +43,11 @@ pub const SPEC: ModuleSpec = ModuleSpec {
             meaning: "cache the module cache (`GOMODCACHE`) and the build cache (`GOCACHE`)",
         },
         Parameter {
+            name: "test_cache",
+            default: "`false`",
+            meaning: "replay `go test` results the restored build cache holds (`ok (cached)`), rather than running the tests again",
+        },
+        Parameter {
             name: "path",
             default: "`.`",
             meaning: "the directory holding `go.mod`",
@@ -59,6 +67,8 @@ struct Params {
     install: bool,
     #[serde(default = "yes")]
     cache: bool,
+    #[serde(default)]
+    test_cache: bool,
     #[serde(default = "dot")]
     path: String,
 }
@@ -78,12 +88,17 @@ struct Go {
     workspace: Option<String>,
     install: bool,
     cache: bool,
+    /// Whether `go test` may replay results from the restored build cache.
+    test_cache: bool,
     /// The folders, relative to the project root, of the other modules the go command reads:
     /// those `go.work` uses and the local targets of `replace` directives.
     folders: Vec<String>,
     /// The `go.sum` files the cache key covers: `path`'s, `go.work.sum` and the workspace
     /// modules'.
     sums: Vec<String>,
+    /// Other files the go command reads: the workspace file `GOWORK` names ([`env`]), its
+    /// `vendor/modules.txt`, and the symbolic links on the way to `folders` ([`links`]).
+    extra_inputs: Vec<String>,
     hashed: bool,
 }
 
@@ -94,10 +109,25 @@ fn load(params: &Mapping, context: &Context) -> Result<Box<dyn Module>> {
 fn load_go(params: &Mapping, context: &Context) -> Result<Go> {
     let root = context.root;
     let params: Params = parse_params(params)?;
+    if params.test_cache && !params.cache {
+        bail!(
+            "`test_cache: true` replays test results from the cache, which `cache: false` turns off; remove one of them"
+        );
+    }
     let path = module_path(&params.path, root)?;
+    let go_work = env::workspace(&context.env)?;
     let gomod_file = in_path(&path, "go.mod");
     let gomod = gomod::read(root, &gomod_file)?;
-    let workspace = find_workspace(root, &path)?;
+    let workspace = match &go_work {
+        env::Workspace::Find => find_workspace(root, &path)?,
+        env::Workspace::Off => None,
+        env::Workspace::File(file) => match gomod::read(root, file)? {
+            Some(manifest) => Some((file.clone(), manifest)),
+            None => bail!(
+                "`GOWORK` names `{file}`, which the repository doesn't have; commit it, or fix the path"
+            ),
+        },
+    };
     if gomod.is_none() && workspace.is_none() {
         if let Some(error) = crate::modules::in_unchecked_submodule(root, &path) {
             return Err(error);
@@ -115,14 +145,24 @@ fn load_go(params: &Mapping, context: &Context) -> Result<Go> {
     };
     let version = version::go(root, &path, params.version.as_deref(), manifest)?;
 
+    let mut extra_inputs = Vec::new();
+    let mut passed_links = Vec::new();
+    let mut local = |file: &str, dir: &str, named: &str| -> Result<String> {
+        let (folder, passed) = links::resolve(root, file, &gomod::folder(file, dir, named)?)?;
+        passed_links.extend(passed.iter().map(|link| paths::anchored(".", link)));
+        Ok(folder)
+    };
     let mut folders = Vec::new();
     let mut sums = vec![in_path(&path, "go.sum")];
     let mut main_modules = vec![(gomod_file.clone(), path.clone(), gomod)];
     if let Some((file, work)) = &workspace {
         let dir = parent(file);
-        sums.push(in_path(&dir, "go.work.sum"));
+        sums.push(format!("{file}.sum"));
+        extra_inputs.push(paths::anchored(".", &format!("{file}.sum")));
+        extra_inputs.push(paths::anchored(".", file));
+        extra_inputs.push(paths::anchored(&dir, "vendor/modules.txt"));
         for used in &work.uses {
-            let folder = gomod::folder(file, &dir, used)?;
+            let folder = local(file, &dir, used)?;
             sums.push(in_path(&folder, "go.sum"));
             let module_file = in_path(&folder, "go.mod");
             let module = gomod::read(root, &module_file)?;
@@ -130,14 +170,14 @@ fn load_go(params: &Mapping, context: &Context) -> Result<Go> {
             folders.push(folder);
         }
         for target in &work.replaces {
-            folders.push(gomod::folder(file, &dir, target)?);
+            folders.push(local(file, &dir, target)?);
         }
     }
     // Every main module's local replacements apply: the module's own, or each workspace
     // module's.
     for (file, dir, module) in &main_modules {
         for target in module.iter().flat_map(|module| &module.replaces) {
-            folders.push(gomod::folder(file, dir, target)?);
+            folders.push(local(file, dir, target)?);
         }
     }
     folders.retain(|folder| *folder != path);
@@ -145,14 +185,19 @@ fn load_go(params: &Mapping, context: &Context) -> Result<Go> {
     folders.dedup();
     sums.sort();
     sums.dedup();
+    extra_inputs.extend(passed_links);
+    extra_inputs.sort();
+    extra_inputs.dedup();
     Ok(Go {
         path,
         version,
         workspace: workspace.map(|(file, _)| file),
         install: params.install,
         cache: params.cache,
+        test_cache: params.test_cache,
         folders,
         sums,
+        extra_inputs,
         hashed: context.hashed,
     })
 }
@@ -183,6 +228,7 @@ impl Module for Go {
             "workspace": self.workspace,
             "install": self.install,
             "cache": self.cache,
+            "test_cache": self.test_cache,
             "folders": self.folders,
         })
     }
@@ -193,6 +239,9 @@ impl Module for Go {
             inputs.push(paths::anchored(dir, "go.mod"));
             inputs.push(paths::anchored(dir, "go.sum"));
         }
+        // `go build` checks `vendor/modules.txt` against `go.mod` when there's a `vendor`.
+        inputs.push(paths::anchored(&self.path, "vendor/modules.txt"));
+        inputs.extend(self.extra_inputs.iter().cloned());
         inputs.sort();
         inputs.dedup();
         inputs

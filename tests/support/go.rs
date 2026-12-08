@@ -83,3 +83,37 @@ pub fn github_simulator(repo: &FixtureRepo) -> Simulator {
     sim.provide_command("go", "echo \"go $*\"\n").unwrap();
     sim
 }
+
+/// `cigen hash --job test` in `repo`, resolving against a release list with `versions`.
+pub fn hash_with(repo: &FixtureRepo, versions: &[&str]) -> String {
+    let dir = tempfile::tempdir().unwrap();
+    publish_go(dir.path(), versions);
+    let (name, value) = releases_env(dir.path());
+    let output = super::cigen()
+        .current_dir(repo.path())
+        .args(["hash", "--job", "test"])
+        .env(name, value)
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    String::from_utf8(output.stdout).unwrap()
+}
+
+pub fn hash_in(repo: &FixtureRepo) -> String {
+    hash_with(repo, &["go1.24.1", "go1.23.4"])
+}
+
+/// Generates and commits `repo`, hashes, applies `change`, commits, and asserts the hash moved
+/// and holds still when hashed again.
+pub fn moves(label: &str, repo: &FixtureRepo, change: &dyn Fn(&FixtureRepo)) {
+    repo.generate();
+    repo.commit("initial");
+    let before = hash_in(repo);
+    assert_eq!(before, hash_in(repo), "{label}: the hash must be stable");
+    change(repo);
+    repo.generate();
+    repo.commit(label);
+    let after = hash_in(repo);
+    assert_ne!(before, after, "{label} must move the hash");
+    assert_eq!(after, hash_in(repo), "{label}: the new hash must be stable");
+}

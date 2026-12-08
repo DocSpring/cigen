@@ -27,7 +27,7 @@ jobs:
         cigen hash \
           --job api \
           --base-dir . \
-          --modules-digest 2e879968d1f95b42 \
+          --modules-digest f1a78de60f947ea2 \
           --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json" \
           --output job_hash \
           --cache "${RUNNER_TEMP:-/tmp}/cigen/file-hashes.json"
@@ -65,6 +65,11 @@ jobs:
         path: ${{ runner.temp }}/cigen-go_cache_api
         restore-keys: go-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.go_api.outputs.go-version }}-
       id: go_cache_api
+      if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
+    - name: Expire the restored Go test results
+      run: |
+        GOFLAGS= GOWORK=off go clean -testcache
+      shell: bash
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
     - name: Download Go modules
       run: |
@@ -116,7 +121,7 @@ jobs:
         cigen hash \
           --job test \
           --base-dir . \
-          --modules-digest 15b3be45ce5c8f61 \
+          --modules-digest 5bf3216d33a16e32 \
           --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json" \
           --output job_hash \
           --cache "${RUNNER_TEMP:-/tmp}/cigen/file-hashes.json"
@@ -154,6 +159,11 @@ jobs:
         path: ${{ runner.temp }}/cigen-go_cache
         restore-keys: go-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-
       id: go_cache
+      if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
+    - name: Expire the restored Go test results
+      run: |
+        GOFLAGS= GOWORK=off go clean -testcache
+      shell: bash
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
     - name: Download Go modules
       run: |

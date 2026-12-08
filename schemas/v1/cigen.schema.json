@@ -721,6 +721,9 @@
                 "path": {
                   "description": "the directory holding `go.mod` (default: `.`)"
                 },
+                "test_cache": {
+                  "description": "replay `go test` results the restored build cache holds (`ok (cached)`), rather than running the tests again (default: `false`)"
+                },
                 "version": {
                   "description": "a Go release (`1.23.4`) or a line (`1.23`, `1.23.x`) (default: what `.go-version` in `path` or the nearest folder above it says, else the `toolchain` line of `go.work` or `go.mod`, else its `go` line)"
                 }

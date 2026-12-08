@@ -8,7 +8,7 @@ A job lists modules under `modules:`. Each module's directory holds its docs (`R
 
 | Module | Summary | Family | Providers | Parameters |
 | ------ | ------- | ------ | --------- | ---------- |
-| [`go`](go/README.md) | Installs Go, downloads the modules and caches the module and build caches. | go | github | `version`, `install`, `cache`, `path` |
+| [`go`](go/README.md) | Installs Go, downloads the modules and caches the module and build caches. | go | github | `version`, `install`, `cache`, `test_cache`, `path` |
 | [`kache`](kache/README.md) | Caches the job's Rust compiles with kache, saved only on one branch, so a cold or broken cache only costs time. | none | circleci, github | `version`, `save_branch`, `remote`, `write_environment`, `manifest_key` |
 | [`node`](node/README.md) | Installs Node and a package manager (npm, pnpm or Yarn), runs a frozen install and caches the package manager's downloads. | node | circleci, github | `version`, `package_manager`, `install`, `cache`, `path` |
 | [`playwright`](playwright/README.md) | Installs Playwright's browsers and the system packages they need, with the packages' .deb files cached so a slow apt mirror doesn't stall the job. | node | circleci, github | `browsers`, `system_deps`, `deb_cache`, `save_branch`, `path` |

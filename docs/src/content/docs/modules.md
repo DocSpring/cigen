@@ -634,18 +634,21 @@ workflows:
           - run: go test ./...
 ```
 
-| Parameter | Default                                                                                                                                  | Meaning                                                               |
-| --------- | ---------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
-| `version` | what `.go-version` in `path` or the nearest folder above it says, else the `toolchain` line of `go.work` or `go.mod`, else its `go` line | a Go release (`1.23.4`) or a line (`1.23`, `1.23.x`)                  |
-| `install` | `true`                                                                                                                                   | download the modules (`go mod download`)                              |
-| `cache`   | `true`                                                                                                                                   | cache the module cache (`GOMODCACHE`) and the build cache (`GOCACHE`) |
-| `path`    | `.`                                                                                                                                      | the directory holding `go.mod`                                        |
+| Parameter    | Default                                                                                                                                  | Meaning                                                                                                      |
+| ------------ | ---------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `version`    | what `.go-version` in `path` or the nearest folder above it says, else the `toolchain` line of `go.work` or `go.mod`, else its `go` line | a Go release (`1.23.4`) or a line (`1.23`, `1.23.x`)                                                         |
+| `install`    | `true`                                                                                                                                   | download the modules (`go mod download`)                                                                     |
+| `cache`      | `true`                                                                                                                                   | cache the module cache (`GOMODCACHE`) and the build cache (`GOCACHE`)                                        |
+| `test_cache` | `false`                                                                                                                                  | replay `go test` results the restored build cache holds (`ok (cached)`), rather than running the tests again |
+| `path`       | `.`                                                                                                                                      | the directory holding `go.mod`                                                                               |
 
 It uses `actions/setup-go`, pinned to a commit. The version comes from `version:`, else `.go-version`, else the
 `toolchain` line, else the `go` line, of `go.work` when the go command finds one from `path`, otherwise of `go.mod`.
 `.go-version` wins because it names the Go to build with, while the `go` line names the oldest Go that may build the
-module. setup-go sets `GOTOOLCHAIN=local`, so a version older than the `go` line would fail every build: cigen refuses
-it when it loads the job. A line (`go 1.23`, `1.23.x`) is hashed as the newest stable release it takes in, from Go's
+module. setup-go installs the release cigen resolved and sets `GOTOOLCHAIN=local`, so a version older than the `go`
+line would fail every build: cigen refuses it when it loads the job. setup-go reads a `.go-version` it's given whole,
+so it gets the file only when the file holds the version alone, and the version cigen read otherwise.
+A line (`go 1.23`, `1.23.x`) is hashed as the newest stable release it takes in, from Go's
 release list at `go.dev/dl`, and the job installs that release, so a new release reruns the job (see
 [floating toolchains](/docs/skipping/#floating-toolchains)). A release (`go 1.23.4`, `toolchain go1.23.4`) doesn't
 float, and prereleases are refused for now.
@@ -653,9 +656,18 @@ float, and prereleases are refused for now.
 `GOMODCACHE` and `GOCACHE` are cached together, keyed by the OS, the architecture, the Go that runs and the `go.sum`
 files, with setup-go's own cache off. The build cache only fills while the job's own steps build and test, so the
 module saves after them, when the restore missed and the steps passed, and only under a trigger that runs its own ref's
-code. `go.mod` and `go.sum` in `path`, and `go.work`, `go.work.sum` and `.go-version` in `path` and each folder above
-it, are inputs, with the `go.mod` and `go.sum` of each module `go.work` uses and each local `replace` target. Their
-`.go` files aren't: declare them in `inputs`. Its full reference is
+code. Right after the restore, the module expires the `go test` results the cache holds (`go clean -testcache`), so
+a test whose outcome hangs on something the go command doesn't track (a service, a tool on `PATH`, a file a subprocess
+reads) runs again whenever the job does; `test_cache: true` replays them.
+
+`go.mod`, `go.sum` and `vendor/modules.txt` in `path`, and `go.work`, `go.work.sum` and `.go-version` in `path` and each
+folder above it, are inputs, with the `go.mod` and `go.sum` of each module `go.work` uses and each local `replace`
+target, and any symbolic link on the way to one. `GOWORK: ${{ github.workspace }}/<path>` in the job's `env:` names the
+workspace file instead, and `GOWORK: off` turns workspace mode off; `GOENV` or `-modfile=` in `GOFLAGS` naming a file
+in the checkout makes the job run every time. The packages' own files aren't inputs: `**/*.go` covers the Go sources,
+and a project with `testdata/` folders, `//go:embed` files, or assembly (`.s`) and cgo (`.c`, `.h`) sources declares
+those in `inputs` too. A cgo build also uses the runner image's C compiler and libraries, which aren't hashed. Its full
+reference is
 [`src/modules/go/README.md`](https://github.com/DocSpring/cigen/blob/main/src/modules/go/README.md).
 
 ## More modules

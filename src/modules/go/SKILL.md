@@ -25,8 +25,14 @@ jobs:
 - Don't add a `go mod download` step; set `install: false` for a job that shouldn't download the modules.
 - For a module that isn't at the repository root, set `path:` to its directory. A `go.work` in `path` or above it is
   read as the go command reads it.
-- Don't add `go.mod`, `go.sum`, `go.work`, `go.work.sum` or `.go-version` to `inputs`: the module adds them, and those
-  of the modules `go.work` uses and local `replace` targets. Declare the job's sources.
+- Don't add `go.mod`, `go.sum`, `go.work`, `go.work.sum`, `.go-version` or `vendor/modules.txt` to `inputs`: the
+  module adds them, and those of the modules `go.work` uses and local `replace` targets. Declare the job's sources:
+  `**/*.go`, and `testdata/` folders, `//go:embed` files, `.s`, `.c` and `.h` files where the project has them.
+- To point the go command at another workspace file, set `GOWORK: ${{ github.workspace }}/<path>` in the job's `env:`
+  (the module hashes that file); `GOWORK: off` turns workspace mode off.
+- The module expires `go test` results the restored cache holds, so every test runs when the job does. Set
+  `test_cache: true` only when the tests read nothing but files and variables the go command tracks.
 - Don't write `uses: actions/setup-go` or an `actions/cache` step for `GOMODCACHE` or `GOCACHE` beside the module.
 
-Parameters: `version`, `install`, `cache`, `path`. An unknown parameter is an error that names the closest one.
+Parameters: `version`, `install`, `cache`, `test_cache`, `path`. An unknown parameter is an error that names the
+closest one.

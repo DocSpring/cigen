@@ -11,6 +11,7 @@ fn services(params: &str, image: &str) -> Result<Box<dyn Module>> {
             image,
             job: "test",
             hashed: false,
+            env: Vec::new(),
         },
     )
 }

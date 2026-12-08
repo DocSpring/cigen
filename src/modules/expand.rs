@@ -204,6 +204,7 @@ fn load_all(
             image: &job.image,
             job: job_id,
             hashed,
+            env: super::job_env(job),
         };
         let configured =
             load(module, &job_context).with_context(|| context(job_id, &module.name))?;

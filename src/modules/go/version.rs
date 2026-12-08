@@ -1,5 +1,5 @@
 //! Which Go a job uses: `version:`, else `.go-version` in `path` or the nearest folder above it
-//! (its first line, as goenv and setup-go read it), else the manifest the go command reads:
+//! (its first line that isn't a comment), else the manifest the go command reads:
 //! `go.work` in workspace mode, else `go.mod`. In that manifest the `toolchain` line wins over the
 //! `go` line, as setup-go reads them.
 //!
@@ -75,10 +75,13 @@ fn version_file(root: &Path, path: &str) -> Result<Option<Version>> {
         if spec.starts_with("go") {
             bail!("`{file}` says `{spec}`; write the version without `go`, such as `1.23.4`");
         }
+        // setup-go reads the whole file as the version (trimmed), so it gets the file only when
+        // that's all the file says; otherwise it gets the version as written.
+        let whole = text.trim() == spec;
         return Ok(Some(Version {
             source: format!("`{file}`"),
             spec: spec.to_string(),
-            file: Some(file),
+            file: whole.then_some(file),
         }));
     }
     Ok(None)
@@ -189,6 +192,9 @@ mod tests {
         )
         .unwrap();
         assert_eq!(found.spec, "1.23.4");
+        // setup-go would read the comment as part of the version: it gets the version instead.
+        assert_eq!(found.file, None);
+        let found = version(&[(".go-version", " 1.23.4\n")], None, "go 1.23.0\n").unwrap();
         assert_eq!(found.file.as_deref(), Some(".go-version"));
     }
 
