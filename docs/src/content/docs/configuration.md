@@ -255,7 +255,7 @@ Everything under `workflows.<name>` other than `jobs`:
 
 | Key                      | What it is                                                                                                                                                      |
 | ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `triggers`               | What starts the workflow: `pushes`, `tags`, `pull_requests`, `schedules` and `manual`. See [triggers](#triggers). CircleCI renders all but `tags`.              |
+| `triggers`               | What starts the workflow: `pushes`, `tags`, `pull_requests`, `schedules` and `manual`. See [triggers](#triggers).                                               |
 | `github`                 | GitHub workflow keys, such as `on`, `permissions` and `concurrency`.                                                                                            |
 | `circleci`               | CircleCI workflow keys.                                                                                                                                         |
 | `run_when`               | CircleCI only: conditions on pipeline parameters (`parameter`, `equals`) that decide whether the workflow runs.                                                 |
@@ -335,7 +335,13 @@ with:
   with `triggers:` and no `schedules` never runs in a scheduled pipeline; one without `triggers:` runs in every
   pipeline, as before. cigen doesn't create the schedule: add it in the project's settings, under the same name, and
   its timing there is the one that counts (the `cron` is written only for GitHub Actions).
-- **`tags`** aren't rendered on CircleCI yet, so they're an error there.
+- **`tags`** (unreleased, on main) run the workflow in a tag pipeline whose tag the patterns take, read as `pushes`
+  are (`*` stops at a `/`, `**` doesn't; the last pattern that matches decides). CircleCI runs no job for a tag
+  without a tag filter, so every job of the workflow, its gate included, and the setup job get
+  `filters: { tags: { only: /.*/ } }`, and its `pushes` and `pull_requests` then also say the tag is empty. A
+  workflow without `tags` runs nothing in a tag pipeline. A tag pipeline never skips and never records a pass: a
+  pass on a branch says nothing about a release (a job can read `<< pipeline.git.tag >>` or `$CIRCLE_TAG`), and a
+  tag is pushed once, so its own passes would almost never be reused.
 
 A workflow's settings are part of each of its jobs' hashes, so changing its triggers runs every job once. A workflow
 with a gate (on GitHub Actions, one with `skip: planner`; on CircleCI, every workflow) whose triggers leave out pull

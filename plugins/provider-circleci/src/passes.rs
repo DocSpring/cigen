@@ -193,13 +193,15 @@ pub(crate) enum ToolchainCheck {
     Containers(u64),
 }
 
-/// After every step succeeded: the pass record, unless this is a fork build. A job with
+/// After every step succeeded: the pass record, unless this is a fork build or, in a config with
+/// `tags` (`tags`), a tag pipeline (`tag_pipelines.rs`). A job with
 /// modules records only when the Rust toolchains it installed are the ones its hash covered;
 /// otherwise it halts with its result kept, records nothing, and runs again next time.
 pub(crate) fn record_steps(
     job: &JobDefinition,
     check: ToolchainCheck,
     store: Option<&crate::context::Store>,
+    tags: bool,
 ) -> Vec<Value> {
     let file = toolchains_file(job);
     let hash = format!(
@@ -221,8 +223,13 @@ pub(crate) fn record_steps(
             )
         }
     };
+    let tag = if tags {
+        crate::tag_pipelines::stop_recording(true)
+    } else {
+        String::new()
+    };
     let checks = format!(
-        "set -eu\nif [ -n \"${{CIRCLE_PR_REPONAME:-}}\" ] || [ -n \"${{CIRCLE_PR_USERNAME:-}}\" ]; then\n  echo \"A fork build records no pass.\"\n  circleci step halt\n  exit 0\nfi\n{check}"
+        "set -eu\n{tag}if [ -n \"${{CIRCLE_PR_REPONAME:-}}\" ] || [ -n \"${{CIRCLE_PR_USERNAME:-}}\" ]; then\n  echo \"A fork build records no pass.\"\n  circleci step halt\n  exit 0\nfi\n{check}"
     );
     if store.is_some() {
         let (write, persist) = crate::store::pass_steps(job);

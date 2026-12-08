@@ -47,9 +47,9 @@ pub(crate) fn flagged_plan_step(
     after: &str,
     store: &str,
     fallback: &str,
+    tags: bool,
 ) -> Value {
     let (read, scheduled) = scheduled.test().unzip();
-    let read = read.unwrap_or_default();
     let every = |flags: &str| {
         format!(
             r#"used="{flags}"
@@ -70,6 +70,8 @@ pub(crate) fn flagged_plan_step(
         })
         .unwrap_or_default();
     let every_job = every(FLAGS_DIR);
+    let (read_tag, tag) = crate::tag_pipelines::plan_test(tags, &every_job);
+    let read = format!("{}{read_tag}", read.unwrap_or_default());
     let command = format!(
         r#"set -eu
 {read}main=.circleci/main.yml
@@ -96,7 +98,7 @@ cannot_plan() {{
 if [ "<< pipeline.parameters.skip_cache >>" = "true" ]; then
   echo "skip_cache is set, so every job runs"
   {every_job}
-{scheduled}elif [ -e "{FLAGS_DIR}/rerun" ]; then
+{scheduled}{tag}elif [ -e "{FLAGS_DIR}/rerun" ]; then
   echo "A commit flag says to run every job, whatever passed before"
   {every_job}
 else

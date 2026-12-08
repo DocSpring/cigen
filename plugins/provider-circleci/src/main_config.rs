@@ -98,6 +98,13 @@ pub(crate) fn generate_main_config(context: &CircleciContext) -> Result<Value> {
                 entries.push(recorder::recorder_entry(variant));
             }
             entries.push(gate_entry(&gate, &checked));
+            if context
+                .triggers
+                .get(&wf_id)
+                .is_some_and(|triggers| triggers.tags.is_some())
+            {
+                crate::tag_pipelines::add_filters(entries);
+            }
         }
         workflows_map.insert(Value::String(wf_id), wf_def);
     }

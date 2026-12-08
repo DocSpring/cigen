@@ -75,11 +75,13 @@ pub(crate) fn build_setup_job(
             &after.concat(),
             &store,
             crate::flag_gates::fallback(context.schema),
+            crate::tag_pipelines::any(&context.triggers),
         ));
     } else {
         steps.push(plan_step(
             context.scheduled_signal,
             &format!("{}{store}", after.concat()),
+            crate::tag_pipelines::any(&context.triggers),
         ));
     }
     steps.extend(build_continuation_steps(&context.raw_config)?);
@@ -139,10 +141,13 @@ cigen plan --hash-dir \"$dir\" {}{values}{config_flag} || echo \"cigen plan fail
 }
 
 /// Writes the config to continue with. `skip_cache`, a scheduled pipeline (which exists to catch
-/// what changed outside the inputs, so it never skips) or a failed plan continues with every job.
-fn plan_step(scheduled: ScheduledSignal, after: &str) -> Value {
+/// what changed outside the inputs, so it never skips), a tag pipeline (`tag_pipelines.rs`) or a
+/// failed plan continues with every job.
+fn plan_step(scheduled: ScheduledSignal, after: &str, tags: bool) -> Value {
     let (read, scheduled) = scheduled.test().unzip();
-    let read = read.unwrap_or_default();
+    let (read_tag, tag) =
+        crate::tag_pipelines::plan_test(tags, "cp .circleci/main.yml .circleci/planned.yml");
+    let read = format!("{}{read_tag}", read.unwrap_or_default());
     let scheduled = scheduled
         .map(|test| {
             format!(
@@ -158,7 +163,7 @@ fn plan_step(scheduled: ScheduledSignal, after: &str) -> Value {
 {read}if [ "<< pipeline.parameters.skip_cache >>" = "true" ]; then
   echo "skip_cache is set, so every job runs"
   cp .circleci/main.yml .circleci/planned.yml
-{scheduled}else
+{scheduled}{tag}else
   cigen plan --circleci-continue .circleci/main.yml --passed "${{MOCKCI_TMP:-/tmp}}/cigen/passed" --hash-dir "${{MOCKCI_TMP:-/tmp}}/cigen/hashes"{after} --output .circleci/planned.yml \
     || {{ echo "WARNING: cigen plan failed, so skipping is off for this pipeline: every job runs"; cp .circleci/main.yml .circleci/planned.yml; }}
 fi
