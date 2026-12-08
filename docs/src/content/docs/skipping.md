@@ -906,6 +906,10 @@ from that pass". A re-run of failed jobs takes the artifact from the attempt `bu
   (outputs or `result`, in an `if:` too), no artifact download, no cache restore that could find what it saves. These
   are the [`after`](/docs/jobs/#after) checks. Otherwise `build` runs whenever `test` does, and `test` still gets the
   outputs.
+- **Only the files come back, from the pass that saved them.** When `build` skips, `test` gets the files `build` made
+  in the run that recorded its pass, an earlier commit with the same hash. Anything else `build` did isn't redone: an
+  image it pushed per commit, a deploy, or a commit SHA or build time it stamped into `dist` is the earlier run's. Keep
+  such steps in a job without `artifacts:`, or stamp in the job that uses the outputs.
 - **Every trigger hands them on.** The artifact is uploaded on every trigger, so a run that may not write the cache
   (`issue_comment`, `workflow_run`, ...) still hands its outputs on; it records no pass, as always.
 - **Size.** The tar counts against the repository's Actions cache limit (10 GB unless raised; past it GitHub evicts the

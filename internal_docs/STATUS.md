@@ -354,8 +354,9 @@ What the code does today, checked against the code in December 2026. Where cigen
   needs that only they keep running counts as skipping with both. `src/orchestrator/workflow.rs` sends the result as
   `JobDefinition.restores`; `cigen plan --github-decide` takes `--restores JOB=NEED` (each also a `--needs` edge; with
   `--github-hashes` or `--circleci-continue` it's an error) and lets such a need skip while its dependent runs, with the
-  reason "`job` restores its `artifacts:` from that pass" (`plan_github/decide.rs`). No provider emits `--restores` yet,
-  so nothing skips this way until the restore steps exist.
+  reason "`job` restores its `artifacts:` from that pass" (`plan_github/decide.rs`). The GitHub planner passes it
+  for each job's `restored` producers (`planner/restore.rs`: only those it generates the restore steps for, see
+  known problem 17).
 - **A workflow's runner** (`runs_on`, `src/schema/default_runner.rs`): the GitHub runner of each job that names none
   of its own, in place of `ubuntu-latest`. A job names one with a `runs-on` in its `github:` block, or a runner label
   or an expression it wrote as its `image:`; the loader records whether `image:` was written (`Job::image_written`),
