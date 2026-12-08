@@ -1,6 +1,8 @@
 //! Renders the config into the files `cigen generate` would write, without writing anything.
 
-use super::super::project::{CONFIG_OUTSIDE, hash_config, locate};
+use super::super::project::{
+    CONFIG_OUTSIDE, hash_config, locate, project_from_output, regenerate_flags,
+};
 use super::determine_plugin_dir;
 use anyhow::Result;
 use std::path::{Path, PathBuf};
@@ -137,22 +139,19 @@ pub(super) fn render(
     }
     let config_file = hash.file;
     let config_file = config_file.as_str();
-    let result = runtime.block_on(orchestrator.execute(config.clone(), config_file, &root))?;
-    let planned_warnings = cigen::planning::warnings::nothing_planned(&config, config_file, &root)?;
-
     // Without --output, files go in the project the config belongs to, wherever cigen runs.
     let output_dir = output.map_or_else(|| root.clone(), PathBuf::from);
+    // CI runs the generated steps from the output directory, its checkout's root, so they name
+    // the project by its path from there (#439).
+    let base_dir = project_from_output(&root, &output_dir);
+    let result =
+        runtime.block_on(orchestrator.execute(config.clone(), config_file, &root, &base_dir))?;
+    let planned_warnings = cigen::planning::warnings::nothing_planned(&config, config_file, &root)?;
+
     // Each workflow and CircleCI config names the config it came from, by its path from the
     // output directory, so configs that share one each own only their own files.
     let source = cigen::generated::source(&config_path, &output_dir)?;
-    let config_flag = cigen::plugin::config_file::config_flag(config_file)?;
-    // The header's regenerate line runs from the project root, where a config in one of its
-    // folders needs `--base-dir .` to keep the project, as `--check`'s fix command does.
-    let regenerate = if config_file.contains('/') {
-        format!("{config_flag} --base-dir .")
-    } else {
-        config_flag
-    };
+    let regenerate = regenerate_flags(config_file, &base_dir)?;
     let stamped: Vec<(String, String)> = result
         .files
         .iter()
