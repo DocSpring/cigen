@@ -36,10 +36,38 @@ const SWITCHES: &[&str] = &[
     "--verbose",
     "--preserve-env",
     "--non-interactive",
-    "--login",
     "--fork",
     "--wait",
 ];
+
+/// Long options of [`WRAPPERS`] that take a value after `=`. Any other (`env --split-string=`,
+/// `env --chdir=`) may hide or move the program.
+const VALUED: &[&str] = &[
+    "--unset",
+    "--user",
+    "--group",
+    "--preserve-env",
+    "--prompt",
+    "--close-from",
+    "--signal",
+    "--kill-after",
+    "--adjustment",
+    "--input",
+    "--output",
+    "--error",
+    "--class",
+    "--classdata",
+];
+
+/// Short options of a wrapper that run a shell or move the program: `env -S` splits its text
+/// into a command line, `sudo -s` and `-i` run a shell with the words after them, `sudo -D` moves.
+fn hides(name: &str, letter: char) -> bool {
+    match name {
+        "env" => letter == 'S',
+        "sudo" => matches!(letter, 's' | 'i' | 'D'),
+        _ => false,
+    }
+}
 
 /// A path's last part (`/usr/bin/git` is `git`).
 pub(super) fn base(text: &str) -> &str {
@@ -74,16 +102,22 @@ pub(super) fn unwrapped<'a>(name: &'a str, args: &'a [Word]) -> Option<(&'a str,
             if options && text == "--" {
                 options = false;
             } else if options && text.starts_with("--") {
-                if !text.contains('=') && !SWITCHES.contains(&text) {
+                // Each spelled in full: a wrapper takes a long option abbreviated (`--sp=`).
+                let known = match text.split_once('=') {
+                    Some((option, _)) => VALUED.contains(&option),
+                    None => SWITCHES.contains(&text),
+                };
+                if !known {
                     return None;
                 }
             } else if options && text.starts_with('-') && text.len() > 1 {
-                if name == "env" && text.contains('S') {
-                    return None;
-                }
                 // The first option that takes a value has it in the rest of the cluster, or in
                 // the next word.
                 let value = text[1..].find(|c| values.contains(c));
+                let letters = &text[1..value.map_or(text.len(), |at| at + 2)];
+                if letters.chars().any(|letter| hides(name, letter)) {
+                    return None;
+                }
                 if value.is_some_and(|at| at + 2 == text.len()) {
                     index += 1;
                 }
@@ -165,6 +199,14 @@ mod tests {
             "sudo --user root cp a b",
             "env -S cp a b",
             "env --split-string cp",
+            "env --split-string=cp",
+            "env --sp=cp",
+            "env --chdir=a cp",
+            "sudo -s cp",
+            "sudo -E -i cp",
+            "sudo --shell cp",
+            "sudo --login cp",
+            "sudo -D a cp",
             "timeout --signal KILL 30 cp a b",
         ] {
             assert_eq!(run(command), None, "{command}");

@@ -17,9 +17,9 @@ jobs:
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         persist-credentials: false
-    - name: Install cigen 0.2.1
+    - name: Install cigen 0.3.0
       run: |
-        sh "$GITHUB_WORKSPACE/.github/cigen/install.sh" 0.2.1
+        sh "$GITHUB_WORKSPACE/.github/cigen/install.sh" 0.3.0
     - name: Compute source hash
       id: compute_hash
       run: |
@@ -28,7 +28,7 @@ jobs:
         cigen hash \
           --job api \
           --base-dir . \
-          --modules-digest 3ce3afdb4a79e444 \
+          --modules-digest eb565e02dbe34fb0 \
           --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json" \
           --output job_hash \
           --cache "${RUNNER_TEMP:-/tmp}/cigen/file-hashes.json"
@@ -102,9 +102,9 @@ jobs:
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         persist-credentials: false
-    - name: Install cigen 0.2.1
+    - name: Install cigen 0.3.0
       run: |
-        sh "$GITHUB_WORKSPACE/.github/cigen/install.sh" 0.2.1
+        sh "$GITHUB_WORKSPACE/.github/cigen/install.sh" 0.3.0
     - name: Compute source hash
       id: compute_hash
       run: |
@@ -113,7 +113,7 @@ jobs:
         cigen hash \
           --job test \
           --base-dir . \
-          --modules-digest b0ccf93e2cdcc861 \
+          --modules-digest da04f5afca825bcd \
           --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json" \
           --output job_hash \
           --cache "${RUNNER_TEMP:-/tmp}/cigen/file-hashes.json"

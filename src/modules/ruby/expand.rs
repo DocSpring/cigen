@@ -38,6 +38,10 @@ const RUBY_ID: &str =
 /// Prints a checksum of the OS release, which native extensions are built against.
 const OS_ID: &str = "cat /etc/os-release 2>/dev/null | cksum | cut -d ' ' -f 1";
 
+/// Where under `/tmp` the CircleCI steps keep what the gem cache's key checksums: the Ruby
+/// engine, version and platform, the OS release and Bundler's settings, under the module's
+/// `path`.
+const RUBY_STATE: &str = "/cigen/ruby";
 impl Ruby {
     pub(super) fn github(&self) -> Result<Expansion> {
         let mut before = Vec::new();
@@ -115,12 +119,22 @@ impl Ruby {
             bail!("{error}");
         }
         let mut configure = self.bundler_env("$BASH_ENV", "export ");
-        let ruby_file = in_path(&self.path, "vendor/.cigen-ruby");
+        // Out of the checkout, as the provider's own state is (`/tmp/cigen`, #378): a step that
+        // walks the checkout (an untracked-files check, `git status --ignored`) never sees it.
+        // The key's `checksum` takes an absolute path, `/tmp/...`, which no variable changes, so
+        // the step writes to `/tmp` too, never to `$TMPDIR`: a macOS executor sets `TMPDIR`
+        // elsewhere, and the key would read a missing file and stop telling Rubies apart. Only
+        // mockci sets `MOCKCI_TMP`, to the job's own `/tmp`.
+        let under = match self.path.as_str() {
+            "." => String::new(),
+            path => format!("/{path}"),
+        };
+        let ruby_dir = format!("${{MOCKCI_TMP:-/tmp}}{RUBY_STATE}{under}");
+        let ruby_file = format!("/tmp{RUBY_STATE}{under}/ruby-key");
         if self.cache {
-            // In the working directory, where both this step and the key's `checksum` find it.
-            configure.push(format!("mkdir -p {}", in_path(&self.path, "vendor")));
+            configure.push(format!("mkdir -p \"{ruby_dir}\""));
             configure.push(format!(
-                "{{ {RUBY_ID}; echo; {OS_ID}; {}; }} > {ruby_file}",
+                "{{ {RUBY_ID}; echo; {OS_ID}; {}; }} > \"{ruby_dir}/ruby-key\"",
                 self.groups()
             ));
         }

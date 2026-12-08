@@ -6,8 +6,7 @@ description:
 ---
 
 This page is the reference for converting a repository's existing GitHub Actions workflows to cigen: what each part of a
-hand-written workflow becomes. [Set up](/docs/setup/) is the order to do it in. Everything here works in cigen 0.2.1,
-and anything that's only on `main` says so.
+hand-written workflow becomes. [Set up](/docs/setup/) is the order to do it in. Everything here works in cigen 0.3.0.
 
 ## An example
 
@@ -142,7 +141,7 @@ share one planner and one gate.
 | the workflow's `on`, `concurrency`, `permissions`, `env`            | the workflow's `github:` block                                                                                      |
 
 cigen adds the checkout to every job, so drop `actions/checkout` steps. A workflow's
-[`triggers:`](/docs/configuration/#triggers) can replace `github: { on: }` (unreleased, on main).
+[`triggers:`](/docs/configuration/#triggers) can replace `github: { on: }`.
 
 Keep workflows that don't run on pushes and pull requests (releases, schedules, issue bots) as they are, unless you want
 them in cigen too.
@@ -188,12 +187,12 @@ gate would wait forever on a pull request the filter left out. The same goes for
 
 GitHub's filter patterns and cigen's globs read `*` differently:
 
-| GitHub paths filter                   | cigen input                                              | Matches                                                                                                                                   |
-| ------------------------------------- | -------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| `'*.rb'`                              | `'/*.rb'`                                                | `.rb` files at the root only                                                                                                              |
-| `'**.rb'` or `'**/*.rb'`              | `'*.rb'`                                                 | `.rb` files at any depth                                                                                                                  |
-| `'docs/**'`                           | `'docs/**'` or `'/docs'`                                 | everything under `docs/`                                                                                                                  |
-| `'docs/**'` then `'!docs/archive/**'` | `{ include: ['docs/**'], exclude: ['docs/archive/**'] }` | everything under `docs/` but `docs/archive/` (unreleased, on main): see [excludes](/docs/inputs/#excludes). In 0.2.2, keep the wider glob |
+| GitHub paths filter                   | cigen input                                              | Matches                                                                                                                         |
+| ------------------------------------- | -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `'*.rb'`                              | `'/*.rb'`                                                | `.rb` files at the root only                                                                                                    |
+| `'**.rb'` or `'**/*.rb'`              | `'*.rb'`                                                 | `.rb` files at any depth                                                                                                        |
+| `'docs/**'`                           | `'docs/**'` or `'/docs'`                                 | everything under `docs/`                                                                                                        |
+| `'docs/**'` then `'!docs/archive/**'` | `{ include: ['docs/**'], exclude: ['docs/archive/**'] }` | everything under `docs/` but `docs/archive/`: see [excludes](/docs/inputs/#excludes). In 0.2.2 and earlier, keep the wider glob |
 
 A glob with no `/` matches at any depth in cigen, as in `.gitignore`, and a leading `/` anchors it to the root
 ([inputs](/docs/inputs/#inputs)). A wider glob only means the job runs more often, never that it skips when it
@@ -220,16 +219,16 @@ These come from converting real projects' CI.
 - **Commit `.github/cigen/`.** The generated steps run the scripts in it, so a commit with only the workflows fails at
   "Install cigen" ([install](/docs/install/)).
 - **The repository's own formatters and linters see cigen's files.** A formatter that checks YAML or shell reformats the
-  generated workflows and `.github/cigen/*.sh`: exclude them from it, as you would any generated file. In 0.2.1 the
-  scripts have no shebang, so `shellcheck` reports them too (SC2148); they start with `#!/bin/sh` and pass
-  it (unreleased, on main).
-- **In 0.2.1, a tool that walks the whole checkout sees cigen's runner state.** On the runner, 0.2.1 writes
+  generated workflows and `.github/cigen/*.sh`: exclude them from it, as you would any generated file. In 0.2.2 and
+  earlier the scripts have no shebang, so `shellcheck` reports them too (SC2148); from 0.3.0 they start with `#!/bin/sh`
+  and pass it.
+- **In 0.2.2 and earlier, a tool that walks the whole checkout sees cigen's runner state.** On the runner, they write
   `.cigen/cache/` and `.cigen/skip-cache/` into the checkout, so a formatter that checks every JSON file finds
-  `.cigen/cache/file-hashes.json`, and a check for untracked files (`git status --porcelain`) fails. With 0.2.1, add
-  `/.cigen` to the tool's ignore list; if the project keeps its config in `.cigen/`, ignore `.cigen/cache/` and
-  `.cigen/skip-cache/` instead, so the config is still checked. cigen keeps that state outside the checkout, in
-  `$RUNNER_TEMP/cigen` and `~/.cache/cigen` ([#318](https://github.com/DocSpring/cigen/issues/318))
-  (unreleased, on main).
+  `.cigen/cache/file-hashes.json`, and a check for untracked files (`git status --porcelain`) fails. With those
+  versions, add `/.cigen` to the tool's ignore list; if the project keeps its config in `.cigen/`, ignore
+  `.cigen/cache/` and `.cigen/skip-cache/` instead, so the config is still checked. From 0.3.0, cigen keeps that state
+  outside the checkout, in `$RUNNER_TEMP/cigen` and `~/.cache/cigen`
+  ([#318](https://github.com/DocSpring/cigen/issues/318)).
 - **An app config that sets the database password overrides the module's.** The `services` module sets `PGHOST`,
   `PGPORT`, `PGUSER` and `PGPASSWORD`, which libpq reads only for settings the app leaves unset. A `config/database.yml`
   with `password: <%= ENV['DB_PASS'] %>` passes an empty password when `DB_PASS` isn't set, and the connection fails
@@ -239,14 +238,14 @@ These come from converting real projects' CI.
   and in Rails it overrides the database name in `database.yml`: `rails db:drop` fails with "cannot drop the currently
   open database", and parallel test workers (each with its own numbered database) all share one. Set
   `database_url: false` on the module for those jobs; the `PG*` variables stay.
-- **`REDIS_URL` does the same to parallel workers' Redis databases.** In 0.2.1 the module has no way to leave
-  `REDIS_URL` out, so a job whose workers each pick their own Redis database uses a top-level
-  [service](/docs/jobs/#services) on the default port instead. Give the service as a mapping (unreleased, on main)
-  with `variables: false` (and `port: default` for a suite that connects to `localhost:6379` itself):
+- **`REDIS_URL` does the same to parallel workers' Redis databases.** In 0.2.2 and earlier the module has no way to
+  leave `REDIS_URL` out, so a job whose workers each pick their own Redis database uses a top-level
+  [service](/docs/jobs/#services) on the default port instead. From 0.3.0, give the service as a mapping with
+  `variables: false` (and `port: default` for a suite that connects to `localhost:6379` itself):
   `redis: { version: '7', variables: false, port: default }`.
-- **A service version from a matrix needs its own name in 0.2.1.** A `services` module version that comes from a cigen
-  `matrix` value needs `name:` with the matrix value in it (`name: 'postgres_${{ matrix.postgres }}'`); without it the
-  error says another service already has the name. A module's service belongs to its job (unreleased, on main), so
+- **A service version from a matrix needs its own name in 0.2.2 and earlier.** A `services` module version that comes
+  from a cigen `matrix` value needs `name:` with the matrix value in it (`name: 'postgres_${{ matrix.postgres }}'`);
+  without it the error says another service already has the name. From 0.3.0, a module's service belongs to its job, so
   each entry runs its own version as `postgres` with no `name:`.
 
 ```yaml

@@ -373,16 +373,17 @@ Steps run on the host, so every path a config names (cache paths, `checksum` fil
 `working_directory`, the continuation's `configuration_path` and parameters file) resolves through one function
 (`src/circleci/paths.rs`), which refuses `..`, `//` and any absolute path outside `/tmp`, and checks that the result
 stays inside the job, following any symlink a step made. Caches keep symlinks as symlinks, as tar does, and a restore
-replaces a symlink at its path and never writes through one to outside the job; workspace layers do the same.
-A persisted path can't go through a symlink to outside the job, though its last part may be a symlink, which is kept
-as one (unless the path ends in `/`). A job's `working_directory` must start
-with `~`. A step that writes to a literal `/tmp` path reaches the host's: config meant to run in mockci writes to
-`${TMPDIR:-/tmp}`, which is `/tmp` on CircleCI. Saving a `/tmp` path that's missing from the job's `/tmp` but changed on
-the host since the job started (anything under it, allowing 2 seconds for filesystems that stamp files with a coarse
-clock) is an error that says so. It also fails on unknown keys, orbs other
-than `continuation`, executors other than `docker`, job parameters, glob cache paths, regular expressions in branch
-filters, logic statements in a step's `when`, a `circleci` subcommand other than `step halt` and `run oidc get`, and a cache key template it can't
-render. The `docker` image is checked but not used.
+replaces a symlink at its path and never writes through one to outside the job; workspace layers do the same. A
+persisted path can't go through a symlink to outside the job, though its last part may be a symlink, which is kept as
+one (unless the path ends in `/`). A job's `working_directory` must start with `~`. A step that writes to a literal
+`/tmp` path reaches the host's: config meant to run in mockci writes to `${TMPDIR:-/tmp}`, which is `/tmp` on CircleCI.
+A step that must write where a `checksum` or cache path under `/tmp/` reads, even when a job sets `TMPDIR` elsewhere (a
+macOS executor does), writes to `${MOCKCI_TMP:-/tmp}`: mockci sets `MOCKCI_TMP` to the job's `/tmp`, and CircleCI never
+sets it. Saving a `/tmp` path that's missing from the job's `/tmp` but changed on the host since the job started
+(anything under it, allowing 2 seconds for filesystems that stamp files with a coarse clock) is an error that says so.
+It also fails on unknown keys, orbs other than `continuation`, executors other than `docker`, job parameters, glob cache
+paths, regular expressions in branch filters, logic statements in a step's `when`, a `circleci` subcommand other than
+`step halt` and `run oidc get`, and a cache key template it can't render. The `docker` image is checked but not used.
 
 `tests/mockci_circleci.rs` and `tests/mockci_circleci_setup.rs` run hand-written configs through all of this, and
 `tests/circleci_skip_scenarios.rs` runs the config the CircleCI provider generates; its fork scenario predates mockci's

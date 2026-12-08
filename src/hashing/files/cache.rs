@@ -41,7 +41,7 @@ pub(crate) const RACY_WINDOW_NS: u128 = 1_000_000_000;
 
 /// The cache file's format. A file with another version, or one that doesn't parse, is an empty
 /// cache: a CI cache restored from an older cigen hashes every file again, never fails.
-const VERSION: u32 = 2;
+const VERSION: u32 = 3;
 
 /// The cache file: its format's version, and the entries by key.
 #[derive(Serialize, Deserialize)]
@@ -54,6 +54,9 @@ struct CacheFile {
 struct CacheEntry {
     #[serde(flatten)]
     signature: Signature,
+    /// What else the digest was computed under (the file's mode and attributes, `objects.rs`):
+    /// a `.gitattributes` or filter change leaves the file's signature as it was.
+    salt: String,
     hash: String,
 }
 
@@ -137,11 +140,16 @@ impl HashCache {
         })
     }
 
-    /// The cached digest of `relative`, if its file's signature is the one cached. A digest
-    /// that doesn't decode is a miss.
-    pub(super) fn lookup(&self, relative: &Path, metadata: &fs::Metadata) -> Option<Vec<u8>> {
+    /// The cached digest of `relative`, if its file's signature and `salt` are the ones
+    /// cached. A digest that doesn't decode is a miss.
+    pub(super) fn lookup(
+        &self,
+        relative: &Path,
+        metadata: &fs::Metadata,
+        salt: &str,
+    ) -> Option<Vec<u8>> {
         let entry = self.entries.get(&self.key(relative))?;
-        if entry.signature != signature(metadata) {
+        if entry.signature != signature(metadata) || entry.salt != salt {
             return None;
         }
         hex::decode(&entry.hash).ok()
@@ -149,7 +157,13 @@ impl HashCache {
 
     /// Keeps `relative`'s digest, unless its file is too new for its signature to show a change
     /// made in the same tick (see [`HashCache`]).
-    pub(super) fn store(&mut self, relative: &Path, metadata: &fs::Metadata, hash: &[u8]) {
+    pub(super) fn store(
+        &mut self,
+        relative: &Path,
+        metadata: &fs::Metadata,
+        salt: &str,
+        hash: &[u8],
+    ) {
         let key = self.key(relative);
         let signature = signature(metadata);
         if !signature.settled(self.started, self.window) {
@@ -160,6 +174,7 @@ impl HashCache {
             key,
             CacheEntry {
                 signature,
+                salt: salt.to_string(),
                 hash: hex::encode(hash),
             },
         );

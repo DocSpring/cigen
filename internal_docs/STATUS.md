@@ -491,6 +491,38 @@ What the code does today, checked against the code in December 2026. Where cigen
   directory walk lists (`docs\guide\b.md`) matches and hashes as it would from git (#45); a link's text is read the
   same way there. Provider plugins are looked up with the platform's executable suffix (`plugin::provider_binary`,
   `cigen-provider-github.exe` on Windows).
+- **Files by git object ID** (`src/hashing/files/objects.rs`, fast defaults PR 1, hash format 2): in a git work tree a
+  regular file's digest is its mode, the blob ID `git add` would store, and what decides the bytes a checkout writes
+  for that blob: its `text`, `eol`, `filter`, `working-tree-encoding`, `ident` and legacy `crlf` attributes (every
+  one git's `convert.c` reads; `git check-attr`), a
+  filter's driver config (`filter.<name>.*`: `clean`, `smudge`, `process`, `required`), and `core.autocrlf` and
+  `core.eol` when set. A `.gitattributes` eol change or a filter's config change reruns the job though no blob moved,
+  and so does `chmod +x`. On GitHub Actions, once the checkout guard has passed (`checkout_guard::trusted`: HEAD is
+  `$GITHUB_SHA`; `git status --porcelain --untracked-files=no` found no tracked file changed, comparing the worktree
+  with the index, refreshing stat-dirty entries by content, and the index with HEAD, with git's default stat checks
+  whatever the repository's config says (`-c core.trustctime=true -c core.checkStat=default -c core.fsmonitor=false`,
+  so a same-size edit with its mtime put back still shows); and no entry is assume-unchanged or skip-worktree), the
+  IDs and modes come from the index (`git ls-files -s -v`, read once) and attributes from it
+  (`check-attr --cached`), without reading a file. Anywhere else (a laptop, CircleCI, a guard that failed, which
+  already makes the hash a value used once) they come from the disk through `git hash-object --stdin-paths` (clean
+  filters and eol normalisation applied, as `git add` does; run from the top level, which is where it reads paths;
+  it drops a line's trailing CR and unquotes a line starting with `"`, so a name with a newline or CR, or starting
+  with a quote, goes to its own `git hash-object -- <path>`),
+  a few git processes per pattern (`FileHasher::prepare`), with the mode from the disk's exec bit on Unix unless
+  `core.filemode` is false. So an edit nobody staged moves the hash, and a clean laptop tree hashes as CI does. A
+  tracked file a sparse checkout left off the disk (skip-worktree) takes the index's ID; one
+  simply deleted fails, as before. Links, submodules and files
+  outside a git work tree are as below; a file outside one hashes by its bytes under its own tag. Every job hash and
+  `cigen hash --pattern` digest includes `HASH_FORMAT` (2) beside the cigen version, so a pass recorded under the
+  byte-hashing format is never found again: every recorded pass misses once. A file a step names counts only when
+  it's on disk, so in a sparse checkout one outside the sparse set isn't counted (on GitHub Actions the guard refuses
+  skip-worktree entries, so the hash is a value used once there). Tests: `tests/hash_git_objects.rs` (an unstaged
+  edit, an edit before the hash step in CI, assume-unchanged and skip-worktree edits, a sparse checkout, `chmod +x`,
+  an eol attribute, a clean filter's config, an untracked file under a glob, a tracked file `.gitignore` matches, a
+  symlink retarget, CI and laptop agreeing) and `tests/mockci_git_objects.rs` (content, eol attribute and mode
+  changes each run the job in mockci; an unrelated commit skips) and `tests/hash_git_objects_edges.rs` (a legacy
+  `-crlf` attribute under `core.autocrlf=true`, a same-size edit with its mtime put back under `core.trustctime=false`
+  or `core.checkStat=minimal`, files named `"b"` and `src/c<CR>`).
 - **Submodules** (`src/hashing/files.rs`): `git ls-files` lists a submodule as one entry, its gitlink, and it hashes
   by the commit the index pins it to (`git ls-files -s`, mode 160000), checked out, empty or gone; nothing inside it
   counts. A listed directory that isn't a gitlink fails with that message. A glob that could match a path inside a
@@ -639,7 +671,7 @@ What the code does today, checked against the code in December 2026. Where cigen
     install, after `bundle clean`. The groups are `without`, `with` and `only` (`BUNDLE_WITHOUT`, `BUNDLE_WITH`,
     `BUNDLE_ONLY`; `only` with either other is an error), and for each one the module leaves empty, the variable as the
     job sets it, read at run time, with Bundler's local config (`.bundle/config` in `path`, or
-    `$BUNDLE_APP_CONFIG`), which Bundler reads first (a checksum in a step output on GitHub, lines of `.cigen-ruby` on
+    `$BUNDLE_APP_CONFIG`), which Bundler reads first (a checksum in a step output on GitHub, lines of the key file on
     CircleCI).
     GitHub: `ruby/setup-ruby` pinned to a commit, with `ruby-version` unless the version
     file is in `path` (setup-ruby reads it then); a step sets `BUNDLE_PATH`, `BUNDLE_FROZEN` and the groups in
@@ -648,7 +680,8 @@ What the code does today, checked against the code in December 2026. Where cigen
     changes only with the commit, which is in the hash. CircleCI: Ruby from a `ruby` or `cimg/ruby` image whose tag
     is an exact version within the pin (a moving tag like `3.4` is refused unless the image is pinned by digest; else
     `version: preinstalled`); a step sets the same variables in `$BASH_ENV` and records the Ruby and OS release in
-    `<path>/vendor/.cigen-ruby`; each branch saves under its own name and restores its own or `save_branch`'s gems.
+    `/tmp/cigen/ruby[/<path>]/ruby-key`, out of the checkout; each branch saves under its own name and restores its own
+    or `save_branch`'s gems.
     Inputs: `Gemfile`, `Gemfile.lock`, `gems.rb`, `gems.locked`, `*.gemspec`, `.bundle/config`, `.ruby-version` and
     `.tool-versions` in `path` and above it, and the gemspecs of the lockfile's path gems, by the source's `glob:` or
     Bundler's default `{,*,*/*}.gemspec` (one outside the repository is an error); never the installed gems.
@@ -744,7 +777,9 @@ What the code does today, checked against the code in December 2026. Where cigen
       emptied every job. The file-hash cache keys each file by its absolute path under the checkout
       (`HashCache::key`, `src/hashing/files/cache.rs`), so a cache two checkouts share (the `/tmp` fallback) never gives one
       checkout's digest to the other's file of the same path, size and mtime (`tests/hash_cache_shared.rs`). An entry
-      holds the file's size, nanosecond mtime and, on Unix, ctime and inode. A file changed in the tick it was hashed in
+      holds the file's size, nanosecond mtime and, on Unix, ctime and inode, and the mode and attributes its digest was
+      computed under (`salt`: a `.gitattributes` change leaves the file's signature as it was). A file changed in the
+      tick it was hashed in
       keeps all of those, so the cache never keeps an entry whose file's mtime or ctime is within a second
       (`RACY_WINDOW_NS`) of the run's start, read from the filesystems' own clocks (the mtime of a file made at load in the
       cache's directory and in the checkout's git directory, the earlier of the two, `cache/clock.rs`: a cache on an
@@ -1622,16 +1657,49 @@ What the code does today, checked against the code in December 2026. Where cigen
    (`strict/written.rs`: an allow-list by extension, so `$RUNNER_TEMP`, `/tmp`, home, scripts and every config file
    count; loops and functions are read again with their writes known, and a function defined before a write isn't
    called after it; after a log or report, a substitution only when it names that file) or after a copy, link, move,
-   download, extraction, `sort -o`, `uniq IN OUT`, work-tree git command or inline program (`sed`, `awk`, `perl -e`,
-   `python -c` and their kin, which cigen doesn't read and which can write a file: `strict/writers.rs`), any of those
-   naming `.git`, `.cargo`, `.bundle`, `.config` or `.husky`, each read by the program the command runs whatever its
-   spelling (a path, a wrapper such as `env` or `sudo`, the text of `sh -c` or of a command substitution:
-   `strict/unwrap.rs`; a wrapper's option cigen doesn't read is refused), a `git config` or `git -c` key outside a short
-   list that runs nothing (`core.hooksPath`, aliases, pagers), a git option before the subcommand outside a short list
-   (`--git-dir`, `--exec-path`, `--namespace`: `strict/git.rs`), a write to anything but a log while a background
-   command may still run, a
-   program that runs what it's
-   given (`sort --co…`, GNU's abbreviations of `--compress-program`, `find -exec`, `-execdir`, `-ok` or `-okdir`,
+   download, extraction, `sort -o`, `uniq IN OUT`, `shuf -o`, `iconv -o`, `find -fprint`, `openssl -out`, `split`,
+   `cpio`, a compressor without `-c`, `python -m zipfile`, work-tree git command or inline program that writes
+   (`sed -i`, `awk` with a `>`: `strict/writers.rs`), any of those naming `.git`, `.cargo`, `.bundle`, `.config` or
+   `.husky`, each read by the program the command runs whatever its spelling (a path, a wrapper such as `env` or `sudo`:
+   `strict/unwrap.rs`; a wrapper's option cigen doesn't read is refused), the same for each program named among the
+   arguments of a command not known to run none of them (`flock lock cp …`, `taskset -c 0 git config …`,
+   `bundle exec cp …`, a quoted name read unquoted; a package manager is trusted only when its first word that isn't an
+   option is a subcommand on its own table, matched exactly, and no word is `exec`, `run`, `x` or `dlx`, so `npm exe`,
+   `bundle e`, `pnpm --silent exec` and `corepack pnpm exec` count, and a build tool's words are targets:
+   `strict/wrapped/managers.rs`, which also refuses `cmake -E` but for commands that run nothing, go's `-exec`,
+   `-toolexec` and `-vettool`, cargo's `--config`, a gh shell alias (`--shell`, an expansion starting `!`,
+   `gh alias import`), maven's `exec:` goals, apt's `-c` and an `-o` outside a short list in any case (`--Option`),
+   npm's `--script-shell`, `--node-options`, `--userconfig` and `--globalconfig`, abbreviated too (`--node-opt=`), and
+   `npm config set` of a key outside a short list (the command read as npm reads it: `c`, or a prefix such as `conf`,
+   after any option's value), helm's `--post-renderer` and pacman's `--hookdir`, while `bun exec` is read as a shell's
+   text; a function named like a writer is checked as the writer too, and functions defined in nested text stay there),
+   and for text another shell runs (`sh -c`, `flock -c`, `script -c`,
+   `--command=`, a command substitution in any word, a `for` list or a `case` word included), which the same grammar
+   reads as a script of its
+   own with the step's state (`record_text` in `strict/writers.rs`), so every rule here applies there too; an inline
+   program cigen can't read positively (`strict/inline.rs`: a `sed` script of filter commands, an `awk` program with no
+   `system`, pipe or `@`, and a `python -c`, `ruby -e` or `node -p`/`-e` that is one print of literals and names are
+   read with no option after the code; any other, `perl -e`, `php -r`, a versioned name (`ruby3.3`), `osascript -e`,
+   `tsx -e`, `Rscript -e`, `lua -e` and PowerShell's `-Command` included, may run a script cigen never sees), a
+   database client's option or SQL outside a short list (`strict/wrapped/sql.rs`: no backslash, no line starting with
+   `.`, no `COPY`, `PROGRAM`, `system`, `pager`, `tee`, `source`, `OUTFILE`, `edit`, `writefile`, and only common
+   options in full, so `psql -f`, `psql -o` and `sqlite3 -init` are refused; mysql's `-p` takes no separate value), an
+   option of tar, rsync, ssh, scp or sftp outside a list (`strict/writers/options.rs`: `--to-command`,
+   `--checkpoint-action`, `-I`, `rsync -e` but `ssh`, ssh's options after the host too, an `-o` key outside a short
+   list, `-F`, `-I`, `scp -S`, `-D`, `sftp -b`), a wrapper's long option abbreviated or outside its list
+   (`env --split-string=`, `sudo -s`, `-i`, `-D`), a git subcommand outside a list (`strict/git/subcommands.rs`:
+   `difftool`, `filter-branch`, an alias) or an option of one that runs a program (`rebase -x`, `bisect run`, `grep -O`,
+   `archive --exec`, `push --receive-pack`, `submodule foreach`, a long option git would take for one, abbreviated:
+   `--templ=`), a `git config` option outside its own table (each resolved, abbreviations and the value it takes
+   included, so `--comm get` is `--comment get`), a `git config` or `git -c` key outside a short list that runs nothing
+   (`core.hooksPath`, aliases, pagers), and the same keys in `git clone -c`/`--config`, a `--template` for clone or
+   init, and `--upload-pack` (`-u` for clone, `--exec` for `ls-remote`), a git option before the subcommand outside a
+   short list (`--git-dir`, `--exec-path`, `--namespace`: `strict/git.rs`), a build tool (`make`, `cmake`, `ninja`,
+   `just`, `task`, `rake`, behind a wrapper or a path too) after any write, a log included, since a committed build file
+   may include it, a write to anything but a log while a background command may still run, a program that runs what it's
+   given (`sort --co…`,
+   GNU's abbreviations of
+   `--compress-program`, `find -exec`, `-execdir`, `-ok` or `-okdir`,
    `run-parts`, `parallel`, and any `xargs` but `xargs [-0] [-r] [-n N] rustfmt`, each wherever it stands in a command,
    so behind a wrapper too), a function named like a command cigen trusts (`cat() { xargs sh; }`, `xargs() { sh; }`, or
    any program on the allow-list), arithmetic on a value cigen can't see (`[[` with `-eq` and its kin or `-v`,
@@ -1944,24 +2012,22 @@ What the code does today, checked against the code in December 2026. Where cigen
     needs). It runs on every push, as `cigen replay` counts it. `GITHUB_ARTIFACT_FROM_SKIPPING_JOB` warns. Let the
     planner plan the producer, or name it in `needs`.
 52. The strict reader refuses a variable that names a config directory or module in the checkout only for the variables
-    it lists (`XDG_CONFIG_HOME`, `PYTEST_PLUGINS`, `NPM_CONFIG_*` and the rest in `strict/wrappers.rs`): one it doesn't
+    it lists (`XDG_CONFIG_HOME`, `PYTEST_PLUGINS`, `NPM_CONFIG_USERCONFIG`, `NPM_CONFIG_GLOBALCONFIG` and the rest in
+    `strict/wrappers/kinds.rs`, which refuses any other `NPM_CONFIG_*` outside a short list): one it doesn't
     list may still point a program at a committed directory, which it reads without cigen hashing it. Refusing any
     value that starts with a tracked path needs the file list, which the strict reader doesn't have. The other way,
     some common settings make a job always run though they run nothing from the checkout:
     `NODE_OPTIONS="--require ts-node/register"`, `RUBYOPT=-rbundler/setup`, `CC="ccache gcc"`,
     `tee "$RUNNER_TEMP/x.log"` and any write outside the project, and `export PATH="$HOME/.cargo/bin:$PATH"`.
     Reading a script stays best-effort, and the declared `inputs` are the contract. Routes still open in the write
-    rules, found by the fourth review: a command substitution in a `for` list or a
-    `case` word isn't read; inside a command substitution or `sh -c` text the program is found by splitting at
-    blanks, so `\cp`, `c"p"`, a leading redirection, a function, `xargs cp` or `builtin command cp` hides it;
-    wrappers not on the list (`flock`, `taskset`, `chrt`, `script -c`); `git clone -c core.hooksPath=…` and
-    `git clone --template=…` (only options before the subcommand are checked); a written log named joined to an
-    option (`make -frules.txt`) or included by a committed Makefile; and writers not on the list (`gzip -d`, `xz -d`,
-    `bsdtar`, `find -fprint`, `shuf -o`, `split`, `iconv -o`, `openssl -out`, `cpio`, `python -m zipfile`). Each
-    skips as it does on `main`. Other routes
-    still open: a program
-    written in a step's arguments (`python -c`, `perl -e`, `awk`, `sed`) isn't read, so a file it opens or runs isn't
-    hashed (cigen only knows it may write one, and refuses a command after it); a committed symbolic link named like
+    rules: a package manager is trusted with a subcommand on its table in `strict/wrapped/managers.rs`, and its
+    configuration may still run a program (an `.npmrc`'s `script-shell`, a `bunfig.toml` preload, a kubeconfig's
+    `exec`), as a build tool's words are targets in files the job declares; a program that runs a command line given as
+    one
+    word (`hyperfine '…'`, `watch '…'`, `tmux new '…'`, `nix-shell --run '…'`) and
+    `python -m pkg.mod` running a module from the checkout aren't read; a build tool outside the list after a write
+    (`npm run`, `cargo`, `meson`, `scons`) isn't refused (all three in #404); a program written in a file the step names
+    (`mysql < file.sql`) isn't read; a committed symbolic link named like
     a log (`ci.log` pointing at `Makefile`) takes a write the reader counts as a log; any program cigen doesn't know
     as a writer (a build tool, a project script) can write a file a later command runs; and a write in one step is
     not known to the next. `scripts/corpus` measures what a change to the reader costs over checkouts of real
@@ -1970,6 +2036,12 @@ What the code does today, checked against the code in December 2026. Where cigen
 53. **`cigen analyze` can't place findings in a few workflows GitHub reads.** Its position parser (saphyr-parser) is
     stricter than GitHub's in some layouts, such as a flow sequence whose `]` sits at its key's indent. Rules still run
     on the values, but those findings have line 1 and no edits, so an agent follows the prompt.
+
+54. **A filter driver is hashed by its config, not by the program it runs.** With `filter.<name>.smudge` naming a
+    script in the repository, changing that script changes the bytes a checkout writes but not the hash, unless the
+    script is one of the job's inputs; so do `lfs.fetchinclude` and `lfs.fetchexclude`, which decide whether Git LFS
+    writes a pointer or the content. Before object IDs, the checked-out bytes were hashed. A filter has to be set up in
+    CI before the checkout for this to matter. Add the script to the job's `inputs`.
 
 ## Next
 

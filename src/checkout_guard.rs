@@ -49,6 +49,18 @@ pub fn problem(base_dir: &Path) -> Option<String> {
         .clone()
 }
 
+/// Whether the index under `base_dir` can stand for its worktree, so hashing may read object IDs
+/// from it without reading a file (`hashing::files::objects`): on GitHub Actions with the check
+/// on, and the check passed. `git status` there compared the worktree with the index (refreshing
+/// stat-dirty entries by content) and the index with HEAD, and no entry is assume-unchanged or
+/// skip-worktree. It ran with git's default stat checks, whatever the repository's config says
+/// (`core.trustctime`, `core.checkStat`, `core.fsmonitor`).
+pub fn trusted(base_dir: &Path) -> bool {
+    ON.load(Ordering::Relaxed)
+        && std::env::var("GITHUB_ACTIONS").as_deref() == Ok("true")
+        && problem(base_dir).is_none()
+}
+
 /// [`problem`], reading the environment through `env`.
 pub fn problem_with(base_dir: &Path, env: impl Fn(&str) -> Option<String>) -> Option<String> {
     if env("GITHUB_ACTIONS").as_deref() != Some("true") {
@@ -82,7 +94,17 @@ pub fn problem_with(base_dir: &Path, env: impl Fn(&str) -> Option<String>) -> Op
         }
         Err(error) => return Some(format!("the checkout can't be checked: {error}")),
     }
+    // Status decides by stat data first. A repository's config can weaken that check
+    // (`core.trustctime=false`, `core.checkStat=minimal`) or hand it to a daemon
+    // (`core.fsmonitor`), and then a same-size edit with its mtime put back looks clean while
+    // the index keeps the old object ID, which hashing reads. Check with git's defaults.
     let status = [
+        "-c",
+        "core.trustctime=true",
+        "-c",
+        "core.checkStat=default",
+        "-c",
+        "core.fsmonitor=false",
         "--no-optional-locks",
         "status",
         "--porcelain",
