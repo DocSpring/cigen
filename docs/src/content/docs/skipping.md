@@ -873,14 +873,17 @@ Some jobs have `inputs` but never skip. cigen gives no skip flow to a job with a
 one that needs a job that always runs. And a job whose hash holds something cigen can't hash gets a hash used once, so
 no pass ever matches it: a local action that uses its action path other than as a literal file under it, a file a
 manifest names that git doesn't track. `cigen explain <job>` says why for one job. `cigen validate` (unreleased, on
-main) warns for each such job, with the same reason (code `job_never_skips` in `--format json`):
+main) warns for each such job, with the same reason and what to change (code `job_never_skips` in `--format json`):
 
 ```text
-warning: job `moves` never skips: a step uses a directory cigen can't place (a variable, an expression, a glob, a path outside the project, or a change of directory it doesn't follow)
+warning: job `moves` never skips: a step uses a directory cigen can't place (a variable, an expression, a glob, a path outside the project, or a change of directory it doesn't follow). To fix: change into a literal directory (`cd api`, `working-directory: api`), or set `always_run: true` if the job should run every time
 ```
 
-A job without `inputs`, one with `always_run: true` and the `cigen_install` job never skip by design, and get no
-warning. `cigen replay` counts each such job as always running, with the reason, in `always_runs_because`.
+The warning names every value used once in a job's hash. A job whose hash holds one only through a job it needs names
+that job instead (it needs `api`, whose hash holds a value used once), whose own warning says what to fix. A job
+without `inputs`, one with `always_run: true` and the `cigen_install` job never skip by design, and get no warning.
+`cigen replay` counts each such job as always running, with the reason, in `always_runs_because`, in every mode (a job
+on an image or action tag too, under `--assume-fixed-images` or `--no-resolve`).
 
 ## Limits today
 

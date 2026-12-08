@@ -160,8 +160,10 @@ pub(super) fn replay_commit(
                         match hash.used_once.first() {
                             // A value used once matches no pass, at this commit or any
                             // other: the job always runs, as `explain` says. Image tags
-                            // say so with their own reason.
-                            Some(reason) if !tagged => Err(reason.clone()),
+                            // say so with their own reason, but only where replay counts
+                            // them as running (not under `--assume-fixed-images` or
+                            // `--no-resolve`).
+                            Some(reason) if !image_tags => Err(reason.clone()),
                             _ => Ok(state.store.lookup(&name, &hash.hash, commit.time)),
                         }
                     }
