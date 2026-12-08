@@ -79,13 +79,10 @@ fn an_expansion_in_an_argument_is_read_but_not_placed() {
         [Cd("a".into()), And, Command, End]
     );
     assert_eq!(moves("cd \"$D\""), [Cd("$D".into()), End]);
-    // Writing to a path built from a variable reads no file; printing one opens nothing; an
-    // assignment only stores it.
-    for text in [
-        "cd a; echo x > \"$D/out\"",
-        "cd a; echo \"$D/x\"",
-        "cd a; P=$D/x",
-    ] {
+    // Printing a path built from a variable opens nothing; an assignment only stores it. A write
+    // to one may be outside the project (#410).
+    assert!(refused("cd a; echo x > \"$D/out\"").is_some_and(|why| why.contains("outside")));
+    for text in ["cd a; echo \"$D/x\"", "cd a; P=$D/x"] {
         assert_eq!(refused(text), None, "{text}");
     }
 }

@@ -75,11 +75,11 @@ impl Why {
                  `sh tools/build.sh`."
             }
             Why::SystemSettings => {
-                "Write the settings with `printf` or `echo` of text written out, piped into `tee` (with `sudo` if \
-                 needed) with no other input: cigen reads that text and allows settings that run nothing. A copy \
-                 (`sudo cp ci/mirrors.txt /etc/apt/apt-mirrors.txt`) or other output is refused, since it could \
-                 make apt or dockerd run a program from the repository, as in \
-                 `echo 'deb http://archive.example.com/ubuntu noble main' | sudo tee /etc/apt/sources.list.d/a.list`."
+                "Write system settings with `printf` or `echo` of text written out, piped into `tee` (with `sudo` if \
+                 needed) with no other input: cigen reads that text and allows settings that run nothing. Any other \
+                 write outside the project (a copy into `/etc/apt/` or `/usr/local/bin/`, a home dotfile) is refused, \
+                 since a later step may run what it wrote; write logs and reports in the project or as `/tmp/*.log`, \
+                 as in `echo 'deb http://archive.example.com/ubuntu noble main' | sudo tee /etc/apt/sources.list.d/a.list`."
             }
             Why::FunctionAfterWrite => {
                 "Write the files before defining the function, as in `echo x > out.log; f() { cat out.log; }; f`."

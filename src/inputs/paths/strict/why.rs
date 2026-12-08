@@ -87,7 +87,7 @@ reasons! {
     ConfigDirectory => "a copy, link, move or edit in a directory that configures a program (`.git`, `.cargo`)",
     DatabaseRuns => "a database client's option or command that may run a program or write a file (`\\!`, `.shell`, `COPY`, `-o`)",
     RunsWritten => "a file the step wrote, run or read by a command that may run it",
-    SystemSettings => "a write to a program's settings (`/etc/apt/…`, `/etc/docker/daemon.json`) with content cigen didn't see or doesn't allow",
+    SystemSettings => "a write outside the project, where a program may run or read it in a later step (`/etc/apt/…`, `/usr/local/bin/…`, `~/.bashrc`), of content cigen didn't see or doesn't allow",
     FunctionAfterWrite => "a function called after a write it may run",
     Function => "a function cigen can't read",
     FunctionNamedTrusted => "a function named like a command cigen trusts",

@@ -48,12 +48,16 @@ pub(super) fn harmless(path: &str) -> bool {
         .rev()
         .skip(1)
         .any(|directory| CONFIG_DIRECTORIES.contains(&directory));
-    let data = file_name(path)
-        .rsplit_once('.')
-        .is_some_and(|(stem, extension)| {
-            !stem.is_empty() && DATA_EXTENSIONS.contains(&extension.to_ascii_lowercase().as_str())
-        });
-    !outside && !in_config && data && !NOT_DATA.contains(&file_name(path))
+    !outside && !in_config && data_file(path)
+}
+
+/// Whether `path`'s name is a log's, a report's or data's (`build.log`, `junit.xml` isn't).
+pub(super) fn data_file(path: &str) -> bool {
+    let name = file_name(path);
+    let data = name.rsplit_once('.').is_some_and(|(stem, extension)| {
+        !stem.is_empty() && DATA_EXTENSIONS.contains(&extension.to_ascii_lowercase().as_str())
+    });
+    data && !NOT_DATA.contains(&name)
 }
 
 /// Whether `path` is, or is in, one of [`CONFIG_DIRECTORIES`].
@@ -153,16 +157,15 @@ impl Parser<'_> {
             .into_iter()
             .map(|(word, text, content)| (word, self.named(word, text), content))
             .collect();
-        // A program's settings that can make it run something: refused unless cigen allows what
-        // it saw, even as the step's last command, since a later step may run the program.
-        let settings = targets.iter().any(|(word, path, content)| match path {
-            Some(path) if !runner_target(word) && super::system::holds_settings(path) => {
-                !super::system::harmless(path, *content)
-            }
-            _ => false,
-        });
-        if settings {
+        // A write outside the project that a program may run or read later, in this step or
+        // another: refused where it stands, even as the step's last command.
+        if (targets.iter())
+            .any(|(word, path, content)| self.outside_write(word, path.as_deref(), *content))
+        {
             return Err((Why::SystemSettings, at));
+        }
+        for (word, path, _) in &targets {
+            self.note_outside(word, path.as_deref());
         }
         if self.unseen_write.is_none() {
             self.unseen_write = targets.iter().find_map(|(word, path, content)| match path {
@@ -193,7 +196,7 @@ impl Parser<'_> {
         redirects: &[Redirect],
         at: usize,
     ) -> Result<(), super::Refusal> {
-        if self.written.is_empty() && self.unseen_write.is_none() {
+        if self.written.is_empty() && self.carried.is_empty() && self.unseen_write.is_none() {
             return Ok(());
         }
         // After a log or report only, one that doesn't name it runs what it did before.
@@ -231,7 +234,9 @@ impl Parser<'_> {
     /// Whether the command `name` with `args` and `redirects` names a file the step wrote, other
     /// than to read or print it.
     pub(super) fn runs_written(&self, name: &str, args: &[Word], redirects: &[Redirect]) -> bool {
-        if self.written.is_empty() || expansions::reads_without_running(name) {
+        if (self.written.is_empty() && self.carried.is_empty())
+            || expansions::reads_without_running(name)
+        {
             return false;
         }
         std::iter::once(name)
@@ -247,9 +252,12 @@ impl Parser<'_> {
 
     /// Whether some part of `text` holds the name of a file the step wrote, wherever it stands
     /// in the part (`make -fout.mk`, `--rules=out.txt`).
-    fn names_written(&self, text: &str) -> bool {
+    pub(super) fn names_written(&self, text: &str) -> bool {
         text.split(|c: char| c.is_whitespace() || ";&|<>()=:,\"'`$".contains(c))
-            .any(|part| !part.is_empty() && self.written.iter().any(|w| part.contains(w.as_str())))
+            .any(|part| {
+                let mut names = self.written.iter().chain(&self.carried);
+                !part.is_empty() && names.any(|name| part.contains(name.as_str()))
+            })
     }
 
     /// Whether `name` is a build tool that runs after the step wrote a file, a log included: a

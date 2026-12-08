@@ -7,6 +7,7 @@
 
 mod background;
 mod built;
+mod carried;
 mod checks;
 mod compound;
 mod env_files;
@@ -55,8 +56,21 @@ pub(in crate::inputs) fn variable_changes_commands(name: &str) -> bool {
 
 /// The moves of `text` (already [`super::guard::normalize`]d), ending with [`Move::End`], or
 /// a single [`Move::Unreadable`] saying what the grammar doesn't read.
+#[cfg(test)]
 pub(in crate::inputs) fn strict_moves(text: &str, windows: bool, rules: &Rules) -> Vec<Move> {
-    match read(text, windows, rules) {
+    strict_moves_after(text, windows, rules, &mut Vec::new())
+}
+
+/// [`strict_moves`] for a step after others in its job: `outside` holds the names of files the
+/// earlier steps wrote outside the project (`/tmp/build.log`), which a command here may not run
+/// or point a program at, and gains the ones this step writes.
+pub(in crate::inputs) fn strict_moves_after(
+    text: &str,
+    windows: bool,
+    rules: &Rules,
+    outside: &mut Vec<String>,
+) -> Vec<Move> {
+    match read(text, windows, rules, outside) {
         Ok(mut moves) => {
             if moves.last().is_some_and(|step| *step != Move::End) {
                 moves.push(Move::End);
@@ -121,7 +135,12 @@ enum Frame {
 
 type Refusal = (Why, usize);
 
-fn read(text: &str, windows: bool, rules: &Rules) -> Result<Vec<Move>, Refusal> {
+fn read(
+    text: &str,
+    windows: bool,
+    rules: &Rules,
+    outside: &mut Vec<String>,
+) -> Result<Vec<Move>, Refusal> {
     let tokens = lex::tokens(text, windows)?;
     if windows {
         windows::single_plain_command(&tokens)?;
@@ -134,6 +153,8 @@ fn read(text: &str, windows: bool, rules: &Rules) -> Result<Vec<Move>, Refusal> 
         windows,
         rules,
         written: Vec::new(),
+        carried: outside.clone(),
+        outside: Vec::new(),
         unseen_write: None,
         functions: Vec::new(),
         path_values: Vec::new(),
@@ -145,6 +166,11 @@ fn read(text: &str, windows: bool, rules: &Rules) -> Result<Vec<Move>, Refusal> 
     parser.list()?;
     if parser.index < parser.tokens.len() {
         return Err((Why::OutOfPlace, parser.at()));
+    }
+    for name in parser.outside {
+        if !outside.contains(&name) {
+            outside.push(name);
+        }
     }
     Ok(parser.moves)
 }
@@ -158,6 +184,10 @@ struct Parser<'a> {
     rules: &'a Rules,
     /// Files the step wrote, by name (`written`)
     written: Vec<String>,
+    /// Files earlier steps of the job wrote outside the project, by name (`carried`)
+    carried: Vec<String>,
+    /// Files this step writes outside the project, by name, for the steps after it (`carried`)
+    outside: Vec<String>,
     /// A write cigen can't follow (`written`): to a target it can't see, or to a file a program
     /// reads without being told. After one, only a command that runs nothing may follow.
     unseen_write: Option<Why>,

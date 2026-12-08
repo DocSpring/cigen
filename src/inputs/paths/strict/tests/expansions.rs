@@ -71,7 +71,6 @@ fn a_value_stands_where_it_cant_name_a_script() {
         "exit $?",
         "S=$D",
         "X=$(git rev-parse HEAD)",
-        "echo x > \"$OUT\"",
         "sh \"$GITHUB_WORKSPACE/tools/check.sh\"",
         "bash -c 'sh tools/check.sh'",
         "true",
@@ -80,6 +79,8 @@ fn a_value_stands_where_it_cant_name_a_script() {
     ] {
         assert_eq!(refused(text), None, "{text}: {:?}", moves(text));
     }
+    // A write to a path built from a variable may be outside the project (#410).
+    assert!(refused("echo x > \"$OUT\"").is_some_and(|why| why.contains("outside")));
 }
 
 #[test]

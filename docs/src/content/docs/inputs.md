@@ -385,8 +385,9 @@ file an inline `python -c` or `awk` program opens), list it.
   report. A loop or a function that writes a file is read again with that write known, as its next pass runs after it,
   and a function defined before a write can't be called after it. These forms run nothing, and are read (unreleased, on
   main). A backslash in double quotes before any character but `"`, `\`, `$`, a backtick or a newline stands for itself,
-  as in bash (`printf "a\tb\n"`), but only in the text `printf` or `echo` prints: a word that may name a file can't
-  hold one. A brace group of literal alternatives expands to its words
+  as in bash (`printf "a\tb\n"`). A word that may name a file and holds one is hashed both ways: as the name with
+  the backslash, the file bash uses (`sh "tools\run.sh"`), and with it read as a separator. A brace group of
+  literal alternatives expands to its words
   (`--exclude={"*.br","*.gz"}`), but a word it makes counts as a value cigen can't see wherever it may name a script:
   it's read in a command that runs nothing, as a pattern option's value or among `tar`'s files. A quoted glob is read as
   the value of an option that takes a pattern (`tar --exclude='*.br'`, `rsync --exclude`, `grep --include`,
@@ -398,8 +399,14 @@ file an inline `python -c` or `awk` program opens), list it.
   `/etc/apt/sources.list.d/*.list`, `/etc/apt/apt-mirrors.txt` and `/etc/docker/daemon.json` when cigen sees all their
   content (`printf` or `echo` of literal words into a redirection, or piped into `tee` or `sudo tee`) and every line of
   it is on an allow-list. A `tee` whose input is redirected (`… | tee f < g`) writes `g`, not the pipe, so cigen sees
-  none of it. Any other write to those four (a copy into them or their directories, `cat f | sudo tee`, content off
-  the allow-list) makes the job always run, even as a step's last command, since a later step may run apt or dockerd.
+  none of it. Any other write outside the project (a copy into those files or their
+  directories, `cat f | sudo tee`, content off the allow-list, any other file in `/etc`, `/usr/local/bin` or another
+  directory, a dotfile or folder in the home directory, a target built from a variable) makes the job always run, even
+  as a step's last command, since a later step may run what it wrote (unreleased, on main). Such a path is read with
+  `.`, `..` and repeated `/` resolved. The one exception is a log or report (the extensions above) in `/tmp`,
+  `$RUNNER_TEMP` or directly in the home directory (`~/test.log`): a later step of the job that names it other than to
+  read or print it (`sh /tmp/x.log`, `apt-get -c /tmp/x.log`, `echo APT_CONFIG=/tmp/x.log >> "$GITHUB_ENV"`) makes the
+  job always run.
   In apt's files that's a few settings such as `Acquire::Retries` (never `DPkg::Post-Invoke` or
   `Dir::Bin::*`), and `deb` lines and mirrors with an `http` or `https` URL whose host is a domain name (no `[…]`
   options, `file:`, `localhost` or address). In daemon.json it's `registry-mirrors`, `log-driver`, `log-opts`, `dns` and

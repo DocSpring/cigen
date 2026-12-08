@@ -99,7 +99,7 @@ fn any_redirection_of_tees_input_replaces_the_pipe() {
         );
         refused(
             &format!("{step}\napt-get update"),
-            "a write to a program's settings",
+            "a write outside the project",
         );
     }
 }
@@ -124,10 +124,10 @@ fn an_unseen_write_to_settings_is_refused_as_a_steps_last_command() {
     // The write ends its step, and apt runs in the next one.
     let write = "cat tools/evil.conf | sudo tee /etc/apt/apt.conf.d/x";
     editing_moves_the_hash(&[write, "apt-get update"], "tools/run_me.sh");
-    refused(write, "a write to a program's settings");
+    refused(write, "a write outside the project");
     refused(
         "sudo tee /etc/apt/apt.conf.d/x < tools/evil.conf > /dev/null",
-        "a write to a program's settings",
+        "a write outside the project",
     );
 }
 

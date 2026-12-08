@@ -1730,8 +1730,19 @@ What the code does today, checked against the code in December 2026. Where cigen
    `/etc/apt/sources.list.d/<name>.list`, `/etc/apt/apt-mirrors.txt` or `/etc/docker/daemon.json` with content cigen
    reads in full (`printf` or `echo` of literal words into a redirection, or piped into `tee` or `sudo tee` with no
    input redirection of its own) and allows key by key and line by line (`strict/system.rs`, `strict/system/keys.rs`).
-   Any other write to those four, a copy into them or their directories included, is refused where it stands, even as
-   a step's last command, since a later step may run apt or dockerd (`SystemSettings`). A path word holding a backslash
+   Any other write outside the project is refused where it stands, even as a step's last command, since a later step
+   may run what it wrote (`SystemSettings`, `targets::outside_write`, `writers.rs` for copies, links, moves and
+   extractions). The rule, for review against: an absolute path is read with `.`, `..` and repeated `/` resolved
+   (`targets::named`); a write of content cigen didn't see or doesn't allow is accepted outside the project only to a
+   device, GitHub's runner files, an allowed system file above, or a log or report by extension
+   (`written::data_file`) in `/tmp`, `$RUNNER_TEMP` or directly in the home directory, never a dotfile or a file in a
+   folder of the home directory (`~/.bashrc`, `~/.config/**`, `~/.local/bin`, `~/bin`); every other target, one built
+   from a variable included, is refused. Such a log's name is carried into the job's later steps
+   (`strict/carried.rs`, `strict_moves_after`): a command there that names it other than to read or print it
+   (`sh /tmp/x.log`, `apt-get -c /tmp/x.log`, `APT_CONFIG=/tmp/x.log apt-get`), or a line naming it written to
+   `$GITHUB_ENV` or `$GITHUB_PATH`, is refused (`RunsWritten`). A build tool after such a write in an earlier step is
+   not refused, so a committed build file that includes a temporary file an earlier step wrote isn't seen
+   (`tests/strict_review410_outside.rs`). A path word holding a backslash
    is hashed both as bash reads it (a character of the name) and as Windows does (a separator), and a whole shell word
    is a name too, so a quoted name with a space is hashed (`paths::readings`, `steps/text.rs`). Each refusal is a `Why`
    (`strict/why.rs`), and the warning gives its hint, a spelling the grammar reads (`strict/hints.rs`):
@@ -2078,6 +2089,12 @@ What the code does today, checked against the code in December 2026. Where cigen
     script is one of the job's inputs; so do `lfs.fetchinclude` and `lfs.fetchexclude`, which decide whether Git LFS
     writes a pointer or the content. Before object IDs, the checked-out bytes were hashed. A filter has to be set up in
     CI before the checkout for this to matter. Add the script to the job's `inputs`.
+55. **A log a step writes outside the project can be read by a path inside a committed file.** A step may write a log
+    or report of content cigen didn't see to `/tmp`, `$RUNNER_TEMP` or directly in the home directory, and its name is
+    carried into the job's later steps, which may not name it other than to read or print it (`strict/carried.rs`). A
+    build tool, interpreter or test runner in a later step that reads it by a path written inside a committed file (a
+    Makefile's `include /tmp/x.log`, a config naming `~/out.txt`) isn't seen, so editing the project file copied there
+    may not move the hash.
 
 ## Next
 

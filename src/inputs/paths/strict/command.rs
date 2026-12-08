@@ -225,7 +225,8 @@ impl Parser<'_> {
             return Err((Why::FunctionAfterWrite, at));
         }
         // Its assignments too: `MAKEFILES=out.mk make` reads a file it doesn't run by name.
-        if self.runs_written(&name, &words, &redirects) {
+        if self.runs_written(&name, &words, &redirects) || self.exports_written(&words, &redirects)
+        {
             return Err((Why::RunsWritten, at));
         }
         if self.builds_after_write(&name) {

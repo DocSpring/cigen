@@ -4,11 +4,8 @@
 
 use super::{moves, refused};
 
-/// Why a command after a write a program may read is refused.
-const WRITE: &str = "a command after a write to a file a program may read";
-
 /// Why a write to apt's or dockerd's settings is refused, wherever it is in the step (#410).
-const SETTINGS: &str = "a write to a program's settings";
+const SETTINGS: &str = "a write outside the project";
 
 /// `write`, then a command that reads the file it wrote.
 fn then_apt(write: &str) -> String {
@@ -133,7 +130,7 @@ fn other_system_and_home_files_stay_refused() {
     ] {
         refused_because(
             &then_apt(&format!("echo '127.0.0.1 x' | sudo tee {target}")),
-            WRITE,
+            SETTINGS,
         );
     }
 }

@@ -54,6 +54,9 @@ pub(super) struct Walk<'a> {
     /// What the steps name that cigen can't place: each word quoted in backticks as written,
     /// or a description.
     pub unplaced: BTreeSet<String>,
+    /// Files the steps read so far wrote outside the project, by name, which a later step may
+    /// not run or point a program at (`strict_moves_after`).
+    outside_written: std::cell::RefCell<Vec<String>>,
 }
 
 /// Where a step's script may be: `start`, where it starts, `dirs`, every directory it might
@@ -76,6 +79,7 @@ impl<'a> Walk<'a> {
             parameters: BTreeMap::new(),
             files: BTreeSet::new(),
             unplaced: BTreeSet::new(),
+            outside_written: Default::default(),
         }
     }
 

@@ -44,38 +44,6 @@ pub(super) fn listed(text: &str) -> Option<String> {
     (plain && !name.is_empty() && !name.starts_with('.')).then(|| text.to_string())
 }
 
-/// Whether a program reads the system file `path`'s content as settings that can make it run
-/// something (apt's configuration and sources, its mirror list, dockerd's), so a write to it is
-/// refused outright unless cigen saw what it writes and allows it, wherever it is in the step: a
-/// later step may run that program.
-pub(super) fn settings(path: &str) -> bool {
-    path.starts_with("/etc/apt/apt.conf.d/")
-        || path.starts_with("/etc/apt/sources.list.d/")
-        || path == "/etc/apt/apt-mirrors.txt"
-        || path == "/etc/docker/daemon.json"
-}
-
-/// Whether `text`, a path a copy, link or download may write to, is one of [`settings`] or a
-/// directory that holds one (`/etc/apt/`, `/etc`, `/`), with repeated and trailing `/` ignored.
-pub(super) fn holds_settings(text: &str) -> bool {
-    let mut path = String::new();
-    for c in text.chars() {
-        if !(c == '/' && path.ends_with('/')) {
-            path.push(c);
-        }
-    }
-    let path = path.trim_end_matches('/');
-    settings(path)
-        || matches!(
-            path,
-            "" | "/etc"
-                | "/etc/apt"
-                | "/etc/docker"
-                | "/etc/apt/apt.conf.d"
-                | "/etc/apt/sources.list.d"
-        )
-}
-
 /// Whether writing `content` (None: content cigen didn't see) to the system file `path` leaves
 /// every program alone.
 pub(super) fn harmless(path: &str, content: Option<&str>) -> bool {

@@ -4,7 +4,7 @@ use super::parameters::Filled;
 use super::{BACKSLASH, BASH_WITHOUT_ERREXIT, MAX_CDS, Starts, Walk};
 use crate::inputs::paths::{
     Move, Place, Shell, cd_moves, lines_joined, may_change_directory, normalize, pops_a_link,
-    resolve_each, shell_tokens, strict_moves, templates_restored, words,
+    resolve_each, shell_tokens, strict_moves_after, templates_restored, words,
 };
 use crate::templates;
 use std::collections::BTreeSet;
@@ -80,13 +80,17 @@ impl Walk<'_> {
                 .map(|token| self.rules.rooted(token))
                 .collect();
             let moves = if script {
-                let moves = strict_moves(&normalized, shell.windows, &self.rules)
-                    .into_iter()
-                    .map(|step| match step {
-                        Move::Unreadable(why) => Move::Unreadable(templates_restored(text, &why)),
-                        step => step,
-                    })
-                    .collect::<Vec<_>>();
+                let mut outside = self.outside_written.borrow_mut();
+                let moves =
+                    strict_moves_after(&normalized, shell.windows, &self.rules, &mut outside)
+                        .into_iter()
+                        .map(|step| match step {
+                            Move::Unreadable(why) => {
+                                Move::Unreadable(templates_restored(text, &why))
+                            }
+                            step => step,
+                        })
+                        .collect::<Vec<_>>();
                 let reads_a_move = moves
                     .iter()
                     .any(|step| step.changes_directory() || matches!(step, Move::Unreadable(_)));

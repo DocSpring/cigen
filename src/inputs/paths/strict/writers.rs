@@ -105,13 +105,21 @@ impl Parser<'_> {
         {
             return Err((Why::ConfigDirectory, at));
         }
-        // A copy, link or download into a program's settings writes what cigen didn't see, and
-        // a later step may run the program: refused wherever it is in the step.
-        if args.iter().any(|word| {
-            super::system::holds_settings(word.text.trim_start_matches("--target-directory="))
-        }) {
+        // A copy, link, move or extracted archive outside the project writes what cigen didn't
+        // see where a program may run or read it in a later step. A download writes no project
+        // file, and git, `find` and the rest write in the project.
+        let copies = WRITERS.contains(&name)
+            || COMPRESSORS.contains(&name)
+            || matches!(name, "tar" | "bsdtar" | "gtar");
+        let outside = |word: &Word| {
+            let text = word.text.trim_start_matches("--target-directory=");
+            !text.starts_with('-')
+                && self.outside_write(word, self.named(word, text).as_deref(), None)
+        };
+        if copies && args.iter().any(outside) {
             return Err((Why::SystemSettings, at));
         }
+        self.note_outside_args(args);
         if self.unseen_write.is_none() {
             self.unseen_write = Some(why);
         }
@@ -200,6 +208,8 @@ impl Parser<'_> {
             windows: self.windows,
             rules: self.rules,
             written: std::mem::take(&mut self.written),
+            carried: std::mem::take(&mut self.carried),
+            outside: std::mem::take(&mut self.outside),
             unseen_write: self.unseen_write,
             functions: self.functions.clone(),
             path_values: std::mem::take(&mut self.path_values),
@@ -216,6 +226,8 @@ impl Parser<'_> {
             }
         });
         self.written = nested.written;
+        self.carried = nested.carried;
+        self.outside = nested.outside;
         self.unseen_write = nested.unseen_write;
         self.path_values = nested.path_values;
         self.exported = nested.exported;

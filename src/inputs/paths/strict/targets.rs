@@ -45,6 +45,17 @@ impl Parser<'_> {
     /// itself or its configuration (`/home/runner/.cargo/bin/rustfmt`, `~/.gitconfig`).
     pub(super) fn named(&self, word: &Word, text: &str) -> Option<String> {
         let text = text.trim_matches(['"', '\'']);
+        // `/etc/apt/./apt.conf.d/x`, `/etc//apt/…` and `..` name the file they lead to.
+        let absolute = text
+            .strip_prefix('/')
+            .filter(|_| plain(text))
+            .map(|rest| normalised(rest).map(|rest| format!("/{rest}")));
+        let absolute = match absolute {
+            Some(None) => return None,
+            Some(Some(path)) => path,
+            None => text.to_string(),
+        };
+        let text = absolute.as_str();
         if device(text) {
             return Some(text.to_string());
         }
@@ -76,5 +87,32 @@ impl Parser<'_> {
             return None;
         }
         normalised(text)
+    }
+
+    /// Whether a write to `word` (named `path`) outside the project may change what a program
+    /// runs, in this step or a later one, so the step is refused where it stands: anything outside
+    /// the project but the system files [`super::system`] allows with what's written, a device,
+    /// GitHub's files, and a log or report in a temporary folder or the home directory
+    /// (`/tmp/build.log`). A target cigen can't name that may be outside (`"$X"`, `/opt/x`,
+    /// `~/.bashrc`) counts too.
+    pub(super) fn outside_write(
+        &self,
+        word: &Word,
+        path: Option<&str>,
+        content: Option<&str>,
+    ) -> bool {
+        if super::written::runner_target(word) {
+            return false;
+        }
+        match path {
+            Some(path) if device(path) => false,
+            Some(path) if path.starts_with("/etc/") => !super::system::harmless(path, content),
+            Some(path) if path.starts_with(['/', '~', '$']) => !super::written::data_file(path),
+            Some(_) => false,
+            None => {
+                let text = word.text.trim_matches(['"', '\'']);
+                word.expands || text.starts_with(['/', '~', '$'])
+            }
+        }
     }
 }
