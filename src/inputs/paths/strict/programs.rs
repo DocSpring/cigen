@@ -5,6 +5,7 @@
 //! a value cigen can't see may stand among them (`cargo build --target "$TARGET"`).
 
 use super::Refusal;
+use super::deletes;
 use super::expansions;
 use super::lex::Word;
 
@@ -64,6 +65,7 @@ pub(super) fn check(
     args: &[Word],
     at: usize,
     unseen: &dyn Fn(&Word) -> bool,
+    after_find: bool,
 ) -> Result<(), Refusal> {
     let texts = || args.iter().map(|word| word.text.as_str());
     // A runner after a wrapper (`env find … -exec`, `timeout 9 run-parts`), checked as if it
@@ -72,7 +74,7 @@ pub(super) fn check(
         for (index, word) in args.iter().enumerate() {
             let base = word.text.rsplit('/').next().unwrap_or(&word.text);
             if RUNNERS.contains(&base) {
-                check(base, &args[index + 1..], at, unseen)?;
+                check(base, &args[index + 1..], at, unseen, after_find)?;
             }
         }
     }
@@ -81,11 +83,16 @@ pub(super) fn check(
         "sort" if texts().any(|text| text.starts_with("--co")) => {
             Err(("a `sort` option that runs a program", at))
         }
-        "find" if texts().any(|text| matches!(text, "-exec" | "-execdir" | "-ok" | "-okdir")) => {
+        // `find … -exec rm {} +` deletes what it finds, inside where it starts (#434).
+        "find"
+            if texts().any(|text| matches!(text, "-exec" | "-execdir" | "-ok" | "-okdir"))
+                && !deletes::confined_find(args) =>
+        {
             Err(("`find` running a program on what it finds", at))
         }
         "run-parts" | "parallel" => Err(("a program that runs a list of scripts", at)),
-        "xargs" if !xargs_fixed(args) => {
+        // `find … | xargs rm` deletes only what a confined `find` printed (#434).
+        "xargs" if !xargs_fixed(args) && !(after_find && deletes::xargs_removes(args)) => {
             Err(("`xargs` running a program that may run what it reads", at))
         }
         "[[" if texts().any(|text| ARITHMETIC.contains(&text)) && args.iter().any(unseen) => {

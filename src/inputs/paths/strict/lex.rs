@@ -161,6 +161,8 @@ impl Lexer<'_> {
             {
                 (op("}"), 1)
             }
+            // A lone `{}` is a word, as bash leaves it: `find`'s placeholder (#434).
+            ('{', Some('}')) if self.lone_braces() => return self.word(at).map(Some),
             // `{` that doesn't open a group starts a word: a brace expansion (`{c,}d`).
             ('{', _) => return Err(("a brace expansion", at)),
             ('}', _) => return Err(("a `{ }` group cigen can't read", at)),
@@ -168,6 +170,17 @@ impl Lexer<'_> {
         };
         self.index += length;
         Ok(Some(Token { kind, at }))
+    }
+
+    /// Whether the next characters are `{}` standing alone as a word, which bash leaves as it
+    /// is (no brace expansion). PowerShell reads it as a script block.
+    fn lone_braces(&self) -> bool {
+        !self.windows
+            && self.peek(0) == Some('{')
+            && self.peek(1) == Some('}')
+            && self
+                .peek(2)
+                .is_none_or(|next| next.is_whitespace() || ";&|)".contains(next))
     }
 
     fn word(&mut self, at: usize) -> Result<Token, (&'static str, usize)> {
@@ -271,6 +284,10 @@ impl Lexer<'_> {
                     }
                 }
                 c if c.is_whitespace() || ";&|()<>".contains(c) => break,
+                '{' if text.is_empty() && self.lone_braces() => {
+                    text.push_str("{}");
+                    self.index += 2;
+                }
                 '{' | '}' => return Err(("a brace expansion", here)),
                 _ => return Err(("a character cigen doesn't read in a word", here)),
             }

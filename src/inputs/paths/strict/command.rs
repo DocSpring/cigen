@@ -17,8 +17,11 @@ pub(super) enum Context {
     Free,
     /// After `!`, which turns its success around
     Negated,
-    /// After a `|`, in a subshell
-    Piped,
+    /// After a `|`, in a subshell; `after_find` when the command before the pipe is a `find`
+    /// that keeps inside where it starts (`deletes::confined_find`)
+    Piped {
+        after_find: bool,
+    },
 }
 
 /// Programs whose options may run them in another directory: an expansion among their
@@ -201,10 +204,11 @@ impl Parser<'_> {
             return Err(("a keyword out of place", at));
         }
         let rest = &words[first + 1..];
-        programs::check(&name, rest, at, &unseen_word)?;
+        let after_find = matches!(context, Context::Piped { after_find: true });
+        programs::check(&name, rest, at, &unseen_word, after_find)?;
         // What a pipe carries is text cigen doesn't see, and a command may run it (`| sh`,
         // `| xargs sh`): only one that reads without running anything may take it.
-        if context == Context::Piped && !programs::reads_piped(&name, rest) {
+        if matches!(context, Context::Piped { .. }) && !programs::reads_piped(&name, rest) {
             return Err(("a command after a pipe that may run what it reads", at));
         }
         self.check_exports(&words, at)?;

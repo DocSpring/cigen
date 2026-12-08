@@ -256,14 +256,32 @@ impl Parser<'_> {
     fn pipeline(&mut self) -> Result<(), Refusal> {
         if self.peek() == Some(&Kind::Op("!")) {
             self.index += 1;
+            let start = self.index;
             self.command(Context::Negated)?;
-            return self.rest_of_pipeline();
+            return self.rest_of_pipeline(start);
         }
+        let start = self.index;
         self.command(Context::Free)?;
-        self.rest_of_pipeline()
+        self.rest_of_pipeline(start)
     }
 
-    fn rest_of_pipeline(&mut self) -> Result<(), Refusal> {
+    /// Whether the command in `tokens[start..self.index]` is a `find` that keeps inside where
+    /// it starts (`deletes::confined_find`), so a `xargs rm` after it deletes only there.
+    fn confined_find_from(&self, start: usize) -> bool {
+        let words: Vec<_> = self.tokens[start..self.index.min(self.tokens.len())]
+            .iter()
+            .filter_map(|token| match &token.kind {
+                Kind::Word(word) => Some(word.clone()),
+                _ => None,
+            })
+            .collect();
+        words
+            .first()
+            .is_some_and(|word| word.literal && word.text == "find")
+            && deletes::confined_find(&words[1..])
+    }
+
+    fn rest_of_pipeline(&mut self, mut start: usize) -> Result<(), Refusal> {
         if self.peek() != Some(&Kind::Op("|")) {
             return Ok(());
         }
@@ -271,11 +289,13 @@ impl Parser<'_> {
             return Err(("a pipe beside a move", self.at()));
         }
         while self.peek() == Some(&Kind::Op("|")) {
+            let after_find = self.confined_find_from(start);
             self.index += 1;
             self.skip_newlines();
             let at = self.at();
             let before = self.moves.len();
-            self.command(Context::Piped)?;
+            start = self.index;
+            self.command(Context::Piped { after_find })?;
             if self.moves.len() != before + 1 || self.moves.pop() != Some(Move::Command) {
                 return Err(("a pipe beside a move", at));
             }
@@ -285,6 +305,7 @@ impl Parser<'_> {
 }
 
 mod command;
+mod deletes;
 use command::Context;
 #[cfg(test)]
 mod tests;

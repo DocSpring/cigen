@@ -450,8 +450,8 @@ file an inline `python -c` or `awk` program opens), list it.
   and `-ldflags`. Anywhere else the job always runs. Name the script literally, or move the logic into a script file the
   step names.
 - Some commands run what they're handed, so a step that uses them always runs: `sort --compress-program` (and GNU's
-  abbreviations, any `sort` option starting `--co`), `find -exec`, `-execdir`, `-ok` and `-okdir`, `run-parts`,
-  `parallel`, any `xargs` but `xargs [-0] [-r] [-n N] rustfmt …`, each also behind a wrapper (`env`, `timeout 9`,
+  abbreviations, any `sort` option starting `--co`), `find -exec`, `-execdir`, `-ok` and `-okdir` but a delete (below),
+  `run-parts`, `parallel`, any `xargs` but `xargs [-0] [-r] [-n N] rustfmt …` and the delete, each also behind a wrapper (`env`, `timeout 9`,
   `nohup`, `stdbuf -oL`), and a function named like a command cigen trusts (`cat() { xargs sh; }`, `xargs() { sh; }`,
   `cargo() { … }`). So does arithmetic on a value cigen can't see (`[[ $S -eq 0 ]]`, `[[ -v $S ]]`, `test -v "$S"`,
   `printf -v "$S"`), which bash evaluates, subscripts and command substitutions included, and an integer variable
@@ -460,10 +460,29 @@ file an inline `python -c` or `awk` program opens), list it.
   (`echo "sh tools/$S.sh" > gen.sh; sh gen.sh`); and text a shell runs with `-c` (`bash -c '…'`, `sh -c -- '…'`,
   `bash -c -x '…'`) that holds quotes, a backslash, a glob or braces, which can build a path cigen doesn't see
   (`sh -c "sh tools/run_''me.sh"`).
+- Deleting what `find` finds is read (unreleased, on main): `find … -exec rm -rf -- {} +` (or `-execdir`, `'{}'`,
+  `';'`), and `find … -print0 | xargs -0 rm -rf --` straight after the `find`. `rm` runs nothing it's given, and
+  deleting can't add a read: the job reads what it would have, or less. So a step that prunes the checkout before an
+  install still lets the job skip:
+
+  ```yaml
+  # fragment
+  - run: find examples -mindepth 1 -maxdepth 1 -type d ! -name ${{ matrix.example }} -exec rm -rf -- {} +
+  ```
+
+  Only one shape is read, whose targets stay inside where `find` starts: plain relative paths without `..`, nothing
+  followed through a symlink (`-L`, `-H` and `-follow` are refused), tests that pick by name, path, type or depth
+  (`-name`, `-iname`, `-path`, `-ipath`, `-type`, `-mindepth`, `-maxdepth`, `-empty`, `-prune`, `-depth`, with `!`,
+  `-o` and quoted parentheses), and `rm` with only its delete options and `{}` as its last word before `+` or `;`
+  (`\;` is a backslash escape, so write `';'`). Any other `find -exec`, or an `xargs rm` after anything but such a
+  `find`, still makes the job always run. A lone `{}` is a plain word, as bash reads it; inside a word (`a{}b`) it's
+  still a brace expansion.
+
 - What a pipe carries is text cigen doesn't see, and a command may run it (`echo $S | xargs sh`,
   `printf tools/%s.sh check | xargs -n1 sh`, `curl -sSf https://example.com/install.sh | sh`). So after a `|` only a
   command that runs nothing, a filter that runs nothing it reads (`cat`, `grep`, `head`, `tail`, `sort`, `uniq`, `wc`,
-  `cut`, `tr`, `jq`), `xargs rustfmt` (`git ls-files -z '*.rs' | xargs -0 rustfmt --check`), or
+  `cut`, `tr`, `jq`), `xargs rustfmt` (`git ls-files -z '*.rs' | xargs -0 rustfmt --check`), `xargs rm` after a `find`
+  (above), or
   `docker login --password-stdin`, is read; `sed` and `awk` can run commands, so they aren't. Anything else after a pipe
   makes the job always run, a `curl … | sh` installer included: a remote script is an input cigen can't hash. Download a
   pinned file, check its checksum and run it, or run a script from the repository, to let the job skip.
