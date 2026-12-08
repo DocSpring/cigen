@@ -33,6 +33,15 @@ match the files git tracks (`git ls-files`), so build output and untracked files
 same rules apply to the files on disk. A checkout owned by another user, as in a container job, works too. If git fails
 for any other reason, `cigen hash` stops with git's message rather than guess at the files.
 
+Files cigen finds by itself (unreleased, on main), such as a module's lockfile and version files or a script a step
+names, are read as CI's checkout would have them. A file git ignores never counts, so a local `Cargo.lock`, a
+`.node-version` only you have, or build output changes neither what a module picks nor the hash. A tracked file counts
+with its content from disk. An untracked file git doesn't ignore counts as the disk has it, since it's about to be
+committed; before a project's first commit, that's every file it doesn't ignore. Your repository decides, never a
+nested one inside it that it doesn't track as a submodule. A tracked file a sparse checkout left off the disk is an
+error, since cigen can't read it: `cigen hash` fails when a module needs it, and the job runs. Outside a git repository
+the disk answers.
+
 In a git repository each file is hashed the way git stores it (unreleased, on main): by its git object ID (the blob
 `git add` would store), its mode, and what decides the bytes a checkout writes for it. Those are its `text`, `eol`,
 `filter`, `working-tree-encoding`, `ident` and legacy `crlf` attributes, a filter's own config, and `core.autocrlf`
@@ -328,7 +337,7 @@ file an inline `python -c` or `awk` program opens), list it.
   `/home/runner//work/…`), as are the old `::add-path::` and `::set-env::` workflow commands. A variable that makes a
   program run another one or load files (`RUSTC_WRAPPER`, `RUSTC`, `CC`, `CC_<target>`, `TARGET_CC`,
   `CARGO_TARGET_<triple>_RUNNER` or `_LINKER`, `RUSTUP_TOOLCHAIN`, `GOCACHEPROG`, `GIT_SSH`; directories and files such
-  as `CARGO_HOME`, `RUSTUP_HOME`, `GOROOT`, `GOENV`, `MAKEFILES`, `LD_PRELOAD` and `PYTHONPATH`; flags such as
+  as `CARGO_HOME`, `RUSTUP_HOME`, `GOROOT`, `GOENV`, `MAKEFILES`, `LD_PRELOAD`, `PYTHONPATH` and apt's `APT_CONFIG` (unreleased, on main); flags such as
   `RUSTFLAGS`, `CFLAGS`, `GOFLAGS=-toolexec=…`, `NODE_OPTIONS` and `MAKEFLAGS`; and `GIT_CONFIG_*`) may name only a
   program by name or a path outside the checkout, wherever it's set (in the step, in `$GITHUB_ENV`, in `env:`):
   `RUSTC_WRAPPER=sccache` is read, `RUSTC_WRAPPER=$W/check.sh`, `CARGO_HOME=ch` and `RUSTFLAGS=@args` aren't. Any other

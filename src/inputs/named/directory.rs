@@ -2,12 +2,13 @@
 
 use super::{Named, action, escape};
 use anyhow::Result;
+use std::path::Path;
 
 impl Named<'_> {
     /// Every file and link in the action directory `relative`, and what its `action.yml` names.
     pub(super) fn directory(&mut self, uses: &str, relative: &str) -> Result<()> {
         let dir = self.root.join(relative);
-        if !dir.is_dir() {
+        if !crate::tree::is_dir(self.root, Path::new(relative))? {
             self.cannot(uses, "names a directory that isn't in the project");
             return Ok(());
         }
@@ -15,16 +16,14 @@ impl Named<'_> {
             return Ok(());
         }
         let repository = self.repository();
-        for entry in walkdir::WalkDir::new(&dir).sort_by_file_name() {
-            let entry = entry?;
-            let kind = entry.file_type();
-            if !kind.is_file() && !kind.is_symlink() {
-                continue;
-            }
+        for path in crate::tree::files_under(self.root, Path::new(relative))? {
+            let full = self.root.join(&path);
             // A link is hashed by its text and what it reaches, file or directory, as long as
             // that's in the repository.
-            if kind.is_symlink() {
-                match std::fs::canonicalize(entry.path()) {
+            // tree: whether a file the tree listed is a link, and where it leads
+            if full.is_symlink() {
+                // tree: where a tracked link leads
+                match std::fs::canonicalize(&full) {
                     Ok(target) if target.starts_with(&repository) => {}
                     Ok(_) => {
                         self.cannot(uses, "holds a link that leads out of the repository");
@@ -41,18 +40,21 @@ impl Named<'_> {
                     }
                 }
             }
-            let path = entry.path().strip_prefix(self.root)?;
             self.files.insert(path.to_string_lossy().replace('\\', "/"));
         }
-        let read = ["action.yml", "action.yaml"].iter().find_map(|name| {
-            let text = std::fs::read_to_string(dir.join(name)).ok()?;
-            Some((*name, text))
-        });
+        let mut read = None;
+        for name in ["action.yml", "action.yaml"] {
+            let file = Path::new(relative).join(name);
+            if let Some(text) = crate::tree::read_to_string(self.root, &file)? {
+                read = Some((name, text));
+                break;
+            }
+        }
         let Some((name, text)) = read else {
             // A directory with a Dockerfile and no metadata builds it: every file is hashed.
-            if !dir.join("Dockerfile").is_file() {
+            if !crate::tree::is_file(self.root, &Path::new(relative).join("Dockerfile"))? {
                 self.cannot(uses, "names a directory with no action.yml");
-            } else if let Some(why) = escape::files_escape(&dir, "")? {
+            } else if let Some(why) = escape::files_escape(self.root, relative, "")? {
                 self.cannot(uses, &why);
             }
             return Ok(());
@@ -75,13 +77,13 @@ impl Named<'_> {
             self.cannot(uses, why);
             return Ok(());
         }
-        if let Some(why) = escape::files_escape(&dir, name)? {
+        if let Some(why) = escape::files_escape(self.root, relative, name)? {
             self.cannot(uses, &why);
             return Ok(());
         }
         match runs.get("steps") {
             Some(steps) => self.steps(steps)?,
-            None => self.strings(&runs),
+            None => self.strings(&runs)?,
         }
         Ok(())
     }

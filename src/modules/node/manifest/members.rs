@@ -16,11 +16,11 @@ struct Workspace {
 pub(super) struct Members(Vec<Workspace>);
 
 impl Members {
-    pub(super) fn find(root: &Path, path: &str) -> Self {
+    pub(super) fn find(root: &Path, path: &str) -> anyhow::Result<Self> {
         let mut workspaces = Vec::new();
         for dir in dirs_up(path) {
             let mut globs = Vec::new();
-            if let Some(json) = read(root, &in_path(&dir, "package.json"))
+            if let Some(json) = read(root, &in_path(&dir, "package.json"))?
                 .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
             {
                 let listed = json
@@ -34,7 +34,7 @@ impl Members {
                     globs.extend(glob.as_str().map(str::to_string));
                 }
             }
-            if let Some(yaml) = read(root, &in_path(&dir, "pnpm-workspace.yaml"))
+            if let Some(yaml) = read(root, &in_path(&dir, "pnpm-workspace.yaml"))?
                 .and_then(|text| serde_yaml::from_str::<serde_yaml::Value>(&text).ok())
             {
                 let listed = yaml.get("packages").and_then(|value| value.as_sequence());
@@ -46,7 +46,7 @@ impl Members {
                 workspaces.push(workspace(dir, &globs));
             }
         }
-        Self(workspaces)
+        Ok(Self(workspaces))
     }
 
     /// Whether the package in `dir` (relative to the project root) is a workspace member.
@@ -64,8 +64,8 @@ impl Members {
     }
 }
 
-fn read(root: &Path, file: &str) -> Option<String> {
-    std::fs::read_to_string(root.join(file)).ok()
+fn read(root: &Path, file: &str) -> anyhow::Result<Option<String>> {
+    crate::tree::read_to_string(root, Path::new(file))
 }
 
 fn workspace(dir: String, globs: &[String]) -> Workspace {

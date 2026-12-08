@@ -60,7 +60,7 @@ impl PackageManager {
 /// `package_manager` parameter, or the one lockfile present.
 pub fn detect(root: &Path, path: &str, given: Option<&str>) -> Result<PackageManager> {
     let package_json = in_path(path, "package.json");
-    let text = std::fs::read_to_string(root.join(&package_json))?;
+    let text = crate::tree::read_file(root, Path::new(&package_json))?;
     let json: serde_json::Value = serde_json::from_str(&text)
         .with_context(|| format!("`{package_json}` isn't valid JSON"))?;
     let pinned = match json.get("packageManager") {
@@ -113,10 +113,12 @@ fn parse_spec(spec: &str, package_json: &str) -> Result<PackageManager> {
 }
 
 fn from_lockfiles(root: &Path, path: &str) -> Result<Manager> {
-    let found: Vec<Manager> = [Manager::Npm, Manager::Pnpm, Manager::Yarn]
-        .into_iter()
-        .filter(|manager| root.join(in_path(path, manager.lockfile())).is_file())
-        .collect();
+    let mut found = Vec::new();
+    for manager in [Manager::Npm, Manager::Pnpm, Manager::Yarn] {
+        if crate::tree::is_file(root, Path::new(&in_path(path, manager.lockfile())))? {
+            found.push(manager);
+        }
+    }
     match found.as_slice() {
         [manager] => Ok(*manager),
         [] => bail!(
