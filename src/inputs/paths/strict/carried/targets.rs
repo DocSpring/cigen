@@ -112,9 +112,10 @@ fn options(program: &str) -> Option<Options> {
     })
 }
 
-/// Whether `given` (no `=`) is `long` or an abbreviation of it longer than `--x`.
+/// Whether `given` (no `=`) is `long` or an abbreviation of it, as short as `--t` (GNU's tools
+/// take `--t=` for `--target-directory`).
 fn abbreviates(given: &str, long: &str) -> bool {
-    given.len() > 3 && long.starts_with(given)
+    given.len() > 2 && long.starts_with(given)
 }
 
 /// The words of `args` to `program` that name a file, each with the text that names it.
@@ -160,11 +161,9 @@ pub(in crate::inputs::paths::strict) fn paths<'a>(
                     .path_long
                     .iter()
                     .any(|known| abbreviates(name, known));
-            let other = exact
-                || options
-                    .value_long
-                    .iter()
-                    .any(|known| abbreviates(name, known));
+            // Only an option named in full skips the next word: an abbreviation may be a flag's,
+            // and the word after it a target.
+            let other = exact;
             match value {
                 Some(value) if path => found.push((word, value)),
                 Some(_) => {}

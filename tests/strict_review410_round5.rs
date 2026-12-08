@@ -126,6 +126,25 @@ fn a_directory_option_still_counts_as_the_target() {
 }
 
 #[test]
+fn the_shortest_abbreviation_of_target_directory_counts() {
+    // #410's sixth review: GNU's tools take `--t=` for `--target-directory`.
+    for write in [
+        "cp -r --t=/tmp/d tools",
+        "mv --t=/tmp/d tools",
+        "ln -s --t=/tmp/d tools",
+        "install --t=/tmp/d tools/run_me.sh",
+        "cp -r --t /tmp/d tools",
+    ] {
+        for then in ["nohup /tmp/d/tools/run_me.sh", "nohup /tmp/d/run_me.sh"] {
+            assert!(
+                never_skips(&runs(&[write, then])).is_some(),
+                "{write} then {then} was read"
+            );
+        }
+    }
+}
+
+#[test]
 fn gnu_tar_s_takes_no_value_so_p_after_it_counts() {
     for extract in [
         "tar -xsPf tools/abs.tar -C /tmp/u",

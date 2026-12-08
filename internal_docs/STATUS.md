@@ -1840,8 +1840,9 @@ What the code does today, checked against the code in December 2026. Where cigen
    `apt-get -c /tmp/x.log`, `APT_CONFIG=/tmp/x.log apt-get`), or a line naming
    one written to `$GITHUB_ENV` or `$GITHUB_PATH`, is refused (`RunsWritten`). Of a copy's or extraction's options,
    only those cigen knows name a path count as one, read from after their letter (`-C./build` is `./build`), and
-   any other option's value, joined or the next word, is skipped (`--exclude=/node_modules`, `--suffix=/x`, bsdtar's
-   `-s /old/new/`), for tar, bsdtar, cp, mv, ln, install, rsync and unzip (`carried/targets.rs`). Other programs keep
+   any other option's value is skipped, joined or the next word (`--exclude=/node_modules`, `--suffix=/x`, bsdtar's
+   `-s /old/new/`; a long option abbreviated, such as `--t=`, counts for the path options only, and skips no next
+   word), for tar, bsdtar, cp, mv, ln, install, rsync and unzip (`carried/targets.rs`). Other programs keep
    the wider reading (`carried::path_text`): a short option's text from its first `/`, `~` or `$`. A step word that
    reaches a symbolic link in the checkout leading out of it (`tools/x.log -> /etc/apt/apt.conf.d/99x`, or a directory
    link on the way) makes the job always run (`steps/text.rs`, `link_out_of`). An extraction that keeps its members'
