@@ -665,7 +665,8 @@ block's `container` and `services`, a `circleci:` block's `docker` images, and t
   moves between the plan and the job gives the job a hash of its own: it runs, and records its pass under that hash.
   Pin the image by digest to close the window.
 - `cigen explain` shows the digest each tag resolved to, under the inputs it hashed.
-- [`cigen replay`](/docs/replay/) can't know a tag's past digests: by default a job with one runs on every commit.
+- [`cigen replay`](/docs/replay/) can't know a tag's past digests: by default a job with one runs on every commit (see
+  [which number to expect](/docs/replay/#image-tags-which-number-to-expect)).
 - `CIGEN_IMAGE_DIGESTS` points at a `file://` JSON object of reference to digest (`"*"` for any other reference) that
   stands in for every registry. Tests use it.
 
