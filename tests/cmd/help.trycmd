@@ -13,6 +13,7 @@ Commands:
   modules           List the modules a job can use, or show one's parameters and docs
   expand            Print the whole config as one cigen.yml document, the way the loader sees it
   plan              Show what the GitHub planner would do with each job, or run a CI planner's steps
+  flags             Read the commit flags the checked-out commit's subject sets, for a CircleCI setup job
   record            Record the passes a GitHub Actions run earned in an HTTP pass-record store
   replay            Estimate how many job runs cigen would have skipped over the project's git history
   check-toolchains  Check a job installed the Rust toolchains its hash covered, before it records its pass
@@ -138,10 +139,10 @@ Options:
           For an entry of GitHub's own matrix (`--matrix`): write the job's hash without the entry to this step output. The planner looks a matrix job up, and the gate records it, under that hash, as one unit
       --expect-unit <EXPECT_UNIT>
           As `--expect`, for the hash `--unit-output` writes: the planner hashes a matrix job without an entry
-  -v, --verbose...
-          Enable verbose output (use -vv for debug output)
       --node-releases <NODE_RELEASES>
           The Node releases the planner resolved this job's loose Node versions to, as JSON (`{"22": "v22.12.0"}`). The job hashes and installs those rather than a release published since. Empty means no plan
+  -v, --verbose...
+          Enable verbose output (use -vv for debug output)
       --rust-channels <RUST_CHANNELS>
           The checksums the planner resolved this job's Rust channels to, as JSON (`{"stable": "<sha256>"}`). The job hashes those rather than fetching the channels, so only the plan needs to reach the dist server. Empty means no plan. Without it, `--job` reads `CIGEN_RUST_CHANNELS`
       --toolchains <FILE>
@@ -194,6 +195,8 @@ Options:
           The CircleCI config to continue with (the generated `.circleci/main.yml`)
       --passed <DIR>
           A directory holding a file named after each job whose pass was found
+      --flags-dir <DIR>
+          The directory `cigen flags` wrote: the jobs its `off` lists are left out
       --output <FILE>
           Where to write the planned config
       --github-hashes

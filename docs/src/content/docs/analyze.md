@@ -30,12 +30,13 @@ edit, applied by them, uses the network).
 Each rule is a data file in the cigen repository (`analyze/rules/<id>.yml`), with fixtures that must fire and fixtures
 that must stay quiet. The rules today:
 
-| Rule                    | Finds                                                                            | Confidence |
-| ----------------------- | -------------------------------------------------------------------------------- | ---------- |
-| `pr-concurrency-cancel` | a pull request workflow with no concurrency group, so superseded runs keep going | high       |
-| `setup-cache`           | `actions/setup-node` or `actions/setup-python` without its `cache` option        | low        |
-| `pin-actions`           | an action named by a tag or branch, which its owner can move                     | high       |
-| `job-timeout`           | a job without `timeout-minutes` (the default is six hours)                       | low        |
+| Rule                      | Finds                                                                             | Confidence |
+| ------------------------- | --------------------------------------------------------------------------------- | ---------- |
+| `pr-concurrency-cancel`   | a pull request workflow with no concurrency group, so superseded runs keep going  | high       |
+| `setup-cache`             | `actions/setup-node` or `actions/setup-python` without its `cache` option         | low        |
+| `pin-actions`             | an action named by a tag or branch, which its owner can move                      | high       |
+| `job-timeout`             | a job without `timeout-minutes` (the default is six hours)                        | low        |
+| `service-health-interval` | a service container whose health check runs more than once a second, all job long | low        |
 
 Every finding says whether cigen does the practice out of the box (`"cigen": "generates"`, in the CI it generates) or
 can only recommend it (`"recommends"`).
@@ -43,7 +44,9 @@ can only recommend it (`"recommends"`).
 **Confidence** says whether an agent may apply a finding's edits without judgment. `high` edits fix exactly what was
 found: a rule is `high` only when at least 20 of its findings on real repositories, read by hand, were at least 90%
 right. `low` edits are a starting point: `job-timeout` proposes 30 minutes, which may be too short for a slow job,
-and `setup-cache` can't tell how much a job installs.
+and `setup-cache` can't tell how much a job installs. `service-health-interval` has no edits: a short interval is
+often meant to start the job sooner, and an agent should pick the fix (an interval of 2s or more, or a fast start
+interval) by reading the job.
 **Assurance** says whether the fix runs fewer checks (`lower`);
 a person decides those. `--fix-safe` applies only `high` confidence edits that keep assurance (`same`).
 
@@ -63,6 +66,7 @@ lines it couldn't place, whose findings carry no edits.
     "job-timeout",
     "pin-actions",
     "pr-concurrency-cancel",
+    "service-health-interval",
     "setup-cache"
   ],
   "workflows": [".github/workflows/ci.yml"],

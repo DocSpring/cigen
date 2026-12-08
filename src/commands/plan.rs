@@ -57,6 +57,10 @@ pub struct PlanArgs {
     #[arg(long = "passed", value_name = "DIR", requires = "circleci_continue")]
     pub passed: Option<PathBuf>,
 
+    /// The directory `cigen flags` wrote: the jobs its `off` lists are left out
+    #[arg(long = "flags-dir", value_name = "DIR", requires = "circleci_continue")]
+    pub flags_dir: Option<PathBuf>,
+
     /// Where to write the planned config
     #[arg(long = "output", value_name = "FILE", requires = "circleci_continue")]
     pub output: Option<PathBuf>,
@@ -113,6 +117,7 @@ pub fn plan_command(args: PlanArgs) -> Result<()> {
             main,
             passed,
             args.hash_dir.as_deref(),
+            args.flags_dir.as_deref(),
             &args.github.after,
             output,
         );
@@ -275,31 +280,4 @@ fn write_hash(dir: &Path, id: &str, value: &str) -> Result<()> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::parse_job;
-
-    #[test]
-    fn a_job_arg_names_its_file_its_config_id_and_its_digest() {
-        let parse = |arg: &str| {
-            let job = parse_job(arg);
-            (job.name, job.config_id, job.digest)
-        };
-        assert_eq!(parse("test"), ("test".into(), "test".into(), None));
-        assert_eq!(
-            parse("test=4f1c"),
-            ("test".into(), "test".into(), Some("4f1c".into()))
-        );
-        assert_eq!(
-            parse("build_test:build/test=4f1c"),
-            (
-                "build_test".into(),
-                "build/test".into(),
-                Some("4f1c".into())
-            )
-        );
-        assert_eq!(
-            parse("test:build/test"),
-            ("test".into(), "build/test".into(), None)
-        );
-    }
-}
+mod tests;
