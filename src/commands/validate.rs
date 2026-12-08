@@ -1,8 +1,8 @@
 //! `cigen validate`: load the config and report every problem in it.
 
-use super::project::locate;
+use super::project::{CONFIG_OUTSIDE, hash_config, locate};
 use super::report::{OutputFormat, print_json};
-use anyhow::{Context, Result};
+use anyhow::Result;
 use cigen::config::{ConfigErrors, load_for};
 use cigen::planning::warnings::nothing_planned;
 use clap::Args;
@@ -41,9 +41,17 @@ pub fn validate_command(args: ValidateArgs) -> Result<bool> {
     // for, and `--base-dir` overrides it the same way (`super::project`).
     let located = locate(args.config.as_deref(), args.base_dir.as_deref());
     let base_dir = args.base_dir.as_deref();
-    let (path, config_path, root) = match located {
-        Ok(found) => (Ok(found.shown), Some(found.config), found.root),
-        Err(error) => (Err(ConfigErrors::from(error)), None, PathBuf::from(".")),
+    let (path, config_path, root) = match &located {
+        Ok(found) => (
+            Ok(found.shown.clone()),
+            Some(found.config.clone()),
+            found.root.clone(),
+        ),
+        Err(error) => (
+            Err(ConfigErrors::from(error.clone())),
+            None,
+            PathBuf::from("."),
+        ),
     };
     let root = root.as_path();
     let result = path
@@ -60,14 +68,22 @@ pub fn validate_command(args: ValidateArgs) -> Result<bool> {
             } else {
                 Err(ConfigErrors(refused))
             }
+        })
+        .and_then(|(path, config)| {
+            // How generate would name the config to CI, refusing what generate refuses.
+            let located = located
+                .as_ref()
+                .map_err(|error| ConfigErrors::from(error.clone()))?;
+            let hash = hash_config(located).map_err(ConfigErrors::from)?;
+            Ok((path, config, hash))
         });
     let warnings = match &result {
-        Ok((path, config)) => {
-            let config_file = path
-                .file_name()
-                .and_then(|name| name.to_str())
-                .with_context(|| format!("the config path has no file name: {}", path.display()))?;
-            nothing_planned(config, config_file, root)?
+        Ok((_, config, hash)) => {
+            let outside = hash.warning.iter().map(|message| cigen::report::Warning {
+                code: CONFIG_OUTSIDE.to_string(),
+                message: message.clone(),
+            });
+            nothing_planned(config, &hash.file, root)?
                 .into_iter()
                 .map(|message| cigen::report::Warning {
                     code: cigen::planning::warnings::CODE.to_string(),
@@ -130,6 +146,7 @@ pub fn validate_command(args: ValidateArgs) -> Result<bool> {
                             message: message.clone(),
                         }),
                 )
+                .chain(outside)
                 .collect::<Vec<_>>()
         }
         Err(_) => Vec::new(),
@@ -141,7 +158,7 @@ pub fn validate_command(args: ValidateArgs) -> Result<bool> {
     {
         warnings.push(hint);
     }
-    let result = result.map(|(_, config)| (config.jobs.len(), config.workflows.len()));
+    let result = result.map(|(_, config, _)| (config.jobs.len(), config.workflows.len()));
     match args.format {
         OutputFormat::Json => {
             let none = ConfigErrors(Vec::new());

@@ -12,7 +12,11 @@ What the code does today, checked against the code in December 2026. Where cigen
   project: the folder that holds the config, wherever cigen runs, or `--base-dir` when given (#421, shared with
   `validate` in `src/commands/project.rs`: a relative `--config` is then read inside it, and without `--config` the
   config is found there); the generated `cigen hash` steps name the config by its path from the project, and a config
-  outside it warns that CI's checkout won't have it (`config_outside_base_dir`, `tests/generate_base_dir.rs`). `cigen validate [--config <path>] [--base-dir <dir>] [--format
+  outside it (or linked from outside) warns that CI's checkout won't have it (`config_outside_base_dir`,
+  `tests/generate_base_dir.rs`); an outside config where the project has its own at the path the hash steps read is
+  refused (`config_shadowed`: CI would hash the other config's inputs, a false skip), and validate refuses and warns
+  the same (`hash_config`, `tests/generate_base_dir_edges.rs`). The header's regenerate line keeps `--base-dir .` for
+  a config in a folder of the project. `cigen validate [--config <path>] [--base-dir <dir>] [--format
   text|json]` loads the config and exits non-zero with every problem it found; it looks every file up in the project `generate`
   writes for, the folder that holds the config, or in `--base-dir` when given (#379, `tests/validate_base_dir.rs`): a
   config kept outside the repository is checked with `--base-dir .`, a relative `--config` is then read inside

@@ -23,6 +23,9 @@ macro_rules! error_codes {
 error_codes! {
     /// No config at the path given, or none in the project
     ConfigNotFound,
+    /// A config outside the project (`--base-dir`) where the project has its own config at the path
+    /// the generated `cigen hash` steps read, so CI would hash with that one
+    ConfigShadowed,
     /// Both a cigen.yml and a .cigen/ directory
     BothLayouts,
     /// A config file or directory that can't be read
@@ -35,7 +38,7 @@ error_codes! {
     NotAMapping,
     /// A key or name that isn't a string
     NonStringKey,
-    /// A file name that isn't valid UTF-8
+    /// A file name that isn't valid UTF-8, or a config path a generated shell command can't name
     InvalidFileName,
     /// The same key, or job id, defined in two places
     DefinedTwice,
@@ -144,6 +147,7 @@ mod tests {
     /// Add new codes here; never change or remove one.
     const NAMES: &[&str] = &[
         "config_not_found",
+        "config_shadowed",
         "both_layouts",
         "unreadable",
         "invalid_yaml",

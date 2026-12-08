@@ -16,7 +16,9 @@ pub fn config_flag(config_file: &str) -> Result<String> {
             Ok(format!(" --config {name}"))
         }
         name => bail!(
-            "The config file name `{name}` can't be used in a generated shell command: rename it to cigen.yml"
+            "The config path `{name}` (from the project root) can't be used in a generated shell \
+             command: its folders and file name may hold only letters, digits, `.`, `_`, `-` and \
+             `/`. Move or rename it, such as to `cigen.yml` in the project root"
         ),
     }
 }
@@ -31,6 +33,11 @@ mod tests {
         assert_eq!(config_flag(".cigen").unwrap(), "");
         assert_eq!(config_flag("ci.yml").unwrap(), " --config ci.yml");
         assert!(config_flag("my config.yml").is_err());
+        let error = config_flag("my ci/cigen.yml").unwrap_err().to_string();
+        assert!(
+            error.contains("`my ci/cigen.yml`") && error.contains("folders"),
+            "{error}"
+        );
         assert!(config_flag("").is_err());
     }
 }

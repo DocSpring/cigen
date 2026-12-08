@@ -6,8 +6,97 @@
 //! `--base-dir`, else in the current directory.
 
 use super::generate::project_root;
-use cigen::config::{ConfigError, find};
+use cigen::config::{ConfigError, ErrorCode, find};
 use std::path::{Path, PathBuf};
+
+/// The code of the warning about a config CI's checkout of the project won't have.
+pub(super) const CONFIG_OUTSIDE: &str = "config_outside_base_dir";
+
+/// How the generated `cigen hash` steps, run in CI's checkout of the project, name the config.
+pub(super) struct HashConfig {
+    /// The config's path from the project root, or its name when it's outside the project.
+    pub file: String,
+    /// Why CI's checkout won't have the config, when it won't.
+    pub warning: Option<String>,
+}
+
+/// How CI names `located`'s config, refusing a config CI would replace with another: one outside
+/// the project, where the project has a config of its own at the path the generated `cigen hash`
+/// reads, would hash the other config's inputs and skip on changes only this one names.
+pub(super) fn hash_config(located: &Located) -> Result<HashConfig, ConfigError> {
+    let Located {
+        shown,
+        config,
+        root,
+    } = located;
+    let flag = |file: &str| {
+        cigen::plugin::config_file::config_flag(file)
+            .map_err(|error| ConfigError::new(ErrorCode::InvalidFileName, error.to_string()))
+    };
+    if let Some(file) = config_in_root(config, root) {
+        flag(&file)?;
+        let warning = links_outside(config, root).then(|| {
+            format!(
+                "the config `{}` links outside the project `{}`, so CI's checkout of the project has \
+                 the link and not the config, and the generated `cigen hash` steps won't find it: \
+                 put the config itself in the project",
+                shown.display(),
+                root.display()
+            )
+        });
+        return Ok(HashConfig { file, warning });
+    }
+    let name = config
+        .file_name()
+        .and_then(|name| name.to_str())
+        .ok_or_else(|| {
+            ConfigError::new(
+                ErrorCode::InvalidFileName,
+                format!("the config path `{}` has no file name", shown.display()),
+            )
+        })?;
+    // What `cigen hash [--config <name>] --base-dir .` would load in the project.
+    let loaded = if flag(name)?.is_empty() {
+        find(root).ok()
+    } else {
+        let path = root.join(name);
+        std::fs::symlink_metadata(&path).is_ok().then_some(path)
+    };
+    if let Some(other) = loaded {
+        return Err(ConfigError::new(
+            ErrorCode::ConfigShadowed,
+            format!(
+                "the config `{}` is outside the project `{}`, so the generated `cigen hash` steps, \
+                 which run in CI's checkout of the project, would load `{}` instead: another config, \
+                 whose inputs would decide when these jobs skip. Move the config into the project, or \
+                 give it a name the project doesn't use",
+                shown.display(),
+                root.display(),
+                other.display()
+            ),
+        ));
+    }
+    let warning = format!(
+        "the config `{}` is outside the project `{}`, so the generated `cigen hash` steps, which run \
+         in CI's checkout of the project, won't find it: copy it to `{}` before CI runs these \
+         workflows",
+        shown.display(),
+        root.display(),
+        root.join(name).display()
+    );
+    Ok(HashConfig {
+        file: name.to_string(),
+        warning: Some(warning),
+    })
+}
+
+/// Whether the config inside `root` resolves to somewhere outside it, through a link.
+fn links_outside(config: &Path, root: &Path) -> bool {
+    match (std::fs::canonicalize(config), std::fs::canonicalize(root)) {
+        (Ok(config), Ok(root)) => !config.starts_with(root),
+        _ => false,
+    }
+}
 
 /// A config and the project it's checked and generated for.
 pub(super) struct Located {
@@ -120,5 +209,31 @@ mod tests {
             config_in_root(&repo.join("cigen.yml"), &repo).as_deref(),
             Some("cigen.yml")
         );
+    }
+
+    /// An outside config is refused where CI's `cigen hash` would load another one: the found
+    /// `cigen.yml` or `.cigen/` for a default name, the same name for any other.
+    #[test]
+    fn an_outside_config_is_refused_where_ci_would_load_another() {
+        let dir = tempfile::tempdir().unwrap();
+        let (repo, trial) = (dir.path().join("repo"), dir.path().join("trial"));
+        std::fs::create_dir_all(repo.join(".cigen")).unwrap();
+        std::fs::create_dir_all(&trial).unwrap();
+        std::fs::write(repo.join(".cigen/config.yml"), "").unwrap();
+        std::fs::write(repo.join("ci.yml"), "").unwrap();
+        for name in ["cigen.yml", "ci.yml", "other.yml"] {
+            std::fs::write(trial.join(name), "").unwrap();
+        }
+        let located = |name: &str| Located {
+            shown: trial.join(name),
+            config: trial.join(name),
+            root: repo.clone(),
+        };
+        let refused = |name: &str| hash_config(&located(name)).err().map(|error| error.code);
+        assert_eq!(refused("cigen.yml"), Some(ErrorCode::ConfigShadowed));
+        assert_eq!(refused("ci.yml"), Some(ErrorCode::ConfigShadowed));
+        let other = hash_config(&located("other.yml")).unwrap();
+        assert_eq!(other.file, "other.yml");
+        assert!(other.warning.unwrap().contains("won't find it"));
     }
 }
