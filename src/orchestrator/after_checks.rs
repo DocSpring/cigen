@@ -8,6 +8,7 @@
 //! dependent's run rather than passing it, since `after` jobs stay in the hash.
 
 mod keys;
+mod restores;
 mod scan;
 
 use anyhow::Result;
@@ -16,6 +17,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::config::{ConfigError, ConfigErrors, ErrorCode};
 use crate::schema::{CigenConfig, CigenInstall, Job};
+pub use restores::restored_needs;
 use scan::{CacheUse, Uses};
 
 /// Refuses every `after` edge in the expanded `config` (one job per instance, modules expanded
@@ -244,7 +246,9 @@ fn cache_reason(restores: &[CacheUse], saves: &[CacheUse], label: &str) -> Optio
 /// The jobs whose uploads, saves, persists and approvals may be missing when `dependent_id` runs and `after_id`
 /// skips, each with how to name it: `after_id` itself, and every job it needs, directly or not,
 /// that the dependent doesn't make run through a consuming need of its own (or, on CircleCI, an
-/// approval in an `after`, which stays while its job runs).
+/// approval in an `after`, which stays while its job runs). The edge from `dependent_id` to
+/// `after_id` never counts as consuming, so a need that skips while its outputs are restored
+/// (`restores.rs`) is read as an `after` job is.
 fn producers(
     config: &CigenConfig,
     provider: &str,
@@ -266,7 +270,8 @@ fn producers(
                         .iter()
                         .filter(|need| {
                             !consuming_only
-                                || !job.after.contains(*need)
+                                || (!job.after.contains(*need)
+                                    && !(id == dependent_id && need.as_str() == after_id))
                                 || (provider == "circleci"
                                     && config
                                         .jobs

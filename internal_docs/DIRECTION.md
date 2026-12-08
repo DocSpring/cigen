@@ -438,6 +438,16 @@ them, and cigen builds the same design on each provider's own cache, never a cac
 - **The config.** A producer names what its dependents use with `artifacts:` (paths, as globs are matched today). The
   key is accepted now and generates nothing; once this is built it means "saved with the pass, restored where a
   dependent runs". `retention` is refused while the outputs live in the pass's own record (below): they expire with it.
+- **When the producer may skip while a dependent runs** (`after_checks::restored_needs`, sent as
+  `JobDefinition.restores`; the planner's `--restores JOB=NEED`, which must also be a `--needs` edge). The dependent
+  restores a need's outputs only when the need has `artifacts:` and is a `needs` edge (not `after`), and neither the
+  dependent nor any job downstream of it takes anything else from the need or from a job upstream of the need that
+  only the need keeps running: no `needs.<need>` read (outputs, `result`, in an `if:` too), no artifact download, no
+  cache restore that could find a key they save, no CircleCI workspace attach to a persist. These are the `after`
+  checks (`reasons`, `producers`), with the dependent's edge to the need read as order-only. Any of them keeps the
+  need running whenever the dependent runs. The plan then skips the need only on its own hit, and only while every
+  running job that needs it restores it; with no restored edges the plan is unchanged. The provider sends `--restores`
+  only for a planned need it generates the restore for.
 - **One record (the default).** The producer's pass and its outputs are one store entry. On GitHub that's one
   `actions/cache` entry holding the pass marker and the output paths, saved by the record step after every other step
   succeeded. The planner's lookup stays lookup-only (nothing is downloaded), so a hit means the outputs are there

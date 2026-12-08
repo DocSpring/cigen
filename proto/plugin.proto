@@ -172,6 +172,7 @@ message JobDefinition {
   bool always_run = 27;                 // `always_run: true`: the job has no skip flow of its own (`skip_flow` is false), though the jobs that need it may
   repeated string run_if_flag = 28;     // The commit flags the job waits for (`run_if_flag`): it runs only when the commit sets one; empty for an ordinary job
   repeated string artifacts = 29;       // The paths of the job's `artifacts:`, the outputs a job that skips restores for the jobs that need it; empty for none
+  repeated string restores = 30;        // The needs whose `artifacts:` the job restores in place of running them, from which it takes nothing else; empty for none
   reserved 4, 14;                      // packages, package_specs: replaced by modules
 }
 

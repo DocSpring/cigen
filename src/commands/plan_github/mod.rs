@@ -90,6 +90,12 @@ pub struct GithubPlanArgs {
     #[arg(long = "after", value_name = "JOB=AFTER")]
     pub after: Vec<String>,
 
+    /// A restored edge: `<job>=<a need whose artifacts it restores>` (with `--github-decide`,
+    /// also given as `--needs`). The job takes nothing else from it, so it may skip while the
+    /// job runs.
+    #[arg(long = "restores", value_name = "JOB=NEED")]
+    pub restores: Vec<String>,
+
     /// `github.run_attempt`: above 1 ("re-run all jobs"), every job runs
     #[arg(long = "run-attempt", default_value = "1")]
     pub run_attempt: String,
@@ -117,6 +123,7 @@ impl GithubPlanArgs {
             (!self.always.is_empty(), "--always"),
             (!self.needs.is_empty(), "--needs"),
             (!self.after.is_empty(), "--after"),
+            (!self.restores.is_empty(), "--restores"),
             (self.run_attempt != "1", "--run-attempt"),
             (!self.force.is_empty(), "--force"),
             (!self.event.is_empty(), "--event"),
@@ -271,16 +278,28 @@ fn lookups(args: &GithubPlanArgs) -> Result<Lookups> {
     for (job, need) in edges(&args.needs)? {
         lookups.needs.entry(job).or_default().insert(need);
     }
-    for (job, after) in edges(&args.after)? {
-        // An order-only edge is an edge first: one that isn't would be a generation bug.
+    // An order-only or restored edge is an edge first: one that isn't would be a generation bug.
+    lookups.after = needed_edges(&lookups, &args.after, "after")?;
+    lookups.restores = needed_edges(&lookups, &args.restores, "restores")?;
+    Ok(lookups)
+}
+
+/// The `--<flag> JOB=NEED` edges, each of which must also be given as `--needs JOB=NEED`.
+fn needed_edges(
+    lookups: &Lookups,
+    given: &[String],
+    flag: &str,
+) -> Result<std::collections::BTreeSet<(String, String)>> {
+    let mut found = std::collections::BTreeSet::new();
+    for (job, need) in edges(given)? {
         if !lookups
             .needs
             .get(&job)
-            .is_some_and(|needs| needs.contains(&after))
+            .is_some_and(|needs| needs.contains(&need))
         {
-            bail!("`--after {job}={after}` isn't also given as `--needs {job}={after}`");
+            bail!("`--{flag} {job}={need}` isn't also given as `--needs {job}={need}`");
         }
-        lookups.after.insert((job, after));
+        found.insert((job, need));
     }
-    Ok(lookups)
+    Ok(found)
 }
