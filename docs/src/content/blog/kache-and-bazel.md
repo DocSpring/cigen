@@ -2,9 +2,9 @@
 title: Should I use kache and Bazel together?
 description:
   For a Cargo workspace, usually neither Bazel nor both. What Bazel's caching buys a Rust build, what kache gives you
-  without changing build systems, why the two don't stack, and what covers most of Bazel's CI wins instead.
-published: 2026-12-05
-draft: true
+  without changing build systems, and why the two don't stack.
+published: 2026-12-08
+draft: false
 ---
 
 Someone asked us this about a team with a few Cargo workspaces and slow CI: should they move to Bazel, add
@@ -113,7 +113,7 @@ inputs a job forgets: `Cargo.lock`, the toolchain file and the job's own definit
 ([derived inputs](/docs/inputs/#derived-inputs)).
 
 This has limits. You list each job's inputs yourself, where Bazel works them out from its build graph. The kache module
-doesn't support Windows runners yet, and its S3-compatible remote store is new (unreleased, on main). On GitHub, it
+doesn't support Windows runners yet, and its S3-compatible remote store is new in 0.3.0. On GitHub, it
 saves a job's store again only when `Cargo.lock` changes, so the store gets staler between dependency updates, which
 costs compile time but never a wrong result.
 
