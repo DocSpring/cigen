@@ -121,13 +121,15 @@ impl Ruby {
         let mut configure = self.bundler_env("$BASH_ENV", "export ");
         // Out of the checkout, as the provider's own state is (`/tmp/cigen`, #378): a step that
         // walks the checkout (an untracked-files check, `git status --ignored`) never sees it.
-        // The key's `checksum` takes an absolute path.
-        // Steps reach `/tmp` through `${TMPDIR:-/tmp}`, as the provider's own state steps do.
+        // The key's `checksum` takes an absolute path, `/tmp/...`, which no variable changes, so
+        // the step writes to `/tmp` too, never to `$TMPDIR`: a macOS executor sets `TMPDIR`
+        // elsewhere, and the key would read a missing file and stop telling Rubies apart. Only
+        // mockci sets `MOCKCI_TMP`, to the job's own `/tmp`.
         let under = match self.path.as_str() {
             "." => String::new(),
             path => format!("/{path}"),
         };
-        let ruby_dir = format!("${{TMPDIR:-/tmp}}{RUBY_STATE}{under}");
+        let ruby_dir = format!("${{MOCKCI_TMP:-/tmp}}{RUBY_STATE}{under}");
         let ruby_file = format!("/tmp{RUBY_STATE}{under}/ruby-key");
         if self.cache {
             configure.push(format!("mkdir -p \"{ruby_dir}\""));

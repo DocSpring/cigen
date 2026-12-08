@@ -145,3 +145,59 @@ fn circleci_leaves_no_untracked_file_but_its_bundle_and_reruns_on_a_lockfile_cha
         "{report}"
     );
 }
+
+/// A job whose `TMPDIR` isn't `/tmp` (a macOS executor sets its own) while the module's steps
+/// run. It's put back after them: cigen's own state steps still write under `$TMPDIR`.
+fn job_with_tmpdir(image: &str) -> String {
+    format!(
+        "image: {image}\nmodules:\n  - ruby\ninputs: \"lib/**\"\nsteps:\n  - run:\n      name: Move \
+         TMPDIR\n      command: mkdir -p \"$HOME/elsewhere\" && echo 'export \
+         TMPDIR=\"$HOME/elsewhere\"' >> \"$BASH_ENV\"\n  - modules: [ruby]\n  - run:\n      name: \
+         Put TMPDIR back\n      command: echo 'export TMPDIR=\"$MOCKCI_TMP\"' >> \"$BASH_ENV\"\n  - \
+         run:\n      name: Run tests\n      command: bundle exec rake\n"
+    )
+}
+
+/// The key's `checksum` reads `/tmp/cigen/ruby/ruby-key`, which no variable moves, so the step
+/// writes there whatever `TMPDIR` says. Written under `$TMPDIR`, the key would read a missing
+/// file and stop telling Rubies apart.
+#[test]
+fn circleci_keys_the_gem_cache_by_ruby_when_tmpdir_isnt_tmp() {
+    let repo = files("circleci", "cimg/ruby:3.4.1", "");
+    repo.write(
+        ".cigen/workflows/ci/jobs/test.yml",
+        &job_with_tmpdir("cimg/ruby:3.4.1"),
+    )
+    .generate();
+    let mut sim = simulator(&repo);
+    fakes(&mut sim, "3.4.1");
+    let first = repo.commit("initial");
+    let report = circleci_run(&mut sim, &first);
+    assert_eq!(
+        report.job("test").result,
+        cigen_mockci::Outcome::Success,
+        "{report}"
+    );
+
+    repo.write("lib/app.rb", "module App; VERSION = 1; end\n");
+    let changed = repo.commit("change lib");
+    let report = circleci_run(&mut sim, &changed);
+    assert!(
+        install_log(&report).contains("gems restored: built for ruby 3.4.1"),
+        "{report}"
+    );
+
+    repo.write(
+        ".cigen/workflows/ci/jobs/test.yml",
+        &job_with_tmpdir("cimg/ruby:3.4.2"),
+    )
+    .generate();
+    fakes(&mut sim, "3.4.2");
+    let newer = repo.commit("Ruby 3.4.2");
+    let report = circleci_run(&mut sim, &newer);
+    assert!(report.ran("test"), "{report}");
+    assert!(
+        !install_log(&report).contains("gems restored"),
+        "gems built for 3.4.1 must not load in 3.4.2\n{report}"
+    );
+}

@@ -262,7 +262,7 @@ jobs:
         command: |
           set -eu
           mkdir -p "${TMPDIR:-/tmp}/cigen/hashes"
-          hash=$(cigen hash --job api --modules-digest 1651f08289e84145 --toolchains "${TMPDIR:-/tmp}/cigen/toolchains/api.json")
+          hash=$(cigen hash --job api --modules-digest eb565e02dbe34fb0 --toolchains "${TMPDIR:-/tmp}/cigen/toolchains/api.json")
           printf '%s' "$hash" > "${TMPDIR:-/tmp}/cigen/hashes/api"
           echo "Hash: $hash"
     - run:
@@ -271,8 +271,8 @@ jobs:
           echo "export BUNDLE_PATH=\"$PWD/api/vendor/bundle\"" >> "$BASH_ENV"
           echo 'export BUNDLE_FROZEN=true' >> "$BASH_ENV"
           echo 'export BUNDLE_WITHOUT=development' >> "$BASH_ENV"
-          mkdir -p "${TMPDIR:-/tmp}/cigen/ruby/api"
-          { ruby -e 'print RUBY_ENGINE, "-", RUBY_ENGINE_VERSION, "-", RUBY_PLATFORM'; echo; cat /etc/os-release 2>/dev/null | cksum | cut -d ' ' -f 1; { printf '%s\n' "BUNDLE_WITHOUT=development BUNDLE_WITH=${BUNDLE_WITH:-} BUNDLE_ONLY=${BUNDLE_ONLY:-}"; (cd api && cat "${BUNDLE_APP_CONFIG:-.bundle}/config") 2>/dev/null || true; }; } > "${TMPDIR:-/tmp}/cigen/ruby/api/ruby-key"
+          mkdir -p "${MOCKCI_TMP:-/tmp}/cigen/ruby/api"
+          { ruby -e 'print RUBY_ENGINE, "-", RUBY_ENGINE_VERSION, "-", RUBY_PLATFORM'; echo; cat /etc/os-release 2>/dev/null | cksum | cut -d ' ' -f 1; { printf '%s\n' "BUNDLE_WITHOUT=development BUNDLE_WITH=${BUNDLE_WITH:-} BUNDLE_ONLY=${BUNDLE_ONLY:-}"; (cd api && cat "${BUNDLE_APP_CONFIG:-.bundle}/config") 2>/dev/null || true; }; } > "${MOCKCI_TMP:-/tmp}/cigen/ruby/api/ruby-key"
     - restore_cache:
         name: Restore gems
         keys:
@@ -387,7 +387,7 @@ jobs:
         command: |
           set -eu
           mkdir -p "${TMPDIR:-/tmp}/cigen/hashes"
-          hash=$(cigen hash --job test --modules-digest 200393e428a708a2 --toolchains "${TMPDIR:-/tmp}/cigen/toolchains/test.json")
+          hash=$(cigen hash --job test --modules-digest da04f5afca825bcd --toolchains "${TMPDIR:-/tmp}/cigen/toolchains/test.json")
           printf '%s' "$hash" > "${TMPDIR:-/tmp}/cigen/hashes/test"
           echo "Hash: $hash"
     - run:
@@ -395,8 +395,8 @@ jobs:
         command: |
           echo "export BUNDLE_PATH=\"$PWD/vendor/bundle\"" >> "$BASH_ENV"
           echo 'export BUNDLE_FROZEN=true' >> "$BASH_ENV"
-          mkdir -p "${TMPDIR:-/tmp}/cigen/ruby"
-          { ruby -e 'print RUBY_ENGINE, "-", RUBY_ENGINE_VERSION, "-", RUBY_PLATFORM'; echo; cat /etc/os-release 2>/dev/null | cksum | cut -d ' ' -f 1; { printf '%s\n' "BUNDLE_WITHOUT=${BUNDLE_WITHOUT:-} BUNDLE_WITH=${BUNDLE_WITH:-} BUNDLE_ONLY=${BUNDLE_ONLY:-}"; (cd . && cat "${BUNDLE_APP_CONFIG:-.bundle}/config") 2>/dev/null || true; }; } > "${TMPDIR:-/tmp}/cigen/ruby/ruby-key"
+          mkdir -p "${MOCKCI_TMP:-/tmp}/cigen/ruby"
+          { ruby -e 'print RUBY_ENGINE, "-", RUBY_ENGINE_VERSION, "-", RUBY_PLATFORM'; echo; cat /etc/os-release 2>/dev/null | cksum | cut -d ' ' -f 1; { printf '%s\n' "BUNDLE_WITHOUT=${BUNDLE_WITHOUT:-} BUNDLE_WITH=${BUNDLE_WITH:-} BUNDLE_ONLY=${BUNDLE_ONLY:-}"; (cd . && cat "${BUNDLE_APP_CONFIG:-.bundle}/config") 2>/dev/null || true; }; } > "${MOCKCI_TMP:-/tmp}/cigen/ruby/ruby-key"
     - restore_cache:
         name: Restore gems
         keys:

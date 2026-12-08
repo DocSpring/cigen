@@ -256,6 +256,9 @@ impl<'a> JobRun<'a> {
             .env("HOME", &self.home)
             .env("PATH", path.join(":"))
             .env("TMPDIR", &self.tmp)
+            // The same directory, for a step that must write where `/tmp/...` in a `checksum`
+            // or a cache path reads, whatever a step sets `TMPDIR` to.
+            .env("MOCKCI_TMP", &self.tmp)
             .env("BASH_ENV", self.bash_env());
         command
     }
