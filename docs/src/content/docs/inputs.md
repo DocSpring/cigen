@@ -431,7 +431,10 @@ file an inline `python -c` or `awk` program opens), list it.
   picks between string literals, `${{ matrix.project == 'webkit' && '--workers=1' || '' }}` (or a chain,
   `a && 'x' || b && 'y' || 'z'`), is read once with each literal when each is a plain word or empty (unreleased, on
   main): GitHub puts the expression's value in before the shell runs, so its `&&` and `||` never reach the shell, and
-  its value is always one of them. Any other expression still always runs the job. This errs towards running: a
+  its value is always one of them. Matrix instances and literals share one limit: a step is read at most 64 times in
+  all. Only on GitHub: CircleCI's shell sees `${{ }}` as it's written. Any other expression still always runs the job,
+  including some that would be safe: parentheses around a term (`(c && 'a') || 'b'`), a literal holding a space or other
+  shell syntax, an empty literal after `&&`, and a conditional in `working-directory:`. This errs towards running: a
   step with no change of directory at all still always runs when the grammar can't read it (`git commit -m "cd fix"`, an
   arithmetic expansion).
 - A value cigen can't see (a variable, a command's output, a glob, or a `$` or backtick in quoted text another program

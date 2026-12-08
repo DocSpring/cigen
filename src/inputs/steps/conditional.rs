@@ -9,13 +9,13 @@
 use crate::github_expr::closing;
 use std::collections::BTreeSet;
 
-/// The most texts one step is read as.
-const MOST_TEXTS: usize = 64;
+/// The most texts one step is read as, matrix instances and literals together.
+pub(super) const MOST_TEXTS: usize = 64;
 
 /// `text` once for each combination of the literals its conditional expressions can give, each
 /// expression replaced by one. None when it holds no such expression, or would be read more
-/// than [`MOST_TEXTS`] times.
-pub(super) fn instances(text: &str) -> Option<Vec<String>> {
+/// than `most` times.
+pub(super) fn instances(text: &str, most: usize) -> Option<Vec<String>> {
     // Each conditional expression: its span in `text`, and the values it can give.
     let mut found: Vec<(usize, usize, BTreeSet<String>)> = Vec::new();
     let mut from = 0;
@@ -44,7 +44,7 @@ pub(super) fn instances(text: &str) -> Option<Vec<String>> {
                     .map(move |value| format!("{so_far}{before}{value}"))
             })
             .collect();
-        if texts.len() > MOST_TEXTS {
+        if texts.len() > most {
             return None;
         }
         done = *end;
@@ -83,7 +83,7 @@ fn split_top<'a>(text: &'a str, operator: &str) -> Vec<&'a str> {
             b'\'' => quoted = !quoted,
             b'(' if !quoted => depth += 1,
             b')' if !quoted => depth = depth.saturating_sub(1),
-            _ if !quoted && depth == 0 && text[i..].starts_with(operator) => {
+            _ if !quoted && depth == 0 && bytes[i..].starts_with(operator.as_bytes()) => {
                 parts.push(&text[start..i]);
                 i += operator.len();
                 start = i;
@@ -109,7 +109,11 @@ fn literal(text: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::instances;
+    use super::MOST_TEXTS;
+
+    fn instances(text: &str) -> Option<Vec<String>> {
+        super::instances(text, MOST_TEXTS)
+    }
 
     #[test]
     fn a_conditional_is_read_with_each_literal() {
@@ -138,6 +142,27 @@ mod tests {
         );
     }
 
+    /// Text beyond ASCII outside a literal is split at characters, never inside one.
+    #[test]
+    fn text_beyond_ascii_is_read() {
+        assert_eq!(
+            instances("sh run.sh ${{ é && 'a' || 'b' }}"),
+            Some(vec!["sh run.sh a".to_string(), "sh run.sh b".to_string()])
+        );
+        assert_eq!(instances("${{ é || 'a' }}"), None);
+    }
+
+    /// Past the budget, the text stays as it is (and the grammar refuses it).
+    #[test]
+    fn more_texts_than_allowed_are_none() {
+        let two = "${{ a && 'x' || 'y' }} ";
+        assert_eq!(
+            super::instances(&two.repeat(3), 8).map(|t| t.len()),
+            Some(8)
+        );
+        assert_eq!(super::instances(&two.repeat(3), 7), None);
+    }
+
     #[test]
     fn any_other_expression_stays() {
         for text in [
@@ -146,7 +171,8 @@ mod tests {
             "echo ${{ a && 'x' }}",
             "echo ${{ a || 'x' }}",
             "echo ${{ a && 'x' || b }}",
-            // An empty literal before `||` is falsy, so `b` is the result.
+            // An empty literal after `&&` is refused, as extra caution: its value is falsy, so
+            // the result is a later term's (here `y` or `z`).
             "echo ${{ a && '' || b && 'y' || 'z' }}",
             "echo ${{ (a || b) || 'z' }}",
             // Shell syntax in a literal.

@@ -98,3 +98,65 @@ fn the_script_it_runs_is_hashed() {
     repo.commit("script");
     assert_ne!(first, hash(&repo), "the script the line runs");
 }
+
+/// Only GitHub puts an expression's value in before the shell runs: on CircleCI, `${{ }}` is the
+/// shell's text, which bash refuses, so the job never skips.
+#[test]
+fn circleci_still_never_skips() {
+    let repo = FixtureRepo::new();
+    repo.write(
+        "cigen.yml",
+        "provider: circleci
+workflows:
+  ci:
+    jobs:
+      test:
+        image: cimg/base:current
+        inputs: ['src/**']
+        steps:
+          - run: \"sh ${{ c && 'scripts/a.sh' || 'scripts/b.sh' }}\"
+",
+    )
+    .write("scripts/a.sh", "echo a\n")
+    .write("scripts/b.sh", "echo b\n")
+    .write("src/lib.rs", "lib\n");
+    repo.commit("initial");
+    let said = run(&repo, &["validate"]);
+    assert!(said.contains("never skips"), "{said}");
+}
+
+/// A GitHub `strategy.matrix`'s instances and the literals share one limit of 64 reads of a
+/// step: two instances leave each 32, so five two-way conditionals are read and six aren't. (A
+/// cigen `matrix:` makes each instance a job of its own, read on its own.)
+#[test]
+fn strategy_matrix_instances_and_literals_share_one_limit() {
+    let config = |count: usize| {
+        format!(
+            "provider: github
+workflows:
+  ci:
+    jobs:
+      test:
+        image: ubuntu-latest
+        github:
+          strategy:
+            matrix:
+              os: [one, two]
+        inputs: ['src/**']
+        steps:
+          - run: \"sh scripts/${{{{ matrix.os }}}}.sh {}\"
+",
+            "${{ github.ref == 'main' && '--a' || '--b' }} ".repeat(count)
+        )
+    };
+    for (count, skips) in [(5, true), (6, false)] {
+        let repo = FixtureRepo::new();
+        repo.write("cigen.yml", &config(count))
+            .write("scripts/one.sh", "echo one\n")
+            .write("scripts/two.sh", "echo two\n")
+            .write("src/lib.rs", "lib\n");
+        repo.commit("initial");
+        let said = run(&repo, &["validate"]);
+        assert_eq!(!said.contains("never skips"), skips, "{count}: {said}");
+    }
+}
