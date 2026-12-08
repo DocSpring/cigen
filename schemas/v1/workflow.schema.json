@@ -518,7 +518,7 @@
                   "description": "with pip, the requirements files to install, relative to `path` (default: `[requirements.txt]`)"
                 },
                 "uv_version": {
-                  "description": "the uv version (`0.13.13`, `0.13.x`, `>=0.13`, `latest`) (default: `required-version` in `uv.toml` or `[tool.uv]`, else `latest`)"
+                  "description": "the uv version (`0.13.13`, `0.13.x`, `>=0.13`, `latest`) (default: `required-version` in the nearest `uv.toml` or `[tool.uv]`, else `latest`)"
                 },
                 "version": {
                   "description": "a Python version (`3.12`, `3.12.8`) or a PEP 440 specifier (`>=3.12`) (default: what `.python-version` in `path` or the nearest folder above it says, else `requires-python` in `pyproject.toml`, else an error)"

@@ -23,8 +23,9 @@ jobs:
   A loose version is fine: cigen resolves it to the newest release it takes in, and a new release reruns the job.
 - With a `uv.lock`, the module runs `uv sync --locked`; choose dependency groups with `groups:` and extras with
   `extras:`. Without one, a `requirements.txt` means pip; list other files in `requirements:`.
-- Pin every requirement with `==` in requirements files. A loose one (`pytest>=8`) makes the job run every time, since
-  pip installs whatever it resolves to on the day.
+- Pin every requirement with `==` in requirements files, the complete set with every dependency (`pip-compile` or
+  `uv pip compile` output). A loose one (`pytest>=8`) makes the job run every time, and the module installs with
+  `--no-deps` and runs `pip check`, so a dependency the files leave out fails the job.
 - Don't add an install step; set `install: false` and `cache: false` for a job that only needs Python.
 - For a project that isn't at the repository root, set `path:` to its directory.
 - Don't add `pyproject.toml`, `uv.lock`, requirements files or `.python-version` to `inputs`: the module adds them.

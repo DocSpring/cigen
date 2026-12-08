@@ -34,6 +34,14 @@ pub(super) fn path_inputs(text: &str, lockfile: &str, path: &str) -> Result<Vec<
         if dir == path {
             continue;
         }
+        // A local wheel or source archive: uv.lock records its hash, and the file is the input.
+        if [".whl", ".tar.gz", ".tgz", ".zip"]
+            .iter()
+            .any(|end| dir.ends_with(end))
+        {
+            inputs.push(paths::anchored(".", &dir));
+            continue;
+        }
         for file in METADATA {
             inputs.push(paths::anchored(&dir, file));
         }
@@ -63,6 +71,10 @@ name = "shared"
 source = { directory = "../shared" }
 
 [[package]]
+name = "local-wheel"
+source = { path = "wheels/x-1.0-py3-none-any.whl" }
+
+[[package]]
 name = "requests"
 source = { registry = "https://pypi.org/simple" }
 "#;
@@ -73,6 +85,7 @@ source = { registry = "https://pypi.org/simple" }
                 "app/libs/core/pyproject.toml",
                 "app/libs/core/setup.cfg",
                 "app/libs/core/setup.py",
+                "app/wheels/x-1.0-py3-none-any.whl",
                 "shared/pyproject.toml",
                 "shared/setup.cfg",
                 "shared/setup.py",

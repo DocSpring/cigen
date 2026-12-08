@@ -20,7 +20,7 @@ jobs:
 | ----------------- | ------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
 | `version`         | what `.python-version` in `path` or the nearest folder above it says, else `requires-python` in `pyproject.toml`, else an error | a Python version (`3.12`, `3.12.8`) or a PEP 440 specifier (`>=3.12`)                    |
 | `package_manager` | `uv` with a `uv.lock` in `path`, else `pip` with a `requirements.txt`                                                           | `uv` or `pip`                                                                            |
-| `uv_version`      | `required-version` in `uv.toml` or `[tool.uv]`, else `latest`                                                                   | the uv version (`0.13.13`, `0.13.x`, `>=0.13`, `latest`)                                 |
+| `uv_version`      | `required-version` in the nearest `uv.toml` or `[tool.uv]`, else `latest`                                                       | the uv version (`0.13.13`, `0.13.x`, `>=0.13`, `latest`)                                 |
 | `install`         | `true`                                                                                                                          | install the dependencies: `uv sync --locked`, or `pip install -r` each of `requirements` |
 | `groups`          | `[]`                                                                                                                            | with uv, dependency groups to install too (`--group`), such as `[test]`                  |
 | `extras`          | `[]`                                                                                                                            | with uv, optional dependencies to install too (`--extra`)                                |
@@ -42,7 +42,12 @@ jobs:
 - uv installs exactly what `uv.lock` says, so its hash is enough. pip installs whatever a loose requirement resolves to
   on the day, so every requirement must be pinned with `==` (or `===`): a loose one, a URL, a local path, `-e` or an
   option cigen doesn't know makes the job run every time, and `cigen explain` says which line. Files included with
-  `-r` or `-c` are read the same way and become inputs. pip itself is the one the Python release bundles.
+  `-r` or `-c` are read the same way and become inputs. Pinned means the complete set, every package's own
+  dependencies too, as `pip-compile` or `uv pip compile` write it: the module installs with `--no-deps`, so pip adds
+  nothing the files don't pin, and then runs `pip check`, which fails the job when they aren't complete. pip itself is
+  the one the Python release bundles.
+- uv's `required-version` is read where uv reads it: the nearest `uv.toml`, or `pyproject.toml` with a `[tool.uv]`
+  table, in `path` or a folder above it.
 
 ## What it adds to a job
 
@@ -69,7 +74,9 @@ The module adds `pyproject.toml`, `uv.lock`, `uv.toml`, `setup.cfg`, `setup.py`,
 }`). A path dependency outside the repository is an error. Its resolved parameters, its steps and the Python and uv
 releases its versions resolve to go into the job's hash.
 
-Not covered: the code of path dependencies (only their metadata are inputs), and pip settings outside the repository
+Not covered: the code of path dependencies (only their metadata are inputs), build backends (`hatchling`,
+`setuptools`: neither `uv.lock` nor a requirements file pins what builds the project itself or an sdist, so uv and pip
+take the newest), and pip settings outside the repository
 (`pip.conf`, `PIP_*` variables the job sets in its `env:` are in its hash). Declare those in the job's `inputs`.
 `cigen replay` hashes the Python and uv versions by name, without resolving them: Python's manifest has no release
 dates.

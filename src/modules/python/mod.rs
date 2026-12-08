@@ -36,7 +36,7 @@ pub const SPEC: ModuleSpec = ModuleSpec {
         },
         Parameter {
             name: "uv_version",
-            default: "`required-version` in `uv.toml` or `[tool.uv]`, else `latest`",
+            default: "`required-version` in the nearest `uv.toml` or `[tool.uv]`, else `latest`",
             meaning: "the uv version (`0.13.13`, `0.13.x`, `>=0.13`, `latest`)",
         },
         Parameter {

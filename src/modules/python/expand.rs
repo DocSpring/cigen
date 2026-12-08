@@ -174,7 +174,18 @@ impl Python {
     fn lock_files(&self) -> String {
         let files: Vec<String> = match self.manager {
             Manager::Uv => vec![crate::modules::in_path(&self.path, "uv.lock")],
-            Manager::Pip => self.requirements.clone(),
+            // Every file pip reads, the `-r` and `-c` files included.
+            Manager::Pip => {
+                let mut files = self.requirements.clone();
+                files.extend(
+                    self.also
+                        .iter()
+                        .map(|file| file.trim_start_matches('/').to_string()),
+                );
+                files.sort();
+                files.dedup();
+                files
+            }
         };
         files
             .iter()
@@ -196,7 +207,10 @@ impl Python {
                 command
             }
             Manager::Pip => {
-                let mut command = "python -m pip install".to_string();
+                // Exactly the hashed set: pip would otherwise add each package's own dependencies at
+                // whatever the index has that day, which no file pins. `pip check` fails the job
+                // when the files aren't the complete set (`pip-compile` output).
+                let mut command = "python -m pip install --no-deps".to_string();
                 for file in &self.requirements {
                     let relative = match self.path.as_str() {
                         "." => file.as_str(),
@@ -206,6 +220,7 @@ impl Python {
                     };
                     command.push_str(&format!(" -r {relative}"));
                 }
+                command.push_str(" && python -m pip check");
                 command
             }
         }

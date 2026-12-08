@@ -66,13 +66,14 @@ fn pip_installs_from_requirements_and_reruns_when_they_change() {
     let _indexes = indexes(&mut sim);
     let first = repo.commit("initial");
     let run = sim.run(WORKFLOW, &push(&first)).unwrap();
+    // Exactly the hashed set (#462's review): `--no-deps`, so pip adds no dependency the files
+    // don't pin, and `pip check`, which fails the job when they aren't the complete set.
+    let log = &run.job("test").step(INSTALL).log;
     assert!(
-        run.job("test")
-            .step(INSTALL)
-            .log
-            .contains("pip install -r requirements.txt"),
+        log.contains("pip install --no-deps -r requirements.txt"),
         "{run}"
     );
+    assert!(log.contains("python -m pip check"), "{run}");
     assert!(!tests_ran(&sim.run(WORKFLOW, &push(&first)).unwrap()));
     for (path, contents) in [
         ("requirements.txt", "pytest==8.3.5\n"),

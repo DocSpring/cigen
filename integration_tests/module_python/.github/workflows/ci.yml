@@ -27,7 +27,7 @@ jobs:
         cigen hash \
           --job api \
           --base-dir . \
-          --modules-digest 8b3de3d44a7fd79e \
+          --modules-digest 25cd3b5e17acb205 \
           --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json" \
           --output job_hash \
           --cache "${RUNNER_TEMP:-/tmp}/cigen/file-hashes.json"
@@ -66,7 +66,7 @@ jobs:
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
     - name: Install Python dependencies
       run: |
-        cd api && python -m pip install -r requirements.txt
+        cd api && python -m pip install --no-deps -r requirements.txt && python -m pip check
       shell: bash
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
     - name: Save Python downloads

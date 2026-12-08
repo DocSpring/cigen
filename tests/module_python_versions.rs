@@ -134,3 +134,40 @@ fn an_ignored_file_never_picks_the_manager_or_the_version() {
         "{workflow}"
     );
 }
+
+/// uv finds its settings in `path` or the nearest folder above it, as cigen must, or it would
+/// install a uv that `uv sync` refuses (#462's review): a root `uv.toml` pins uv for `path: app`.
+#[test]
+fn uvs_required_version_in_a_folder_above_path_picks_uv() {
+    let repo = FixtureRepo::new();
+    repo.write(".cigen/config.yml", "provider: github\n")
+        .write(".cigen/workflows/ci/jobs/test.yml", &job(": { path: app }"))
+        .write(
+            "app/pyproject.toml",
+            "[project]\nname = \"demo\"\nversion = \"0.1.0\"\nrequires-python = \">=3.12\"\n",
+        )
+        .write("app/uv.lock", "version = 1\nrequires-python = \">=3.12\"\n")
+        .write("app/.python-version", "3.12\n")
+        .write("uv.toml", "required-version = \"==0.12.9\"\n")
+        .write("src/demo/__init__.py", "ONE = 1\n");
+    repo.generate();
+    repo.commit("initial");
+    let python = tempfile::tempdir().unwrap();
+    let uv = tempfile::tempdir().unwrap();
+    publish_python(python.path(), &["3.13.1", "3.12.8"]);
+    publish_uv(uv.path(), &["0.13.13", "0.12.9"]);
+    let mut command = support::cigen();
+    command.current_dir(repo.path()).args(["explain", "test"]);
+    for (name, value) in index_env(python.path(), uv.path()) {
+        command.env(name, value);
+    }
+    let output = command.output().unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let text = String::from_utf8(output.stdout).unwrap();
+    assert!(text.contains("0.12.9"), "{text}");
+    assert!(!text.contains("0.13.13"), "{text}");
+    // A `pyproject.toml` with no `[tool.uv]` between them doesn't stop the search.
+    moves("the root uv.toml", &repo, &|repo| {
+        repo.write("uv.toml", "required-version = \"==0.13.13\"\n");
+    });
+}

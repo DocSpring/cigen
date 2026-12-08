@@ -535,7 +535,7 @@ workflows:
 | ----------------- | ------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
 | `version`         | what `.python-version` in `path` or the nearest folder above it says, else `requires-python` in `pyproject.toml`, else an error | a Python version (`3.12`, `3.12.8`) or a PEP 440 specifier (`>=3.12`)   |
 | `package_manager` | `uv` with a `uv.lock` in `path`, else `pip` with a `requirements.txt`                                                           | `uv` or `pip`                                                           |
-| `uv_version`      | `required-version` in `uv.toml` or `[tool.uv]`, else `latest`                                                                   | the uv version (`0.13.13`, `0.13.x`, `>=0.13`, `latest`)                |
+| `uv_version`      | `required-version` in the nearest `uv.toml` or `[tool.uv]`, else `latest`                                                       | the uv version (`0.13.13`, `0.13.x`, `>=0.13`, `latest`)                |
 | `install`         | `true`                                                                                                                          | install the dependencies                                                |
 | `groups`          | `[]`                                                                                                                            | with uv, dependency groups to install too (`--group`), such as `[test]` |
 | `extras`          | `[]`                                                                                                                            | with uv, optional dependencies to install too (`--extra`)               |
@@ -552,7 +552,10 @@ module's is; setup-python's and setup-uv's own caches stay off.
 
 uv installs exactly what `uv.lock` says. pip installs what a loose requirement resolves to on the day, so with pip every
 requirement must be pinned with `==`: a loose one, a URL, a local path or `-e` makes the job run every time, and
-`cigen explain` names the line. `pyproject.toml`, `uv.lock`, `uv.toml`, `setup.cfg`, `setup.py`, `requirements*.txt` and
+`cigen explain` names the line. Pinned means the complete set, as `pip-compile` or `uv pip compile` write it: the module
+installs with `--no-deps` and then runs `pip check`, which fails the job when a dependency isn't pinned. Build
+backends (`hatchling`, `setuptools`) aren't pinned by either manager, so a new release of one doesn't rerun the job.
+`pyproject.toml`, `uv.lock`, `uv.toml`, `setup.cfg`, `setup.py`, `requirements*.txt` and
 `.python-version` in `path` and each folder above it are inputs, with the files a requirements file includes and the
 metadata of `uv.lock`'s path dependencies. Prereleases, PyPy and free-threaded builds (`3.13t`) are refused for now.
 Its full reference is

@@ -2,8 +2,8 @@
 //!
 //! - Python: `version:`, else `.python-version` in `path` or the nearest folder above it (its
 //!   first line, as pyenv and uv read it), else `requires-python` in `path`'s `pyproject.toml`.
-//! - uv: `uv_version:`, else `required-version` in `path`'s `uv.toml` or its `pyproject.toml`'s
-//!   `[tool.uv]` (which setup-uv reads too), else `latest`.
+//! - uv: `uv_version:`, else `required-version` in the nearest `uv.toml` or `pyproject.toml`
+//!   `[tool.uv]` in `path` or a folder above it (as uv finds its settings), else `latest`.
 //! - The package manager: `package_manager:`, else uv with a `uv.lock` in `path`, else pip with a
 //!   `requirements.txt`.
 //!
@@ -111,34 +111,36 @@ pub(super) fn uv(root: &Path, path: &str, given: Option<&str>) -> Result<Version
     Ok(version)
 }
 
-/// `required-version` in `path`'s `uv.toml`, else in its `pyproject.toml`'s `[tool.uv]`.
+/// `required-version` in uv's settings, found as uv finds them: in `path` or the nearest folder
+/// above it that has a `uv.toml` or a `pyproject.toml` with a `[tool.uv]` table (a `uv.toml`
+/// wins in its folder).
 fn required_uv(root: &Path, path: &str) -> Result<Option<Version>> {
-    let uv_toml = in_path(path, "uv.toml");
-    if let Some(table) = read_toml(root, &uv_toml)? {
-        // uv reads `uv.toml` instead of `[tool.uv]` when both are there.
-        return Ok(table
+    let required = |table: &toml::Table, file: &str| {
+        table
             .get("required-version")
             .and_then(toml::Value::as_str)
             .map(|spec| Version {
-                source: format!("`required-version` in `{uv_toml}`"),
+                source: format!("`required-version` in `{file}`"),
                 spec: spec.trim().to_string(),
                 file: None,
-            }));
-    }
-    let pyproject = in_path(path, "pyproject.toml");
-    let Some(table) = read_toml(root, &pyproject)? else {
-        return Ok(None);
+            })
     };
-    Ok(table
-        .get("tool")
-        .and_then(|tool| tool.get("uv"))
-        .and_then(|uv| uv.get("required-version"))
-        .and_then(toml::Value::as_str)
-        .map(|spec| Version {
-            source: format!("`required-version` in `{pyproject}`"),
-            spec: spec.trim().to_string(),
-            file: None,
-        }))
+    for dir in paths::dirs_up(path) {
+        let uv_toml = in_path(&dir, "uv.toml");
+        if let Some(table) = read_toml(root, &uv_toml)? {
+            return Ok(required(&table, &uv_toml));
+        }
+        let pyproject = in_path(&dir, "pyproject.toml");
+        if let Some(table) = read_toml(root, &pyproject)?
+            && let Some(uv) = table
+                .get("tool")
+                .and_then(|tool| tool.get("uv"))
+                .and_then(toml::Value::as_table)
+        {
+            return Ok(required(uv, &pyproject));
+        }
+    }
+    Ok(None)
 }
 
 fn read_toml(root: &Path, file: &str) -> Result<Option<toml::Table>> {
@@ -184,7 +186,7 @@ pub(super) fn manager(root: &Path, path: &str, given: Option<&str>) -> Result<Ma
     match crate::modules::in_unchecked_submodule(root, path) {
         Some(error) => Err(error),
         None => bail!(
-            "there's no `uv.lock` or `requirements.txt` in `{path}`, so cigen can't tell what installs the dependencies; commit one, set `path:` to the directory that has it, or set `install: false`"
+            "there's no `uv.lock` or `requirements.txt` in `{path}`, so cigen can't tell what installs the dependencies; commit one, set `path:` to the directory that has it, set `package_manager: pip` with `requirements:` naming your files, or set `install: false`"
         ),
     }
 }
