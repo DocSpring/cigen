@@ -17,6 +17,7 @@ use std::path::Path;
 
 mod action_pins;
 mod declared;
+mod derive;
 mod floating_pins;
 mod job_json;
 mod needed;
@@ -161,29 +162,7 @@ impl<'a, 'f> JobHasher<'a, 'f> {
             github_entry,
             pipeline: pipeline_values.clone(),
         };
-        let derived = super::floating::with_image_context(context, || {
-            inputs::derive(config, job_id, base_dir)
-        });
-        // A file planning needs that git can't give (a blob a partial clone couldn't fetch, a
-        // link loop) makes the hash a value used once: the job runs, never skips on a guess.
-        let mut derived = match derived {
-            Err(error) if crate::tree::is_unreadable(&error) => {
-                let mut derived = inputs::Derived::default();
-                derived
-                    .floating
-                    .push(super::floating::FloatingPin::unhashable(format!(
-                        "{error:#}"
-                    )));
-                derived
-            }
-            derived => derived?,
-        };
-        // On GitHub Actions, a tree that isn't `$GITHUB_SHA`'s makes the hash a value used once.
-        if let Some(problem) = crate::checkout_guard::problem(base_dir) {
-            derived
-                .floating
-                .push(super::floating::FloatingPin::unhashable(problem));
-        }
+        let derived = derive::derived(config, job_id, base_dir, context)?;
         super::derived_config::update(&mut hasher, &derived.config);
         let derived_files: Vec<std::path::PathBuf> =
             derived.files.iter().map(std::path::PathBuf::from).collect();

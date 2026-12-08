@@ -71,6 +71,15 @@ fn is_fetch(call: &[String]) -> bool {
 /// Hashes the clone with the fake git first on `PATH` and `token` set (or not), twice; returns
 /// both hashes and every git call.
 fn hash_with_fake_git(clone: &Path, token: Option<&str>) -> (String, String, Vec<Vec<String>>) {
+    hash_with_fake_git_env(clone, token, &[])
+}
+
+/// [`hash_with_fake_git`], with `extra` set in cigen's environment.
+fn hash_with_fake_git_env(
+    clone: &Path,
+    token: Option<&str>,
+    extra: &[(&str, &str)],
+) -> (String, String, Vec<Vec<String>>) {
     let bin = tempfile::tempdir().unwrap();
     let log = bin.path().join("git.log");
     let real = String::from_utf8(
@@ -93,7 +102,8 @@ fn hash_with_fake_git(clone: &Path, token: Option<&str>) -> (String, String, Vec
             .current_dir(clone)
             .args(["hash", "--job", "test"])
             .env("PATH", &path)
-            .env_remove("CIGEN_CHECKOUT_TOKEN");
+            .env_remove("CIGEN_CHECKOUT_TOKEN")
+            .envs(extra.iter().copied());
         if let Some(token) = token {
             command.env("CIGEN_CHECKOUT_TOKEN", token);
         }
@@ -230,6 +240,56 @@ fn no_git_cigen_runs_fetches_lazily_or_sees_the_token() {
                 .iter()
                 .any(|line| line.starts_with("ENV CIGEN_CHECKOUT_TOKEN=")),
             "{call:#?}"
+        );
+    }
+}
+
+/// A `GIT_CONFIG_COUNT` the environment already has (a CI step's `safe.directory`) is kept: the
+/// token's header goes in the next slot.
+#[test]
+fn the_token_goes_after_config_the_environment_already_has() {
+    let origin = origin();
+    let clone = PartialClone::new(&origin, &["/.cigen/", "/src/"], true);
+    git(
+        &clone.path(),
+        &[
+            "remote",
+            "set-url",
+            "origin",
+            "https://example.invalid/acme/app.git",
+        ],
+    );
+    let extra = [
+        ("GIT_CONFIG_COUNT", "1"),
+        ("GIT_CONFIG_KEY_0", "safe.directory"),
+        ("GIT_CONFIG_VALUE_0", "*"),
+    ];
+    let (_, _, calls) = hash_with_fake_git_env(&clone.path(), Some(TOKEN), &extra);
+    let with_token: Vec<&Vec<String>> = calls
+        .iter()
+        .filter(|call| {
+            is_fetch(call)
+                && call
+                    .iter()
+                    .any(|line| line.starts_with("ENV GIT_CONFIG_KEY_1="))
+        })
+        .collect();
+    assert!(!with_token.is_empty(), "{calls:#?}");
+    for fetch in with_token {
+        assert!(
+            fetch.contains(&"ENV GIT_CONFIG_COUNT=2".to_string()),
+            "{fetch:#?}"
+        );
+        assert!(
+            fetch.contains(&"ENV GIT_CONFIG_KEY_0=safe.directory".to_string()),
+            "{fetch:#?}"
+        );
+        assert!(
+            fetch.contains(
+                &"ENV GIT_CONFIG_KEY_1=http.https://example.invalid/acme/app.git.extraheader"
+                    .to_string()
+            ),
+            "{fetch:#?}"
         );
     }
 }

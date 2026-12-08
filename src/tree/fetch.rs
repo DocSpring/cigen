@@ -7,9 +7,9 @@
 //! - to an `https://` remote (never `http://`, ssh or a path);
 //! - scoped to that remote's exact URL (`http.<url>.extraheader`), with redirects off, so no
 //!   other host gets it;
-//! - through `GIT_CONFIG_COUNT`, `GIT_CONFIG_KEY_0` and `GIT_CONFIG_VALUE_0` in that one git's
-//!   environment: never on its command line, where other users could read it, and never
-//!   written to `.git/config`.
+//! - through `GIT_CONFIG_COUNT` and the next `GIT_CONFIG_KEY_<n>` and `GIT_CONFIG_VALUE_<n>`
+//!   in that one git's environment: never on its command line, where other users could read
+//!   it, and never written to `.git/config`.
 
 use base64::Engine;
 use std::collections::{BTreeMap, BTreeSet};
@@ -24,28 +24,41 @@ static FAILED: Mutex<BTreeMap<(PathBuf, String), String>> = Mutex::new(BTreeMap:
 /// The variable that holds a token for the fetch, when the checkout left none.
 pub const TOKEN_VAR: &str = "CIGEN_CHECKOUT_TOKEN";
 
-/// Fetches the blob `oid` into the repository at `top`, or says why it couldn't.
-pub fn fetch(top: &Path, oid: &str) -> Result<(), String> {
+/// How many blobs one `git fetch` names, so its command line stays well inside the system's limit.
+const PER_FETCH: usize = 1000;
+
+/// Fetches the blobs `oids` into the repository at `top`, in as few fetches as the command line
+/// allows, or says why it couldn't. A blob whose fetch failed earlier in this process isn't
+/// tried again.
+pub fn fetch(top: &Path, oids: &[String]) -> Result<(), String> {
     let remote = promisor(top)?;
-    let key = (top.to_path_buf(), oid.to_string());
-    if let Some(why) = FAILED
-        .lock()
-        .map_err(|_| "a fetch panicked".to_string())?
-        .get(&key)
+    let mut earlier = None;
+    let mut wanted = Vec::new();
     {
-        return Err(why.clone());
+        let failed = FAILED.lock().map_err(|_| "a fetch panicked".to_string())?;
+        for oid in oids {
+            match failed.get(&(top.to_path_buf(), oid.clone())) {
+                Some(why) => earlier = Some(why.clone()),
+                None => wanted.push(oid.as_str()),
+            }
+        }
     }
-    let result = attempt(top, &remote, oid);
-    if let Err(why) = &result
-        && let Ok(mut failed) = FAILED.lock()
-    {
-        failed.insert(key, why.clone());
+    let mut result = earlier.map_or(Ok(()), Err);
+    for chunk in wanted.chunks(PER_FETCH) {
+        if let Err(why) = attempt(top, &remote, chunk) {
+            if let Ok(mut failed) = FAILED.lock() {
+                for oid in chunk {
+                    failed.insert((top.to_path_buf(), oid.to_string()), why.clone());
+                }
+            }
+            result = Err(why);
+        }
     }
     result
 }
 
-fn attempt(top: &Path, remote: &str, oid: &str) -> Result<(), String> {
-    let first = run(top, remote, oid, None)?;
+fn attempt(top: &Path, remote: &str, oids: &[&str]) -> Result<(), String> {
+    let first = run(top, remote, oids, None)?;
     let Some(failed) = first else {
         return Ok(());
     };
@@ -66,7 +79,7 @@ fn attempt(top: &Path, remote: &str, oid: &str) -> Result<(), String> {
              an https:// remote, not `{url}`"
         ));
     };
-    match run(top, remote, oid, Some((&scope, &token)))? {
+    match run(top, remote, oids, Some((&scope, &token)))? {
         None => Ok(()),
         Some(failed) => Err(format!(
             "fetching its blob from `{remote}` failed, with `{TOKEN_VAR}` too ({failed})"
@@ -159,12 +172,14 @@ pub fn https_scope(url: &str) -> Option<String> {
     Some(scope)
 }
 
-/// One `git fetch` of `oid` from `remote`: `None` when it worked, else its error. With `auth`
-/// (scope, token), the token goes in as that scope's extra header, in the environment only.
+/// One `git fetch` of `oids` from `remote`: `None` when it worked, else its error. With `auth`
+/// (scope, token), the token goes in as that scope's extra header, in the environment only,
+/// after any `GIT_CONFIG_COUNT` entries the environment already has (a CI step's
+/// `safe.directory`), which it keeps.
 fn run(
     top: &Path,
     remote: &str,
-    oid: &str,
+    oids: &[&str],
     auth: Option<(&str, &str)>,
 ) -> Result<Option<String>, String> {
     let mut command = crate::git::command(top);
@@ -180,19 +195,26 @@ fn run(
             "--filter=blob:none",
             "--",
             remote,
-            oid,
         ])
+        .args(oids)
         // Never ask a person for a password: there's nobody to answer in CI.
         .env("GIT_TERMINAL_PROMPT", "0")
         .env("LC_ALL", "C");
     if let Some((scope, token)) = auth {
         let basic =
             base64::engine::general_purpose::STANDARD.encode(format!("x-access-token:{token}"));
+        let at: usize = std::env::var("GIT_CONFIG_COUNT")
+            .ok()
+            .and_then(|count| count.trim().parse().ok())
+            .unwrap_or(0);
         command
-            .env("GIT_CONFIG_COUNT", "1")
-            .env("GIT_CONFIG_KEY_0", format!("http.{scope}.extraheader"))
+            .env("GIT_CONFIG_COUNT", (at + 1).to_string())
             .env(
-                "GIT_CONFIG_VALUE_0",
+                format!("GIT_CONFIG_KEY_{at}"),
+                format!("http.{scope}.extraheader"),
+            )
+            .env(
+                format!("GIT_CONFIG_VALUE_{at}"),
                 format!("AUTHORIZATION: basic {basic}"),
             );
     }

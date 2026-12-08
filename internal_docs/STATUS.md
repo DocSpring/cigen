@@ -562,25 +562,37 @@ What the code does today, checked against the code in December 2026. Where cigen
   or a negated pattern; an untracked, unignored file a step names does; a nested repository; a local action's
   ignored and deleted files).
   A skip-worktree file absent from disk is read from git (PR 2b, `src/tree/blobs.rs`): its mode and blob from the
-  index (`ls-files -s`), its bytes from `cat-file`; a link (120000) is read and followed, through other absent entries
-  too, at most 40 links (`MAX_LINKS`); a gitlink isn't a file. A blob a partial clone lacks is fetched
-  (`src/tree/fetch.rs`), one `git fetch --filter=blob:none <promisor> <oid>` per blob, from the one remote with
-  `remote.<name>.promisor` or `partialclonefilter` (none or several is an error), with
-  `-c http.followRedirects=false` and `GIT_TERMINAL_PROMPT=0`: first with git's own credentials, then, if
-  `CIGEN_CHECKOUT_TOKEN` is set and the remote is `https://`, with it as `http.<the remote's normalised
-URL>.extraheader` through `GIT_CONFIG_COUNT`/`KEY_0`/`VALUE_0` only (never argv, never `.git/config`). Every other
-  git cigen runs sets `GIT_NO_LAZY_FETCH=1` and drops `CIGEN_CHECKOUT_TOKEN` (`crate::git::command`); replay's
-  checkouts drop `GIT_NO_LAZY_FETCH`, as checking an old commit out in a partial clone needs blobs. A file git can't
-  give (a blob still missing, a loop, a link out of the repository) is a `tree::Unreadable` error, which the hasher
-  turns into a value used once, so the job runs; any other failed read (git failing) fails the hash when a module
-  asks, and makes it a value used once when a step's text asks. A link a sparse checkout left off the disk is
-  followed for reads, but hashing still hashes only regular files left out (a left-out link as an input fails the
-  hash, as before). Tests: `tests/tree_blobs.rs` (a blobless clone hashes as a full checkout and fetches only the blob
-  it reads; a full sparse clone reads without the network; a left-out file changing between commits moves the hash; a
-  fetch that can't succeed makes the hash a value used once; promisor rules; links and a loop) and
-  `tests/tree_blobs_token.rs` (a fake git: the token only in `GIT_CONFIG_VALUE_0`, scoped to the exact URL, redirects
-  off, git's credentials tried first, never sent to a non-https remote, never in `.git/config`; every git call has
-  `GIT_NO_LAZY_FETCH=1` and no token variable).
+  index, read once per repository while the index file is unchanged (`src/tree/index.rs`, `ls-files -s -v`), its
+  bytes from one `cat-file --batch` and kept by object ID for the process (`src/tree/objects.rs`); a link (120000) is
+  read and followed, through other absent entries too, at most 40 links (`MAX_LINKS`); a gitlink isn't a file, and a
+  path with a merge conflict is unreadable. A tracked link on disk whose target the checkout left out is followed the
+  same way, for reads and for hashing (`hashing/links.rs` digests the target's bytes from git). Blobs a partial clone
+  lacks are fetched in one `git fetch --filter=blob:none <promisor> <oid>...` (`src/tree/fetch.rs`, 1000 IDs a
+  fetch): `tree::prefetch` takes every manifest a node workspace reads (and nested `.yarnrc.yml` files) in one batch,
+  and a single read fetches its own. The promisor is the one remote with `remote.<name>.promisor` or
+  `partialclonefilter` (none or several is an error); the fetch runs with `-c http.followRedirects=false` and
+  `GIT_TERMINAL_PROMPT=0`, first with git's own credentials, then, if `CIGEN_CHECKOUT_TOKEN` is set and the remote is
+  `https://`, with it as `http.<the remote's normalised URL>.extraheader` through `GIT_CONFIG_COUNT` and the next
+  `GIT_CONFIG_KEY_<n>`/`VALUE_<n>` only (never argv, never `.git/config`, keeping entries the environment has).
+  Every other git cigen runs sets `GIT_NO_LAZY_FETCH=1` and drops `CIGEN_CHECKOUT_TOKEN` (`crate::git::command`);
+  replay's checkouts drop `GIT_NO_LAZY_FETCH`, as checking an old commit out in a partial clone needs blobs.
+  Attributes: before hashing, every `.gitattributes` the checkout left out is fetched
+  (`tree::left_out_attributes`), so `check-attr` reads it from the index; one that can't be fetched fails the hash.
+  `git hash-object` ignores a left-out one, so it then runs with `--attr-source=HEAD`, after `diff-index` shows every
+  `.gitattributes` is `HEAD`'s (else the hash fails). A step-named script is read through the tree with a size cap
+  (`tree::read_at_most`), so a left-out one still adds its toolchains. A file git can't give (a blob still missing, a
+  loop, a link out of the repository) is a `tree::Unreadable` error, which the hasher turns into a value used once,
+  so the job runs; any other failed read (git failing) fails the hash when a module asks, and makes it a value used
+  once when a step's text asks. Hashing hashes only regular files left out: a left-out link among a job's inputs
+  fails the hash, and a local action outside the sparse set whose steps use `$GITHUB_ACTION_PATH` can't be placed,
+  so the hash is a value used once; either way the job runs. Tests: `tests/tree_blobs.rs` (a blobless clone hashes
+  as a full checkout and fetches only the blob it reads; a full sparse clone reads without the network; a left-out
+  file changing between commits moves the hash; a fetch that can't succeed makes the hash a value used once;
+  promisor rules; links and a loop), `tests/tree_blobs_review.rs` (a left-out script's toolchains, a left-out
+  `.gitattributes` eol change, kept links to left-out targets, a 200-member workspace in one fetch) and
+  `tests/tree_blobs_token.rs` (a fake git: the token only in the environment, scoped to the exact URL, after any
+  existing `GIT_CONFIG_COUNT` entries, redirects off, git's credentials tried first, never sent to a non-https
+  remote, never in `.git/config`; every git call has `GIT_NO_LAZY_FETCH=1` and no token variable).
 - **Submodules** (`src/hashing/files.rs`): `git ls-files` lists a submodule as one entry, its gitlink, and it hashes
   by the commit the index pins it to (`git ls-files -s`, mode 160000), checked out, empty or gone; nothing inside it
   counts. A listed directory that isn't a gitlink fails with that message. A glob that could match a path inside a

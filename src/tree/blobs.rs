@@ -48,7 +48,7 @@ pub fn is_unreadable(error: &anyhow::Error) -> bool {
     error.chain().any(|cause| cause.is::<Unreadable>())
 }
 
-fn unreadable(path: &str, why: impl Into<String>) -> anyhow::Error {
+pub(super) fn unreadable(path: &str, why: impl Into<String>) -> anyhow::Error {
     Unreadable {
         path: path.to_string(),
         why: why.into(),
@@ -67,25 +67,34 @@ pub enum Absent {
 }
 
 /// `rel` (relative to `dir`, a directory inside the work tree whose top level is `top`), read
-/// from git and followed through links.
-pub fn absent(top: &Path, dir: &Path, rel: &Path) -> Result<Absent> {
+/// from git and followed through links. The start is off the disk (skip-worktree), or a tracked
+/// link on disk whose target isn't (`from_link`): either way the index says where it leads.
+pub fn absent(top: &Path, dir: &Path, rel: &Path, from_link: bool) -> Result<Absent> {
     let start = top_relative(top, &dir.join(rel))
         .with_context(|| format!("`{}` isn't inside the repository", rel.display()))?;
     let shown = rel.display().to_string();
+    let records = super::index::records(top)?;
     let mut path = start;
-    for _ in 0..=MAX_LINKS {
+    for hop in 0..=MAX_LINKS {
         let full = top.join(&path);
-        // tree: whether a link's target is on disk (the start never is)
-        if full.symlink_metadata().is_ok() {
+        // tree: whether a link's target is on disk (the start is a link, or absent)
+        if !(hop == 0 && from_link) && full.symlink_metadata().is_ok() {
             return Ok(Absent::OnDisk(path));
         }
-        let Some((mode, oid)) = index_entry(top, &path)? else {
+        let name = path.to_str().context("a path that isn't UTF-8")?;
+        let Some(record) = records.get(name) else {
             return Ok(Absent::NotFile);
         };
-        match mode.as_str() {
-            "100644" | "100755" => return Ok(Absent::File(oid)),
+        if record.conflicted {
+            return Err(unreadable(
+                &shown,
+                "it has a merge conflict, so no one version of it is the commit's",
+            ));
+        }
+        match record.mode.as_str() {
+            "100644" | "100755" => return Ok(Absent::File(record.oid.clone())),
             "120000" => {
-                let target = blob(top, &oid, &shown)?;
+                let target = read(top, &record.oid, &shown)?;
                 let target = String::from_utf8(target)
                     .map_err(|_| unreadable(&shown, "it's a link whose target isn't UTF-8"))?;
                 let parent = path.parent().unwrap_or(Path::new("")).to_path_buf();
@@ -123,63 +132,27 @@ fn top_relative(top: &Path, path: &Path) -> Option<PathBuf> {
     Some(parts.iter().collect())
 }
 
-/// The index's mode and object ID for `path` (relative to `top`), or `None` if it's untracked.
-fn index_entry(top: &Path, path: &Path) -> Result<Option<(String, String)>> {
-    let name = path.to_str().context("a path that isn't UTF-8")?;
-    let output = crate::git::command(top)
-        .args(["ls-files", "-s", "-z", "--"])
-        .arg(format!(":(literal){name}"))
-        .env("LC_ALL", "C")
-        .output()
-        .context("running git ls-files -s")?;
-    if !output.status.success() {
-        bail!(
-            "git ls-files -s failed for `{name}`: {}",
-            String::from_utf8_lossy(&output.stderr).trim()
-        );
-    }
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    for record in stdout.split('\0') {
-        // `<mode> <oid> <stage>\t<path>`
-        let Some((meta, listed)) = record.split_once('\t') else {
-            continue;
-        };
-        if listed != name {
-            continue;
-        }
-        let mut fields = meta.split(' ');
-        if let (Some(mode), Some(oid)) = (fields.next(), fields.next()) {
-            return Ok(Some((mode.to_string(), oid.to_string())));
-        }
-    }
-    Ok(None)
-}
-
 /// The blob `oid`'s bytes: from the object store, else after one fetch from the promisor
-/// remote. `shown` names the file in errors.
+/// remote (with every other blob [`super::prefetch`] was asked for). `shown` names the file in
+/// errors.
 pub fn read(top: &Path, oid: &str, shown: &str) -> Result<Vec<u8>> {
-    blob(top, oid, shown)
-}
-
-fn blob(top: &Path, oid: &str, shown: &str) -> Result<Vec<u8>> {
-    if let Some(bytes) = cat_file(top, oid)? {
-        return Ok(bytes);
+    if let Some(bytes) = super::objects::kept(top, oid) {
+        return Ok(bytes.to_vec());
     }
-    super::fetch::fetch(top, oid).map_err(|why| unreadable(shown, why))?;
-    cat_file(top, oid)?.ok_or_else(|| {
-        unreadable(
-            shown,
-            format!("its blob {oid} is still missing after fetching it from the promisor remote"),
-        )
-    })
-}
-
-/// `git cat-file blob <oid>` with lazy fetching off: the bytes, or `None` when the object
-/// store doesn't have it.
-fn cat_file(top: &Path, oid: &str) -> Result<Option<Vec<u8>>> {
+    let missing = super::objects::load(top, &std::collections::BTreeSet::from([oid.to_string()]))?;
+    if let Some(why) = missing.get(oid) {
+        return Err(unreadable(shown, why.clone()));
+    }
+    if let Some(bytes) = super::objects::kept(top, oid) {
+        return Ok(bytes.to_vec());
+    }
+    // Past what the process keeps: read it on its own.
     let output = crate::git::command(top)
         .args(["cat-file", "blob", oid])
         .output()
         .context("running git cat-file")?;
-    Ok(output.status.success().then_some(output.stdout))
+    if !output.status.success() {
+        bail!("git cat-file blob {oid} failed for `{shown}`");
+    }
+    Ok(output.stdout)
 }
