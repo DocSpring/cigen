@@ -662,8 +662,10 @@ What the code does today, checked against the code in December 2026. Where cigen
     targets, and caches with `Swatinem/rust-cache` (GitHub) or `restore_cache`/`save_cache` (CircleCI). The install
     step then runs `rustc`, `cargo` and the requested components' tools; if the install or one of them fails (a
     partial toolchain on the runner image), it uninstalls the toolchain, installs it once more, and fails clearly if
-    that fails too. It adds
-    every tracked `Cargo.toml` under `path`, and `Cargo.toml`, `Cargo.lock`, the toolchain files and
+    that fails too. A job's `toolchain:` beside a toolchain file wins for that job (#447): the step installs that
+    channel and sets `RUSTUP_TOOLCHAIN` (`$GITHUB_ENV`, CircleCI's `$BASH_ENV`), which rustup reads before the file,
+    and the module's resolved settings name the file it overrides (only then, so other jobs' hashes don't move). It
+    adds every tracked `Cargo.toml` under `path`, and `Cargo.toml`, `Cargo.lock`, the toolchain files and
     `.cargo/config.toml` in `path` and each directory above it, and the same files at any depth under `path` (a nested
     workspace such as a fuzz crate reads its own), to the job's inputs. A floating toolchain (the default `stable`
     included) is resolved when hashing (see derived inputs).

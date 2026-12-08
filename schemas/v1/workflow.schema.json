@@ -542,7 +542,7 @@
                   "description": "targets to add, such as `[x86_64-unknown-linux-musl]` (default: `[]`)"
                 },
                 "toolchain": {
-                  "description": "a channel or version; setting it when a toolchain file exists is an error (default: what `rust-toolchain.toml` or `rust-toolchain` names, else `stable`)"
+                  "description": "a channel or version; with a toolchain file, this job uses it instead (`RUSTUP_TOOLCHAIN`) (default: what `rust-toolchain.toml` or `rust-toolchain` names, else `stable`)"
                 }
               },
               "additionalProperties": false

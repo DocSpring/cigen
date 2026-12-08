@@ -14,16 +14,19 @@ jobs:
 
 ## Parameters
 
-| Parameter    | Default                                                             | Meaning                                                                   |
-| ------------ | ------------------------------------------------------------------- | ------------------------------------------------------------------------- |
-| `toolchain`  | what `rust-toolchain.toml` or `rust-toolchain` names, else `stable` | a channel or version; setting it when a toolchain file exists is an error |
-| `components` | `[]`                                                                | components to add, such as `[clippy, rustfmt]`                            |
-| `targets`    | `[]`                                                                | targets to add, such as `[x86_64-unknown-linux-musl]`                     |
-| `cache`      | `true`                                                              | cache the cargo registry, git dependencies and `target/`                  |
-| `path`       | `.`                                                                 | the workspace root, where `Cargo.toml` and `Cargo.lock` are               |
+| Parameter    | Default                                                             | Meaning                                                                                    |
+| ------------ | ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| `toolchain`  | what `rust-toolchain.toml` or `rust-toolchain` names, else `stable` | a channel or version; with a toolchain file, this job uses it instead (`RUSTUP_TOOLCHAIN`) |
+| `components` | `[]`                                                                | components to add, such as `[clippy, rustfmt]`                                             |
+| `targets`    | `[]`                                                                | targets to add, such as `[x86_64-unknown-linux-musl]`                                      |
+| `cache`      | `true`                                                              | cache the cargo registry, git dependencies and `target/`                                   |
+| `path`       | `.`                                                                 | the workspace root, where `Cargo.toml` and `Cargo.lock` are                                |
 
 The toolchain file is the one rustup reads: the nearest `rust-toolchain` or `rust-toolchain.toml` in `path` or a
-directory above it, up to the project root. Two files in one directory, or a file and `toolchain:`, are an error.
+directory above it, up to the project root. Two files in one directory are an error. A job's `toolchain:` beside a
+file wins for that job: the install step sets `RUSTUP_TOOLCHAIN`, which rustup reads before any toolchain file, so a
+nightly job for `cargo fmt`'s unstable options can sit beside a pinned stable (`toolchain: nightly`, hashed as the
+nightly's date).
 The file must name a `channel`: without one, rustup uses whatever default toolchain the runner has, which nothing can
 hash, so a file with only `components` (or a custom `path` toolchain) is an error. `rustup toolchain install` keeps a
 channel the runner already has, so the step updates it too: after a stable release the job builds with the release
