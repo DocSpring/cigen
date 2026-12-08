@@ -106,3 +106,26 @@ fn the_message_says_whether_a_change_is_staged() {
     let problem = problem_with(dir.path(), on_actions(&second)).unwrap();
     assert!(problem.contains("(first: `M  a.txt`)"), "{problem}");
 }
+
+/// A skip-worktree file a sparse checkout left off the disk can't differ from the commit, so it
+/// passes; one still on disk could have been edited without `git status` seeing, so it doesn't.
+#[test]
+fn a_skip_worktree_file_passes_only_when_its_off_the_disk() {
+    let (dir, _, second) = repo();
+    let run = |args: &[&str]| {
+        let status = crate::git::command(dir.path()).args(args).status().unwrap();
+        assert!(status.success(), "git {args:?}");
+    };
+    run(&["update-index", "--skip-worktree", "a.txt"]);
+    let on_disk = problem_with(dir.path(), on_actions(&second)).unwrap();
+    assert!(on_disk.contains("not to look at"), "{on_disk}");
+    std::fs::write(dir.path().join("a.txt"), "edited\n").unwrap();
+    assert!(problem_with(dir.path(), on_actions(&second)).is_some());
+    std::fs::remove_file(dir.path().join("a.txt")).unwrap();
+    assert_eq!(problem_with(dir.path(), on_actions(&second)), None);
+    // Assume-unchanged is still refused, on disk or not.
+    run(&["update-index", "--no-skip-worktree", "a.txt"]);
+    run(&["checkout", "--", "a.txt"]);
+    run(&["update-index", "--assume-unchanged", "a.txt"]);
+    assert!(problem_with(dir.path(), on_actions(&second)).is_some());
+}

@@ -27,9 +27,9 @@ fn fixture(flags: &str, jobs: &str) -> FixtureRepo {
 }
 
 fn simulator(repo: &FixtureRepo) -> Simulator {
-    let mut sim = Simulator::new(repo.path()).expect("start mockci");
-    sim.runner_env("CIGEN_RELEASE_URL", &support::release::release_url());
-    sim
+    // Every stand-in, the registry's included: a live lookup of `cimg/base:current` could
+    // time out under load, or the tag move, between two pipelines (#459).
+    support::skip::simulator(repo)
 }
 
 fn push(sha: &str) -> Event {

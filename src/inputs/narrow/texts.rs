@@ -31,16 +31,13 @@ pub fn gather(
         texts.extend(strings.into_iter().map(|text| ("a step".to_string(), text)));
     }
     for file in files {
-        let path = root.join(file);
-        // The size of a file the job's inputs already chose.
-        let small = path
-            .metadata() // tree: see above
-            .is_ok_and(|data| data.is_file() && data.len() <= LARGEST); // tree: see above
-        if !small || file.ends_with("package.json") {
+        if file.ends_with("package.json") {
             continue;
         }
-        // A file that isn't text (an image) has no words; a file git can't give is an error.
-        if let Some(text) = crate::tree::read(root, Path::new(file))?
+        // A file that isn't text (an image) has no words, and one larger than LARGEST isn't a
+        // script; one a sparse checkout left out is read from git, and one git can't give is an
+        // error.
+        if let Some(text) = crate::tree::read_at_most(root, Path::new(file), LARGEST)?
             .and_then(|bytes| String::from_utf8(bytes).ok())
         {
             texts.push((format!("`{file}`"), text));
