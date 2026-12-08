@@ -54,7 +54,15 @@ fn in_base_dir(base_dir: &Path, path: &Path) -> PathBuf {
 /// The config's path from `root`, `/`-separated, as a generated `cigen hash` in CI's checkout of
 /// `root` finds it; `None` when the config isn't inside `root`.
 pub(super) fn config_in_root(config: &Path, root: &Path) -> Option<String> {
-    let config = std::fs::canonicalize(config).ok()?;
+    // The folder that holds it, resolved, and its own name as given: CI's checkout names a
+    // `cigen.yml` that's a symlink by the link's path, wherever it points.
+    let folder = match config.parent() {
+        Some(dir) if !dir.as_os_str().is_empty() => dir,
+        _ => Path::new("."),
+    };
+    let config = std::fs::canonicalize(folder)
+        .ok()?
+        .join(config.file_name()?);
     let root = std::fs::canonicalize(root).ok()?;
     let inside = config.strip_prefix(&root).ok()?;
     let parts: Vec<String> = inside
@@ -98,5 +106,19 @@ mod tests {
             Some("ci/cigen.yml")
         );
         assert_eq!(config_in_root(&dir.path().join("trial.yml"), &repo), None);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_config_that_is_a_symlink_is_named_by_the_link() {
+        let dir = tempfile::tempdir().unwrap();
+        let repo = dir.path().join("repo");
+        std::fs::create_dir_all(&repo).unwrap();
+        std::fs::write(dir.path().join("shared.yml"), "").unwrap();
+        std::os::unix::fs::symlink(dir.path().join("shared.yml"), repo.join("cigen.yml")).unwrap();
+        assert_eq!(
+            config_in_root(&repo.join("cigen.yml"), &repo).as_deref(),
+            Some("cigen.yml")
+        );
     }
 }
