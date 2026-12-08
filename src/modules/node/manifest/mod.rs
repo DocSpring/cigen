@@ -27,6 +27,7 @@ use serde_yaml::Value as Yaml;
 use std::collections::BTreeSet;
 use std::path::Path;
 
+mod links;
 mod members;
 mod refs;
 mod spec;
