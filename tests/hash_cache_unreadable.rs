@@ -34,8 +34,8 @@ fn an_unusable_cache_hashes_as_no_cache() {
     // A digest no file has: an entry anyone trusted would change the hash.
     let wrong = "00".repeat(32);
     let saved = format!(
-        "{{\"version\": 2, \"entries\": {{\"{file}\": {{\"size\": 4, \"modified_ns\": \"1\", \
-         \"changed_ns\": \"1\", \"inode\": 1, \"hash\": \"{wrong}\"}}}}}}"
+        "{{\"version\": 3, \"entries\": {{\"{file}\": {{\"size\": 4, \"modified_ns\": \"1\", \
+         \"changed_ns\": \"1\", \"inode\": 1, \"salt\": \"\", \"hash\": \"{wrong}\"}}}}}}"
     );
     let cases = [
         ("garbage", "not json at all".to_string()),
@@ -44,8 +44,8 @@ fn an_unusable_cache_hashes_as_no_cache() {
             format!("{{\"{file}\": {{\"modified\": 1, \"size\": 4, \"hash\": \"{wrong}\"}}}}"),
         ),
         (
-            "another version",
-            saved.replace("\"version\": 2", "\"version\": 3"),
+            "the version before object IDs",
+            saved.replace("\"version\": 3", "\"version\": 2"),
         ),
         ("cut short", saved[..saved.len() / 2].to_string()),
         ("empty", String::new()),
@@ -58,6 +58,6 @@ fn an_unusable_cache_hashes_as_no_cache() {
         // It was replaced by a cache of the current version.
         let written: serde_json::Value =
             serde_json::from_str(&std::fs::read_to_string(&cache).unwrap()).unwrap();
-        assert_eq!(written["version"], 2, "{what}");
+        assert_eq!(written["version"], 3, "{what}");
     }
 }

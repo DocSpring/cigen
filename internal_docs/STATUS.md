@@ -484,6 +484,38 @@ What the code does today, checked against the code in December 2026. Where cigen
   directory walk lists (`docs\guide\b.md`) matches and hashes as it would from git (#45); a link's text is read the
   same way there. Provider plugins are looked up with the platform's executable suffix (`plugin::provider_binary`,
   `cigen-provider-github.exe` on Windows).
+- **Files by git object ID** (`src/hashing/files/objects.rs`, fast defaults PR 1, hash format 2): in a git work tree a
+  regular file's digest is its mode, the blob ID `git add` would store, and what decides the bytes a checkout writes
+  for that blob: its `text`, `eol`, `filter`, `working-tree-encoding`, `ident` and legacy `crlf` attributes (every
+  one git's `convert.c` reads; `git check-attr`), a
+  filter's driver config (`filter.<name>.*`: `clean`, `smudge`, `process`, `required`), and `core.autocrlf` and
+  `core.eol` when set. A `.gitattributes` eol change or a filter's config change reruns the job though no blob moved,
+  and so does `chmod +x`. On GitHub Actions, once the checkout guard has passed (`checkout_guard::trusted`: HEAD is
+  `$GITHUB_SHA`; `git status --porcelain --untracked-files=no` found no tracked file changed, comparing the worktree
+  with the index, refreshing stat-dirty entries by content, and the index with HEAD, with git's default stat checks
+  whatever the repository's config says (`-c core.trustctime=true -c core.checkStat=default -c core.fsmonitor=false`,
+  so a same-size edit with its mtime put back still shows); and no entry is assume-unchanged or skip-worktree), the
+  IDs and modes come from the index (`git ls-files -s -v`, read once) and attributes from it
+  (`check-attr --cached`), without reading a file. Anywhere else (a laptop, CircleCI, a guard that failed, which
+  already makes the hash a value used once) they come from the disk through `git hash-object --stdin-paths` (clean
+  filters and eol normalisation applied, as `git add` does; run from the top level, which is where it reads paths;
+  it drops a line's trailing CR and unquotes a line starting with `"`, so a name with a newline or CR, or starting
+  with a quote, goes to its own `git hash-object -- <path>`),
+  a few git processes per pattern (`FileHasher::prepare`), with the mode from the disk's exec bit on Unix unless
+  `core.filemode` is false. So an edit nobody staged moves the hash, and a clean laptop tree hashes as CI does. A
+  tracked file a sparse checkout left off the disk (skip-worktree) takes the index's ID; one
+  simply deleted fails, as before. Links, submodules and files
+  outside a git work tree are as below; a file outside one hashes by its bytes under its own tag. Every job hash and
+  `cigen hash --pattern` digest includes `HASH_FORMAT` (2) beside the cigen version, so a pass recorded under the
+  byte-hashing format is never found again: every recorded pass misses once. A file a step names counts only when
+  it's on disk, so in a sparse checkout one outside the sparse set isn't counted (on GitHub Actions the guard refuses
+  skip-worktree entries, so the hash is a value used once there). Tests: `tests/hash_git_objects.rs` (an unstaged
+  edit, an edit before the hash step in CI, assume-unchanged and skip-worktree edits, a sparse checkout, `chmod +x`,
+  an eol attribute, a clean filter's config, an untracked file under a glob, a tracked file `.gitignore` matches, a
+  symlink retarget, CI and laptop agreeing) and `tests/mockci_git_objects.rs` (content, eol attribute and mode
+  changes each run the job in mockci; an unrelated commit skips) and `tests/hash_git_objects_edges.rs` (a legacy
+  `-crlf` attribute under `core.autocrlf=true`, a same-size edit with its mtime put back under `core.trustctime=false`
+  or `core.checkStat=minimal`, files named `"b"` and `src/c<CR>`).
 - **Submodules** (`src/hashing/files.rs`): `git ls-files` lists a submodule as one entry, its gitlink, and it hashes
   by the commit the index pins it to (`git ls-files -s`, mode 160000), checked out, empty or gone; nothing inside it
   counts. A listed directory that isn't a gitlink fails with that message. A glob that could match a path inside a
@@ -737,7 +769,9 @@ What the code does today, checked against the code in December 2026. Where cigen
       emptied every job. The file-hash cache keys each file by its absolute path under the checkout
       (`HashCache::key`, `src/hashing/files/cache.rs`), so a cache two checkouts share (the `/tmp` fallback) never gives one
       checkout's digest to the other's file of the same path, size and mtime (`tests/hash_cache_shared.rs`). An entry
-      holds the file's size, nanosecond mtime and, on Unix, ctime and inode. A file changed in the tick it was hashed in
+      holds the file's size, nanosecond mtime and, on Unix, ctime and inode, and the mode and attributes its digest was
+      computed under (`salt`: a `.gitattributes` change leaves the file's signature as it was). A file changed in the
+      tick it was hashed in
       keeps all of those, so the cache never keeps an entry whose file's mtime or ctime is within a second
       (`RACY_WINDOW_NS`) of the run's start, read from the filesystems' own clocks (the mtime of a file made at load in the
       cache's directory and in the checkout's git directory, the earlier of the two, `cache/clock.rs`: a cache on an
@@ -1994,6 +2028,12 @@ What the code does today, checked against the code in December 2026. Where cigen
 53. **`cigen analyze` can't place findings in a few workflows GitHub reads.** Its position parser (saphyr-parser) is
     stricter than GitHub's in some layouts, such as a flow sequence whose `]` sits at its key's indent. Rules still run
     on the values, but those findings have line 1 and no edits, so an agent follows the prompt.
+
+54. **A filter driver is hashed by its config, not by the program it runs.** With `filter.<name>.smudge` naming a
+    script in the repository, changing that script changes the bytes a checkout writes but not the hash, unless the
+    script is one of the job's inputs; so do `lfs.fetchinclude` and `lfs.fetchexclude`, which decide whether Git LFS
+    writes a pointer or the content. Before object IDs, the checked-out bytes were hashed. A filter has to be set up in
+    CI before the checkout for this to matter. Add the script to the job's `inputs`.
 
 ## Next
 

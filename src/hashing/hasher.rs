@@ -23,6 +23,11 @@ mod needed;
 
 use job_json::hashed_json;
 
+/// The format of every hash cigen computes: bumped when a file's digest changes meaning, so a
+/// pass recorded under one format is never found under another. 2: files hash by git object ID
+/// (fast defaults, PR 1).
+pub const HASH_FORMAT: u32 = 2;
+
 pub(super) struct JobHasher<'a, 'f> {
     pub config: &'a CigenConfig,
     pub base_dir: &'a Path,
@@ -115,6 +120,10 @@ impl<'a, 'f> JobHasher<'a, 'f> {
         // The version covers what a release decides for a job: the CircleCI provider's default
         // image (`SETUP_IMAGE`), install steps, module expansions. Don't drop it.
         hasher.update(env!("CARGO_PKG_VERSION").as_bytes());
+        // What a file's digest means (`files.rs`): builds between releases share a version.
+        hasher.update(b"\0hash-format\0");
+        hasher.update(HASH_FORMAT.to_string().as_bytes());
+        hasher.update([0u8]);
         hasher.update(job_id.as_bytes());
         hasher.update([0u8]);
         hasher.update(workflow.as_bytes());
@@ -162,6 +171,9 @@ impl<'a, 'f> JobHasher<'a, 'f> {
                 .push(super::floating::FloatingPin::unhashable(problem));
         }
         super::derived_config::update(&mut hasher, &derived.config);
+        let derived_files: Vec<std::path::PathBuf> =
+            derived.files.iter().map(std::path::PathBuf::from).collect();
+        self.files.prepare(base_dir, &derived_files)?;
         for rel in &derived.files {
             let digest = self.files.hash_file(&base_dir.join(rel), Path::new(rel))?;
             hasher.update(b"\0file\0");

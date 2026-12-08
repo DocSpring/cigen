@@ -33,6 +33,21 @@ match the files git tracks (`git ls-files`), so build output and untracked files
 same rules apply to the files on disk. A checkout owned by another user, as in a container job, works too. If git fails
 for any other reason, `cigen hash` stops with git's message rather than guess at the files.
 
+In a git repository each file is hashed the way git stores it (unreleased, on main): by its git object ID (the blob
+`git add` would store), its mode, and what decides the bytes a checkout writes for it. Those are its `text`, `eol`,
+`filter`, `working-tree-encoding`, `ident` and legacy `crlf` attributes, a filter's own config, and `core.autocrlf`
+and `core.eol`.
+So making a file executable reruns the job, and so does a `.gitattributes` line-ending rule or a change to a clean
+filter's config (Git LFS's, say), though the stored blob stays the same. On GitHub Actions, once the
+[checkout check](/docs/skipping/) has passed, cigen reads the IDs from git's index without opening the files. Anywhere
+else (your machine, CircleCI) it runs `git hash-object` on the files on disk, so an edit you haven't staged counts, and
+a clean checkout hashes as CI does. CI reads the attributes from the index too, so an untracked `.gitattributes`
+changes only the hash on your machine. A filter counts by its config, not by the program it runs: if its smudge
+command runs a script in your repository, add that script to the job's `inputs`. A tracked file a sparse checkout
+left off the disk hashes by the index's ID. Outside
+a git repository, files hash by their bytes. Earlier releases hash every file by its bytes, so every recorded pass
+misses once after upgrading.
+
 A symlink counts as a file, as in git, and the hash covers both where it points and what it points at: re-pointing it,
 changing the file it points at, or adding a file under a directory it points at reruns the job, even when the target is
 outside the job's inputs, and outside the project when the project is a directory inside a larger repository. A link

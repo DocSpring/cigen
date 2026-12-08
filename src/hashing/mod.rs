@@ -16,6 +16,7 @@ mod pipeline;
 mod runs_on;
 
 pub use files::{FileHasher, HashCache};
+pub use hasher::HASH_FORMAT;
 pub use job::{
     DeclaredInput, DerivedFile, DerivedInputs, DerivedPattern, JobHash, NeededJob, PatternFiles,
     Submodule, hash_job,
