@@ -4,8 +4,8 @@ description:
   Of 90 large open-source projects we looked at, 66 skip some CI by rules they keep by hand, and 31 built their own job
   or step to work out what changed. What those rules look like, where they drift from the jobs they guard, and why a
   filter can't tell you what it misses.
-published: 2026-12-07
-draft: true
+published: 2026-12-08
+draft: false
 ---
 
 Most CI configs start simple: every job runs on every push. As a project grows, runs get slow and someone adds rules
