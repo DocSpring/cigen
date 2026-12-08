@@ -62,8 +62,8 @@ steps:
 
             curl -fsSL https://cigen.dev/install.sh | sh -s -- $RELEASE_VERSION
 
-        On Windows, run it in Git Bash. Or download the archive for your platform below. Each holds \`cigen\` and its provider plugins, which go in the same
-        directory, and has a \`.sha256\` beside it.
+        On Windows, run it in Git Bash. Or download the archive for your platform below. Each holds \`cigen\` and its
+        provider plugins, which go in the same directory, and has a \`.sha256\` beside it.
         EOF
 
   - name: Create GitHub Release
