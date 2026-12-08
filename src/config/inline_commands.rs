@@ -71,6 +71,7 @@ pub(super) fn inline(config: &mut CigenConfig) -> Vec<ConfigError> {
         // Where each step came from: the job's step, and the command that put it in, if one did.
         let mut sources = Vec::with_capacity(job.steps.len());
         let matrix = job.matrix.clone();
+        let github = job.github.clone();
         for (index, step) in std::mem::take(&mut job.steps).into_iter().enumerate() {
             let Some((name, given)) = call(&step).filter(|(name, _)| commands.contains_key(name))
             else {
@@ -109,6 +110,7 @@ pub(super) fn inline(config: &mut CigenConfig) -> Vec<ConfigError> {
                 circleci,
                 rules,
                 matrix: matrix.as_ref(),
+                github: github.as_ref(),
             };
             match expand(&name, &commands[&name], &given, &filling) {
                 Ok(inlined) => {
@@ -178,6 +180,7 @@ struct Filling<'a> {
     circleci: bool,
     rules: Rules,
     matrix: Option<&'a crate::schema::JobMatrix>,
+    github: Option<&'a Mapping>,
 }
 
 fn expand(
@@ -186,7 +189,13 @@ fn expand(
     given: &Mapping,
     filling: &Filling,
 ) -> Result<Vec<Step>, String> {
-    let values = resolve(command, given, filling.circleci, filling.matrix)?;
+    let values = resolve(
+        command,
+        given,
+        filling.circleci,
+        filling.matrix,
+        filling.github,
+    )?;
     let rules = filling.rules;
     command
         .steps
@@ -235,6 +244,18 @@ fn substitute(
                 }
             })?;
             *text = filled.replace(KEPT, "\\<<");
+            // Values put next to the command's text can make a tag neither held alone
+            // (`<` before `< parameters.secret >>`): CircleCI would read the job's own.
+            if rules == Rules::CircleCi
+                && let Some(inner) = templates::named(text, Rules::CircleCi)
+                    .into_iter()
+                    .find(|inner| inner.starts_with("parameters."))
+            {
+                return Err(format!(
+                    "filled in, its step text `{text}` holds `<< {inner} >>`, which would read the \
+                     job's own parameter: a value and the text around it make the tag"
+                ));
+            }
         }
         Value::Sequence(items) => {
             for item in items {

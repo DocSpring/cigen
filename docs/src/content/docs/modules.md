@@ -112,8 +112,10 @@ command can't take a `type: steps` parameter. A job that uses it must list modul
 steps (`- setup` or `- setup: { drop: tmp }`), not inside a `when:`; another command can't use it. On CircleCI, write
 `\<<` for a literal `<<` in its steps (a here-doc), as in any CircleCI command. A value passed to it can be a CircleCI
 template (`<< pipeline.git.branch >>`), as for a native command, but can't hold a `<<` CircleCI can't read as a tag, or
-`<< parameters.x >>`, which would read the job's own parameter once it's in the job. A value that's wholly a matrix key
-(`'${{ matrix.soft }}'`) is checked against each of the key's values. A config that generates for both GitHub and
+`<< parameters.x >>`, which would read the job's own parameter once it's in the job, nor make one with the text around
+it (`<` before `< parameters.x >>`). A value that's wholly a matrix key (`'${{ matrix.soft }}'`) is checked against
+each of the key's values, from the job's `matrix:` or its GitHub `strategy.matrix`; a key cigen can't read the values
+of (a matrix from an expression) isn't checked. A config that generates for both GitHub and
 CircleCI is filled with CircleCI's rules, so GitHub gets `\<<` as written, as it does from a native command.
 
 A module's setup runs where it's placed, so the job's steps before the marker run without it. Place `services` (which

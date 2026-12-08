@@ -45,6 +45,7 @@ use paths::words;
 use serde_json::Value;
 use std::collections::BTreeSet;
 use std::path::Path;
+pub(crate) use steps::github_matrix_values;
 pub use unplaced::{unplaced_directories, unplaced_instances};
 
 /// Toolchain version files, hashed into every job that has them in its project root.

@@ -607,7 +607,9 @@ What the code does today, checked against the code in December 2026. Where cigen
   (with CircleCI's rules, keeping its `\<<` escape, when the config generates for CircleCI) and checked first: an
   undeclared or missing one, a value its `type` or `enum` doesn't allow, a `type: steps` parameter, or on CircleCI a
   passed `<<` it can't read as a tag or `<< parameters.* >>` (`pipeline.*` and `matrix.*` pass through; a value that's
-  wholly one matrix key is checked per value), is an error naming the command and the job (`config/inline_commands/resolve.rs`). It's dropped from
+  wholly one matrix key, of the job's `matrix:` or its GitHub `strategy.matrix`, is checked per value, and a key
+  whose values cigen can't read isn't; on CircleCI the filled text is checked again, for a tag a value and the text
+  around it make), is an error naming the command and the job (`config/inline_commands/resolve.rs`). It's dropped from
   `commands` (`config/inline_commands.rs`, #436, `tests/command_modules.rs`, `tests/command_modules_refusals.rs`), so
   it's never a CircleCI command; a job using it with no modules, another command using it, or a call inlining can't
   put in (nested in a `when:`, or `- name: <scalar>`, `inline_commands/nested.rs`) is a `module_placement` error, and

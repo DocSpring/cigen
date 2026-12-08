@@ -13,6 +13,7 @@ pub(super) fn resolve(
     given: &Mapping,
     circleci: bool,
     matrix: Option<&JobMatrix>,
+    github: Option<&Mapping>,
 ) -> Result<BTreeMap<String, Value>, String> {
     for key in given.keys() {
         let key = key.as_str().unwrap_or_default();
@@ -45,7 +46,7 @@ pub(super) fn resolve(
         };
         // A value that's wholly one matrix key is filled per instance later, keeping each
         // value's type: each of the key's values is checked.
-        match matrix_values(&value, matrix) {
+        match matrix_values(&value, matrix).or_else(|| github_matrix_values(&value, github)) {
             Some(each) => {
                 for one in &each {
                     check(parameter, declared, one)?;
@@ -126,15 +127,7 @@ fn untagged(parameter: &str, text: &str) -> Result<(), String> {
 /// The values of the matrix key `value` wholly is (`${{ matrix.k }}` or `<< matrix.k >>`), when
 /// the job's matrix has that key.
 fn matrix_values(value: &Value, matrix: Option<&JobMatrix>) -> Option<Vec<Value>> {
-    let text = value.as_str()?.trim();
-    let inner = text
-        .strip_prefix("${{")
-        .and_then(|rest| rest.strip_suffix("}}"))
-        .or_else(|| {
-            text.strip_prefix("<<")
-                .and_then(|rest| rest.strip_suffix(">>"))
-        })?;
-    let key = inner.trim().strip_prefix("matrix.")?;
+    let key = matrix_key(value)?;
     let scalars: Vec<&MatrixScalar> = match matrix? {
         JobMatrix::Dimensions(dimensions) => dimensions.get(key)?.iter().collect(),
         JobMatrix::Explicit(rows) => rows.iter().filter_map(|row| row.get(key)).collect(),
@@ -148,6 +141,38 @@ fn matrix_values(value: &Value, matrix: Option<&JobMatrix>) -> Option<Vec<Value>
             .map(|scalar| serde_yaml::to_value(scalar).unwrap_or(Value::Null))
             .collect(),
     )
+}
+
+/// The values of the GitHub `strategy.matrix` key `value` wholly is (`${{ matrix.k }}`), each
+/// read as YAML reads it (`true` a boolean), when the job's `github:` block gives every value
+/// the key takes. A key it doesn't know (only an `include` sets it, or the matrix is an
+/// expression) gives no values, so its type isn't checked: GitHub fills it in as it runs.
+fn github_matrix_values(value: &Value, github: Option<&Mapping>) -> Option<Vec<Value>> {
+    let key = matrix_key(value)?;
+    github?.get("strategy")?.get("matrix")?;
+    match crate::inputs::github_matrix_values(github).get(key) {
+        Some(values) => Some(
+            values
+                .iter()
+                .map(|text| serde_yaml::from_str(text).unwrap_or(Value::String(text.clone())))
+                .collect(),
+        ),
+        // The matrix may set it (an expression, an `include`): unchecked.
+        None => Some(Vec::new()),
+    }
+}
+
+/// The key `value` wholly names: `${{ matrix.k }}` or `<< matrix.k >>`.
+fn matrix_key(value: &Value) -> Option<&str> {
+    let text = value.as_str()?.trim();
+    let inner = text
+        .strip_prefix("${{")
+        .and_then(|rest| rest.strip_suffix("}}"))
+        .or_else(|| {
+            text.strip_prefix("<<")
+                .and_then(|rest| rest.strip_suffix(">>"))
+        })?;
+    inner.trim().strip_prefix("matrix.")
 }
 
 fn env_var_name(text: &str) -> bool {
