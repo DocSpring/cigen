@@ -5,7 +5,7 @@ export type CaseStudy = CollectionEntry<"caseStudies">;
 export const CASE_STUDIES_INDEX = {
   title: "cigen case studies",
   description:
-    "Real open source projects converted to cigen in our own forks, with an estimate of how many CI job runs cigen would have skipped, how it was measured, and what the conversion found.",
+    "Real open-source projects converted to cigen: what the conversion found, how cigen compares with the change detection they keep by hand, and how we measured it.",
 };
 
 /** Published case studies (drafts too under the dev server), newest first. */
