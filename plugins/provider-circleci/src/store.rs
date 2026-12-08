@@ -36,9 +36,9 @@ case $(( ${{#payload}} % 4 )) in
 esac
 claims=$(printf '%s' "$payload" | base64 -d 2>/dev/null) || claims=""
 if printf '%s' "$claims" | grep -Eq '"oidc\.circleci\.com/ssh-rerun" *: *false *[,}}]'; then
-  pass="${{TMPDIR:-/tmp}}/cigen/gate/{0}/pass/$CIRCLE_WORKFLOW_ID"
+  pass="${{MOCKCI_TMP:-/tmp}}/cigen/gate/{0}/pass/$CIRCLE_WORKFLOW_ID"
   mkdir -p "$pass"
-  cp "${{TMPDIR:-/tmp}}/cigen/hashes/{0}" "$pass/${{CIRCLE_NODE_INDEX:-0}}"
+  cp "${{MOCKCI_TMP:-/tmp}}/cigen/hashes/{0}" "$pass/${{CIRCLE_NODE_INDEX:-0}}"
 else
   echo "This job's token doesn't say it isn't a rerun with SSH, so its pass isn't recorded."
 fi
@@ -61,7 +61,7 @@ fi
 pub(crate) fn record_step(store: &Store) -> Value {
     let command = format!(
         r#"set -eu
-dir="${{TMPDIR:-/tmp}}/cigen/gate"
+dir="${{MOCKCI_TMP:-/tmp}}/cigen/gate"
 set --
 for entry in $CIGEN_GATE_JOBS; do
   job="${{entry%%:*}}"

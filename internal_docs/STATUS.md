@@ -9,8 +9,12 @@ What the code does today, checked against the code in December 2026. Where cigen
   per-job hashes, finding the config in `--base-dir` unless `--config` names it, with a file-hash cache and GitHub output support; `--expect <hash>` prints a warning annotation when a job's hash
   differs from the planner's, and a planned job passes the planner's hash to it; for an `unplanned-<reason>-…` value, a
   job the planner didn't plan, it prints a notice with the reason instead (`cant-hash`, `config-didnt-load`, `planner-not-linux`, `case-insensitive-workspace`, `case-unchecked`), `src/commands/unplanned.rs`). Without `--output`, generated files go in the
-  project that holds the config, wherever cigen runs. `cigen validate [--config <path>] [--format text|json]` loads
-  the config and exits non-zero with every problem it found; `--format json` prints
+  project that holds the config, wherever cigen runs. `cigen validate [--config <path>] [--base-dir <dir>] [--format
+  text|json]` loads the config and exits non-zero with every problem it found; it looks every file up in the project `generate`
+  writes for, the folder that holds the config, or in `--base-dir` when given (#379, `tests/validate_base_dir.rs`): a
+  config kept outside the repository is checked with `--base-dir .`, a relative `--config` is then read inside
+  `--base-dir`, and without `--config` the config is found there; a config outside the current directory whose
+  excludes remove nothing gets a `validate_base_dir` hint naming that command; `--format json` prints
   `{valid, config, errors: [{code, file, line, path, message, suggestion}]}` on stdout. Every command prints config errors
   the same way (`src/commands/report.rs`); one run with `--format json` (`generate --format json` included) prints a
   failure as `{errors: [...]}` on stdout instead, each with a stable code (`src/config/code.rs`, names pinned by a
@@ -293,13 +297,15 @@ What the code does today, checked against the code in December 2026. Where cigen
   at the pace so far, and `--records` writes each commit's `CommitResult` as a JSON line, flushed as it finishes
   (`src/replay/progress.rs`). Ctrl-C or SIGTERM stops it between commits and removes the worktree; it still reports the
   commits it finished, with `interrupted`, and exits 130. A worktree left by a killed replay is removed when the next one
-  starts. Each commit is loaded and hashed inside a
-  `pathspec::Snapshot` (`src/pathspec/snapshot.rs`, opened after its checkout and dropped before the next), which
-  reuses git's listings (`git ls-files` for a pattern, the submodule pins) and holds the one `CaseCheck` that loading
-  the config (`CaseCheck::relist`) and hashing (`CaseCheck::current`) both use, so every job and matrix instance at a
-  commit reads them once; outside one every listing reads git and each load lists afresh. Each commit's JSON lists the hash of every run it hashed (`hashes`), and
-  `tests/replay_snapshot.rs` checks each against a fresh `cigen hash` at that commit, through files added, renamed,
-  removed and changed in case. `--config` applies one config to every commit,
+  starts. Each commit is loaded and hashed inside a `pathspec::Snapshot` (`src/pathspec/snapshot.rs`, opened after its
+  checkout and dropped before the next), which reuses git's listings (`git ls-files` for a pattern, the submodule pins)
+  and holds the one `CaseCheck` that loading the config (`CaseCheck::relist`) and hashing (`CaseCheck::current`) both
+  use, so every job and matrix instance at a commit reads them once; the next snapshot lists afresh, and outside one
+  every listing reads git and each load lists afresh. Its memo is thread-local, so `Snapshot` isn't `Send`. Each
+  commit's JSON lists the hash of every run it hashed (`hashes`), and `tests/replay_snapshot.rs` checks each against a
+  fresh `cigen hash` at that commit, through files added, renamed, removed and changed in case. A run with an image by
+  tag, an action by tag or branch, or a floating toolchain hashes those as replay models them, so its hash differs from
+  a live `cigen hash`. `--config` applies one config to every commit,
   for projects whose history has none, with its modules checked against the replayed repository and then each commit
   (`config::load_for`; a commit they don't fit counts every job as ran, as CI's hash step would fail, and carries
   `module_error`); otherwise commits with no config, or one this cigen can't load, are listed and left out of the
@@ -484,6 +490,38 @@ What the code does today, checked against the code in December 2026. Where cigen
   directory walk lists (`docs\guide\b.md`) matches and hashes as it would from git (#45); a link's text is read the
   same way there. Provider plugins are looked up with the platform's executable suffix (`plugin::provider_binary`,
   `cigen-provider-github.exe` on Windows).
+- **Files by git object ID** (`src/hashing/files/objects.rs`, fast defaults PR 1, hash format 2): in a git work tree a
+  regular file's digest is its mode, the blob ID `git add` would store, and what decides the bytes a checkout writes
+  for that blob: its `text`, `eol`, `filter`, `working-tree-encoding`, `ident` and legacy `crlf` attributes (every
+  one git's `convert.c` reads; `git check-attr`), a
+  filter's driver config (`filter.<name>.*`: `clean`, `smudge`, `process`, `required`), and `core.autocrlf` and
+  `core.eol` when set. A `.gitattributes` eol change or a filter's config change reruns the job though no blob moved,
+  and so does `chmod +x`. On GitHub Actions, once the checkout guard has passed (`checkout_guard::trusted`: HEAD is
+  `$GITHUB_SHA`; `git status --porcelain --untracked-files=no` found no tracked file changed, comparing the worktree
+  with the index, refreshing stat-dirty entries by content, and the index with HEAD, with git's default stat checks
+  whatever the repository's config says (`-c core.trustctime=true -c core.checkStat=default -c core.fsmonitor=false`,
+  so a same-size edit with its mtime put back still shows); and no entry is assume-unchanged or skip-worktree), the
+  IDs and modes come from the index (`git ls-files -s -v`, read once) and attributes from it
+  (`check-attr --cached`), without reading a file. Anywhere else (a laptop, CircleCI, a guard that failed, which
+  already makes the hash a value used once) they come from the disk through `git hash-object --stdin-paths` (clean
+  filters and eol normalisation applied, as `git add` does; run from the top level, which is where it reads paths;
+  it drops a line's trailing CR and unquotes a line starting with `"`, so a name with a newline or CR, or starting
+  with a quote, goes to its own `git hash-object -- <path>`),
+  a few git processes per pattern (`FileHasher::prepare`), with the mode from the disk's exec bit on Unix unless
+  `core.filemode` is false. So an edit nobody staged moves the hash, and a clean laptop tree hashes as CI does. A
+  tracked file a sparse checkout left off the disk (skip-worktree) takes the index's ID; one
+  simply deleted fails, as before. Links, submodules and files
+  outside a git work tree are as below; a file outside one hashes by its bytes under its own tag. Every job hash and
+  `cigen hash --pattern` digest includes `HASH_FORMAT` (2) beside the cigen version, so a pass recorded under the
+  byte-hashing format is never found again: every recorded pass misses once. A file a step names counts only when
+  it's on disk, so in a sparse checkout one outside the sparse set isn't counted (on GitHub Actions the guard refuses
+  skip-worktree entries, so the hash is a value used once there). Tests: `tests/hash_git_objects.rs` (an unstaged
+  edit, an edit before the hash step in CI, assume-unchanged and skip-worktree edits, a sparse checkout, `chmod +x`,
+  an eol attribute, a clean filter's config, an untracked file under a glob, a tracked file `.gitignore` matches, a
+  symlink retarget, CI and laptop agreeing) and `tests/mockci_git_objects.rs` (content, eol attribute and mode
+  changes each run the job in mockci; an unrelated commit skips) and `tests/hash_git_objects_edges.rs` (a legacy
+  `-crlf` attribute under `core.autocrlf=true`, a same-size edit with its mtime put back under `core.trustctime=false`
+  or `core.checkStat=minimal`, files named `"b"` and `src/c<CR>`).
 - **Submodules** (`src/hashing/files.rs`): `git ls-files` lists a submodule as one entry, its gitlink, and it hashes
   by the commit the index pins it to (`git ls-files -s`, mode 160000), checked out, empty or gone; nothing inside it
   counts. A listed directory that isn't a gitlink fails with that message. A glob that could match a path inside a
@@ -632,7 +670,7 @@ What the code does today, checked against the code in December 2026. Where cigen
     install, after `bundle clean`. The groups are `without`, `with` and `only` (`BUNDLE_WITHOUT`, `BUNDLE_WITH`,
     `BUNDLE_ONLY`; `only` with either other is an error), and for each one the module leaves empty, the variable as the
     job sets it, read at run time, with Bundler's local config (`.bundle/config` in `path`, or
-    `$BUNDLE_APP_CONFIG`), which Bundler reads first (a checksum in a step output on GitHub, lines of `.cigen-ruby` on
+    `$BUNDLE_APP_CONFIG`), which Bundler reads first (a checksum in a step output on GitHub, lines of the key file on
     CircleCI).
     GitHub: `ruby/setup-ruby` pinned to a commit, with `ruby-version` unless the version
     file is in `path` (setup-ruby reads it then); a step sets `BUNDLE_PATH`, `BUNDLE_FROZEN` and the groups in
@@ -641,7 +679,8 @@ What the code does today, checked against the code in December 2026. Where cigen
     changes only with the commit, which is in the hash. CircleCI: Ruby from a `ruby` or `cimg/ruby` image whose tag
     is an exact version within the pin (a moving tag like `3.4` is refused unless the image is pinned by digest; else
     `version: preinstalled`); a step sets the same variables in `$BASH_ENV` and records the Ruby and OS release in
-    `<path>/vendor/.cigen-ruby`; each branch saves under its own name and restores its own or `save_branch`'s gems.
+    `/tmp/cigen/ruby[/<path>]/ruby-key`, out of the checkout; each branch saves under its own name and restores its own
+    or `save_branch`'s gems.
     Inputs: `Gemfile`, `Gemfile.lock`, `gems.rb`, `gems.locked`, `*.gemspec`, `.bundle/config`, `.ruby-version` and
     `.tool-versions` in `path` and above it, and the gemspecs of the lockfile's path gems, by the source's `glob:` or
     Bundler's default `{,*,*/*}.gemspec` (one outside the repository is an error); never the installed gems.
@@ -737,7 +776,9 @@ What the code does today, checked against the code in December 2026. Where cigen
       emptied every job. The file-hash cache keys each file by its absolute path under the checkout
       (`HashCache::key`, `src/hashing/files/cache.rs`), so a cache two checkouts share (the `/tmp` fallback) never gives one
       checkout's digest to the other's file of the same path, size and mtime (`tests/hash_cache_shared.rs`). An entry
-      holds the file's size, nanosecond mtime and, on Unix, ctime and inode. A file changed in the tick it was hashed in
+      holds the file's size, nanosecond mtime and, on Unix, ctime and inode, and the mode and attributes its digest was
+      computed under (`salt`: a `.gitattributes` change leaves the file's signature as it was). A file changed in the
+      tick it was hashed in
       keeps all of those, so the cache never keeps an entry whose file's mtime or ctime is within a second
       (`RACY_WINDOW_NS`) of the run's start, read from the filesystems' own clocks (the mtime of a file made at load in the
       cache's directory and in the checkout's git directory, the earlier of the two, `cache/clock.rs`: a cache on an
@@ -822,7 +863,11 @@ What the code does today, checked against the code in December 2026. Where cigen
       step's failure fails the job only at a wait. mockci simulates step groups and background steps (MOCK_CI.md), and
       `tests/github_background_steps.rs` runs a generated job with them end to end.
   - `plugins/provider-circleci`: CircleCI config with a setup workflow and the continuation orb that skips jobs which
-    already passed with the same inputs. A workflow's `triggers:` (`triggers.rs`, sent as `WorkflowDefinition.triggers_yaml`)
+    already passed with the same inputs. Its steps keep their state (hashes, passes, flags, the gate's markers, the
+    cigen install) under `${MOCKCI_TMP:-/tmp}/cigen`, never `$TMPDIR` (#422): the cache, workspace and `checksum` paths
+    that read it name the literal `/tmp`, which no variable moves, and a macOS executor or a job's `environment:` sets
+    `TMPDIR` elsewhere. Only mockci sets `MOCKCI_TMP`, to the job's own `/tmp` (`tests/circleci_tmpdir.rs`: a job whose
+    `TMPDIR` is elsewhere passes, records and skips). A workflow's `triggers:` (`triggers.rs`, sent as `WorkflowDefinition.triggers_yaml`)
     becomes its `when:` in `main.yml`: `pushes` as `matches` on `<< pipeline.git.branch >>` combined in order with
     `and`/`or`/`not`, `pull_requests` as any branch (a base-branch list is a `circleci_ignores_pull_request_bases`
     warning), `manual` as a declared boolean parameter `run_<workflow>`, all `and` any `run_when`, and all of these
@@ -1383,20 +1428,29 @@ What the code does today, checked against the code in December 2026. Where cigen
   shared script an action's `run.sh` links to makes the job run; a JavaScript or Docker action's `main`, `post` or
   Dockerfile outside its directory is unhashable; a Dockerfile-only action is hashed; `./` resolves from the repository
   root for a project in a subdirectory; `uses` inside `env:` or `with:` is data.
-- `tests/local_action_path.rs`: a literal file under the action path is hashed and an edit to it changes the hash; the
-  action path beside `..` (seven spellings, any case, `working-directory` included), the second review's probes
-  (`github['action_path']`, `dirname`, `${GITHUB_ACTION_PATH%…}`, `$D$D`, `$UP` from the calling step's `env:`,
-  `${{ inputs.rel }}` from its `with:`), the third's (the path through `sed`, through `$GITHUB_ENV` or an output to a
-  later step, `cd "$GITHUB_ACTION_PATH"`, a `working-directory` of it) and the fourth's (a `cd` or `working-directory`
-  into a directory under it, then `$UP` or an octal `..`; a `run.sh` that sources a path with `..`; a JavaScript action
-  using `__dirname`) are unhashable. `tests/local_action_allowlist.rs`, the fifth's: a Python, Node, Ruby or PowerShell
-  file, a node20 action (`module.filename`, `require.main`, a bare `require`), a UTF-16, Latin-1 or binary file, a
-  shell script using `${0%/*}`, `${0:-}` or `BASH_ARGV0`, and `$GITHUB_ACTION_PATH//etc/hostname` are unhashable; a
-  shell-only action hashes and an edit to its script changes the hash. `tests/local_action_interpreters.rs`, the
-  sixth's: a Python, Node or Ruby body in a `.sh` or `sh`-shebang file run by `python3`, `node` or `ruby`, a node20
-  action whose `main` is `index.sh` or a `sh`-shebang `main` (and one requiring a module above the action), a Docker
-  `entrypoint: python3`, and bash finding its own file through `caller`, `/proc/$$/cmdline`, `declare -F` (under
-  `extdebug` or `--debugger`) or `ps` are unhashable; the same action run by `bash` still hashes.
+- `tests/local_action_path.rs`: a literal file under the action path is hashed and an edit to it changes the hash; a
+  `..` path (five spellings) hashes the file it reaches in another action, while a path out of the project, the
+  quote-then-slash form, a `working-directory` of it and a `cd` to it don't. `tests/local_action_path_placed.rs`
+  (mockci): strapi's `$GITHUB_ACTION_PATH/script.sh` and a nested action's own `run.sh` skip on an unrelated commit and
+  on another action's script, and rerun when the script they reach changes; a `cd` to the action path runs on every
+  commit. `tests/local_action_path_review419.rs` (also on the Windows job), the review of #419: a variable or
+  `${{ env.X }}` after a `cd` to the action path, a reached file that sources through `dirname "$0"`, a Python file or
+  `make -C ../shared` after the `cd`, the directory leaked through `$( )`, `$PWD`, `$GITHUB_ENV` or a script's `pwd`, a
+  non-breaking space, the action path passed in `with:`, a path a script builds after the `cd`, `make -C../shared`,
+  `/proc/self/cwd`, and `PATH` or `BASH_ENV` set from an input all make an edit to the file reached rerun the job. The
+  action path beside an unplaced `..`, the second review's probes (`github['action_path']`, `dirname`,
+  `${GITHUB_ACTION_PATH%…}`, `$D$D`, `$UP` from the calling step's `env:`, `${{ inputs.rel }}` from its `with:`), the
+  third's (the path through `sed`, through `$GITHUB_ENV` or an output to a later step, `cd "$GITHUB_ACTION_PATH"`, a
+  `working-directory` of it) and the fourth's (a `cd` or `working-directory` into a directory under it, then `$UP` or an
+  octal `..`; a `run.sh` that sources a path with `..`; a JavaScript action using `__dirname`) are unhashable.
+  `tests/local_action_allowlist.rs`, the fifth's: a Python, Node, Ruby or PowerShell file, a node20 action
+  (`module.filename`, `require.main`, a bare `require`), a UTF-16, Latin-1 or binary file, a shell script using
+  `${0%/*}`, `${0:-}` or `BASH_ARGV0`, and `$GITHUB_ACTION_PATH//etc/hostname` are unhashable; a shell-only action
+  hashes and an edit to its script changes the hash. `tests/local_action_interpreters.rs`, the sixth's: a Python, Node
+  or Ruby body in a `.sh` or `sh`-shebang file run by `python3`, `node` or `ruby`, a node20 action whose `main` is
+  `index.sh` or a `sh`-shebang `main` (and one requiring a module above the action), a Docker `entrypoint: python3`, and
+  bash finding its own file through `caller`, `/proc/$$/cmdline`, `declare -F` (under `extdebug` or `--debugger`) or
+  `ps` are unhashable; the same action run by `bash` still hashes.
 - `tests/derived_inputs.rs`: changing a script a step runs, a command the job uses, a toolchain pin or the
   `package.json` script that `npm run test` runs (the root's or a sub-package's) makes the job run in mockci, and changing a used command, a named service, a top-level provider block, a local action, a lockfile or the
   `packageManager` pin changes the job's hash; an unused command or service doesn't.
@@ -1899,16 +1953,26 @@ What the code does today, checked against the code in December 2026. Where cigen
     as it does with no wait of its own, where only the `wait-all:` cigen inserts stops the pass.
 41. Paths an action or a step computes at run time (from variables, inputs or command output) without naming the action
     path, and absolute workspace paths (`$GITHUB_WORKSPACE/...`, `/github/workspace` in a Docker action), aren't
-    followed; the job is hashed without what they reach. A local action's own action path is the exception: unless every
-    mention of it, in the `action.yml` and in every text file of the action (links followed), is a plain spelling
-    followed by `/` and a literal relative path that ends the word and names a file in the action (never a directory),
-    with no `..`, `dirname`, `realpath`, `readlink`, `%` or `#` expansion or input anywhere in the `action.yml`, the
-    job is unhashable (`src/inputs/named/action.rs`). A local action hashes only when it's YAML and POSIX shell: any
-    file besides its `action.yml` that isn't a UTF-8 shell script (`.sh`, or a `sh` or `bash` shebang) or a
-    `Dockerfile`, and any shell file holding one of those or `$0` in any form, `BASH_SOURCE`, `BASH_ARGV0`, `caller`,
-    `declare -F`, `/proc/`, `ps`, `__dirname`, `__filename` or `import.meta`, makes it unhashable, so a JavaScript,
-    Python or PowerShell action always runs; no setting vouches for one. A literal file named through the action path
-    counts only as the command itself with a `sh` or `bash` shebang, or after `sh`, `bash`, `source` or `.`
+    followed; the job is hashed without what they reach. A local action's own action path is the exception: it's read as
+    the action's own directory (a nested action's own, #390), and unless every mention of it is placed, the job is
+    unhashable (`src/inputs/named/action.rs`, `src/inputs/named/action/reach.rs`). A mention is placed only as a plain
+    spelling followed by `/` and a literal relative path that ends the word and names a file a shell runs (never a
+    directory); from a step's `run:`, a `..` may reach a shell script elsewhere in the repository, which is hashed by
+    its git path and checked as the action's own files are, while a path out of the repository is unhashable. A `cd` to
+    the action path is unhashable (round 2 of the review of #419: a script run there builds paths from it at run time).
+    The action's other files keep to a literal file under its own directory. Nothing else in the `action.yml` may
+    compute a path (`..`, `dirname`, `realpath`, `readlink`, a `%`, `#`, `/` or offset expansion), use an input outside
+    a step's `env:`, set from an input a variable that changes what runs or where it looks (`PATH`, `BASH_ENV`,
+    `CDPATH`, `LD_PRELOAD`: the names `strict::variable_changes_commands` lists for plain steps), or paste
+    `${{ env.… }}`; a local action passed the action path in its caller's `with:` or `env:` is unhashable too, though
+    only for a spelling cigen sees (`$GITHUB_ACTION""_PATH` passed as code and run with `eval` isn't). Any other input
+    in a step's `env:` only sets a variable, so a path held in it is followed only when the caller's `with:` names it
+    from the workspace, as for any step. A local action hashes only when it's YAML and POSIX shell: any file besides its
+    `action.yml` that isn't a UTF-8 shell script (`.sh`, or a `sh` or `bash` shebang) or a `Dockerfile`, and any shell
+    file holding one of those or `$0` in any form, `BASH_SOURCE`, `BASH_ARGV0`, `caller`, `declare -F`, `/proc/`, `ps`,
+    `__dirname`, `__filename` or `import.meta`, makes it unhashable, so a JavaScript, Python or PowerShell action always
+    runs; no setting vouches for one. A literal file named through the action path counts only as the command itself
+    with a `sh` or `bash` shebang or none, or after `sh`, `bash`, `source` or `.`
     (`src/inputs/named/action/position.rs`); only composite and Docker actions hash, and a Docker `entrypoint` only as
     `sh` or `bash`. These routes are still known to false-skip: a run step's `shell:` other than bash or sh (`python`,
     `python {0}`), which reads the step and the files it names as another language; a backslash-continued line, a
@@ -1916,10 +1980,9 @@ What the code does today, checked against the code in December 2026. Where cigen
     action's files relative to the workspace (`python3 .github/actions/x/main.sh`), a bare name under a
     `working-directory:` into the action, or such references inside the action's shell files, none of which name the
     action path; a runner called `sh` or `bash` that isn't the system's (the action's own `bin/sh`, a copied binary, a
-    `PATH=` before it), and aliases and functions named `sh`, `bash` or `source`. The shell can also find its own
-    place in ways a list of words can't fully cover, and a script that does so may false-skip.
-    A path reached without naming it (`eval "P=\$GITHUB_ACTION""_PATH"`,
-    `env | grep`) isn't seen.
+    `PATH=` before it), and aliases and functions named `sh`, `bash` or `source`. The shell can also find its own place
+    in ways a list of words can't fully cover, and a script that does so may false-skip. A path reached without naming
+    it (`eval "P=\$GITHUB_ACTION""_PATH"`, `env | grep`) isn't seen.
 42. Resolved (PR #179): a job whose `checkout:` set `ref` hashed the ref's files in its own skip flow (`skip: in_job`,
     or the planner's fallback), not the commit it ran for, so a commit that changed the job's steps or inputs could skip
     on the ref's old pass; `path`, `repository` and `github-server-url` (the hash read the workspace root, not the
@@ -1954,13 +2017,9 @@ What the code does today, checked against the code in December 2026. Where cigen
     hashed the same way (`tests/workflow_default_runner.rs`). What remains: moving such a runner to another label on the
     same OS and architecture (`ubuntu-latest` to `ubuntu-24.04`) doesn't rerun the job, and a label that two
     architectures serve is 49.
-47. On CircleCI, the generated steps write their files to `${TMPDIR:-/tmp}` (mockci gives each job its own `/tmp`
-    through `TMPDIR`), but a cache key's `checksum` reads the path it names literally. The pass keys read
-    `{{ checksum "/tmp/cigen/hashes/<job>" }}` (`plugins/provider-circleci/src/passes.rs`) for a file the hash step
-    writes to `${TMPDIR:-/tmp}/cigen/hashes/<job>`. In an image that sets `TMPDIR` to anything but `/tmp`, the key
-    checksums a file that isn't there. What CircleCI renders for a missing file isn't checked: if it's a constant,
-    every hash of that job shares one key, and a pass would skip a changed job. Writing to `/tmp` literally needs
-    mockci's literal `/tmp` writes mapped to the job's `/tmp` first.
+47. Resolved (PR #424): on CircleCI the generated steps wrote their state under `${TMPDIR:-/tmp}` while the cache,
+    workspace and `checksum` paths read the literal `/tmp`, so a job whose `TMPDIR` was elsewhere (a macOS executor)
+    failed at the gate's `persist_to_workspace`. The steps now write to `${MOCKCI_TMP:-/tmp}` (#422).
 48. A planned downloader that reaches the job it downloads from only through `after:` can run while the plan skips that
     job: the planner's closure leaves `after` edges out, so the download finds nothing. cigen doesn't warn. Name the job
     in `needs` instead.
@@ -2013,6 +2072,12 @@ What the code does today, checked against the code in December 2026. Where cigen
 53. **`cigen analyze` can't place findings in a few workflows GitHub reads.** Its position parser (saphyr-parser) is
     stricter than GitHub's in some layouts, such as a flow sequence whose `]` sits at its key's indent. Rules still run
     on the values, but those findings have line 1 and no edits, so an agent follows the prompt.
+
+54. **A filter driver is hashed by its config, not by the program it runs.** With `filter.<name>.smudge` naming a
+    script in the repository, changing that script changes the bytes a checkout writes but not the hash, unless the
+    script is one of the job's inputs; so do `lfs.fetchinclude` and `lfs.fetchexclude`, which decide whether Git LFS
+    writes a pointer or the content. Before object IDs, the checked-out bytes were hashed. A filter has to be set up in
+    CI before the checkout for this to matter. Add the script to the job's `inputs`.
 
 ## Next
 

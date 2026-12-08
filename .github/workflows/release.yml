@@ -169,11 +169,15 @@ jobs:
         fi
         CIGEN_DOWNLOAD_URL="file://$dist" CIGEN_INSTALL_DIR="$RUNNER_TEMP/bin" sh install.sh
         "$RUNNER_TEMP/bin/cigen" --version
+        # Generated in a copy of the fixture's config, in place (no --output), so each file's
+        # `# Source:` line is `.cigen`, as the checked-in files have it: with --output elsewhere
+        # it names the config's path from there.
         fixture=integration_tests/circleci_node_simple_inline
-        CIGEN_SKIP_CIRCLECI_CLI=1 "$RUNNER_TEMP/bin/cigen" generate \
-          --config "$fixture/.cigen" --output "$RUNNER_TEMP/out"
+        mkdir -p "$RUNNER_TEMP/fx"
+        cp -R "$fixture/.cigen" "$RUNNER_TEMP/fx/"
+        CIGEN_SKIP_CIRCLECI_CLI=1 "$RUNNER_TEMP/bin/cigen" generate --config "$RUNNER_TEMP/fx/.cigen"
         # The checkout has CRLF on Windows (core.autocrlf); cigen writes LF.
-        diff --strip-trailing-cr -r "$fixture/.circleci" "$RUNNER_TEMP/out/.circleci"
+        diff --strip-trailing-cr -r "$fixture/.circleci" "$RUNNER_TEMP/fx/.circleci"
       if: matrix.target != 'x86_64-apple-darwin'
       shell: bash
     - name: Upload
@@ -247,8 +251,8 @@ jobs:
 
             curl -fsSL https://cigen.dev/install.sh | sh -s -- $RELEASE_VERSION
 
-        On Windows, run it in Git Bash. Or download the archive for your platform below. Each holds \`cigen\` and its provider plugins, which go in the same
-        directory, and has a \`.sha256\` beside it.
+        On Windows, run it in Git Bash. Or download the archive for your platform below. Each holds \`cigen\` and its
+        provider plugins, which go in the same directory, and has a \`.sha256\` beside it.
         EOF
     - name: Create GitHub Release
       uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65

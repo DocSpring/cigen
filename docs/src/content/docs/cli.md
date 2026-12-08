@@ -20,10 +20,19 @@ cigen validate --config .cigen
 cigen validate --format json       # the problems as data
 ```
 
-| Option                  | What it does                                                                                           |
-| ----------------------- | ------------------------------------------------------------------------------------------------------ |
-| `-c`, `--config <path>` | The config: a `cigen.yml` file or a `.cigen/` directory. Default: whichever the current directory has. |
-| `--format <format>`     | `text` (the default) or `json`.                                                                        |
+| Option                  | What it does                                                                                                                                           |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `-c`, `--config <path>` | The config: a `cigen.yml` file or a `.cigen/` directory. Default: whichever `--base-dir` (or `.`) has.                                                 |
+| `--base-dir <dir>`      | The project root, where input patterns, step paths and module files are looked up. Default: the folder that holds the config, where `generate` writes. |
+| `--format <format>`     | `text` (the default) or `json`.                                                                                                                        |
+
+`validate` checks the config against the project `generate` writes for: the folder that holds it, so
+`cigen validate --config packages/x/.cigen` run from a monorepo's root checks `packages/x`. A config kept outside the
+repository it describes names that repository's paths, so pass `--base-dir` (unreleased, on main):
+`cigen validate --config ../trial/cigen.yml --base-dir .`. A relative `--config` is then read inside `--base-dir`. When
+such a config's excludes remove nothing, `validate` warns that its files were looked up in its own folder and gives
+that command (code `validate_base_dir`). `generate` has no `--base-dir` yet
+([#421](https://github.com/DocSpring/cigen/issues/421)).
 
 The top level is checked first, then each command, workflow and job on its own, so one broken job doesn't hide the
 problems in the others, then `needs` and input groups across the jobs that loaded. From 0.2.1, each
@@ -782,7 +791,7 @@ warning annotation naming the toolchain and both checksums and exits 1, and the 
 nothing, so the job runs again next time. A missing or unreadable file can't tell: the hash step always writes one, so
 something removed it. Nor can a file that names another hash, or an empty `--hash`. The job's own result doesn't
 change. Generated workflows run it in each module job's record step, with the file outside the checkout
-(`$RUNNER_TEMP` on GitHub, `$TMPDIR` on CircleCI), where a `git clean` doesn't reach it. A CircleCI job with
+(`$RUNNER_TEMP` on GitHub, `/tmp` on CircleCI), where a `git clean` doesn't reach it. A CircleCI job with
 `parallelism` records through a separate job: each container saves rustup's `update-hashes` to the workspace, and the
 recorder checks every container's against the file, recording nothing if any is missing or differs.
 

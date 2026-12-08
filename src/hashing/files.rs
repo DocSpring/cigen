@@ -7,6 +7,8 @@ use std::collections::BTreeMap;
 use std::fs::{self, File};
 
 mod cache;
+mod objects;
+mod prepare;
 pub use cache::HashCache;
 use std::io::{BufReader, Read};
 use std::path::{Path, PathBuf};
@@ -17,6 +19,8 @@ pub struct FileHasher {
     persistent: Option<HashCache>,
     /// What hashing symlinks has learned about the repository (`links.rs`).
     pub(super) links: super::links::Links,
+    /// What hashing by object ID needs from each project directory, read once (`objects.rs`).
+    repositories: BTreeMap<PathBuf, objects::Repository>,
 }
 
 impl FileHasher {
@@ -25,6 +29,7 @@ impl FileHasher {
             cache: BTreeMap::new(),
             persistent,
             links: Default::default(),
+            repositories: BTreeMap::new(),
         }
     }
 
@@ -40,6 +45,11 @@ impl FileHasher {
     /// hashed by where it points and what it points at (`links.rs`), never by following it as
     /// if it were the file.
     pub fn hash_file(&mut self, absolute: &Path, relative: &Path) -> Result<Vec<u8>> {
+        if let Some(bytes) = self.cache.get(relative) {
+            return Ok(bytes.clone());
+        }
+        let base = base_of(absolute, relative);
+        self.prepare(&base, std::slice::from_ref(&relative.to_path_buf()))?;
         if let Some(bytes) = self.cache.get(relative) {
             return Ok(bytes.clone());
         }
@@ -62,21 +72,27 @@ impl FileHasher {
         let metadata = fs::metadata(absolute)
             .with_context(|| format!("Failed to read metadata for {}", absolute.display()))?;
 
+        // Outside a git work tree: the file's bytes.
         if let Some(cache) = &self.persistent
-            && let Some(bytes) = cache.lookup(relative, &metadata)
+            && let Some(bytes) = cache.lookup(relative, &metadata, CONTENT)
         {
             self.cache.insert(relative.to_path_buf(), bytes.clone());
             return Ok(bytes);
         }
-
-        let digest = content_digest(absolute)?;
+        let mut hasher = Sha256::new();
+        hasher.update(CONTENT.as_bytes());
+        hasher.update(content_digest(absolute)?);
+        let digest = hasher.finalize().to_vec();
         if let Some(cache) = &mut self.persistent {
-            cache.store(relative, &metadata, &digest);
+            cache.store(relative, &metadata, CONTENT, &digest);
         }
         self.cache.insert(relative.to_path_buf(), digest.clone());
         Ok(digest)
     }
 }
+
+/// What a file outside a git work tree is hashed under: its bytes, not a git object.
+const CONTENT: &str = "bytes\0";
 
 /// The SHA-256 of the file at `absolute`, following links.
 pub(super) fn content_digest(absolute: &Path) -> Result<Vec<u8>> {

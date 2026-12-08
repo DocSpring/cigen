@@ -345,11 +345,11 @@ empty, and the throwaway-project check (sc-8527) settles which.
   only a whole value in a job's `environment`, so both are on the throwaway-project checklist (sc-8527). `pipeline.id`
   is new for each pipeline, and the same in its continued config.
 - **Each job gets its own home directory and its own `/tmp`**, and the working directory defaults to `~/project` inside
-  the home. Steps reach the job's `/tmp` through `TMPDIR`; cache paths, `checksum` files and step directories under
-  `/tmp/` resolve to it, so a cache saved from `/tmp/x` restores to the next job's `/tmp/x`, as on CircleCI. A job sees
-  `CIRCLE_SHA1`, `CIRCLE_BRANCH`, `CIRCLE_JOB`, `CIRCLE_REPOSITORY_URL` (a `file://` URL for the repository), and for a
-  pull request `CIRCLE_PR_NUMBER` and `CIRCLE_PULL_REQUEST`. A pull request builds its head branch, so give the event
-  the head commit.
+  the home. Steps reach the job's `/tmp` through `MOCKCI_TMP` (and `TMPDIR`); cache paths, `checksum` files and step
+  directories under `/tmp/` resolve to it, so a cache saved from `/tmp/x` restores to the next job's `/tmp/x`, as on
+  CircleCI. A job sees `CIRCLE_SHA1`, `CIRCLE_BRANCH`, `CIRCLE_JOB`, `CIRCLE_REPOSITORY_URL` (a `file://` URL for the
+  repository), and for a pull request `CIRCLE_PR_NUMBER` and `CIRCLE_PULL_REQUEST`. A pull request builds its head
+  branch, so give the event the head commit.
 - **`parallelism: N`** (`src/circleci/containers.rs`) runs the job's steps in N containers, one after another, each
   with its own home, `/tmp`, `CIRCLE_NODE_INDEX` (0 to N-1) and `CIRCLE_NODE_TOTAL`; every job gets `0` and `1`
   without it. The job fails if any container does. Its report lists every container's steps, each name ending in
@@ -373,16 +373,18 @@ Steps run on the host, so every path a config names (cache paths, `checksum` fil
 `working_directory`, the continuation's `configuration_path` and parameters file) resolves through one function
 (`src/circleci/paths.rs`), which refuses `..`, `//` and any absolute path outside `/tmp`, and checks that the result
 stays inside the job, following any symlink a step made. Caches keep symlinks as symlinks, as tar does, and a restore
-replaces a symlink at its path and never writes through one to outside the job; workspace layers do the same.
-A persisted path can't go through a symlink to outside the job, though its last part may be a symlink, which is kept
-as one (unless the path ends in `/`). A job's `working_directory` must start
-with `~`. A step that writes to a literal `/tmp` path reaches the host's: config meant to run in mockci writes to
-`${TMPDIR:-/tmp}`, which is `/tmp` on CircleCI. Saving a `/tmp` path that's missing from the job's `/tmp` but changed on
-the host since the job started (anything under it, allowing 2 seconds for filesystems that stamp files with a coarse
-clock) is an error that says so. It also fails on unknown keys, orbs other
-than `continuation`, executors other than `docker`, job parameters, glob cache paths, regular expressions in branch
-filters, logic statements in a step's `when`, a `circleci` subcommand other than `step halt` and `run oidc get`, and a cache key template it can't
-render. The `docker` image is checked but not used.
+replaces a symlink at its path and never writes through one to outside the job; workspace layers do the same. A
+persisted path can't go through a symlink to outside the job, though its last part may be a symlink, which is kept as
+one (unless the path ends in `/`). A job's `working_directory` must start with `~`. A step that writes to a literal
+`/tmp` path reaches the host's: config meant to run in mockci writes to `${MOCKCI_TMP:-/tmp}`, as everything cigen
+generates does. mockci sets `MOCKCI_TMP` to the job's `/tmp` (as `TMPDIR` is, until a step moves it), and CircleCI never
+sets it, so there the step writes to the literal `/tmp` a `checksum`, cache or workspace path reads, even when a job
+sets `TMPDIR` elsewhere (a macOS executor does, #422). Saving a `/tmp` path that's missing from the job's `/tmp` but
+changed on the host since the job started (anything under it, allowing 2 seconds for filesystems that stamp files with a
+coarse clock) is an error that says so. It also fails on unknown keys, orbs other than `continuation`, executors other
+than `docker`, job parameters, glob cache paths, regular expressions in branch filters, logic statements in a step's
+`when`, a `circleci` subcommand other than `step halt` and `run oidc get`, and a cache key template it can't render. The
+`docker` image is checked but not used.
 
 `tests/mockci_circleci.rs` and `tests/mockci_circleci_setup.rs` run hand-written configs through all of this, and
 `tests/circleci_skip_scenarios.rs` runs the config the CircleCI provider generates; its fork scenario predates mockci's

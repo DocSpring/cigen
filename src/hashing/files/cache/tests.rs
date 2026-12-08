@@ -18,7 +18,7 @@ fn cached_with(dir: &Path, file: &Path, window: u128) -> Vec<u8> {
     let mut cache = load(dir, window);
     let metadata = fs::metadata(dir.join(file)).unwrap();
     let digest = super::super::content_digest(&dir.join(file)).unwrap();
-    cache.store(file, &metadata, &digest);
+    cache.store(file, &metadata, "", &digest);
     cache.save().unwrap();
     digest
 }
@@ -26,7 +26,7 @@ fn cached_with(dir: &Path, file: &Path, window: u128) -> Vec<u8> {
 fn lookup(dir: &Path, file: &Path) -> Option<Vec<u8>> {
     let cache = load(dir, 0);
     let metadata = fs::metadata(dir.join(file)).unwrap();
-    cache.lookup(file, &metadata)
+    cache.lookup(file, &metadata, "")
 }
 
 /// Longer than a filesystem timestamp's tick (Linux updates them every few milliseconds), so
@@ -69,7 +69,7 @@ fn a_file_newer_than_the_run_is_not_kept() {
     next_tick();
     fs::write(dir.path().join(file), "aaaa").unwrap();
     let metadata = fs::metadata(dir.path().join(file)).unwrap();
-    cache.store(file, &metadata, &[1, 2, 3]);
+    cache.store(file, &metadata, "", &[1, 2, 3]);
     // Saved a tick later, so the cache file is newer than the file and the load-side rule
     // (`an_entry_as_new_as_the_cache_is_dropped_not_carried_forward`) wouldn't drop it.
     next_tick();
@@ -239,7 +239,7 @@ fn a_cache_clock_ahead_of_the_checkouts_doesnt_make_a_new_file_settled() {
     )
     .unwrap();
     let metadata = fs::metadata(dir.path().join(file)).unwrap();
-    cache.store(file, &metadata, &[1, 2, 3]);
+    cache.store(file, &metadata, "", &[1, 2, 3]);
     next_tick();
     cache.save().unwrap();
     assert_eq!(lookup(dir.path(), file), None);

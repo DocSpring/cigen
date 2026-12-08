@@ -33,6 +33,21 @@ match the files git tracks (`git ls-files`), so build output and untracked files
 same rules apply to the files on disk. A checkout owned by another user, as in a container job, works too. If git fails
 for any other reason, `cigen hash` stops with git's message rather than guess at the files.
 
+In a git repository each file is hashed the way git stores it (unreleased, on main): by its git object ID (the blob
+`git add` would store), its mode, and what decides the bytes a checkout writes for it. Those are its `text`, `eol`,
+`filter`, `working-tree-encoding`, `ident` and legacy `crlf` attributes, a filter's own config, and `core.autocrlf`
+and `core.eol`.
+So making a file executable reruns the job, and so does a `.gitattributes` line-ending rule or a change to a clean
+filter's config (Git LFS's, say), though the stored blob stays the same. On GitHub Actions, once the
+[checkout check](/docs/skipping/) has passed, cigen reads the IDs from git's index without opening the files. Anywhere
+else (your machine, CircleCI) it runs `git hash-object` on the files on disk, so an edit you haven't staged counts, and
+a clean checkout hashes as CI does. CI reads the attributes from the index too, so an untracked `.gitattributes`
+changes only the hash on your machine. A filter counts by its config, not by the program it runs: if its smudge
+command runs a script in your repository, add that script to the job's `inputs`. A tracked file a sparse checkout
+left off the disk hashes by the index's ID. Outside
+a git repository, files hash by their bytes. Earlier releases hash every file by its bytes, so every recorded pass
+misses once after upgrading.
+
 A symlink counts as a file, as in git, and the hash covers both where it points and what it points at: re-pointing it,
 changing the file it points at, or adding a file under a directory it points at reruns the job, even when the target is
 outside the job's inputs, and outside the project when the project is a directory inside a larger repository. A link
@@ -205,42 +220,49 @@ On top of the job's `inputs`, a job's hash covers:
   and no `action.yml` is hashed whole. These make the job run every time, with a warning: a directory that isn't in the
   project, a path that leaves it, `$/` with a ref, a link that leads out of the repository or is dangling, a JavaScript
   or Docker action whose `main`, `pre`, `post` or Dockerfile `image` lies outside its directory, a form cigen doesn't
-  know, any use of the action path but a literal file under it, and a file in the action that computes a path. Every
-  mention of the action path, in its `action.yml` or any text file in its directory, must be `${{ github.action_path }}`
-  (in any case), `$GITHUB_ACTION_PATH` or `${GITHUB_ACTION_PATH}` at the start of a word (or just inside a quote),
-  followed by `/` and a literal relative path that ends the word and names a file in the action
+  know, any use of the action path cigen can't place, and a file in the action that computes a path. The runner sets the
+  action path to the action's own directory (a nested action's to its own, not its caller's), and cigen reads it there
+  too (unreleased, on main). Every mention of it, in its `action.yml` or any text file in its directory, must be
+  `${{ github.action_path }}` (in any case), `$GITHUB_ACTION_PATH` or `${GITHUB_ACTION_PATH}` at the start of a word (or
+  just inside a quote), followed by `/` and a literal relative path that ends the word and names a file
   (`sh "${{ github.action_path }}/scripts/run.sh"`), never a directory, and a shell must run that file: as the command
-  itself with a `sh` or `bash` shebang, or after `sh`, `bash`, `source` or `.`. After anything else
-  (`python3 "$GITHUB_ACTION_PATH/main.sh"`, `cat`) cigen can't tell how it's read, and the job always runs.
-  Nothing in the `action.yml` of an action that
-  names its action path may be a `..` path, `dirname`, `realpath`, `readlink`, a `${NAME%…}` or `${NAME#…}` expansion or
-  an `inputs.` reference. A local action hashes only when it's YAML and POSIX shell: every file besides its
-  `action.yml` must be a shell script (`.sh`, or no extension and a `sh` or `bash` shebang) or a `Dockerfile`, in
-  UTF-8, with none of those, nor `$0` in any form (`${0%/*}`), `BASH_SOURCE`, `BASH_ARGV0`, `caller`, `declare -F`,
-  `/proc/`, `ps`, `__dirname`, `__filename` or `import.meta`. Any other file (Python, JavaScript, Ruby, PowerShell, a
-  binary, a README, text that isn't UTF-8) makes the job always run, since it may find its own place in ways cigen
-  can't check. Only a composite or Docker action hashes, so every JavaScript action always runs, and a Docker action's
-  `entrypoint` must be `sh` or `bash`, or left to the image. There's no setting to vouch for any other action: keep its
-  logic in shell, or use a remote action, which is hashed by its commit. Some routes still skip when a file they reach
-  changed: a step's `shell:` other than bash or sh (`python {0}`); a backslash-continued line, a backtick, or a `(` or
-  `{` inside a word before the action path; a path to the action's files from the workspace
-  (`python3 .github/actions/x/main.sh`) or a `working-directory:` into the action; a `sh` or `bash` that isn't the
-  system's (the action's own `bin/sh`, a `PATH=` before it), and aliases or functions named `sh`, `bash` or
-  `source`. A shell script can also find its own place in ways no list of words covers. A Docker action's image is
-  hashed by its name: a Dockerfile `FROM` without a digest, or `image: docker://alpine:3`, can change with no change to
-  the hash; pin a digest. A literal starting with `/` (`$GITHUB_ACTION_PATH//etc/hostname`) isn't in the action.
-  Anything else
-  makes the job run: the path on its own (`cd "$GITHUB_ACTION_PATH"`, a `working-directory`, an assignment, a write to
-  `$GITHUB_ENV` or `$GITHUB_OUTPUT`), a directory under it (`cd "$GITHUB_ACTION_PATH/sub"`), another spelling
-  (`github['action_path']`, one inside a longer expression), or anything more in the same word. A `uses:` counts only as
-  a step's own key, not inside `with:` or `env:`. Paths a step computes at run time without naming the action path (from
-  a variable, an input or a command's output), and absolute workspace paths in the action's files
-  (`$GITHUB_WORKSPACE/...`, or `/github/workspace` in a Docker action), aren't followed: the job is hashed without what
-  they reach. An action from another repository (`owner/repo@ref`) is hashed by the commit its tag or branch points to,
-  and a step's `uses: docker://alpine:3` by the digest its tag points to, so a ref or tag that moves to new code reruns
-  the job (see [actions by tag or branch](/docs/skipping/#actions-by-tag-or-branch)). The actions a remote composite
-  action uses in turn, and the image a local Docker action names (a Dockerfile `FROM`, or `image: docker://` in its
-  `action.yml`), are hashed by name only: one that moves to new code doesn't rerun the job.
+  itself with a `sh` or `bash` shebang or none, or after `sh`, `bash`, `source` or `.`. From a step's `run:`, the path
+  may climb with `..` to a shell script elsewhere in the repository (`sh "$GITHUB_ACTION_PATH/../shared/s.sh"`), which
+  is hashed and read as the action's own files are; a path that leaves the repository makes the job always run. In the
+  action's other files, a mention must name a file under the action's own directory, with no `..`. After anything else
+  (`python3 "$GITHUB_ACTION_PATH/main.sh"`, `cat`) cigen can't tell how it's read, and the job always runs, and so does
+  a `cd` to the action path, since a script run there can build a path from it. Nothing else in the `action.yml` of an
+  action that names its action path may be a `..` path, `dirname`, `realpath`, `readlink`, a `${NAME%…}`, `${NAME#…}`,
+  `${NAME/…}`, `${NAME:offset}` or `${!NAME}` expansion, an `inputs.` reference outside a step's `env:`, an input in a
+  step's `env:` that sets a variable changing what runs or where it looks (`PATH`, `BASH_ENV`, `CDPATH`, `LD_PRELOAD`
+  and the others a step can't set), or a `${{ env.… }}` expression, which pastes a variable's value into the step as
+  code. A local action passed the action path in its `with:` or `env:` always runs, since it may run that text as code.
+  A local action hashes only when it's YAML and POSIX shell: every file besides its `action.yml` must be a shell script
+  (`.sh`, or no extension and a `sh` or `bash` shebang) or a `Dockerfile`, in UTF-8, with none of those, nor `$0` in any
+  form (`${0%/*}`), `BASH_SOURCE`, `BASH_ARGV0`, `caller`, `declare -F`, `/proc/`, `ps`, `__dirname`, `__filename` or
+  `import.meta`. Any other file (Python, JavaScript, Ruby, PowerShell, a binary, a README, text that isn't UTF-8) makes
+  the job always run, since it may find its own place in ways cigen can't check. Only a composite or Docker action
+  hashes, so every JavaScript action always runs, and a Docker action's `entrypoint` must be `sh` or `bash`, or left to
+  the image. There's no setting to vouch for any other action: keep its logic in shell, or use a remote action, which is
+  hashed by its commit. Some routes still skip when a file they reach changed: a step's `shell:` other than bash or sh
+  (`python {0}`); a backslash-continued line, a backtick, or a `(` or `{` inside a word before the action path; a path
+  to the action's files from the workspace (`python3 .github/actions/x/main.sh`) or a `working-directory:` into the
+  action; a `sh` or `bash` that isn't the system's (the action's own `bin/sh`, a `PATH=` before it), and aliases or
+  functions named `sh`, `bash` or `source`. A shell script can also find its own place in ways no list of words covers.
+  A Docker action's image is hashed by its name: a Dockerfile `FROM` without a digest, or `image: docker://alpine:3`,
+  can change with no change to the hash; pin a digest. A literal starting with `/` (`$GITHUB_ACTION_PATH//etc/hostname`)
+  isn't in the action. Anything else makes the job run: the path on its own (`cd "$GITHUB_ACTION_PATH"`, a
+  `working-directory`, an assignment, a write to `$GITHUB_ENV` or `$GITHUB_OUTPUT`), a directory under it
+  (`cd "$GITHUB_ACTION_PATH/sub"`), another spelling (`github['action_path']`, one inside a longer expression), or
+  anything more in the same word. A `uses:` counts only as a step's own key, not inside `with:` or `env:`. Paths a step
+  computes at run time without naming the action path (from a variable, an input or a command's output), and absolute
+  workspace paths in the action's files (`$GITHUB_WORKSPACE/...`, or `/github/workspace` in a Docker action), aren't
+  followed: the job is hashed without what they reach. An action from another repository (`owner/repo@ref`) is hashed by
+  the commit its tag or branch points to, and a step's `uses: docker://alpine:3` by the digest its tag points to, so a
+  ref or tag that moves to new code reruns the job (see [actions by tag or
+  branch](/docs/skipping/#actions-by-tag-or-branch)). The actions a remote composite action uses in turn, and the image
+  a local Docker action names (a Dockerfile `FROM`, or `image: docker://` in its `action.yml`), are hashed by name only:
+  one that moves to new code doesn't rerun the job.
 - **Toolchain pins** in the project root: `rust-toolchain.toml`, `rust-toolchain`, `.ruby-version`, `.node-version`,
   `.nvmrc`, `.python-version`, `.go-version`, `.java-version`, `.terraform-version`, `.tool-versions`, `mise.toml`,
   `.mise.toml`, and `package.json`'s `packageManager`.
