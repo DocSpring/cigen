@@ -602,8 +602,17 @@ What the code does today, checked against the code in December 2026. Where cigen
   and the skip check, and after the job's steps for CircleCI's `save_cache`). A `- modules: [names]` or
   `- modules: all` step in the job's own `steps:` (`Step::Modules`, `src/schema/placement.rs`) puts those modules'
   steps there instead (`expand_jobs`); `CigenConfig::validate` refuses one that names a module the job doesn't list,
-  places one twice, sits in a job with no modules or in a command, or would run a module before one it `requires`
-  (`module_placement`). Where the markers are goes into the job's hash (its steps) and the modules digest; a job with
+  places one twice, sits in a job with no modules, or would run a module before one it `requires`
+  (`module_placement`). A command whose steps hold one is put into each job that uses it, its parameters filled in
+  (with CircleCI's rules, keeping its `\<<` escape, when the config generates for CircleCI) and checked first: an
+  undeclared or missing one, a value its `type` or `enum` doesn't allow, a `type: steps` parameter, or on CircleCI a
+  passed `<<` it can't read as a tag or `<< parameters.* >>` (`pipeline.*` and `matrix.*` pass through; a value that's
+  wholly one matrix key is checked per value), is an error naming the command and the job (`config/inline_commands/resolve.rs`). It's dropped from
+  `commands` (`config/inline_commands.rs`, #436, `tests/command_modules.rs`, `tests/command_modules_refusals.rs`), so
+  it's never a CircleCI command; a job using it with no modules, another command using it, or a call inlining can't
+  put in (nested in a `when:`, or `- name: <scalar>`, `inline_commands/nested.rs`) is a `module_placement` error, and
+  a placement error about a marker it put in names it, at the job's step that calls it, as every other step is shown at the step the job wrote (`Job.step_sources`). Where
+  the markers are goes into the job's hash (its steps) and the modules digest; a job with
   none digests as before. Loading the config checks every job's modules
   against the registry and the project, so an unknown module or parameter, a module's own complaint (no `Cargo.toml`
   in `path`), a module listed twice or before a module it `requires` is a config error with the job's file, the key

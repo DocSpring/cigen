@@ -76,9 +76,45 @@ the job (a `save_cache`) stay at the end. The checkout and the skip check still 
 none of its steps, on either side of the marker.
 
 Where the marker is changes what the job runs, so moving it reruns the job. `cigen validate` refuses a marker that names
-a module the job doesn't list, places a module twice, is in a job with no modules or in a command's steps, or would run
+a module the job doesn't list, places a module twice, is in a job with no modules, or would run
 a module before one it needs (`playwright` before `node`, including a `playwright` left unplaced, so first, while `node`
 is placed later). A `- modules:` step has no other keys, so a CircleCI command named `modules` needs another name.
+
+A command can hold the marker too (unreleased, on main), so a setup that several jobs share is one step:
+
+```yaml
+# cigen.yml
+provider: github
+commands:
+  setup:
+    parameters:
+      drop: { type: string, default: examples }
+    steps:
+      - run: rm -rf << parameters.drop >>
+      - modules: all
+      - run: make build
+workflows:
+  ci:
+    jobs:
+      test:
+        image: ubuntu-latest
+        modules: [rust]
+        steps:
+          - setup
+          - run: cargo test
+```
+
+Each job's modules differ, so cigen puts such a command's steps into each job that uses it, its parameters filled in,
+rather than rendering it as a CircleCI command; a command without the marker stays one. Each call's values are checked
+first, and an error names the command and the job: a parameter the command doesn't declare, a required one the job
+doesn't give, or a value its `type` (`boolean`, `integer`, `string`, `env_var_name`) or `enum` doesn't allow. Such a
+command can't take a `type: steps` parameter. A job that uses it must list modules, and must call it as one of its own
+steps (`- setup` or `- setup: { drop: tmp }`), not inside a `when:`; another command can't use it. On CircleCI, write
+`\<<` for a literal `<<` in its steps (a here-doc), as in any CircleCI command. A value passed to it can be a CircleCI
+template (`<< pipeline.git.branch >>`), as for a native command, but can't hold a `<<` CircleCI can't read as a tag, or
+`<< parameters.x >>`, which would read the job's own parameter once it's in the job. A value that's wholly a matrix key
+(`'${{ matrix.soft }}'`) is checked against each of the key's values. A config that generates for both GitHub and
+CircleCI is filled with CircleCI's rules, so GitHub gets `\<<` as written, as it does from a native command.
 
 A module's setup runs where it's placed, so the job's steps before the marker run without it. Place `services` (which
 waits for its containers) and a toolchain module (`node`, `ruby`, `rust`) before the steps that use them: with

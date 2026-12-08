@@ -689,7 +689,7 @@
           ]
         },
         {
-          "description": "Where the job's modules put their steps: `- modules: [ruby]` or `- modules: all`. Only in\na job's own `steps:`; generation replaces it with the modules' steps.",
+          "description": "Where the job's modules put their steps: `- modules: [ruby]` or `- modules: all`. In a job's\nown `steps:`, or a command's, which is then put into each job that uses it\n(`config::inline_commands`); generation replaces it with the modules' steps.",
           "type": "object",
           "properties": {
             "modules": {
