@@ -628,7 +628,10 @@ What the code does today, checked against the code in December 2026. Where cigen
     variable `database_url` names; `false` for none), `PG*`, `REDIS_URL` and `MYSQL_*` from the `job` context (the
     service's name in a container job, `127.0.0.1` and the published port on the runner). CircleCI gets secondary
     images, needs a container `image` (a runner label such as the default `ubuntu-latest` is an error), and waits for
-    each port with bash's `/dev/tcp`. MySQL gets `~/.my.cnf`, since its client takes no user from the environment. A
+    each port with bash's `/dev/tcp`. MySQL gets `~/.my.cnf`, since its client takes no user from the environment. MySQL's health check runs
+    `mariadb-admin ping || mysqladmin ping` (#435): MariaDB 11.0 and later ship only `mariadb-admin` and MySQL only
+    `mysqladmin`, so a MariaDB `image` gets healthy too (checked by hand against mysql 8.0, 8.4 and latest, mariadb
+    10.6, 10.11, 11.4 and latest). A
     module's service belongs to its job: one that another job (another entry of a `matrix:`, with a matrix value as the
     version) or the top-level `services` defines differently is kept under `<name>@<job>` in the config's `services`
     and rendered and hashed under its name (`modules::service_id`; #319). One also named in the job's `services:`

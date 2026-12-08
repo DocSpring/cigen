@@ -132,7 +132,9 @@ services:
     options: --health-cmd "pg_isready -h 127.0.0.1 -p 5432" --health-interval 2s --health-timeout 5s --health-retries 30
 ```
 
-The checks connect over TCP (`pg_isready -h 127.0.0.1`, `redis-cli ping`, `mysqladmin ping -h 127.0.0.1`). The official
+The checks connect over TCP (`pg_isready -h 127.0.0.1`, `redis-cli ping`, `mysqladmin ping -h 127.0.0.1`). MySQL's tries
+`mariadb-admin ping` first, since MariaDB images from 11.0 on have no `mysqladmin`, so `mysql: { image: 'mariadb:12.3' }`
+runs MariaDB (which reads the same `MYSQL_*` variables). The official
 Postgres and MySQL images run their init scripts on a server with only its socket open, so a check over the socket would
 pass during init, before the real server starts. Then a step, `Connect to the job's services`, writes the variables to
 `$GITHUB_ENV`. It reads the `job` context when it runs: in a container job (`image:` an image) a service is at its name
