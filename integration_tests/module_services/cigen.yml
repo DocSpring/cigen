@@ -22,7 +22,9 @@ workflows:
           - services: { postgres: "${{ matrix.postgres }}" }
         inputs: ["src/**"]
         steps:
-          - run: psql -f src/schema.sql
+          # psql's SQL on the command line: cigen reads it, where `-f` names a file of commands
+          # it doesn't.
+          - run: psql -v ON_ERROR_STOP=1 -c 'create table users (id serial primary key)'
       mysql:
         image: cimg/base:current
         modules:

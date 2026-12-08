@@ -107,11 +107,15 @@ steps:
         fi
         CIGEN_DOWNLOAD_URL="file://$dist" CIGEN_INSTALL_DIR="$RUNNER_TEMP/bin" sh install.sh
         "$RUNNER_TEMP/bin/cigen" --version
+        # Generated in a copy of the fixture's config, in place (no --output), so each file's
+        # `# Source:` line is `.cigen`, as the checked-in files have it: with --output elsewhere
+        # it names the config's path from there.
         fixture=integration_tests/circleci_node_simple_inline
-        CIGEN_SKIP_CIRCLECI_CLI=1 "$RUNNER_TEMP/bin/cigen" generate \
-          --config "$fixture/.cigen" --output "$RUNNER_TEMP/out"
+        mkdir -p "$RUNNER_TEMP/fx"
+        cp -R "$fixture/.cigen" "$RUNNER_TEMP/fx/"
+        CIGEN_SKIP_CIRCLECI_CLI=1 "$RUNNER_TEMP/bin/cigen" generate --config "$RUNNER_TEMP/fx/.cigen"
         # The checkout has CRLF on Windows (core.autocrlf); cigen writes LF.
-        diff --strip-trailing-cr -r "$fixture/.circleci" "$RUNNER_TEMP/out/.circleci"
+        diff --strip-trailing-cr -r "$fixture/.circleci" "$RUNNER_TEMP/fx/.circleci"
 
   - name: Upload
     uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

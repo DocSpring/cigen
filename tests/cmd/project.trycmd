@@ -32,7 +32,7 @@ Also hashed:
   the actions cigen writes for it: `actions/checkout` v7.0.1
   image `rust:latest` (sha256:0000000000000000000000000000000000000000000000000000000000000000, the digest its registry gives now)
 
-Hash: 2e33b18a39fd63d109bae01c13178902f78c88c45b8be2fc7935765dfcc4f2f9
+Hash: 8edf04de18a92d758e43085ccbb82049e37f9774148dd6a670cd5417e0d351c9
 
 ```
 
@@ -98,7 +98,7 @@ $ cigen explain test --format json
   ],
   "runs_matrix": false,
   "matrix_entry": null,
-  "hash": "2e33b18a39fd63d109bae01c13178902f78c88c45b8be2fc7935765dfcc4f2f9"
+  "hash": "8edf04de18a92d758e43085ccbb82049e37f9774148dd6a670cd5417e0d351c9"
 }
 
 ```

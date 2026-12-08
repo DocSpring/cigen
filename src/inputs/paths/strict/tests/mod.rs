@@ -170,16 +170,6 @@ fn a_piped_command_word_that_expands_is_refused() {
 }
 
 #[test]
-fn windows_reads_backslashes_as_separators() {
-    assert_eq!(
-        strict_moves("CD tools\\sub", true, &Rules::default()),
-        [Cd("tools/sub".into()), End]
-    );
-    let script = strict_moves("cd a; ./x.ps1", true, &Rules::default());
-    assert!(matches!(script.as_slice(), [Unreadable(_)]), "{script:?}");
-}
-
-#[test]
 fn the_line_in_a_refusal_is_cut_short() {
     let long = format!("for x in {}; do cd a; done", "y ".repeat(40));
     let why = refused(&long).expect("refused");
@@ -283,29 +273,15 @@ fn a_quoted_keyword_isnt_a_keyword() {
     assert!(got.contains("a command word cigen can't read"), "{got}");
 }
 
-#[test]
-fn powershell_and_cmd_scripts_are_read_only_as_one_plain_command() {
-    let windows = |text: &str| strict_moves(text, true, &Rules::default());
-    assert_eq!(windows("npm test\n"), [Command, End]);
-    for text in [
-        "& ('Set-Loc'+'ation') tools; bash check.sh",
-        ". ./tools/enter.ps1",
-        "$ExecutionContext.SessionState.Path.SetLocation('tools')",
-        "npm ci\nnpm test",
-        "for %%d in (tools) do %%~fd\\..\\check.cmd",
-    ] {
-        assert!(
-            matches!(windows(text).as_slice(), [Unreadable(_)]),
-            "{text}: {:?}",
-            windows(text)
-        );
-    }
-}
-
 mod expansions;
 mod negation;
 mod review12;
 mod review13;
 mod review293;
+mod review347;
+mod review401;
+mod review401b;
+mod review401c;
 mod review8;
 mod spellings;
+mod windows;

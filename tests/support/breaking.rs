@@ -50,8 +50,24 @@ pub fn fixture(command: &str, extra: &[(&str, &str)]) -> FixtureRepo {
 /// Runs the job, writes `broken` over `path`, and runs again: the job must do the work again,
 /// and fail.
 pub fn breaking_reruns(command: &str, extra: &[(&str, &str)], path: &str, broken: &str) {
+    breaking_reruns_with(command, extra, path, broken, &[]);
+}
+
+/// [`breaking_reruns`] on a runner that has `commands` (a name and its script), as a runner
+/// image's tools: a stand-in for a program the machine running the tests may lack.
+pub fn breaking_reruns_with(
+    command: &str,
+    extra: &[(&str, &str)],
+    path: &str,
+    broken: &str,
+    commands: &[(&str, &str)],
+) {
     let repo = fixture(command, extra);
     let mut sim = simulator(&repo);
+    for (name, script) in commands {
+        sim.provide_command(name, script)
+            .expect("provide a command");
+    }
     let first = sim.run(WORKFLOW, &push(&repo.commit("initial"))).unwrap();
     let job = first.job("test");
     assert_eq!(job.result, Outcome::Success, "{command}\n{first}");

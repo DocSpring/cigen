@@ -203,10 +203,10 @@ jobs:
     steps:
     - checkout
     - run:
-        name: Install cigen 0.2.1
+        name: Install cigen 0.3.0
         command: |
           set -eu
-          version=0.2.1
+          version=0.3.0
           base="${CIGEN_RELEASE_URL:-https://github.com/DocSpring/cigen/releases/download}"
           system=$(uname -s)
           case "$system" in
@@ -290,7 +290,7 @@ jobs:
           echo 'export PGDATABASE=postgres' >> "$BASH_ENV"
           echo 'export DATABASE_URL=postgres://postgres:postgres@127.0.0.1:5432/postgres' >> "$BASH_ENV"
     - run:
-        command: psql -f src/schema.sql
+        command: psql -v ON_ERROR_STOP=1 -c 'create table users (id serial primary key)'
     - run:
         name: Mark job passed for cigen_gate
         command: |
@@ -330,10 +330,10 @@ jobs:
     steps:
     - checkout
     - run:
-        name: Install cigen 0.2.1
+        name: Install cigen 0.3.0
         command: |
           set -eu
-          version=0.2.1
+          version=0.3.0
           base="${CIGEN_RELEASE_URL:-https://github.com/DocSpring/cigen/releases/download}"
           system=$(uname -s)
           case "$system" in
@@ -417,7 +417,7 @@ jobs:
           echo 'export PGDATABASE=postgres' >> "$BASH_ENV"
           echo 'export DATABASE_URL=postgres://postgres:postgres@127.0.0.1:5432/postgres' >> "$BASH_ENV"
     - run:
-        command: psql -f src/schema.sql
+        command: psql -v ON_ERROR_STOP=1 -c 'create table users (id serial primary key)'
     - run:
         name: Mark job passed for cigen_gate
         command: |
@@ -458,10 +458,10 @@ jobs:
     steps:
     - checkout
     - run:
-        name: Install cigen 0.2.1
+        name: Install cigen 0.3.0
         command: |
           set -eu
-          version=0.2.1
+          version=0.3.0
           base="${CIGEN_RELEASE_URL:-https://github.com/DocSpring/cigen/releases/download}"
           system=$(uname -s)
           case "$system" in
@@ -584,10 +584,10 @@ jobs:
     steps:
     - checkout
     - run:
-        name: Install cigen 0.2.1
+        name: Install cigen 0.3.0
         command: |
           set -eu
-          version=0.2.1
+          version=0.3.0
           base="${CIGEN_RELEASE_URL:-https://github.com/DocSpring/cigen/releases/download}"
           system=$(uname -s)
           case "$system" in

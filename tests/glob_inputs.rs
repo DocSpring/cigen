@@ -6,6 +6,7 @@
 
 mod support;
 
+use sha2::{Digest, Sha256};
 use std::path::Path;
 use support::fixture_repo::FixtureRepo;
 
@@ -142,34 +143,58 @@ fn hash_patterns_match_like_inputs() {
 }
 
 /// A file's path goes into the hash as git writes it, with `/`, whichever way it was listed:
-/// on Windows, a directory walk gives `docs\guide\b.md`. So the same tree hashes the same in a
-/// git repository and outside one, on every OS (the `windows-latest` CI job runs this).
+/// on Windows, a directory walk gives `docs\guide\b.md`. So the same tree lists the same files
+/// in a git repository and outside one, on every OS (the `windows-latest` CI job runs this). The
+/// hashes themselves differ: in git a file hashes by its object ID, outside it by its bytes.
 #[test]
-fn the_same_tree_hashes_the_same_in_git_and_outside_it() {
+fn the_same_tree_lists_the_same_in_git_and_outside_it() {
+    let explain = |dir: &Path| -> String {
+        let output = support::cigen()
+            .args(["explain", "check"])
+            .current_dir(dir)
+            .output()
+            .expect("run cigen explain");
+        assert!(output.status.success(), "{output:?}");
+        String::from_utf8(output.stdout)
+            .unwrap()
+            .lines()
+            .filter(|line| !line.starts_with("Hash:"))
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
     for inputs in ["'docs/**'", "'*.md'", "docs/guide"] {
         let repo = FixtureRepo::new();
         tree(repo.path(), inputs);
         repo.commit("tree");
         let dir = tempfile::tempdir().unwrap();
         tree(dir.path(), inputs);
-        assert_eq!(hash(repo.path()), hash(dir.path()), "{inputs}");
+        let listed = explain(dir.path());
+        assert!(listed.contains("docs/guide/b.md"), "{inputs}: {listed}");
+        assert_eq!(explain(repo.path()), listed, "{inputs}");
     }
-    // `cigen hash --pattern` too: its digest names each file with `/`.
-    let pattern = |dir: &Path| -> String {
-        let output = support::cigen()
-            .args(["hash", "--pattern", "docs/**"])
-            .current_dir(dir)
-            .output()
-            .expect("run cigen hash --pattern");
-        assert!(output.status.success(), "{output:?}");
-        String::from_utf8(output.stdout).unwrap().trim().to_string()
-    };
-    let repo = FixtureRepo::new();
-    tree(repo.path(), "'docs/**'");
-    repo.commit("tree");
+    // `cigen hash --pattern` outside git: its digest names each file with `/`.
     let dir = tempfile::tempdir().unwrap();
     tree(dir.path(), "'docs/**'");
-    assert_eq!(pattern(repo.path()), pattern(dir.path()));
+    let output = support::cigen()
+        .args(["hash", "--pattern", "docs/**"])
+        .current_dir(dir.path())
+        .output()
+        .expect("run cigen hash --pattern");
+    assert!(output.status.success(), "{output:?}");
+    let mut expected = Sha256::new();
+    expected.update(format!("hash-format {}\0", cigen::hashing::HASH_FORMAT).as_bytes());
+    for (path, contents) in [("docs/a.md", "a"), ("docs/guide/b.md", "b")] {
+        let mut file = Sha256::new();
+        file.update(b"bytes\0");
+        file.update(Sha256::digest(contents.as_bytes()));
+        expected.update(path.as_bytes());
+        expected.update([0u8]);
+        expected.update(file.finalize());
+    }
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap().trim(),
+        hex::encode(expected.finalize())
+    );
 }
 
 /// A Windows path in `inputs` (`docs\guide`, `src\*.rs`) would be a glob that matches nothing,

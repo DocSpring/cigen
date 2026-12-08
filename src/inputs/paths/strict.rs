@@ -12,11 +12,14 @@ mod env_files;
 mod expansions;
 mod exports;
 mod git;
+mod inline;
 mod lex;
 mod path_var;
 mod programs;
 mod targets;
 mod unwrap;
+mod windows;
+mod wrapped;
 mod wrappers;
 mod writers;
 mod written;
@@ -100,7 +103,7 @@ type Refusal = (&'static str, usize);
 fn read(text: &str, windows: bool, rules: &Rules) -> Result<Vec<Move>, Refusal> {
     let tokens = lex::tokens(text, windows)?;
     if windows {
-        single_plain_command(&tokens)?;
+        windows::single_plain_command(&tokens)?;
     }
     let mut parser = Parser {
         tokens,
@@ -121,34 +124,6 @@ fn read(text: &str, windows: bool, rules: &Rules) -> Result<Vec<Move>, Refusal> 
         return Err(("a keyword or `)` out of place", parser.at()));
     }
     Ok(parser.moves)
-}
-
-/// PowerShell and cmd have call and dot-source operators (`& (…)`, `. ./x.ps1`), script blocks
-/// and methods that change directory (`$ExecutionContext.SessionState.Path.SetLocation`) this
-/// grammar can't read, so their scripts are placed only when they're one plain command: literal
-/// words on one line, with no operators, redirections or expansions.
-fn single_plain_command(tokens: &[Token]) -> Result<(), Refusal> {
-    let mut lines = 0;
-    let mut in_line = false;
-    for token in tokens {
-        match &token.kind {
-            Kind::Newline => in_line = false,
-            Kind::Word(word) if word.literal && !word.expands => {
-                if !in_line {
-                    lines += 1;
-                    in_line = true;
-                }
-                if lines > 1 {
-                    return Err((
-                        "a PowerShell or cmd script of more than one command",
-                        token.at,
-                    ));
-                }
-            }
-            _ => return Err(("a PowerShell or cmd script cigen can't read", token.at)),
-        }
-    }
-    Ok(())
 }
 
 struct Parser<'a> {
