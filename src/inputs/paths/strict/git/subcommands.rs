@@ -132,7 +132,8 @@ pub(super) fn check(subcommand: &str, args: &[Word], at: usize) -> Result<(), Re
         "submodule" => args.iter().any(|word| word.text == "foreach"),
         _ => false,
     };
-    if runs {
+    // The `ext::` transport runs its URL as a command (`ext::sh -c …`), where it's allowed.
+    if runs || args.iter().any(|word| word.text.starts_with("ext::")) {
         return Err((RUNS, at));
     }
     if matches!(

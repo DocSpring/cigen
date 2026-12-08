@@ -212,6 +212,11 @@ fn rsync(texts: &[&str]) -> bool {
         let Some(shell) = shell else {
             return false;
         };
+        // rsync splits the remote shell honouring quotes and backslashes, so a value holding one
+        // isn't split here as rsync would.
+        if shell.contains(['\'', '"', '\\']) {
+            return false;
+        }
         let words: Vec<&str> = shell.split_whitespace().collect();
         if words.first() != Some(&"ssh") || !ssh(&words[1..], "ssh") {
             return false;

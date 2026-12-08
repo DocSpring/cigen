@@ -90,7 +90,47 @@ const PATHS: &[&str] = &[
 
 /// Variables any value of which may run a program: options tar and rsync read that their readers
 /// (`writers/options.rs`) never see.
-const REFUSED: &[&str] = &["TAR_OPTIONS", "RSYNC_RSH", "RSYNC_CONNECT_PROG"];
+const REFUSED: &[&str] = &[
+    "TAR_OPTIONS",
+    "RSYNC_RSH",
+    "RSYNC_CONNECT_PROG",
+    // It can allow git's `ext::` transport, which runs its URL as a command.
+    "GIT_ALLOW_PROTOCOL",
+];
+
+/// npm's settings from the environment that run nothing (`npm_config_registry`). npm reads every
+/// setting there, `node-options` and `script-shell` included, so any other is refused.
+const NPM_SETTINGS: &[&str] = &[
+    "NPM_CONFIG_REGISTRY",
+    "NPM_CONFIG_LOGLEVEL",
+    "NPM_CONFIG_AUDIT",
+    "NPM_CONFIG_FUND",
+    "NPM_CONFIG_PROGRESS",
+    "NPM_CONFIG_UPDATE_NOTIFIER",
+    "NPM_CONFIG_YES",
+    "NPM_CONFIG_PRODUCTION",
+    "NPM_CONFIG_OMIT",
+    "NPM_CONFIG_INCLUDE",
+    "NPM_CONFIG_LEGACY_PEER_DEPS",
+    "NPM_CONFIG_STRICT_SSL",
+    "NPM_CONFIG_FETCH_RETRIES",
+    "NPM_CONFIG_FETCH_RETRY_MINTIMEOUT",
+    "NPM_CONFIG_FETCH_RETRY_MAXTIMEOUT",
+    "NPM_CONFIG_FETCH_TIMEOUT",
+    "NPM_CONFIG_ENGINE_STRICT",
+    "NPM_CONFIG_SAVE",
+    "NPM_CONFIG_SAVE_EXACT",
+    "NPM_CONFIG_COLOR",
+    "NPM_CONFIG_IGNORE_SCRIPTS",
+    "NPM_CONFIG_PROVENANCE",
+    "NPM_CONFIG_ACCESS",
+    "NPM_CONFIG_PACKAGE_LOCK",
+    "NPM_CONFIG_CACHE",
+    // pnpm's directories.
+    "NPM_CONFIG_STORE_DIR",
+    "NPM_CONFIG_CACHE_DIR",
+    "NPM_CONFIG_STATE_DIR",
+];
 
 const FLAGS: &[&str] = &[
     "RUSTFLAGS",
@@ -121,6 +161,9 @@ pub(super) fn kind(name: &str) -> Option<Kind> {
     let upper = name.to_ascii_uppercase();
     if upper.starts_with("NPM_CONFIG_") && upper != name {
         return kind(&upper);
+    }
+    if name.starts_with("NPM_CONFIG_") && !NPM_SETTINGS.contains(&name) && !PATHS.contains(&name) {
+        return Some(Kind::Refused);
     }
     let between = |start: &str, end: &str| {
         name.strip_prefix(start)

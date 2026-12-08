@@ -316,8 +316,11 @@ file an inline `python -c` or `awk` program opens), list it.
   among its words, so `npm ci` and `bundle install` stay subcommands while `npm exe`, `bundle e` and
   `pnpm --silent exec cp …` don't, and a build tool's words are targets: `make install`). Options of theirs that run a
   program make the job always run: `cmake -E` with anything but a command that runs nothing (`echo`, `make_directory`,
-  `remove`), go's `-exec`, `-toolexec` and `-vettool`, cargo's `--config`, `gh alias set --shell`, maven's `exec:`
-  goals, apt's `-c` and most `-o` settings, npm's `--script-shell`, helm's `--post-renderer`. A function named like a
+  `remove`), go's `-exec`, `-toolexec` and `-vettool`, cargo's `--config`, a gh shell alias (`--shell`, `!…`,
+  `gh alias import`), maven's `exec:` goals, apt's `-c` and most `-o` settings in any case, npm's `--script-shell`,
+  `--node-options` and `--userconfig`, abbreviated too, an `npm_config_*` variable or `npm config set` key outside a
+  short list (`registry`, an auth token), helm's `--post-renderer`, and git's `ext::` URLs and `GIT_ALLOW_PROTOCOL`.
+  rsync's `-e` holding a quote or backslash is refused, since rsync splits it as a shell would. A function named like a
   writer doesn't hide it, since it may not exist where it's called (defined in a branch not taken or a subshell, or
   unset), and a function defined in a command substitution or
   `sh -c` stays there. Text another shell runs (`sh -c '…'`, `flock -c`, `script -c`, `--command=…`, a command

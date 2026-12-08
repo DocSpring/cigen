@@ -5,13 +5,14 @@
 //! is trusted only when its first word that isn't an option is a subcommand on its own table,
 //! matched exactly, and no word is `exec`, `run`, `x` or `dlx`; otherwise it counts as a wrapper
 //! and each program named after it is read. A build tool's words are targets, read from files
-//! cigen hashes: it is trusted unless a word runs a program.
+//! the job declares: it is trusted unless a word runs a program.
 //!
 //! Options that run a program are refused whatever the subcommand: `cmake -E` with a command
-//! not on [`CMAKE_E`], go's `-exec`, `-toolexec` and `-vettool`, cargo's `--config`, `gh alias
-//! set --shell`, maven's `exec:` goals, apt's `-o` and `-c` (`APT::Update::Post-Invoke`,
-//! `DPkg::Pre-Invoke`), npm's `--script-shell` and `--node-options`, helm's `--post-renderer`
-//! and pacman's `--hookdir` and `--config`.
+//! not on [`CMAKE_E`], go's `-exec`, `-toolexec` and `-vettool`, cargo's `--config`, a shell
+//! alias for gh (`--shell`, an expansion starting `!`, `gh alias import`), maven's `exec:` goals,
+//! apt's `-o` and `-c` in any case (`APT::Update::Post-Invoke`, `DPkg::Pre-Invoke`), npm's
+//! `--script-shell`, `--node-options`, `--userconfig` and `--globalconfig`, abbreviated too, and
+//! `npm config set`, helm's `--post-renderer` and pacman's `--hookdir` and `--config`.
 
 mod languages;
 mod systems;
@@ -42,7 +43,7 @@ struct Manager {
 /// Every manager, each family in its own module.
 const MANAGERS: &[&[Manager]] = &[languages::MANAGERS, systems::MANAGERS];
 
-/// Build tools, whose words are targets in files cigen hashes, and pacman, whose are packages.
+/// Build tools, whose words are targets in files the job declares, and pacman, whose are packages.
 const TARGETS: &str = "make gmake cmake ninja just task rake gradle gradlew mvn mvnw bazel \
     bazelisk mix rebar3 pacman";
 
@@ -53,9 +54,19 @@ const RUNNING: &[&str] = &["exec", "run", "x", "dlx"];
 const CMAKE_E: &str = "echo echo_append make_directory remove remove_directory rm true false \
     sleep capabilities md5sum sha1sum sha256sum sha512sum compare_files environment cat";
 
-/// apt's `-o` settings that run nothing: retries, assumed answers, and dpkg's `--force-` options.
+/// apt's `-o` settings that run nothing: retries, timeouts, assumed answers, and dpkg's `--force-`
+/// options. Not all of `Acquire::`: its `http::Proxy-Auto-Detect` names a program.
 const APT_SETTINGS: &[&str] = &[
-    "Acquire::",
+    "Acquire::Retries",
+    "Acquire::ForceIPv4",
+    "Acquire::ForceIPv6",
+    "Acquire::Languages",
+    "Acquire::Queue-Mode",
+    "Acquire::CompressionTypes::",
+    "Acquire::http::Timeout",
+    "Acquire::https::Timeout",
+    "Acquire::http::Pipeline-Depth",
+    "Acquire::Check-Valid-Until",
     "APT::Get::",
     "APT::Install-Recommends",
     "APT::Install-Suggests",
@@ -63,6 +74,23 @@ const APT_SETTINGS: &[&str] = &[
     "Dpkg::Options::=--force-",
     "Dpkg::Options::=\"--force-",
 ];
+
+/// npm's options that run a program or name a file of settings that may (`--node-opt` is
+/// `--node-options`: npm takes a long option abbreviated).
+const NPM_OPTIONS: &[&str] = &[
+    "--node-options",
+    "--script-shell",
+    "--shell-emulator",
+    "--userconfig",
+    "--globalconfig",
+];
+
+/// Settings `npm config set` (and pnpm's and yarn's) may write: none runs a program.
+const NPM_KEYS: &str = "registry store-dir cache loglevel audit fund progress update-notifier \
+    strict-ssl fetch-retries fetch-retry-mintimeout fetch-retry-maxtimeout fetch-timeout \
+    legacy-peer-deps engine-strict save-exact save-prefix package-lock auto-install-peers \
+    provenance access always-auth email init-author-name init-author-email \
+    enableTelemetry npmRegistryServer nodeLinker enableGlobalCache";
 
 /// Why an option that runs a program is refused.
 const RUNS: &str = "a package manager's or build tool's option that runs a program";
@@ -153,16 +181,22 @@ fn refuse(program: &str, args: &[Word], at: usize) -> Result<(), Refusal> {
         }),
         "cargo" => any(&|text| names(text, "--config")),
         "gh" => {
-            texts.iter().find(|text| !is_option(text)) == Some(&"alias")
-                && any(&|text| text == "-s" || names(text, "--shell"))
+            let mut words = texts.iter().filter(|text| !is_option(text));
+            words.next() == Some(&"alias")
+                && match words.next() {
+                    Some(&"import") => true,
+                    Some(&"set") => {
+                        words.any(|word| word.starts_with('!'))
+                            || any(&|text| text == "-s" || names(text, "--shell"))
+                    }
+                    _ => false,
+                }
         }
         "mvn" | "mvnw" => {
             any(&|text| text.starts_with("exec:") || text.contains("exec-maven-plugin"))
         }
         "apt-get" | "apt" | "aptitude" => apt(&texts),
-        "npm" | "pnpm" | "yarn" | "bun" => any(&|text| {
-            text.starts_with('-') && (text.contains("shell") || text.contains("node-options"))
-        }),
+        "npm" | "pnpm" | "yarn" | "bun" => node_manager(program, &texts),
         "helm" => any(&|text| names(text, "--post-renderer")),
         "pacman" => any(&|text| names(text, "--hookdir") || names(text, "--config")),
         _ => false,
@@ -173,20 +207,55 @@ fn refuse(program: &str, args: &[Word], at: usize) -> Result<(), Refusal> {
     Ok(())
 }
 
+/// Whether a node package manager's options run a program, or `config set` writes a setting
+/// every later command reads (`npm config set node-options=…`).
+fn node_manager(program: &str, texts: &[&str]) -> bool {
+    let options = texts.iter().any(|text| {
+        NPM_OPTIONS.iter().any(|option| names(text, option))
+            || (text.starts_with('-') && (text.contains("shell") || text.contains("node-options")))
+    });
+    let mut words = texts.iter().filter(|text| !is_option(text));
+    let config = match words.next() {
+        // yarn's `set` is `yarn set version`.
+        Some(&"set") if program != "yarn" => words.next().is_none_or(|key| !npm_key(key)),
+        Some(&("config" | "c")) => match words.next() {
+            Some(&"set") => words.next().is_none_or(|key| !npm_key(key)),
+            next => matches!(next, Some(&("edit" | "delete" | "fix"))),
+        },
+        _ => false,
+    };
+    options || config
+}
+
+/// Whether `npm config set` may set the key of `setting` (`key=value` or `key`): a registry, an
+/// auth token (`//host/:_authToken`) or a setting that runs nothing.
+fn npm_key(setting: &str) -> bool {
+    let key = setting.split_once('=').map_or(setting, |(key, _)| key);
+    key.starts_with("//")
+        || (key.starts_with('@') && key.ends_with(":registry"))
+        || listed(NPM_KEYS, key)
+}
+
 /// Whether apt's options run a program: `-c` (a configuration file) or an `-o` setting not on
 /// [`APT_SETTINGS`].
 fn apt(texts: &[&str]) -> bool {
     let mut index = 0;
     while let Some(text) = texts.get(index).copied() {
         index += 1;
-        let setting = match text {
+        // apt compares long options in any case (`--Option`, `--Config-File=`).
+        let folded = if text.starts_with("--") {
+            text.to_ascii_lowercase()
+        } else {
+            text.to_string()
+        };
+        let setting = match folded.as_str() {
             "-o" | "--option" => {
                 index += 1;
                 texts.get(index - 1).copied().unwrap_or("")
             }
-            _ if text.starts_with("--option=") => &text["--option=".len()..],
+            folded if folded.starts_with("--option=") => &text["--option=".len()..],
             _ if text.starts_with("-o") => &text[2..],
-            _ if text.starts_with("-c") || names(text, "--config-file") => return true,
+            folded if text.starts_with("-c") || names(folded, "--config-file") => return true,
             _ => continue,
         };
         if !APT_SETTINGS.iter().any(|safe| setting.starts_with(safe)) {
