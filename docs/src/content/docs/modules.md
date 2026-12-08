@@ -464,6 +464,8 @@ On CircleCI, Ruby comes from the job's image: a `cimg/ruby` or `ruby` image whos
 patch release under the same text, and cigen would skip the job on a Ruby it never ran on. With `version: preinstalled`
 only the image's name is hashed, so pin that image by an exact tag or a digest too. CircleCI's cache is shared by
 every branch, so each branch saves its gems under its own name, and `save_branch` never restores another branch's.
+The file the cache key reads is under `/tmp/cigen/ruby`, out of the checkout (unreleased, on main), so a step that
+checks for untracked files doesn't find it.
 
 A nightly build (`head`, `ruby-head`) and `system` are refused, since they change under the same name. `Gemfile`, the
 lockfile, `.bundle/config`, the gemspecs (path gems' included) and the version files in `path` and above it are inputs;

@@ -80,7 +80,7 @@ Then:
 
 1. A step that sets `BUNDLE_PATH`, `BUNDLE_FROZEN=true` and the group settings in `$BASH_ENV`, so later steps'
    `bundle exec` find the gems, and records the Ruby the image runs, its OS release and the groups in
-   `<path>/vendor/.cigen-ruby`.
+   `/tmp/cigen/ruby[/<path>]/ruby-key`, out of the checkout.
 2. `restore_cache`, keyed by `{{ arch }}`, that file, the branch and the lockfile. It tries the job's own
    branch, then `save_branch`'s save for the same lockfile, then `save_branch`'s newest. CircleCI's cache is shared by
    every branch, so each branch saves under its own name and `save_branch` never restores another branch's gems.

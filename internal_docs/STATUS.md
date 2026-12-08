@@ -624,7 +624,7 @@ What the code does today, checked against the code in December 2026. Where cigen
     install, after `bundle clean`. The groups are `without`, `with` and `only` (`BUNDLE_WITHOUT`, `BUNDLE_WITH`,
     `BUNDLE_ONLY`; `only` with either other is an error), and for each one the module leaves empty, the variable as the
     job sets it, read at run time, with Bundler's local config (`.bundle/config` in `path`, or
-    `$BUNDLE_APP_CONFIG`), which Bundler reads first (a checksum in a step output on GitHub, lines of `.cigen-ruby` on
+    `$BUNDLE_APP_CONFIG`), which Bundler reads first (a checksum in a step output on GitHub, lines of the key file on
     CircleCI).
     GitHub: `ruby/setup-ruby` pinned to a commit, with `ruby-version` unless the version
     file is in `path` (setup-ruby reads it then); a step sets `BUNDLE_PATH`, `BUNDLE_FROZEN` and the groups in
@@ -633,7 +633,8 @@ What the code does today, checked against the code in December 2026. Where cigen
     changes only with the commit, which is in the hash. CircleCI: Ruby from a `ruby` or `cimg/ruby` image whose tag
     is an exact version within the pin (a moving tag like `3.4` is refused unless the image is pinned by digest; else
     `version: preinstalled`); a step sets the same variables in `$BASH_ENV` and records the Ruby and OS release in
-    `<path>/vendor/.cigen-ruby`; each branch saves under its own name and restores its own or `save_branch`'s gems.
+    `/tmp/cigen/ruby[/<path>]/ruby-key`, out of the checkout; each branch saves under its own name and restores its own
+    or `save_branch`'s gems.
     Inputs: `Gemfile`, `Gemfile.lock`, `gems.rb`, `gems.locked`, `*.gemspec`, `.bundle/config`, `.ruby-version` and
     `.tool-versions` in `path` and above it, and the gemspecs of the lockfile's path gems, by the source's `glob:` or
     Bundler's default `{,*,*/*}.gemspec` (one outside the repository is an error); never the installed gems.
