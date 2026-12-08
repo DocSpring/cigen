@@ -9,8 +9,11 @@ What the code does today, checked against the code in December 2026. Where cigen
   per-job hashes, finding the config in `--base-dir` unless `--config` names it, with a file-hash cache and GitHub output support; `--expect <hash>` prints a warning annotation when a job's hash
   differs from the planner's, and a planned job passes the planner's hash to it; for an `unplanned-<reason>-…` value, a
   job the planner didn't plan, it prints a notice with the reason instead (`cant-hash`, `config-didnt-load`, `planner-not-linux`, `case-insensitive-workspace`, `case-unchecked`), `src/commands/unplanned.rs`). Without `--output`, generated files go in the
-  project that holds the config, wherever cigen runs. `cigen validate [--config <path>] [--format text|json]` loads
-  the config and exits non-zero with every problem it found; `--format json` prints
+  project that holds the config, wherever cigen runs. `cigen validate [--config <path>] [--base-dir <dir>] [--format
+  text|json]` loads the config and exits non-zero with every problem it found; it looks every file up in `--base-dir`
+  (default `.`), as `explain`, `hash` and `replay` do, wherever the config is, and finds the config there without
+  `--config` (#379, `tests/validate_base_dir.rs`; it used the config's folder, so a config outside the repository saw no
+  files); `--format json` prints
   `{valid, config, errors: [{code, file, line, path, message, suggestion}]}` on stdout. Every command prints config errors
   the same way (`src/commands/report.rs`); one run with `--format json` (`generate --format json` included) prints a
   failure as `{errors: [...]}` on stdout instead, each with a stable code (`src/config/code.rs`, names pinned by a

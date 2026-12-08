@@ -20,10 +20,16 @@ cigen validate --config .cigen
 cigen validate --format json       # the problems as data
 ```
 
-| Option                  | What it does                                                                                           |
-| ----------------------- | ------------------------------------------------------------------------------------------------------ |
-| `-c`, `--config <path>` | The config: a `cigen.yml` file or a `.cigen/` directory. Default: whichever the current directory has. |
-| `--format <format>`     | `text` (the default) or `json`.                                                                        |
+| Option                  | What it does                                                                                    |
+| ----------------------- | ----------------------------------------------------------------------------------------------- |
+| `-c`, `--config <path>` | The config: a `cigen.yml` file or a `.cigen/` directory. Default: whichever `--base-dir` has.   |
+| `--base-dir <dir>`      | The project root, where input patterns, step paths and module files are looked up. Default `.`. |
+| `--format <format>`     | `text` (the default) or `json`.                                                                 |
+
+Every file check runs in `--base-dir`, as `explain`, `hash` and `replay` run theirs, wherever the config is: a config
+kept outside the repository (`cigen validate --config ../trial/cigen.yml`) names repository paths, and `validate` reads
+them in the current directory (unreleased, on main). Earlier releases looked them up in the config's folder, so such a
+config saw no files, and every exclude was said to remove nothing.
 
 The top level is checked first, then each command, workflow and job on its own, so one broken job doesn't hide the
 problems in the others, then `needs` and input groups across the jobs that loaded. From 0.2.1, each

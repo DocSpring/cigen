@@ -1,9 +1,8 @@
 //! `cigen validate`: load the config and report every problem in it.
 
-use super::generate::project_root;
 use super::report::{OutputFormat, print_json};
 use anyhow::{Context, Result};
-use cigen::config::{ConfigErrors, find, load};
+use cigen::config::{ConfigErrors, find, load_for};
 use cigen::planning::warnings::nothing_planned;
 use clap::Args;
 use serde::Serialize;
@@ -11,9 +10,13 @@ use std::path::{Path, PathBuf};
 
 #[derive(Debug, Args)]
 pub struct ValidateArgs {
-    /// The config: a cigen.yml file or a .cigen/ directory (found in the current directory by default)
+    /// The config: a cigen.yml file or a .cigen/ directory (found in --base-dir by default)
     #[arg(short, long)]
     pub config: Option<PathBuf>,
+
+    /// The project root, where input patterns, step paths and module files are looked up
+    #[arg(long = "base-dir", default_value = ".")]
+    pub base_dir: PathBuf,
 
     /// Output format
     #[arg(long, value_enum, default_value_t = OutputFormat::Text)]
@@ -32,17 +35,20 @@ struct Report<'a> {
 /// Returns whether the config is valid. Errors in text form go to stderr through the caller,
 /// like every other command's config errors; JSON goes to stdout either way.
 pub fn validate_command(args: ValidateArgs) -> Result<bool> {
+    // Every file is looked up in `--base-dir`, as `explain`, `hash` and `replay` look them up,
+    // wherever the config is (#379): a config outside the repository still names repository
+    // paths. A relative `--config` is in `--base-dir` too, as for those commands.
+    let root = args.base_dir.as_path();
     let path = match args.config {
         Some(path) => Ok(path),
-        None => find(Path::new(".")).map_err(ConfigErrors::from),
+        None => find(root).map_err(ConfigErrors::from),
     };
     let result = path
         .as_ref()
         .map_err(Clone::clone)
-        .and_then(|path| load(path).map(|config| (path, config)))
+        .and_then(|path| load_for(&in_base_dir(root, path), root).map(|config| (path, config)))
         .and_then(|(path, config)| {
-            let refused =
-                cigen::orchestrator::after_checks::check_providers(&config, &project_root(path));
+            let refused = cigen::orchestrator::after_checks::check_providers(&config, root);
             if refused.is_empty() {
                 Ok((path, config))
             } else {
@@ -55,7 +61,7 @@ pub fn validate_command(args: ValidateArgs) -> Result<bool> {
                 .file_name()
                 .and_then(|name| name.to_str())
                 .with_context(|| format!("the config path has no file name: {}", path.display()))?;
-            nothing_planned(config, config_file, &project_root(path))?
+            nothing_planned(config, config_file, root)?
                 .into_iter()
                 .map(|message| cigen::report::Warning {
                     code: cigen::planning::warnings::CODE.to_string(),
@@ -70,7 +76,7 @@ pub fn validate_command(args: ValidateArgs) -> Result<bool> {
                         }),
                 )
                 .chain(
-                    cigen::hashing::excludes::warnings(config, &project_root(path))?
+                    cigen::hashing::excludes::warnings(config, root)?
                         .into_iter()
                         .map(|message| cigen::report::Warning {
                             code: cigen::hashing::excludes::CODE.to_string(),
@@ -78,7 +84,7 @@ pub fn validate_command(args: ValidateArgs) -> Result<bool> {
                         }),
                 )
                 .chain(
-                    cigen::hashing::never_skips::warnings(config, &project_root(path))
+                    cigen::hashing::never_skips::warnings(config, root)
                         .into_iter()
                         .map(|message| cigen::report::Warning {
                             code: cigen::hashing::never_skips::CODE.to_string(),
@@ -138,5 +144,15 @@ pub fn validate_command(args: ValidateArgs) -> Result<bool> {
             }
             Ok(true)
         }
+    }
+}
+
+/// `path` as given when it's absolute or `base_dir` is the current directory (so messages name it
+/// as the user wrote it), else inside `base_dir`.
+fn in_base_dir(base_dir: &Path, path: &Path) -> PathBuf {
+    if path.is_absolute() || base_dir == Path::new(".") {
+        path.to_path_buf()
+    } else {
+        base_dir.join(path)
     }
 }
