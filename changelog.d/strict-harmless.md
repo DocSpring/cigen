@@ -12,6 +12,6 @@
   (`echo x > ~/ws/target` before `persist_to_workspace`) now makes the job always run: write it in the project, or as a
   log or report (`~/target.txt`, `/tmp/ws/target.txt`).
 - A script a step names with a backslash or a space in its quoted name (`sh "tools\run.sh"`, `sh "tools/a b.sh"`)
-  is hashed under the name bash uses.
+  is hashed under the name bash uses, and so is one with a space written as `$'…'` or `\ ` (#450).
 - Every warning that a step makes its job always run now names a spelling cigen reads instead, most often a script
   file the step runs by name (`bash ci/step.sh`).
