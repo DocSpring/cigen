@@ -1,0 +1,4 @@
+on: pull_request
+jobs:
+  lint:
+    uses: octo-org/shared/.github/workflows/lint.yaml@main
