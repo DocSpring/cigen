@@ -58,11 +58,24 @@ impl Walk<'_> {
     fn text_with_matrix(&mut self, text: &str, starts: &Starts, script: bool, filled: bool) {
         if let Some(texts) = super::matrix::instances(text, &self.matrix) {
             for text in texts {
-                self.read(&text, starts, script, filled);
+                self.with_choices(&text, starts, script, filled);
             }
             return;
         }
-        self.read(text, starts, script, filled);
+        self.with_choices(text, starts, script, filled);
+    }
+
+    /// `text` read once with each value its conditional expressions can give
+    /// (`cond && 'a' || 'b'`, [`super::conditional`]), or as it stands.
+    fn with_choices(&mut self, text: &str, starts: &Starts, script: bool, filled: bool) {
+        match super::conditional::instances(text) {
+            Some(texts) => {
+                for text in texts {
+                    self.read(&text, starts, script, filled);
+                }
+            }
+            None => self.read(text, starts, script, filled),
+        }
     }
 
     /// The files `text` names, read as it stands. Text whose templates are filled already is
