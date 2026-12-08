@@ -885,6 +885,26 @@ hands nothing on, so a job after it skips when the jobs before the approval can.
 A job with [`always_run: true`](/docs/jobs/#always_run) and `inputs` doesn't count either: it runs on every commit,
 but it still has a hash, and what it makes is assumed to follow from it, as for any job that runs.
 
+## Jobs that can never skip
+
+Some jobs have `inputs` but never skip. cigen gives no skip flow to a job with a step in a directory it can't place, or
+one that needs a job that always runs. And a job whose hash holds something cigen can't hash gets a hash used once, so
+no pass ever matches it: a local action that uses its action path other than as a literal file under it, a file a
+manifest names that git doesn't track. `cigen explain <job>` says why for one job. `cigen validate` (unreleased, on
+main) warns for each such job, with the same reason and what to change (code `job_never_skips` in `--format json`):
+
+```text
+warning: job `moves` never skips: a step uses a directory cigen can't place (a variable, an expression, a glob, a path outside the project, or a change of directory it doesn't follow). To fix: change into a literal directory (`cd api`, `working-directory: api`), or set `always_run: true` if the job should run every time
+```
+
+The warning names every value used once in a job's hash. A job whose hash holds one only through a job it needs names
+that job instead (it needs `api`, whose hash holds a value used once), whose own warning says what to fix. A
+[`matrix:` job](/docs/jobs/#matrix) is judged instance by instance: when only some of its instances can't place a
+directory, the warning names them, and the others still skip. A job
+without `inputs`, one with `always_run: true` and the `cigen_install` job never skip by design, and get no warning.
+`cigen replay` counts each such job as always running, with the reason, in `always_runs_because`, in every mode (a job
+on an image or action tag too, under `--assume-fixed-images` or `--no-resolve`).
+
 ## Limits today
 
 - **cigen sees only `actions/download-artifact`.** A job that fetches another job's artifacts some other way (a
@@ -940,6 +960,12 @@ but it still has a hash, and what it makes is assumed to follow from it, as for 
   `head_branch`, or a `refs/pull/` or `pull/` ref) while any job keeps its passes in the cache. It doesn't see a `run:`
   step that checks the code out itself (`gh pr checkout`, `git fetch origin pull/<n>/head`), or a workflow of cigen's
   that another workflow calls (`workflow_call`) from one of those triggers.
+- **Without a lockfile, a dependency's new release changes no hash.** The package manager then picks the dependencies'
+  versions when the job runs, the newest the manifest allows, so a job that passed keeps skipping while the packages it
+  would now install differ. A Rust library without `Cargo.lock` is the common case. `cigen validate` names each
+  module's missing lockfile and the jobs that use it (code `lockfile_missing`), and `cigen explain` notes it beside the
+  lockfile's input line (unreleased, on main). Commit the lockfile, or rely on a [scheduled run](#scheduled-runs),
+  which runs every job.
 - **Forcing a rerun** means deleting the job's cache entries, such as with
   `gh cache delete --all` or by key prefix `job-skip-`.
 - **Under `act`**, the restore step is turned off, so every job runs. With a pass store (unreleased, on main), the

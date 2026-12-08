@@ -10,6 +10,7 @@ mod job;
 mod links;
 mod matrix;
 mod needs;
+pub mod never_skips;
 mod patterns;
 mod pipeline;
 mod runs_on;

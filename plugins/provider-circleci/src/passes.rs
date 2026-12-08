@@ -99,7 +99,10 @@ fn pass_key(job: &str, branch: &str) -> String {
 /// instance of a cigen `matrix:` job, its entry, so each instance has its own hash. A job in a
 /// subdirectory runs as `test` but is `build/test` in the config, which is all `cigen hash` knows.
 fn hash_command(job: &JobDefinition, config_flag: &str, values: &str) -> String {
-    let mut command = format!("cigen hash --job {}{config_flag}{values}", job.config_id);
+    let mut command = format!(
+        "cigen hash --job {}{config_flag}{values}",
+        shell_word(&literal(&job.config_id))
+    );
     if !job.modules_digest.is_empty() {
         command.push_str(&format!(" --modules-digest {}", job.modules_digest));
     }
@@ -133,16 +136,31 @@ fn shell_quote(value: &str) -> String {
     format!("'{}'", value.replace('\'', "'\\''"))
 }
 
+/// `value` as one shell word: as it is when it holds nothing a shell reads specially, as most
+/// job ids do, otherwise single-quoted (a job id with a space, `x y`).
+fn shell_word(value: &str) -> String {
+    let plain = !value.is_empty()
+        && value
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.' | '/' | ':' | '='));
+    if plain {
+        value.to_string()
+    } else {
+        shell_quote(value)
+    }
+}
+
 /// `--job <name>[:<config id>][=<digest>]` for `cigen plan`, matching `hash_command`: it hashes
 /// the config id and writes the hash under the name the job runs as, as the job's own step does.
 pub(crate) fn plan_job_arg(job: &JobDefinition) -> String {
-    let mut arg = format!("--job {}", job.id);
+    let mut spec = job.id.clone();
     if job.config_id != job.id {
-        arg.push_str(&format!(":{}", job.config_id));
+        spec.push_str(&format!(":{}", job.config_id));
     }
     if !job.modules_digest.is_empty() {
-        arg.push_str(&format!("={}", job.modules_digest));
+        spec.push_str(&format!("={}", job.modules_digest));
     }
+    let mut arg = format!("--job {}", shell_word(&literal(&spec)));
     if !job.matrix_entry.is_empty() {
         let entry = format!("{}={}", job.id, job.matrix_entry);
         arg.push_str(&format!(" --matrix {}", shell_quote(&literal(&entry))));

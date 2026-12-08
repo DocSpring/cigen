@@ -51,7 +51,18 @@ impl Report {
                  runs; name it with --workflow to count it anyway."
             );
         }
-        let _ = writeln!(out, "Commits: {}", self.range.commits);
+        match &self.interrupted {
+            Some(stopped) => {
+                let _ = writeln!(
+                    out,
+                    "Commits: {} of {} (interrupted: the counts cover the commits replayed)",
+                    stopped.after, stopped.of
+                );
+            }
+            None => {
+                let _ = writeln!(out, "Commits: {}", self.range.commits);
+            }
+        }
         let missing = self.commits.iter().filter(|c| c.no_config).count();
         if missing > 0 {
             let _ = writeln!(out, "  {missing} have no cigen config and aren't counted.");

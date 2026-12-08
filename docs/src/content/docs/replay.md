@@ -199,7 +199,14 @@ Everything the estimate assumes, and which way each assumption moves the number:
 - **The first commit runs everything**: there are no passes yet, as when a project starts using cigen.
 - **The hash comes from the cigen you run.** Its version is part of every hash, so it's the same for the whole replay.
 
-Ctrl-C or SIGTERM stops a replay between commits and removes its worktree. A worktree left by a replay that was killed
+A replay says how far it has got on stderr, every 10 commits or every 30 seconds, with an estimate of the time left
+at its pace so far (unreleased, on main). `--records <file>` writes each commit's result to the file as a JSON line as
+soon as it's replayed, the same record as in the JSON report's `commits`, so a replay stopped by a timeout keeps what it
+finished.
+
+Ctrl-C or SIGTERM stops a replay between commits and removes its worktree. It still prints its report, over the commits
+it finished, with `interrupted` (`after` commits of the `of` asked for) in JSON and the count in the text, and exits
+with status 130, never as if the replay were complete (unreleased, on main). A worktree left by a replay that was killed
 outright is removed at the start of the next one. Replay turns off the repository's git hooks and Git LFS downloads
 while it checks commits out.
 
@@ -233,6 +240,7 @@ whose config has no GitHub provider is listed with `no_github` and left out.
 | `--no-resolve`          | Don't resolve floating Rust channels or Node versions: treat `stable` or `22` as never changing (overstates skips). |
 | `--assume-fixed-images` | Treat image tags (`rust:latest`) and action refs (`@v4`) as never changing, for the upper bound (overstates skips). |
 | `--durations <file>`    | Average minutes per run, by job (`{"test": 12, "docs": 3}`), to estimate CI minutes saved.                          |
+| `--records <file>`      | Write each commit's result to the file as a JSON line as soon as it's replayed (unreleased, on main).               |
 | `--commits`             | List every commit with the jobs it ran and skipped (text output).                                                   |
 | `--format text\|json`   | Text (the default) or JSON.                                                                                         |
 
@@ -298,6 +306,6 @@ replayed, `replayed_branch` is `null` when git can't name the branch, and `confi
 `--assume-fixed-images`, and `floating_channels` lists the floating channels the replay met, as `<toolchain> <channel>` (left out when there are none). A commit can also carry `no_config: true`, a `config_error`, a `module_error` (counted, every job as ran),
 `no_github: true` or `hash_errors` (each with its `job` and `error`), and `hashes` maps each run replay hashed to its
 hash, the one `cigen hash` prints for it at that commit (`--matrix` with its entry for a matrix instance) (unreleased,
-on main). A job that can't always skip has `always_runs_because`, the reasons; under the planner, `ran_for` and `skipped_while` name the jobs it ran with or skipped beside; and a matrix job has `entries`, its runs per
+on main). A job that can't always skip has `always_runs_because`, the reasons, and `always_runs: true` when it could skip at no commit, a job whose hash holds a value used once included, in every mode (unreleased, on main); under the planner, `ran_for` and `skipped_while` name the jobs it ran with or skipped beside; and a matrix job has `entries`, its runs per
 push. `left_out`, when present, maps each
 workflow left out to why.

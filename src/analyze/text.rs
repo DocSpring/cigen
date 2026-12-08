@@ -137,13 +137,36 @@ pub fn json(value: &impl serde::Serialize) -> serde_json::Result<String> {
 }
 
 /// Whether `c` is invisible or moves text when printed: a control character (Unicode category
-/// Cc), a format character (Cf: bidi overrides, zero-width characters, tags) or a line or
-/// paragraph separator (Zl, Zp). The repository's text with one is refused or escaped.
+/// Cc), a format character (Cf: bidi overrides, zero-width characters, tags), a line or
+/// paragraph separator (Zl, Zp), or any other default-ignorable code point (Hangul fillers,
+/// variation selectors, the combining grapheme joiner), which a terminal draws as nothing. The
+/// repository's text with one is refused or escaped.
 pub fn hidden(c: char) -> bool {
-    c.is_control() || matches!(c, '\u{2028}' | '\u{2029}') || format_character(c)
+    c.is_control() || matches!(c, '\u{2028}' | '\u{2029}') || format_character(c) || ignorable(c)
 }
 
-/// Unicode's general category Cf.
+/// Unicode's Default_Ignorable_Code_Point, less what's Cf (Unicode 18.0,
+/// DerivedCoreProperties.txt).
+fn ignorable(c: char) -> bool {
+    matches!(
+        u32::from(c),
+        0x34F
+            | 0x115F..=0x1160
+            | 0x17B4..=0x17B5
+            | 0x180B..=0x180D
+            | 0x180F
+            | 0x2065
+            | 0x3164
+            | 0xFE00..=0xFE0F
+            | 0xFFA0
+            | 0xFFF0..=0xFFF8
+            | 0xE0000
+            | 0xE0002..=0xE001F
+            | 0xE0080..=0xE0FFF
+    )
+}
+
+/// Unicode's general category Cf (Unicode 18.0, DerivedGeneralCategory.txt).
 fn format_character(c: char) -> bool {
     matches!(
         u32::from(c),
@@ -168,4 +191,43 @@ fn format_character(c: char) -> bool {
             | 0xE0001
             | 0xE0020..=0xE007F
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{hidden, json};
+
+    /// An astral hidden character is a surrogate pair in JSON, as JSON spells one: one
+    /// `\uXXXXX` with five digits isn't an escape any reader knows.
+    #[test]
+    fn an_astral_hidden_character_is_a_surrogate_pair() {
+        assert_eq!(json(&"a\u{E0041}b").unwrap(), "\"a\\udb40\\udc41b\"");
+    }
+
+    /// Default-ignorable characters outside Cf draw as nothing: a Hangul filler can stand in
+    /// for a blank name, and a variation selector hides in plain text.
+    #[test]
+    fn default_ignorable_characters_are_hidden() {
+        for c in [
+            '\u{34F}',
+            '\u{115F}',
+            '\u{3164}',
+            '\u{FE0F}',
+            '\u{FFA0}',
+            '\u{E0100}',
+        ] {
+            assert!(hidden(c), "{:x}", u32::from(c));
+        }
+        for c in ['a', 'é', '\u{1100}', '\u{FE10}', '\u{1F600}'] {
+            assert!(!hidden(c), "{:x}", u32::from(c));
+        }
+    }
+
+    /// The tag characters (U+E0020 to U+E007F) spell invisible text after an emoji.
+    #[test]
+    fn tag_characters_are_hidden() {
+        for c in ['\u{E0020}', '\u{E0041}', '\u{E007F}'] {
+            assert!(hidden(c), "{:x}", u32::from(c));
+        }
+    }
 }
