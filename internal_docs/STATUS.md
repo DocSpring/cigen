@@ -1675,7 +1675,7 @@ What the code does today, checked against the code in December 2026. Where cigen
    variable the runner sets (`GITHUB_WORKSPACE`, `RUNNER_TEMP`, GitHub's output files), a variable that makes a program
    run another one or load files set to anything but a program by name or a path outside the checkout, or named without
    a value (`strict/wrappers.rs`: programs such as `RUSTC_WRAPPER`, `CC_<target>`, `CARGO_TARGET_<triple>_RUNNER`,
-   paths such as `CARGO_HOME`, `GOENV`, `LD_PRELOAD`, flags such as `RUSTFLAGS` (no `@argfile`), `CFLAGS` (no `-B`),
+   paths such as `CARGO_HOME`, `GOENV`, `LD_PRELOAD`, `APT_CONFIG`, flags such as `RUSTFLAGS` (no `@argfile`), `CFLAGS` (no `-B`),
    `NODE_OPTIONS` and `MAKEFLAGS`, and `GIT_CONFIG_*`), any variable a program can read (`env:`, `$GITHUB_ENV`,
    `export`, `env`, one set for a command: `strict/exports.rs`) set to a script, module or library that may be in the
    checkout, any command but one that runs nothing or a filter, and any command substitution, after a write to

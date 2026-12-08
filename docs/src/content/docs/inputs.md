@@ -318,7 +318,7 @@ file an inline `python -c` or `awk` program opens), list it.
   `/home/runner//work/…`), as are the old `::add-path::` and `::set-env::` workflow commands. A variable that makes a
   program run another one or load files (`RUSTC_WRAPPER`, `RUSTC`, `CC`, `CC_<target>`, `TARGET_CC`,
   `CARGO_TARGET_<triple>_RUNNER` or `_LINKER`, `RUSTUP_TOOLCHAIN`, `GOCACHEPROG`, `GIT_SSH`; directories and files such
-  as `CARGO_HOME`, `RUSTUP_HOME`, `GOROOT`, `GOENV`, `MAKEFILES`, `LD_PRELOAD` and `PYTHONPATH`; flags such as
+  as `CARGO_HOME`, `RUSTUP_HOME`, `GOROOT`, `GOENV`, `MAKEFILES`, `LD_PRELOAD`, `PYTHONPATH` and apt's `APT_CONFIG` (unreleased, on main); flags such as
   `RUSTFLAGS`, `CFLAGS`, `GOFLAGS=-toolexec=…`, `NODE_OPTIONS` and `MAKEFLAGS`; and `GIT_CONFIG_*`) may name only a
   program by name or a path outside the checkout, wherever it's set (in the step, in `$GITHUB_ENV`, in `env:`):
   `RUSTC_WRAPPER=sccache` is read, `RUSTC_WRAPPER=$W/check.sh`, `CARGO_HOME=ch` and `RUSTFLAGS=@args` aren't. Any other
