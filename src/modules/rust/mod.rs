@@ -33,7 +33,7 @@ pub const SPEC: ModuleSpec = ModuleSpec {
         Parameter {
             name: "toolchain",
             default: "what `rust-toolchain.toml` or `rust-toolchain` names, else `stable`",
-            meaning: "a channel or version; setting it when a toolchain file exists is an error",
+            meaning: "a channel or version; with a toolchain file, this job uses it instead (`RUSTUP_TOOLCHAIN`)",
         },
         Parameter {
             name: "components",
@@ -100,23 +100,33 @@ struct Rust {
     cache: bool,
     /// `Cargo.lock`, or `Cargo.toml` for a crate that doesn't commit its lockfile.
     lockfile: String,
+    /// The toolchain file a `toolchain:` channel overrides for this job, which the job then
+    /// sets aside with `RUSTUP_TOOLCHAIN` (#447).
+    overrides: Option<String>,
 }
 
 fn load(params: &Mapping, context: &Context) -> Result<Box<dyn Module>> {
     let root = context.root;
     let params: Params = parse_params(params)?;
     let path = module_path(&params.path, root)?;
-    if !root.join(in_path(&path, "Cargo.toml")).is_file() {
+    if !crate::tree::is_file(root, Path::new(&in_path(&path, "Cargo.toml")))? {
         bail!("there's no `Cargo.toml` in `{path}`; set `path:` to the workspace root");
     }
-    let toolchain = match (toolchain_file(&path, root)?, params.toolchain) {
-        (Some(file), Some(channel)) => {
-            bail!("`toolchain: {channel}` and `{file}` both pin the toolchain; remove one")
-        }
+    let file = toolchain_file(&path, root)?;
+    let overrides = file.clone().filter(|_| params.toolchain.is_some());
+    // A job's own channel wins over the file (a nightly job for `cargo fmt`'s unstable options
+    // beside a pinned stable): rustup reads `RUSTUP_TOOLCHAIN` before any toolchain file.
+    let toolchain = match (
+        file.filter(|_| params.toolchain.is_none()),
+        params.toolchain,
+    ) {
+        (Some(_), Some(_)) => unreachable!("the file is dropped when `toolchain:` is set"),
         (Some(file), None) => {
             // Without a channel rustup uses the runner's default toolchain, which moves when
             // the image does, and the hash couldn't say which one that was.
-            if crate::hashing::floating::rust_channel_from_file(&root.join(&file))?.is_none() {
+            let text = crate::tree::read_file(root, Path::new(&file))?;
+            if crate::hashing::floating::rust_channel_from_text(&text, Path::new(&file))?.is_none()
+            {
                 bail!(
                     "`{file}` names no channel, so rustup would use whatever toolchain the runner has as its default; add `channel = \"stable\"` (or a version) under `[toolchain]`"
                 );
@@ -142,11 +152,14 @@ fn load(params: &Mapping, context: &Context) -> Result<Box<dyn Module>> {
     for target in &params.targets {
         check_token("targets", target, "")?;
     }
-    let lockfile = ["Cargo.lock", "Cargo.toml"]
-        .iter()
-        .map(|file| in_path(&path, file))
-        .find(|file| root.join(file).is_file())
-        .expect("Cargo.toml exists");
+    // A `Cargo.lock` git doesn't track (ignored, as libraries often keep it) isn't the lockfile:
+    // CI's checkout never has it.
+    let committed_lock = in_path(&path, "Cargo.lock");
+    let lockfile = if crate::tree::is_file(root, Path::new(&committed_lock))? {
+        committed_lock
+    } else {
+        in_path(&path, "Cargo.toml")
+    };
     Ok(Box::new(Rust {
         path,
         toolchain,
@@ -154,6 +167,7 @@ fn load(params: &Mapping, context: &Context) -> Result<Box<dyn Module>> {
         targets: params.targets,
         cache: params.cache,
         lockfile,
+        overrides,
     }))
 }
 
@@ -203,14 +217,19 @@ impl Module for Rust {
             Toolchain::File(file) => serde_json::json!({ "file": file }),
             Toolchain::Channel(channel) => serde_json::json!({ "channel": channel }),
         };
-        serde_json::json!({
+        let mut resolved = serde_json::json!({
             "path": self.path,
             "toolchain": toolchain,
             "components": self.components,
             "targets": self.targets,
             "cache": self.cache,
             "lockfile": self.lockfile,
-        })
+        });
+        // Only when set, so the jobs that had no override keep their hashes.
+        if let Some(file) = &self.overrides {
+            resolved["overrides"] = serde_json::json!(file);
+        }
+        resolved
     }
 
     fn inputs(&self) -> Vec<String> {
@@ -251,7 +270,7 @@ impl Module for Rust {
 
     fn expand(&self, provider: &str) -> Result<Expansion> {
         let mut expansion = Expansion {
-            before: vec![self.install_step()],
+            before: vec![self.install_step(provider)],
             ..Default::default()
         };
         if !self.cache {

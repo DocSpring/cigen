@@ -134,6 +134,12 @@ pub struct Job {
     #[serde(skip)]
     pub template_origins: Vec<super::template::TemplateOrigin>,
 
+    /// For each of `steps`, the index of the step the job wrote, and the command that put it in
+    /// (set by the loader when a command with `- modules:` was put in, #436; empty otherwise),
+    /// so an error names the step as written
+    #[serde(skip)]
+    pub step_sources: Vec<(usize, Option<String>)>,
+
     /// Workflow this job belongs to (set by the loader)
     #[serde(skip)]
     pub workflow: Option<String>,

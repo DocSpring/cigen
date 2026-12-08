@@ -16,6 +16,7 @@ mod paths;
 mod plain_parameters;
 pub mod playwright;
 mod problem;
+pub mod python;
 pub mod ruby;
 pub mod rust;
 mod service;
@@ -41,6 +42,7 @@ pub const REGISTRY: &[ModuleSpec] = &[
     kache::SPEC,
     node::SPEC,
     playwright::SPEC,
+    python::SPEC,
     ruby::SPEC,
     rust::SPEC,
     services::SPEC,
@@ -213,7 +215,7 @@ pub fn module_path(path: &str, project_root: &Path) -> Result<String> {
         }
     };
     shell::check_token("path", &normalized, "/")?;
-    if !project_root.join(&normalized).is_dir() {
+    if !crate::tree::is_dir(project_root, Path::new(&normalized))? {
         if let Some(error) = in_unchecked_submodule(project_root, &normalized) {
             return Err(error);
         }

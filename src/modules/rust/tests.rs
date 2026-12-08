@@ -142,13 +142,39 @@ fn a_toolchain_file_without_a_channel_is_an_error() {
 }
 
 #[test]
-fn a_toolchain_set_twice_is_an_error() {
-    let dir = project(&["Cargo.toml", "rust-toolchain.toml"]);
-    let error = rust("toolchain: stable", &dir).err().unwrap().to_string();
-    assert!(error.contains("both pin the toolchain"), "{error}");
-
+fn two_toolchain_files_are_an_error() {
     let dir = project(&["Cargo.toml", "rust-toolchain", "rust-toolchain.toml"]);
     assert!(rust("{}", &dir).is_err());
+}
+
+/// #447: a nightly job beside a pinned stable. The job installs nightly and sets
+/// `RUSTUP_TOOLCHAIN`, which rustup reads before the file, for its later steps.
+#[test]
+fn a_jobs_toolchain_overrides_the_file() {
+    let dir = project(&["Cargo.toml", "rust-toolchain.toml"]);
+    let module = rust("{toolchain: nightly, components: [rustfmt]}", &dir).unwrap();
+    let github = run_command(&module.expand("github").unwrap().before[0]).to_string();
+    assert!(
+        github.contains("rustup toolchain install nightly --profile minimal --component rustfmt"),
+        "{github}"
+    );
+    assert!(
+        github.ends_with("echo \"RUSTUP_TOOLCHAIN=nightly\" >> \"$GITHUB_ENV\"\n"),
+        "{github}"
+    );
+    let circleci = run_command(&module.expand("circleci").unwrap().before[0]).to_string();
+    assert!(
+        circleci.ends_with("echo 'export RUSTUP_TOOLCHAIN=nightly' >> \"$BASH_ENV\"\n"),
+        "{circleci}"
+    );
+    assert_eq!(module.resolved()["toolchain"]["channel"], "nightly");
+    assert_eq!(module.resolved()["overrides"], "rust-toolchain.toml");
+    // Without a file there's nothing to set aside, and the job's hash input is unchanged.
+    let dir = project(&["Cargo.toml"]);
+    let module = rust("toolchain: nightly", &dir).unwrap();
+    let github = run_command(&module.expand("github").unwrap().before[0]).to_string();
+    assert!(!github.contains("RUSTUP_TOOLCHAIN"), "{github}");
+    assert!(module.resolved().get("overrides").is_none());
 }
 
 #[test]

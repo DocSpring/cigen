@@ -25,7 +25,7 @@ pub(super) fn run_as_shell(text: &str, start: usize, path: &str, dir: &Path) -> 
     let Some(runner) = words.next() else {
         // The command itself: the kernel reads its first line, and a file with no `#!` line is
         // run by the shell that runs the command (`sh` and `bash` both, when the kernel won't).
-        return shell_script(&dir.join(path));
+        return shell_script(dir, Path::new(path));
     };
     let shell = runner
         .rsplit('/')
@@ -42,12 +42,14 @@ pub(super) fn run_as_shell(text: &str, start: usize, path: &str, dir: &Path) -> 
     (shell || sourced) && options_only
 }
 
-/// Whether the file at `path`, run as a command, is read by a shell: the kernel reads its first
+/// Whether the file at `path` (relative to `dir`), run as a command, is read by a shell: the kernel reads its first
 /// line, and a file with no `#!` line is run by the shell that runs the command (`sh` and `bash`
 /// both, when the kernel won't).
-pub(super) fn shell_script(path: &Path) -> bool {
-    std::fs::read_to_string(path)
-        .is_ok_and(|script| SHELL_SHEBANG.is_match(&script) || !script.starts_with("#!"))
+pub(super) fn shell_script(dir: &Path, path: &Path) -> bool {
+    crate::tree::read_to_string(dir, path)
+        .ok()
+        .flatten()
+        .is_some_and(|script| SHELL_SHEBANG.is_match(&script) || !script.starts_with("#!"))
 }
 
 /// `NAME=value`, which sets a variable for the command after it.

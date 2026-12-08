@@ -58,10 +58,17 @@ fi
 }
 
 /// The gate's step that records the jobs that passed, before it checks the markers.
-pub(crate) fn record_step(store: &Store) -> Value {
+/// In a config with `tags`, a tag pipeline records nothing (`tag_pipelines.rs`); the gate's check
+/// still runs.
+pub(crate) fn record_step(store: &Store, tags: bool) -> Value {
+    let tag = if tags {
+        crate::tag_pipelines::stop_recording(false)
+    } else {
+        String::new()
+    };
     let command = format!(
         r#"set -eu
-dir="${{MOCKCI_TMP:-/tmp}}/cigen/gate"
+{tag}dir="${{MOCKCI_TMP:-/tmp}}/cigen/gate"
 set --
 for entry in $CIGEN_GATE_JOBS; do
   job="${{entry%%:*}}"

@@ -11,11 +11,9 @@ pub const PACKAGE_FILES: &[&str] = &["**/package.json"];
 /// `packageManager` from the root `package.json` (it pins the package manager's version).
 pub fn package_manager(root: &Path) -> Result<Option<String>> {
     let path = root.join("package.json");
-    if !path.is_file() {
+    let Some(text) = crate::tree::read_to_string(root, Path::new("package.json"))? else {
         return Ok(None);
-    }
-    let text =
-        std::fs::read_to_string(&path).with_context(|| format!("reading {}", path.display()))?;
+    };
     let json: Value = serde_json::from_str(&text)
         .with_context(|| format!("parsing {} to find `packageManager`", path.display()))?;
     Ok(json.get("packageManager").map(Value::to_string))

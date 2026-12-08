@@ -32,7 +32,7 @@ pub fn custom_inputs(root: &Path, path: &str) -> Result<Vec<String>> {
 }
 
 fn read_yaml(root: &Path, file: &str) -> Result<Option<Value>> {
-    let Ok(text) = std::fs::read_to_string(root.join(file)) else {
+    let Some(text) = crate::tree::read_to_string(root, Path::new(file))? else {
         return Ok(None);
     };
     let yaml = serde_yaml::from_str(&text)
@@ -63,7 +63,7 @@ fn pnpm_workspace(root: &Path, dir: &str, found: &mut Vec<String>) -> Result<()>
 
 fn npmrc(root: &Path, dir: &str, found: &mut Vec<String>) -> Result<()> {
     let config = in_path(dir, ".npmrc");
-    let Ok(text) = std::fs::read_to_string(root.join(&config)) else {
+    let Some(text) = crate::tree::read_to_string(root, Path::new(&config))? else {
         return Ok(());
     };
     for line in text.lines() {

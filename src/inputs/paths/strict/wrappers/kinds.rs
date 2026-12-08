@@ -86,6 +86,8 @@ const PATHS: &[&str] = &[
     "XDG_CONFIG_DIRS",
     "XDG_DATA_HOME",
     "XDG_DATA_DIRS",
+    // apt reads it as its configuration, which can run a program (`APT::Update::Pre-Invoke`).
+    "APT_CONFIG",
 ];
 
 /// Variables any value of which may run a program: options tar and rsync read that their readers

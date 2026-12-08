@@ -36,7 +36,14 @@ impl JobHasher<'_, '_> {
                 own_rust_channels.insert(pin.rust_toolchain(), resolution.value.clone());
             }
             if let Some(release) = &resolution.release {
-                node_releases.insert(pin.channel.clone(), release.clone());
+                // Node's by version alone, as older hash steps read them; Python's and uv's
+                // under their toolchain (`python:3.12`).
+                let key = if pin.toolchain == "node" {
+                    pin.channel.clone()
+                } else {
+                    crate::hashing::floating::planned_key(&pin.toolchain, &pin.channel)
+                };
+                node_releases.insert(key, release.clone());
                 if let Some(output) = &pin.output {
                     release_outputs.insert(output.clone(), release.clone());
                 }

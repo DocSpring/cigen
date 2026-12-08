@@ -437,7 +437,10 @@ merge in the order the job lists them, and then the job's own settings go on top
 
 When a template or the job writes `inputs` as `{ include, exclude }` (unreleased, on main), they join as that form:
 the includes join in order, then the excludes, so a template's excludes leave files out of the job's own inputs, and a
-job that extends a template can still leave files out.
+job that extends a template can still leave files out. A template's exclude (`**/*.md`) applies to the job's own
+includes too, so `cigen validate` warns when it removes a file one of them names (`docs/**`), naming the template, the
+exclude and one of the files: the job doesn't hash those files, so it would skip when only they change (unreleased, on
+main). Narrow the exclude, or move it into the jobs that want it.
 
 A map or list left empty (`env:` with nothing under it, `env: {}` or `inputs: []`) adds nothing, so it keeps what the
 templates set. An entry left empty inside a map (`github: { timeout-minutes: }`) is an error, in a job or a template,

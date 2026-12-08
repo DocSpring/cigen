@@ -1,7 +1,8 @@
 //! A workflow in a CircleCI config: its `when` and its jobs with `requires`, `name` and branch
-//! filters.
+//! and tag filters.
 
 use super::config::{Requirement, Workflow, WorkflowJob, as_mapping};
+use super::tag_filter::TagFilter;
 use crate::yaml::{check_keys, optional_scalar, scalar};
 use anyhow::{Context, Result, bail};
 use serde_yaml::Value as Yaml;
@@ -21,6 +22,7 @@ pub fn workflow(body: &Yaml) -> Result<Workflow> {
                 requires: Vec::new(),
                 branches_only: Vec::new(),
                 branches_ignore: Vec::new(),
+                tags: None,
             }),
             Yaml::Mapping(single) if single.len() == 1 => {
                 let (job, settings) = single.iter().next().unwrap();
@@ -45,9 +47,18 @@ fn workflow_job(job: String, settings: &Yaml) -> Result<WorkflowJob> {
         Some(other) => bail!("`requires` must be a list, found {other:?}"),
     };
     let (mut only, mut ignore) = (Vec::new(), Vec::new());
+    let mut tags = None;
     if let Some(filters) = settings.get("filters") {
         let filters = as_mapping(filters, "`filters`")?;
-        check_keys(filters, &["branches"], "filters")?;
+        check_keys(filters, &["branches", "tags"], "filters")?;
+        if let Some(filter) = filters.get("tags") {
+            let filter = as_mapping(filter, "`filters.tags`")?;
+            check_keys(filter, &["only", "ignore"], "tag filter")?;
+            tags = Some(TagFilter {
+                only: string_list(filter.get("only"))?,
+                ignore: string_list(filter.get("ignore"))?,
+            });
+        }
         if let Some(branches) = filters.get("branches") {
             let branches = as_mapping(branches, "`filters.branches`")?;
             check_keys(branches, &["only", "ignore"], "branch filter")?;
@@ -61,6 +72,7 @@ fn workflow_job(job: String, settings: &Yaml) -> Result<WorkflowJob> {
         requires,
         branches_only: only,
         branches_ignore: ignore,
+        tags,
     })
 }
 

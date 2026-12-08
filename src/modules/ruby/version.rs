@@ -120,7 +120,7 @@ fn version_file(root: &Path, path: &str) -> Result<Option<(String, String)>> {
     for dir in paths::dirs_up(path) {
         let mut found = Vec::new();
         let ruby_version = in_path(&dir, ".ruby-version");
-        if let Ok(text) = std::fs::read_to_string(root.join(&ruby_version)) {
+        if let Some(text) = crate::tree::read_to_string(root, Path::new(&ruby_version))? {
             let version = text.lines().next().unwrap_or("").trim().to_string();
             if version.is_empty() {
                 bail!("`{ruby_version}` is empty; write a Ruby version in it");
@@ -128,7 +128,7 @@ fn version_file(root: &Path, path: &str) -> Result<Option<(String, String)>> {
             found.push((ruby_version, version));
         }
         let tool_versions = in_path(&dir, ".tool-versions");
-        if let Ok(text) = std::fs::read_to_string(root.join(&tool_versions))
+        if let Some(text) = crate::tree::read_to_string(root, Path::new(&tool_versions))?
             && let Some(version) = tool_versions_ruby(&text, &tool_versions)?
         {
             found.push((tool_versions, version));

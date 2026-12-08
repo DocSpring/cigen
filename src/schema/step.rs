@@ -22,8 +22,9 @@ pub enum Step {
     /// CircleCI save_cache step
     SaveCache { save_cache: SaveCacheDefinition },
 
-    /// Where the job's modules put their steps: `- modules: [ruby]` or `- modules: all`. Only in
-    /// a job's own `steps:`; generation replaces it with the modules' steps.
+    /// Where the job's modules put their steps: `- modules: [ruby]` or `- modules: all`. In a job's
+    /// own `steps:`, or a command's, which is then put into each job that uses it
+    /// (`config::inline_commands`); generation replaces it with the modules' steps.
     Modules {
         modules: super::placement::ModulePlacement,
     },

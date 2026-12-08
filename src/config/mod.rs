@@ -6,6 +6,7 @@ mod artifacts;
 mod code;
 mod error;
 pub mod flags;
+mod inline_commands;
 mod input_matches;
 mod layout;
 mod lower;
@@ -17,8 +18,10 @@ mod planner_runner;
 mod services;
 mod skip_mode;
 pub(crate) mod suggest;
+pub mod template_excludes;
 pub mod templates;
 pub mod triggers;
+pub mod unmatched_inputs;
 mod workflow_runner;
 
 pub use code::ErrorCode;
