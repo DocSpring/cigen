@@ -190,11 +190,13 @@ impl<'a, 'f> JobHasher<'a, 'f> {
             hasher.update(pattern.as_bytes());
             hasher.update([0u8]);
             hasher.update(&digest);
-            let mut derived = DerivedPattern::new(found);
-            if derived.reason == "from a module" {
-                derived.modules = job.modules.iter().map(|m| m.name.clone()).collect();
+            let mut listed = DerivedPattern::new(found);
+            if derived.step_patterns.contains(pattern) {
+                listed.reason = "listed by a step's `compgen -G`";
+            } else if listed.reason == "from a module" {
+                listed.modules = job.modules.iter().map(|m| m.name.clone()).collect();
             }
-            derived_patterns.push(derived);
+            derived_patterns.push(listed);
         }
 
         let mut also_hashed = vec![

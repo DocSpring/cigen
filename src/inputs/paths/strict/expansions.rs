@@ -86,7 +86,12 @@ pub(super) fn number_value(name: &str, args: &[Word], index: usize) -> bool {
     let runs_scripts = std::iter::once(name)
         .chain(args[..index].iter().map(|word| word.text.as_str()))
         .any(|text| {
-            !text.contains('/') && (super::programs::is_shell(text) || INTERPRETERS.contains(&text))
+            // A versioned name runs the same interpreter (`python3.12`, `pypy3`, `ruby3.3`).
+            let unversioned = text.trim_end_matches(|c: char| c.is_ascii_digit() || c == '.');
+            !text.contains('/')
+                && (super::programs::is_shell(text)
+                    || INTERPRETERS.contains(&text)
+                    || INTERPRETERS.contains(&unversioned))
         });
     if runs_scripts {
         return false;
@@ -96,11 +101,17 @@ pub(super) fn number_value(name: &str, args: &[Word], index: usize) -> bool {
         rest.replace_range(range.clone(), "");
     }
     let digits = |text: &str| text.chars().all(|c| c.is_ascii_digit());
+    // `-j` takes a count wherever it stands; `-n` and `-P` only for the programs that take one
+    // there, since elsewhere they're flags (`sort -n 4`, `sudo -n 4`, `cat -n 4` read the file).
+    let short: &[char] = PROGRAM_COUNTS
+        .iter()
+        .find(|(program, _)| *program == name)
+        .map_or(COUNT_SHORT, |(_, letters)| *letters);
     let joined = match rest.split_once('=') {
         Some((option, value)) => COUNT_LONG.contains(&option) && digits(value),
         None => rest
             .strip_prefix('-')
-            .and_then(|rest| rest.strip_prefix(COUNT_SHORT))
+            .and_then(|rest| rest.strip_prefix(short))
             .is_some_and(digits),
     };
     let after = index > 0 && {
@@ -108,7 +119,7 @@ pub(super) fn number_value(name: &str, args: &[Word], index: usize) -> bool {
         COUNT_LONG.contains(&option)
             || option
                 .strip_prefix('-')
-                .is_some_and(|letter| letter.len() == 1 && letter.starts_with(COUNT_SHORT))
+                .is_some_and(|letter| letter.len() == 1 && letter.starts_with(short))
     };
     joined || (digits(&rest) && after)
 }
@@ -128,14 +139,25 @@ const COUNT_LONG: &[&str] = &[
     "--cpus",
 ];
 
-/// Short options whose value is such a count: `-j` (make, cargo, bundle, ninja), `-n`
-/// (pytest-xdist, xargs) and `-P` (xargs).
-const COUNT_SHORT: &[char] = &['j', 'n', 'P'];
+/// The short option whose value is such a count for any program: `-j` (make, cargo, bundle,
+/// ninja).
+const COUNT_SHORT: &[char] = &['j'];
+
+/// Programs that take a count after other short options too: `xargs -n`/`-P`, pytest-xdist's
+/// `-n`, and the parallel_tests gem's `-n`.
+const PROGRAM_COUNTS: &[(&str, &[char])] = &[
+    ("xargs", &['j', 'n', 'P']),
+    ("pytest", &['j', 'n']),
+    ("py.test", &['j', 'n']),
+    ("parallel_test", &['j', 'n']),
+    ("parallel_rspec", &['j', 'n']),
+    ("parallel_cucumber", &['j', 'n']),
+];
 
 /// Interpreters that take a script as an argument, past the shells.
 const INTERPRETERS: &[&str] = &[
-    "python", "python3", "perl", "ruby", "node", "php", "lua", "Rscript", "env", "exec", ".",
-    "source",
+    "python", "pypy", "perl", "ruby", "node", "nodejs", "bun", "deno", "php", "lua", "luajit",
+    "Rscript", "tclsh", "wish", "expect", "julia", "env", "exec", ".", "source",
 ];
 
 /// Whether the command `name` with `args` only lists the project's file names a glob matches:
@@ -144,7 +166,7 @@ const INTERPRETERS: &[&str] = &[
 /// option) and relative to the project, and no other option (`-C` and `-F` run a command
 /// or function, `-W` expands words, bash 5.3's `-V` assigns a variable). Whether a file matches
 /// decides what the step does next, so the step walk makes the glob an input
-/// (`steps::text::compgen_globs`): adding or removing a matching tracked file moves the hash.
+/// (`Carried::listed`): adding or removing a matching tracked file moves the hash.
 pub(super) fn lists_files(name: &str, args: &[Word]) -> bool {
     let [option, glob] = args else {
         return false;
@@ -160,7 +182,7 @@ pub(super) fn lists_files(name: &str, args: &[Word]) -> bool {
 }
 
 /// Whether `glob` is a path relative to the project that stays inside it.
-pub(in crate::inputs) fn project_glob(glob: &str) -> bool {
+pub(super) fn project_glob(glob: &str) -> bool {
     !glob.is_empty()
         && !glob.starts_with(['/', '~', '-'])
         && !glob.contains('\\')

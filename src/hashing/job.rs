@@ -137,7 +137,8 @@ pub struct DerivedInputs {
 #[derive(Debug, Serialize)]
 pub struct DerivedPattern {
     pub pattern: String,
-    /// Why it's an input: `from a module` or `every package.json`
+    /// Why it's an input: `from a module`, `every package.json` or `listed by a step's
+    /// `compgen -G``
     pub reason: &'static str,
     /// Files relative to the project root, sorted
     pub files: Vec<String>,

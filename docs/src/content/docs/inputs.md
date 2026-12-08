@@ -448,12 +448,15 @@ file an inline `python -c` or `awk` program opens), list it.
   a few more (never `runtimes`).
   A number is read (unreleased, on main): the processor count (`$(nproc)`, `$(getconf _NPROCESSORS_ONLN)`) and
   arithmetic on it and literal numbers (`$(($(nproc) - 1))`), as the value of an option that takes a count
-  (`--jobs $(($(nproc) - 1))`, `make -j$(nproc)`, `-n`, `-P`, `--parallel`, `--workers`) or in a `$GITHUB_ENV` line.
-  After any other option (`python -u $((2+2))`, `make -f $(nproc)`) or alone (`sh $((1))`) it could name a file, and
-  arithmetic on a variable evaluates its value, whose array subscripts can run commands, so these stay refused, as do
-  a typed `$?` and `$#`. `compgen -G 'tmp/*.json'`, with the glob quoted and inside the project, runs nothing, and the
-  glob becomes an input: adding or removing a tracked file it matches reruns the job. Any other compgen
-  (`-C`, `-F`, `-W`, `-V`, a glob from a variable) makes the job always run.
+  (`--jobs $(($(nproc) - 1))`, `make -j$(nproc)`, `--parallel`, `--workers`, and `-n` or `-P` only for `xargs`, `pytest`
+  and the parallel_tests commands, since elsewhere they're flags) or in a `$GITHUB_ENV` line. After any other option
+  (`python -u $((2+2))`, `make -f $(nproc)`, `sort -n $(nproc)`), after a shell or interpreter, a versioned name
+  included (`python3.12`, `pypy3`), or alone (`sh $((1))`) it could name a file, and arithmetic on a variable evaluates
+  its value, whose array subscripts can run commands, so these stay refused, as do a typed `$?` and `$#`.
+  `compgen -G 'tmp/*.json'`, with the glob quoted and inside the project, runs nothing, and the glob becomes an input,
+  inside a command substitution too (`[ -n "$(compgen -G 'tools/skip*')" ]`): adding or removing a tracked file it
+  matches reruns the job, and `explain` lists it as "listed by a step's `compgen -G`". Any other compgen (`-C`, `-F`,
+  `-W`, `-V`, a glob from a variable) makes the job always run.
   Anything outside the allow-list makes the job always run: a here-doc or a
   here-string (their text isn't read), a carriage return or any whitespace but spaces, tabs and newlines, an arithmetic
   command or expansion (`$[ ]` too) but one on literal numbers and the processor count, a value cigen can't see where it may name a script (below), a command substitution

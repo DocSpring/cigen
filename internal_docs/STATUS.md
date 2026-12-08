@@ -1765,12 +1765,15 @@ What the code does today, checked against the code in December 2026. Where cigen
    `jq`; not `sed` or `awk`), `xargs [-0] [-r] [-n N] rustfmt`, or `docker login --password-stdin`, since a pipe may
    carry a script's name or text (`echo $S | xargs sh`, so `curl … | sh` always runs: a remote script is an input cigen
    can't hash), an expression or template in single quotes (GitHub and CircleCI put its value in before the shell runs),
-   a `~` other than `~/` (`~+`, `~-`, `~name`), a here-string, arithmetic but a number (`strict/lex/number.rs`: arithmetic on literal numbers and `$(nproc)`, read
-   as `${#}` and accepted only as the value of an option that takes a count, `-jN`, `-nN`, `-ON` or `--jobs` and the
-   like, never after a shell or interpreter, `expansions::number_value`, or in a `$GITHUB_ENV` line; a typed `$?` or
-   `$#` isn't one; `guard` reads it as `1`), `compgen` but exactly `compgen -G '<glob>'` with the glob quoted and
-   relative to the project (`expansions::lists_files`), whose glob the step walk adds to the job's patterns, so
-   whether a tracked file matches moves the hash (`steps/text.rs`, `compgen_globs`), a move in a pipeline, a command
+   a `~` other than `~/` (`~+`, `~-`, `~name`), a here-string, arithmetic but a number (`strict/lex/number.rs`:
+   arithmetic on literal numbers and `$(nproc)`, read as `${#}` and accepted only as the value of an option that takes a
+   count, `-jN` or `--jobs` and the like for any program, `-n` and `-P` only for `xargs`, `pytest` and the
+   parallel*tests commands (`PROGRAM_COUNTS`), never after a shell or interpreter, a versioned name included
+   (`python3.12`), `expansions::number_value`, or in a `$GITHUB_ENV` line; a typed `$?` or `$#` isn't one; `guard` reads
+   it as `1`), `compgen` but exactly `compgen -G '<glob>'` with the glob quoted and relative to the project
+   (`expansions::lists_files`), whose glob the step walk adds to the job's patterns, so whether a tracked file matches
+   moves the hash: the reader records each one it accepts, in a substitution too, in `Carried::listed`, and `explain`
+   labels them "listed by a step's `compgen -G`"), a move in a pipeline, a command
    word that expands, an expression other than the workspace (a `${{ matrix.<key> }}` whose values cigen knows from
    `strategy.matrix` is put in first, and the step read once per combination, at most 64: `src/inputs/steps/matrix.rs`;
    one from `fromJSON`, an expression or a key only `include` sets stays; then an expression that picks between plain
@@ -1788,67 +1791,63 @@ What the code does today, checked against the code in December 2026. Where cigen
    `strict/path_var.rs`; `PATH=tools:$PATH`, `printf -v PATH`), `::add-path::` and `::set-env::`, a change to a
    variable the runner sets (`GITHUB_WORKSPACE`, `RUNNER_TEMP`, GitHub's output files), a variable that makes a program
    run another one or load files set to anything but a program by name or a path outside the checkout, or named without
-   a value (`strict/wrappers.rs`: programs such as `RUSTC_WRAPPER`, `CC_<target>`, `CARGO_TARGET_<triple>_RUNNER`,
-   paths such as `CARGO_HOME`, `GOENV`, `LD_PRELOAD`, `APT_CONFIG`, flags such as `RUSTFLAGS` (no `@argfile`), `CFLAGS` (no `-B`),
-   `NODE_OPTIONS` and `MAKEFLAGS`, and `GIT_CONFIG_*`), any variable a program can read (`env:`, `$GITHUB_ENV`,
+   a value (`strict/wrappers.rs`: programs such as `RUSTC_WRAPPER`, `CC*<target>`, `CARGO*TARGET*<triple>_RUNNER`,
+paths such as `CARGO_HOME`, `GOENV`, `LD_PRELOAD`, `APT_CONFIG`, flags such as `RUSTFLAGS`(no`@argfile`), `CFLAGS`(no`-B`),
+`NODE_OPTIONS`and`MAKEFLAGS`, and `GIT_CONFIG_\*`), any variable a program can read (`env:`, `$GITHUB_ENV`,
    `export`, `env`, one set for a command: `strict/exports.rs`) set to a script, module or library that may be in the
    checkout, any command but one that runs nothing or a filter, and any command substitution, after a write to
    anything but GitHub's runner files, a device or a log or report in the project outside the config directories
-   (`strict/written.rs`: an allow-list by extension, so `$RUNNER_TEMP`, `/tmp`, home, scripts and every config file
-   count; loops and functions are read again with their writes known, and a function defined before a write isn't
-   called after it; after a log or report, a substitution only when it names that file) or after a copy, link, move,
-   download, extraction, `sort -o`, `uniq IN OUT`, `shuf -o`, `iconv -o`, `find -fprint`, `openssl -out`, `split`,
-   `cpio`, a compressor without `-c`, `python -m zipfile`, work-tree git command or inline program that writes
-   (`sed -i`, `awk` with a `>`: `strict/writers.rs`), any of those naming `.git`, `.cargo`, `.bundle`, `.config` or
-   `.husky`, each read by the program the command runs whatever its spelling (a path, a wrapper such as `env` or `sudo`:
-   `strict/unwrap.rs`; a wrapper's option cigen doesn't read is refused), the same for each program named among the
-   arguments of a command not known to run none of them (`flock lock cp …`, `taskset -c 0 git config …`,
-   `bundle exec cp …`, a quoted name read unquoted; a package manager is trusted only when its first word that isn't an
-   option is a subcommand on its own table, matched exactly, and no word is `exec`, `run`, `x` or `dlx`, so `npm exe`,
-   `bundle e`, `pnpm --silent exec` and `corepack pnpm exec` count, and a build tool's words are targets:
-   `strict/wrapped/managers.rs`, which also refuses `cmake -E` but for commands that run nothing, go's `-exec`,
-   `-toolexec` and `-vettool`, cargo's `--config`, a gh shell alias (`--shell`, an expansion starting `!`,
-   `gh alias import`), maven's `exec:` goals, apt's `-c` and an `-o` outside a short list in any case (`--Option`),
-   npm's `--script-shell`, `--node-options`, `--userconfig` and `--globalconfig`, abbreviated too (`--node-opt=`), and
-   `npm config set` of a key outside a short list (the command read as npm reads it: `c`, or a prefix such as `conf`,
-   after any option's value), helm's `--post-renderer` and pacman's `--hookdir`, while `bun exec` is read as a shell's
-   text; a function named like a writer is checked as the writer too, and functions defined in nested text stay there),
-   and for text another shell runs (`sh -c`, `flock -c`, `script -c`,
-   `--command=`, a command substitution in any word, a `for` list or a `case` word included), which the same grammar
-   reads as a script of its
-   own with the step's state (`record_text` in `strict/writers.rs`), so every rule here applies there too; an inline
-   program cigen can't read positively (`strict/inline.rs`: a `sed` script of filter commands, an `awk` program with no
-   `system`, pipe or `@`, and a `python -c`, `ruby -e` or `node -p`/`-e` that is one print of literals and names are
-   read with no option after the code; any other, `perl -e`, `php -r`, a versioned name (`ruby3.3`), `osascript -e`,
-   `tsx -e`, `Rscript -e`, `lua -e` and PowerShell's `-Command` included, may run a script cigen never sees), a
-   database client's option or SQL outside a short list (`strict/wrapped/sql.rs`: no backslash, no line starting with
-   `.`, no `COPY`, `PROGRAM`, `system`, `pager`, `tee`, `source`, `OUTFILE`, `edit`, `writefile`, and only common
-   options in full, so `psql -f`, `psql -o` and `sqlite3 -init` are refused; mysql's `-p` takes no separate value), an
-   option of tar, rsync, ssh, scp or sftp outside a list (`strict/writers/options.rs`: `--to-command`,
-   `--checkpoint-action`, `-I`, `rsync -e` but `ssh`, ssh's options after the host too, an `-o` key outside a short
-   list, `-F`, `-I`, `scp -S`, `-D`, `sftp -b`), a wrapper's long option abbreviated or outside its list
-   (`env --split-string=`, `sudo -s`, `-i`, `-D`), a git subcommand outside a list (`strict/git/subcommands.rs`:
-   `difftool`, `filter-branch`, an alias) or an option of one that runs a program (`rebase -x`, `bisect run`, `grep -O`,
-   `archive --exec`, `push --receive-pack`, `submodule foreach`, a long option git would take for one, abbreviated:
-   `--templ=`), a `git config` option outside its own table (each resolved, abbreviations and the value it takes
-   included, so `--comm get` is `--comment get`), a `git config` or `git -c` key outside a short list that runs nothing
-   (`core.hooksPath`, aliases, pagers), and the same keys in `git clone -c`/`--config`, a `--template` for clone or
-   init, and `--upload-pack` (`-u` for clone, `--exec` for `ls-remote`), a git option before the subcommand outside a
-   short list (`--git-dir`, `--exec-path`, `--namespace`: `strict/git.rs`), a build tool (`make`, `cmake`, `ninja`,
-   `just`, `task`, `rake`, behind a wrapper or a path too) after any write, a log included, since a committed build file
-   may include it, a write to anything but a log while a background command may still run, a program that runs what it's
-   given (`sort --co…`,
-   GNU's abbreviations of
-   `--compress-program`, `find -exec`, `-execdir`, `-ok` or `-okdir`,
-   `run-parts`, `parallel`, and any `xargs` but `xargs [-0] [-r] [-n N] rustfmt`, each wherever it stands in a command,
-   so behind a wrapper too), a function named like a command cigen trusts (`cat() { xargs sh; }`, `xargs() { sh; }`, or
-   any program on the allow-list), arithmetic on a value cigen can't see (`[[` with `-eq` and its kin or `-v`,
-   `test -v`, `printf -v`: bash evaluates a subscript's command substitution), an integer variable (`declare`, `typeset`
-   or `local` with `-i`), a file the step wrote through a redirection, `tee` or `dd of=` and then names in a command
-   other than one that runs nothing or a filter (`strict/written.rs`: `echo "sh $S" > gen.sh; sh gen.sh`), and text a
-   shell runs with `-c` (after any options and `--`) holding quotes, a backslash, a glob or braces, which can build a
-   path cigen doesn't see (`sh -c "sh run_''me.sh"`). Read since #347's B: a backslash in double quotes before a
-   character other than `"`, `\`, `$`, a backtick or a newline stands for itself, as in bash, in the grammar and in
+   (`strict/written.rs`: an allow-list by extension, so `$RUNNER*TEMP`, `/tmp`, home, scripts and every config file
+count; loops and functions are read again with their writes known, and a function defined before a write isn't
+called after it; after a log or report, a substitution only when it names that file) or after a copy, link, move,
+download, extraction, `sort -o`, `uniq IN OUT`, `shuf -o`, `iconv -o`, `find -fprint`, `openssl -out`, `split`,
+`cpio`, a compressor without `-c`, `python -m zipfile`, work-tree git command or inline program that writes
+(`sed -i`, `awk`with a`>`: `strict/writers.rs`), any of those naming `.git`, `.cargo`, `.bundle`, `.config`or`.husky`, each read by the program the command runs whatever its spelling (a path, a wrapper such as `env`or`sudo`:
+`strict/unwrap.rs`; a wrapper's option cigen doesn't read is refused), the same for each program named among the
+arguments of a command not known to run none of them (`flock lock cp …`, `taskset -c 0 git config …`,
+`bundle exec cp …`, a quoted name read unquoted; a package manager is trusted only when its first word that isn't an
+option is a subcommand on its own table, matched exactly, and no word is `exec`, `run`, `x`or`dlx`, so `npm exe`,
+`bundle e`, `pnpm --silent exec`and`corepack pnpm exec`count, and a build tool's words are targets:`strict/wrapped/managers.rs`, which also refuses `cmake -E`but for commands that run nothing, go's`-exec`,
+`-toolexec`and`-vettool`, cargo's `--config`, a gh shell alias (`--shell`, an expansion starting `!`,
+`gh alias import`), maven's `exec:`goals, apt's`-c`and an`-o` outside a short list in any case (`--Option`),
+npm's `--script-shell`, `--node-options`, `--userconfig`and`--globalconfig`, abbreviated too (`--node-opt=`), and
+`npm config set`of a key outside a short list (the command read as npm reads it:`c`, or a prefix such as `conf`,
+after any option's value), helm's `--post-renderer`and pacman's`--hookdir`, while `bun exec` is read as a shell's
+text; a function named like a writer is checked as the writer too, and functions defined in nested text stay there),
+and for text another shell runs (`sh -c`, `flock -c`, `script -c`,
+`--command=`, a command substitution in any word, a `for`list or a`case` word included), which the same grammar
+reads as a script of its
+own with the step's state (`record_text`in`strict/writers.rs`), so every rule here applies there too; an inline
+program cigen can't read positively (`strict/inline.rs`: a `sed`script of filter commands, an`awk`program with no`system`, pipe or `@`, and a `python -c`, `ruby -e`or`node -p`/`-e`that is one print of literals and names are
+read with no option after the code; any other,`perl -e`, `php -r`, a versioned name (`ruby3.3`), `osascript -e`,
+`tsx -e`, `Rscript -e`, `lua -e`and PowerShell's`-Command` included, may run a script cigen never sees), a
+database client's option or SQL outside a short list (`strict/wrapped/sql.rs`: no backslash, no line starting with
+`.`, no `COPY`, `PROGRAM`, `system`, `pager`, `tee`, `source`, `OUTFILE`, `edit`, `writefile`, and only common
+options in full, so `psql -f`, `psql -o`and`sqlite3 -init`are refused; mysql's`-p` takes no separate value), an
+option of tar, rsync, ssh, scp or sftp outside a list (`strict/writers/options.rs`: `--to-command`,
+`--checkpoint-action`, `-I`, `rsync -e`but`ssh`, ssh's options after the host too, an `-o`key outside a short
+list,`-F`, `-I`, `scp -S`, `-D`, `sftp -b`), a wrapper's long option abbreviated or outside its list
+(`env --split-string=`, `sudo -s`, `-i`, `-D`), a git subcommand outside a list (`strict/git/subcommands.rs`:
+`difftool`, `filter-branch`, an alias) or an option of one that runs a program (`rebase -x`, `bisect run`, `grep -O`,
+`archive --exec`, `push --receive-pack`, `submodule foreach`, a long option git would take for one, abbreviated:
+`--templ=`), a `git config`option outside its own table (each resolved, abbreviations and the value it takes
+included, so`--comm get`is`--comment get`), a `git config`or`git -c` key outside a short list that runs nothing
+(`core.hooksPath`, aliases, pagers), and the same keys in `git clone -c`/`--config`, a `--template`for clone or
+init, and`--upload-pack` (`-u`for clone,`--exec`for`ls-remote`), a git option before the subcommand outside a
+short list (`--git-dir`, `--exec-path`, `--namespace`: `strict/git.rs`), a build tool (`make`, `cmake`, `ninja`,
+`just`, `task`, `rake`, behind a wrapper or a path too) after any write, a log included, since a committed build file
+may include it, a write to anything but a log while a background command may still run, a program that runs what it's
+given (`sort --co…`,
+GNU's abbreviations of
+`--compress-program`, `find -exec`, `-execdir`, `-ok`or`-okdir`,
+`run-parts`, `parallel`, and any `xargs`but`xargs [-0] [-r] [-n N] rustfmt`, each wherever it stands in a command,
+so behind a wrapper too), a function named like a command cigen trusts (`cat() { xargs sh; }`, `xargs() { sh; }`, or
+any program on the allow-list), arithmetic on a value cigen can't see (`[[`with`-eq`and its kin or`-v`,
+`test -v`, `printf -v`: bash evaluates a subscript's command substitution), an integer variable (`declare`, `typeset`or`local`with`-i`), a file the step wrote through a redirection, `tee`or`dd of=` and then names in a command
+other than one that runs nothing or a filter (`strict/written.rs`: `echo "sh $S" > gen.sh; sh gen.sh`), and text a
+shell runs with `-c`(after any options and`--`) holding quotes, a backslash, a glob or braces, which can build a
+path cigen doesn't see (`sh -c "sh run*''me.sh"`). Read since #347's B: a backslash in double quotes before a
+character other than `"`, `\`, `$`, a backtick or a newline stands for itself, as in bash, in the grammar and in
    `shell_tokens` alike; a brace group of literal alternatives expands to its words (`strict/lex/brace.rs`), each
    counted as a value cigen can't see (`shell_tokens` keeps the braces) except in a command that runs nothing, as a
    pattern option's value or among `tar`'s files; a quoted glob as the value of `tar`'s, `rsync`'s or `grep`'s

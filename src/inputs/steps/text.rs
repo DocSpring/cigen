@@ -4,7 +4,7 @@ use super::parameters::Filled;
 use super::{BACKSLASH, BASH_WITHOUT_ERREXIT, MAX_CDS, Starts, Walk};
 use crate::inputs::paths::{
     Move, Place, Shell, cd_moves, lines_joined, may_change_directory, normalize, pops_a_link,
-    project_glob, resolve_each, shell_tokens, strict_moves_after, templates_restored, words,
+    resolve_each, shell_tokens, strict_moves_after, templates_restored, words,
 };
 use crate::templates;
 use std::collections::BTreeSet;
@@ -102,6 +102,8 @@ impl Walk<'_> {
         } else {
             normalize(text, self.rules.circleci())
         };
+        // The globs each `compgen -G` the grammar read lists (`Carried::listed`).
+        let listed = std::cell::RefCell::new(Vec::new());
         let read = |shell: Shell| {
             // Under `lastpipe` the last command of a pipeline runs in this shell.
             let subshell_pipes = shell.subshell_pipes && !normalized.contains("lastpipe");
@@ -121,6 +123,7 @@ impl Walk<'_> {
                             step => step,
                         })
                         .collect::<Vec<_>>();
+                listed.borrow_mut().append(&mut outside.listed);
                 let reads_a_move = moves
                     .iter()
                     .any(|step| step.changes_directory() || matches!(step, Move::Unreadable(_)));
@@ -203,7 +206,7 @@ impl Walk<'_> {
             dirs.extend(reached);
         }
         // A glob `compgen -G` matches: whether a tracked file matches it decides the step.
-        for glob in compgen_globs(&tokens) {
+        for glob in listed.borrow().iter() {
             for dir in &dirs {
                 let glob = glob.trim_start_matches("./");
                 self.patterns.insert(match dir.as_str() {
@@ -247,14 +250,6 @@ impl Walk<'_> {
             }
         }
     }
-}
-
-/// The globs `compgen -G` matches among a script's `tokens`, where they stay in the project.
-fn compgen_globs(tokens: &[String]) -> impl Iterator<Item = &str> {
-    tokens
-        .windows(3)
-        .filter(|three| three[0] == "compgen" && three[1] == "-G" && project_glob(&three[2]))
-        .map(|three| three[2].as_str())
 }
 
 /// The first symbolic link on the way to `relative` (a path in the project) that leads out of

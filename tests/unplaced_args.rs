@@ -112,6 +112,8 @@ fn a_processor_count_as_an_options_value_is_read() {
         "make -j $(nproc) test",
         "cargo build --jobs=$(($(nproc) * 2))",
         "parallel_test -n $(( $(nproc) / 2 ))",
+        "parallel_rspec -n $(nproc) spec",
+        "pytest -n $(nproc) tests",
         "echo \"N=$(nproc)\" >> \"$GITHUB_ENV\"",
         "compgen -G 'tmp/x/*.json' || echo none",
     ] {
@@ -173,6 +175,21 @@ fn a_number_after_an_option_that_takes_no_count_stays_refused() {
         "python -u $?",
         "sh -e $#",
         "make -j $?",
+        // #458's second review: `-n` and `-P` are flags for most programs, so the number after
+        // them is a file; and an interpreter by a versioned name takes it as its script.
+        "python3.12 -P $((2+2))",
+        "python3.12 -j $(nproc)",
+        "pypy3 -n $(nproc)",
+        "ruby3.3 -n $(nproc)",
+        "bun -n $(nproc)",
+        "tclsh -n $(nproc)",
+        "fish -n $(nproc)",
+        "sort -n $(nproc)",
+        "sudo -n $(nproc)",
+        "cat -n $(nproc)",
+        "diff -n $(nproc) x",
+        "git apply -P $(nproc)",
+        "make -n $(nproc)",
     ] {
         assert!(never_skips(step).is_some(), "{step} was read");
     }
@@ -199,6 +216,10 @@ fn whether_a_tracked_file_matches_a_compgen_glob_moves_the_hash() {
     for step in [
         "if compgen -G 'tools/skip*' > /dev/null; then exit 0; fi",
         "compgen -G 'tools/skip*' > /dev/null || echo none",
+        // #458's second review: inside a substitution too.
+        "[ -n \"$(compgen -G 'tools/skip*')\" ] && exit 0",
+        "n=$(compgen -G 'tools/skip*' | wc -l)\necho \"$n\"",
+        "n=`compgen -G 'tools/skip*'`\necho \"$n\"",
     ] {
         assert_eq!(never_skips(step), None, "{step}");
         let config = config(step);

@@ -274,6 +274,11 @@ impl Parser<'_> {
         if !allowed && expansions::names_unseen(&name, &words[first], rest, &redirects, &rooted) {
             return Err((Why::Unseen, at));
         }
+        // Whether a file matches decides what the step does next, wherever it stands (a
+        // substitution's commands are read here too): the walk hashes the glob.
+        if expansions::lists_files(&name, rest) {
+            self.listed.push(rest[1].text.clone());
+        }
         if restricted && step != Move::Command {
             return Err((Why::MoveInPipe, at));
         }
