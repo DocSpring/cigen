@@ -65,6 +65,13 @@ project root, to the hash of every job that uses it. It also adds the same files
 step can `cd` into a nested workspace (a fuzz crate) that reads its own lockfile, config and toolchain file, and the
 toolchain file it found. Its parameters and the steps it adds go into the hash too, so a job reruns when either changes.
 
+Without a `Cargo.lock` in `path` or a folder above it (a library that doesn't commit one), cargo picks the dependencies'
+versions when the job runs: the newest each requirement in `Cargo.toml` allows. Changing a requirement reruns the job,
+but a dependency's new release changes nothing cigen hashes, so a job that passed keeps skipping while the crates it
+would now build differ. `cigen validate` notes each workspace without a lockfile (code `lockfile_missing`), and
+`cigen explain` notes it beside the `Cargo.lock` line (unreleased, on main). Commit the lockfile, or rely on a scheduled
+run (`triggers: schedules`), which runs every job. The note changes no hash.
+
 A toolchain that moves (`stable`, `beta`, `nightly`, or a version without its patch, such as `1.80`), from `toolchain:`
 or the toolchain file, is resolved when the job is hashed: cigen fetches what the channel points to now from
 `static.rust-lang.org` and hashes that, so a new Rust release reruns the job. An exact toolchain (`1.80.1`,

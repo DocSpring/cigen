@@ -80,6 +80,24 @@ pub fn for_job(config: &CigenConfig, job_id: &str, project_root: &Path) -> Resul
     Ok(result)
 }
 
+/// The lockfiles `job_id`'s modules would read and the project doesn't have
+/// ([`super::lockfile_note`]). Not part of the hash.
+pub fn missing_lockfiles(
+    config: &CigenConfig,
+    job_id: &str,
+    project_root: &Path,
+) -> Result<Vec<super::lockfile_note::MissingLockfile>> {
+    let job = config
+        .jobs
+        .get(job_id)
+        .with_context(|| format!("Job '{job_id}' not found"))?;
+    let loaded = load_all(config, job_id, job, project_root)?;
+    Ok(loaded
+        .iter()
+        .filter_map(|(_, module)| module.missing_lockfile(project_root))
+        .collect())
+}
+
 /// Adds each job's module steps around its own steps, for `provider`, and records the digest
 /// its generated hash step passes on. Modules expand in the order listed: each one's steps go
 /// where a `- modules:` step places it, else before the job's own; the steps they add after the

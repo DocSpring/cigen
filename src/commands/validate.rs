@@ -110,6 +110,14 @@ pub fn validate_command(args: ValidateArgs) -> Result<bool> {
                         }),
                 )
                 .chain(
+                    cigen::modules::lockfile_note::warnings(config, root)
+                        .into_iter()
+                        .map(|message| cigen::report::Warning {
+                            code: cigen::modules::lockfile_note::CODE.to_string(),
+                            message,
+                        }),
+                )
+                .chain(
                     cigen::config::triggers::circleci_warnings(config)
                         .into_iter()
                         .map(|message| cigen::report::Warning {
