@@ -77,13 +77,16 @@ impl PatternHasher {
         if excludes.is_empty() {
             return self.hash(pattern, Reach::IntoSubmodules, base_dir, files);
         }
-        let mut matched = list_inputs(base_dir, pattern)?;
+        let listed = list_inputs(base_dir, pattern)?;
+        let mut matched = listed.clone();
         let mut removed = Vec::new();
         for exclude in excludes {
             let out: BTreeSet<PathBuf> = list_files(base_dir, &exclude.pattern)?
                 .into_iter()
                 .collect();
-            let took = matched
+            // Every file the exclude covers, even one another exclude took first: a job's
+            // exclude that overlaps its group's still removes something.
+            let took = listed
                 .iter()
                 .filter(|rel| out.contains(*rel))
                 .map(|rel| crate::pathspec::slash(rel))

@@ -123,7 +123,7 @@ fn a_flag_setting_error_is_invalid_flag_at_its_path() {
         [
             ("invalid_flag".to_string(), "flags.other".to_string()),
             ("invalid_flag".to_string(), "flags.other.subjct".to_string()),
-            ("invalid_flag".to_string(), "flags.quick".to_string()),
+            ("invalid_flag".to_string(), "flags.quick.effect".to_string()),
         ],
         "{report}"
     );

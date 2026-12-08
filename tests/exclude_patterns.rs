@@ -75,7 +75,9 @@ fn hash_pattern_refuses_a_leading_bang() {
     let dir = tempfile::tempdir().unwrap();
     let (ok, stderr) = run(dir.path(), &["hash", "--pattern", "!plugins/**"]);
     assert!(!ok, "{stderr}");
-    assert!(stderr.contains("exclude: ["), "{stderr}");
+    // `--pattern` has no exclude form, so the error doesn't suggest one.
+    assert!(stderr.contains("a glob can't leave files out"), "{stderr}");
+    assert!(!stderr.contains("exclude: ["), "{stderr}");
 }
 
 /// A `!` that isn't first is an ordinary character, and an anchored `/!x` names a root file
