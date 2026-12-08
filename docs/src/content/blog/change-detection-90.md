@@ -1,9 +1,8 @@
 ---
 title: We read the CI of 90 large open-source projects. 31 built their own change detection
 description:
-  Of 90 large open-source projects we looked at, 66 skip some CI by rules they keep by hand, and 31 built their own job
-  or step to work out what changed. What those rules look like, where they drift from the jobs they guard, and why a
-  filter can't tell you what it misses.
+  Of 90 large open-source projects, 66 skip some CI by rules they keep by hand and 31 built their own change
+  detection. Where those rules drift, and why a filter can't tell you what it misses.
 published: 2026-12-08
 draft: false
 ---
