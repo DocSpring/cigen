@@ -123,7 +123,9 @@ the folder of the file that names it.
   so a patch or tarball it names is added too.
 - **Packages through a tracked symbolic link:** a local package's path through a link git tracks
   (`link:packages/client-ts`, where `packages/client-ts` links to `../../packages/client-ts`) is read where the link
-  leads, and the link itself is an input, so pointing it elsewhere reruns the job.
+  leads, and the link itself is an input, so pointing it elsewhere reruns the job. A link is hashed with everything it
+  reaches, so with `web/vendor -> ../packages` a change to any package there reruns the job. A link that leaves the
+  project, is absolute or dangles makes the job run every time.
 
 The manifests the install reads are read strictly: `package.json` in `path` and each folder above it, the workspace's
 members under `path` (from `package.json`'s `workspaces` and `pnpm-workspace.yaml`'s `packages`), `pnpm-workspace.yaml`

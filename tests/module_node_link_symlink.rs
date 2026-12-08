@@ -96,3 +96,83 @@ fn pointing_the_link_elsewhere_reruns_the_job() {
         "point the link at another package",
     );
 }
+
+/// The job runs on every push: a link takes the package out of the repository, where cigen
+/// can't hash it.
+fn always_runs(link: &str, links: &dyn Fn(&FixtureRepo, &std::path::Path)) {
+    let outside = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(outside.path().join("client-ts")).unwrap();
+    std::fs::write(
+        outside.path().join("client-ts/package.json"),
+        "{\"name\": \"@scope/api\"}\n",
+    )
+    .unwrap();
+    let repo = fixture(link);
+    // The fixture's links are replaced by the case's own.
+    std::fs::remove_file(repo.path().join("web/packages/client-ts")).unwrap();
+    links(&repo, outside.path());
+    repo.generate();
+    let mut sim = node_simulator(&repo);
+    let sha = repo.commit("initial");
+    for attempt in 0..2 {
+        let run = sim.run(WORKFLOW, &push(&sha)).unwrap();
+        assert!(tests_ran(&run), "{link}: run {attempt} must run\n{run}");
+    }
+}
+
+fn link_to(target: &std::path::Path, at: &std::path::Path) {
+    std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+    std::os::unix::fs::symlink(target, at).unwrap();
+}
+
+#[test]
+fn a_link_that_leaves_the_repository_makes_the_job_always_run() {
+    for spec in ["link:packages/client-ts", "file:packages/client-ts"] {
+        // An absolute link.
+        always_runs(spec, &|repo, outside| {
+            link_to(
+                &outside.join("client-ts"),
+                &repo.path().join("web/packages/client-ts"),
+            );
+        });
+        // A relative one that climbs out.
+        always_runs(spec, &|repo, outside| {
+            let up = "../".repeat(repo.path().components().count() + 2);
+            let target = format!("{up}{}", outside.join("client-ts").display());
+            link_to(
+                std::path::Path::new(&target),
+                &repo.path().join("web/packages/client-ts"),
+            );
+        });
+        // A link in the repository to one that leaves it.
+        always_runs(spec, &|repo, outside| {
+            link_to(&outside.join("client-ts"), &repo.path().join("ext"));
+            link_to(
+                std::path::Path::new("../../ext"),
+                &repo.path().join("web/packages/client-ts"),
+            );
+        });
+    }
+}
+
+#[test]
+fn a_link_out_behind_another_link_makes_the_job_always_run() {
+    // #481's review, case A: `web/vendor` leads to `../packages`, whose `client-ts` leaves.
+    always_runs("file:vendor/client-ts", &|repo, outside| {
+        std::fs::remove_dir_all(repo.path().join("packages/client-ts")).unwrap();
+        link_to(
+            &outside.join("client-ts"),
+            &repo.path().join("packages/client-ts"),
+        );
+    });
+    // Case B: the linked package's own `package.json` leaves.
+    always_runs("link:packages/client-ts", &|repo, outside| {
+        link_to(
+            std::path::Path::new("../../packages/client-ts"),
+            &repo.path().join("web/packages/client-ts"),
+        );
+        let manifest = repo.path().join("packages/client-ts/package.json");
+        std::fs::remove_file(&manifest).unwrap();
+        link_to(&outside.join("client-ts/package.json"), &manifest);
+    });
+}

@@ -654,12 +654,16 @@ What the code does today, checked against the code in December 2026. Where cigen
     package's `package.json`, and Yarn's `exec:` scripts, read from the `package.json` files in and above `path` and
     under it and from `pnpm-workspace.yaml` in and above it, and followed into each local package's own `package.json`.
     A path through a symbolic link git tracks is read where the link leads, and each link on the way is an input
-    (`manifest/links.rs`, #445; a link that leaves the project or is absolute is left as is, so the job runs).
+    (`manifest/links.rs`, #445), hashed with everything it reaches: with `web/vendor -> ../packages`, a change to any
+    package there reruns the job. A link that leaves the project, is absolute, dangles or loops makes the path one
+    cigen can't hash, so the job runs; that includes a link that leaves a project below the repository root but stays
+    in the repository, which could be followed and isn't.
     Yarn's percent-encoded `patch:` sources and paths are decoded. Manifests the install reads (in and above `path`,
     workspace members, followed local packages) are strict: a path outside the project or invalid JSON fails
-    generation. Other manifests under `path` (fixtures) are read leniently. A referenced file git doesn't track, or a
-    form cigen can't read, makes the job run every time with a warning (`FloatingPin::unhashable`). A linked
-    package's source is left to `inputs`; remote specs, `git+file:` included, are pinned by the lockfile.
+    generation (a path that leaves it through a symbolic link warns and runs the job instead). Other manifests under
+    `path` (fixtures) are read leniently. A referenced file git doesn't track, or a form cigen can't read, makes the job
+    run every time with a warning (`FloatingPin::unhashable`). A linked package's source is left to `inputs`; remote
+    specs, `git+file:` included, are pinned by the lockfile.
   - `playwright`: reads the installed Playwright's version, caches `~/.cache/ms-playwright` under it and
     the OS release (macOS's major and minor version on macOS, where the version step links
     `~/Library/Caches/ms-playwright` to the cached directory unless one is there already), and installs the browsers. On Linux it installs their system packages with apt keeping the `.deb`
