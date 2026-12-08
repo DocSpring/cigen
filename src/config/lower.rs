@@ -173,6 +173,8 @@ pub fn lower(document: &Document) -> Result<CigenConfig, ConfigErrors> {
         }
     }
 
+    // Before the jobs are checked, so their modules are placed with the command's steps in.
+    errors.extend(super::inline_commands::inline(&mut config));
     resolve_sibling_needs(&mut config.jobs, &broken);
     errors.extend(check_input_groups(&config));
     errors.extend(check_unclaimed(&config));

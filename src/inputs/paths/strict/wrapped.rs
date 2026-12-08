@@ -13,6 +13,7 @@ mod sql;
 
 use super::lex::Word;
 use super::{Parser, Refusal, expansions, programs, unwrap};
+use crate::inputs::paths::strict::why::Why;
 
 /// Programs that run none of their arguments: they read, print, change or look up what they
 /// name.
@@ -150,7 +151,7 @@ impl Parser<'_> {
                         .any(|full| full.starts_with(option))
             })
         {
-            return Err(("PowerShell's `-Command`, which cigen doesn't read", at));
+            return Err((Why::PowerShellCommand, at));
         }
         let manager = managers::read(program, args, at)?;
         if let managers::Read::Text(script) = manager {
@@ -180,10 +181,10 @@ impl Parser<'_> {
             }
             let name = unwrap::base(text);
             if self.calls_after_write(name) {
-                return Err(("a function called after a write it may run", at));
+                return Err((Why::FunctionAfterWrite, at));
             }
             if self.builds_after_write(name) {
-                return Err((super::written::BUILT, at));
+                return Err((Why::BuildAfterWrite, at));
             }
             self.record_writer(name, &args[index..], at)?;
         }

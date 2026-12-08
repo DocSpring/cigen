@@ -7,33 +7,34 @@ use super::env_files;
 use super::lex::Word;
 use super::path_var;
 use super::wrappers;
+use crate::inputs::paths::strict::why::Why;
 
 /// Command words that start a construct the grammar doesn't read, or change how later commands
 /// run (an alias or trap can hold a move; `shopt` and `set -o` change what a pipe or a word
 /// does; `mapfile -C` runs a callback; `kill` can run a trap).
-pub(super) const REFUSED: &[(&str, &str)] = &[
-    ("select", "a `select` loop"),
-    ("function", "a function written with `function`"),
-    ("coproc", "a coprocess"),
-    ("eval", "`eval`"),
-    ("source", "a sourced script"),
-    (".", "a sourced script"),
-    ("trap", "a `trap`"),
-    ("alias", "an alias"),
-    ("shopt", "`shopt`"),
-    ("mapfile", "`mapfile`"),
-    ("readarray", "`readarray`"),
-    ("fc", "`fc`"),
-    ("history", "`history`"),
-    ("enable", "`enable`"),
-    ("kill", "`kill`"),
-    ("let", "`let`"),
-    ("iex", "`Invoke-Expression`"),
-    ("invoke-expression", "`Invoke-Expression`"),
-    ("call", "a `call`"),
-    ("command", "a command run through `command`"),
-    ("builtin", "a command run through `builtin`"),
-    ("exec", "`exec`"),
+pub(super) const REFUSED: &[(&str, Why)] = &[
+    ("select", Why::Select),
+    ("function", Why::FunctionKeyword),
+    ("coproc", Why::Coprocess),
+    ("eval", Why::Eval),
+    ("source", Why::Source),
+    (".", Why::Source),
+    ("trap", Why::Trap),
+    ("alias", Why::Alias),
+    ("shopt", Why::Shopt),
+    ("mapfile", Why::Mapfile),
+    ("readarray", Why::Readarray),
+    ("fc", Why::Fc),
+    ("history", Why::History),
+    ("enable", Why::Enable),
+    ("kill", Why::Kill),
+    ("let", Why::Let),
+    ("iex", Why::InvokeExpression),
+    ("invoke-expression", Why::InvokeExpression),
+    ("call", Why::Call),
+    ("command", Why::CommandBuiltin),
+    ("builtin", Why::Builtin),
+    ("exec", Why::Exec),
 ];
 
 /// Variables that decide where a `cd`, `cd -`, `popd` or `~` goes: a word that sets or names
@@ -95,7 +96,7 @@ pub(super) fn check_words(
                 .iter()
                 .any(|variable| text.contains(variable));
         if sets_directory_variable {
-            return Err(("a variable `cd` reads", at));
+            return Err((Why::CdVariable, at));
         }
         // `PATH` itself (`printf -v PATH`, `read PATH`, `export PATH`), or set to anything but
         // directories outside the project.
@@ -103,7 +104,7 @@ pub(super) fn check_words(
             && !(text.contains('=') && path_var::safe(value, false, rooted)))
             || value == "PATH";
         if changes_path {
-            return Err(("a change to `PATH` that may name a project directory", at));
+            return Err((Why::PathChange, at));
         }
         // A program another program runs (`RUSTC_WRAPPER`, `GOFLAGS=-toolexec=…`), named or
         // set to anything but programs outside the project.
@@ -111,24 +112,18 @@ pub(super) fn check_words(
             && !(text.contains('=') && wrappers::safe(name, value, rooted)))
             || wrappers::names_a_program(value);
         if changes_program {
-            return Err(("a variable naming a program another one runs", at));
+            return Err((Why::ProgramVariable, at));
         }
         if RUNNER_VARIABLES.contains(&name) || RUNNER_VARIABLES.contains(&value) {
-            return Err(("a change to a variable the runner sets", at));
+            return Err((Why::RunnerVariable, at));
         }
         // GitHub's old workflow commands (`::add-path::`, `::set-env::`) change later steps the
         // way `$GITHUB_PATH` and `$GITHUB_ENV` do, where a runner still allows them.
         if text.contains("::add-path::") || text.contains("::set-env::") {
-            return Err((
-                "a workflow command that changes `PATH` or the environment",
-                at,
-            ));
+            return Err((Why::WorkflowCommand, at));
         }
         if STARTUP_VARIABLES.contains(&name) || STARTUP_VARIABLES.contains(&value) {
-            return Err((
-                "a startup file variable (`BASH_ENV`, `ENV`) or shell setting",
-                at,
-            ));
+            return Err((Why::StartupVariable, at));
         }
     }
     if texts.clone().any(env_files::mentions) {
@@ -143,13 +138,13 @@ pub(super) fn check_set(args: &[Word], at: usize) -> Result<(), Refusal> {
     let mut words = args.iter();
     while let Some(word) = words.next() {
         if word.expands {
-            return Err(("`set` with an expansion", at));
+            return Err((Why::SetExpansion, at));
         }
         let text = word.text.as_str();
         if text == "-o" || text == "+o" {
             match words.next() {
                 Some(option) if SET_OPTIONS.contains(&option.text.as_str()) => continue,
-                _ => return Err(("a `set -o` option cigen doesn't read", at)),
+                _ => return Err((Why::SetLongOption, at)),
             }
         }
         let flags = text.strip_prefix(['-', '+']).unwrap_or("");
@@ -161,11 +156,11 @@ pub(super) fn check_set(args: &[Word], at: usize) -> Result<(), Refusal> {
         if option_then_name {
             match words.next() {
                 Some(option) if SET_OPTIONS.contains(&option.text.as_str()) => continue,
-                _ => return Err(("a `set -o` option cigen doesn't read", at)),
+                _ => return Err((Why::SetLongOption, at)),
             }
         }
         if !known {
-            return Err(("a `set` option cigen doesn't read", at));
+            return Err((Why::SetOption, at));
         }
     }
     Ok(())

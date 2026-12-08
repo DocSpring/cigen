@@ -10,6 +10,7 @@ use super::checks::{DIRECTORY_VARIABLES, STARTUP_VARIABLES};
 use super::lex::Word;
 use super::path_var;
 use super::wrappers;
+use crate::inputs::paths::strict::why::Why;
 
 /// The files, by the variable that names them.
 pub(super) const ENV_FILES: &[&str] = &["GITHUB_ENV", "GITHUB_PATH", "BASH_ENV"];
@@ -17,7 +18,7 @@ pub(super) const ENV_FILES: &[&str] = &["GITHUB_ENV", "GITHUB_PATH", "BASH_ENV"]
 /// Variables a value may expand: directories the runner sets before the step starts.
 const RUNNER_DIRECTORIES: &[&str] = &["PWD", "GITHUB_WORKSPACE", "HOME", "RUNNER_TEMP"];
 
-const REFUSED: &str = "a write to `$GITHUB_ENV`, `$GITHUB_PATH` or `$BASH_ENV` cigen can't read";
+const REFUSED: Why = Why::EnvFile;
 
 /// Whether `text` names one of the files.
 pub(super) fn mentions(text: &str) -> bool {

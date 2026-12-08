@@ -102,20 +102,6 @@ fn a_module_never_runs_before_one_it_needs() {
 }
 
 #[test]
-fn a_marker_in_a_command_is_an_error() {
-    let errors = validate(&config(
-        "modules: [ruby]\nsteps:\n  - setup\n",
-        "setup:\n  steps:\n    - modules: [ruby]\n",
-    ));
-    assert_eq!(errors.len(), 1, "{errors:?}");
-    assert!(
-        errors[0]
-            .message
-            .contains("command `setup` has a `- modules:` step")
-    );
-}
-
-#[test]
 fn placements_name_each_listed_modules_step() {
     let job: Job = serde_yaml::from_str(
         "modules: [node, playwright, ruby]\nsteps:\n  - run: x\n  - modules: [node, playwright]\n",

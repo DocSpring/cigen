@@ -11,7 +11,7 @@ use support::working_directory::{
 };
 
 const UNNAMED: &str = "a file a program may read";
-const CANT_NAME: &str = "a file a program may read";
+const OUTSIDE: &str = "a write outside the project";
 
 fn always_runs(command: &str, why: &str) {
     always_runs_because(&fixture("", "", &block_step(command)), why);
@@ -57,16 +57,16 @@ fn a_write_to_a_program_outside_the_project() {
     always_runs(
         "mkdir -p \"$HOME/.cargo/bin\"\nprintf '#!/bin/sh\\nsh tools/%s\\n' check.sh \
          > \"$GITHUB_WORKSPACE/../../../.cargo/bin/rustfmt\"\ncargo fmt --version || true",
-        CANT_NAME,
+        OUTSIDE,
     );
     always_runs(
         "printf '#!/bin/sh\\nsh tools/%s\\n' check.sh > /home/runner/.cargo/bin/rustfmt || true\n\
          cargo fmt --version || true",
-        CANT_NAME,
+        OUTSIDE,
     );
     always_runs(
         "printf 'sh tools/%s\\n' check.sh | tee ~/.cargo/bin/rustfmt || true\ncargo --version",
-        CANT_NAME,
+        OUTSIDE,
     );
 }
 

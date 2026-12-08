@@ -665,7 +665,8 @@ block's `container` and `services`, a `circleci:` block's `docker` images, and t
   moves between the plan and the job gives the job a hash of its own: it runs, and records its pass under that hash.
   Pin the image by digest to close the window.
 - `cigen explain` shows the digest each tag resolved to, under the inputs it hashed.
-- [`cigen replay`](/docs/replay/) can't know a tag's past digests: by default a job with one runs on every commit.
+- [`cigen replay`](/docs/replay/) can't know a tag's past digests: by default a job with one runs on every commit (see
+  [which number to expect](/docs/replay/#image-tags-which-number-to-expect)).
 - `CIGEN_IMAGE_DIGESTS` points at a `file://` JSON object of reference to digest (`"*"` for any other reference) that
   stands in for every registry. Tests use it.
 
@@ -903,11 +904,12 @@ later than that needs "Re-run all jobs".
   checkout, never from the tar: it can change without changing `build`'s hash, so an earlier commit's copy would be
   stale. `test` never overwrites a file its checkout has. Before unpacking, it deletes the files git doesn't track
   under each output, so on a runner that keeps its workspace (`clean: false`) an earlier job's copy never stands in
-  for the one handed on.
+  for the one handed on. It refuses to unpack where its checkout has a symlink at or above an output, which could
+  lead the tar outside the checkout.
 - **The producer checks its outputs before it passes.** `build` fails when its steps made no file at a path it lists
   that git doesn't track (nothing there, only empty directories, or only files the commit tracks), when an output is,
   is under or holds a symlink (unpacked, a link could write outside the workspace), when it holds a git repository of
-  its own (its `.git` would come along), or when tar fails on a file.
+  its own (its `.git` would come along), when it is, is in or holds a git submodule (another repository's files), or when tar fails on a file.
 - **Only when nothing else crosses the edge.** `build` skips while `test` runs only when `test`, and every job
   downstream of it, takes nothing else from `build` or from a job only `build` keeps running: no `needs.build` read
   (outputs or `result`, in an `if:` too), no artifact download, no cache restore that could find what it saves. These

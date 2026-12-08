@@ -72,3 +72,90 @@ fn an_output_is_never_a_pathspec() {
     assert!(!output.status.success(), "{output:?}");
     says(&output, "lists :/public in artifacts:");
 }
+
+/// Commits a submodule (a gitlink) at `path` in the scratch repository.
+fn gitlink(scratch: &Scratch, path: &str) {
+    let git = |args: &[&str]| {
+        let status = cigen::git::command(&scratch.repo())
+            .args(["-c", "user.name=t", "-c", "user.email=t@t"])
+            .args(args)
+            .current_dir(scratch.repo())
+            .status()
+            .unwrap();
+        assert!(status.success(), "{args:?}");
+    };
+    let sha = "0123456789abcdef0123456789abcdef01234567";
+    git(&[
+        "update-index",
+        "--add",
+        "--cacheinfo",
+        &format!("160000,{sha},{path}"),
+    ]);
+    git(&["commit", "-q", "-m", "submodule"]);
+}
+
+/// A submodule's files are another repository's: neither the pack nor the clean-up before
+/// unpacking sees them, so an output that holds one, is one or is in one is refused.
+#[test]
+fn an_output_with_a_submodule_is_refused() {
+    for output in ["public", "public/sub", "public/sub/dist"] {
+        let scratch = Scratch::new();
+        gitlink(&scratch, "public/sub");
+        scratch.write("public/app.js", "app\n");
+        scratch.write("public/sub/dist/compiled.js", "compiled\n");
+        let result = scratch.pack(&format!("{output}\n"));
+        assert!(!result.status.success(), "{output}: {result:?}");
+        says(&result, &format!("hold a git submodule ({output})"));
+        assert!(!scratch.packed().exists(), "{output}");
+    }
+}
+
+/// A tracked symlink at or above an output in the dependent's checkout would let the tar write
+/// outside it: refused before anything is cleared or unpacked.
+#[test]
+fn unpacking_through_a_symlink_is_refused() {
+    for (link, output) in [("linked", "linked"), ("up", "up/dist")] {
+        let scratch = Scratch::new();
+        let outside = scratch.path("outside");
+        std::fs::create_dir_all(outside.join("dist")).unwrap();
+        std::os::unix::fs::symlink("../outside", scratch.repo().join(link)).unwrap();
+        let source = scratch.path("source");
+        std::fs::create_dir_all(source.join(output)).unwrap();
+        std::fs::write(source.join(output).join("app.js"), "app\n").unwrap();
+        let tar = scratch.path("temp/cigen-outputs/build.tar");
+        std::fs::create_dir_all(tar.parent().unwrap()).unwrap();
+        let status = Command::new("tar")
+            .arg("-cf")
+            .arg(&tar)
+            .arg(output)
+            .current_dir(&source)
+            .status()
+            .unwrap();
+        assert!(status.success());
+        let result = scratch.bash(
+            super::super::unpack(),
+            &[
+                ("CIGEN_JOB", "test"),
+                ("CIGEN_PRODUCER", "build"),
+                ("CIGEN_OUTPUTS", &format!("{output}\n")),
+                ("CIGEN_SKIPPED", ""),
+                ("CIGEN_HASH", "h1"),
+                ("CIGEN_KEY", ""),
+                ("CIGEN_RESTORED", ""),
+            ],
+        );
+        assert!(!result.status.success(), "{output}: {result:?}");
+        says(&result, &format!("has a symlink at or above {output}"));
+        assert!(!outside.join("app.js").exists() && !outside.join("dist/app.js").exists());
+    }
+}
+
+/// Nested outputs pack each file once.
+#[test]
+fn nested_outputs_pack_each_file_once() {
+    let scratch = Scratch::new();
+    scratch.write("public/a/y", "y\n");
+    let output = scratch.pack("public\npublic/a\n");
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(listing(&scratch.packed()), ["public/a/y"]);
+}

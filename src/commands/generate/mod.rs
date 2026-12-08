@@ -2,6 +2,7 @@
 //! files cigen owns but no longer writes. `--check` compares instead of writing (`check.rs`).
 
 mod check;
+mod owner;
 mod render;
 
 use super::report::{OutputFormat, print_json};

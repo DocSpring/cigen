@@ -16,6 +16,7 @@ mod paths;
 mod plain_parameters;
 pub mod playwright;
 mod problem;
+pub mod python;
 pub mod ruby;
 pub mod rust;
 mod service;
@@ -41,6 +42,7 @@ pub const REGISTRY: &[ModuleSpec] = &[
     kache::SPEC,
     node::SPEC,
     playwright::SPEC,
+    python::SPEC,
     ruby::SPEC,
     rust::SPEC,
     services::SPEC,

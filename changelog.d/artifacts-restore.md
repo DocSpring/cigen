@@ -6,7 +6,8 @@
   outputs after its checkout: from the artifact when the job ran, from the cache entry when the plan skipped it. A
   missing output fails the job with the cause and the fix. Only files git doesn't track are handed on, so a file in the
   commit always comes from the job's own checkout, and an earlier job's untracked copy in a kept workspace is deleted
-  before unpacking. A symlink or a git repository anywhere in an output fails the producer.
+  before unpacking. A symlink, a git repository or a submodule anywhere in an output fails the producer, and a symlink
+  at or above an output in the dependent's checkout fails the dependent.
   `cigen generate` warns (`GITHUB_ARTIFACTS_HANDED_TO_NO_JOB`) when a producer or a job that needs it can't take part. The job skips while a dependent runs only when nothing else
   crosses the edge (no `needs` read, download or shared cache, the `after` checks). Producer and dependents run on
   Linux runners outside containers. See the skipping docs.
