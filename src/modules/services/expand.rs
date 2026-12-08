@@ -53,7 +53,11 @@ impl Services {
                  port=${{{{ job.container.id && '{port}' || job.services.{name}.ports['{port}'] }}}}\n"
             ));
             for (key, value) in self.exports(service, "$host", "$port", &double_quoted)? {
-                script.push_str(&format!("echo \"{key}={value}\" >> \"$GITHUB_ENV\"\n"));
+                // `printf`, not `echo`: a container job's `sh` may be dash, whose `echo`
+                // expands backslashes (`\n` would end the line and start another).
+                script.push_str(&format!(
+                    "printf '%s\\n' \"{key}={value}\" >> \"$GITHUB_ENV\"\n"
+                ));
             }
             if let Some((file, contents)) =
                 service.kind.client_config(&service.env, "$host", "$port")?
@@ -101,7 +105,9 @@ impl Services {
                 continue;
             }
             for (key, value) in self.exports(service, "127.0.0.1", &port, &in_bash_env)? {
-                exports.push_str(&format!("echo 'export {key}={value}' >> \"$BASH_ENV\"\n"));
+                exports.push_str(&format!(
+                    "printf '%s\\n' 'export {key}={value}' >> \"$BASH_ENV\"\n"
+                ));
             }
             if let Some((file, contents)) =
                 service
@@ -172,7 +178,8 @@ fn write_home_file(file: &str, contents: &str) -> String {
     format!("printf '%s\\n' {} > \"$HOME/{file}\"\n", lines.join(" "))
 }
 
-/// A value inside the double quotes of `echo "KEY=value" >> "$GITHUB_ENV"`, written as is.
+/// A value inside the double quotes of `printf '%s\n' "KEY=value" >> "$GITHUB_ENV"`, written as
+/// is.
 fn double_quoted(value: &str) -> String {
     let mut out = String::with_capacity(value.len());
     for c in value.chars() {
@@ -184,7 +191,7 @@ fn double_quoted(value: &str) -> String {
     out
 }
 
-/// A value inside `echo 'export KEY=value' >> "$BASH_ENV"`, which bash reads again when it
+/// A value inside `printf '%s\n' 'export KEY=value' >> "$BASH_ENV"`, which bash reads again when it
 /// sources the file: double-quoted for that read, with each `'` closing and reopening the
 /// single quotes around it.
 fn in_bash_env(value: &str) -> String {

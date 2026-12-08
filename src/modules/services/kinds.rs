@@ -162,15 +162,21 @@ fn credential<'a>(key: &str, value: &'a str) -> Result<&'a str> {
 
 /// A Postgres password: any printable characters, which the module percent-encodes in
 /// `DATABASE_URL` and quotes in the shell line that sets `PGPASSWORD`. Not a line break or
-/// another control character, which no environment line holds, nor `${{` or `<<`, which GitHub
-/// and CircleCI read as their own syntax in the generated config.
+/// another control character, which no environment line holds, nor whitespace beyond ASCII's
+/// (U+2028 and U+2029, which the YAML writer breaks the line at and parsers read differently),
+/// nor `${{`, which GitHub Actions reads as an expression, nor `<<`, which CircleCI reads as a
+/// parameter.
 fn password<'a>(key: &str, value: &'a str) -> Result<&'a str> {
-    if value.is_empty() || value.chars().any(char::is_control) {
-        bail!("`{key}` must be a non-empty password on one line, with no control characters");
+    if value.is_empty()
+        || (value.chars()).any(|c| c.is_control() || (c.is_whitespace() && !c.is_ascii()))
+    {
+        bail!(
+            "`{key}` must be a non-empty password on one line, with no control characters and no spaces but ASCII's"
+        );
     }
     if value.contains("${{") || value.contains("<<") {
         bail!(
-            "`{key}: {value}` holds `${{{{` or `<<`, which GitHub Actions or CircleCI reads as its own syntax in the generated config; choose another test password"
+            "`{key}` holds `${{{{` or `<<`, which GitHub Actions or CircleCI reads as its own syntax in the generated config; choose another test password"
         );
     }
     Ok(value)

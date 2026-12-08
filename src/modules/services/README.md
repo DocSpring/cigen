@@ -99,7 +99,8 @@ them, else as root. The `mysql` client takes no user from the environment (witho
 as `runner`), so the module writes `~/.my.cnf`: the user, password, host and port under `[client]`, which every MySQL
 client reads, and the database under `[mysql]`. A plain `mysql -e 'select 1'` connects. A Postgres password may hold any printable character: it's
 percent-encoded in `DATABASE_URL` (`Ab-12cd<34` as `Ab-12cd%3C34`) and set as written in `PGPASSWORD` and the
-container, though not `${{` or `<<`, which GitHub and CircleCI read in the generated config. Every other user,
+container. It may not hold `${{` (GitHub reads an expression), `<<` (CircleCI reads a parameter), or whitespace
+beyond ASCII's, such as U+2028, which YAML parsers read differently. Every other user,
 password and database name goes into `DATABASE_URL` or a client file as written, so it's limited to letters, digits,
 `.`, `_` and `-`. With both `postgres` and `mysql`, neither sets `DATABASE_URL`.
 

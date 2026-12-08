@@ -50,17 +50,17 @@ fn github_gets_health_checked_containers_and_their_connection_variables() {
         script(&github.before[0]),
         "host=${{ job.container.id && 'postgres' || '127.0.0.1' }}\n\
          port=${{ job.container.id && '5432' || job.services.postgres.ports['5432'] }}\n\
-         echo \"PGHOST=$host\" >> \"$GITHUB_ENV\"\n\
-         echo \"PGPORT=$port\" >> \"$GITHUB_ENV\"\n\
-         echo \"PGUSER=postgres\" >> \"$GITHUB_ENV\"\n\
-         echo \"PGPASSWORD=postgres\" >> \"$GITHUB_ENV\"\n\
-         echo \"PGDATABASE=postgres\" >> \"$GITHUB_ENV\"\n\
-         echo \"DATABASE_URL=postgres://postgres:postgres@$host:$port/postgres\" >> \"$GITHUB_ENV\"\n\
+         printf '%s\\n' \"PGHOST=$host\" >> \"$GITHUB_ENV\"\n\
+         printf '%s\\n' \"PGPORT=$port\" >> \"$GITHUB_ENV\"\n\
+         printf '%s\\n' \"PGUSER=postgres\" >> \"$GITHUB_ENV\"\n\
+         printf '%s\\n' \"PGPASSWORD=postgres\" >> \"$GITHUB_ENV\"\n\
+         printf '%s\\n' \"PGDATABASE=postgres\" >> \"$GITHUB_ENV\"\n\
+         printf '%s\\n' \"DATABASE_URL=postgres://postgres:postgres@$host:$port/postgres\" >> \"$GITHUB_ENV\"\n\
          host=${{ job.container.id && 'redis' || '127.0.0.1' }}\n\
          port=${{ job.container.id && '6379' || job.services.redis.ports['6379'] }}\n\
-         echo \"REDIS_HOST=$host\" >> \"$GITHUB_ENV\"\n\
-         echo \"REDIS_PORT=$port\" >> \"$GITHUB_ENV\"\n\
-         echo \"REDIS_URL=redis://$host:$port\" >> \"$GITHUB_ENV\"\n"
+         printf '%s\\n' \"REDIS_HOST=$host\" >> \"$GITHUB_ENV\"\n\
+         printf '%s\\n' \"REDIS_PORT=$port\" >> \"$GITHUB_ENV\"\n\
+         printf '%s\\n' \"REDIS_URL=redis://$host:$port\" >> \"$GITHUB_ENV\"\n"
     );
 }
 
@@ -79,12 +79,14 @@ fn circleci_runs_them_beside_the_job_and_waits_for_their_ports() {
     );
     assert!(
         wait.contains(
-            "echo 'export DATABASE_URL=mysql://root:mysql@127.0.0.1:3306/test' >> \"$BASH_ENV\"\n"
+            "printf '%s\\n' 'export DATABASE_URL=mysql://root:mysql@127.0.0.1:3306/test' >> \"$BASH_ENV\"\n"
         ),
         "{wait}"
     );
     assert!(
-        wait.contains("echo 'export REDIS_URL=redis://127.0.0.1:6379' >> \"$BASH_ENV\"\n"),
+        wait.contains(
+            "printf '%s\\n' 'export REDIS_URL=redis://127.0.0.1:6379' >> \"$BASH_ENV\"\n"
+        ),
         "{wait}"
     );
 
@@ -206,6 +208,15 @@ fn mistakes_fail_with_a_fix() {
         (
             "{postgres: { version: \"17\", env: { POSTGRES_PASSWORD: \"a\\nb\" } }}",
             "no control characters",
+        ),
+        // The YAML writer breaks the line at U+2028, and parsers read it back differently.
+        (
+            "{postgres: { version: \"17\", env: { POSTGRES_PASSWORD: \"a\\u2028b\" } }}",
+            "no spaces but ASCII's",
+        ),
+        (
+            "{postgres: { version: \"17\", env: { POSTGRES_PASSWORD: \"a\\u00a0b\" } }}",
+            "no spaces but ASCII's",
         ),
         (
             "{postgres: { version: \"17\", env: { POSTGRES_PASSWORD: \"a<<b\" } }}",
