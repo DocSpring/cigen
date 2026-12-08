@@ -7,7 +7,7 @@
 use once_cell::sync::Lazy;
 use regex::Regex;
 use serde_json::Value;
-use std::path::{Component, Path};
+use std::path::{Component, Path, PathBuf};
 
 /// The action path in any spelling: `github.action_path`, `github['action_path']`,
 /// `$GITHUB_ACTION_PATH`, or inside a longer expression.
@@ -24,13 +24,16 @@ static PLAIN: Lazy<Regex> = Lazy::new(|| {
 
 /// What computes a path at run time, anywhere in an action that names its action path: a `..`
 /// component (not part of a longer name, `a..b`, `...`, `{1..3}`), a command that walks paths,
-/// a `${NAME%…}` or `${NAME#…}` expansion, or an input to the action.
-static COMPUTED: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(
-        r"(?i)(?:^|[^\w.])\.\.(?:[^\w.]|$)|\b(?:dirname|realpath|readlink)\b|\$\{[^}]*[%#]|\binputs\s*[.\[]",
-    )
-    .expect("a valid regex")
+/// or a `${NAME%…}` or `${NAME#…}` expansion.
+static PATH_COMPUTED: Lazy<Regex> = Lazy::new(|| {
+    Regex::new(r"(?i)(?:^|[^\w.])\.\.(?:[^\w.]|$)|\b(?:dirname|realpath|readlink)\b|\$\{[^}]*[%#]")
+        .expect("a valid regex")
 });
+
+/// An input to the action, which GitHub pastes into a step's text before the shell reads it, so
+/// it may be any code.
+static INPUT: Lazy<Regex> =
+    Lazy::new(|| Regex::new(r"(?i)\binputs\s*[.\[]").expect("a valid regex"));
 
 /// What finds a file's own place, which a file in the action may build a path from: the shell's
 /// `$0` (and `${0…}` in any form), `BASH_SOURCE`, `BASH_ARGV0`, `caller`, `declare -F` (a
@@ -61,9 +64,38 @@ static SHELL_SHEBANG: Lazy<Regex> = Lazy::new(|| {
 /// input). Anything else is unhashable: the path on its own (`cd "$GITHUB_ACTION_PATH"`, an
 /// assignment, a write to `$GITHUB_ENV`), another spelling, or more in the same word. When in
 /// doubt, the job runs.
-pub(super) fn escapes(metadata: &Value, dir: &Path) -> Option<&'static str> {
-    uses_its_path(&text(metadata), dir)
-        .then_some("uses its action path other than as a literal file under it")
+///
+/// The action path is placed in the action's own directory (`reach`): a literal path after it may
+/// climb with `..` and a `cd` to it moves the rest of its text there, as long as each stays inside
+/// `root`. The files outside `dir` they reach are returned, to be hashed. An input in a step's
+/// `env:` only sets a variable, so it counts only elsewhere.
+pub(super) fn escapes(
+    metadata: &Value,
+    dir: &Path,
+    root: &Path,
+) -> Result<Vec<PathBuf>, &'static str> {
+    const WHY: &str = "uses its action path in a way cigen can't place";
+    let mut strings = Vec::new();
+    collect(metadata, &mut strings);
+    let files = reach::reached(&strings, dir, root).ok_or(WHY)?;
+    let mentioned = strings.iter().any(|text| MENTION.is_match(text));
+    if mentioned && INPUT.is_match(&text(&without_step_env(metadata))) {
+        return Err(WHY);
+    }
+    Ok(files)
+}
+
+/// `metadata` without its steps' `env:` mappings.
+fn without_step_env(metadata: &Value) -> Value {
+    let mut metadata = metadata.clone();
+    if let Some(Value::Array(steps)) = metadata.pointer_mut("/runs/steps") {
+        for step in steps {
+            if let Value::Object(step) = step {
+                step.remove("env");
+            }
+        }
+    }
+    metadata
 }
 
 /// The text of a file of the action that cigen can read for paths, which only a POSIX shell
@@ -83,7 +115,10 @@ pub(super) fn readable(path: &Path, bytes: &[u8]) -> Option<String> {
 /// Whether a file of the action may reach outside its directory: the metadata's rule, and
 /// anything that computes a path or finds the file's own place, even without the action path.
 pub(super) fn file_escapes(text: &str, dir: &Path) -> bool {
-    COMPUTED.is_match(text) || OWN_PLACE.is_match(text) || uses_its_path(text, dir)
+    PATH_COMPUTED.is_match(text)
+        || INPUT.is_match(text)
+        || OWN_PLACE.is_match(text)
+        || uses_its_path(text, dir)
 }
 
 /// Whether `text` uses the action path other than as a literal file in `dir`.
@@ -103,7 +138,7 @@ fn uses_its_path(text: &str, dir: &Path) -> bool {
             inside(path) && dir.join(path).is_file() && position::run_as_shell(text, at, path, dir)
         })
         .count();
-    COMPUTED.is_match(text) || literal != MENTION.find_iter(text).count()
+    literal != MENTION.find_iter(text).count()
 }
 
 /// Whether the plain action path at `start..end` of `text` starts a word (alone, or after an
@@ -139,22 +174,19 @@ fn literal_file(text: &str, start: usize, end: usize) -> Option<&str> {
 
 /// Every key and string in `value`, one to a line.
 fn text(value: &Value) -> String {
-    let mut out = String::new();
-    collect(value, &mut out);
-    out
+    let mut strings = Vec::new();
+    collect(value, &mut strings);
+    strings.join("\n")
 }
 
-fn collect(value: &Value, out: &mut String) {
+/// Every key and string in `value`.
+fn collect(value: &Value, out: &mut Vec<String>) {
     match value {
-        Value::String(text) => {
-            out.push_str(text);
-            out.push('\n');
-        }
+        Value::String(text) => out.push(text.clone()),
         Value::Array(items) => items.iter().for_each(|item| collect(item, out)),
         Value::Object(map) => {
             for (key, item) in map {
-                out.push_str(key);
-                out.push('\n');
+                out.push(key.clone());
                 collect(item, out);
             }
         }
@@ -225,6 +257,7 @@ fn inside(path: &str) -> bool {
 }
 
 mod position;
+mod reach;
 
 #[cfg(test)]
 mod tests;

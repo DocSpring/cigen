@@ -1,6 +1,7 @@
 //! A local action's own action path (`${{ github.action_path }}`, `$GITHUB_ACTION_PATH`), from
-//! the reviews of #169: only a literal file under it is hashed. Any other use, in any spelling,
-//! anywhere in the action, makes the job unhashable, since cigen can't follow where it leads.
+//! the reviews of #169: only a literal file under it, or one `..` reaches inside the project, is
+//! hashed, and a `cd` to it is placed (#390). Any other use, in any spelling, anywhere in the
+//! action, makes the job unhashable, since cigen can't follow where it leads.
 
 mod support;
 
@@ -44,18 +45,43 @@ fn action_repo(steps: &str, calling: &str) -> FixtureRepo {
     repo
 }
 
-/// Any path built from the action path with a `..` in it, however it's spelled.
+/// The action path is the action's own directory (#390): a literal path after it may climb with
+/// `..`, in each plain spelling, and what it names is hashed while it stays in the project.
 #[test]
-fn the_action_path_with_a_parent_component_is_unhashable() {
+fn the_action_path_with_a_parent_component_is_placed() {
     for step in [
         "    - run: sh ${{github.action_path}}/../../../shared/s.sh\n      shell: sh\n",
         "    - run: sh ${{ github.action_path }}/../../../shared/s.sh\n      shell: sh\n",
         // Expressions ignore case.
         "    - run: sh ${{ GitHub.Action_Path }}/../../../shared/s.sh\n      shell: sh\n",
-        "    - run: sh \"$GITHUB_ACTION_PATH\"/../../../shared/s.sh\n      shell: sh\n",
         "    - run: sh $GITHUB_ACTION_PATH/../../../shared/s.sh\n      shell: sh\n",
         "    - run: sh ${GITHUB_ACTION_PATH}/../../../shared/s.sh\n      shell: sh\n",
+        "    - run: cd \"$GITHUB_ACTION_PATH\" && sh ../../../shared/s.sh\n      shell: sh\n",
+    ] {
+        let repo = action_repo(step, "");
+        let before = hash_in(&repo);
+        assert_eq!(before, hash_in(&repo), "{step} must hash");
+        repo.write("README.md", "unrelated\n");
+        repo.commit("unrelated");
+        assert_eq!(
+            before,
+            hash_in(&repo),
+            "{step}: an unrelated file changed the hash"
+        );
+        repo.write("shared/s.sh", "echo changed\n");
+        repo.commit("shared");
+        assert_ne!(
+            before,
+            hash_in(&repo),
+            "{step}: the shared script it runs must count"
+        );
+    }
+    for step in [
+        // A quote between the action path and the rest hides where the word ends.
+        "    - run: sh \"$GITHUB_ACTION_PATH\"/../../../shared/s.sh\n      shell: sh\n",
         "    - run: sh ../../../shared/s.sh\n      shell: sh\n      working-directory: ${{ github.action_path }}\n",
+        // Out of the project.
+        "    - run: sh $GITHUB_ACTION_PATH/../../../../outside.sh\n      shell: sh\n",
     ] {
         unhashable(&action_repo(step, ""), step);
     }
@@ -118,7 +144,6 @@ fn any_use_but_a_literal_file_is_unhashable() {
         "    - run: P=$(echo \"$GITHUB_ACTION_PATH\" | sed 's|/[^/]*/[^/]*/[^/]*$||'); sh \"$P/shared/s.sh\"\n      shell: sh\n",
         "    - run: echo \"AP=$GITHUB_ACTION_PATH\" >> \"$GITHUB_ENV\"\n      shell: sh\n    - run: sh \"$AP/../../../shared/s.sh\"\n      shell: sh\n",
         "    - id: p\n      run: echo \"d=$GITHUB_ACTION_PATH\" >> \"$GITHUB_OUTPUT\"\n      shell: sh\n    - run: sh \"${{ steps.p.outputs.d }}/../../../shared/s.sh\"\n      shell: sh\n",
-        "    - run: cd \"$GITHUB_ACTION_PATH\" && npm ci\n      shell: sh\n",
         "    - run: npm ci\n      shell: sh\n      working-directory: ${{ github.action_path }}\n",
     ] {
         unhashable(&action_repo(steps, ""), steps);

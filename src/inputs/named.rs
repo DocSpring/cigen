@@ -111,6 +111,27 @@ impl<'a> Named<'a> {
         })
     }
 
+    /// The files outside an action's directory its action path reaches (absolute, inside the
+    /// project), hashed as named files are.
+    fn reached(&mut self, files: &[PathBuf]) {
+        let Ok(project) = std::fs::canonicalize(self.root) else {
+            return;
+        };
+        for file in files {
+            let Some(relative) = file
+                .strip_prefix(&project)
+                .ok()
+                .and_then(|relative| project_path(relative.to_str()?))
+            else {
+                continue;
+            };
+            match self.submodule_holding(&relative) {
+                Some(submodule) => self.files.insert(submodule.clone()),
+                None => self.files.insert(relative),
+            };
+        }
+    }
+
     fn cannot(&mut self, uses: &str, why: &str) {
         self.unhashable.push(format!(
             "`uses: {uses}` {why}, so cigen can't hash what it runs"
@@ -240,9 +261,12 @@ impl<'a> Named<'a> {
             return Ok(());
         };
         let metadata = serde_json::to_value(metadata)?;
-        if let Some(why) = action::escapes(&metadata, &dir) {
-            self.cannot(uses, why);
-            return Ok(());
+        match action::escapes(&metadata, &dir, self.root) {
+            Err(why) => {
+                self.cannot(uses, why);
+                return Ok(());
+            }
+            Ok(reached) => self.reached(&reached),
         }
         let runs = metadata.get("runs").cloned().unwrap_or_default();
         if let Some(why) = action::runs_unhashable(&runs) {

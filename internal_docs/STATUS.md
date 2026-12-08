@@ -1375,8 +1375,12 @@ What the code does today, checked against the code in December 2026. Where cigen
   shared script an action's `run.sh` links to makes the job run; a JavaScript or Docker action's `main`, `post` or
   Dockerfile outside its directory is unhashable; a Dockerfile-only action is hashed; `./` resolves from the repository
   root for a project in a subdirectory; `uses` inside `env:` or `with:` is data.
-- `tests/local_action_path.rs`: a literal file under the action path is hashed and an edit to it changes the hash; the
-  action path beside `..` (seven spellings, any case, `working-directory` included), the second review's probes
+- `tests/local_action_path.rs`: a literal file under the action path is hashed and an edit to it changes the hash; a
+  `..` path or a `cd` to the action path (six spellings) hashes the file it reaches in another action, while a path out
+  of the project, the quote-then-slash form and a `working-directory` of it don't. `tests/local_action_path_placed.rs`
+  (mockci): strapi's `$GITHUB_ACTION_PATH/script.sh`, a nested action's own `run.sh` and a `cd` then `../shared/s.sh`
+  skip on an unrelated commit and on another action's script, and rerun when the script they reach changes. The
+  action path beside an unplaced `..`, the second review's probes
   (`github['action_path']`, `dirname`, `${GITHUB_ACTION_PATH%…}`, `$D$D`, `$UP` from the calling step's `env:`,
   `${{ inputs.rel }}` from its `with:`), the third's (the path through `sed`, through `$GITHUB_ENV` or an output to a
   later step, `cd "$GITHUB_ACTION_PATH"`, a `working-directory` of it) and the fourth's (a `cd` or `working-directory`
@@ -1836,27 +1840,30 @@ What the code does today, checked against the code in December 2026. Where cigen
     as it does with no wait of its own, where only the `wait-all:` cigen inserts stops the pass.
 41. Paths an action or a step computes at run time (from variables, inputs or command output) without naming the action
     path, and absolute workspace paths (`$GITHUB_WORKSPACE/...`, `/github/workspace` in a Docker action), aren't
-    followed; the job is hashed without what they reach. A local action's own action path is the exception: unless every
-    mention of it, in the `action.yml` and in every text file of the action (links followed), is a plain spelling
-    followed by `/` and a literal relative path that ends the word and names a file in the action (never a directory),
-    with no `..`, `dirname`, `realpath`, `readlink`, `%` or `#` expansion or input anywhere in the `action.yml`, the
-    job is unhashable (`src/inputs/named/action.rs`). A local action hashes only when it's YAML and POSIX shell: any
-    file besides its `action.yml` that isn't a UTF-8 shell script (`.sh`, or a `sh` or `bash` shebang) or a
-    `Dockerfile`, and any shell file holding one of those or `$0` in any form, `BASH_SOURCE`, `BASH_ARGV0`, `caller`,
-    `declare -F`, `/proc/`, `ps`, `__dirname`, `__filename` or `import.meta`, makes it unhashable, so a JavaScript,
-    Python or PowerShell action always runs; no setting vouches for one. A literal file named through the action path
-    counts only as the command itself with a `sh` or `bash` shebang, or after `sh`, `bash`, `source` or `.`
-    (`src/inputs/named/action/position.rs`); only composite and Docker actions hash, and a Docker `entrypoint` only as
-    `sh` or `bash`. These routes are still known to false-skip: a run step's `shell:` other than bash or sh (`python`,
-    `python {0}`), which reads the step and the files it names as another language; a backslash-continued line, a
-    backtick, or a `(` or `{` inside a word before the action path, which hides what runs the file; a path to the
-    action's files relative to the workspace (`python3 .github/actions/x/main.sh`), a bare name under a
-    `working-directory:` into the action, or such references inside the action's shell files, none of which name the
-    action path; a runner called `sh` or `bash` that isn't the system's (the action's own `bin/sh`, a copied binary, a
-    `PATH=` before it), and aliases and functions named `sh`, `bash` or `source`. The shell can also find its own
-    place in ways a list of words can't fully cover, and a script that does so may false-skip.
-    A path reached without naming it (`eval "P=\$GITHUB_ACTION""_PATH"`,
-    `env | grep`) isn't seen.
+    followed; the job is hashed without what they reach. A local action's own action path is the exception: it's read as
+    the action's own directory (a nested action's own, #390), and unless every mention of it, in the `action.yml` and in
+    every text file of the action (links followed), is a plain spelling followed by `/` and a literal relative path that
+    ends the word and names a file (never a directory), or the whole target of a `cd` that ends its command (which
+    places the rest of the text there, with no later `cd`, `pushd` or `popd`), with every path, `..` included, inside
+    the repository (a file outside the action is hashed too, `src/inputs/named/action/reach.rs`; the `cd` and `..` forms
+    only in the `action.yml`, while the action's other files keep to a literal file under its own directory), and no
+    other `..`, `dirname`, `realpath`, `readlink`, `%` or `#` expansion anywhere in the `action.yml`, nor an input
+    outside a step's `env:`, the job is unhashable (`src/inputs/named/action.rs`). A local action hashes only when it's
+    YAML and POSIX shell: any file besides its `action.yml` that isn't a UTF-8 shell script (`.sh`, or a `sh` or `bash`
+    shebang) or a `Dockerfile`, and any shell file holding one of those or `$0` in any form, `BASH_SOURCE`,
+    `BASH_ARGV0`, `caller`, `declare -F`, `/proc/`, `ps`, `__dirname`, `__filename` or `import.meta`, makes it
+    unhashable, so a JavaScript, Python or PowerShell action always runs; no setting vouches for one. A literal file
+    named through the action path counts only as the command itself with a `sh` or `bash` shebang or none, or after
+    `sh`, `bash`, `source` or `.` (`src/inputs/named/action/position.rs`); only composite and Docker actions hash, and a
+    Docker `entrypoint` only as `sh` or `bash`. These routes are still known to false-skip: a run step's `shell:` other
+    than bash or sh (`python`, `python {0}`), which reads the step and the files it names as another language; a
+    backslash-continued line, a backtick, or a `(` or `{` inside a word before the action path, which hides what runs
+    the file; a path to the action's files relative to the workspace (`python3 .github/actions/x/main.sh`), a bare name
+    under a `working-directory:` into the action, or such references inside the action's shell files, none of which name
+    the action path; a runner called `sh` or `bash` that isn't the system's (the action's own `bin/sh`, a copied binary,
+    a `PATH=` before it), and aliases and functions named `sh`, `bash` or `source`. The shell can also find its own
+    place in ways a list of words can't fully cover, and a script that does so may false-skip. A path reached without
+    naming it (`eval "P=\$GITHUB_ACTION""_PATH"`, `env | grep`) isn't seen.
 42. Resolved (PR #179): a job whose `checkout:` set `ref` hashed the ref's files in its own skip flow (`skip: in_job`,
     or the planner's fallback), not the commit it ran for, so a commit that changed the job's steps or inputs could skip
     on the ref's old pass; `path`, `repository` and `github-server-url` (the hash read the workspace root, not the

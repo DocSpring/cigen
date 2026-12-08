@@ -205,16 +205,21 @@ On top of the job's `inputs`, a job's hash covers:
   and no `action.yml` is hashed whole. These make the job run every time, with a warning: a directory that isn't in the
   project, a path that leaves it, `$/` with a ref, a link that leads out of the repository or is dangling, a JavaScript
   or Docker action whose `main`, `pre`, `post` or Dockerfile `image` lies outside its directory, a form cigen doesn't
-  know, any use of the action path but a literal file under it, and a file in the action that computes a path. Every
-  mention of the action path, in its `action.yml` or any text file in its directory, must be `${{ github.action_path }}`
-  (in any case), `$GITHUB_ACTION_PATH` or `${GITHUB_ACTION_PATH}` at the start of a word (or just inside a quote),
-  followed by `/` and a literal relative path that ends the word and names a file in the action
-  (`sh "${{ github.action_path }}/scripts/run.sh"`), never a directory, and a shell must run that file: as the command
-  itself with a `sh` or `bash` shebang, or after `sh`, `bash`, `source` or `.`. After anything else
-  (`python3 "$GITHUB_ACTION_PATH/main.sh"`, `cat`) cigen can't tell how it's read, and the job always runs.
-  Nothing in the `action.yml` of an action that
-  names its action path may be a `..` path, `dirname`, `realpath`, `readlink`, a `${NAME%…}` or `${NAME#…}` expansion or
-  an `inputs.` reference. A local action hashes only when it's YAML and POSIX shell: every file besides its
+  know, any use of the action path cigen can't place, and a file in the action that computes a path. The runner sets the
+  action path to the action's own directory (a nested action's to its own, not its caller's), and cigen reads it there
+  too (unreleased, on main). Every mention of it, in its `action.yml` or any text file in its directory, must be
+  `${{ github.action_path }}` (in any case), `$GITHUB_ACTION_PATH` or `${GITHUB_ACTION_PATH}` at the start of a word (or
+  just inside a quote), used one of two ways. Followed by `/` and a literal relative path that ends the word and names a
+  file (`sh "${{ github.action_path }}/scripts/run.sh"`), never a directory, a shell must run that file: as the command
+  itself with a `sh` or `bash` shebang or none, or after `sh`, `bash`, `source` or `.`. As the whole target of a `cd`
+  that ends its command (`cd "$GITHUB_ACTION_PATH" && sh run.sh`), it places the rest of that text in the action's
+  directory, and no other `cd`, `pushd` or `popd` may follow. Either may climb with `..` to a file elsewhere in the
+  repository (`sh "$GITHUB_ACTION_PATH/../shared/s.sh"`), which is hashed too; a path that leaves the repository makes
+  the job always run. Both count only in the `action.yml`: in the action's other files, a mention must name a file under
+  the action's own directory, with no `..`. After anything else (`python3 "$GITHUB_ACTION_PATH/main.sh"`, `cat`) cigen
+  can't tell how it's read, and the job always runs. Nothing else in the `action.yml` of an action that names its action
+  path may be a `..` path, `dirname`, `realpath`, `readlink`, a `${NAME%…}` or `${NAME#…}` expansion, nor an `inputs.`
+  reference outside a step's `env:`. A local action hashes only when it's YAML and POSIX shell: every file besides its
   `action.yml` must be a shell script (`.sh`, or no extension and a `sh` or `bash` shebang) or a `Dockerfile`, in
   UTF-8, with none of those, nor `$0` in any form (`${0%/*}`), `BASH_SOURCE`, `BASH_ARGV0`, `caller`, `declare -F`,
   `/proc/`, `ps`, `__dirname`, `__filename` or `import.meta`. Any other file (Python, JavaScript, Ruby, PowerShell, a
@@ -229,9 +234,9 @@ On top of the job's `inputs`, a job's hash covers:
   `source`. A shell script can also find its own place in ways no list of words covers. A Docker action's image is
   hashed by its name: a Dockerfile `FROM` without a digest, or `image: docker://alpine:3`, can change with no change to
   the hash; pin a digest. A literal starting with `/` (`$GITHUB_ACTION_PATH//etc/hostname`) isn't in the action.
-  Anything else
-  makes the job run: the path on its own (`cd "$GITHUB_ACTION_PATH"`, a `working-directory`, an assignment, a write to
-  `$GITHUB_ENV` or `$GITHUB_OUTPUT`), a directory under it (`cd "$GITHUB_ACTION_PATH/sub"`), another spelling
+  Anything else makes the job run: the path on its own (a `working-directory`, an assignment, a `cd` with more after it
+  in the same command, a write to `$GITHUB_ENV` or `$GITHUB_OUTPUT`), a directory under it
+  (`cd "$GITHUB_ACTION_PATH/sub"`), another spelling
   (`github['action_path']`, one inside a longer expression), or anything more in the same word. A `uses:` counts only as
   a step's own key, not inside `with:` or `env:`. Paths a step computes at run time without naming the action path (from
   a variable, an input or a command's output), and absolute workspace paths in the action's files
