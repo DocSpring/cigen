@@ -165,6 +165,89 @@ fn circleci_keeps_the_escape_and_refuses_a_passed_template() {
             "circleci",
             "          - setup: { label: '<< parameters.y >>' }\n",
         ),
-        "job `build` uses command `setup`: parameter `label`'s value `<< parameters.y >>` holds `<<`",
+        "job `build` uses command `setup`: parameter `label`'s value `<< parameters.y >>` holds \
+         `<< parameters.y >>`, which would read the job's own parameter",
     );
+    refused(
+        &config("circleci", "          - setup: { label: 'a << b' }\n"),
+        "parameter `label`'s value `a << b` holds a `<<` CircleCI can't read as a tag",
+    );
+}
+
+/// The job's hash, generated for CircleCI.
+fn hash(config: &str) -> String {
+    let repo = FixtureRepo::new();
+    repo.write("cigen.yml", config)
+        .write("src/lib.rs", "pub fn f() {}\n")
+        .write("Cargo.toml", "[package]\nname = \"demo\"\n")
+        .write("Cargo.lock", "# lock\n");
+    repo.commit("initial");
+    let output = support::cigen()
+        .current_dir(repo.path())
+        .args(["hash", "--job", "build"])
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    stdout.lines().last().unwrap().to_string()
+}
+
+/// A CircleCI pipeline value is what a native command is passed too: it reaches the job as
+/// written, and the job hashes as if the steps were written in it.
+#[test]
+fn a_pipeline_value_reaches_the_job_unchanged() {
+    let through = config(
+        "circleci",
+        "          - setup: { label: '<< pipeline.git.branch >>' }\n",
+    );
+    let (ok, said) = run(&through, "generate");
+    assert!(ok, "{said}");
+    assert!(
+        said.contains("echo << pipeline.git.branch >> one $HOME"),
+        "{said}"
+    );
+    let inline = config(
+        "circleci",
+        "          - run: echo << pipeline.git.branch >> one $HOME\n          - modules: all\n          \
+         - run:\n              command: make\n              continue-on-error: false\n              \
+         timeout-minutes: 5\n",
+    );
+    assert_eq!(hash(&through), hash(&inline));
+}
+
+/// A value that's wholly one matrix key is checked against each of the key's values.
+#[test]
+fn a_matrix_value_is_checked_per_value() {
+    let job = |values: &str| {
+        config(
+            "github",
+            "          - setup: { soft: '${{ matrix.soft }}' }\n",
+        )
+        .replace(
+            "        modules: [rust]\n",
+            &format!("        modules: [rust]\n        matrix:\n          soft: {values}\n"),
+        )
+    };
+    let (ok, said) = run(&job("[true, false]"), "validate");
+    assert!(ok, "{said}");
+    refused(
+        &job("[true, maybe]"),
+        "parameter `soft` is of type boolean, and `maybe` isn't one",
+    );
+}
+
+/// The job's own `- modules:` step after a command that places the same module: both
+/// placements are named, at the steps the job wrote.
+#[test]
+fn a_placement_twice_names_both_steps_as_written() {
+    let config = config("github", "          - setup\n          - modules: all\n");
+    let (ok, said) = run(&config, "validate");
+    assert!(!ok, "{said}");
+    assert!(
+        said.contains(
+            "job `build` places module `rust` twice: at step 0 (through command `setup`), and at step 1"
+        ),
+        "{said}"
+    );
+    assert!(said.contains("jobs.build.steps.1"), "{said}");
 }

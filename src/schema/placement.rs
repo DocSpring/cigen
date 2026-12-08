@@ -76,10 +76,10 @@ fn validate_job(job_id: &str, job: &Job, errors: &mut Vec<ConfigError>) {
             continue;
         };
         // A step a command put in is shown at the job's step that called the command.
-        let through = job.inlined_markers.get(&index);
-        let index_text = through.map_or(index, |(_, call)| *call).to_string();
+        let (call, through) = source(job, index);
+        let index_text = call.to_string();
         let (by, this_step) = match through {
-            Some((command, _)) => (
+            Some(command) => (
                 format!(" (through command `{command}`)"),
                 format!("command `{command}`'s `- modules:` step"),
             ),
@@ -122,9 +122,13 @@ fn validate_job(job_id: &str, job: &Job, errors: &mut Vec<ConfigError>) {
                     format!("job `{job_id}` places module `{name}`{by}, which it doesn't list"),
                     format!("List `{name}` under the job's `modules:`, or take it out of {this_step}. Its modules: {}.", listed.join(", ")),
                 ));
-            } else if placed.insert(name, index).is_some() {
+            } else if let Some(other) = placed.insert(name, index) {
                 errors.push(error(
-                    format!("job `{job_id}` places module `{name}` twice{by}"),
+                    format!(
+                        "job `{job_id}` places module `{name}` twice: {}, and {}",
+                        described(job, other),
+                        described(job, index)
+                    ),
                     format!("Place `{name}` with one `- modules:` step."),
                 ));
             }
@@ -140,7 +144,7 @@ fn validate_job(job_id: &str, job: &Job, errors: &mut Vec<ConfigError>) {
         for required in spec.requires {
             if listed.contains(required) && position(required) > position(&module.name) {
                 let place = match placed.get(module.name.as_str()) {
-                    Some(index) => format!("at step {index}"),
+                    Some(index) => described(job, *index),
                     None => "before the job's steps (no `- modules:` step places it)".to_string(),
                 };
                 errors.push(
@@ -159,6 +163,23 @@ fn validate_job(job_id: &str, job: &Job, errors: &mut Vec<ConfigError>) {
                 );
             }
         }
+    }
+}
+
+/// The job's step that `index` (in the steps as expanded) came from, and the command that put
+/// it in, if one did.
+fn source(job: &Job, index: usize) -> (usize, Option<&str>) {
+    match job.step_sources.get(index) {
+        Some((call, command)) => (*call, command.as_deref()),
+        None => (index, None),
+    }
+}
+
+/// `at step 1`, or `at step 0 (through command `setup`)`.
+fn described(job: &Job, index: usize) -> String {
+    match source(job, index) {
+        (call, Some(command)) => format!("at step {call} (through command `{command}`)"),
+        (call, None) => format!("at step {call}"),
     }
 }
 

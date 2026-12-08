@@ -68,6 +68,9 @@ pub(super) fn inline(config: &mut CigenConfig) -> Vec<ConfigError> {
         let workflow = job.workflow.clone().unwrap_or_default();
         let lists_modules = !job.modules.is_empty();
         let mut steps = Vec::with_capacity(job.steps.len());
+        // Where each step came from: the job's step, and the command that put it in, if one did.
+        let mut sources = Vec::with_capacity(job.steps.len());
+        let matrix = job.matrix.clone();
         for (index, step) in std::mem::take(&mut job.steps).into_iter().enumerate() {
             let Some((name, given)) = call(&step).filter(|(name, _)| commands.contains_key(name))
             else {
@@ -75,6 +78,7 @@ pub(super) fn inline(config: &mut CigenConfig) -> Vec<ConfigError> {
                     errors.push(left_in(job_id, called, &workflow, index));
                 }
                 steps.push(step);
+                sources.push((index, None));
                 continue;
             };
             let call_index = index;
@@ -101,14 +105,16 @@ pub(super) fn inline(config: &mut CigenConfig) -> Vec<ConfigError> {
                 );
                 continue;
             }
-            match expand(&name, &commands[&name], &given, circleci, rules) {
+            let filling = Filling {
+                circleci,
+                rules,
+                matrix: matrix.as_ref(),
+            };
+            match expand(&name, &commands[&name], &given, &filling) {
                 Ok(inlined) => {
                     for step in inlined {
-                        if is_marker(&step) {
-                            job.inlined_markers
-                                .insert(steps.len(), (name.clone(), call_index));
-                        }
                         steps.push(step);
+                        sources.push((call_index, Some(name.clone())));
                     }
                 }
                 Err(message) => errors.push(
@@ -121,6 +127,9 @@ pub(super) fn inline(config: &mut CigenConfig) -> Vec<ConfigError> {
             }
         }
         job.steps = steps;
+        if sources.iter().any(|(_, command)| command.is_some()) {
+            job.step_sources = sources;
+        }
     }
     errors
 }
@@ -164,14 +173,21 @@ fn call(step: &Step) -> Option<(String, Mapping)> {
 }
 
 /// The command's steps for one call, its parameters filled in.
+/// How a call's values are checked and filled: for CircleCI or GitHub, and the job's matrix.
+struct Filling<'a> {
+    circleci: bool,
+    rules: Rules,
+    matrix: Option<&'a crate::schema::JobMatrix>,
+}
+
 fn expand(
     name: &str,
     command: &CommandDefinition,
     given: &Mapping,
-    circleci: bool,
-    rules: Rules,
+    filling: &Filling,
 ) -> Result<Vec<Step>, String> {
-    let values = resolve(command, given, circleci)?;
+    let values = resolve(command, given, filling.circleci, filling.matrix)?;
+    let rules = filling.rules;
     command
         .steps
         .iter()

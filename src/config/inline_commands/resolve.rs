@@ -2,7 +2,8 @@
 //! what the command declares before anything is put into the job: once inlined, no provider
 //! sees the declaration, so a boolean given `maybe` would reach CI as text (#454 review).
 
-use crate::schema::{CommandDefinition, CommandParameter};
+use crate::schema::{CommandDefinition, CommandParameter, JobMatrix, MatrixScalar};
+use crate::templates::{self, Rules};
 use serde_yaml::{Mapping, Value};
 use std::collections::BTreeMap;
 
@@ -11,6 +12,7 @@ pub(super) fn resolve(
     command: &CommandDefinition,
     given: &Mapping,
     circleci: bool,
+    matrix: Option<&JobMatrix>,
 ) -> Result<BTreeMap<String, Value>, String> {
     for key in given.keys() {
         let key = key.as_str().unwrap_or_default();
@@ -41,7 +43,16 @@ pub(super) fn resolve(
                 ));
             }
         };
-        check(parameter, declared, &value)?;
+        // A value that's wholly one matrix key is filled per instance later, keeping each
+        // value's type: each of the key's values is checked.
+        match matrix_values(&value, matrix) {
+            Some(each) => {
+                for one in &each {
+                    check(parameter, declared, one)?;
+                }
+            }
+            None => check(parameter, declared, &value)?,
+        }
         if circleci && let Value::String(text) = &value {
             untagged(parameter, text)?;
         }
@@ -90,19 +101,53 @@ fn check(parameter: &str, declared: &CommandParameter, value: &Value) -> Result<
     Ok(())
 }
 
-/// CircleCI reads `<<` in a job's text as a template, so a value holding one, put into the job,
-/// would become one (`<< parameters.y >>` a job parameter): `\<<` is its escape.
+/// What CircleCI would make of the value once it's in the job: a `<<` it can't read as a tag
+/// fails the pipeline, and `<< parameters.y >>` would read the job's own parameter. Its
+/// `pipeline.*` and `matrix.*` tags are what a native command passes on, and stay.
 fn untagged(parameter: &str, text: &str) -> Result<(), String> {
-    let bare = text
-        .match_indices("<<")
-        .any(|(at, _)| !text[..at].ends_with('\\'));
-    if bare {
+    if templates::untagged(text).is_some() {
         return Err(format!(
-            "parameter `{parameter}`'s value `{text}` holds `<<`, which CircleCI would read as a \
-             template once it's in the job; write `\\<<` for a literal `<<`"
+            "parameter `{parameter}`'s value `{text}` holds a `<<` CircleCI can't read as a tag \
+             once it's in the job; write `\\<<` for a literal `<<`"
+        ));
+    }
+    if let Some(inner) = templates::named(text, Rules::CircleCi)
+        .into_iter()
+        .find(|inner| inner.starts_with("parameters."))
+    {
+        return Err(format!(
+            "parameter `{parameter}`'s value `{text}` holds `<< {inner} >>`, which would read the \
+             job's own parameter once it's in the job"
         ));
     }
     Ok(())
+}
+
+/// The values of the matrix key `value` wholly is (`${{ matrix.k }}` or `<< matrix.k >>`), when
+/// the job's matrix has that key.
+fn matrix_values(value: &Value, matrix: Option<&JobMatrix>) -> Option<Vec<Value>> {
+    let text = value.as_str()?.trim();
+    let inner = text
+        .strip_prefix("${{")
+        .and_then(|rest| rest.strip_suffix("}}"))
+        .or_else(|| {
+            text.strip_prefix("<<")
+                .and_then(|rest| rest.strip_suffix(">>"))
+        })?;
+    let key = inner.trim().strip_prefix("matrix.")?;
+    let scalars: Vec<&MatrixScalar> = match matrix? {
+        JobMatrix::Dimensions(dimensions) => dimensions.get(key)?.iter().collect(),
+        JobMatrix::Explicit(rows) => rows.iter().filter_map(|row| row.get(key)).collect(),
+    };
+    if scalars.is_empty() {
+        return None;
+    }
+    Some(
+        scalars
+            .into_iter()
+            .map(|scalar| serde_yaml::to_value(scalar).unwrap_or(Value::Null))
+            .collect(),
+    )
 }
 
 fn env_var_name(text: &str) -> bool {
