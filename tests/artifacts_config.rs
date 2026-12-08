@@ -133,6 +133,14 @@ fn an_output_outside_the_checkout_is_refused() {
         ("~/x", "is under the home directory"),
         ("/abs", "is absolute"),
         ("a/../..", "has a `..` part"),
+        ("", "is empty"),
+        (".", "has a `.` or empty part"),
+        ("./dist", "has a `.` or empty part"),
+        ("dist//x", "has a `.` or empty part"),
+        ("*", "is a glob"),
+        ("dist/*.js", "is a glob"),
+        (".git", "is in `.git`"),
+        ("sub/.GIT/hooks", "is in `.git`"),
     ] {
         let errors = refusals(&config(
             "",
@@ -150,6 +158,14 @@ fn an_output_outside_the_checkout_is_refused() {
             &format!("job `build`'s artifact `{output}` {problem}"),
         );
         says(error, "suggestion", "relative to the checkout's root");
+    }
+    // A plain path, a trailing `/` and a hidden directory other than `.git` are fine.
+    for output in ["dist", "dist/", "target/release/app", ".next"] {
+        let errors = refusals(&config(
+            "",
+            &format!("        artifacts: [{{path: '{output}'}}]\n"),
+        ));
+        assert!(errors.is_empty(), "{output}: {errors:?}");
     }
 }
 

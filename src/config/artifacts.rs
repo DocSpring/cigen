@@ -32,7 +32,7 @@ pub fn check(config: &CigenConfig) -> Vec<ConfigError> {
                         ),
                     )
                     .at(&path)
-                    .suggest("Give a path relative to the checkout's root, inside it (`dist`, `target/release/app`)."),
+                    .suggest("Give a plain path relative to the checkout's root, inside it, with no glob (`dist`, `target/release/app`)."),
                 );
             }
             if artifact.retention.is_none() {
@@ -87,15 +87,27 @@ pub fn check(config: &CigenConfig) -> Vec<ConfigError> {
     errors
 }
 
-/// Why `path` isn't inside the checkout: it's under the home directory, absolute, or climbs out
-/// with `..`.
+/// Why `path` isn't a plain path inside the checkout: empty, under the home directory, absolute,
+/// a glob, with a `.`, `..` or empty part, or in `.git`. Outputs are unpacked over each
+/// dependent's checkout, so one that could name the checkout's root or `.git` would let a skipped
+/// producer's old files replace the new commit's.
 fn outside_checkout(path: &str) -> Option<&'static str> {
-    if path.starts_with('~') {
+    let trimmed = path.strip_suffix('/').unwrap_or(path);
+    let parts: Vec<&str> = trimmed.split(['/', '\\']).collect();
+    if path.trim().is_empty() {
+        Some("is empty")
+    } else if path.starts_with('~') {
         Some("is under the home directory")
     } else if path.starts_with('/') || path.starts_with('\\') || path.get(1..2) == Some(":") {
         Some("is absolute")
-    } else if path.split(['/', '\\']).any(|part| part == "..") {
+    } else if path.contains(['*', '?', '[', ']', '{', '}', '!']) {
+        Some("is a glob")
+    } else if parts.contains(&"..") {
         Some("has a `..` part")
+    } else if parts.iter().any(|part| *part == "." || part.is_empty()) {
+        Some("has a `.` or empty part")
+    } else if parts.iter().any(|part| part.eq_ignore_ascii_case(".git")) {
+        Some("is in `.git`")
     } else {
         None
     }

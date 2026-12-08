@@ -82,7 +82,7 @@ fn a_producer_that_doesnt_make_an_output_fails_and_saves_nothing() {
         assert_eq!(job.result, Outcome::Failure, "{report}");
         let log = job.step("Pack the job's outputs").log.clone();
         assert!(
-            log.contains("build lists out in artifacts:, but its steps made no file there (or only empty directories)"),
+            log.contains("build lists out in artifacts:, but its steps made no file there that git doesn't track"),
             "{log}"
         );
         assert_eq!(sim.evict_cache_entries(ENTRIES).unwrap(), 0);
@@ -104,11 +104,11 @@ fn a_producer_whose_output_is_a_symlink_fails() {
         .step("Pack the job's outputs")
         .log
         .clone();
-    assert!(log.contains("are, or are under, a symlink (out)"), "{log}");
     assert!(
-        log.contains("List the directory the link points to"),
+        log.contains("are, are under, or hold a symlink (out)"),
         "{log}"
     );
+    assert!(log.contains("List what the link points to"), "{log}");
 }
 
 /// In `test`, the outputs arrive after the checkout and are checked before the step that reads

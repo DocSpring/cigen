@@ -152,7 +152,7 @@ option, a missing argument) isn't JSON: it exits 2 with the usage error on stder
 | `misplaced_always_run`     | `always_run` on a step, or on a job with no `inputs`, where it can't change anything                                                                                                     |
 | `invalid_flag`             | A commit flag or `run_if_flag` that isn't valid (two flags with one `subject`, `run_if_flag: []`), or flags on GitHub Actions                                                            |
 | `invalid_template`         | A [job template](/docs/jobs/#templates) or `extends:` that isn't valid                                                                                                                   |
-| `invalid_artifacts`        | A job's [`artifacts`](/docs/jobs/) with `retention`, outside the checkout, beside a `pass_store` or on a matrix job, or an upload named `cigen-outputs-...`                              |
+| `invalid_artifacts`        | A job's [`artifacts`](/docs/jobs/) with `retention`, outside the checkout or in `.git`, a glob, beside a `pass_store` or on a matrix job, or an upload named `cigen-outputs-...`         |
 | `provider_error`           | A provider plugin's own error, with its code in `provider_code`                                                                                                                          |
 | `error`                    | Any other failure                                                                                                                                                                        |
 

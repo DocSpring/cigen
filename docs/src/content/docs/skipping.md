@@ -891,16 +891,20 @@ run saves its own, and the planner takes the newest). `test` unpacks it after it
 from the run's artifact when `build` ran, or from the cache entry the plan found when the plan skipped `build`. So a
 change to `tests/` alone runs `test` and skips `build`, and `cigen plan` says why: "`test` restores its `artifacts:`
 from that pass". A re-run of failed jobs takes the artifact from the attempt `build` ran in, as
-`actions/download-artifact` does within a run.
+`actions/download-artifact` does within a run, for as long as the artifact is kept (one day): a re-run of failed jobs
+later than that needs "Re-run all jobs".
 
 - **Missing outputs fail the job, never run it on nothing.** `test` fails with the cause and the fix when the tar or an
   output in it is missing. The plan looks the entry up when the run starts and `test` restores it later, so an entry
   GitHub evicted in between (unused for 7 days, or past the repository's cache limit) is the expected cause, not a bug:
   "Re-run all jobs" runs `build` again and saves a fresh entry, as does a manual run with `cigen_force`. An artifact
   that's gone (deleted, or past its one day) fails the same way.
+- **Only files git doesn't track are handed on.** A file the commit tracks under `dist` comes from each job's own
+  checkout, never from the tar: it can change without changing `build`'s hash, so an earlier commit's copy would be
+  stale. `test` never overwrites a file its checkout has.
 - **The producer checks its outputs before it passes.** `build` fails when its steps made no file at a path it lists
-  (nothing there, or only empty directories), or when an output is, or is under, a symlink: unpacked, a link could
-  write outside the workspace.
+  that git doesn't track (nothing there, only empty directories, or only files the commit tracks), when an output is,
+  is under or holds a symlink (unpacked, a link could write outside the workspace), or when tar fails on a file.
 - **Only when nothing else crosses the edge.** `build` skips while `test` runs only when `test`, and every job
   downstream of it, takes nothing else from `build` or from a job only `build` keeps running: no `needs.build` read
   (outputs or `result`, in an `if:` too), no artifact download, no cache restore that could find what it saves. These
@@ -916,10 +920,12 @@ from that pass". A re-run of failed jobs takes the artifact from the attempt `bu
   least recently used entries) and its artifact storage. The artifact is kept for one day, which is enough within a
   run.
 
-The paths are inside the checkout, relative to its root (globs work); `~/`, absolute paths and `..` are refused, and
-so is a step's own upload named `cigen-outputs-...`. The producer and each job that takes its outputs run on a Linux
+The paths are plain paths inside the checkout, relative to its root, with no glob; `~/`, absolute paths, `..`, `.`
+or empty parts, `.git` and a step's own upload named `cigen-outputs-...` are refused. The producer and each job that takes its outputs run on a Linux
 runner, not in a container: their cache entries must match the planner's lookup, which a container without zstd
-wouldn't. A job in a container, or one whose `if:` decides for itself, gets no outputs and keeps the producer running.
+wouldn't. A job in a container, or one whose `if:` decides for itself, gets no outputs and keeps the producer running, and
+`cigen generate` warns about it (`GITHUB_ARTIFACTS_HANDED_TO_NO_JOB`), as it does about a producer that can't save its
+outputs.
 `artifacts:` on a matrix job, with `retention`, or in a config with a [`pass_store`](#an-http-pass-store) is refused for
 now, and on CircleCI it generates nothing yet. A local `cigen plan` still shows the producer running for such a job.
 

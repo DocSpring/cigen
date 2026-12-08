@@ -1,81 +1,104 @@
 //! The bash scripts of `restore.rs`: a producer packs its outputs into a tar, and a job that
 //! takes them unpacks it and checks every output. Values come in through the environment
-//! (`CIGEN_*`), never pasted into the script. Both run on Linux runners only (`restore.rs`).
+//! (`CIGEN_*`), never pasted into the script. Both run on Linux runners only (`restore.rs`), under
+//! `set -euo pipefail`, and fail with the cause and the fix.
+//!
+//! Only files git doesn't track are packed (`git ls-files --others`, ignored files included): a
+//! tracked file under an output comes from each job's own checkout of its commit, which may have
+//! changed it without changing the producer's hash. The dependent unpacks with
+//! `--skip-old-files`, so a file its checkout has always wins, and checks the tar holds a file
+//! (not only directories) under every output. Validation leaves only plain paths inside the checkout, never `.git`
+//! (`src/config/artifacts.rs`).
 
-/// Sets `missing` to each line of `$CIGEN_OUTPUTS` that matches nothing, or only directories
-/// with no file anywhere in them, and `found` to every path the lines match. A line is matched
-/// as a glob in the workspace (`**` included). A match that is a symlink, or under one, is left
-/// out and listed in `linked`: a tar would keep the link, and unpacking through it could write
-/// outside the workspace.
-const FIND: &str = r#"shopt -s nullglob dotglob globstar
+/// The producer's checks and its tar. An output that is, is under, or holds a symlink is
+/// refused (a tar keeps a link, and unpacking through it could write outside the workspace),
+/// and so is one under which the job's steps made no file git doesn't track.
+pub(super) fn pack() -> &'static str {
+    r#"set -euo pipefail
+list=$(mktemp)
+found=$(mktemp)
 missing=()
-found=()
 linked=()
 root=$(pwd -P)
 while IFS= read -r output; do
   [ -n "$output" ] || continue
-  IFS=$'\n'
-  matches=($output)
-  unset IFS
-  made=false
-  for match in "${matches[@]}"; do
-    real=$(cd "$(dirname -- "$match")" 2>/dev/null && pwd -P)/$(basename -- "$match")
-    if [ -L "$match" ] || [ "$real" != "$root/${match%/}" ]; then
-      linked+=("$match")
-      continue
-    fi
-    if [ -f "$match" ] || { [ -d "$match" ] && [ -n "$(find "$match" ! -type d -print -quit)" ]; }; then
-      made=true
-      found+=("$match")
-    fi
-  done
-  $made || missing+=("$output")
+  output=${output%/}
+  parent=$(cd "$(dirname -- "$output")" 2>/dev/null && pwd -P) || parent=""
+  if [ -L "$output" ] || { [ -e "$output" ] && [ "$parent/$(basename -- "$output")" != "$root/$output" ]; }; then
+    linked+=("$output")
+    continue
+  fi
+  git ls-files --others -z -- "$output" > "$found"
+  if [ ! -s "$found" ]; then
+    missing+=("$output")
+    continue
+  fi
+  while IFS= read -r -d '' file; do
+    if [ -L "$file" ]; then linked+=("$file"); fi
+  done < "$found"
+  cat "$found" >> "$list"
 done <<< "$CIGEN_OUTPUTS"
-"#;
-
-/// Checks the producer made every output, then packs them into the tar its cache entry holds and
-/// copies it where its upload takes it from.
-pub(super) fn pack() -> String {
-    format!(
-        r#"set -uo pipefail
-{FIND}if [ ${{#linked[@]}} -gt 0 ]; then
-  echo "::error title=cigen: ${{CIGEN_JOB}}'s outputs go through a symlink::$CIGEN_JOB lists outputs in artifacts: that are, or are under, a symlink (${{linked[*]}}), which cigen won't pack: unpacked, it could write outside the workspace. List the directory the link points to, inside the checkout, in place of the link."
+if [ ${#linked[@]} -gt 0 ]; then
+  echo "::error title=cigen: ${CIGEN_JOB}'s outputs hold a symlink::$CIGEN_JOB lists outputs in artifacts: that are, are under, or hold a symlink (${linked[*]}), which cigen won't pack: unpacked, a link could write outside the workspace. List what the link points to, inside the checkout, in place of the link, or have the job's steps copy the file there."
   exit 1
 fi
-if [ ${{#missing[@]}} -gt 0 ]; then
-  echo "::error title=cigen: ${{CIGEN_JOB}}'s outputs are missing::$CIGEN_JOB lists ${{missing[*]}} in artifacts:, but its steps made no file there (or only empty directories), so its pass can't be recorded with them. Fix the path in artifacts:, or remove it."
+if [ ${#missing[@]} -gt 0 ]; then
+  echo "::error title=cigen: ${CIGEN_JOB}'s outputs are missing::$CIGEN_JOB lists ${missing[*]} in artifacts:, but its steps made no file there that git doesn't track (files in the commit come from each job's own checkout), so its pass can't be recorded with them. Fix the path in artifacts:, or remove it."
   exit 1
 fi
-mkdir -p "$HOME/.cache/cigen/outputs" "${{RUNNER_TEMP:-/tmp}}/cigen-outputs"
-tar -cf "$HOME/.cache/cigen/outputs/$CIGEN_JOB.tar" -- "${{found[@]}}"
-cp "$HOME/.cache/cigen/outputs/$CIGEN_JOB.tar" "${{RUNNER_TEMP:-/tmp}}/cigen-outputs/"
+mkdir -p "$HOME/.cache/cigen/outputs" "${RUNNER_TEMP:-/tmp}/cigen-outputs"
+if ! tar --null -T "$list" -cf "$HOME/.cache/cigen/outputs/$CIGEN_JOB.tar"; then
+  echo "::error title=cigen: ${CIGEN_JOB}'s outputs couldn't be packed::tar failed on $CIGEN_JOB's outputs (it says why above: a file it couldn't read, or one a step was still writing), so its pass isn't recorded. Make every output readable, and wait for every background step that writes one before the job ends."
+  exit 1
+fi
+cp "$HOME/.cache/cigen/outputs/$CIGEN_JOB.tar" "${RUNNER_TEMP:-/tmp}/cigen-outputs/"
 "#
-    )
 }
 
-/// Unpacks a producer's outputs, from its run artifact when it ran or its cache entry when the
-/// plan skipped it, and fails with the cause and the fix when the tar or an output is missing.
-pub(super) fn unpack() -> String {
-    format!(
-        r#"set -uo pipefail
+/// Deletes any copy of a producer's tar a job could find before it downloads or restores one:
+/// a self-hosted runner keeps its home, so a tar from an earlier job, of any hash, may be there.
+pub(super) fn clear() -> &'static str {
+    r#"rm -f "$HOME/.cache/cigen/outputs/$CIGEN_PRODUCER.tar" "${RUNNER_TEMP:-/tmp}/cigen-outputs/$CIGEN_PRODUCER.tar"
+"#
+}
+
+/// Unpacks a producer's outputs, from its run artifact when it ran or the exact cache entry the
+/// plan matched when the plan skipped it, and fails with the cause and the fix when the tar or
+/// an output in it is missing.
+pub(super) fn unpack() -> &'static str {
+    r#"set -euo pipefail
 if [ -n "$CIGEN_SKIPPED" ]; then
   tar_file="$HOME/.cache/cigen/outputs/$CIGEN_PRODUCER.tar"
   source="its cache entry ($CIGEN_KEY)"
 else
-  tar_file="${{RUNNER_TEMP:-/tmp}}/cigen-outputs/$CIGEN_PRODUCER.tar"
+  tar_file="${RUNNER_TEMP:-/tmp}/cigen-outputs/$CIGEN_PRODUCER.tar"
   source="its run artifact (cigen-outputs-$CIGEN_PRODUCER)"
 fi
-fail() {{
+fail() {
   if [ -n "$CIGEN_SKIPPED" ]; then
-    echo "::error title=cigen: ${{CIGEN_PRODUCER}}'s outputs are missing::$CIGEN_JOB uses the outputs of $CIGEN_PRODUCER, which the plan skipped on its pass for hash $CIGEN_HASH, but $1. The plan looks the entry up when the run starts and this job restores it later, so an entry GitHub evicted in between (unused for 7 days, or past the repository's cache limit) is the expected cause, not a bug. Re-run all jobs to run $CIGEN_PRODUCER again and save a fresh entry, or start the workflow by hand with cigen_force."
+    echo "::error title=cigen: ${CIGEN_PRODUCER}'s outputs are missing::$CIGEN_JOB uses the outputs of $CIGEN_PRODUCER, which the plan skipped on its pass for hash $CIGEN_HASH, but $1. The plan looks the entry up when the run starts and this job restores it later, so an entry GitHub evicted in between (unused for 7 days, or past the repository's cache limit) is the expected cause, not a bug. Re-run all jobs to run $CIGEN_PRODUCER again and save a fresh entry, or start the workflow by hand with cigen_force."
   else
-    echo "::error title=cigen: ${{CIGEN_PRODUCER}}'s outputs are missing::$CIGEN_JOB uses the outputs of $CIGEN_PRODUCER, which ran in this run, but $1: deleted, expired (it's kept for a day), or its upload failed. Re-run all jobs to run $CIGEN_PRODUCER again and upload them afresh."
+    echo "::error title=cigen: ${CIGEN_PRODUCER}'s outputs are missing::$CIGEN_JOB uses the outputs of $CIGEN_PRODUCER, which ran in this run, but $1: deleted, expired (it's kept for a day, so a re-run of failed jobs later than that needs Re-run all jobs), or its upload failed. Re-run all jobs to run $CIGEN_PRODUCER again and upload them afresh."
   fi
   exit 1
-}}
-[ -f "$tar_file" ] || fail "$source is gone"
-tar -xf "$tar_file" || fail "$source couldn't be unpacked"
-{FIND}[ ${{#missing[@]}} -eq 0 ] || fail "$source has no ${{missing[*]}}"
-"#
-    )
 }
+# The restore only warns on a miss: only the key it restored counts.
+if [ -n "$CIGEN_SKIPPED" ] && [ "$CIGEN_RESTORED" != "$CIGEN_KEY" ]; then fail "$source is gone"; fi
+[ -f "$tar_file" ] || fail "$source is gone"
+listed=$(tar -tf "$tar_file") || fail "$source couldn't be read"
+missing=()
+while IFS= read -r output; do
+  [ -n "$output" ] || continue
+  output=${output%/}
+  if ! printf '%s\n' "$listed" | awk -v p="$output" '($0 == p || index($0, p "/") == 1) && $0 !~ /\/$/ { found = 1 } END { exit !found }'; then
+    missing+=("$output")
+  fi
+done <<< "$CIGEN_OUTPUTS"
+[ ${#missing[@]} -eq 0 ] || fail "$source has no ${missing[*]}"
+tar --skip-old-files -xf "$tar_file" || fail "$source couldn't be unpacked"
+"#
+}
+
+#[cfg(test)]
+#[path = "restore_scripts_tests.rs"]
+mod tests;

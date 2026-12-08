@@ -1833,14 +1833,21 @@ What the code does today, checked against the code in December 2026. Where cigen
 17. A job's `artifacts:` (sent as `JobDefinition.artifacts`, its paths, which are in the job's hash) generates
     nothing on CircleCI. On GitHub it works only for a planned job that saves its own record
     (`Planning::saves_own_record`, `plugins/provider-github/src/planner/restore.rs`: on a Linux runner, not in a
-    container, recordable by the gate with no condition on other jobs): it packs its outputs into a tar, uploads it as
+    container, recordable by the gate with no condition on other jobs, and never beside a `pass_store`, which
+    `build_jobs_mapping` refuses too): it packs the files under its outputs that git doesn't track (`git ls-files
+--others`, so a tracked file comes from each job's own checkout) into a tar, refusing a symlink anywhere in an
+    output, and failing when tar does, uploads it as
     the run artifact `cigen-outputs-<job>` on every trigger, and saves it as its pass record (one cache entry,
     `<pass key>/<run id>-<attempt>`, looked up by the prefix `<pass key>/`; the gate records it no more). A job that
     needs it, on a Linux runner and not in a container, with no `if` that decides for itself, unpacks the outputs after
     its checkout: the artifact when it ran, the exact matched entry when the plan skipped it (only over a restored edge,
     `after_checks::restored_needs`, sent as `JobDefinition.restores` and `--restores`), and fails closed when one is
-    missing. Any other dependent gets nothing and keeps the producer running. `cigen validate` refuses an artifact's
-    `retention`, a path outside the checkout, `artifacts:` beside a `pass_store` or on a matrix job, and a step's own
+    missing. It first deletes any tar a self-hosted runner kept, compares the restore's `cache-matched-key` with the
+    planned key (a miss only warns), checks the tar holds every output, and unpacks with `--skip-old-files`, so its
+    checkout's files win (`planner/restore_scripts.rs`, tested in bash by `restore_scripts_tests.rs`). Any other
+    dependent gets nothing and keeps the producer running; `cigen generate` warns about it and about a producer that
+    saves no record of its own (`GITHUB_ARTIFACTS_HANDED_TO_NO_JOB`, `planner/artifact_warnings.rs`). `cigen validate` refuses an artifact's
+    `retention`, a path outside the checkout or in `.git` (also empty, a glob, a `.` or empty part), `artifacts:` beside a `pass_store` or on a matrix job, and a step's own
     upload named `cigen-outputs-...` (`invalid_artifacts`, `src/config/artifacts.rs`). The local `cigen plan`
     (`src/planning/local.rs`) and `cigen replay` don't model restored edges yet: they show the producer running for a
     dependent that restores it, never a false skip.

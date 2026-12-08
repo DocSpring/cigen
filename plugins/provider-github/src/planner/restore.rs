@@ -24,7 +24,7 @@ use cigen::schema::RunnerOs;
 use serde_yaml::{Mapping, Value};
 
 /// Whether `job` runs where the planner does: on a Linux runner, not in a container.
-fn caches_like_planner(job: &JobDefinition) -> bool {
+pub(super) fn caches_like_planner(job: &JobDefinition) -> bool {
     let container = cigen::planning::runs_in_container(job)
         || crate::runner::determine_runner(&job.image, &job.default_runs_on)
             .1
@@ -50,6 +50,11 @@ fn artifact_name(name: &str) -> String {
 /// Where a job downloads a producer's run artifact.
 const DOWNLOADS: &str = "${{ runner.temp }}/cigen-outputs";
 
+/// The id of a job's step that restores producer `name`'s entry.
+fn restore_id(name: &str) -> String {
+    format!("cigen_restore_{name}")
+}
+
 /// The prefix every entry of job `name` for the hash `hash` (a GitHub expression) starts with.
 pub(super) fn entry_prefix(name: &str, hash: &str) -> String {
     format!("{}/", pass_key(name, hash))
@@ -71,7 +76,7 @@ impl<'a> Planning<'a> {
 
     /// The producers among `job`'s needs whose outputs it takes: when it runs where the planner
     /// does and its own `if` doesn't decide for itself.
-    fn receives(&self, job: &JobDefinition) -> Vec<&'a JobDefinition> {
+    pub(super) fn receives(&self, job: &JobDefinition) -> Vec<&'a JobDefinition> {
         let decides_itself = super::condition::configured_condition(job)
             .ok()
             .flatten()
@@ -105,6 +110,20 @@ impl<'a> Planning<'a> {
             let name = &producer.id;
             let ran = format!("needs.{name}.result == 'success'");
             let skipped = format!("needs.{PLAN_JOB}.outputs.plan_{name} == 'skip'");
+            let restores = restored.iter().any(|restored| restored.id == *name);
+            // A self-hosted runner keeps its home: no tar from an earlier job may count.
+            let mut env = Mapping::new();
+            env.insert("CIGEN_PRODUCER".into(), Value::String(name.clone()));
+            let mut clear = Mapping::new();
+            clear.insert(
+                "name".into(),
+                Value::String(format!("Clear {name}'s outputs")),
+            );
+            clear.insert("env".into(), Value::Mapping(env));
+            clear.insert("run".into(), super::restore_scripts::clear().into());
+            clear.insert("shell".into(), "bash".into());
+            steps.push(clear);
+
             let mut with = Mapping::new();
             with.insert("name".into(), Value::String(artifact_name(name)));
             with.insert("path".into(), DOWNLOADS.into());
@@ -120,7 +139,6 @@ impl<'a> Planning<'a> {
             download.insert("with".into(), Value::Mapping(with));
             steps.push(download);
 
-            let restores = restored.iter().any(|restored| restored.id == *name);
             if restores {
                 let mut with = Mapping::new();
                 with.insert("path".into(), Value::String(entry_path(name)));
@@ -135,6 +153,7 @@ impl<'a> Planning<'a> {
                     "name".into(),
                     Value::String(format!("Restore {name}'s outputs")),
                 );
+                restore.insert("id".into(), Value::String(restore_id(name)));
                 restore.insert("if".into(), Value::String(skipped.clone()));
                 restore.insert("uses".into(), cigen::actions::CACHE_RESTORE.into());
                 restore.insert("with".into(), Value::Mapping(with));
@@ -156,6 +175,18 @@ impl<'a> Planning<'a> {
                     "CIGEN_KEY",
                     format!("${{{{ needs.{PLAN_JOB}.outputs.matched_{name} }}}}"),
                 ),
+                // The key the restore found: a miss only warns, so the unpack checks it.
+                (
+                    "CIGEN_RESTORED",
+                    if restores {
+                        format!(
+                            "${{{{ steps.{}.outputs.cache-matched-key }}}}",
+                            restore_id(name)
+                        )
+                    } else {
+                        String::new()
+                    },
+                ),
             ] {
                 env.insert(variable.into(), Value::String(value));
             }
@@ -175,7 +206,7 @@ impl<'a> Planning<'a> {
             check.insert("env".into(), Value::Mapping(env));
             check.insert(
                 "run".into(),
-                Value::String(super::restore_scripts::unpack()),
+                Value::String(super::restore_scripts::unpack().into()),
             );
             check.insert("shell".into(), "bash".into());
             steps.push(check);
@@ -198,7 +229,10 @@ impl<'a> Planning<'a> {
         let mut pack = Mapping::new();
         pack.insert("name".into(), "Pack the job's outputs".into());
         pack.insert("env".into(), Value::Mapping(env));
-        pack.insert("run".into(), Value::String(super::restore_scripts::pack()));
+        pack.insert(
+            "run".into(),
+            Value::String(super::restore_scripts::pack().into()),
+        );
         pack.insert("shell".into(), "bash".into());
 
         let mut with = Mapping::new();

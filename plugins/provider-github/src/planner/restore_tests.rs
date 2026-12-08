@@ -103,12 +103,14 @@ fn a_dependent_downloads_or_restores_the_exact_matched_key_then_checks_every_out
     assert_eq!(
         names,
         [
+            "Clear build's outputs",
             "Download build's outputs",
             "Restore build's outputs",
             "Unpack build's outputs"
         ]
     );
-    let (download, restore, unpack) = (&steps[0], &steps[1], &steps[2]);
+    let (download, restore, unpack) = (&steps[1], &steps[2], &steps[3]);
+    assert_eq!(steps[0]["env"]["CIGEN_PRODUCER"], Value::from("build"));
     let ran = "needs.build.result == 'success'";
     let skipped = "needs.cigen_plan.outputs.plan_build == 'skip'";
     assert_eq!(text(download, "if"), ran);
@@ -123,6 +125,12 @@ fn a_dependent_downloads_or_restores_the_exact_matched_key_then_checks_every_out
     assert_eq!(text(unpack, "if"), format!("{ran} || {skipped}"));
     assert_eq!(unpack["env"]["CIGEN_OUTPUTS"], Value::from("dist\nout"));
     assert!(text(unpack, "run").contains("Re-run all jobs"));
+    // A miss only warns, so the unpack compares the key the restore found with the plan's.
+    assert_eq!(text(restore, "id"), "cigen_restore_build");
+    assert_eq!(
+        unpack["env"]["CIGEN_RESTORED"],
+        Value::from("${{ steps.cigen_restore_build.outputs.cache-matched-key }}")
+    );
     assert!(planning.restore_steps(&jobs[0]).is_empty());
 
     // A job that takes something else from `build` (no `restores`) still gets the outputs
@@ -139,7 +147,11 @@ fn a_dependent_downloads_or_restores_the_exact_matched_key_then_checks_every_out
         .collect();
     assert_eq!(
         names,
-        ["Download build's outputs", "Unpack build's outputs"]
+        [
+            "Clear build's outputs",
+            "Download build's outputs",
+            "Unpack build's outputs"
+        ]
     );
     assert!(planning.restored(&jobs[1]).is_empty());
 }
