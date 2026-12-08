@@ -11,6 +11,8 @@
 //!   in that one git's environment: never on its command line, where other users could read
 //!   it, and never written to `.git/config`.
 
+mod bisect;
+
 use base64::Engine;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -45,13 +47,14 @@ pub fn fetch(top: &Path, oids: &[String]) -> Result<(), String> {
     }
     let mut result = earlier.map_or(Ok(()), Err);
     for chunk in wanted.chunks(PER_FETCH) {
-        if let Err(why) = attempt(top, &remote, chunk) {
-            if let Ok(mut failed) = FAILED.lock() {
-                for oid in chunk {
-                    failed.insert((top.to_path_buf(), oid.to_string()), why.clone());
-                }
+        let failures = bisect::fetch(chunk, &mut |oids| attempt(top, &remote, oids));
+        if let Some((_, why)) = failures.first() {
+            result = Err(why.clone());
+        }
+        if let Ok(mut failed) = FAILED.lock() {
+            for (oid, why) in failures {
+                failed.insert((top.to_path_buf(), oid.to_string()), why);
             }
-            result = Err(why);
         }
     }
     result
@@ -187,6 +190,11 @@ fn run(
         .args([
             "-c",
             "http.followRedirects=false",
+            // A fetch would otherwise start `git maintenance` (auto gc) in the user's repository.
+            "-c",
+            "maintenance.auto=false",
+            "-c",
+            "gc.auto=0",
             "fetch",
             "--quiet",
             "--no-tags",

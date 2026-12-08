@@ -60,7 +60,8 @@ else (your machine, CircleCI) it runs `git hash-object` on the files on disk, so
 a clean checkout hashes as CI does. CI reads the attributes from the index too, so an untracked `.gitattributes`
 changes only the hash on your machine. A filter counts by its config, not by the program it runs: if its smudge
 command runs a script in your repository, add that script to the job's `inputs`. A tracked file a sparse checkout
-left off the disk hashes by the index's ID. Outside
+left off the disk hashes by the index's ID. When the sparse checkout also left out a `.gitattributes`, an untracked
+`.gitattributes` on disk makes the hash a value used once, so the job runs: commit it or remove it. Outside
 a git repository, files hash by their bytes. Earlier releases hash every file by its bytes, so every recorded pass
 misses once after upgrading.
 

@@ -9,6 +9,7 @@ use std::fs::{self, File};
 mod cache;
 mod objects;
 mod prepare;
+mod unreadable;
 pub use cache::HashCache;
 use std::io::{BufReader, Read};
 use std::path::{Path, PathBuf};
@@ -21,6 +22,8 @@ pub struct FileHasher {
     pub(super) links: super::links::Links,
     /// What hashing by object ID needs from each project directory, read once (`objects.rs`).
     repositories: BTreeMap<PathBuf, objects::Repository>,
+    /// Files git can't give, and what a job hasher has met of them (`unreadable.rs`).
+    unreadable: unreadable::Unreadables,
 }
 
 impl FileHasher {
@@ -30,6 +33,7 @@ impl FileHasher {
             persistent,
             links: Default::default(),
             repositories: BTreeMap::new(),
+            unreadable: Default::default(),
         }
     }
 
@@ -41,15 +45,14 @@ impl FileHasher {
         }
     }
 
-    /// The digest of the file at `absolute`, which is `relative` to the project. A symlink is
-    /// hashed by where it points and what it points at (`links.rs`), never by following it as
-    /// if it were the file.
-    pub fn hash_file(&mut self, absolute: &Path, relative: &Path) -> Result<Vec<u8>> {
+    /// [`Self::hash_file`] for a file git can give: a symlink is hashed by where it points and
+    /// what it points at (`links.rs`), never by following it as if it were the file.
+    fn hash_readable(&mut self, absolute: &Path, relative: &Path) -> Result<Vec<u8>> {
         if let Some(bytes) = self.cache.get(relative) {
             return Ok(bytes.clone());
         }
         let base = base_of(absolute, relative);
-        self.prepare(&base, std::slice::from_ref(&relative.to_path_buf()))?;
+        self.prepare_objects(&base, std::slice::from_ref(&relative.to_path_buf()))?;
         if let Some(bytes) = self.cache.get(relative) {
             return Ok(bytes.clone());
         }
@@ -59,10 +62,10 @@ impl FileHasher {
             self.cache.insert(relative.to_path_buf(), digest.clone());
             return Ok(digest);
         }
-        let link = fs::symlink_metadata(absolute)
-            .with_context(|| format!("Failed to read metadata for {}", absolute.display()))?
-            .file_type()
-            .is_symlink();
+        let link = match fs::symlink_metadata(absolute) {
+            Ok(metadata) => metadata.file_type().is_symlink(),
+            Err(error) => return Err(unreadable::off_disk(&base, relative, absolute, error)),
+        };
         if link {
             let digest = self.hash_link(&base_of(absolute, relative), absolute)?;
             self.cache.insert(relative.to_path_buf(), digest.clone());
