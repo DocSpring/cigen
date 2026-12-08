@@ -484,6 +484,78 @@ lockfile, `.bundle/config`, the gemspecs (path gems' included) and the version f
 the installed gems never are. Its full reference is
 [`src/modules/ruby/README.md`](https://github.com/DocSpring/cigen/blob/main/src/modules/ruby/README.md).
 
+## The `python` module
+
+> Unreleased, on main.
+
+Installs Python at the version the project pins, installs its dependencies with uv (`uv sync --locked`) or pip
+(`pip install -r`), and caches the package manager's downloads. GitHub Actions only, for now. For a project with these
+files:
+
+```toml title="pyproject.toml"
+[project]
+name = "app"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = ["requests"]
+
+[dependency-groups]
+test = ["pytest"]
+```
+
+```text title=".python-version"
+3.12
+```
+
+```toml title="uv.lock"
+version = 1
+requires-python = ">=3.12"
+```
+
+(the lockfile `uv lock` writes, shortened here), a job lists it in `modules:`:
+
+```yaml
+# cigen.yml
+provider: github
+
+workflows:
+  ci:
+    jobs:
+      test:
+        modules:
+          - python: { groups: [test] }
+        inputs: ['src/**', 'tests/**']
+        steps:
+          - run: uv run pytest
+```
+
+| Parameter         | Default                                                                                                                         | Meaning                                                                 |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| `version`         | what `.python-version` in `path` or the nearest folder above it says, else `requires-python` in `pyproject.toml`, else an error | a Python version (`3.12`, `3.12.8`) or a PEP 440 specifier (`>=3.12`)   |
+| `package_manager` | `uv` with a `uv.lock` in `path`, else `pip` with a `requirements.txt`                                                           | `uv` or `pip`                                                           |
+| `uv_version`      | `required-version` in `uv.toml` or `[tool.uv]`, else `latest`                                                                   | the uv version (`0.13.13`, `0.13.x`, `>=0.13`, `latest`)                |
+| `install`         | `true`                                                                                                                          | install the dependencies                                                |
+| `groups`          | `[]`                                                                                                                            | with uv, dependency groups to install too (`--group`), such as `[test]` |
+| `extras`          | `[]`                                                                                                                            | with uv, optional dependencies to install too (`--extra`)               |
+| `requirements`    | `[requirements.txt]`                                                                                                            | with pip, the requirements files to install, relative to `path`         |
+| `cache`           | `true`                                                                                                                          | cache the package manager's downloads                                   |
+| `path`            | `.`                                                                                                                             | the directory holding `pyproject.toml` or the requirements files        |
+
+It uses `actions/setup-python` and, with uv, `astral-sh/setup-uv`, both pinned to commits. A loose version (`3.12`,
+`>=3.12`, a uv `0.13.x`) is hashed as the newest stable release it takes in, and the job installs that release, so a
+new release reruns the job (see [floating toolchains](/docs/skipping/#floating-toolchains)). The download cache
+(`UV_CACHE_DIR` or `PIP_CACHE_DIR`) is keyed by the OS, the architecture, the package manager, the Python that runs and
+the lockfile, and saved right after the install, only under a trigger that runs its own ref's code, as the `ruby`
+module's is; setup-python's and setup-uv's own caches stay off.
+
+uv installs exactly what `uv.lock` says. pip installs what a loose requirement resolves to on the day, so with pip every
+requirement must be pinned with `==`: a loose one, a URL, a local path or `-e` makes the job run every time, and
+`cigen explain` names the line. `pyproject.toml`, `uv.lock`, `uv.toml`, `setup.cfg`, `setup.py`, `requirements*.txt` and
+`.python-version` in `path` and each folder above it are inputs, with the files a requirements file includes and the
+metadata of `uv.lock`'s path dependencies. Prereleases, PyPy and free-threaded builds (`3.13t`) are refused for now.
+Its full reference is
+[`src/modules/python/README.md`](https://github.com/DocSpring/cigen/blob/main/src/modules/python/README.md).
+
 ## More modules
 
 An S3-compatible store comes next. The

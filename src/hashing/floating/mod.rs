@@ -19,6 +19,9 @@ mod image;
 mod index;
 mod node;
 mod planned;
+mod pyspec;
+mod python;
+mod releases;
 mod replay;
 mod rust;
 
@@ -37,11 +40,13 @@ pub use planned::{
     is_checksum, resolved_a_rust_channel_itself, take_resolved_rust_channels,
     with_planned_rust_channels,
 };
+pub use python::{PYTHON, UV, check as check_python_version, planned_key};
+use releases::planned_node_release;
+pub use releases::{node_release_output, release_output, with_planned_node_releases};
 pub use replay::ReplayChannels;
 
 use serde::Serialize;
 use std::cell::RefCell;
-use std::collections::BTreeMap;
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -136,6 +141,17 @@ impl FloatingPin {
             host: None,
         }
     }
+
+    /// The Python (`toolchain` `python`) or uv (`uv`) version of the `python` module in `path`,
+    /// already checked with `check_python_version`.
+    pub fn python(toolchain: &str, spec: String, path: &str) -> Self {
+        Self {
+            toolchain: toolchain.to_string(),
+            channel: spec,
+            output: Some(release_output(&format!("{toolchain}_release"), path)),
+            host: None,
+        }
+    }
 }
 
 /// What a floating pin resolved to, as hashed, and how `cigen explain` describes it.
@@ -165,34 +181,6 @@ pub enum Source {
 
 thread_local! {
     static SOURCE: RefCell<Source> = const { RefCell::new(Source::Live) };
-    static PLANNED: RefCell<BTreeMap<String, String>> = const { RefCell::new(BTreeMap::new()) };
-}
-
-/// Runs `f` with the Node releases a planner resolved (loose version → release tag), so a
-/// planned job hashes, and installs, the release its plan hashed rather than one published
-/// since (`cigen hash --node-releases`).
-pub fn with_planned_node_releases<T>(
-    releases: BTreeMap<String, String>,
-    f: impl FnOnce() -> T,
-) -> T {
-    let previous = PLANNED.with(|current| current.replace(releases));
-    let result = f();
-    PLANNED.with(|current| current.replace(previous));
-    result
-}
-
-/// The hash step's output that holds the release the Node version of the `node` module in
-/// `path` resolved to (`node_release_<digest of the path>`). It's named by the module's path,
-/// not its version, so a version changed without regenerating (`.nvmrc`, `engines.node`) still
-/// reaches the generated setup-node; a job's `node` modules each have their own path.
-pub fn node_release_output(path: &str) -> String {
-    use sha2::{Digest, Sha256};
-    let digest = hex::encode(Sha256::digest(path.as_bytes()));
-    format!("node_release_{}", &digest[..12])
-}
-
-pub(super) fn planned_node_release(spec: &str) -> Option<String> {
-    PLANNED.with(|current| current.borrow().get(spec).cloned())
 }
 
 /// Runs `f` with floating pins resolved from `source`.
@@ -228,6 +216,9 @@ pub fn resolve(pin: &FloatingPin) -> Resolution {
     } = pin;
     if toolchain == "node" {
         return node::resolve(channel, &source);
+    }
+    if toolchain == PYTHON || toolchain == UV {
+        return python::resolve(toolchain, channel, &source);
     }
     if toolchain == IMAGE {
         return image::resolve(channel, &source);

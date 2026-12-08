@@ -55,6 +55,18 @@ fn baseline(
             "cimg/ruby:3.4.1",
         ),
         "services" => (&[], "{postgres: \"17\"}", "cimg/ruby:3.4.1"),
+        "python" => (
+            &[
+                (
+                    "pyproject.toml",
+                    "[project]\nname = \"app\"\nrequires-python = \">=3.12\"\n",
+                ),
+                ("uv.lock", "version = 1\nrequires-python = \">=3.12\"\n"),
+                (".python-version", "3.12\n"),
+            ],
+            "{}",
+            "ubuntu-latest",
+        ),
         other => panic!("give the module `{other}` a baseline project here"),
     }
 }
