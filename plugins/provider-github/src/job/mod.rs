@@ -3,7 +3,7 @@
 use crate::context::{Context, Install};
 use crate::install::{download_cigen_step, install_release_step, prepare_cigen_step};
 use crate::planner::Planning;
-use crate::runner::{determine_runner, job_needs_node_runtime};
+use crate::runner::job_needs_node_runtime;
 use crate::runs_on::RunsOn;
 use crate::scripts::step_scripts;
 use crate::services::add_services;
@@ -25,7 +25,7 @@ mod mapping;
 mod planned_hash;
 use caller::reusable_caller;
 use cigen_steps::{passed_step, wait_for_background_steps, with_shell};
-use container::merge_container;
+use container::place_runner;
 pub(crate) use install::{cigen_from, install_job};
 pub(crate) use mapping::build_jobs_mapping;
 use planned_hash::planned_hash_step;
@@ -51,19 +51,7 @@ pub(crate) fn render_job(
         job_map.insert(Value::String(key.clone()), parse_yaml_value(value_yaml));
     }
 
-    // A `runs-on` of the job's own (a self-hosted runner) replaces only the runner: a container
-    // `image:` still runs as the job's container, as its hash covers that image.
-    let runs_on_key = Value::String("runs-on".into());
-    let (runs_on, container) = determine_runner(&job.image, &job.default_runs_on);
-    if !job_map.contains_key(&runs_on_key)
-        && let Some(runs_on_value) = runs_on
-    {
-        job_map.insert(runs_on_key.clone(), runs_on_value);
-    }
-    if let Some(container_value) = container {
-        let merged = merge_container(job, container_value, job_map.get("container"))?;
-        job_map.insert(Value::String("container".into()), merged);
-    }
+    place_runner(job, &mut job_map)?;
 
     // A container job runs a step with no `shell:` with `sh` in the container, and `shell: bash`
     // there fails where the image has no bash, so its steps keep GitHub's default.
@@ -228,6 +216,18 @@ pub(crate) fn render_job(
             .is_some_and(|value| *value != Value::Bool(false))
     });
 
+    // The outputs of each producer the plan skipped, restored after the checkout (whose clean
+    // would delete them) and checked before any step can read them.
+    for mut step in planning
+        .map(|planning| planning.restore_steps(job))
+        .unwrap_or_default()
+    {
+        if let Some(condition) = skip_condition {
+            apply_condition(&mut step, condition);
+        }
+        steps.push(Value::Mapping(step));
+    }
+
     // PHASE 4: User-defined steps (only if not skipped)
     user_range.start = steps.len();
     for mut rendered in user_steps {
@@ -252,6 +252,10 @@ pub(crate) fn render_job(
     // PHASE 6: A planned job says it passed, for the gate to record (only if every step
     // succeeded: `continue-on-error` on the job hides a failure from the gate's `needs`).
     if planned {
+        // A producer that saves its outputs with its pass checks first that it made them, and
+        // hands them to this run's jobs.
+        let plan = planning.expect("a planned job has a plan");
+        steps.extend(plan.pack_steps(job).into_iter().map(Value::Mapping));
         // Its Rust toolchains, and the action refs its plan handed it, must be what it hashed.
         let checked = !job.modules_digest.is_empty()
             || planning.is_some_and(|planning| planning.resolves_action_refs(job));
@@ -259,6 +263,7 @@ pub(crate) fn render_job(
             shell,
             passed_step(checked, planned_matrix),
         )));
+        steps.extend(plan.own_record_steps(job).into_iter().map(Value::Mapping));
     }
 
     if pin {

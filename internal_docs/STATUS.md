@@ -373,6 +373,17 @@ What the code does today, checked against the code in December 2026. Where cigen
   the continue plan keeps every approval upstream of a staying job's leaving `requires` (through staying jobs too), and
   adds it to that job's `requires` (`plan_circleci/approvals.rs`, `rewrite::add_requires`). Consumption it can't see (a
   reusable workflow's steps, an action's own cache or downloads, the API) is documented in `jobs.md`.
+- **Restored needs** (`src/orchestrator/after_checks/restores.rs`): `restored_needs` gives the needs
+  (not `after`) with `artifacts:` that a job could restore in place of running them: neither it nor any job downstream
+  of it takes anything else from them (a `needs` read, a download, a cache a need or a job upstream of it saves, a
+  workspace), read with the same `reasons` as an `after` edge. The candidates are checked as a set, every candidate's
+  edge read as order-only in `producers` at once, dropping failures until none fail, so a job upstream of two restored
+  needs that only they keep running counts as skipping with both. `src/orchestrator/workflow.rs` sends the result as
+  `JobDefinition.restores`; `cigen plan --github-decide` takes `--restores JOB=NEED` (each also a `--needs` edge; with
+  `--github-hashes` or `--circleci-continue` it's an error) and lets such a need skip while its dependent runs, with the
+  reason "`job` restores its `artifacts:` from that pass" (`plan_github/decide.rs`). The GitHub planner passes it
+  for each job's `restored` producers (`planner/restore.rs`: only those it generates the restore steps for, see
+  known problem 17).
 - **A workflow's runner** (`runs_on`, `src/schema/default_runner.rs`): the GitHub runner of each job that names none
   of its own, in place of `ubuntu-latest`. A job names one with a `runs-on` in its `github:` block, or a runner label
   or an expression it wrote as its `image:`; the loader records whether `image:` was written (`Job::image_written`),
@@ -1904,10 +1915,30 @@ What the code does today, checked against the code in December 2026. Where cigen
     so changing one entry reruns only that instance (#47). (Job names were fixed in PR #31: characters neither GitHub
     nor CircleCI allows become `_`, so `1.90` gives `test-1_90` instead of a name both rejected, and collisions are
     errors.)
-17. A job's `artifacts:` loads, but neither provider generates anything from it (sc-9471 builds it: DIRECTION.md,
-    "Restoring a skipped producer's outputs"). It's sent as `JobDefinition.artifacts` (its paths), and `cigen validate`
-    refuses an artifact's `retention`, `artifacts:` beside a `pass_store`, and `artifacts:` on a cigen `matrix:` or GitHub
-    `strategy` job (`invalid_artifacts`, `src/config/artifacts.rs`). Its paths are in the job's hash.
+17. A job's `artifacts:` (sent as `JobDefinition.artifacts`, its paths, which are in the job's hash) generates
+    nothing on CircleCI. On GitHub it works only for a planned job that saves its own record
+    (`Planning::saves_own_record`, `plugins/provider-github/src/planner/restore.rs`: on a Linux runner, not in a
+    container, recordable by the gate with no condition on other jobs, and never beside a `pass_store`, which
+    `build_jobs_mapping` refuses too): it packs the files under its outputs that git doesn't track (`git ls-files
+--others`, so a tracked file comes from each job's own checkout) into a tar, refusing a symlink anywhere in an
+    output, and failing when tar does, uploads it as
+    the run artifact `cigen-outputs-<job>` on every trigger, and saves it as its pass record (one cache entry,
+    `<pass key>/<run id>-<attempt>`, looked up by the prefix `<pass key>/`; the gate records it no more). A job that
+    needs it, on a Linux runner and not in a container, with no `if` that decides for itself, unpacks the outputs after
+    its checkout: the artifact when it ran, the exact matched entry when the plan skipped it (only over a restored edge,
+    `after_checks::restored_needs`, sent as `JobDefinition.restores` and `--restores`), and fails closed when one is
+    missing. It first deletes any tar a self-hosted runner kept, compares the restore's `cache-matched-key` with the
+    planned key (a miss only warns), checks the tar holds every output, deletes what git doesn't track under each
+    output (`git clean -ffdxq`, so a kept workspace's copy from an earlier job can't win), and unpacks with
+    `--skip-old-files`, so its checkout's files win. The pack lists paths literally (`GIT_LITERAL_PATHSPECS`), each
+    file once, and refuses a git repository or a submodule in, at or above an output; the unpack refuses an output at
+    or under a symlink in the dependent's checkout (`planner/restore_scripts.rs`, tested in bash by `restore_scripts_tests.rs`). Any other
+    dependent gets nothing and keeps the producer running; `cigen generate` warns about it and about a producer that
+    saves no record of its own (`GITHUB_ARTIFACTS_HANDED_TO_NO_JOB`, `planner/artifact_warnings.rs`). `cigen validate` refuses an artifact's
+    `retention`, a path outside the checkout or in `.git` (also empty, a glob, a leading `:`, a `.` or empty part), `artifacts:` beside a `pass_store` or on a matrix job, and a step's own
+    upload named `cigen-outputs-...` (`invalid_artifacts`, `src/config/artifacts.rs`). The local `cigen plan`
+    (`src/planning/local.rs`) and `cigen replay` don't model restored edges yet: they show the producer running for a
+    dependent that restores it, never a false skip.
 18. The install step downloads the release whose version generated the workflow, with the asset names of the
     v0.2.0 release workflow (PR #23), the first release with those assets. A workflow generated by an unreleased build
     (from source, on `main`) fails at that step until its version is released. Set `CIGEN_RELEASE_URL` on the runner to

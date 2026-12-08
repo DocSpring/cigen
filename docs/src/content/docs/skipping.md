@@ -860,6 +860,79 @@ needs directly, through GitHub's `needs`. One behind such a job it can't read (a
 instances share one set of outputs, or one it reaches only through another job) never records, and runs on every push.
 Let the planner plan the job it downloads from, or name it in `needs`.
 
+### Handing outputs on with `artifacts:`
+
+Under the planner on GitHub Actions (unreleased, on main), a job lists the files the jobs that need it use in
+`artifacts:`, and cigen hands them on, so a job that needs it can run while it skips:
+
+```yaml
+# cigen.yml
+provider: github
+workflows:
+  ci:
+    skip: planner
+    jobs:
+      build:
+        inputs: ['src/**']
+        artifacts:
+          - path: dist
+        steps:
+          - run: make dist
+      test:
+        needs: [build]
+        inputs: ['tests/**']
+        steps:
+          - run: make test
+```
+
+When `build` passes, it packs `dist` into a tar, uploads it as the run artifact `cigen-outputs-build`, and saves the same
+tar as its pass in the Actions cache (`cigen/1/0/build/<hash>/<run id>-<attempt>`: keys can't be overwritten, so each
+run saves its own, and the planner takes the newest). `test` unpacks it after its checkout and before its own steps:
+from the run's artifact when `build` ran, or from the cache entry the plan found when the plan skipped `build`. So a
+change to `tests/` alone runs `test` and skips `build`, and `cigen plan` says why: "`test` restores its `artifacts:`
+from that pass". A re-run of failed jobs takes the artifact from the attempt `build` ran in, as
+`actions/download-artifact` does within a run, for as long as the artifact is kept (one day): a re-run of failed jobs
+later than that needs "Re-run all jobs".
+
+- **Missing outputs fail the job, never run it on nothing.** `test` fails with the cause and the fix when the tar or an
+  output in it is missing. The plan looks the entry up when the run starts and `test` restores it later, so an entry
+  GitHub evicted in between (unused for 7 days, or past the repository's cache limit) is the expected cause, not a bug:
+  "Re-run all jobs" runs `build` again and saves a fresh entry, as does a manual run with `cigen_force`. An artifact
+  that's gone (deleted, or past its one day) fails the same way.
+- **Only files git doesn't track are handed on.** A file the commit tracks under `dist` comes from each job's own
+  checkout, never from the tar: it can change without changing `build`'s hash, so an earlier commit's copy would be
+  stale. `test` never overwrites a file its checkout has. Before unpacking, it deletes the files git doesn't track
+  under each output, so on a runner that keeps its workspace (`clean: false`) an earlier job's copy never stands in
+  for the one handed on. It refuses to unpack where its checkout has a symlink at or above an output, which could
+  lead the tar outside the checkout.
+- **The producer checks its outputs before it passes.** `build` fails when its steps made no file at a path it lists
+  that git doesn't track (nothing there, only empty directories, or only files the commit tracks), when an output is,
+  is under or holds a symlink (unpacked, a link could write outside the workspace), when it holds a git repository of
+  its own (its `.git` would come along), when it is, is in or holds a git submodule (another repository's files), or when tar fails on a file.
+- **Only when nothing else crosses the edge.** `build` skips while `test` runs only when `test`, and every job
+  downstream of it, takes nothing else from `build` or from a job only `build` keeps running: no `needs.build` read
+  (outputs or `result`, in an `if:` too), no artifact download, no cache restore that could find what it saves. These
+  are the [`after`](/docs/jobs/#after) checks. Otherwise `build` runs whenever `test` does, and `test` still gets the
+  outputs.
+- **Only the files come back, from the pass that saved them.** When `build` skips, `test` gets the files `build` made
+  in the run that recorded its pass, an earlier commit with the same hash. Anything else `build` did isn't redone: an
+  image it pushed per commit, a deploy, or a commit SHA or build time it stamped into `dist` is the earlier run's. Keep
+  such steps in a job without `artifacts:`, or stamp in the job that uses the outputs.
+- **Every trigger hands them on.** The artifact is uploaded on every trigger, so a run that may not write the cache
+  (`issue_comment`, `workflow_run`, ...) still hands its outputs on; it records no pass, as always.
+- **Size.** The tar counts against the repository's Actions cache limit (10 GB unless raised; past it GitHub evicts the
+  least recently used entries) and its artifact storage. The artifact is kept for one day, which is enough within a
+  run.
+
+The paths are plain paths inside the checkout, relative to its root, with no glob; `~/`, absolute paths, `..`, `.`
+or empty parts, `.git`, a leading `:` (git's pathspec magic) and a step's own upload named `cigen-outputs-...` are refused. The producer and each job that takes its outputs run on a Linux
+runner, not in a container: their cache entries must match the planner's lookup, which a container without zstd
+wouldn't. A job in a container, or one whose `if:` decides for itself, gets no outputs and keeps the producer running, and
+`cigen generate` warns about it (`GITHUB_ARTIFACTS_HANDED_TO_NO_JOB`), as it does about a producer that can't save its
+outputs.
+`artifacts:` on a matrix job, with `retention`, or in a config with a [`pass_store`](#an-http-pass-store) is refused for
+now, and on CircleCI it generates nothing yet. A local `cigen plan` still shows the producer running for such a job.
+
 ## Jobs that need a job without inputs
 
 A job without `inputs` runs on every commit, and what it builds can change each time: cigen can't tell. So a job that

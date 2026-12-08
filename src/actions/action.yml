@@ -18,9 +18,12 @@ runs:
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
     - id: cache_save
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-    # The `cigen-bin` artifact a `cigen_install` job uploads.
+    # The `cigen-bin` artifact a `cigen_install` job uploads, and the outputs a producer with
+    # `artifacts:` hands the jobs that need it.
     - id: download_artifact
       uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+    - id: upload_artifact
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
     # The `node` module.
     - id: setup_node
       uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0

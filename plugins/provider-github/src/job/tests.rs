@@ -169,3 +169,29 @@ fn a_windows_job_with_inputs_in_job_mode_is_an_error() {
 
 /// Which runners can take the install job's build.
 mod runners;
+
+/// No job saves its outputs where a pass store's plan never looks, even if the config's check
+/// missed it.
+#[test]
+fn artifacts_with_a_pass_store_are_refused() {
+    let commands = Default::default();
+    let mut context = job_mode_context(&commands);
+    context.install = Install::Release {
+        version: "0.0.0".into(),
+    };
+    context.pass_store = Some(crate::context::PassStore {
+        url: "https://passes.example.com".into(),
+        generation: 0,
+        s3: None,
+    });
+    let mut build = windows_job("build");
+    build.image = String::new();
+    build.artifacts = vec!["dist".into()];
+    let error = build_jobs_mapping(&[build], &context, "cigen_gate".into())
+        .unwrap_err()
+        .to_string();
+    assert!(
+        error.contains("job 'build' lists `artifacts:` in a config with a `pass_store`"),
+        "{error}"
+    );
+}

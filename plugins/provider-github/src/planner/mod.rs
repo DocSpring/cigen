@@ -9,12 +9,16 @@
 //! Actions cache's version hashes the compression method (zstd where the runner has it, gzip
 //! where it doesn't), so a marker saved from a container without zstd would never match the
 //! planner's lookup.
+mod artifact_warnings;
 mod behind;
 mod condition;
 mod force_input;
 mod gate;
 mod graph;
+mod lookup;
 mod plan_job;
+mod restore;
+mod restore_scripts;
 
 use crate::context::Context;
 use anyhow::{Result, bail};
