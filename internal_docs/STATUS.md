@@ -653,6 +653,8 @@ What the code does today, checked against the code in December 2026. Where cigen
     `file:` tarball or every tracked file in a `file:` directory (or npm's bare `./` path), a `link:` or `portal:`
     package's `package.json`, and Yarn's `exec:` scripts, read from the `package.json` files in and above `path` and
     under it and from `pnpm-workspace.yaml` in and above it, and followed into each local package's own `package.json`.
+    A path through a symbolic link git tracks is read where the link leads, and each link on the way is an input
+    (`manifest/links.rs`, #445; a link that leaves the project or is absolute is left as is, so the job runs).
     Yarn's percent-encoded `patch:` sources and paths are decoded. Manifests the install reads (in and above `path`,
     workspace members, followed local packages) are strict: a path outside the project or invalid JSON fails
     generation. Other manifests under `path` (fixtures) are read leniently. A referenced file git doesn't track, or a

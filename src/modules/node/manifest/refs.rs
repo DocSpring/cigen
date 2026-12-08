@@ -55,11 +55,13 @@ impl Refs<'_, '_> {
 
     fn local(&mut self, key: &str, local: Local) -> Result<()> {
         let candidates = match &local {
-            Local::Copied(path) | Local::File(path) => {
-                self.resolve(path, key)?.into_iter().collect()
-            }
+            Local::Copied(path) | Local::File(path) => match self.resolve(path, key)? {
+                Some(path) => vec![self.through_links(&path)?],
+                None => Vec::new(),
+            },
             Local::Linked(path) => match self.resolve(path, key)? {
                 Some(dir) => {
+                    let dir = self.through_links(&dir)?;
                     self.follow(&dir)?;
                     vec![in_path(&dir, "package.json")]
                 }
@@ -70,7 +72,9 @@ impl Refs<'_, '_> {
             Local::FromProjectRoot(path) => {
                 let mut candidates = Vec::new();
                 for dir in dirs_up(self.dir) {
-                    candidates.extend(self.resolve_from(&dir, path, key)?);
+                    if let Some(path) = self.resolve_from(&dir, path, key)? {
+                        candidates.push(self.through_links(&path)?);
+                    }
                 }
                 candidates
             }
