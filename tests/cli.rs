@@ -49,11 +49,15 @@ fn hash_subcommand_produces_deterministic_output() -> Result<(), Box<dyn std::er
     let stdout = String::from_utf8(output)?;
     let produced = stdout.trim();
 
+    // Outside a git work tree a file hashes by its bytes, under its own tag.
+    let content = Sha256::digest(b"hello world");
     let mut file_hasher = Sha256::new();
-    file_hasher.update(b"hello world");
+    file_hasher.update(b"bytes\0");
+    file_hasher.update(content);
     let file_digest = file_hasher.finalize();
 
     let mut aggregate = Sha256::new();
+    aggregate.update(format!("hash-format {}\0", cigen::hashing::HASH_FORMAT).as_bytes());
     aggregate.update(b"example.txt");
     aggregate.update([0u8]);
     aggregate.update(file_digest);
@@ -101,7 +105,7 @@ fn hash_subcommand_persists_cache_entries() -> Result<(), Box<dyn std::error::Er
 
     let cache_contents = fs::read_to_string(&cache_path)?;
     let file: Value = serde_json::from_str(&cache_contents)?;
-    assert_eq!(file.get("version").and_then(Value::as_u64), Some(2));
+    assert_eq!(file.get("version").and_then(Value::as_u64), Some(3));
     let cache = &file["entries"];
     let entry = cache
         .get(cache_key(dir.path(), "example.txt"))
@@ -129,8 +133,10 @@ fn hash_subcommand_persists_cache_entries() -> Result<(), Box<dyn std::error::Er
         .get("hash")
         .and_then(Value::as_str)
         .ok_or("missing cached hash")?;
+    // Outside a git work tree: the file's bytes, under their tag.
     let mut file_hasher = Sha256::new();
-    file_hasher.update(b"cached content");
+    file_hasher.update(b"bytes\0");
+    file_hasher.update(Sha256::digest(b"cached content"));
     assert_eq!(cached_hash, hex::encode(file_hasher.finalize()));
 
     Ok(())
@@ -219,7 +225,7 @@ fn hash_job_mode_reflects_config_and_source_changes() -> Result<(), Box<dyn std:
 
     let cache_contents = fs::read_to_string(repo.join(".cigen/cache/file-hashes.json"))?;
     let file: Value = serde_json::from_str(&cache_contents)?;
-    assert_eq!(file.get("version").and_then(Value::as_u64), Some(2));
+    assert_eq!(file.get("version").and_then(Value::as_u64), Some(3));
     let cache = &file["entries"];
     assert!(cache.get(cache_key(repo, "Cargo.toml")).is_some());
     assert!(cache.get(cache_key(repo, "src/lib.rs")).is_some());

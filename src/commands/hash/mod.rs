@@ -1,7 +1,5 @@
 use anyhow::{Context, Result, bail};
 use cigen::hashing::{FileHasher, HashCache, JobHash, PipelineValues, hash_job};
-use sha2::{Digest, Sha256};
-use std::collections::BTreeSet;
 use std::fs::{self, File};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -12,6 +10,7 @@ use warnings::{
 
 mod args;
 mod batch;
+mod patterns;
 mod warnings;
 
 pub use args::HashArgs;
@@ -96,7 +95,7 @@ pub fn hash_command(args: HashArgs) -> Result<()> {
                 "No patterns provided. Use --pattern for file hashing or --job to hash a config job."
             );
         }
-        hash_patterns(&args)
+        patterns::hash_patterns(&args)
     }
 }
 
@@ -121,29 +120,6 @@ fn write_toolchains(
     })
     .expect("strings serialize");
     fs::write(path, json).with_context(|| format!("writing {}", path.display()))
-}
-
-fn hash_patterns(args: &HashArgs) -> Result<()> {
-    let base_dir = canonicalize_path(&args.base_dir)?;
-
-    let files = collect_files(&base_dir, &args.patterns)?;
-    let mut file_hasher = file_hasher(&base_dir, args.cache_path.as_deref())?;
-    let mut aggregate = Sha256::new();
-
-    for rel in &files {
-        let file_hash = file_hasher.hash_file(&base_dir.join(rel), rel)?;
-        aggregate.update(cigen::pathspec::slash(rel).as_bytes());
-        aggregate.update([0u8]);
-        aggregate.update(&file_hash);
-    }
-
-    let digest = if files.is_empty() {
-        "empty".to_string()
-    } else {
-        hex::encode(aggregate.finalize())
-    };
-    file_hasher.save()?;
-    emit(args, &digest)
 }
 
 /// Loads the config and hashes `job_id`, as `cigen hash --job` and `cigen explain` do.
@@ -188,7 +164,7 @@ pub fn job_hash(
     Ok(job_hash)
 }
 
-fn file_hasher(base_dir: &Path, cache: Option<&Path>) -> Result<FileHasher> {
+pub(super) fn file_hasher(base_dir: &Path, cache: Option<&Path>) -> Result<FileHasher> {
     let cache = cache
         .map(|path| HashCache::load(&resolve_path(base_dir, path), base_dir))
         .transpose()?;
@@ -196,7 +172,7 @@ fn file_hasher(base_dir: &Path, cache: Option<&Path>) -> Result<FileHasher> {
 }
 
 /// Prints the digest, and writes it to `$GITHUB_OUTPUT` under `--output`'s name.
-fn emit(args: &HashArgs, digest: &str) -> Result<()> {
+pub(super) fn emit(args: &HashArgs, digest: &str) -> Result<()> {
     if let Some(name) = &args.output_name {
         write_github_output(name, digest)?;
     }
@@ -214,22 +190,6 @@ pub(super) fn resolve_path(base_dir: &Path, path: &Path) -> PathBuf {
     } else {
         base_dir.join(path)
     }
-}
-
-fn collect_files(base_dir: &Path, patterns: &[String]) -> Result<Vec<PathBuf>> {
-    let mut unique = BTreeSet::new();
-    let mut empty = false;
-    for pattern in patterns {
-        let files = cigen::pathspec::list_inputs(base_dir, pattern)?;
-        empty |= files.is_empty();
-        unique.extend(files);
-    }
-    // A pattern that matched nothing may name a file in another case (#301), judged with the
-    // other patterns, as a job's inputs are.
-    if empty {
-        cigen::pathspec::CaseCheck::new(base_dir)?.check(patterns)?;
-    }
-    Ok(unique.into_iter().collect())
 }
 
 fn write_github_output(name: &str, value: &str) -> Result<()> {

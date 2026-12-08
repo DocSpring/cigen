@@ -33,6 +33,17 @@ the files git tracks (`git ls-files`), so build output and untracked files never
 rules apply to the files on disk. A checkout owned by another user, as in a container job, works too. If git fails for
 any other reason, `cigen hash` stops with git's message rather than guess at the files.
 
+In a git repository each file is hashed the way git stores it (unreleased, on main): by its git object ID (the blob
+`git add` would store), its mode, and what decides the bytes a checkout writes for it. Those are its `text`, `eol`,
+`filter`, `working-tree-encoding` and `ident` attributes, a filter's own config, and `core.autocrlf` and `core.eol`.
+So making a file executable reruns the job, and so does a `.gitattributes` line-ending rule or a change to a clean
+filter's config (Git LFS's, say), though the stored blob stays the same. On GitHub Actions, once the
+[checkout check](/docs/skipping/) has passed, cigen reads the IDs from git's index without opening the files. Anywhere
+else (your machine, CircleCI) it runs `git hash-object` on the files on disk, so an edit you haven't staged counts, and
+a clean checkout hashes as CI does. A tracked file a sparse checkout left off the disk hashes by the index's ID. Outside
+a git repository, files hash by their bytes. In 0.2.1 every file hashes by its bytes, so upgrading reruns every job
+once.
+
 A symlink counts as a file, as in git, and the hash covers both where it points and what it points at: re-pointing it,
 changing the file it points at, or adding a file under a directory it points at reruns the job, even when the target is
 outside the job's inputs, and outside the project when the project is a directory inside a larger repository. A link

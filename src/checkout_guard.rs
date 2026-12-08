@@ -49,6 +49,17 @@ pub fn problem(base_dir: &Path) -> Option<String> {
         .clone()
 }
 
+/// Whether the index under `base_dir` can stand for its worktree, so hashing may read object IDs
+/// from it without reading a file (`hashing::files::objects`): on GitHub Actions with the check
+/// on, and the check passed. `git status` there compared the worktree with the index (refreshing
+/// stat-dirty entries by content) and the index with HEAD, and no entry is assume-unchanged or
+/// skip-worktree.
+pub fn trusted(base_dir: &Path) -> bool {
+    ON.load(Ordering::Relaxed)
+        && std::env::var("GITHUB_ACTIONS").as_deref() == Ok("true")
+        && problem(base_dir).is_none()
+}
+
 /// [`problem`], reading the environment through `env`.
 pub fn problem_with(base_dir: &Path, env: impl Fn(&str) -> Option<String>) -> Option<String> {
     if env("GITHUB_ACTIONS").as_deref() != Some("true") {

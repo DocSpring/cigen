@@ -1,0 +1,230 @@
+//! Hashing a file by its git object ID (fast defaults, PR 1). A regular file's digest is the
+//! blob `git add` would store for it, its mode, and what decides the bytes a checkout writes
+//! for that blob (its `text`, `eol`, `filter`, `working-tree-encoding` and `ident` attributes,
+//! a filter's driver config, and `core.autocrlf` and `core.eol`): the blob is the normalised
+//! content, so an eol or filter change alone must still move the hash.
+//!
+//! Where the IDs come from:
+//!
+//! - In CI, once the checkout guard has passed (`checkout_guard::trusted`: HEAD is
+//!   `$GITHUB_SHA`, `git status` finds no tracked file changed against the index or the index
+//!   against HEAD, and no entry is assume-unchanged or skip-worktree), from the index, without
+//!   reading a file. A sparse, blobless checkout can hash files it never wrote.
+//! - Anywhere else (a laptop, CircleCI, a guard that failed), from the disk through
+//!   `git hash-object --stdin-paths`, which applies clean filters and eol normalisation as
+//!   `git add` would, so an edit nobody staged moves the hash and a clean tree gives CI's IDs.
+//!   A tracked file missing from the disk (left out by a sparse checkout) takes the index's ID.
+
+use anyhow::{Context, Result};
+use sha2::{Digest, Sha256};
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::process::Stdio;
+
+/// The attributes that decide a blob's checkout bytes, in the order they're hashed.
+const ATTRIBUTES: [&str; 5] = ["text", "eol", "filter", "working-tree-encoding", "ident"];
+
+/// One index entry: its mode and object ID, and whether git is told not to look at it on disk
+/// (assume-unchanged, a lower-case `ls-files -v` tag, or skip-worktree, `S`).
+pub(super) struct Entry {
+    pub mode: String,
+    pub oid: String,
+    pub hidden: bool,
+    /// Skip-worktree (`S`), as a sparse checkout marks the files it leaves out.
+    pub sparse: bool,
+}
+
+/// What hashing by object ID needs from one repository, read once per run.
+pub(super) struct Repository {
+    /// Whether the directory is in a git work tree at all. Outside one, files hash by content.
+    pub git: bool,
+    /// Whether the index can stand for the worktree (`checkout_guard::trusted`).
+    pub trusted: bool,
+    pub index: BTreeMap<String, Entry>,
+    /// The work tree's top level, where `git hash-object --stdin-paths` reads paths from.
+    top: PathBuf,
+    /// The project directory's path under `top` (`git rev-parse --show-prefix`), `/`-ended.
+    prefix: String,
+    /// `core.filemode`: when false, git ignores the disk's exec bit, and so does the hash.
+    file_mode: bool,
+    /// `core.autocrlf` and `core.eol`, when set.
+    core: String,
+    /// Each filter driver's config (`filter.<name>.*`), by name.
+    filters: BTreeMap<String, String>,
+}
+
+impl Repository {
+    pub(super) fn read(base: &Path) -> Result<Self> {
+        let inside = crate::git::command(base)
+            .args([
+                "rev-parse",
+                "--is-inside-work-tree",
+                "--show-toplevel",
+                "--show-prefix",
+            ])
+            .stderr(Stdio::null())
+            .output()
+            .context("running git rev-parse --is-inside-work-tree")?;
+        let printed = String::from_utf8_lossy(&inside.stdout);
+        let mut lines = printed.lines();
+        let (Some("true"), Some(top), prefix) = (lines.next(), lines.next(), lines.next()) else {
+            return Ok(Self {
+                git: false,
+                trusted: false,
+                index: BTreeMap::new(),
+                top: PathBuf::new(),
+                prefix: String::new(),
+                file_mode: true,
+                core: String::new(),
+                filters: BTreeMap::new(),
+            });
+        };
+        let mut file_mode = true;
+        let mut core = String::new();
+        let mut filters: BTreeMap<String, String> = BTreeMap::new();
+        for (key, value) in config(base)? {
+            let lower = key.to_ascii_lowercase();
+            match lower.as_str() {
+                "core.filemode" => {
+                    file_mode = !matches!(value.as_str(), "false" | "no" | "off" | "0")
+                }
+                "core.autocrlf" | "core.eol" => {
+                    core.push_str(&format!("{lower}={value}\0"));
+                }
+                _ => {
+                    // `filter.<name>.<variable>`; a name may hold dots.
+                    if let Some(rest) = key.strip_prefix("filter.")
+                        && let Some((name, variable)) = rest.rsplit_once('.')
+                    {
+                        filters
+                            .entry(name.to_string())
+                            .or_default()
+                            .push_str(&format!("{}={value}\0", variable.to_ascii_lowercase()));
+                    }
+                }
+            }
+        }
+        Ok(Self {
+            git: true,
+            trusted: crate::checkout_guard::trusted(base),
+            index: index(base)?,
+            top: PathBuf::from(top),
+            prefix: prefix.unwrap_or_default().to_string(),
+            file_mode,
+            core,
+            filters,
+        })
+    }
+
+    /// The text hashed with each path's object ID: its attributes (from the index when it's
+    /// trusted, else the worktree, as `git hash-object` reads them), the filter driver's config
+    /// when one is set, and the core settings.
+    pub(super) fn attributes(&self, paths: &[String]) -> Result<Vec<String>> {
+        let paths = self.all_top_paths(paths)?;
+        let mut command = crate::git::command(&self.top);
+        command.args(["check-attr", "-z", "--stdin"]);
+        if self.trusted {
+            command.arg("--cached");
+        }
+        let input: Vec<u8> = paths
+            .iter()
+            .flat_map(|path| path.bytes().chain([0]))
+            .collect();
+        let output = run(command.args(ATTRIBUTES), &input, "git check-attr")?;
+        let mut found: BTreeMap<&str, BTreeMap<&str, &str>> = BTreeMap::new();
+        let fields: Vec<&str> = std::str::from_utf8(&output)
+            .context("git check-attr printed a non-UTF-8 path")?
+            .split('\0')
+            .collect();
+        for [path, attribute, value] in fields.as_chunks::<3>().0 {
+            found.entry(path).or_default().insert(attribute, value);
+        }
+        paths
+            .iter()
+            .map(|path| {
+                let values = found.get(path.as_str());
+                let mut text = String::new();
+                for attribute in ATTRIBUTES {
+                    let value = values
+                        .and_then(|values| values.get(attribute))
+                        .copied()
+                        .unwrap_or("unspecified");
+                    text.push_str(&format!("{attribute}={value}\0"));
+                    if attribute == "filter" && !matches!(value, "unspecified" | "unset" | "set") {
+                        text.push_str("driver\0");
+                        text.push_str(self.filters.get(value).map_or("", String::as_str));
+                    }
+                }
+                text.push_str(&self.core);
+                Ok(text)
+            })
+            .collect()
+    }
+
+    /// `path` (relative to the project directory, maybe with `..`) relative to the top level,
+    /// or `None` when it leaves the work tree.
+    pub(super) fn top_path(&self, path: &str) -> Option<String> {
+        let mut parts: Vec<&str> = Vec::new();
+        for part in self.prefix.split('/').chain(path.split('/')) {
+            match part {
+                "" | "." => {}
+                ".." => {
+                    parts.pop()?;
+                }
+                part => parts.push(part),
+            }
+        }
+        Some(parts.join("/"))
+    }
+
+    /// [`Self::top_path`] for paths [`FileHasher::prepare`](super::FileHasher::prepare) kept.
+    fn all_top_paths(&self, paths: &[String]) -> Result<Vec<String>> {
+        paths
+            .iter()
+            .map(|path| {
+                self.top_path(path)
+                    .with_context(|| format!("`{path}` is outside the work tree"))
+            })
+            .collect()
+    }
+
+    /// The object IDs `git add` would store for `paths` (relative to the project directory),
+    /// in order.
+    pub(super) fn hash_objects(&self, paths: &[String]) -> Result<Vec<String>> {
+        let paths = self.all_top_paths(paths)?;
+        hash_objects(&self.top, &paths)
+    }
+
+    /// The mode git would stage for the file at `absolute` (`relative` in the index).
+    pub(super) fn mode(&self, relative: &str, metadata: &std::fs::Metadata) -> String {
+        #[cfg(unix)]
+        if self.file_mode {
+            use std::os::unix::fs::PermissionsExt;
+            return if metadata.permissions().mode() & 0o111 == 0 {
+                "100644"
+            } else {
+                "100755"
+            }
+            .to_string();
+        }
+        let _ = (metadata, self.file_mode);
+        self.index
+            .get(relative)
+            .map_or_else(|| "100644".to_string(), |entry| entry.mode.clone())
+    }
+}
+
+/// The digest of a blob: its mode, object ID and the text from [`Repository::attributes`].
+pub(super) fn digest(mode: &str, oid: &str, attributes: &str) -> Vec<u8> {
+    let mut hasher = Sha256::new();
+    hasher.update(b"git-blob\0");
+    hasher.update(mode.as_bytes());
+    hasher.update([0u8]);
+    hasher.update(oid.as_bytes());
+    hasher.update([0u8]);
+    hasher.update(attributes.as_bytes());
+    hasher.finalize().to_vec()
+}
+
+mod git;
+use git::{config, hash_objects, index, run};

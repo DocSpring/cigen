@@ -124,6 +124,7 @@ impl PatternHasher {
         if matched.is_empty() {
             aggregate.update(b"empty");
         }
+        files.prepare(base_dir, matched)?;
         for rel in matched {
             let digest = files.hash_file(&base_dir.join(rel), rel)?;
             aggregate.update(crate::pathspec::slash(rel).as_bytes());
