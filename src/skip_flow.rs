@@ -126,9 +126,21 @@ impl<'a> SkipFlows<'a> {
         false
     }
 
-    /// Whether `job_id` gets a skip flow when generated for `provider`.
+    /// Whether `job_id` gets a skip flow when generated for `provider`. A `matrix:` job gets
+    /// one only if each of its instances does.
     pub fn of(&self, job_id: &str, provider: &str) -> Result<(), AlwaysRuns> {
-        self.own(job_id, provider, &mut BTreeSet::new())
+        self.own(job_id, None, provider, &mut BTreeSet::new())
+    }
+
+    /// Whether `instance`, one of the jobs `matrix:` job `job_id` is generated as, gets a skip
+    /// flow: as [`Self::of`], but only that instance's own steps count, as when it's generated.
+    pub fn of_instance(
+        &self,
+        job_id: &str,
+        instance: &str,
+        provider: &str,
+    ) -> Result<(), AlwaysRuns> {
+        self.own(job_id, Some(instance), provider, &mut BTreeSet::new())
     }
 
     /// `of`, with `seen` the jobs already checked on the way here (the loader rejects cycles in
@@ -136,6 +148,7 @@ impl<'a> SkipFlows<'a> {
     fn own(
         &self,
         job_id: &str,
+        instance: Option<&str>,
         provider: &str,
         seen: &mut BTreeSet<String>,
     ) -> Result<(), AlwaysRuns> {
@@ -164,8 +177,12 @@ impl<'a> SkipFlows<'a> {
         }
         // Skipping on what cigen could follow, when a step may run files it couldn't, risks a
         // false skip.
-        let unplaced = crate::inputs::unplaced_directories(config, job_id);
-        if !unplaced.is_ok_and(|unplaced| unplaced.is_empty()) {
+        let unplaced = crate::inputs::unplaced_instances(config, job_id);
+        let placed = unplaced.is_ok_and(|unplaced| match instance {
+            Some(instance) => !unplaced.contains_key(instance),
+            None => unplaced.is_empty(),
+        });
+        if !placed {
             return Err(AlwaysRuns::UnplacedDirectory);
         }
         if let Some(change) = crate::checkout_options::job_tree_change(job) {
@@ -203,7 +220,7 @@ impl<'a> SkipFlows<'a> {
                         Ok(())
                     }
                 }
-                _ => self.own(need, provider, seen),
+                _ => self.own(need, None, provider, seen),
             };
             match result {
                 Ok(()) | Err(AlwaysRuns::InstallBuilder | AlwaysRuns::Configured) => {}
