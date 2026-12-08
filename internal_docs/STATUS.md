@@ -922,7 +922,18 @@ What the code does today, checked against the code in December 2026. Where cigen
     warning), `manual` as a declared boolean parameter `run_<workflow>`, all `and` any `run_when`, and all of these
     `and` not scheduled; `schedules` match a scheduled pipeline by `scheduled_pipeline_signal`
     (`pipeline.schedule.name` by name; `pipeline.trigger.type` any schedule, so workflows naming different schedules
-    are `invalid_triggers`; `none` makes `schedules` an error). `tags` are `invalid_triggers` on CircleCI for now.
+    are `invalid_triggers`; `none` makes `schedules` an error). `tags` (`tag_pipelines.rs`) match a non-empty
+    `<< pipeline.git.tag >>` against the patterns, and their workflow's `pushes` and `pull_requests` also need an
+    empty tag (only values are compared: GitHub OAuth projects read an empty value as true). Every entry of such a
+    workflow (approvals, recorders, the gate) and the setup workflow's job get the legacy
+    `filters: { tags: { only: /.*/ } }`, without which CircleCI runs no job for a tag; configs without `tags` are
+    unchanged. A tag pipeline never skips and never records: both plan steps continue with every job ("A tag
+    pipeline, so every job runs"), and the record steps (a job's, a recorder's, the store-mode gate's) stop first
+    ("A tag pipeline records no pass."), each reading the tag from the plan's value in a quoted heredoc or from
+    `$CIRCLE_TAG`. A branch's pass says nothing about a tag, and a tag's empty branch would save under `branch::`,
+    which the next tag looks up first (`tests/circleci_tag_pipelines.rs`, `tests/circleci_tag_pass_store.rs`).
+    mockci models tag pipelines (`circleci/tag_filter.rs`): a job runs for a tag only with a tag filter that takes
+    it, and requiring a job without one is an error.
     `pushes` selects every pipeline on a matching branch that isn't scheduled, API and manual ones without
     `run_<workflow>` included (extra runs, never a skip). A workflow whose triggers take pushes or tags and leave out pull requests gets the
     `gate_without_pull_requests` warning, naming `cigen_gate_<workflow>` when there are several workflows, unless its
@@ -2111,6 +2122,12 @@ What the code does today, checked against the code in December 2026. Where cigen
     script is one of the job's inputs; so do `lfs.fetchinclude` and `lfs.fetchexclude`, which decide whether Git LFS
     writes a pointer or the content. Before object IDs, the checked-out bytes were hashed. A filter has to be set up in
     CI before the checkout for this to matter. Add the script to the job's `inputs`.
+55. **CircleCI tag pipelines use legacy job filters.** A workflow with `triggers: tags` gives its jobs
+    `filters: { tags: { only: /.*/ } }`, the branch-and-tag filters CircleCI marks deprecated in favour of expression
+    filters. If CircleCI removes them, `tag_pipelines::filter()` (the one place it's written, pinned by its unit test)
+    becomes an expression filter that compares `<< pipeline.git.tag >>`, such as
+    `filters: pipeline.git.branch != "" or pipeline.git.tag != ""` (compared, since GitHub OAuth projects read an
+    empty value as true), and mockci's `tag_filter.rs` models that instead.
 
 ## Next
 

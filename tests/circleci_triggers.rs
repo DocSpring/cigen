@@ -7,7 +7,6 @@ mod support;
 use cigen_mockci::{Event, PipelineReport, Simulator};
 use serde_yaml::Value;
 use support::fixture_repo::FixtureRepo;
-use support::validate::validate;
 
 const BUILD: &str = "    jobs:\n      build:\n        image: cimg/base:current\n        \
                      inputs: ['src/**']\n        steps:\n          - run:\n              \
@@ -184,28 +183,11 @@ fn no_when_holds_a_quoted_boolean() {
     }
 }
 
+/// A `run_<workflow>` parameter the config declares itself is refused, never overwritten.
 #[test]
-fn what_circleci_cant_render_is_an_error_or_a_warning() {
-    // Schedules the signal can't tell apart: tests/circleci_trigger_schedules.rs.
-    let triggers = "    triggers:\n      tags: ['v*']\n";
-    let says = "`triggers: { tags }`";
-    let (valid, errors) = validate(&config(triggers));
-    assert!(!valid, "{triggers}");
-    assert!(
-        errors
-            .iter()
-            .any(|(code, _, message)| code == "invalid_triggers" && message.contains(says)),
-        "{errors:?}"
-    );
-    let repo = FixtureRepo::new();
-    repo.write(".cigen/config.yml", &config(triggers))
-        .write("src/build.sh", "echo building\n");
-    let error = repo.try_generate().unwrap_err();
-    assert!(
-        error.contains(says),
-        "generate must refuse, never drop: {error}"
-    );
-    assert!(!repo.path().join(".circleci").exists(), "{triggers}");
+fn a_manual_parameter_the_config_declares_is_an_error() {
+    // Schedules the signal can't tell apart: tests/circleci_trigger_schedules.rs. Tags:
+    // tests/circleci_tag_pipelines.rs.
     let collides = FixtureRepo::new();
     collides.write(
         ".cigen/config.yml",

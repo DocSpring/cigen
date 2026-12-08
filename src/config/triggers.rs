@@ -1,9 +1,9 @@
 //! A workflow's `triggers:` (`schema::Triggers`): checked here, then lowered into the workflow's
 //! GitHub `on:`, which everything that reads a workflow's triggers already reads (the provider,
 //! `cigen plan`'s scheduled-only check, replay). The CircleCI provider gets them as they're
-//! written and renders all but `tags` as its workflow's `when:`; `tags` on CircleCI, and
-//! `schedules` its `scheduled_pipeline_signal` can't tell apart, are errors rather than triggers
-//! it would ignore.
+//! written and renders them as its workflow's `when:` (with tag filters for `tags`); `schedules`
+//! its `scheduled_pipeline_signal` can't tell apart are an error rather than triggers it would
+//! ignore.
 
 use super::code::ErrorCode;
 use super::error::ConfigError;
@@ -43,19 +43,10 @@ pub fn check(config: &CigenConfig) -> Vec<ConfigError> {
             .providers
             .iter()
             .any(|provider| provider == "circleci")
+            && !triggers.schedules.is_empty()
+            && let Some((message, fix)) = circleci_schedules(config, name, triggers)
         {
-            if triggers.tags.is_some() {
-                errors.push(error(
-                    "tags",
-                    format!("workflow `{name}` has `triggers: {{ tags }}`, which CircleCI doesn't render yet"),
-                    "Generate GitHub Actions only, or leave it out: on CircleCI, `pushes`, `pull_requests`, `schedules` and `manual` work.",
-                ));
-            }
-            if !triggers.schedules.is_empty()
-                && let Some((message, fix)) = circleci_schedules(config, name, triggers)
-            {
-                errors.push(error("schedules", message, fix));
-            }
+            errors.push(error("schedules", message, fix));
         }
         if workflow
             .github

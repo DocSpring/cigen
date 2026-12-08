@@ -80,7 +80,10 @@ echo "Every job passed or was skipped because it already passed."
     let mut steps = vec![single("attach_workspace", Value::Mapping(attach))];
     if let Some(store) = &context.store {
         steps.push(crate::install::install_step(&context.version));
-        steps.push(crate::store::record_step(store));
+        steps.push(crate::store::record_step(
+            store,
+            crate::tag_pipelines::any(&context.triggers),
+        ));
     }
     if context.schema.commit_flags {
         steps.push(crate::flag_gates::gate_step());

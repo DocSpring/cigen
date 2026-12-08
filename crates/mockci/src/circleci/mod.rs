@@ -16,6 +16,7 @@ mod paths;
 mod pipeline;
 mod report;
 mod steps;
+mod tag_filter;
 mod template;
 mod trigger;
 mod workflow_config;

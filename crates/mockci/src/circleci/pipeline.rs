@@ -119,7 +119,7 @@ impl Simulator {
             self.db
                 .start_run(name, event.name(), &event.git_ref(), event.sha(), self.now)?;
         let mut reports: BTreeMap<String, JobReport> = BTreeMap::new();
-        let ordered = order(workflow, &branch)?;
+        let ordered = order(workflow, &branch, &super::env::tag(event))?;
         let layers = self.runs_dir.join(run_id.to_string()).join("workspace");
         for &entry in &ordered {
             let job_row = self.db.start_job(run_id, 1, &entry.name)?;
