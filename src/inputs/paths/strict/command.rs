@@ -6,7 +6,7 @@ use super::expansions;
 use super::lex::Word;
 use super::programs;
 use super::{
-    CHANGES_DIRECTORY, Frame, Kind, Move, Parser, Refusal, Stage, changes_directory_otherwise,
+    CHANGES_DIRECTORY, Frame, Kind, Move, Parser, Refusal, changes_directory_otherwise,
     directory_move, sets_errexit,
 };
 use crate::inputs::paths::ROOT;
@@ -61,40 +61,6 @@ impl Parser<'_> {
             return self.compound();
         }
         self.simple(context)
-    }
-
-    /// `if LIST; then LIST; [elif LIST; then LIST;]… [else LIST;] fi`.
-    fn if_command(&mut self) -> Result<(), Refusal> {
-        self.index += 1;
-        self.moves.push(Move::If);
-        self.frames.push(Frame::If(Stage::Condition));
-        loop {
-            self.list()?;
-            let at = self.at();
-            let stage = self.frames.last().copied();
-            let separated = self.moves.last() == Some(&Move::End);
-            match (self.keyword(), stage) {
-                (Some("then"), Some(Frame::If(Stage::Condition))) if separated => {
-                    self.moves.push(Move::Then);
-                    *self.frames.last_mut().expect("the if") = Frame::If(Stage::Branch);
-                }
-                (Some("elif"), Some(Frame::If(Stage::Branch))) if separated => {
-                    self.moves.push(Move::Elif);
-                    *self.frames.last_mut().expect("the if") = Frame::If(Stage::Condition);
-                }
-                (Some("else"), Some(Frame::If(Stage::Branch))) if separated => {
-                    self.moves.push(Move::Else);
-                }
-                (Some("fi"), Some(Frame::If(Stage::Branch))) if separated => {
-                    self.index += 1;
-                    self.moves.push(Move::Fi);
-                    self.frames.pop();
-                    return self.redirections();
-                }
-                _ => return Err(("an `if` cigen can't read", at)),
-            }
-            self.index += 1;
-        }
     }
 
     /// Assignments, a command word and its arguments, and redirections, in any order after the
@@ -257,6 +223,9 @@ impl Parser<'_> {
                 "a file the step wrote, run or read by a command that may run it",
                 at,
             ));
+        }
+        if self.builds_after_write(&name) {
+            return Err((super::written::BUILT, at));
         }
         if self.windows
             && [".ps1", ".bat", ".cmd"]

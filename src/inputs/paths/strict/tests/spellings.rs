@@ -5,6 +5,7 @@ use super::{moves, refused};
 
 const WROTE: &str = "a command after a copy, link, move, download or extracted archive";
 const INLINE: &str = "a command after an inline program";
+const RUNS: &str = "an inline program, which may run a script";
 const CONFIG: &str = "in a directory that configures a program";
 
 #[test]
@@ -25,16 +26,16 @@ fn a_write_is_read_behind_any_spelling() {
         ("sh -c 'echo x > gen.sh'\nmake", "a write to a file"),
         ("sh -c 'cp a .cargo/config.toml'", CONFIG),
         ("sed -Ei s/a/b/ Makefile\nmake", INLINE),
-        ("sed -n 'w gen.sh' in.txt\nmake", INLINE),
+        ("sed -n 'w gen.sh' in.txt\nmake", RUNS),
         ("awk 'BEGIN { print 1 > \"gen.sh\" }'\nmake", INLINE),
-        ("perl -lne 'print' in.txt\nmake", INLINE),
-        ("perl -Ilib -pi -e s/a/b/ Makefile\nmake", INLINE),
-        ("ruby -e 'File.write(\"gen.sh\", 1)'\nmake", INLINE),
-        ("python3 -c 'open(\"gen.sh\", \"w\")'\nmake", INLINE),
-        ("python -Bc pass\nmake", INLINE),
-        ("node -e 1\nmake", INLINE),
-        ("node -r ./tools/x.js --eval 1\nmake", INLINE),
-        ("php -r 1\nmake", INLINE),
+        ("perl -lne 'print' in.txt\nmake", RUNS),
+        ("perl -Ilib -pi -e s/a/b/ Makefile\nmake", RUNS),
+        ("ruby -e 'File.write(\"gen.sh\", 1)'\nmake", RUNS),
+        ("python3 -c 'open(\"gen.sh\", \"w\")'\nmake", RUNS),
+        ("python -Bc pass\nmake", RUNS),
+        ("node -e 1\nmake", RUNS),
+        ("node -r ./tools/x.js --eval 1\nmake", RUNS),
+        ("php -r 1\nmake", RUNS),
         ("sort -o gen.sh in.txt\nmake", "a write to a file"),
         ("sort -uo gen.sh in.txt\nmake", "a write to a file"),
         ("sort --out=gen.sh in.txt\nmake", "a write to a file"),
@@ -49,12 +50,12 @@ fn a_write_is_read_behind_any_spelling() {
         ("echo \"$(sed -i s/a/b/ Makefile)\"\nmake", INLINE),
         ("out=`tee gen.sh < in.txt`\nmake", "a write to a file"),
         ("out=$(printf x > gen.sh)\nmake", "a write to a file"),
-        ("out=$(sh -c 'cp a b')\nmake", "a write to a file"),
+        ("out=$(sh -c 'cp a b')\nmake", WROTE),
         (
             "out=$(echo $(python3 -c 'open(1)'))\nmake",
             "a command substitution",
         ),
-        ("out=$(python3 -c pass)\nmake", INLINE),
+        ("out=$(python3 -c pass)\nmake", RUNS),
         ("out=$(cp a .git/hooks/pre-commit)", CONFIG),
         ("out=$(make gen >& gen.sh)\nmake", "a write to a file"),
         (
@@ -113,8 +114,8 @@ fn common_commands_are_still_read() {
         "sort names.txt | uniq -c\nmake",
         "sort -k 2 names.txt\nmake",
         "sleep 30 &\nmake 2>&1 | tee server.log",
-        "sleep 30 &\necho started > run.log\nmake",
-        "echo started > run.log\necho \"$(date)\"\nmake",
+        "sleep 30 &\necho started > run.log\ncargo build",
+        "echo started > run.log\necho \"$(date)\"\ncargo build",
         "PERL5OPT=-Mstrict perl tools/run.pl",
         "V=$(cat VERSION)\nmake",
         "V=$(git describe --tags | cut -c2-)\nmake",

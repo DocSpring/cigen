@@ -3,6 +3,9 @@
 //! ([`GIT_SAFE_KEYS`]), and before the subcommand only options that change nothing about what
 //! git reads ([`GIT_OPTIONS`]) may stand.
 
+mod config;
+mod subcommands;
+
 use super::lex::Word;
 use super::{Parser, Refusal};
 
@@ -40,12 +43,6 @@ const GIT_SAFE_KEYS: &[&str] = &[
     "advice.detachedhead",
 ];
 
-/// What `git config` does with its arguments: reads, or writes the key it names.
-enum GitConfig {
-    Reads,
-    Writes(String),
-}
-
 impl Parser<'_> {
     /// Whether a `git` command writes files: `git config` that sets a key, any subcommand that
     /// changes the work tree (checkout, clone, apply and the rest, which can bring in a script
@@ -79,10 +76,15 @@ impl Parser<'_> {
             return Ok(false);
         };
         let rest = &args[index + 1..];
+        subcommands::check(subcommand, rest, at)?;
+        if subcommands::writes_output(subcommand, rest) {
+            return Ok(true);
+        }
         Ok(match subcommand {
-            "config" => match git_config(rest) {
-                GitConfig::Reads => false,
-                GitConfig::Writes(key) => {
+            "config" => match config::read(rest) {
+                None => return Err(("a `git config` option cigen doesn't read", at)),
+                Some(config::GitConfig::Reads) => false,
+                Some(config::GitConfig::Writes(key)) => {
                     check_git_key(&key, at)?;
                     false
                 }
@@ -109,43 +111,5 @@ fn check_git_key(setting: &str, at: usize) -> Result<(), Refusal> {
             "a git setting that may run a program (`core.hooksPath`, `alias.*`, a pager)",
             at,
         ))
-    }
-}
-
-/// What `git config` with `args` does. Its newer subcommands (`get`, `list`, `set`, `unset`)
-/// and its older options (`--get`, `--list`, `--unset`) both; with neither, one name reads it
-/// and a name and a value set it.
-fn git_config(args: &[Word]) -> GitConfig {
-    let mut positional = Vec::new();
-    let mut reads = false;
-    let mut writes = false;
-    let mut iter = args.iter().map(|word| word.text.as_str());
-    while let Some(text) = iter.next() {
-        match text {
-            "--get" | "--get-all" | "--get-regexp" | "--get-urlmatch" | "--list" | "-l"
-            | "--get-color" | "--get-colorbool" => reads = true,
-            "--unset" | "--unset-all" | "--add" | "--replace-all" | "--remove-section"
-            | "--rename-section" | "-e" | "--edit" => writes = true,
-            "-f" | "--file" | "--blob" | "--type" | "--default" | "--comment" | "--value" => {
-                iter.next();
-            }
-            text if text.starts_with('-') => {}
-            text => positional.push(text),
-        }
-    }
-    match positional.first().copied() {
-        Some("get" | "list") => return GitConfig::Reads,
-        Some("set" | "unset" | "rename-section" | "remove-section" | "edit") => {
-            return GitConfig::Writes(positional.get(1).copied().unwrap_or("").to_string());
-        }
-        _ => {}
-    }
-    if reads && !writes {
-        return GitConfig::Reads;
-    }
-    if writes || positional.len() > 1 {
-        GitConfig::Writes(positional.first().copied().unwrap_or("").to_string())
-    } else {
-        GitConfig::Reads
     }
 }

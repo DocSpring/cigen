@@ -1615,16 +1615,49 @@ What the code does today, checked against the code in December 2026. Where cigen
    (`strict/written.rs`: an allow-list by extension, so `$RUNNER_TEMP`, `/tmp`, home, scripts and every config file
    count; loops and functions are read again with their writes known, and a function defined before a write isn't
    called after it; after a log or report, a substitution only when it names that file) or after a copy, link, move,
-   download, extraction, `sort -o`, `uniq IN OUT`, work-tree git command or inline program (`sed`, `awk`, `perl -e`,
-   `python -c` and their kin, which cigen doesn't read and which can write a file: `strict/writers.rs`), any of those
-   naming `.git`, `.cargo`, `.bundle`, `.config` or `.husky`, each read by the program the command runs whatever its
-   spelling (a path, a wrapper such as `env` or `sudo`, the text of `sh -c` or of a command substitution:
-   `strict/unwrap.rs`; a wrapper's option cigen doesn't read is refused), a `git config` or `git -c` key outside a short
-   list that runs nothing (`core.hooksPath`, aliases, pagers), a git option before the subcommand outside a short list
-   (`--git-dir`, `--exec-path`, `--namespace`: `strict/git.rs`), a write to anything but a log while a background
-   command may still run, a
-   program that runs what it's
-   given (`sort --co…`, GNU's abbreviations of `--compress-program`, `find -exec`, `-execdir`, `-ok` or `-okdir`,
+   download, extraction, `sort -o`, `uniq IN OUT`, `shuf -o`, `iconv -o`, `find -fprint`, `openssl -out`, `split`,
+   `cpio`, a compressor without `-c`, `python -m zipfile`, work-tree git command or inline program that writes
+   (`sed -i`, `awk` with a `>`: `strict/writers.rs`), any of those naming `.git`, `.cargo`, `.bundle`, `.config` or
+   `.husky`, each read by the program the command runs whatever its spelling (a path, a wrapper such as `env` or `sudo`:
+   `strict/unwrap.rs`; a wrapper's option cigen doesn't read is refused), the same for each program named among the
+   arguments of a command not known to run none of them (`flock lock cp …`, `taskset -c 0 git config …`,
+   `bundle exec cp …`, a quoted name read unquoted; a package manager is trusted only when its first word that isn't an
+   option is a subcommand on its own table, matched exactly, and no word is `exec`, `run`, `x` or `dlx`, so `npm exe`,
+   `bundle e`, `pnpm --silent exec` and `corepack pnpm exec` count, and a build tool's words are targets:
+   `strict/wrapped/managers.rs`, which also refuses `cmake -E` but for commands that run nothing, go's `-exec`,
+   `-toolexec` and `-vettool`, cargo's `--config`, a gh shell alias (`--shell`, an expansion starting `!`,
+   `gh alias import`), maven's `exec:` goals, apt's `-c` and an `-o` outside a short list in any case (`--Option`),
+   npm's `--script-shell`, `--node-options`, `--userconfig` and `--globalconfig`, abbreviated too (`--node-opt=`), and
+   `npm config set` of a key outside a short list (the command read as npm reads it: `c`, or a prefix such as `conf`,
+   after any option's value), helm's `--post-renderer` and pacman's `--hookdir`, while `bun exec` is read as a shell's
+   text; a function named like a writer is checked as the writer too, and functions defined in nested text stay there),
+   and for text another shell runs (`sh -c`, `flock -c`, `script -c`,
+   `--command=`, a command substitution in any word, a `for` list or a `case` word included), which the same grammar
+   reads as a script of its
+   own with the step's state (`record_text` in `strict/writers.rs`), so every rule here applies there too; an inline
+   program cigen can't read positively (`strict/inline.rs`: a `sed` script of filter commands, an `awk` program with no
+   `system`, pipe or `@`, and a `python -c`, `ruby -e` or `node -p`/`-e` that is one print of literals and names are
+   read with no option after the code; any other, `perl -e`, `php -r`, a versioned name (`ruby3.3`), `osascript -e`,
+   `tsx -e`, `Rscript -e`, `lua -e` and PowerShell's `-Command` included, may run a script cigen never sees), a
+   database client's option or SQL outside a short list (`strict/wrapped/sql.rs`: no backslash, no line starting with
+   `.`, no `COPY`, `PROGRAM`, `system`, `pager`, `tee`, `source`, `OUTFILE`, `edit`, `writefile`, and only common
+   options in full, so `psql -f`, `psql -o` and `sqlite3 -init` are refused; mysql's `-p` takes no separate value), an
+   option of tar, rsync, ssh, scp or sftp outside a list (`strict/writers/options.rs`: `--to-command`,
+   `--checkpoint-action`, `-I`, `rsync -e` but `ssh`, ssh's options after the host too, an `-o` key outside a short
+   list, `-F`, `-I`, `scp -S`, `-D`, `sftp -b`), a wrapper's long option abbreviated or outside its list
+   (`env --split-string=`, `sudo -s`, `-i`, `-D`), a git subcommand outside a list (`strict/git/subcommands.rs`:
+   `difftool`, `filter-branch`, an alias) or an option of one that runs a program (`rebase -x`, `bisect run`, `grep -O`,
+   `archive --exec`, `push --receive-pack`, `submodule foreach`, a long option git would take for one, abbreviated:
+   `--templ=`), a `git config` option outside its own table (each resolved, abbreviations and the value it takes
+   included, so `--comm get` is `--comment get`), a `git config` or `git -c` key outside a short list that runs nothing
+   (`core.hooksPath`, aliases, pagers), and the same keys in `git clone -c`/`--config`, a `--template` for clone or
+   init, and `--upload-pack` (`-u` for clone, `--exec` for `ls-remote`), a git option before the subcommand outside a
+   short list (`--git-dir`, `--exec-path`, `--namespace`: `strict/git.rs`), a build tool (`make`, `cmake`, `ninja`,
+   `just`, `task`, `rake`, behind a wrapper or a path too) after any write, a log included, since a committed build file
+   may include it, a write to anything but a log while a background command may still run, a program that runs what it's
+   given (`sort --co…`,
+   GNU's abbreviations of
+   `--compress-program`, `find -exec`, `-execdir`, `-ok` or `-okdir`,
    `run-parts`, `parallel`, and any `xargs` but `xargs [-0] [-r] [-n N] rustfmt`, each wherever it stands in a command,
    so behind a wrapper too), a function named like a command cigen trusts (`cat() { xargs sh; }`, `xargs() { sh; }`, or
    any program on the allow-list), arithmetic on a value cigen can't see (`[[` with `-eq` and its kin or `-v`,
@@ -1937,24 +1970,22 @@ What the code does today, checked against the code in December 2026. Where cigen
     needs). It runs on every push, as `cigen replay` counts it. `GITHUB_ARTIFACT_FROM_SKIPPING_JOB` warns. Let the
     planner plan the producer, or name it in `needs`.
 52. The strict reader refuses a variable that names a config directory or module in the checkout only for the variables
-    it lists (`XDG_CONFIG_HOME`, `PYTEST_PLUGINS`, `NPM_CONFIG_*` and the rest in `strict/wrappers.rs`): one it doesn't
+    it lists (`XDG_CONFIG_HOME`, `PYTEST_PLUGINS`, `NPM_CONFIG_USERCONFIG`, `NPM_CONFIG_GLOBALCONFIG` and the rest in
+    `strict/wrappers/kinds.rs`, which refuses any other `NPM_CONFIG_*` outside a short list): one it doesn't
     list may still point a program at a committed directory, which it reads without cigen hashing it. Refusing any
     value that starts with a tracked path needs the file list, which the strict reader doesn't have. The other way,
     some common settings make a job always run though they run nothing from the checkout:
     `NODE_OPTIONS="--require ts-node/register"`, `RUBYOPT=-rbundler/setup`, `CC="ccache gcc"`,
     `tee "$RUNNER_TEMP/x.log"` and any write outside the project, and `export PATH="$HOME/.cargo/bin:$PATH"`.
     Reading a script stays best-effort, and the declared `inputs` are the contract. Routes still open in the write
-    rules, found by the fourth review: a command substitution in a `for` list or a
-    `case` word isn't read; inside a command substitution or `sh -c` text the program is found by splitting at
-    blanks, so `\cp`, `c"p"`, a leading redirection, a function, `xargs cp` or `builtin command cp` hides it;
-    wrappers not on the list (`flock`, `taskset`, `chrt`, `script -c`); `git clone -c core.hooksPath=…` and
-    `git clone --template=…` (only options before the subcommand are checked); a written log named joined to an
-    option (`make -frules.txt`) or included by a committed Makefile; and writers not on the list (`gzip -d`, `xz -d`,
-    `bsdtar`, `find -fprint`, `shuf -o`, `split`, `iconv -o`, `openssl -out`, `cpio`, `python -m zipfile`). Each
-    skips as it does on `main`. Other routes
-    still open: a program
-    written in a step's arguments (`python -c`, `perl -e`, `awk`, `sed`) isn't read, so a file it opens or runs isn't
-    hashed (cigen only knows it may write one, and refuses a command after it); a committed symbolic link named like
+    rules: a package manager is trusted with a subcommand on its table in `strict/wrapped/managers.rs`, and its
+    configuration may still run a program (an `.npmrc`'s `script-shell`, a `bunfig.toml` preload, a kubeconfig's
+    `exec`), as a build tool's words are targets in files the job declares; a program that runs a command line given as
+    one
+    word (`hyperfine '…'`, `watch '…'`, `tmux new '…'`, `nix-shell --run '…'`) and
+    `python -m pkg.mod` running a module from the checkout aren't read; a build tool outside the list after a write
+    (`npm run`, `cargo`, `meson`, `scons`) isn't refused (all three in #404); a program written in a file the step names
+    (`mysql < file.sql`) isn't read; a committed symbolic link named like
     a log (`ci.log` pointing at `Makefile`) takes a write the reader counts as a log; any program cigen doesn't know
     as a writer (a build tool, a project script) can write a file a later command runs; and a write in one step is
     not known to the next. `scripts/corpus` measures what a change to the reader costs over checkouts of real

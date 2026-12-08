@@ -290,7 +290,7 @@ jobs:
           echo 'export PGDATABASE=postgres' >> "$BASH_ENV"
           echo 'export DATABASE_URL=postgres://postgres:postgres@127.0.0.1:5432/postgres' >> "$BASH_ENV"
     - run:
-        command: psql -f src/schema.sql
+        command: psql -v ON_ERROR_STOP=1 -c 'create table users (id serial primary key)'
     - run:
         name: Mark job passed for cigen_gate
         command: |
@@ -417,7 +417,7 @@ jobs:
           echo 'export PGDATABASE=postgres' >> "$BASH_ENV"
           echo 'export DATABASE_URL=postgres://postgres:postgres@127.0.0.1:5432/postgres' >> "$BASH_ENV"
     - run:
-        command: psql -f src/schema.sql
+        command: psql -v ON_ERROR_STOP=1 -c 'create table users (id serial primary key)'
     - run:
         name: Mark job passed for cigen_gate
         command: |
