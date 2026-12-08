@@ -81,7 +81,6 @@ reasons! {
     CommandBuiltin => "a command run through `command`",
     SubstitutionAfterWrite => "a command substitution after a write",
     Substitution => "a command substitution cigen can't read",
-    SubstitutionUnseen => "a command substitution holding a value cigen can't see",
     CommandWord => "a command word cigen can't read",
     Coprocess => "a coprocess",
     ConfigDirectory => "a copy, link, move or edit in a directory that configures a program (`.git`, `.cargo`)",

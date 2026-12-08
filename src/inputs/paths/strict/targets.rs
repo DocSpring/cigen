@@ -21,6 +21,27 @@ fn normalised(path: &str) -> Option<String> {
 }
 
 /// Whether `text` has nothing left to expand or match.
+/// `text` with each `${{ … }}` in it a placeholder token.
+fn tokens_replaced(text: &str) -> String {
+    let mut out = String::new();
+    let mut rest = text;
+    while let Some(start) = rest.find("${{") {
+        out.push_str(&rest[..start]);
+        match rest[start..].find("}}") {
+            Some(end) => {
+                out.push_str("token");
+                rest = &rest[start + end + 2..];
+            }
+            None => {
+                rest = &rest[start..];
+                break;
+            }
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
 fn plain(text: &str) -> bool {
     !text.contains(['$', '`', '*', '?', '[', '{', '~', '\\'])
 }
@@ -44,6 +65,11 @@ impl Parser<'_> {
     /// target: one cigen can't see, or an absolute or home path where a program may look for
     /// itself or its configuration (`/home/runner/.cargo/bin/rustfmt`, `~/.gitconfig`).
     pub(super) fn named(&self, word: &Word, text: &str) -> Option<String> {
+        // An expression whose value is a plain token (`${{ github.run_id }}`) holds no `/` and is
+        // never `.` or `..`, so it names a file in the directory it stands in (#431).
+        let tokens = super::expansions::token_only(word).then(|| tokens_replaced(text));
+        let expands = word.expands && tokens.is_none();
+        let text = tokens.as_deref().unwrap_or(text);
         let text = text.trim_matches(['"', '\'']);
         // `/etc/apt/./apt.conf.d/x`, `/etc//apt/…` and `..` name the file they lead to.
         let absolute = text
@@ -87,10 +113,10 @@ impl Parser<'_> {
                 .flatten()
                 .map(|rest| format!("{temp}{rest}"));
         }
-        if let Some(path) = super::system::listed(text).filter(|_| !word.expands && plain(text)) {
+        if let Some(path) = super::system::listed(text).filter(|_| !expands && plain(text)) {
             return Some(path);
         }
-        if word.expands || text.starts_with('/') || !plain(text) {
+        if expands || text.starts_with('/') || !plain(text) {
             return None;
         }
         normalised(text)

@@ -53,7 +53,7 @@ fn a_write_is_read_behind_any_spelling() {
         ("out=$(sh -c 'cp a b')\nmake", WROTE),
         (
             "out=$(echo $(python3 -c 'open(1)'))\nmake",
-            "a command substitution",
+            "an inline program",
         ),
         ("out=$(python3 -c pass)\nmake", RUNS),
         ("out=$(cp a .git/hooks/pre-commit)", CONFIG),

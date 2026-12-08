@@ -9,6 +9,30 @@ const ROOT_ATOMS: &[&str] = &[
     "`git rev-parse --show-toplevel`",
 ];
 
+/// Expressions whose value is a plain token: digits, a commit's hex, a job's id or the runner's
+/// OS and architecture. GitHub puts an expression's text into the script before the shell reads
+/// it, so only one whose value can hold no quote, blank, `/` or `$` may stand, read as a value
+/// cigen can't see, like a variable (#431).
+const TOKEN_EXPRESSIONS: &[&str] = &[
+    "github.run_id",
+    "github.run_number",
+    "github.run_attempt",
+    "github.sha",
+    "github.job",
+    "github.event_name",
+    "job.check_run_id",
+    "runner.os",
+    "runner.arch",
+];
+
+/// Whether the expression `name` (`job.check_run_id`, inside `${{ }}`) has a plain token for a
+/// value.
+pub(in crate::inputs::paths::strict) fn token_expression(name: &str) -> bool {
+    TOKEN_EXPRESSIONS
+        .iter()
+        .any(|token| name.eq_ignore_ascii_case(token))
+}
+
 impl Lexer<'_> {
     /// An expansion at a `$` or backtick, copied into `text` as written: a plain parameter
     /// (`$NAME`, `${NAME}`, `$?`), a default (`${NAME:-word}`, `${NAME-word}`, with a literal
@@ -29,7 +53,8 @@ impl Lexer<'_> {
             };
             // A matrix value cigen knows is put in before the grammar reads the step
             // (`steps::matrix`); any expression left is a value it doesn't.
-            if !inner[..end].trim().eq_ignore_ascii_case("github.workspace") {
+            let name = inner[..end].trim();
+            if !name.eq_ignore_ascii_case("github.workspace") && !token_expression(name) {
                 return Err((Why::Expression, here));
             }
             let length = "${{".len() + end + "}}".len();

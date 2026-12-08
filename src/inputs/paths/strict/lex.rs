@@ -190,6 +190,7 @@ impl Lexer<'_> {
 
 mod brace;
 mod expansion;
+pub(super) use expansion::token_expression;
 mod redirect;
 mod word;
 

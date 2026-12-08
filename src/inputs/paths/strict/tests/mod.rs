@@ -103,12 +103,10 @@ fn refuses_what_it_doesnt_read() {
         ),
         ("cd a; sh \"$D\"/build.sh", "a path built from a variable"),
         ("cd a; cat x/$(echo y)", "a path built from a variable"),
-        ("cd a; X=$(cat ./$D/f)", "a command substitution holding"),
-        (
-            "cd a; echo \"$(cat $D/f)\"",
-            "a command substitution holding",
-        ),
-        ("cd a; cat `cat ${D}/f`", "a command substitution holding"),
+        // A substitution's commands are read as the step's own.
+        ("cd a; X=$(cat ./$D/f)", "a path built from a variable"),
+        ("cd a; echo \"$(cat $D/f)\"", "a path built from a variable"),
+        ("cd a; cat `cat ${D}/f`", "a path built from a variable"),
         ("cd a; cat < \"$D/f\"", "a path built from a variable"),
         (
             "cd a; while read -r x; do :; done < $D/f",
@@ -116,7 +114,7 @@ fn refuses_what_it_doesnt_read() {
         ),
         (
             "cd a; echo x > \"$(cat $D/f)\"",
-            "a command substitution holding",
+            "a path built from a variable",
         ),
         ("cd a; cat <<< x", "a here-string"),
         ("cd a; diff <(ls) b", "a process substitution"),
@@ -186,6 +184,7 @@ mod review350_etc;
 mod review401;
 mod review401b;
 mod review401c;
+mod review431;
 mod review8;
 mod spellings;
 mod windows;
