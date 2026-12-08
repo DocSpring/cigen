@@ -789,6 +789,23 @@ What the code does today, checked against the code in December 2026. Where cigen
     package manager, the Python that runs and the lockfile, and saves after `uv cache prune --ci` only under a
     recording event (`cigen::github_events`); setup-python's and setup-uv's own caches stay off
     (`integration_tests/module_python`, `tests/module_python.rs`, `tests/module_python_versions.rs`).
+  - `go` (unreleased, on main; GitHub only; #448): Go from `actions/setup-go` pinned to a commit, with its own cache
+    off; `go mod download` (`install`); and `GOMODCACHE` and `GOCACHE` cached together. Go's version comes from
+    `version:`, else `.go-version` in `path` or the nearest folder above it, else the `toolchain` line, else the `go`
+    line, of `go.work` when one is in `path` or above it (workspace mode), otherwise of `go.mod`
+    (`src/modules/go/version.rs`, `gomod.rs`). setup-go sets `GOTOOLCHAIN=local`, so a version older than the
+    manifest's `go` line is refused at load. A line (`1.23`, `1.23.x`) floats (`src/hashing/floating/go.rs`): the hash
+    resolves it to the newest stable release in `https://go.dev/dl/?mode=json&include=all` (`CIGEN_GO_RELEASES_URL`, a
+    whole URL, through `fetch::fetch_url`), the planner records it under `go:<spec>`, and setup-go installs it (output
+    `go_release_<digest>`, with `go-version-file` only when that's empty). Replay hashes it by name (the list has no
+    dates); prereleases are refused. Inputs: `go.mod` and `go.sum` in `path`; `go.work`, `go.work.sum` and
+    `.go-version` in `path` and above; and the `go.mod` and `go.sum` of each `use` folder and local `replace` target
+    of `go.work` and the main modules (one outside the repository is an error); never their `.go` files or `vendor/`.
+    The cache key covers the OS, architecture, the Go that runs and the `go.sum` files (`path`'s, `go.work.sum` and
+    the workspace modules'); unlike python's, the save is an `after` step, since `GOCACHE` fills only while the job's
+    own steps build, on a miss, on success and only under a recording event (`integration_tests/module_go`,
+    `tests/module_go.rs`, `tests/module_go_versions.rs`; mockci can't cache `$RUNNER_TEMP`, so the end-to-end tests
+    run with `cache: false` and the unit tests check the cache steps).
 - **Job graph** (`src/orchestrator/dag.rs`): dependency resolution and matrix expansion, with job names both providers
   accept (`src/orchestrator/job_names.rs`). Each instance of a cigen `matrix:` job gets its entry's values wherever the
   job says `${{ matrix.<key> }}` (steps, module parameters, `image`, `env`, `inputs`, `services`, provider

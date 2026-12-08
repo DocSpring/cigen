@@ -14,6 +14,7 @@ pub mod case_folding;
 pub mod circleci;
 pub mod doc_examples;
 pub mod fixture_repo;
+pub mod go;
 pub mod node_floating;
 pub mod pass_store;
 pub mod plan_reasons;

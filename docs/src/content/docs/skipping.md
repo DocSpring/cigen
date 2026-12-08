@@ -629,6 +629,11 @@ job.
 - On CircleCI, Node comes from the job's image, which must be tagged with an exact version the pin takes in
   (`cimg/node:22.12.0`); the image is in the hash, so a new tag reruns the job and Node isn't fetched.
 
+The [`go` module](/docs/modules/#the-go-module) (unreleased, on main) resolves a Go line (`go 1.23` in `go.mod`,
+`1.23` in `.go-version`) the same way, as the newest stable release in `https://go.dev/dl/?mode=json&include=all`, and
+setup-go installs that release. A release (`1.23.4`) isn't fetched, a failed fetch runs the job, and
+`CIGEN_GO_RELEASES_URL` points at another copy of the list.
+
 ## Moving image tags
 
 An image named by a tag (`rust:latest`, `postgres:17`, `cimg/base:current`) can move to a new image while the config

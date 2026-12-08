@@ -1,0 +1,32 @@
+---
+name: go
+description: Set up Go and download a project's modules in a cigen job with `modules: [go]`. Use when a cigen job runs go build, go test, go vet or golangci-lint, instead of writing setup-go, download and cache steps by hand.
+---
+
+# The `go` module
+
+Add `go` to the job's `modules:` instead of writing setup and cache steps:
+
+```yaml
+jobs:
+  test:
+    image: ubuntu-latest
+    modules:
+      - go
+    inputs: ['**/*.go']
+    steps:
+      - run: go test ./...
+```
+
+- GitHub Actions only, for now.
+- Pin Go in `go.mod` (the `toolchain` line, else the `go` line) or in `.go-version`, rather than with `version:`. A
+  line (`go 1.23`) is fine: cigen resolves it to the newest release it takes in, and a new release reruns the job.
+- A `.go-version` wins over `go.mod`, and must not be older than `go.mod`'s `go` line.
+- Don't add a `go mod download` step; set `install: false` for a job that shouldn't download the modules.
+- For a module that isn't at the repository root, set `path:` to its directory. A `go.work` in `path` or above it is
+  read as the go command reads it.
+- Don't add `go.mod`, `go.sum`, `go.work`, `go.work.sum` or `.go-version` to `inputs`: the module adds them, and those
+  of the modules `go.work` uses and local `replace` targets. Declare the job's sources.
+- Don't write `uses: actions/setup-go` or an `actions/cache` step for `GOMODCACHE` or `GOCACHE` beside the module.
+
+Parameters: `version`, `install`, `cache`, `path`. An unknown parameter is an error that names the closest one.

@@ -55,6 +55,14 @@ fn baseline(
             "cimg/ruby:3.4.1",
         ),
         "services" => (&[], "{postgres: \"17\"}", "cimg/ruby:3.4.1"),
+        "go" => (
+            &[
+                ("go.mod", "module example.com/app\n\ngo 1.23.0\n"),
+                ("go.sum", ""),
+            ],
+            "{}",
+            "ubuntu-latest",
+        ),
         "python" => (
             &[
                 (

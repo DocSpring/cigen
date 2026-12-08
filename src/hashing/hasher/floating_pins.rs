@@ -36,7 +36,7 @@ impl JobHasher<'_, '_> {
                 own_rust_channels.insert(pin.rust_toolchain(), resolution.value.clone());
             }
             if let Some(release) = &resolution.release {
-                // Node's by version alone, as older hash steps read them; Python's and uv's
+                // Node's by version alone, as older hash steps read them; Python's, uv's and Go's
                 // under their toolchain (`python:3.12`).
                 let key = if pin.toolchain == "node" {
                     pin.channel.clone()

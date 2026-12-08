@@ -159,6 +159,7 @@
         {
           "type": "string",
           "enum": [
+            "go",
             "kache",
             "node",
             "playwright",
@@ -171,6 +172,28 @@
         {
           "type": "object",
           "properties": {
+            "go": {
+              "description": "Installs Go, downloads the modules and caches the module and build caches.",
+              "type": [
+                "object",
+                "null"
+              ],
+              "properties": {
+                "cache": {
+                  "description": "cache the module cache (`GOMODCACHE`) and the build cache (`GOCACHE`) (default: `true`)"
+                },
+                "install": {
+                  "description": "download the modules (`go mod download`) (default: `true`)"
+                },
+                "path": {
+                  "description": "the directory holding `go.mod` (default: `.`)"
+                },
+                "version": {
+                  "description": "a Go release (`1.23.4`) or a line (`1.23`, `1.23.x`) (default: what `.go-version` in `path` or the nearest folder above it says, else the `toolchain` line of `go.work` or `go.mod`, else its `go` line)"
+                }
+              },
+              "additionalProperties": false
+            },
             "kache": {
               "description": "Caches the job's Rust compiles with kache, saved only on one branch, so a cold or broken cache only costs time.",
               "type": [

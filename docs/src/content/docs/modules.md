@@ -604,6 +604,60 @@ metadata of `uv.lock`'s path dependencies. Prereleases, PyPy and free-threaded b
 Its full reference is
 [`src/modules/python/README.md`](https://github.com/DocSpring/cigen/blob/main/src/modules/python/README.md).
 
+## The `go` module
+
+> Unreleased, on main.
+
+Installs Go at the version the project pins, downloads its modules (`go mod download`), and caches the module and build
+caches. GitHub Actions only, for now. For a module with this `go.mod`:
+
+```text title="go.mod"
+module example.com/app
+
+go 1.23
+```
+
+a job lists it in `modules:`:
+
+```yaml
+# cigen.yml
+provider: github
+
+workflows:
+  ci:
+    jobs:
+      test:
+        modules:
+          - go
+        inputs: ['**/*.go']
+        steps:
+          - run: go test ./...
+```
+
+| Parameter | Default                                                                                                                                  | Meaning                                                               |
+| --------- | ---------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| `version` | what `.go-version` in `path` or the nearest folder above it says, else the `toolchain` line of `go.work` or `go.mod`, else its `go` line | a Go release (`1.23.4`) or a line (`1.23`, `1.23.x`)                  |
+| `install` | `true`                                                                                                                                   | download the modules (`go mod download`)                              |
+| `cache`   | `true`                                                                                                                                   | cache the module cache (`GOMODCACHE`) and the build cache (`GOCACHE`) |
+| `path`    | `.`                                                                                                                                      | the directory holding `go.mod`                                        |
+
+It uses `actions/setup-go`, pinned to a commit. The version comes from `version:`, else `.go-version`, else the
+`toolchain` line, else the `go` line, of `go.work` when the go command finds one from `path`, otherwise of `go.mod`.
+`.go-version` wins because it names the Go to build with, while the `go` line names the oldest Go that may build the
+module. setup-go sets `GOTOOLCHAIN=local`, so a version older than the `go` line would fail every build: cigen refuses
+it when it loads the job. A line (`go 1.23`, `1.23.x`) is hashed as the newest stable release it takes in, from Go's
+release list at `go.dev/dl`, and the job installs that release, so a new release reruns the job (see
+[floating toolchains](/docs/skipping/#floating-toolchains)). A release (`go 1.23.4`, `toolchain go1.23.4`) doesn't
+float, and prereleases are refused for now.
+
+`GOMODCACHE` and `GOCACHE` are cached together, keyed by the OS, the architecture, the Go that runs and the `go.sum`
+files, with setup-go's own cache off. The build cache only fills while the job's own steps build and test, so the
+module saves after them, when the restore missed and the steps passed, and only under a trigger that runs its own ref's
+code. `go.mod` and `go.sum` in `path`, and `go.work`, `go.work.sum` and `.go-version` in `path` and each folder above
+it, are inputs, with the `go.mod` and `go.sum` of each module `go.work` uses and each local `replace` target. Their
+`.go` files aren't: declare them in `inputs`. Its full reference is
+[`src/modules/go/README.md`](https://github.com/DocSpring/cigen/blob/main/src/modules/go/README.md).
+
 ## More modules
 
 An S3-compatible store comes next. The
