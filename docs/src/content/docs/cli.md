@@ -105,57 +105,59 @@ option, a missing argument) isn't JSON: it exits 2 with the usage error on stder
 
 `code` is a stable name to match on: a code never changes meaning once released; new ones may be added.
 
-| Code                       | What it means                                                                                                                                                                            |
-| -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `config_not_found`         | No config at the path given, or none in the project                                                                                                                                      |
-| `config_shadowed`          | A config outside the project (`--base-dir`) where the project has its own config at the path the generated `cigen hash` steps read, so CI would hash with that one (unreleased, on main) |
-| `both_layouts`             | Both a `cigen.yml` and a `.cigen/` directory                                                                                                                                             |
-| `unreadable`               | A config file or directory that can't be read                                                                                                                                            |
-| `invalid_yaml`             | A file that isn't valid YAML                                                                                                                                                             |
-| `matrix_value_rewritten`   | A matrix value YAML would read as something other than what's written                                                                                                                    |
-| `not_a_mapping`            | A file or key that must be a mapping and isn't                                                                                                                                           |
-| `non_string_key`           | A key or name that isn't a string                                                                                                                                                        |
-| `invalid_file_name`        | A file name that isn't valid UTF-8, or a config path a generated shell command can't name                                                                                                |
-| `defined_twice`            | The same key, or job id, defined in two places                                                                                                                                           |
-| `missing_config_file`      | A `.cigen/` directory with no `config.yml`                                                                                                                                               |
-| `unknown_key`              | A key cigen doesn't know, usually with the key it may be                                                                                                                                 |
-| `invalid_value`            | A value of the wrong type or form                                                                                                                                                        |
-| `no_provider`              | No CI provider configured                                                                                                                                                                |
-| `unknown_provider`         | A provider cigen doesn't have                                                                                                                                                            |
-| `reserved_name`            | A job id starting with `cigen_`, which cigen keeps for its own jobs                                                                                                                      |
-| `unknown_job`              | A job that isn't defined                                                                                                                                                                 |
-| `no_jobs`                  | The config defines no jobs                                                                                                                                                               |
-| `needs_itself`             | A job that needs itself                                                                                                                                                                  |
-| `unknown_need`             | A job that needs a job that isn't defined                                                                                                                                                |
-| `needs_and_after`          | A job named in both a job's `needs` and its `after`                                                                                                                                      |
-| `after_consumed`           | A job that takes something from a job in its `after`, or names `cigen_install` there                                                                                                     |
-| `after_approval`           | A CircleCI approval upstream of a job's `after` job that the job doesn't need itself                                                                                                     |
-| `matrix_and_strategy`      | A job with both a cigen `matrix:` and a GitHub `strategy`                                                                                                                                |
-| `invalid_condition`        | A workflow condition with no kind, or an empty expression                                                                                                                                |
-| `unsupported_condition`    | A workflow condition its provider can't evaluate                                                                                                                                         |
-| `invalid_input`            | An `input_groups` entry or a job's input pattern that isn't valid                                                                                                                        |
-| `unknown_input_group`      | A job input naming an `@group` that isn't defined                                                                                                                                        |
-| `insecure_pass_store`      | A `pass_store` URL or S3 endpoint that can't carry the run's token or keys                                                                                                               |
-| `invalid_pass_store`       | A `pass_store` without exactly one of `url` and `s3`, or an `s3` setting that isn't valid                                                                                                |
-| `unused_pass_store`        | A `pass_store` no workflow uses                                                                                                                                                          |
-| `no_planner`               | `skip: planner` where there's no planner                                                                                                                                                 |
-| `invalid_planner_runner`   | A `planner: { runs_on }` the planner can't run on (Windows, macOS, an expression, an image)                                                                                              |
-| `unused_planner`           | A `planner:` no workflow uses                                                                                                                                                            |
-| `unused_act`               | An `act:` in a config that generates no GitHub Actions workflow                                                                                                                          |
-| `invalid_workflow_runner`  | A workflow `runs_on` that names a container image, or that GitHub Actions doesn't run                                                                                                    |
-| `invalid_triggers`         | A workflow `triggers:` with a bad pattern or cron, set with a GitHub `on:`, or on CircleCI                                                                                               |
-| `unknown_module`           | A module that isn't in the registry                                                                                                                                                      |
-| `unknown_module_parameter` | A module parameter the module doesn't take                                                                                                                                               |
-| `invalid_module`           | A module whose parameters, project files or place in `modules:` are wrong                                                                                                                |
-| `module_placement`         | A `- modules:` step that can't place its modules                                                                                                                                         |
-| `reusable_caller`          | A job that calls a reusable workflow and has a key only a job with steps can have                                                                                                        |
-| `workflow_too_large`       | A generated GitHub workflow file over the 512,000 bytes GitHub runs                                                                                                                      |
-| `misplaced_always_run`     | `always_run` on a step, or on a job with no `inputs`, where it can't change anything                                                                                                     |
-| `invalid_flag`             | A commit flag or `run_if_flag` that isn't valid (two flags with one `subject`, `run_if_flag: []`), or flags on GitHub Actions                                                            |
-| `invalid_template`         | A [job template](/docs/jobs/#templates) or `extends:` that isn't valid                                                                                                                   |
-| `invalid_artifacts`        | A job's [`artifacts`](/docs/jobs/) with `retention`, beside a `pass_store`, or on a matrix job                                                                                           |
-| `provider_error`           | A provider plugin's own error, with its code in `provider_code`                                                                                                                          |
-| `error`                    | Any other failure                                                                                                                                                                        |
+| Code                         | What it means                                                                                                                                                                            |
+| ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `config_not_found`           | No config at the path given, or none in the project                                                                                                                                      |
+| `config_shadowed`            | A config outside the project (`--base-dir`) where the project has its own config at the path the generated `cigen hash` steps read, so CI would hash with that one (unreleased, on main) |
+| `output_not_repository_root` | `generate --output` above the project that isn't the root of the repository it's in, where CI runs the generated steps (unreleased, on main)                                             |
+| `generated_file_owned`       | A file `generate` would write that another config in the same output directory wrote, by its `Source:` header: two configs with a workflow of the same name (unreleased, on main)        |
+| `both_layouts`               | Both a `cigen.yml` and a `.cigen/` directory                                                                                                                                             |
+| `unreadable`                 | A config file or directory that can't be read                                                                                                                                            |
+| `invalid_yaml`               | A file that isn't valid YAML                                                                                                                                                             |
+| `matrix_value_rewritten`     | A matrix value YAML would read as something other than what's written                                                                                                                    |
+| `not_a_mapping`              | A file or key that must be a mapping and isn't                                                                                                                                           |
+| `non_string_key`             | A key or name that isn't a string                                                                                                                                                        |
+| `invalid_file_name`          | A file name that isn't valid UTF-8, or a config path a generated shell command can't name                                                                                                |
+| `defined_twice`              | The same key, or job id, defined in two places                                                                                                                                           |
+| `missing_config_file`        | A `.cigen/` directory with no `config.yml`                                                                                                                                               |
+| `unknown_key`                | A key cigen doesn't know, usually with the key it may be                                                                                                                                 |
+| `invalid_value`              | A value of the wrong type or form                                                                                                                                                        |
+| `no_provider`                | No CI provider configured                                                                                                                                                                |
+| `unknown_provider`           | A provider cigen doesn't have                                                                                                                                                            |
+| `reserved_name`              | A job id starting with `cigen_`, which cigen keeps for its own jobs                                                                                                                      |
+| `unknown_job`                | A job that isn't defined                                                                                                                                                                 |
+| `no_jobs`                    | The config defines no jobs                                                                                                                                                               |
+| `needs_itself`               | A job that needs itself                                                                                                                                                                  |
+| `unknown_need`               | A job that needs a job that isn't defined                                                                                                                                                |
+| `needs_and_after`            | A job named in both a job's `needs` and its `after`                                                                                                                                      |
+| `after_consumed`             | A job that takes something from a job in its `after`, or names `cigen_install` there                                                                                                     |
+| `after_approval`             | A CircleCI approval upstream of a job's `after` job that the job doesn't need itself                                                                                                     |
+| `matrix_and_strategy`        | A job with both a cigen `matrix:` and a GitHub `strategy`                                                                                                                                |
+| `invalid_condition`          | A workflow condition with no kind, or an empty expression                                                                                                                                |
+| `unsupported_condition`      | A workflow condition its provider can't evaluate                                                                                                                                         |
+| `invalid_input`              | An `input_groups` entry or a job's input pattern that isn't valid                                                                                                                        |
+| `unknown_input_group`        | A job input naming an `@group` that isn't defined                                                                                                                                        |
+| `insecure_pass_store`        | A `pass_store` URL or S3 endpoint that can't carry the run's token or keys                                                                                                               |
+| `invalid_pass_store`         | A `pass_store` without exactly one of `url` and `s3`, or an `s3` setting that isn't valid                                                                                                |
+| `unused_pass_store`          | A `pass_store` no workflow uses                                                                                                                                                          |
+| `no_planner`                 | `skip: planner` where there's no planner                                                                                                                                                 |
+| `invalid_planner_runner`     | A `planner: { runs_on }` the planner can't run on (Windows, macOS, an expression, an image)                                                                                              |
+| `unused_planner`             | A `planner:` no workflow uses                                                                                                                                                            |
+| `unused_act`                 | An `act:` in a config that generates no GitHub Actions workflow                                                                                                                          |
+| `invalid_workflow_runner`    | A workflow `runs_on` that names a container image, or that GitHub Actions doesn't run                                                                                                    |
+| `invalid_triggers`           | A workflow `triggers:` with a bad pattern or cron, set with a GitHub `on:`, or on CircleCI                                                                                               |
+| `unknown_module`             | A module that isn't in the registry                                                                                                                                                      |
+| `unknown_module_parameter`   | A module parameter the module doesn't take                                                                                                                                               |
+| `invalid_module`             | A module whose parameters, project files or place in `modules:` are wrong                                                                                                                |
+| `module_placement`           | A `- modules:` step that can't place its modules                                                                                                                                         |
+| `reusable_caller`            | A job that calls a reusable workflow and has a key only a job with steps can have                                                                                                        |
+| `workflow_too_large`         | A generated GitHub workflow file over the 512,000 bytes GitHub runs                                                                                                                      |
+| `misplaced_always_run`       | `always_run` on a step, or on a job with no `inputs`, where it can't change anything                                                                                                     |
+| `invalid_flag`               | A commit flag or `run_if_flag` that isn't valid (two flags with one `subject`, `run_if_flag: []`), or flags on GitHub Actions                                                            |
+| `invalid_template`           | A [job template](/docs/jobs/#templates) or `extends:` that isn't valid                                                                                                                   |
+| `invalid_artifacts`          | A job's [`artifacts`](/docs/jobs/) with `retention`, outside the checkout or in `.git`, a glob, beside a `pass_store` or on a matrix job, or an upload named `cigen-outputs-...`         |
+| `provider_error`             | A provider plugin's own error, with its code in `provider_code`                                                                                                                          |
+| `error`                      | Any other failure                                                                                                                                                                        |
 
 `module_placement` is for a `- modules:` step that parses but can't be placed. One that doesn't parse
 (`- modules: node`, or `modules: all` beside another key) is an `invalid_value` at the job.
@@ -209,7 +211,9 @@ steps run in CI's checkout, which has no config from outside the repository, so 
 repository has a config of its own where the hash steps would look (an outside `cigen.yml` in a repository with a
 `cigen.yml` or `.cigen/`), CI would hash with that one and its inputs, so `generate` refuses (code `config_shadowed`):
 move the config in, or give it a name the repository doesn't use. Each generated file's `# Regenerate with:` line runs
-from the project root, with `--base-dir .` for a config in one of its folders. `validate` takes the same flag with the
+from the project root, with `--base-dir .` for a config in one of its folders. An `--output` above the project must
+be the root of the repository it's in, where CI runs the generated steps: `--output packages` for `packages/x`, or one
+above the repository, is refused (unreleased, on main), naming the root to use (code `output_not_repository_root`). `validate` takes the same flag with the
 same default, and refuses and warns as `generate` does.
 
 Generated files are deterministic: the same config always gives the same bytes. Commit them, and check in CI that
@@ -258,6 +262,12 @@ Several configs can generate into one directory (`cigen generate --config app/.c
 only the repository's root `.github/workflows/`). Each header names its own config (`# Source: app/.cigen`), so each
 config removes only its own workflows, wherever the configs are. A shared script stays while another config's workflow
 is there, since that config may still run it.
+
+Two configs that generate a workflow of the same name into one directory would overwrite each other's file, so
+`generate` refuses (unreleased, on main): `.github/workflows/ci.yml` was generated from `.cigen`, and `app/.cigen`
+would overwrite it (code `generated_file_owned`). Rename the workflow in one of them, or generate one into another
+directory. `generate --check` refuses the same way. A file whose header names a config that's no longer there, because
+you moved or renamed it, is taken over by the config generating it now.
 
 CI runs the generated steps from the output directory, its checkout's root. When that's above the project, every
 generated `cigen hash`, `cigen plan` and `cigen flags` names the project with `--base-dir` (`--base-dir app`), so each
@@ -714,26 +724,29 @@ planner job and each hash step evaluate the same expression, so both get the sam
 `--github-decide` writes `plan_<name>=run` or `plan_<name>=skip` for every job at once, and a table of the reasons to
 the step summary. A job skips only when its lookup's `cache-hit` is exactly `true`; a miss, or a lookup that failed and
 left it empty, means it runs. A job that a running job needs runs too, since a skipped job leaves no outputs or
-artifacts behind, unless it's in that job's [`after`](/docs/jobs/#after) (`--after`). `--run-attempt` above 1 ("re-run
+artifacts behind, unless it's in that job's [`after`](/docs/jobs/#after) (`--after`). A need also may skip when the
+running job restores its [`artifacts:`](/docs/skipping/#handing-outputs-on-with-artifacts) from its pass and takes
+nothing else from it, given as `--restores` (unreleased, on main). `--run-attempt` above 1 ("re-run
 all jobs"), `--force true` and `--event schedule` run every job.
 
-| Option                                  | What it does                                                                                                         |
-| --------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| `--github-job <name>[:<id>][=<digest>]` | A planned job: its generated name, its id in the config, and its modules digest.                                     |
-| `--github-matrix <name>=<json>`         | The entry of a job that is an instance of a cigen `matrix:` job, as JSON.                                            |
-| `--hit <name>=<value>`                  | The job's lookup result (its `cache-hit` output). Once per job.                                                      |
-| `--always <name>=<reason>`              | A job the planner doesn't plan, which always runs. Once per job.                                                     |
-| `--needs <job>=<need>`                  | An edge of the workflow's job graph: a job with two needs is named twice.                                            |
-| `--after <job>=<after>`                 | An edge that's also a `--needs` edge, to a job in the job's `after`: it may skip.                                    |
-| `--run-attempt <n>`                     | `github.run_attempt`.                                                                                                |
-| `--force <value>`                       | `true` runs every job.                                                                                               |
-| `--event <name>`                        | `github.event_name`: `schedule` runs every job.                                                                      |
-| `--store-url <url>`                     | Look the jobs up in a pass-record store, in place of `--hit`: an HTTP store's base URL, or `s3://<bucket>/<prefix>`. |
-| `--hash <name>=<hash>`                  | A job's hash (its `hash_<name>` output), for `--store-url`.                                                          |
-| `--generation <n>`                      | The key generation, for `--store-url`. Default `0`.                                                                  |
-| `--s3-region <region>`                  | The bucket's region (`auto` for Cloudflare R2), for an `s3://` store. Required there.                                |
-| `--s3-endpoint <url>`                   | The S3 API's base URL, for an `s3://` store; AWS's regional endpoint when left out.                                  |
-| `--s3-repository <id>`                  | The repository whose passes these are (`github.repository_id`), for an `s3://` store. Required there.                |
+| Option                                  | What it does                                                                                                            |
+| --------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `--github-job <name>[:<id>][=<digest>]` | A planned job: its generated name, its id in the config, and its modules digest.                                        |
+| `--github-matrix <name>=<json>`         | The entry of a job that is an instance of a cigen `matrix:` job, as JSON.                                               |
+| `--hit <name>=<value>`                  | The job's lookup result (its `cache-hit` output). Once per job.                                                         |
+| `--always <name>=<reason>`              | A job the planner doesn't plan, which always runs. Once per job.                                                        |
+| `--needs <job>=<need>`                  | An edge of the workflow's job graph: a job with two needs is named twice.                                               |
+| `--after <job>=<after>`                 | An edge that's also a `--needs` edge, to a job in the job's `after`: it may skip.                                       |
+| `--restores <job>=<need>`               | An edge that's also a `--needs` edge, to a need whose `artifacts:` the job restores: it may skip (unreleased, on main). |
+| `--run-attempt <n>`                     | `github.run_attempt`.                                                                                                   |
+| `--force <value>`                       | `true` runs every job.                                                                                                  |
+| `--event <name>`                        | `github.event_name`: `schedule` runs every job.                                                                         |
+| `--store-url <url>`                     | Look the jobs up in a pass-record store, in place of `--hit`: an HTTP store's base URL, or `s3://<bucket>/<prefix>`.    |
+| `--hash <name>=<hash>`                  | A job's hash (its `hash_<name>` output), for `--store-url`.                                                             |
+| `--generation <n>`                      | The key generation, for `--store-url`. Default `0`.                                                                     |
+| `--s3-region <region>`                  | The bucket's region (`auto` for Cloudflare R2), for an `s3://` store. Required there.                                   |
+| `--s3-endpoint <url>`                   | The S3 API's base URL, for an `s3://` store; AWS's regional endpoint when left out.                                     |
+| `--s3-repository <id>`                  | The repository whose passes these are (`github.repository_id`), for an `s3://` store. Required there.                   |
 
 With `--store-url`, the planner asks the store itself, in batches of 256 keys, signed in with the job's GitHub OIDC
 token (audience `cigen`; the job needs `id-token: write`). One 10-second deadline covers the token request and every

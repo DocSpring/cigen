@@ -36,15 +36,21 @@ fn single_quotes_are_literal_under_bash_and_sh() {
 }
 
 #[test]
-fn only_posix_escapes_are_read_in_double_quotes() {
+fn a_backslash_in_double_quotes_is_read_as_bash_reads_it() {
     read("cd a; echo \"Dir::Cache \\\"$D/\\\"; x \\\\ \\$ \\`\"");
+    // Before any other character it stands for itself (#350's `printf "…\t…\n"`).
     for text in [
         "cd a; echo \"x\\ny\"",
         "cd a; echo \"x\\'\"",
         "cd a; echo \"\\c\"",
+        "cd a; printf \"https://archive.ubuntu.com/ubuntu/\\tpriority:1\\n\"",
     ] {
-        refused_because(text, "a backslash in double quotes");
+        read(text);
     }
+    // A line continuation inside the quotes is still refused.
+    refused_because("cd a; echo \"x\\\ny\"", "a backslash in double quotes");
+    // The text a shell runs keeps the backslash, where it would be an escape: still refused.
+    refused_because("cd a; sh -c \"cp\\ a b\"", "text a shell runs");
 }
 
 #[test]

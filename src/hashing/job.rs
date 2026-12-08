@@ -46,11 +46,11 @@ pub struct JobHash {
     /// so it runs on every commit.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub always_runs: Option<String>,
-    /// The exact Node release each Node version resolved to (`22` → `22.12.0`), which the
-    /// planner hands the job. `cigen explain` names it in `also_hashed`.
+    /// The exact release each Node, Python or uv version resolved to (`22` → `22.12.0`;
+    /// `python:3.12` → `3.12.8`), which the planner hands the job. `cigen explain` names it in `also_hashed`.
     #[serde(skip)]
     pub node_releases: std::collections::BTreeMap<String, String>,
-    /// The same releases by the hash step's output that setup-node reads
+    /// The same releases by the hash step's output a setup step reads
     /// (`node_release_<digest>` → `22.12.0`).
     #[serde(skip)]
     pub release_outputs: std::collections::BTreeMap<String, String>,

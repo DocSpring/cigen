@@ -201,6 +201,24 @@ Everything the estimate assumes, and which way each assumption moves the number:
 - **The first commit runs everything**: there are no passes yet, as when a project starts using cigen.
 - **The hash comes from the cigen you run.** Its version is part of every hash, so it's the same for the whole replay.
 
+### Image tags: which number to expect
+
+With jobs in images by tag, the two numbers can be far apart. In one trial over 40 commits, ten of seventeen jobs used
+service images by tag (`postgres:17-alpine`, `redis:7-alpine`, `elasticsearch:8.19.23`), and replay skipped 14% of the
+job runs by default and 26% with `--assume-fixed-images`. Live, the planner hashes the digest each tag points to when
+it runs, so a job skips whenever its tag hasn't moved since the pass it finds. The real number is the upper bound less
+the runs after each tag moved: close to it for tags that are seldom pushed again, lower for tags that follow every
+upstream patch.
+
+- An exact version tag (`elasticsearch:8.19.23`) still counts as a tag: a publisher can push it again (a rebuilt
+  base image, a security fix), and only a digest is fixed. Such tags move rarely, so the upper bound is the better
+  guide for them. Tags such as `latest`, `2` or `7-alpine` move with each new upstream release.
+- The note that names the jobs held back also says when Docker Hub last pushed each tag, if that's on or after the
+  first commit replayed: such a tag moved at least once in the range, so the jobs that use it ran at least once more.
+- Pinning an image by digest (`postgres:17-alpine@sha256:…`) makes replay exact for it and changes what the planner
+  does: a job reruns only when you change the digest in the config, never when the tag moves upstream. You choose when
+  to take a new image, and a dependency bot can raise a pull request for it.
+
 A replay says how far it has got on stderr, every 10 commits or every 30 seconds, with an estimate of the time left
 at its pace so far. `--records <file>` writes each commit's result to the file as a JSON line as
 soon as it's replayed, the same record as in the JSON report's `commits`, so a replay stopped by a timeout keeps what it

@@ -303,6 +303,7 @@
             "kache",
             "node",
             "playwright",
+            "python",
             "ruby",
             "rust",
             "services"
@@ -386,6 +387,43 @@
               },
               "additionalProperties": false
             },
+            "python": {
+              "description": "Installs Python, installs the dependencies with uv or pip and caches the downloads.",
+              "type": [
+                "object",
+                "null"
+              ],
+              "properties": {
+                "cache": {
+                  "description": "cache the package manager's downloads (default: `true`)"
+                },
+                "extras": {
+                  "description": "with uv, optional dependencies to install too (`--extra`) (default: `[]`)"
+                },
+                "groups": {
+                  "description": "with uv, dependency groups to install too (`--group`), such as `[test]` (default: `[]`)"
+                },
+                "install": {
+                  "description": "install the dependencies: `uv sync --locked`, or `pip install -r` each of `requirements` (default: `true`)"
+                },
+                "package_manager": {
+                  "description": "`uv` or `pip` (default: `uv` with a `uv.lock` in `path`, else `pip` with a `requirements.txt`)"
+                },
+                "path": {
+                  "description": "the directory holding `pyproject.toml` or the requirements files (default: `.`)"
+                },
+                "requirements": {
+                  "description": "with pip, the requirements files to install, relative to `path` (default: `[requirements.txt]`)"
+                },
+                "uv_version": {
+                  "description": "the uv version (`0.13.13`, `0.13.x`, `>=0.13`, `latest`) (default: `required-version` in the nearest `uv.toml` or `[tool.uv]`, else `latest`)"
+                },
+                "version": {
+                  "description": "a Python version (`3.12`, `3.12.8`) or a PEP 440 specifier (`>=3.12`) (default: what `.python-version` in `path` or the nearest folder above it says, else `requires-python` in `pyproject.toml`, else an error)"
+                }
+              },
+              "additionalProperties": false
+            },
             "ruby": {
               "description": "Installs Ruby, runs a frozen `bundle install` and caches the installed gems.",
               "type": [
@@ -440,7 +478,7 @@
                   "description": "targets to add, such as `[x86_64-unknown-linux-musl]` (default: `[]`)"
                 },
                 "toolchain": {
-                  "description": "a channel or version; setting it when a toolchain file exists is an error (default: what `rust-toolchain.toml` or `rust-toolchain` names, else `stable`)"
+                  "description": "a channel or version; with a toolchain file, this job uses it instead (`RUSTUP_TOOLCHAIN`) (default: what `rust-toolchain.toml` or `rust-toolchain` names, else `stable`)"
                 }
               },
               "additionalProperties": false
@@ -689,7 +727,7 @@
           ]
         },
         {
-          "description": "Where the job's modules put their steps: `- modules: [ruby]` or `- modules: all`. Only in\na job's own `steps:`; generation replaces it with the modules' steps.",
+          "description": "Where the job's modules put their steps: `- modules: [ruby]` or `- modules: all`. In a job's\nown `steps:`, or a command's, which is then put into each job that uses it\n(`config::inline_commands`); generation replaces it with the modules' steps.",
           "type": "object",
           "properties": {
             "modules": {

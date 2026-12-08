@@ -76,9 +76,47 @@ the job (a `save_cache`) stay at the end. The checkout and the skip check still 
 none of its steps, on either side of the marker.
 
 Where the marker is changes what the job runs, so moving it reruns the job. `cigen validate` refuses a marker that names
-a module the job doesn't list, places a module twice, is in a job with no modules or in a command's steps, or would run
+a module the job doesn't list, places a module twice, is in a job with no modules, or would run
 a module before one it needs (`playwright` before `node`, including a `playwright` left unplaced, so first, while `node`
 is placed later). A `- modules:` step has no other keys, so a CircleCI command named `modules` needs another name.
+
+A command can hold the marker too (unreleased, on main), so a setup that several jobs share is one step:
+
+```yaml
+# cigen.yml
+provider: github
+commands:
+  setup:
+    parameters:
+      drop: { type: string, default: examples }
+    steps:
+      - run: rm -rf << parameters.drop >>
+      - modules: all
+      - run: make build
+workflows:
+  ci:
+    jobs:
+      test:
+        image: ubuntu-latest
+        modules: [rust]
+        steps:
+          - setup
+          - run: cargo test
+```
+
+Each job's modules differ, so cigen puts such a command's steps into each job that uses it, its parameters filled in,
+rather than rendering it as a CircleCI command; a command without the marker stays one. Each call's values are checked
+first, and an error names the command and the job: a parameter the command doesn't declare, a required one the job
+doesn't give, or a value its `type` (`boolean`, `integer`, `string`, `env_var_name`) or `enum` doesn't allow. Such a
+command can't take a `type: steps` parameter. A job that uses it must list modules, and must call it as one of its own
+steps (`- setup` or `- setup: { drop: tmp }`), not inside a `when:`; another command can't use it. On CircleCI, write
+`\<<` for a literal `<<` in its steps (a here-doc), as in any CircleCI command. A value passed to it can be a CircleCI
+template (`<< pipeline.git.branch >>`), as for a native command, but can't hold a `<<` CircleCI can't read as a tag, or
+`<< parameters.x >>`, which would read the job's own parameter once it's in the job, nor make one with the text around
+it (`<` before `< parameters.x >>`). A value that's wholly a matrix key (`'${{ matrix.soft }}'`) is checked against
+each of the key's values, from the job's `matrix:` or its GitHub `strategy.matrix`; a key cigen can't read the values
+of (a matrix from an expression) isn't checked. A config that generates for both GitHub and
+CircleCI is filled with CircleCI's rules, so GitHub gets `\<<` as written, as it does from a native command.
 
 A module's setup runs where it's placed, so the job's steps before the marker run without it. Place `services` (which
 waits for its containers) and a toolchain module (`node`, `ruby`, `rust`) before the steps that use them: with
@@ -134,13 +172,16 @@ changes no hash and no skip.
 
 Installs the Rust toolchain your project pins, adds components and targets, and caches cargo's downloads and `target/`.
 
-| Parameter    | Default                                                             | Meaning                                                                   |
-| ------------ | ------------------------------------------------------------------- | ------------------------------------------------------------------------- |
-| `toolchain`  | what `rust-toolchain.toml` or `rust-toolchain` names, else `stable` | a channel or version; setting it when a toolchain file exists is an error |
-| `components` | `[]`                                                                | components to add, such as `[clippy, rustfmt]`                            |
-| `targets`    | `[]`                                                                | targets to add, such as `[x86_64-unknown-linux-musl]`                     |
-| `cache`      | `true`                                                              | cache the cargo registry, git dependencies and `target/`                  |
-| `path`       | `.`                                                                 | the workspace root, where `Cargo.toml` and `Cargo.lock` are               |
+| Parameter    | Default                                                             | Meaning                                                                                    |
+| ------------ | ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| `toolchain`  | what `rust-toolchain.toml` or `rust-toolchain` names, else `stable` | a channel or version; with a toolchain file, this job uses it instead (`RUSTUP_TOOLCHAIN`) |
+| `components` | `[]`                                                                | components to add, such as `[clippy, rustfmt]`                                             |
+| `targets`    | `[]`                                                                | targets to add, such as `[x86_64-unknown-linux-musl]`                                      |
+| `cache`      | `true`                                                              | cache the cargo registry, git dependencies and `target/`                                   |
+| `path`       | `.`                                                                 | the workspace root, where `Cargo.toml` and `Cargo.lock` are                                |
+
+A job's `toolchain:` beside a toolchain file wins for that job (unreleased, on main): the install step sets
+`RUSTUP_TOOLCHAIN`, which rustup reads before the file, so a nightly `cargo fmt` job can sit beside a pinned stable.
 
 It installs with `rustup`, which GitHub's runners and the Rust images ship. On GitHub Actions it caches with
 `Swatinem/rust-cache`, pinned to a commit; on CircleCI with `restore_cache` and `save_cache`, keyed by the
@@ -294,9 +335,11 @@ workflows:
 The job gets `DATABASE_URL` (when there's one database; `database_url: false` sets none, for Rails' parallel tests, and
 `database_url: TEST_DATABASE_URL` names another variable), `PGHOST`, `PGPORT`, `PGUSER`, `PGPASSWORD` and `PGDATABASE`
 for Postgres, `REDIS_URL` for Redis, and `MYSQL_HOST` and `MYSQL_TCP_PORT` for MySQL, whose `mysql` client logs in from
-the `~/.my.cnf` the module writes (it takes no user from the environment). On GitHub Actions each service gets a health
-check that GitHub waits for, and the host and port are chosen when the job runs: a service's name in a container job,
-`127.0.0.1` and the published port on the runner. On CircleCI each service is a secondary image beside the job's
+the `~/.my.cnf` the module writes (it takes no user from the environment). A Postgres password may hold symbols: it's
+percent-encoded in `DATABASE_URL` and set as written in `PGPASSWORD`, though not `${{`, `<<` or whitespace beyond
+ASCII's (unreleased, on main). On GitHub Actions each service gets a health check that GitHub waits for, and the host
+and port are chosen when the job runs: a service's name in a container job, `127.0.0.1` and the published port on the
+runner. On CircleCI each service is a secondary image beside the job's
 container `image` (which it needs), and a step waits for its port. For MariaDB, give the `mysql` service its image
 (`mysql: { image: 'mariadb:12.3' }`): the health check tries `mariadb-admin` before `mysqladmin`, so MariaDB 11.0 and
 later, which have no `mysqladmin`, get healthy (unreleased, on main). Every job that uses a service lists the module: a job
@@ -485,6 +528,83 @@ A nightly build (`head`, `ruby-head`) and `system` are refused, since they chang
 lockfile, `.bundle/config`, the gemspecs (path gems' included) and the version files in `path` and above it are inputs;
 the installed gems never are. Its full reference is
 [`src/modules/ruby/README.md`](https://github.com/DocSpring/cigen/blob/main/src/modules/ruby/README.md).
+
+## The `python` module
+
+> Unreleased, on main.
+
+Installs Python at the version the project pins, installs its dependencies with uv (`uv sync --locked`) or pip
+(`pip install -r`), and caches the package manager's downloads. GitHub Actions only, for now. For a project with these
+files:
+
+```toml title="pyproject.toml"
+[project]
+name = "app"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = ["requests"]
+
+[dependency-groups]
+test = ["pytest"]
+```
+
+```text title=".python-version"
+3.12
+```
+
+```toml title="uv.lock"
+version = 1
+requires-python = ">=3.12"
+```
+
+(the lockfile `uv lock` writes, shortened here), a job lists it in `modules:`:
+
+```yaml
+# cigen.yml
+provider: github
+
+workflows:
+  ci:
+    jobs:
+      test:
+        modules:
+          - python: { groups: [test] }
+        inputs: ['src/**', 'tests/**']
+        steps:
+          - run: uv run pytest
+```
+
+| Parameter         | Default                                                                                                                         | Meaning                                                                 |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| `version`         | what `.python-version` in `path` or the nearest folder above it says, else `requires-python` in `pyproject.toml`, else an error | a Python version (`3.12`, `3.12.8`) or a PEP 440 specifier (`>=3.12`)   |
+| `package_manager` | `uv` with a `uv.lock` in `path`, else `pip` with a `requirements.txt`                                                           | `uv` or `pip`                                                           |
+| `uv_version`      | `required-version` in the nearest `uv.toml` or `[tool.uv]`, else `latest`                                                       | the uv version (`0.13.13`, `0.13.x`, `>=0.13`, `latest`)                |
+| `install`         | `true`                                                                                                                          | install the dependencies                                                |
+| `groups`          | `[]`                                                                                                                            | with uv, dependency groups to install too (`--group`), such as `[test]` |
+| `extras`          | `[]`                                                                                                                            | with uv, optional dependencies to install too (`--extra`)               |
+| `requirements`    | `[requirements.txt]`                                                                                                            | with pip, the requirements files to install, relative to `path`         |
+| `cache`           | `true`                                                                                                                          | cache the package manager's downloads                                   |
+| `path`            | `.`                                                                                                                             | the directory holding `pyproject.toml` or the requirements files        |
+
+It uses `actions/setup-python` and, with uv, `astral-sh/setup-uv`, both pinned to commits. A loose version (`3.12`,
+`>=3.12`, a uv `0.13.x`) is hashed as the newest stable release it takes in, and the job installs that release, so a
+new release reruns the job (see [floating toolchains](/docs/skipping/#floating-toolchains)). The download cache
+(`UV_CACHE_DIR` or `PIP_CACHE_DIR`) is keyed by the OS, the architecture, the package manager, the Python that runs and
+the lockfile, and saved right after the install, only under a trigger that runs its own ref's code, as the `ruby`
+module's is; setup-python's and setup-uv's own caches stay off.
+
+uv installs exactly what `uv.lock` says. pip installs what a loose requirement resolves to on the day, so with pip every
+requirement must be pinned with `==`: a loose one, a URL, a local path or `-e` makes the job run every time, and
+`cigen explain` names the line. Pinned means the complete set, as `pip-compile` or `uv pip compile` write it: the module
+installs with `--no-deps` and then runs `pip check`, which fails the job when a dependency isn't pinned. `pip check`
+doesn't see an extra's dependencies (`requests[socks]` without `PySocks` passes), so list them too, as `pip-compile`
+does. Build
+backends (`hatchling`, `setuptools`) aren't pinned by either manager, so a new release of one doesn't rerun the job.
+`pyproject.toml`, `uv.lock`, `uv.toml`, `setup.cfg`, `setup.py`, `requirements*.txt` and
+`.python-version` in `path` and each folder above it are inputs, with the files a requirements file includes and the
+metadata of `uv.lock`'s path dependencies. Prereleases, PyPy and free-threaded builds (`3.13t`) are refused for now.
+Its full reference is
+[`src/modules/python/README.md`](https://github.com/DocSpring/cigen/blob/main/src/modules/python/README.md).
 
 ## More modules
 

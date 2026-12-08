@@ -62,8 +62,18 @@ pub(in crate::inputs) fn shell_tokens(text: &str, windows: bool) -> Vec<String> 
                 in_word = true;
                 index += 1;
                 while index < chars.len() && chars[index] != '"' {
+                    // As bash reads it: a backslash stands for the character after it only
+                    // before `"`, `\`, `$` or a backtick, and joins lines before a newline.
+                    // Before anything else it is itself (`"a\tb"`).
                     if chars[index] == '\\' && !windows && index + 1 < chars.len() {
-                        index += 1;
+                        match chars[index + 1] {
+                            '"' | '\\' | '$' | '`' => index += 1,
+                            '\n' => {
+                                index += 2;
+                                continue;
+                            }
+                            _ => {}
+                        }
                     } else if chars[index] == '$' || (chars[index] == '`' && !windows) {
                         let Some(next) = region(&chars, index, &mut word) else {
                             unreadable(&mut tokens, "a substitution that never closes");

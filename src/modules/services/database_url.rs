@@ -76,7 +76,7 @@ pub(super) fn exported_names() -> Vec<String> {
             .map(|(key, value)| (key.to_string(), value.to_string()))
             .collect();
         let vars = kind
-            .exports(&env, "host", "1")
+            .exports(&env, "host", "1", &str::to_string)
             .expect("a service's defaults give its exports");
         for (key, _) in vars {
             if key != "DATABASE_URL" {

@@ -40,6 +40,7 @@ pub mod services;
 mod shell;
 mod sim;
 mod sim_api;
+mod sim_cache;
 mod sim_setup;
 mod state;
 pub mod workflow;

@@ -4,7 +4,7 @@ use cigen::plugin::protocol::JobDefinition;
 use serde_yaml::{Mapping, Value};
 use std::collections::BTreeMap;
 
-fn context(pass_store: Option<PassStore>) -> Context<'static> {
+pub(super) fn context(pass_store: Option<PassStore>) -> Context<'static> {
     static COMMANDS: BTreeMap<String, cigen::plugin::protocol::CommandDefinition> = BTreeMap::new();
     Context {
         commands: &COMMANDS,
@@ -21,7 +21,7 @@ fn context(pass_store: Option<PassStore>) -> Context<'static> {
     }
 }
 
-fn job(id: &str) -> JobDefinition {
+pub(super) fn job(id: &str) -> JobDefinition {
     JobDefinition {
         id: id.into(),
         config_id: id.into(),
@@ -42,11 +42,11 @@ fn left_out(id: &str, needs: &[&str]) -> JobDefinition {
     }
 }
 
-fn steps(gate: &Mapping) -> &Vec<Value> {
+pub(super) fn steps(gate: &Mapping) -> &Vec<Value> {
     gate["steps"].as_sequence().unwrap()
 }
 
-fn named<'g>(gate: &'g Mapping, name: &str) -> &'g Value {
+pub(super) fn named<'g>(gate: &'g Mapping, name: &str) -> &'g Value {
     steps(gate)
         .iter()
         .find(|step| step["name"].as_str() == Some(name))
@@ -241,3 +241,6 @@ fn a_buckets_record_step_never_runs_under_act() {
         format!("${{{{ env.ACT != 'true' && {} }}}}", s3.trusted_push())
     );
 }
+
+#[path = "gate_own_record_tests.rs"]
+mod own_record;

@@ -54,6 +54,7 @@ impl Simulator {
             &self.default_branch,
         );
         let interrupt = self.interrupt.take();
+        let mut before_job = self.before_job.take();
         if let Some(interrupt) = interrupt
             .as_ref()
             .filter(|i| i.kind == Interruption::TimeOut)
@@ -74,6 +75,9 @@ impl Simulator {
             if let Some(report) = kept.get(&id) {
                 reports.insert(id, report.clone());
                 continue;
+            }
+            if let Some(before) = before_job.take_if(|before| before.job == id) {
+                before.apply(&self.db, run_id, self.now)?;
             }
             let job = &workflow.jobs[&id];
             let needs = needs_context(&job.needs, &reports);
@@ -98,6 +102,12 @@ impl Simulator {
                 }
             };
             reports.insert(id, report);
+        }
+        if let Some(before) = before_job {
+            bail!(
+                "the cache or artifacts were to change before job `{}`, which isn't in the workflow",
+                before.job
+            );
         }
         if let Some(interrupt) = interrupt.as_ref().filter(|_| !running.interrupted) {
             bail!(

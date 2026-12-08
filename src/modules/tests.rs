@@ -10,7 +10,9 @@ fn an_unknown_module_names_the_closest() {
     assert!(error.contains("did you mean `rust`?"), "{error}");
     let error = spec("elixir").err().unwrap().to_string();
     assert!(
-        error.contains("the modules are `kache`, `node`, `playwright`, `ruby`, `rust`, `services`"),
+        error.contains(
+            "the modules are `kache`, `node`, `playwright`, `python`, `ruby`, `rust`, `services`"
+        ),
         "{error}"
     );
 }

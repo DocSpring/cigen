@@ -4,12 +4,15 @@ use super::checks::{REFUSED, check_set, check_words};
 use super::env_files;
 use super::expansions;
 use super::lex::Word;
+use super::patterns;
 use super::programs;
+use super::unwrap;
 use super::{
     CHANGES_DIRECTORY, Frame, Kind, Move, Parser, Refusal, changes_directory_otherwise,
     directory_move, sets_errexit,
 };
 use crate::inputs::paths::ROOT;
+use crate::inputs::paths::strict::why::Why;
 
 /// Where a command is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -32,14 +35,14 @@ impl Parser<'_> {
         let at = self.at();
         if self.peek() == Some(&Kind::Op("(")) {
             if restricted {
-                return Err(("a subshell in a pipeline or after `!`", at));
+                return Err((Why::SubshellInPipe, at));
             }
             self.index += 1;
             self.moves.push(Move::Open);
             self.frames.push(Frame::Subshell);
             self.list()?;
             if self.peek() != Some(&Kind::Op(")")) {
-                return Err(("a subshell that never ends", self.at()));
+                return Err((Why::SubshellNeverEnds, self.at()));
             }
             self.index += 1;
             self.frames.pop();
@@ -48,7 +51,7 @@ impl Parser<'_> {
         }
         if self.keyword() == Some("if") {
             if restricted {
-                return Err(("an `if` in a pipeline or after `!`", at));
+                return Err((Why::IfInPipe, at));
             }
             return self.if_command();
         }
@@ -56,7 +59,7 @@ impl Parser<'_> {
             || self.peek() == Some(&Kind::Op("{"));
         if compound {
             if restricted {
-                return Err(("a loop, `case` or group in a pipeline or after `!`", at));
+                return Err((Why::CompoundInPipe, at));
             }
             return self.compound();
         }
@@ -80,12 +83,12 @@ impl Parser<'_> {
             self.index += 1;
         }
         if self.index == start {
-            return Err(("a command cigen can't read", at));
+            return Err((Why::Command, at));
         }
         let targets: Vec<String> = redirects.iter().map(|r| r.target.text.clone()).collect();
         if self.peek() == Some(&Kind::Op("(")) {
             if restricted || words.len() != 1 || !targets.is_empty() {
-                return Err(("a function cigen can't read", at));
+                return Err((Why::Function, at));
             }
             return self.function(&words[0], at);
         }
@@ -95,7 +98,7 @@ impl Parser<'_> {
             .chain(redirects.iter().map(|r| &r.target))
             .any(|word| expansions::substitutes_unseen(word, &rooted));
         if substitutes {
-            return Err(("a command substitution holding a value cigen can't see", at));
+            return Err((Why::SubstitutionUnseen, at));
         }
         // A path built from a variable (`sh ./$D/build.sh`, `< "$D/f"`) names a file cigen can't
         // tell. An assignment only stores it, a command that runs nothing (`echo`, `test`, `rm`;
@@ -123,7 +126,7 @@ impl Parser<'_> {
                 .iter()
                 .any(|r| self.builds_a_path(&r.target, r.reads));
         if !env_write && built {
-            return Err(("a path built from a variable", at));
+            return Err((Why::BuiltPath, at));
         }
         // A move in any other word (a quoted script, a substitution, an alias) changes where
         // that word's own commands find their files.
@@ -134,13 +137,13 @@ impl Parser<'_> {
         };
         let Some(mut first) = words.iter().position(|word| !word.assignment) else {
             if moves_elsewhere(None) {
-                return Err(("a quoted command that changes directory", at));
+                return Err((Why::QuotedMove, at));
             }
             // Only assignments or redirections
             self.check_exports(&words, at)?;
             self.check_substitutions(&words, &redirects, at)?;
             self.check_background_write(None, &[], &redirects, at)?;
-            self.record_written(None, &[], &redirects);
+            self.record_written(None, &[], &redirects, None, at)?;
             self.record_substituted(words.iter().chain(redirects.iter().map(|r| &r.target)), at)?;
             self.moves.push(Move::Command);
             return Ok(());
@@ -160,7 +163,7 @@ impl Parser<'_> {
                 .is_some_and(|word| word.literal && word.text == "!")
             {
                 if restricted {
-                    return Err(("a `!` after `time` in a pipeline or after `!`", at));
+                    return Err((Why::BangAfterTime, at));
                 }
                 context = Context::Negated;
                 restricted = true;
@@ -182,15 +185,15 @@ impl Parser<'_> {
             .iter()
             .find(|(word, _)| *word == named(&words[first]))
         {
-            return Err((what, at));
+            return Err((*what, at));
         }
         if moves_elsewhere(Some(first)) {
-            return Err(("a quoted command that changes directory", at));
+            return Err((Why::QuotedMove, at));
         }
         let command = &words[first];
         // A command word that expands names a program cigen can't see, in a pipe or not.
         if !command.literal {
-            return Err(("a command word cigen can't read", at));
+            return Err((Why::CommandWord, at));
         }
         let name = if self.windows {
             command.text.to_ascii_lowercase()
@@ -198,14 +201,18 @@ impl Parser<'_> {
             command.text.clone()
         };
         if matches!(name.as_str(), "then" | "elif" | "else" | "fi" | "{" | "}") {
-            return Err(("a keyword out of place", at));
+            return Err((Why::KeywordOutOfPlace, at));
         }
         let rest = &words[first + 1..];
         programs::check(&name, rest, at, &unseen_word)?;
         // What a pipe carries is text cigen doesn't see, and a command may run it (`| sh`,
-        // `| xargs sh`): only one that reads without running anything may take it.
-        if context == Context::Piped && !programs::reads_piped(&name, rest) {
-            return Err(("a command after a pipe that may run what it reads", at));
+        // `| xargs sh`): only one that reads without running anything may take it, run itself
+        // or through a wrapper (`| sudo tee /etc/apt/apt-mirrors.txt`).
+        let reads = programs::reads_piped(&name, rest)
+            || unwrap::unwrapped(&name, rest)
+                .is_some_and(|(program, _)| expansions::reads_without_running(program));
+        if context == Context::Piped && !reads {
+            return Err((Why::PipeRuns, at));
         }
         self.check_exports(&words, at)?;
         self.check_substitutions(&words, &redirects, at)?;
@@ -215,24 +222,28 @@ impl Parser<'_> {
             return Err((why, at));
         }
         if self.calls_after_write(&name) {
-            return Err(("a function called after a write it may run", at));
+            return Err((Why::FunctionAfterWrite, at));
         }
         // Its assignments too: `MAKEFILES=out.mk make` reads a file it doesn't run by name.
-        if self.runs_written(&name, &words, &redirects) {
-            return Err((
-                "a file the step wrote, run or read by a command that may run it",
-                at,
-            ));
+        if super::carried::runs_temporary(&name, rest) {
+            return Err((Why::RunsTemporary, at));
+        }
+        if self.names_restored(&words, &redirects) {
+            return Err((Why::NamesRestored, at));
+        }
+        if self.runs_written(&name, &words, &redirects) || self.exports_written(&words, &redirects)
+        {
+            return Err((Why::RunsWritten, at));
         }
         if self.builds_after_write(&name) {
-            return Err((super::written::BUILT, at));
+            return Err((Why::BuildAfterWrite, at));
         }
         if self.windows
             && [".ps1", ".bat", ".cmd"]
                 .iter()
                 .any(|end| name.ends_with(end))
         {
-            return Err(("a script that may change directory", at));
+            return Err((Why::WindowsScript, at));
         }
         let args: Vec<String> = words[first + 1..]
             .iter()
@@ -252,25 +263,26 @@ impl Parser<'_> {
         } else if changes_directory_otherwise(&name, &args)
             || (expanding_arg && !allowed && DIRECTORY_PROGRAMS.contains(&name.as_str()))
         {
-            return Err(("another command's directory option", at));
+            return Err((Why::DirectoryOption, at));
         } else if is_move {
-            directory_move(&name, &args, self.windows).ok_or(("a move cigen doesn't follow", at))?
+            directory_move(&name, &args, self.windows).ok_or((Why::Move, at))?
         } else {
             Move::Command
         };
         // A value cigen doesn't see may name a script wherever it stands, except in a command
         // that runs nothing (`expansions`).
-        let unseen = words[first..]
-            .iter()
-            .any(|word| expansions::unseen(word, &rooted))
+        let unseen = expansions::unseen(&words[first], &rooted)
+            || (rest.iter().enumerate()).any(|(index, word)| {
+                expansions::unseen(word, &rooted) && !patterns::names_no_script(&name, rest, index)
+            })
             || redirects
                 .iter()
                 .any(|r| r.reads && expansions::unseen(&r.target, &rooted));
         if unseen && !allowed && !expansions::runs_nothing(&name) {
-            return Err(("a value cigen can't see where it may name a script", at));
+            return Err((Why::Unseen, at));
         }
         if restricted && step != Move::Command {
-            return Err(("a move, `set` or `exit` in a pipeline or after `!`", at));
+            return Err((Why::MoveInPipe, at));
         }
         if name == "wait" {
             self.background = false;

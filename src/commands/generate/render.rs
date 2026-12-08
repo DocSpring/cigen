@@ -143,6 +143,7 @@ pub(super) fn render(
     let output_dir = output.map_or_else(|| root.clone(), PathBuf::from);
     // CI runs the generated steps from the output directory, its checkout's root, so they name
     // the project by its path from there (#439).
+    super::super::project::output::check(&root, &output_dir)?;
     let base_dir = project_from_output(&root, &output_dir);
     let result =
         runtime.block_on(orchestrator.execute(config.clone(), config_file, &root, &base_dir))?;
@@ -199,6 +200,9 @@ pub(super) fn render(
         })
         .collect();
     let relative: Vec<&str> = files.iter().map(|file| file.relative.as_str()).collect();
+    if let Some(claimed) = cigen::generated::claimed(&output_dir, &source, &relative)? {
+        return Err(super::owner::refusal(&claimed, &source).into());
+    }
     let orphans = cigen::generated::orphans(&output_dir, &source, &relative)?;
     Ok(Rendered {
         output_dir,

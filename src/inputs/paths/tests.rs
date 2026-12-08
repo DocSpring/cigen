@@ -148,6 +148,19 @@ fn splits_shell_words() {
 }
 
 #[test]
+fn a_backslash_in_double_quotes_is_read_as_bash_reads_it() {
+    // Before `"`, `\`, `$` or a backtick it stands for that character, before a newline it joins
+    // the lines, and before anything else it is itself: the file bash runs is `tools\x.sh`.
+    assert_eq!(
+        shell_tokens(
+            "sh \"tools\\x.sh\" \"a\\\"b\\\\c\\$d\\`e\" \"f\\\ng\"",
+            false
+        ),
+        ["sh", "tools\\x.sh", "a\"b\\c$d`e", "fg"]
+    );
+}
+
+#[test]
 fn windows_shells_keep_backslashes_as_separators() {
     assert_eq!(
         shell_tokens("cd tools\\sub; & \".\\run.ps1\"", true),

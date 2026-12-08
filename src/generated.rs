@@ -11,7 +11,9 @@
 use anyhow::{Context, Result};
 use std::path::Path;
 
+mod owner;
 mod source;
+pub use owner::{Claimed, claimed};
 pub use source::source;
 
 /// The first line of every generated workflow and CircleCI config.

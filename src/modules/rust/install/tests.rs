@@ -20,6 +20,7 @@ fn script() -> String {
         targets: Vec::new(),
         cache: false,
         lockfile: "Cargo.lock".to_string(),
+        overrides: None,
     }
     .install_command()
 }

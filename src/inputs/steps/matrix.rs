@@ -28,7 +28,7 @@ pub(super) fn plain(value: &Value) -> Option<String> {
 /// it. A key only an `include` entry sets isn't in the result (which combination it joins
 /// decides whether it's set at all), nor is any key when the matrix is an expression or holds a
 /// shape cigen doesn't read.
-pub(super) fn values(github: Option<&Mapping>) -> BTreeMap<String, BTreeSet<String>> {
+pub(crate) fn values(github: Option<&Mapping>) -> BTreeMap<String, BTreeSet<String>> {
     let Some(matrix) = github
         .and_then(|block| block.get("strategy"))
         .and_then(|strategy| strategy.get("matrix"))

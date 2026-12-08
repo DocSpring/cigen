@@ -52,8 +52,12 @@ impl Services {
                 "host=${{{{ job.container.id && '{name}' || '127.0.0.1' }}}}\n\
                  port=${{{{ job.container.id && '{port}' || job.services.{name}.ports['{port}'] }}}}\n"
             ));
-            for (key, value) in self.exports(service, "$host", "$port")? {
-                script.push_str(&format!("echo \"{key}={value}\" >> \"$GITHUB_ENV\"\n"));
+            for (key, value) in self.exports(service, "$host", "$port", &double_quoted)? {
+                // `printf`, not `echo`: a container job's `sh` may be dash, whose `echo`
+                // expands backslashes (`\n` would end the line and start another).
+                script.push_str(&format!(
+                    "printf '%s\\n' \"{key}={value}\" >> \"$GITHUB_ENV\"\n"
+                ));
             }
             if let Some((file, contents)) =
                 service.kind.client_config(&service.env, "$host", "$port")?
@@ -100,8 +104,10 @@ impl Services {
             if !service.variables {
                 continue;
             }
-            for (key, value) in self.exports(service, "127.0.0.1", &port)? {
-                exports.push_str(&format!("echo 'export {key}={value}' >> \"$BASH_ENV\"\n"));
+            for (key, value) in self.exports(service, "127.0.0.1", &port, &in_bash_env)? {
+                exports.push_str(&format!(
+                    "printf '%s\\n' 'export {key}={value}' >> \"$BASH_ENV\"\n"
+                ));
             }
             if let Some((file, contents)) =
                 service
@@ -142,13 +148,14 @@ impl Services {
         service: &Configured,
         host: &str,
         port: &str,
+        quote: &dyn Fn(&str) -> String,
     ) -> Result<Vec<(String, String)>> {
         let databases = self
             .services
             .iter()
             .filter(|service| service.kind.database && service.variables)
             .count();
-        let mut vars = service.kind.exports(&service.env, host, port)?;
+        let mut vars = service.kind.exports(&service.env, host, port, quote)?;
         match &self.database_url {
             Some(name) if databases == 1 => {
                 for (key, _) in &mut vars {
@@ -169,4 +176,27 @@ impl Services {
 fn write_home_file(file: &str, contents: &str) -> String {
     let lines: Vec<String> = contents.lines().map(|line| format!("\"{line}\"")).collect();
     format!("printf '%s\\n' {} > \"$HOME/{file}\"\n", lines.join(" "))
+}
+
+/// A value inside the double quotes of `printf '%s\n' "KEY=value" >> "$GITHUB_ENV"`, written as
+/// is.
+fn double_quoted(value: &str) -> String {
+    let mut out = String::with_capacity(value.len());
+    for c in value.chars() {
+        if matches!(c, '\\' | '"' | '$' | '`') {
+            out.push('\\');
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// A value inside `printf '%s\n' 'export KEY=value' >> "$BASH_ENV"`, which bash reads again when it
+/// sources the file: double-quoted for that read, with each `'` closing and reopening the
+/// single quotes around it.
+fn in_bash_env(value: &str) -> String {
+    if (value.chars()).all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-')) {
+        return value.to_string();
+    }
+    format!("\"{}\"", double_quoted(value)).replace('\'', "'\\''")
 }

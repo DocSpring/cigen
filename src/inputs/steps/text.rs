@@ -4,7 +4,7 @@ use super::parameters::Filled;
 use super::{BACKSLASH, BASH_WITHOUT_ERREXIT, MAX_CDS, Starts, Walk};
 use crate::inputs::paths::{
     Move, Place, Shell, cd_moves, lines_joined, may_change_directory, normalize, pops_a_link,
-    resolve, shell_tokens, strict_moves, templates_restored, words,
+    resolve_each, shell_tokens, strict_moves_after, templates_restored, words,
 };
 use crate::templates;
 use std::collections::BTreeSet;
@@ -81,13 +81,17 @@ impl Walk<'_> {
                 .map(|token| self.rules.rooted(token))
                 .collect();
             let moves = if script {
-                let moves = strict_moves(&normalized, shell.windows, &self.rules)
-                    .into_iter()
-                    .map(|step| match step {
-                        Move::Unreadable(why) => Move::Unreadable(templates_restored(text, &why)),
-                        step => step,
-                    })
-                    .collect::<Vec<_>>();
+                let mut outside = self.outside_written.borrow_mut();
+                let moves =
+                    strict_moves_after(&normalized, shell.windows, &self.rules, &mut outside)
+                        .into_iter()
+                        .map(|step| match step {
+                            Move::Unreadable(why) => {
+                                Move::Unreadable(templates_restored(text, &why))
+                            }
+                            step => step,
+                        })
+                        .collect::<Vec<_>>();
                 let reads_a_move = moves
                     .iter()
                     .any(|step| step.changes_directory() || matches!(step, Move::Unreadable(_)));
@@ -169,12 +173,19 @@ impl Walk<'_> {
         }
         let raw = words(text);
         let shell = tokens.iter().flat_map(|token| words(token));
-        let named: BTreeSet<&str> = raw.chain(shell).collect();
+        // A whole shell word too: a quoted name may hold a space (`"tools/a b.sh"`).
+        let whole = tokens.iter().map(String::as_str);
+        let named: BTreeSet<&str> = raw.chain(shell).chain(whole).collect();
         for word in named {
-            for dir in &dirs {
-                let Some(relative) = resolve(dir, word) else {
+            for relative in dirs.iter().flat_map(|dir| resolve_each(dir, word)) {
+                // A symbolic link out of the project (`tools/x.log -> /etc/apt/apt.conf.d/x`)
+                // makes a project path name a file outside it, which a write may reach.
+                if let Some(link) = link_out_of(root, &relative) {
+                    self.unplaced.insert(format!(
+                        "`{word}`, through `{link}`, a symbolic link out of the project"
+                    ));
                     continue;
-                };
+                }
                 // A file inside a submodule counts by the submodule's pin, as git tracks it,
                 // whether the submodule is checked out or not.
                 if let Some(submodule) = self.submodule_holding(&relative) {
@@ -195,4 +206,37 @@ impl Walk<'_> {
             }
         }
     }
+}
+
+/// The first symbolic link on the way to `relative` (a path in the project) that leads out of
+/// `root`, or nowhere.
+fn link_out_of(root: &std::path::Path, relative: &str) -> Option<String> {
+    let mut prefix = std::path::PathBuf::new();
+    for part in relative.split('/').filter(|part| !part.is_empty()) {
+        prefix.push(part);
+        let path = root.join(&prefix);
+        // tree: whether a path the checkout has is a symbolic link
+        let Ok(meta) = std::fs::symlink_metadata(&path) else {
+            return None;
+        };
+        // tree: the metadata just read, of a path the checkout has
+        if meta.file_type().is_symlink() {
+            // A link git ignores isn't in CI's checkout; one cigen can't ask about counts as
+            // one out.
+            match crate::tree::entry(root, &prefix) {
+                Ok(crate::tree::Entry::Ignored) => return None,
+                Ok(_) => {}
+                Err(_) => return Some(prefix.to_string_lossy().into_owned()),
+            }
+            // tree: where a tracked link leads
+            let inside = match (path.canonicalize(), root.canonicalize()) {
+                (Ok(target), Ok(root)) => target.starts_with(root),
+                _ => false,
+            };
+            if !inside {
+                return Some(prefix.to_string_lossy().into_owned());
+            }
+        }
+    }
+    None
 }

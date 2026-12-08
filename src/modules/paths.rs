@@ -34,6 +34,33 @@ pub fn in_dirs_up(path: &str, files: &[&str]) -> Vec<String> {
         .collect()
 }
 
+/// `remote` joined to `path`, with `.` and `..` resolved, or `None` if it leaves the root or is
+/// absolute.
+pub fn relative(path: &str, remote: &str) -> Option<String> {
+    if remote.starts_with('/') || remote.starts_with('~') {
+        return None;
+    }
+    let mut parts: Vec<&str> = if path == "." {
+        Vec::new()
+    } else {
+        path.split('/').collect()
+    };
+    for part in remote.split('/') {
+        match part {
+            "" | "." => {}
+            ".." => {
+                parts.pop()?;
+            }
+            part => parts.push(part),
+        }
+    }
+    Some(if parts.is_empty() {
+        ".".to_string()
+    } else {
+        parts.join("/")
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

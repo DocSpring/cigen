@@ -67,6 +67,9 @@ pub struct Simulator {
     pub(crate) interrupt: Option<Interrupt>,
     /// What a job's token may do when no `permissions` block says (the repository's setting).
     pub(crate) token_default: TokenDefault,
+    /// In the next run, what happens to the cache or the run's artifacts before a job starts
+    /// (`sim_cache.rs`).
+    pub(crate) before_job: Option<crate::sim_cache::BeforeJob>,
     /// `MOCKCI_KEEP`: keep the state directory, and each job's temporary directories in it.
     pub(crate) keep: bool,
     /// How CircleCI pipelines connect to the repository, which decides their trigger values.
@@ -129,6 +132,7 @@ impl Simulator {
             fork_pull_requests: false,
             interrupt: None,
             token_default: TokenDefault::Restricted,
+            before_job: None,
             keep,
             circleci_integration: Default::default(),
             circleci_schedule_name: crate::circleci::SCHEDULE_NAME.into(),
