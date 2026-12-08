@@ -258,7 +258,7 @@
           }
         },
         {
-          "description": "Dimensions less the combinations an `exclude` entry matches: every key it names has the\nvalue it gives, as GitHub's `strategy.matrix.exclude` reads it",
+          "description": "Dimensions less the combinations an `exclude` entry matches: every key it names has the\nvalue it gives, compared by the value's text exactly (case and kind included)",
           "type": "object",
           "properties": {
             "exclude": {

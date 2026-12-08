@@ -519,7 +519,8 @@ value becomes `_`: `toolchain: ["1.90"]` gives `test-1_90`. Two combinations tha
 and so is a name that doesn't start with a letter.
 
 `exclude` drops combinations (unreleased, on main): each entry removes every combination whose keys all have the
-values it gives, as GitHub's `strategy.matrix.exclude` does.
+values it gives, as GitHub's `strategy.matrix.exclude` does, but compared by the value's text exactly (GitHub ignores
+case). Quote a number with a fraction, as in the matrix (`'26.8'`).
 
 ```yaml
 # cigen.yml

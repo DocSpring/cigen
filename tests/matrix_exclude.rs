@@ -137,8 +137,60 @@ fn a_matrix_cigen_cant_read_is_refused_naming_why() {
             "store: postgres".to_string(),
             "matrix key `store` takes a list of values",
         ),
+        // YAML reads 1.10 as 1.1, which would exclude `'1.1'` and keep `'1.10'`.
+        (
+            "store: ['1.1', '1.10']\n          exclude:\n            - { store: 1.10 }".to_string(),
+            "`exclude` value 1.1 for `store` is a number with a fraction",
+        ),
+        (
+            "store: []\n          exclude:\n            - { store: x }".to_string(),
+            "matrix key `store` has no values",
+        ),
     ] {
         let (ok, said) = cigen(&repo("github", &matrix), &["validate"]);
         assert!(!ok && said.contains(why), "{matrix}: {said}");
     }
+}
+
+/// A job that needs the matrix job hashes its instances, so changing `exclude` moves its hash.
+#[test]
+fn a_needing_jobs_hash_moves_with_exclude() {
+    let report = |matrix: &str| {
+        let repo = FixtureRepo::new();
+        repo.write(
+            "cigen.yml",
+            &format!(
+                "provider: github
+workflows:
+  ci:
+    jobs:
+      test:
+        image: ubuntu-latest
+        matrix:
+          {matrix}
+        inputs: ['src/**']
+        steps:
+          - run: sh scripts/test.sh
+      report:
+        image: ubuntu-latest
+        needs: [test]
+        inputs: ['src/**']
+        steps:
+          - run: sh scripts/test.sh
+"
+            ),
+        )
+        .write("scripts/test.sh", "echo testing\n")
+        .write("src/a.rs", "a\n");
+        repo.commit("initial");
+        let (ok, said) = cigen(&repo, &["hash", "--job", "report"]);
+        assert!(ok, "{said}");
+        said.lines().last().unwrap().to_string()
+    };
+    let one = report(&format!("{MATRIX}{EXCLUDE}"));
+    let other = report(&format!(
+        "{MATRIX}\n          exclude:\n            - {{ store: sqlite, clickhouse: '26.8.34' }}"
+    ));
+    assert_ne!(one, other);
+    assert_eq!(one, report(&format!("{MATRIX}{EXCLUDE}")));
 }

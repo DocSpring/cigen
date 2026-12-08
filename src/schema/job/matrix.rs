@@ -22,7 +22,7 @@ pub enum JobMatrix {
     /// Explicit rows: [ { key: v1 }, { key: v2 } ]
     Explicit(Vec<Row>),
     /// Dimensions less the combinations an `exclude` entry matches: every key it names has the
-    /// value it gives, as GitHub's `strategy.matrix.exclude` reads it
+    /// value it gives, compared by the value's text exactly (case and kind included)
     Filtered {
         #[serde(flatten)]
         dimensions: BTreeMap<String, Vec<MatrixScalar>>,
@@ -120,6 +120,12 @@ fn check_excluded(entry: &Row, dimensions: &Dimensions) -> Result<(), String> {
         );
     }
     for (key, value) in entry {
+        // As in a matrix value: YAML reads `1.10` as 1.1, which would match `'1.1'` (#487 review).
+        if let MatrixScalar::Float(number) = value {
+            return Err(format!(
+                "`exclude` value {number} for `{key}` is a number with a fraction, which YAML may have shortened (`3.10` reads as 3.1); quote it (`'3.10'`)"
+            ));
+        }
         let Some(values) = dimensions.get(key) else {
             let keys: Vec<&str> = dimensions.keys().map(String::as_str).collect();
             return Err(format!(
@@ -127,6 +133,9 @@ fn check_excluded(entry: &Row, dimensions: &Dimensions) -> Result<(), String> {
                 keys.join(", ")
             ));
         };
+        if values.is_empty() {
+            return Err(format!("matrix key `{key}` has no values"));
+        }
         if !values.iter().any(|known| known.text() == value.text()) {
             let texts: Vec<String> = values.iter().map(MatrixScalar::text).collect();
             return Err(format!(
@@ -139,7 +148,8 @@ fn check_excluded(entry: &Row, dimensions: &Dimensions) -> Result<(), String> {
     Ok(())
 }
 
-/// Whether `combination` (key and value text) is one an `exclude` entry matches.
+/// Whether `combination` (key and value text) is one an `exclude` entry matches: each of its
+/// keys has its value, by text (`'true'` matches `true`), unlike GitHub, which ignores case.
 fn excluded(combination: &[(String, String)], exclude: &[Row]) -> bool {
     exclude.iter().any(|entry| {
         entry.iter().all(|(key, value)| {

@@ -833,10 +833,13 @@ What the code does today, checked against the code in December 2026. Where cigen
 - **Job graph** (`src/orchestrator/dag.rs`): dependency resolution and matrix expansion, with job names both providers
   accept (`src/orchestrator/job_names.rs`). A cigen `matrix:` of keys may have `exclude` entries (#457,
   `src/schema/job/matrix.rs`, `JobMatrix::Filtered`): a combination whose keys all have an entry's values is no
-  instance, and the rest keep their names and hashes. Loading refuses an entry naming a key or value the matrix doesn't
-  have, an empty entry, an `exclude` that leaves nothing, a key whose value isn't a list, and `include` (not supported:
-  list the entries instead), each saying which (`tests/matrix_exclude.rs`). Each instance of a cigen `matrix:` job gets its entry's values wherever the
-  job says `${{ matrix.<key> }}` (steps, module parameters, `image`, `env`, `inputs`, `services`, provider
+  instance, and the rest keep their names and hashes; a job that needs the matrix job hashes its kept instances, so its
+  hash moves when `exclude` changes. Loading refuses an entry naming a key or value the matrix doesn't
+  have, an empty entry, an unquoted number with a fraction, an `exclude` that leaves nothing, a key whose value isn't a
+  list, and `include` (not supported: list the entries instead), each saying which (`tests/matrix_exclude.rs`). An
+  entry matches by each value's text, exactly (GitHub ignores case and compares kinds as numbers). Each instance of a
+  cigen `matrix:` job gets its entry's values wherever the job says `${{ matrix.<key> }}` (steps, module parameters,
+  `image`, `env`, `inputs`, `services`, provider
   blocks; `src/orchestrator/matrix.rs`). Inside an expression (in `${{ }}`, or an `if:` without it, which GitHub
   reads as one) `matrix.<key>` becomes the value as a literal, a string quoted and a boolean or integer bare
   (`src/orchestrator/matrix_expr.rs`). A condition is a step's `if:` or the job's `github: { if: }`; in one, a
