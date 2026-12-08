@@ -37,24 +37,27 @@ workflows:
 
 ## Keys
 
-| Key               | What it is                                                                                          |
-| ----------------- | --------------------------------------------------------------------------------------------------- |
-| `image`           | Where the job runs. Without one, each provider picks a default: see below.                          |
-| `steps`           | What the job does. See [steps and commands](/docs/steps-and-commands/).                             |
-| `needs`           | Jobs that must finish first: one id or a list.                                                      |
-| `after`           | Jobs that must succeed first, from which the job takes nothing. See below.                          |
-| `inputs`          | What the job's result depends on: globs, or `@group` references. See [inputs](/docs/inputs/).       |
-| `env`             | Environment variables for every step, as text. Numbers and booleans need 0.2.1.                     |
-| `services`        | Names from the top-level `services`.                                                                |
-| `matrix`          | Run the job once per combination of values. See below.                                              |
-| `packages`        | GitHub only: `rust` or `node` adds a dependency cache restore step.                                 |
-| `checkout`        | GitHub only: options for the `actions/checkout` step cigen adds, such as `fetch-depth`.             |
-| `artifacts`       | Accepted, but neither provider generates anything from it yet.                                      |
-| `always_run`      | `true` runs the job on every push, even when nothing it hashes changed. See below.                  |
-| `skip`            | `in_job` takes the job out of its workflow's [planner](/docs/skipping/#the-planner). From 0.2.1.    |
-| `runner_platform` | GitHub only: the platform of a `runs-on` cigen can't resolve. See [`image`](#image).                |
-| `github`          | Job keys passed to GitHub untouched: `timeout-minutes`, `if`, `outputs`, `strategy`, `environment`. |
-| `circleci`        | Job keys passed to CircleCI untouched: `resource_class`, `parallelism`, `parameters`.               |
+| Key               | What it is                                                                                                                                                            |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `image`           | Where the job runs. Without one, each provider picks a default: see below.                                                                                            |
+| `steps`           | What the job does. See [steps and commands](/docs/steps-and-commands/).                                                                                               |
+| `needs`           | Jobs that must finish first: one id or a list.                                                                                                                        |
+| `after`           | Jobs that must succeed first, from which the job takes nothing. See below (unreleased, on main).                                                                      |
+| `inputs`          | What the job's result depends on: globs, or `@group` references. See [inputs](/docs/inputs/).                                                                         |
+| `env`             | Environment variables for every step, as text. Numbers and booleans need 0.2.1.                                                                                       |
+| `services`        | Names from the top-level `services`.                                                                                                                                  |
+| `matrix`          | Run the job once per combination of values. See below.                                                                                                                |
+| `packages`        | GitHub only: `rust` or `node` adds a dependency cache restore step.                                                                                                   |
+| `checkout`        | GitHub only: options for the `actions/checkout` step cigen adds, such as `fetch-depth`.                                                                               |
+| `artifacts`       | Accepted, but neither provider generates anything from it yet.                                                                                                        |
+| `toolchains`      | Hash only the lockfiles and pins of the toolchains listed, the job's modules' and those its steps name. See [inputs](/docs/inputs/#toolchains) (unreleased, on main). |
+| `always_run`      | `true` runs the job on every push, even when nothing it hashes changed. See below (unreleased, on main).                                                              |
+| `run_if_flag`     | CircleCI only: run the job only when the commit sets one of these [flags](/docs/configuration/#commit-flags) (unreleased, on main).                                   |
+| `skip`            | `in_job` takes the job out of its workflow's [planner](/docs/skipping/#the-planner). From 0.2.1.                                                                      |
+| `runner_platform` | GitHub only: the platform of a `runs-on` cigen can't resolve. See [`image`](#image) (unreleased, on main).                                                            |
+| `github`          | Job keys passed to GitHub untouched: `timeout-minutes`, `if`, `outputs`, `strategy`, `environment`.                                                                   |
+| `circleci`        | Job keys passed to CircleCI untouched: `resource_class`, `parallelism`, `parameters`.                                                                                 |
+| `extends`         | [Templates](#templates) whose settings the job starts from: one name or a list (unreleased, on main).                                                                 |
 
 Any other key is an error that says what to write instead.
 
@@ -97,8 +100,8 @@ other jobs, always runs too, and the planner never plans it.
 ## `image`
 
 - **GitHub Actions:** a runner label such as `ubuntu-latest`, `macos-15`, `windows-latest` or one of Depot's
-  (`depot-ubuntu-24.04`) becomes `runs-on`. Anything else is a container image, and the job runs in it on
-  `ubuntu-latest`. A job with no `image` runs on `ubuntu-latest`. A workflow's [`runs_on`](#a-workflows-runner)
+  (`depot-ubuntu-24.04`) (unreleased, on main) becomes `runs-on`. Anything else is a container image, and the job runs
+  in it on `ubuntu-latest`. A job with no `image` runs on `ubuntu-latest`. A workflow's [`runs_on`](#a-workflows-runner)
   replaces that `ubuntu-latest`.
 - **CircleCI:** a Docker image for the job's executor. A job with no `image` runs in `cimg/base`, CircleCI's base image,
   at the tag the cigen release that generated the config pins (the setup job uses the same one). A release that moves
@@ -109,11 +112,11 @@ other jobs, always runs too, and the planner never plans it.
 To choose a GitHub runner for a container job, set `runs-on` in the job's `github:` block: the job still runs in its
 `image`, on that runner.
 
-A `runs-on` in the `github:` block can be an expression, such as a repository variable with a fallback. cigen can't
-tell which platform such a runner is, so under the [planner](/docs/skipping/#jobs-the-planner-leaves-out) the job runs
-on every commit (it might be Windows), and it can't take the
-[install job's](/docs/skipping/#installing-cigen-on-the-runner) build. State the platform with `runner_platform`, and
-cigen treats the job as it would a label naming it:
+A `runs-on` in the `github:` block can be an expression, such as a repository variable with a fallback. cigen can't tell
+which platform such a runner is, so under the [planner](/docs/skipping/#jobs-the-planner-leaves-out) the job runs on
+every commit (it might be Windows), and it can't take the
+[install job's](/docs/skipping/#installing-cigen-on-the-runner) build. State the platform with `runner_platform`
+(unreleased, on main), and cigen treats the job as it would a label naming it:
 
 ```yaml
 # cigen.yml
@@ -180,6 +183,8 @@ workflows:
 
 ### A workflow's runner
 
+> This section is new (unreleased, on main).
+
 On GitHub Actions, a workflow's `runs_on` (one runner label, or a list a self-hosted runner must all have) is the runner
 of each of its jobs that names none of its own, in place of `ubuntu-latest`. A job names its own runner with a runner
 label or an expression as its `image`, or a `runs-on` in its `github:` block, and keeps it. A job with no `image` runs
@@ -220,10 +225,10 @@ states its platform with
 ## `needs`
 
 `needs` takes one job id or a list. Each entry names a job in the config, which means every instance of a
-[`matrix:`](#matrix) job, or one instance by the name it's generated as (`build-amd64`). A job can't need itself.
-Generated jobs keep the dependencies.
+[`matrix:`](#matrix) job, or one instance by the name it's generated as (`build-amd64`) (unreleased, on main). A job
+can't need itself. Generated jobs keep the dependencies.
 
-In a matrix job, an entry can read the job's own matrix, so each instance waits only for its pair:
+In a matrix job, an entry can read the job's own matrix, so each instance waits only for its pair (unreleased, on main):
 
 ```yaml
 # cigen.yml
@@ -253,9 +258,9 @@ instance (an `arch` that `build` doesn't have is an error), and a job without a 
 is also another job's instance name (a matrix job `build-amd64` beside `build`'s instance) is an error, since a need on
 that name could mean either.
 
-Each instance's hash includes only the instances it waits for: a change that reruns `build-arm64` reruns `test-arm64`,
-and `test-amd64` still skips. A job that needs all of `build` (`needs: [build]`) includes every instance, so it reruns
-when any one of them does.
+Each instance's hash includes only the instances it waits for (unreleased, on main): a change that reruns `build-arm64`
+reruns `test-arm64`, and `test-amd64` still skips. A job that needs all of `build` (`needs: [build]`) includes every
+instance, so it reruns when any one of them does.
 
 A job's hash includes the hashes of the jobs it needs, so it runs again whenever one of them
 would (see [inputs](/docs/inputs/)). A job that a matrix runs in several stages (`- { stage: us }`, `- { stage: eu }`,
@@ -264,6 +269,8 @@ has no instance in (an approval in `review`) needs every instance. A job in a wo
 stage needs every job in that stage, as generated, and hashes them like the jobs it names itself.
 
 ## `after`
+
+> This section is new (unreleased, on main).
 
 `after` takes job ids like `needs`, for jobs that must succeed first but give the job nothing it uses: no outputs,
 artifacts, caches or workspace. The job waits for them as it waits for `needs`, and its hash includes their hashes, so
@@ -336,6 +343,8 @@ pass reused without it.
 
 ## `always_run`
 
+> This section is new (unreleased, on main).
+
 `always_run: true` runs a job on every push, even one whose inputs haven't changed since it last passed: a deploy, a
 smoke test against a live service, a job that reads something cigen can't hash. The job never skips on a pass and
 never records one.
@@ -387,6 +396,63 @@ because `smoke` does. If the job takes nothing from a job it waits for, put that
 `needs`: it then skips when it passed before. The planner leaves an `always_run` job out of the plan (`cigen plan`
 gives the reason "it sets `always_run`"), and on CircleCI the setup job never looks it up, so the continued config
 always keeps it.
+
+## Templates
+
+> This section is new (unreleased, on main).
+
+When several jobs share settings, but not every job in the workflow does, put the settings in a template and have each
+of those jobs `extends` it:
+
+```yaml
+# cigen.yml
+provider: github
+templates:
+  rails:
+    image: ruby:3.4
+    env: { RAILS_ENV: test, DATABASE_URL: postgres://localhost/test }
+    inputs: ['app/**', 'Gemfile.lock']
+  system:
+    env: { HEADLESS: '1' }
+    inputs: ['spec/system/**']
+    github: { timeout-minutes: 30 }
+workflows:
+  ci:
+    jobs:
+      unit:
+        extends: rails
+        inputs: ['spec/models/**']
+        steps:
+          - run: bundle exec rspec spec/models
+      browser:
+        extends: [rails, system]
+        env: { HEADLESS: '0' }
+        steps:
+          - run: bundle exec rspec spec/system
+```
+
+Define a template under the top-level `templates:`, or as its own file, `.cigen/templates/<name>.yml`. The templates
+merge in the order the job lists them, and then the job's own settings go on top:
+
+| Key                                              | How it merges                                                                                                                                          |
+| ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `env`, `github`, `circleci`, `checkout`          | By key: a later template's value, or the job's, replaces an earlier one's, whole.                                                                      |
+| `image`, `runner_platform`, `always_run`, `skip` | Replaced by a later template's value, or the job's.                                                                                                    |
+| `inputs`, `services`, `after`                    | Joined, never replaced: dropping a template's input would let a job skip when a file it depends on changed.                                            |
+| `modules`, `artifacts`                           | Set in one place only, a template or the job. Their order and entries both matter, so no merge is right for every job: setting them twice is an error. |
+
+A map or list left empty (`env:` with nothing under it, `env: {}` or `inputs: []`) adds nothing, so it keeps what the
+templates set. An entry left empty inside a map (`github: { timeout-minutes: }`) is an error, in a job or a template,
+and so is an empty `image`, `runner_platform`, `always_run` or `skip` (`skip:`, `skip: ~`) in a template or a job that
+extends one. A job can't clear a setting its templates give it: set the value it should have (`''` for empty text), or
+move the setting out of the template, into the jobs that want it. `needs`, `matrix`, `steps`, `toolchains` and `run_if_flag`
+stay in each job, and a template that has one is an error. A template can't `extends` another: list both in the job. An empty
+template is an error, and one that no job extends is a warning (`unused_template`). A service or input group a template
+names but the config doesn't define is reported at the template, in its file.
+
+A job is merged before it's checked, hashed or generated, so it's exactly as if it had written every setting itself.
+Changing a template reruns the jobs that extend it, and no other. `cigen explain <job>` lists each setting its
+templates touched, where it came from, and the value it replaced.
 
 ## Services
 
@@ -494,4 +560,5 @@ GitHub `strategy`.
 GitHub's own matrix also works, passed through the `github:` block (`github: { strategy: { matrix: … } }`), with
 `${{ matrix.x }}` in the steps. Every entry runs the same job definition, so the generated hash step passes the entry
 to `cigen hash --matrix`, and each entry gets its own hash and pass marker: an entry that failed never reuses another
-entry's pass.
+entry's pass. Under [`skip: planner`](/docs/skipping/#jobs-the-planner-leaves-out) the planner also skips the whole job
+on one pass for all its entries (unreleased, on main).

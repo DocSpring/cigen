@@ -28,6 +28,7 @@ pub mod rust_planned;
 pub mod s3_store;
 pub mod skip;
 pub mod submodule;
+pub mod templates;
 pub mod validate;
 pub mod working_directory;
 

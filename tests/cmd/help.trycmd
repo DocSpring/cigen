@@ -13,11 +13,13 @@ Commands:
   modules           List the modules a job can use, or show one's parameters and docs
   expand            Print the whole config as one cigen.yml document, the way the loader sees it
   plan              Show what the GitHub planner would do with each job, or run a CI planner's steps
+  flags             Read the commit flags the checked-out commit's subject sets, for a CircleCI setup job
   record            Record the passes a GitHub Actions run earned in an HTTP pass-record store
   replay            Estimate how many job runs cigen would have skipped over the project's git history
   check-toolchains  Check a job installed the Rust toolchains its hash covered, before it records its pass
   unclaimed         List the tracked files no job's hash reads, so a missing input shows before it skips a job
   validate          Check the config and list every problem in it
+  analyze           Report the CI best practices the repository's CI has and misses, with fixes for agents
   help              Print this message or the help of the given subcommand(s)
 
 Options:
@@ -95,6 +97,7 @@ Options:
       --durations <FILE>     A JSON file of average minutes per job (`{"test": 12.5}`), to estimate minutes saved
       --no-resolve           Treat floating Rust toolchains (`stable`, `nightly`, `1.80`) as never changing, for replaying offline. By default each resolves as of the commit's date from static.rust-lang.org, as CI resolves it when hashing. Overstates skips
       --assume-fixed-images  Treat image tags (`rust:latest`, `postgres:17`) and actions by tag or branch (`actions/setup-node@v4`) as never changing, for an upper bound. By default a job with one counts as running on every commit: no registry or server keeps where a tag pointed, so replay can't know when it moved. Overstates skips
+      --records <FILE>       Write each commit's result to FILE as a JSON line as soon as it's replayed (the same record as in `--format json`'s `commits`), so a replay that's stopped keeps what it finished
       --commits              List every commit with the jobs it ran and skipped (text output)
       --format <FORMAT>      Output format [default: text] [possible values: text, json]
   -v, --verbose...           Enable verbose output (use -vv for debug output)
@@ -133,6 +136,10 @@ Options:
           GitHub: what a job's `runs-on` resolved to in this run, by config id, for a job that states `runner_platform` (`test="ubuntu-latest"`). It goes into that job's hash, and so into the hash of every job that needs it
       --expect <EXPECT>
           The hash the planner computed for this job. If this job's hash differs, it prints a warning annotation (naming the reason when it knows one, such as a moved image tag) and carries on with the hash it computed. Empty means no plan
+      --unit-output <NAME>
+          For an entry of GitHub's own matrix (`--matrix`): write the job's hash without the entry to this step output. The planner looks a matrix job up, and the gate records it, under that hash, as one unit
+      --expect-unit <EXPECT_UNIT>
+          As `--expect`, for the hash `--unit-output` writes: the planner hashes a matrix job without an entry
       --node-releases <NODE_RELEASES>
           The Node releases the planner resolved this job's loose Node versions to, as JSON (`{"22": "v22.12.0"}`). The job hashes and installs those rather than a release published since. Empty means no plan
   -v, --verbose...
@@ -189,16 +196,18 @@ Options:
           The CircleCI config to continue with (the generated `.circleci/main.yml`)
       --passed <DIR>
           A directory holding a file named after each job whose pass was found
+      --flags-dir <DIR>
+          The directory `cigen flags` wrote: the jobs its `off` lists are left out
       --output <FILE>
           Where to write the planned config
       --github-hashes
           Write each `--github-job`'s hash to $GITHUB_OUTPUT as `hash_<name>`
       --github-decide
           Write `plan_<name>=run|skip` to $GITHUB_OUTPUT for each `--github-job`, from the `--hit`s
-  -v, --verbose...
-          Enable verbose output (use -vv for debug output)
       --github-job <NAME[:ID][=DIGEST]>
           A planned job: `<generated name>:<config id>`, then `=<modules digest>` if its hash step passes one. `--github-decide` needs only the name
+  -v, --verbose...
+          Enable verbose output (use -vv for debug output)
       --github-matrix <NAME=JSON>
           The matrix entry of a planned job that is one instance of a cigen `matrix:` job: `<name>=<entry as JSON>`, as its hash step passes it to `cigen hash --matrix`
       --hit <NAME=VALUE>
@@ -233,5 +242,26 @@ Options:
           Run locally: the plan's format [default: text] [possible values: text, json]
   -h, --help
           Print help
+
+$ cigen analyze --help
+? success
+Report the CI best practices the repository's CI has and misses, with fixes for agents
+
+Usage: cigen analyze [OPTIONS]
+
+Options:
+      --base-dir <BASE_DIR>  The repository root [default: .]
+      --format <FORMAT>      Output format: JSON is the contract for coding agents (findings, edits, prompts, checks) [default: text] [possible values: text, json]
+      --rule <RULES>         Run only this rule (repeatable)
+      --path <PATH>          Report only findings in this workflow file (relative to the root); an error when it names no workflow file
+      --finding <ID>         Report only this finding, by id (repeatable): each finding's `verify` runs it
+      --baseline <BASELINE>  The baseline of accepted findings [default: .cigen/analyze-baseline.yml, when it exists]
+      --write-baseline       Write every current finding into the baseline (keeping accepted ones' reasons)
+      --prune                With --write-baseline, drop the entries of the rules that ran that no finding matches any more. It checks every workflow, so it can't be combined with --path or --finding
+      --fail-on-new          Exit 1 when there's a finding the baseline doesn't accept, or a workflow file cigen couldn't read
+      --fix <ID>             Apply these findings' edits (by id); `pin` edits resolve the action's ref over the network
+      --fix-safe             Apply every new finding's edits whose rule is high confidence and keeps assurance
+  -v, --verbose...           Enable verbose output (use -vv for debug output)
+  -h, --help                 Print help
 
 ```

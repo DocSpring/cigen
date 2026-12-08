@@ -114,12 +114,12 @@ const skipped = run.jobs.filter((job) => job.status === 'skipped').length;
 <span class="t-skip">↷</span> test skipped</pre>
         </li>
         <li class="stage">
-          <p class="chip chip--soon stage__chip"><span class="chip__dot" aria-hidden="true"></span>Coming</p>
+          <p class="chip stage__chip"><span class="chip__dot" aria-hidden="true"></span>Built</p>
           <h3>A linter for CI best practices</h3>
           <p>
-            <code>cigen analyze</code> will read any repository's CI, with cigen or without, and list the optimisations
-            it's missing as JSON a coding agent applies itself. A scheduled job can rerun it and report new suggestions
-            as the rules grow. Its rules will be files in the repository, so anyone can add one.
+            <code>cigen analyze</code> (unreleased, on main) reads any repository's GitHub Actions workflows, with cigen or
+            without, and lists the optimisations they're missing as JSON a coding agent applies itself. Its rules are files in the
+            repository, so anyone can add one. Coming next: a scheduled job that reports new suggestions as the rules grow.
           </p>
         </li>
       </ol>
@@ -213,18 +213,18 @@ const skipped = run.jobs.filter((job) => job.status === 'skipped').length;
           <li><code>cigen replay</code>: an estimate of what cigen would have skipped</li>
           <li>Prebuilt binaries for Linux, macOS and Windows, with a one-line installer</li>
           <li>Generated workflows install a checksum-checked cigen release</li>
+          <li><code>cigen analyze</code> (unreleased, on main): a best-practices linter for CI, with suggestions as JSON your agent applies</li>
         </ul>
       </div>
       <div>
         <p class="label">Coming</p>
         <ul class="ticks ticks--soon">
-          <li>
-            <code>cigen analyze</code>: a best-practices linter for CI, with suggestions as JSON your agent applies, and a
-            scheduled job that reports new ones
-          </li>
+          <li>A scheduled <code>cigen analyze</code> job that reports new suggestions as the rules grow</li>
           <li>Efficient checkouts by default: the smallest fetch each job needs</li>
           <li>On self-hosted runners, a local clone that fetches only the missing commits</li>
           <li>An S3-compatible pass store</li>
+          <li>Excludes in inputs: the whole repository but <code>plugins/</code>, in one input</li>
+          <li>Commands' parameters read with every value a call gives, so fewer jobs always run</li>
           <li>A preview that reads past passes, so it says which jobs will skip</li>
           <li>Free hosted pass records on VisualCI, shared across branches</li>
         </ul>

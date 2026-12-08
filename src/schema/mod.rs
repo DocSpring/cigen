@@ -6,15 +6,18 @@ mod config;
 mod default_runner;
 mod document;
 mod env;
+mod flags;
 mod github_job;
 mod github_matrix;
 mod github_runner;
+mod inputs;
 mod install;
 mod job;
 pub mod json;
 mod module_use;
 mod needs;
 mod pass_store;
+mod passed_on;
 pub mod placement;
 mod planner;
 mod platform;
@@ -22,6 +25,7 @@ mod runner_os;
 mod runs_on_value;
 mod step;
 mod step_parse;
+mod template;
 mod triggers;
 mod vendor_labels;
 mod workflow;
@@ -30,9 +34,11 @@ pub use act::ActConfig;
 pub use command::{CommandDefinition, CommandParameter};
 pub use config::CigenConfig;
 pub use document::{ConfigDocument, WorkflowDocument};
+pub use flags::{FlagConfig, FlagEffect};
 pub use github_job::is_reusable_caller;
 pub use github_matrix::matrix_entries;
 pub use github_runner::is_container_image;
+pub use inputs::{Excluding, GroupGlob, InputList};
 pub use install::CigenInstall;
 pub use job::{Job, JobMatrix, MatrixScalar};
 pub use module_use::ModuleUse;
@@ -47,6 +53,7 @@ pub use step::{
     Artifact, RestoreCacheDefinition, RunCommand, RunStep, RunStepOptions, SaveCacheDefinition,
     Step, UsesStep,
 };
+pub use template::{JobTemplate, Replaced, TemplateOrigin, added_by};
 pub use triggers::{PullRequests, Schedule, Triggers};
 pub use workflow::{
     SkipMode, StageDefinition, WorkflowCondition, WorkflowConditionKind, WorkflowConfig,

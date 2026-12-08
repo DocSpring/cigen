@@ -23,21 +23,20 @@ jobs:
     - name: Compute source hash
       id: compute_hash
       run: |
-        set -euo pipefail
-        mkdir -p .cigen/skip-cache
-        mkdir -p .cigen/cache
+        set -eu
+        mkdir -p "${RUNNER_TEMP:-/tmp}/cigen"
         cigen hash \
           --job release \
           --base-dir . \
           --modules-digest 3a51ec5a4795bb7a \
           --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json" \
           --output job_hash \
-          --cache .cigen/cache/file-hashes.json
+          --cache "${RUNNER_TEMP:-/tmp}/cigen/file-hashes.json"
     - name: Restore skip cache
       id: job_skip_cache
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
-        path: .cigen/skip-cache/release
+        path: ~/.cache/cigen/skip-cache/release
         key: job-skip-${{ runner.os }}-${{ runner.arch }}-release-${{ steps.compute_hash.outputs.job_hash }}
       if: ${{ env.ACT != 'true' }}
     - name: Skip job (cached)
@@ -108,7 +107,7 @@ jobs:
     - name: Save skip cache
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
-        path: .cigen/skip-cache/release
+        path: ~/.cache/cigen/skip-cache/release
         key: job-skip-${{ runner.os }}-${{ runner.arch }}-release-${{ steps.compute_hash.outputs.job_hash }}
       if: env.ACT != 'true' && success() && steps.job_skip_cache.outputs.cache-hit != 'true' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && steps.cigen_record.outputs.recorded == 'true'
   shared:
@@ -129,21 +128,20 @@ jobs:
     - name: Compute source hash
       id: compute_hash
       run: |
-        set -euo pipefail
-        mkdir -p .cigen/skip-cache
-        mkdir -p .cigen/cache
+        set -eu
+        mkdir -p "${RUNNER_TEMP:-/tmp}/cigen"
         cigen hash \
           --job shared \
           --base-dir . \
           --modules-digest 39457b1d1ad91be6 \
           --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json" \
           --output job_hash \
-          --cache .cigen/cache/file-hashes.json
+          --cache "${RUNNER_TEMP:-/tmp}/cigen/file-hashes.json"
     - name: Restore skip cache
       id: job_skip_cache
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
-        path: .cigen/skip-cache/shared
+        path: ~/.cache/cigen/skip-cache/shared
         key: job-skip-${{ runner.os }}-${{ runner.arch }}-shared-${{ steps.compute_hash.outputs.job_hash }}
       if: ${{ env.ACT != 'true' }}
     - name: Skip job (cached)
@@ -219,7 +217,7 @@ jobs:
     - name: Save skip cache
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
-        path: .cigen/skip-cache/shared
+        path: ~/.cache/cigen/skip-cache/shared
         key: job-skip-${{ runner.os }}-${{ runner.arch }}-shared-${{ steps.compute_hash.outputs.job_hash }}
       if: env.ACT != 'true' && success() && steps.job_skip_cache.outputs.cache-hit != 'true' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && steps.cigen_record.outputs.recorded == 'true'
   test:
@@ -237,21 +235,20 @@ jobs:
     - name: Compute source hash
       id: compute_hash
       run: |
-        set -euo pipefail
-        mkdir -p .cigen/skip-cache
-        mkdir -p .cigen/cache
+        set -eu
+        mkdir -p "${RUNNER_TEMP:-/tmp}/cigen"
         cigen hash \
           --job test \
           --base-dir . \
           --modules-digest 3ece6068db9f4c07 \
           --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json" \
           --output job_hash \
-          --cache .cigen/cache/file-hashes.json
+          --cache "${RUNNER_TEMP:-/tmp}/cigen/file-hashes.json"
     - name: Restore skip cache
       id: job_skip_cache
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
-        path: .cigen/skip-cache/test
+        path: ~/.cache/cigen/skip-cache/test
         key: job-skip-${{ runner.os }}-${{ runner.arch }}-test-${{ steps.compute_hash.outputs.job_hash }}
       if: ${{ env.ACT != 'true' }}
     - name: Skip job (cached)
@@ -322,6 +319,6 @@ jobs:
     - name: Save skip cache
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
-        path: .cigen/skip-cache/test
+        path: ~/.cache/cigen/skip-cache/test
         key: job-skip-${{ runner.os }}-${{ runner.arch }}-test-${{ steps.compute_hash.outputs.job_hash }}
       if: env.ACT != 'true' && success() && steps.job_skip_cache.outputs.cache-hit != 'true' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && steps.cigen_record.outputs.recorded == 'true'

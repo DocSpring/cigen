@@ -12,14 +12,14 @@ its own binary (`cigen-provider-github`, `cigen-provider-circleci`) and returns 
 config it came from and the command that regenerates it (`cigen generate`, with `--config` for any other config name).
 
 - The workflow's `github:` block supplies the workflow keys (`on`, `permissions`, `concurrency`). A workflow's
-  [`triggers:`](/docs/configuration/#triggers) becomes its `on:`. Without either, the workflow runs on pull requests,
-  on pushes to `main`, and on merge groups (see [merge queues](/docs/skipping/#merge-queues)).
+  [`triggers:`](/docs/configuration/#triggers) (unreleased, on main) becomes its `on:`. Without either, the workflow
+  runs on pull requests, on pushes to `main`, and on merge groups (see [merge queues](/docs/skipping/#merge-queues)).
 - Each job gets `runs-on` from its `image`, or runs in a container on `ubuntu-latest` (see [jobs](/docs/jobs/#image)).
 - Every job starts with an `actions/checkout` step. Its options come from the job's `checkout:`, with
-  `persist-credentials: false` unless `checkout:` sets it: the job's `GITHUB_TOKEN` isn't left in `.git/config` for
-  its later steps, which security linters such as zizmor flag (`artipacked`). The planner's checkout drops it too. A
-  job whose own steps run authenticated git against the remote after the checkout (a `git push` of tags or commits,
-  fetching private submodules, a `git fetch` of other branches) fails without it, so it keeps the token with
+  `persist-credentials: false` (unreleased, on main) unless `checkout:` sets it: the job's `GITHUB_TOKEN` isn't left in
+  `.git/config` for its later steps, which security linters such as zizmor flag (`artipacked`). The planner's checkout
+  drops it too. A job whose own steps run authenticated git against the remote after the checkout (a `git push` of tags
+  or commits, fetching private submodules, a `git fetch` of other branches) fails without it, so it keeps the token with
   `persist-credentials: true` in its `checkout:`:
 
   ```yaml
@@ -59,6 +59,8 @@ config it came from and the command that regenerates it (`cigen generate`, with 
   as extra Docker images. From 0.2.1, each workflow ends with `cigen_gate` (`cigen_gate_<workflow>` when there are
   several), the one job to make a required check. Each job with `parallelism` and `inputs` gets a `cigen_record_<job>`
   job that records its pass once every container has passed.
+- `.circleci/ungated.yml`, with any job waiting for a commit flag: `main.yml` without those jobs, which the setup job
+  continues with when it can't tell which flags the commit set ([commit flags](/docs/configuration/#commit-flags)).
 
 Both start with the header a GitHub workflow has, naming the config and the command that regenerates them (see
 [the files cigen owns](/docs/cli/#the-files-cigen-owns)).
@@ -79,10 +81,10 @@ because a job it leaves out never reports to `cigen_gate`), and so is any `type`
 value in any of these keys is hashed per value, as in steps, except one that picks the executor, which makes the job
 always run ([skipping on CircleCI](/docs/skipping/#on-circleci)). `parallelism` must be a whole number, not a parameter
 or a quoted string: cigen needs the count to record the job's pass and check each container in `cigen_gate`. The
-top-level `circleci:` block is merged into the config. A workflow's [`triggers:`](/docs/configuration/#triggers)
-(all but `tags`) becomes its `when:` in the continued config. Its `scheduled_pipeline_signal` names the pipeline value that
-tells the setup job and `schedules` a pipeline is scheduled, or is `none` for a project connected through GitLab (see
-[scheduled runs](/docs/skipping/#scheduled-runs)). Job ids starting with `cigen_` are reserved.
+top-level `circleci:` block is merged into the config. A workflow's [`triggers:`](/docs/configuration/#triggers) (all
+but `tags`) (unreleased, on main) becomes its `when:` in the continued config. Its `scheduled_pipeline_signal` names the
+pipeline value that tells the setup job and `schedules` a pipeline is scheduled, or is `none` for a project connected
+through GitLab (see [scheduled runs](/docs/skipping/#scheduled-runs)). Job ids starting with `cigen_` are reserved.
 `cigen_install: { job: ... }` is for GitHub Actions only: on CircleCI the setup job and each job download the cigen
 release that generated the config.
 

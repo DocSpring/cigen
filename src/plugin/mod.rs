@@ -9,7 +9,6 @@ pub mod framing;
 pub mod install;
 pub mod manager;
 pub mod protocol;
-pub mod state_exclude;
 pub mod stdio_transport;
 
 /// The file name of a provider's plugin binary on this platform: `cigen-provider-github`, or

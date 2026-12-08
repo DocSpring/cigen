@@ -2,7 +2,7 @@
 //! job for the Actions cache. Neither runs under `act` (`env.ACT != 'true'`): a pass from a local
 //! run would skip the job in CI.
 
-use super::super::{HASH_OUTPUT, PASSED, Planning, marker_path, pass_key, shell_quote};
+use super::super::{HASH_OUTPUT, PASSED, Planning, UNCHECKED, marker_path, pass_key, shell_quote};
 use crate::context::PassStore;
 use cigen::github_events::recording_event;
 use serde_yaml::{Mapping, Value};
@@ -14,6 +14,14 @@ fn passed(planning: &Planning, name: &str) -> String {
     let mut condition = format!(
         "needs.{name}.result == 'success' && needs.{name}.outputs.{PASSED} == 'true' && needs.{name}.outputs.{HASH_OUTPUT} != ''"
     );
+    // A GitHub matrix: no entry failed its toolchain or action-ref check (`UNCHECKED`).
+    if planning
+        .planned
+        .get(name)
+        .is_some_and(|job| cigen::planning::runs_github_matrix(job))
+    {
+        condition.push_str(&format!(" && needs.{name}.outputs.{UNCHECKED} != 'true'"));
+    }
     if let Some(needs) = planning.needs_passed(name) {
         condition.push_str(&format!(" && {needs}"));
     }
@@ -66,7 +74,29 @@ pub(super) fn store_steps(store: &PassStore, planning: &Planning) -> Vec<Value> 
     steps
 }
 
-/// A marker and a cache save per planned job that passed.
+/// Where the gate writes the record script, once, for every job's record step: each step is
+/// one line, so a wide workflow stays under GitHub's size limit (#281).
+const GATE_RECORD_SH: &str = "\"${RUNNER_TEMP:-/tmp}/cigen/record.sh\"";
+
+/// The step that writes [`GATE_RECORD_SH`]: the same script as `.github/cigen/record.sh`, which
+/// the gate can't run, as it has no checkout.
+fn write_record_script() -> Value {
+    let mut step = Mapping::new();
+    step.insert("name".into(), "Write the record script".into());
+    step.insert("if".into(), Value::String(recording_event()));
+    step.insert(
+        "run".into(),
+        Value::String(format!(
+            "mkdir -p {}\ncat > {GATE_RECORD_SH} <<'CIGEN_RECORD'\n{}CIGEN_RECORD\n",
+            crate::state_paths::STATE_DIR_SH,
+            crate::scripts::record_script("$1"),
+        )),
+    );
+    Value::Mapping(step)
+}
+
+/// A marker and a cache save per planned job that passed, after the step that writes the
+/// record script.
 pub(super) fn cache_steps(planning: &Planning) -> Vec<Value> {
     let mut steps = Vec::new();
     // A job the gate can never record (`Planning::records`) gets no steps.
@@ -91,10 +121,7 @@ pub(super) fn cache_steps(planning: &Planning) -> Vec<Value> {
         record.insert("env".into(), Value::Mapping(env));
         record.insert(
             "run".into(),
-            Value::String(format!(
-                "set -e\nmkdir -p {path}\ndate > \"{path}/$JOB_HASH\"\n",
-                path = marker_path(name)
-            )),
+            Value::String(format!("sh {GATE_RECORD_SH} {name}\n")),
         );
         steps.push(Value::Mapping(record));
 
@@ -113,6 +140,8 @@ pub(super) fn cache_steps(planning: &Planning) -> Vec<Value> {
         save.insert("with".into(), Value::Mapping(with));
         steps.push(Value::Mapping(save));
     }
-
+    if !steps.is_empty() {
+        steps.insert(0, write_record_script());
+    }
     steps
 }

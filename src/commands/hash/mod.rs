@@ -1,7 +1,5 @@
-use super::pipeline_args::PipelineValueArgs;
 use anyhow::{Context, Result, bail};
 use cigen::hashing::{FileHasher, HashCache, JobHash, PipelineValues, hash_job};
-use clap::Args;
 use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
 use std::fs::{self, File};
@@ -12,75 +10,12 @@ use warnings::{
     planned_rust_channels,
 };
 
+mod args;
 mod batch;
 mod warnings;
 
+pub use args::HashArgs;
 pub use batch::{ToHash, job_hashes};
-
-/// Arguments for the `cigen hash` subcommand.
-#[derive(Debug, Args)]
-pub struct HashArgs {
-    /// Glob patterns to include when computing the hash (relative to --base-dir)
-    #[arg(short = 'p', long = "pattern")]
-    pub patterns: Vec<String>,
-
-    /// Optional job identifier to hash using the loaded cigen config
-    #[arg(long = "job")]
-    pub job: Option<String>,
-
-    /// The config: a cigen.yml file or a .cigen/ directory (found in --base-dir by default)
-    #[arg(long = "config")]
-    pub config: Option<PathBuf>,
-
-    /// Optional name for the output value (written to $GITHUB_OUTPUT when set)
-    #[arg(long = "output")]
-    pub output_name: Option<String>,
-
-    /// Base directory the patterns are evaluated relative to (defaults to current dir)
-    #[arg(long = "base-dir", default_value = ".")]
-    pub base_dir: PathBuf,
-
-    /// Optional cache file path to persist per-file hashes
-    #[arg(long = "cache")]
-    pub cache_path: Option<PathBuf>,
-
-    /// The digest of the job's module expansions when its CI config was generated. It goes
-    /// into the hash, so the hash covers the steps that config runs.
-    #[arg(long = "modules-digest", requires = "job")]
-    pub modules_digest: Option<String>,
-
-    /// The job's matrix entry as JSON, for a job that runs a matrix: GitHub's own
-    /// (`${{ toJSON(matrix) }}`) or a cigen `matrix:`, whose job is then hashed as that entry's
-    /// instance runs it. It goes into the hash, so each entry has its own hash and pass marker.
-    #[arg(long = "matrix", requires = "job")]
-    pub matrix: Option<String>,
-
-    #[command(flatten)]
-    pub pipeline: PipelineValueArgs,
-    /// The hash the planner computed for this job. If this job's hash differs, it prints a
-    /// warning annotation (naming the reason when it knows one, such as a moved image tag) and
-    /// carries on with the hash it computed. Empty means no plan.
-    #[arg(long = "expect", requires = "job")]
-    pub expect: Option<String>,
-
-    /// The Node releases the planner resolved this job's loose Node versions to, as JSON
-    /// (`{"22": "v22.12.0"}`). The job hashes and installs those rather than a release published
-    /// since. Empty means no plan.
-    #[arg(long = "node-releases", requires = "job")]
-    pub node_releases: Option<String>,
-
-    /// The checksums the planner resolved this job's Rust channels to, as JSON
-    /// (`{"stable": "<sha256>"}`). The job hashes those rather than fetching the channels, so
-    /// only the plan needs to reach the dist server. Empty means no plan. Without it, `--job`
-    /// reads `CIGEN_RUST_CHANNELS`.
-    #[arg(long = "rust-channels", requires = "job")]
-    pub rust_channels: Option<String>,
-
-    /// Write the checksum each of the job's own Rust channels resolved to here, as JSON, for
-    /// `cigen check-toolchains` to compare with the toolchains the job installs
-    #[arg(long = "toolchains", value_name = "FILE", requires = "job")]
-    pub toolchains: Option<PathBuf>,
-}
 
 /// Where a planned job finds its Rust channels when `--rust-channels` isn't given.
 const RUST_CHANNELS_VAR: &str = "CIGEN_RUST_CHANNELS";
@@ -126,16 +61,23 @@ pub fn hash_command(args: HashArgs) -> Result<()> {
         }
         // A hash used once (a version cigen couldn't resolve, a file it can't hash) can't be
         // the plan's, and that's not a bug.
-        let expect = args
-            .expect
-            .as_deref()
-            .filter(|_| !cigen::hashing::floating::hashed_a_value_used_once());
+        let unit_hash = match (&args.unit_output, &job_hash.unit_hash) {
+            (Some(_), None) => bail!(
+                "`--unit-output` is for an entry of GitHub's own matrix; job `{job_id}` runs a cigen `matrix:`"
+            ),
+            (_, unit) => unit.clone(),
+        };
+        let (expect, compared) = match (&args.expect_unit, &unit_hash) {
+            (Some(expect), Some(unit)) => (Some(expect.as_str()), unit.as_str()),
+            _ => (args.expect.as_deref(), job_hash.hash.as_str()),
+        };
+        let expect = expect.filter(|_| !cigen::hashing::floating::hashed_a_value_used_once());
         let moved = Moved {
             image_tags: &job_hash.image_tags,
             rust_channel: cigen::hashing::floating::resolved_a_rust_channel_itself(),
             action_ref: cigen::hashing::floating::resolved_an_action_ref_itself(),
         };
-        if let Some(warning) = expect_warning(job_id, expect, &job_hash.hash, &moved) {
+        if let Some(warning) = expect_warning(job_id, expect, compared, &moved) {
             println!("{warning}");
         }
         // Before the hash, which a step reads last: the release the job's `setup-node` installs.
@@ -143,6 +85,9 @@ pub fn hash_command(args: HashArgs) -> Result<()> {
             for (output, release) in &job_hash.release_outputs {
                 write_github_output(output, release)?;
             }
+        }
+        if let (Some(name), Some(unit)) = (&args.unit_output, &unit_hash) {
+            write_github_output(name, unit)?;
         }
         emit(&args, &job_hash.hash)
     } else {
@@ -219,7 +164,7 @@ pub fn job_hash(
         None => cigen::config::find(base_dir)?,
     };
     // The modules run in the project, wherever the config file is.
-    let config = cigen::config::load_for(&config_path, &root)?;
+    let config = cigen::config::load_for_hashing(&config_path, &root)?;
     let mut file_hasher = file_hasher(&root, cache)?;
     let mut job_hash = hash_job(
         &config,
@@ -231,6 +176,9 @@ pub fn job_hash(
         pipeline,
     )?;
     file_hasher.save()?;
+    if let Some(job) = config.jobs.get(job_id) {
+        job_hash.templates = job.template_origins.clone();
+    }
     if let Some(provider) = config.providers.first() {
         job_hash.always_runs = cigen::skip_flow::skip_flow(&config, job_id, provider)
             .err()
@@ -242,7 +190,7 @@ pub fn job_hash(
 
 fn file_hasher(base_dir: &Path, cache: Option<&Path>) -> Result<FileHasher> {
     let cache = cache
-        .map(|path| HashCache::load(&resolve_path(base_dir, path)))
+        .map(|path| HashCache::load(&resolve_path(base_dir, path), base_dir))
         .transpose()?;
     Ok(FileHasher::new(cache))
 }
@@ -270,8 +218,16 @@ pub(super) fn resolve_path(base_dir: &Path, path: &Path) -> PathBuf {
 
 fn collect_files(base_dir: &Path, patterns: &[String]) -> Result<Vec<PathBuf>> {
     let mut unique = BTreeSet::new();
+    let mut empty = false;
     for pattern in patterns {
-        unique.extend(cigen::pathspec::list_inputs(base_dir, pattern)?);
+        let files = cigen::pathspec::list_inputs(base_dir, pattern)?;
+        empty |= files.is_empty();
+        unique.extend(files);
+    }
+    // A pattern that matched nothing may name a file in another case (#301), judged with the
+    // other patterns, as a job's inputs are.
+    if empty {
+        cigen::pathspec::CaseCheck::new(base_dir)?.check(patterns)?;
     }
     Ok(unique.into_iter().collect())
 }

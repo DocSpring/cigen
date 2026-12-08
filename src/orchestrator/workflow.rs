@@ -50,6 +50,14 @@ impl WorkflowOrchestrator {
         if providers.iter().any(|provider| provider == "circleci") {
             crate::skip_flow::warn_circleci_windows(&config);
         }
+        crate::config::warn_case_collisions(&config, project_root);
+        for message in crate::hashing::excludes::warnings(&config, project_root)? {
+            crate::report::warn(
+                crate::hashing::excludes::CODE,
+                message.clone(),
+                format!("warning: {message}"),
+            );
+        }
 
         // 5. Spawn plugins
         let plugin_ids = self.spawn_plugins(&providers).await?;

@@ -29,7 +29,7 @@ pub fn job_hashes(
         None => cigen::config::find(base_dir)?,
     };
     // As `job_hash` loads it, so a planner's hash is the one `cigen hash --job` gives.
-    let config = cigen::config::load_for(&config_path, &root)?;
+    let config = cigen::config::load_for_hashing(&config_path, &root)?;
     let mut file_hasher = FileHasher::new(None);
     Ok(jobs
         .iter()

@@ -18,13 +18,15 @@
 # there under nice, inside a memory scope. A target/ over CIGEN_ON_DEV_TARGET_MB (default 20 GB) is deleted before a
 # run.
 #
-# The boxes come from .dev-host at the checkout's root, which is gitignored (or from $CIGEN_DEV_HOST): one line per
-# box, `<ssh host> <lease kind> [heavy memory] [light memory]` (default 24G and 8G), where the host `local` means this
+# The boxes come from .dev-host at the checkout's root, which is gitignored (or from $CIGEN_DEV_HOST): one line per box,
+# `<ssh host> <lease kind> [heavy memory] [light memory]` (default 24G and 8G), where the host `local` means this
 # machine (a copy under ~/.cache/cigen-on-dev, so the worktree's own target/ isn't shared), and optionally a line
 # `pool <name>` to take the slot from that lease pool, which picks a free box by its tiers: the `local` lines' kinds
-# come first and the pool after them (`--or <pool>`, the pool's own members left out of the request); a box the pool
-# gives with no line here is left out and the pool asked again. Without a pool line, the slot is any of the lines'
-# kinds, whichever is free first (five of them at most: `local` first, then those with the most slots free). fmt, check and clippy take the light kinds (`<kind>-light`, `<pool>-light`).
+# come first, then any other line's box that isn't in the pool (a named box), then the pool (`--or <pool>`, the pool's
+# own members left out of the request); a box the pool gives with no line here is left out and the pool asked again.
+# Without a pool line, the slot is any of the lines' kinds, whichever is free first (five of them at most: `local`
+# first, then those with the most slots free). fmt, check and clippy take the light kinds (`<kind>-light`,
+# `<pool>-light`).
 # Without .dev-host this script stops: run the command on this machine instead.
 # internal_docs/REMOTE_BUILDS.md has the details.
 set -eu
@@ -97,7 +99,9 @@ esac
 
 # Runs the quoted command line $1 in the copy, with the toolchain, protoc and a temporary directory of its own, in a
 # memory scope where systemd has one (the user's own manager on this machine; none on macOS). A target/ over the cap is
-# deleted first, so that run builds from cold.
+# deleted first, so that run builds from cold. RUNNER_TEMP is inside that directory: the generated hash step keeps its
+# file-hash cache in ${RUNNER_TEMP:-/tmp}/cigen, and without it every checkout on the box shared /tmp/cigen, so one
+# branch's cache format could fail another's tests.
 remote_run() {
   place
   scope="systemd-run --scope"
@@ -105,8 +109,8 @@ remote_run() {
   on "set -e
     export PATH=\$HOME/.cargo/bin:$root/tools/bin:\$PATH CARGO_BUILD_JOBS=8
     if ! command -v protoc > /dev/null; then sh '$copy/scripts/on-dev-protoc' '$root/tools'; fi
-    export TMPDIR='$root/tmp/$name'
-    mkdir -p \"\$TMPDIR\"
+    export TMPDIR='$root/tmp/$name' RUNNER_TEMP='$root/tmp/$name/runner-temp'
+    mkdir -p \"\$RUNNER_TEMP\"
     cd '$copy'
     if [ -d target ] && [ \"\$(du -sk target | cut -f1)\" -gt $((target_mb * 1024)) ]; then
       echo \"scripts/on-dev: target/ on $host is over $target_mb MB (CIGEN_ON_DEV_TARGET_MB); deleting it, so this run builds from cold\" >&2
@@ -261,7 +265,7 @@ esac
 # then the four others with the most slots free now (from `fleetlayer lease list`, a light run's `<kind>-light` where
 # there is one), ties going in an order that moves with each run (this script's process ID, or $CIGEN_ON_DEV_SEED), so
 # an empty box is never left out and every box gets used. sync, clean and the run inside the slot still see every line.
-# With a pool line, the pool picks instead, after the `local` lines' kinds.
+# With a pool line, the pool picks instead, after the `local` lines' kinds and any named box outside the pool.
 listing=
 [ -z "$pool" ] && [ "$(printf '%s\n' "$boxes" | wc -l)" -gt 5 ] && listing=$(fleetlayer lease list 2> /dev/null || true)
 asked=$(printf '%s\n' "$boxes" | LISTING=$listing awk -v seed="${CIGEN_ON_DEV_SEED:-$$}" -v class="$class" '
@@ -290,9 +294,11 @@ asked=$(printf '%s\n' "$boxes" | LISTING=$listing awk -v seed="${CIGEN_ON_DEV_SE
     }
   }')
 
-# The slot: any of the asked lines' kinds, or with a pool line, the `local` lines' kinds and then the pool. Fleetlayer
-# refuses a pool beside one of its own members (sc-9946), so a `local` kind in the pool is left to the pool. A box
-# without a light kind (`<kind>-light`) takes its light runs on its heavy kind.
+# The slot: any of the asked lines' kinds, or with a pool line, the `local` lines' kinds, then every other line whose box
+# isn't one of the pool's (a named box, tried before the pool picks), then the pool: five kinds at most, the pool always
+# among them. Fleetlayer refuses a pool beside one of its own members (sc-9946), so a line whose kind is in the pool, or
+# in its heavy pool for a light run, is left to the pool. When the pools can't be listed, only the `local` lines are
+# asked before the pool. A box without a light kind (`<kind>-light`) takes its light runs on its heavy kind.
 suffix=
 [ "$class" = light ] && suffix=-light
 listed=
@@ -302,17 +308,24 @@ fi
 known=$(printf '%s\n' "$listed" | grep -o '"name": *"[^"]*"' | sed 's/.*"\([^"]*\)"$/\1/' || true)
 members=
 if [ -n "$pool" ]; then
-  asked=$(printf '%s\n' "$boxes" | awk '$1 == "local"')
-  # Each pool's members: in the pools list, the kinds under each pool's name.
-  members=$(printf '%s\n' "$listed" | awk -v pool="$pool$suffix" '
+  # The `local` lines first, then the rest in their order; only the `local` ones when the pools can't be listed.
+  asked=$(printf '%s\n' "$boxes" | awk -v listed="${listed:+1}" '$1 == "local" {print; next} listed {rest[++n] = $0}
+    END {for (i = 1; i <= n; i++) print rest[i]}')
+  # Each pool's members: in the pools list, the kinds under the pool's name (and its heavy pool's, for a light run).
+  members=$(printf '%s\n' "$listed" | awk -v pool="$pool$suffix" -v heavy="$pool" '
     /^  "[a-z]+":/ { pools = ($0 ~ /^  "pools":/) }
     pools && /"name":/ { name = $0; sub(/.*"name": *"/, "", name); sub(/".*/, "", name) }
-    pools && name == pool && /"kind":/ { kind = $0; sub(/.*"kind": *"/, "", kind); sub(/".*/, "", kind); print kind }')
+    pools && (name == pool || name == heavy) && /"kind":/ {
+      kind = $0; sub(/.*"kind": *"/, "", kind); sub(/".*/, "", kind); print kind }')
 fi
 set --
+count=0
 for kind in $(printf '%s\n' "$asked" | awk '{print $2}'); do
   if [ -n "$suffix" ] && printf '%s\n' "$known" | grep -qx "$kind$suffix"; then kind=$kind$suffix; fi
   printf '%s\n' "$members" | grep -qx "$kind" && continue
+  # `fleetlayer lease run` takes five kinds at most, and with a pool line the pool is the fifth.
+  [ -n "$pool" ] && [ "$count" -ge 4 ] && break
+  count=$((count + 1))
   if [ $# -eq 0 ]; then set -- "$kind"; else set -- "$@" --or "$kind"; fi
 done
 if [ -n "$pool" ]; then

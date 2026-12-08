@@ -146,6 +146,51 @@
         }
       ]
     },
+    "IncludeExclude": {
+      "description": "`{ include: [...], exclude: [...] }`.",
+      "type": "object",
+      "properties": {
+        "exclude": {
+          "description": "Globs whose files are left out of what `include` matches. They never remove a file the\njob's steps name or a module adds. An exclude is your promise that the job doesn't read\nthose files at run time.",
+          "type": [
+            "array",
+            "null"
+          ],
+          "default": null,
+          "items": {
+            "type": "string"
+          }
+        },
+        "include": {
+          "description": "Globs and `@group` references, as in the list form.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "include"
+      ]
+    },
+    "InputList": {
+      "description": "A glob, a list of globs and `@group` references, or a mapping of `include` and `exclude`.",
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        {
+          "$ref": "#/$defs/IncludeExclude"
+        }
+      ]
+    },
     "Job": {
       "description": "A job, as written in a config. Unknown keys are errors; settings only one provider\nunderstands go in its `github:` or `circleci:` block.",
       "type": "object",
@@ -172,7 +217,9 @@
             "object",
             "null"
           ],
-          "additionalProperties": true,
+          "additionalProperties": {
+            "$ref": "#/$defs/PassedOnValue"
+          },
           "default": null
         },
         "circleci": {
@@ -181,7 +228,9 @@
             "object",
             "null"
           ],
-          "additionalProperties": true
+          "additionalProperties": {
+            "$ref": "#/$defs/PassedOnValue"
+          }
         },
         "env": {
           "description": "Environment variables: text, numbers or booleans, each passed on as text",
@@ -191,13 +240,19 @@
           },
           "default": {}
         },
+        "extends": {
+          "description": "Job templates (top-level `templates:`) whose settings the job starts from, in order: a\nlater one's value wins, and the job's own wins over all of them. Loading merges them in,\nso the job is hashed as merged; the names alone aren't hashed.",
+          "$ref": "#/$defs/OneOrMany"
+        },
         "github": {
           "description": "Keys passed untouched to the GitHub Actions job",
           "type": [
             "object",
             "null"
           ],
-          "additionalProperties": true
+          "additionalProperties": {
+            "$ref": "#/$defs/PassedOnValue"
+          }
         },
         "image": {
           "description": "Docker image or runner label (e.g. \"rust:latest\", \"ubuntu-latest\")",
@@ -205,8 +260,8 @@
           "default": "ubuntu-latest"
         },
         "inputs": {
-          "description": "What the job's result depends on: globs, or `@group` references to `input_groups`",
-          "$ref": "#/$defs/OneOrMany"
+          "description": "What the job's result depends on: globs, or `@group` references to `input_groups`, or\n`{ include: [...], exclude: [...] }`",
+          "$ref": "#/$defs/InputList"
         },
         "matrix": {
           "description": "Matrix build configuration",
@@ -231,6 +286,10 @@
           "description": "Jobs that must finish first",
           "$ref": "#/$defs/OneOrMany",
           "default": []
+        },
+        "run_if_flag": {
+          "description": "Commit flags the job waits for: it runs only when the commit sets one of them, and is\nleft out of the pipeline otherwise",
+          "$ref": "#/$defs/OneOrMany"
         },
         "runner_platform": {
           "description": "GitHub only: the platform a job runs on when cigen can't resolve its `runs-on`, which is an\nexpression (`${{ fromJSON(vars.RUNNER || '\"ubuntu-latest\"') }}`): `linux`, `macos` or\n`windows`, optionally with `-x64` or `-arm64` (`linux-x64`). The planner then plans the job,\nand it can take `cigen_install`'s build, as it would with a label naming that platform.",
@@ -265,6 +324,14 @@
           "items": {
             "$ref": "#/$defs/Step"
           }
+        },
+        "toolchains": {
+          "description": "The toolchains this job uses, each one of go, java, node, php, python, ruby, rust,\nterraform. The job then hashes the lockfiles and pins of only these, its modules' and\nthose whose commands its steps name. You vouch for the list: if a script, hook, alias or\ntool the job runs uses another toolchain (a package script that runs `cargo`), the job\nskips when that toolchain's lockfile changes. Without the key a job hashes every\ntoolchain's.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1
         }
       },
       "additionalProperties": false
@@ -522,6 +589,12 @@
           }
         }
       ]
+    },
+    "PassedOnValue": {
+      "description": "Passed on as written: any value but empty (null)",
+      "not": {
+        "type": "null"
+      }
     },
     "PlannerConfig": {
       "description": "The planner's and the gate's settings, at the top level (every workflow) or on a workflow.",

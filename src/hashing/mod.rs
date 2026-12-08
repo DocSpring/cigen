@@ -2,6 +2,7 @@
 //! that went into it (`job`, computed in `hasher`).
 
 mod derived_config;
+pub mod excludes;
 mod files;
 pub mod floating;
 mod hasher;
@@ -9,6 +10,7 @@ mod job;
 mod links;
 mod matrix;
 mod needs;
+pub mod never_skips;
 mod patterns;
 mod pipeline;
 mod runs_on;

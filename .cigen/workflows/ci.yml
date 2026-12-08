@@ -1,3 +1,9 @@
 # Plan the workflow before any job starts: a job that passed with the same inputs gets no
 # runner, and `cigen_gate` is the one check branch protection requires.
 skip: planner
+
+# A release tags a commit on its release branch, and release_build waits for that commit's
+# `cigen_gate`: pushes to `release/**` run CI too, so the commit a release branch moves to has one.
+triggers:
+  pushes: [main, "release/**"]
+  pull_requests: true

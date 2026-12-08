@@ -34,6 +34,12 @@ const HASH_OUTPUT: &str = "cigen_hash";
 /// succeeded. A job with job-level `continue-on-error` that fails reports `success` to the jobs
 /// that need it, so the gate records a pass only when this output is `true`.
 pub(crate) const PASSED: &str = "cigen_passed";
+/// A planned GitHub matrix's output that's `true` when an entry's toolchain or action-ref check
+/// failed. Its `cigen_passed` can't say so: the entries' outputs merge, and an empty or missing
+/// value never replaces another entry's, whatever order they finish in (probe run 47868417683),
+/// so one entry that passed its check makes `cigen_passed` `true`. Nothing writes this output
+/// but `true`, so any entry that writes it keeps the unit from being recorded.
+pub(crate) const UNCHECKED: &str = "cigen_unchecked";
 /// A planned job's output that's `true` when it ran with no plan from the planner (it failed,
 /// was cancelled, timed out, didn't run or wrote nothing), for the gate to warn.
 const UNPLANNED: &str = "cigen_unplanned";
@@ -72,7 +78,7 @@ fn bash_steps(job: &mut Mapping) {
 
 /// Where job `name`'s pass marker goes before the cache saves it.
 fn marker_path(name: &str) -> String {
-    format!(".cigen/skip-cache/{name}")
+    crate::state_paths::marker_dir(name)
 }
 
 /// Job `name`'s pass key ([`cigen::planning::pass_key`]), where `hash` is a GitHub expression.
@@ -187,7 +193,7 @@ impl<'a> Planning<'a> {
         let Value::Mapping(outputs) = outputs else {
             bail!("job '{}': `outputs` must be a mapping", job.id);
         };
-        for output in [HASH_OUTPUT, PASSED, UNPLANNED] {
+        for output in [HASH_OUTPUT, PASSED, UNCHECKED, UNPLANNED] {
             if outputs.contains_key(output) {
                 bail!(
                     "job '{}' has an output named `{output}`, which cigen sets in a workflow with `skip: planner`: rename it",
@@ -195,9 +201,22 @@ impl<'a> Planning<'a> {
                 );
             }
         }
+        // A GitHub matrix records one pass for all its entries, under its unit hash.
+        let matrix = cigen::planning::runs_github_matrix(job);
+        if matrix {
+            outputs.insert(
+                UNCHECKED.into(),
+                Value::String(format!("${{{{ steps.{PASSED}.outputs.{UNCHECKED} }}}}")),
+            );
+        }
+        let hash = if matrix {
+            crate::hash_step::UNIT_OUTPUT
+        } else {
+            "job_hash"
+        };
         outputs.insert(
             HASH_OUTPUT.into(),
-            "${{ steps.compute_hash.outputs.job_hash }}".into(),
+            Value::String(format!("${{{{ steps.compute_hash.outputs.{hash} }}}}")),
         );
         outputs.insert(
             PASSED.into(),

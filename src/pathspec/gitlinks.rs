@@ -19,6 +19,13 @@ pub(super) fn reaches_inside(globs: &[String; 2], link: &str) -> bool {
     globs.iter().any(|glob| could_reach(glob, link))
 }
 
+/// [`reaches_inside`], ignoring case (ASCII, as git's `icase` does): a glob that names the
+/// submodule in another case reaches it on Windows and macOS.
+pub(super) fn reaches_inside_ignoring_case(globs: &[String; 2], link: &str) -> bool {
+    let lower = [globs[0].to_ascii_lowercase(), globs[1].to_ascii_lowercase()];
+    reaches_inside(&lower, &link.to_ascii_lowercase())
+}
+
 /// Whether the glob's literal leading segments, before any glob character, reach inside the
 /// submodule `link`: `web/package-lock.json` reaches `web`, and `**/package.json` reaches
 /// nothing. The patterns cigen adds count a submodule this way, so a module's lockfile inside a
@@ -72,8 +79,13 @@ fn gitmodules_paths(text: &str) -> impl Iterator<Item = &str> {
 /// Every submodule in the git checkout at `base_dir` (relative to it), with the commit the
 /// index pins it to (`git ls-files -s`, mode 160000). Outside git there are none, unless
 /// `.gitmodules` lists one ([`refuse_outside_git`]); any other failure, git missing included, is
-/// an error, as for any glob.
+/// an error, as for any glob. Read once inside a [`super::Snapshot`].
 pub fn pins(base_dir: &Path) -> Result<BTreeMap<PathBuf, String>> {
+    super::snapshot::pins(base_dir, || read_pins(base_dir))
+}
+
+/// [`pins`], from git.
+fn read_pins(base_dir: &Path) -> Result<BTreeMap<PathBuf, String>> {
     let output = crate::git::command(base_dir)
         .args(["ls-files", "-s", "-z"])
         // Untranslated, so "not a git repository" can be recognised.

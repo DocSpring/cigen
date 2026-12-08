@@ -23,6 +23,8 @@ jobs:
       hash_build: ${{ steps.hashes.outputs.hash_build }}
       plan_package: ${{ steps.decide.outputs.plan_package }}
       hash_package: ${{ steps.hashes.outputs.hash_package }}
+      plan_platforms: ${{ steps.decide.outputs.plan_platforms }}
+      hash_platforms: ${{ steps.hashes.outputs.hash_platforms }}
       plan_test: ${{ steps.decide.outputs.plan_test }}
       hash_test: ${{ steps.hashes.outputs.hash_test }}
       plan_toolchains-beta: ${{ steps.decide.outputs.plan_toolchains-beta }}
@@ -49,6 +51,7 @@ jobs:
         cigen plan --github-hashes \
           --github-job build:build \
           --github-job package:package \
+          --github-job platforms:platforms \
           --github-job test:test \
           --github-job toolchains-beta:toolchains \
           --github-matrix 'toolchains-beta={"toolchain":"beta"}' \
@@ -62,7 +65,7 @@ jobs:
       continue-on-error: true
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
-        path: .cigen/skip-cache/build
+        path: ~/.cache/cigen/skip-cache/build
         key: cigen/1/0/build/${{ steps.hashes.outputs.hash_build }}
         lookup-only: true
     - name: Look up package
@@ -71,8 +74,17 @@ jobs:
       continue-on-error: true
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
-        path: .cigen/skip-cache/package
+        path: ~/.cache/cigen/skip-cache/package
         key: cigen/1/0/package/${{ steps.hashes.outputs.hash_package }}
+        lookup-only: true
+    - name: Look up platforms
+      id: lookup_platforms
+      if: ${{ env.ACT != 'true' }}
+      continue-on-error: true
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.cache/cigen/skip-cache/platforms
+        key: cigen/1/0/platforms/${{ steps.hashes.outputs.hash_platforms }}
         lookup-only: true
     - name: Look up test
       id: lookup_test
@@ -80,7 +92,7 @@ jobs:
       continue-on-error: true
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
-        path: .cigen/skip-cache/test
+        path: ~/.cache/cigen/skip-cache/test
         key: cigen/1/0/test/${{ steps.hashes.outputs.hash_test }}
         lookup-only: true
     - name: Look up toolchains-beta
@@ -89,7 +101,7 @@ jobs:
       continue-on-error: true
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
-        path: .cigen/skip-cache/toolchains-beta
+        path: ~/.cache/cigen/skip-cache/toolchains-beta
         key: cigen/1/0/toolchains-beta/${{ steps.hashes.outputs.hash_toolchains-beta }}
         lookup-only: true
     - name: Look up toolchains-stable
@@ -98,7 +110,7 @@ jobs:
       continue-on-error: true
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
-        path: .cigen/skip-cache/toolchains-stable
+        path: ~/.cache/cigen/skip-cache/toolchains-stable
         key: cigen/1/0/toolchains-stable/${{ steps.hashes.outputs.hash_toolchains-stable }}
         lookup-only: true
     - name: Look up web
@@ -107,7 +119,7 @@ jobs:
       continue-on-error: true
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
-        path: .cigen/skip-cache/web
+        path: ~/.cache/cigen/skip-cache/web
         key: cigen/1/0/web/${{ steps.hashes.outputs.hash_web }}
         lookup-only: true
     - name: Plan the jobs
@@ -126,6 +138,8 @@ jobs:
           --hit "build=${{ steps.lookup_build.outputs.cache-hit }}" \
           --github-job package \
           --hit "package=${{ steps.lookup_package.outputs.cache-hit }}" \
+          --github-job platforms \
+          --hit "platforms=${{ steps.lookup_platforms.outputs.cache-hit }}" \
           --github-job test \
           --hit "test=${{ steps.lookup_test.outputs.cache-hit }}" \
           --github-job toolchains-beta \
@@ -136,7 +150,6 @@ jobs:
           --hit "web=${{ steps.lookup_web.outputs.cache-hit }}" \
           --always 'lint=`skip: in_job`' \
           --always 'notify=it has no inputs to check' \
-          --always 'platforms=it runs GitHub'\''s own matrix, so each entry checks its own pass' \
           --always 'release=it has no inputs to check' \
           --needs notify=test \
           --needs package=build \
@@ -161,15 +174,14 @@ jobs:
     - name: Compute source hash
       id: compute_hash
       run: |
-        set -euo pipefail
-        mkdir -p .cigen/skip-cache
-        mkdir -p .cigen/cache
+        set -eu
+        mkdir -p "${RUNNER_TEMP:-/tmp}/cigen"
         cigen hash \
           --job build \
           --base-dir . \
           --expect "$CIGEN_EXPECT" \
           --output job_hash \
-          --cache .cigen/cache/file-hashes.json
+          --cache "${RUNNER_TEMP:-/tmp}/cigen/file-hashes.json"
       env:
         CIGEN_EXPECT: ${{ needs.cigen_plan.outputs.hash_build }}
     - run: cargo build
@@ -200,19 +212,18 @@ jobs:
     - name: Compute source hash
       id: compute_hash
       run: |
-        set -euo pipefail
-        mkdir -p .cigen/skip-cache
-        mkdir -p .cigen/cache
+        set -eu
+        mkdir -p "${RUNNER_TEMP:-/tmp}/cigen"
         cigen hash \
           --job lint \
           --base-dir . \
           --output job_hash \
-          --cache .cigen/cache/file-hashes.json
+          --cache "${RUNNER_TEMP:-/tmp}/cigen/file-hashes.json"
     - name: Restore skip cache
       id: job_skip_cache
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
-        path: .cigen/skip-cache/lint
+        path: ~/.cache/cigen/skip-cache/lint
         key: job-skip-${{ runner.os }}-${{ runner.arch }}-lint-${{ steps.compute_hash.outputs.job_hash }}
       if: ${{ env.ACT != 'true' }}
     - name: Skip job (cached)
@@ -233,7 +244,7 @@ jobs:
     - name: Save skip cache
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
-        path: .cigen/skip-cache/lint
+        path: ~/.cache/cigen/skip-cache/lint
         key: job-skip-${{ runner.os }}-${{ runner.arch }}-lint-${{ steps.compute_hash.outputs.job_hash }}
       if: env.ACT != 'true' && success() && steps.job_skip_cache.outputs.cache-hit != 'true' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
   notify:
@@ -267,15 +278,14 @@ jobs:
     - name: Compute source hash
       id: compute_hash
       run: |
-        set -euo pipefail
-        mkdir -p .cigen/skip-cache
-        mkdir -p .cigen/cache
+        set -eu
+        mkdir -p "${RUNNER_TEMP:-/tmp}/cigen"
         cigen hash \
           --job package \
           --base-dir . \
           --expect "$CIGEN_EXPECT" \
           --output job_hash \
-          --cache .cigen/cache/file-hashes.json
+          --cache "${RUNNER_TEMP:-/tmp}/cigen/file-hashes.json"
       env:
         CIGEN_EXPECT: ${{ needs.cigen_plan.outputs.hash_package }}
     - run: cargo package
@@ -311,23 +321,25 @@ jobs:
     - name: Compute source hash
       id: compute_hash
       run: |
-        set -euo pipefail
-        mkdir -p .cigen/skip-cache
-        mkdir -p .cigen/cache
+        set -eu
+        mkdir -p "${RUNNER_TEMP:-/tmp}/cigen"
         cigen hash \
           --job platforms \
           --base-dir . \
           --matrix "$CIGEN_MATRIX" \
+          --unit-output unit_hash \
+          --expect-unit "$CIGEN_EXPECT" \
           --output job_hash \
-          --cache .cigen/cache/file-hashes.json
+          --cache "${RUNNER_TEMP:-/tmp}/cigen/file-hashes.json"
       env:
         CIGEN_MATRIX: ${{ toJSON(matrix) }}
+        CIGEN_EXPECT: ${{ needs.cigen_plan.outputs.hash_platforms }}
       shell: bash
     - name: Restore skip cache
       id: job_skip_cache
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
-        path: .cigen/skip-cache/platforms
+        path: ~/.cache/cigen/skip-cache/platforms
         key: job-skip-${{ runner.os }}-${{ runner.arch }}-platforms-${{ steps.compute_hash.outputs.job_hash }}
       if: ${{ env.ACT != 'true' }}
     - name: Skip job (cached)
@@ -351,10 +363,21 @@ jobs:
     - name: Save skip cache
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
-        path: .cigen/skip-cache/platforms
+        path: ~/.cache/cigen/skip-cache/platforms
         key: job-skip-${{ runner.os }}-${{ runner.arch }}-platforms-${{ steps.compute_hash.outputs.job_hash }}
       if: env.ACT != 'true' && success() && steps.job_skip_cache.outputs.cache-hit != 'true' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
-    if: ${{ !cancelled() && (needs.build.result == 'success' || needs.cigen_plan.outputs.plan_build == 'skip') }}
+    - name: Mark the job passed
+      id: cigen_passed
+      if: ${{ success() }}
+      run: |
+        echo "cigen_passed=true" >> "$GITHUB_OUTPUT"
+      shell: bash
+    if: ${{ !cancelled() && needs.cigen_plan.outputs.plan_platforms != 'skip' && (needs.build.result == 'success' || needs.cigen_plan.outputs.plan_build == 'skip') }}
+    outputs:
+      cigen_unchecked: ${{ steps.cigen_passed.outputs.cigen_unchecked }}
+      cigen_hash: ${{ steps.compute_hash.outputs.unit_hash }}
+      cigen_passed: ${{ steps.cigen_passed.outputs.cigen_passed }}
+      cigen_unplanned: ${{ needs.cigen_plan.outputs.plan_platforms == '' && 'true' || '' }}
   release:
     runs-on: ubuntu-latest
     needs:
@@ -379,15 +402,14 @@ jobs:
     - name: Compute source hash
       id: compute_hash
       run: |
-        set -euo pipefail
-        mkdir -p .cigen/skip-cache
-        mkdir -p .cigen/cache
+        set -eu
+        mkdir -p "${RUNNER_TEMP:-/tmp}/cigen"
         cigen hash \
           --job test \
           --base-dir . \
           --expect "$CIGEN_EXPECT" \
           --output job_hash \
-          --cache .cigen/cache/file-hashes.json
+          --cache "${RUNNER_TEMP:-/tmp}/cigen/file-hashes.json"
       env:
         CIGEN_EXPECT: ${{ needs.cigen_plan.outputs.hash_test }}
     - run: cargo test
@@ -422,16 +444,15 @@ jobs:
     - name: Compute source hash
       id: compute_hash
       run: |
-        set -euo pipefail
-        mkdir -p .cigen/skip-cache
-        mkdir -p .cigen/cache
+        set -eu
+        mkdir -p "${RUNNER_TEMP:-/tmp}/cigen"
         cigen hash \
           --job toolchains \
           --base-dir . \
           --matrix "$CIGEN_MATRIX" \
           --expect "$CIGEN_EXPECT" \
           --output job_hash \
-          --cache .cigen/cache/file-hashes.json
+          --cache "${RUNNER_TEMP:-/tmp}/cigen/file-hashes.json"
       env:
         CIGEN_MATRIX: '{"toolchain":"beta"}'
         CIGEN_EXPECT: ${{ needs.cigen_plan.outputs.hash_toolchains-beta }}
@@ -463,16 +484,15 @@ jobs:
     - name: Compute source hash
       id: compute_hash
       run: |
-        set -euo pipefail
-        mkdir -p .cigen/skip-cache
-        mkdir -p .cigen/cache
+        set -eu
+        mkdir -p "${RUNNER_TEMP:-/tmp}/cigen"
         cigen hash \
           --job toolchains \
           --base-dir . \
           --matrix "$CIGEN_MATRIX" \
           --expect "$CIGEN_EXPECT" \
           --output job_hash \
-          --cache .cigen/cache/file-hashes.json
+          --cache "${RUNNER_TEMP:-/tmp}/cigen/file-hashes.json"
       env:
         CIGEN_MATRIX: '{"toolchain":"stable"}'
         CIGEN_EXPECT: ${{ needs.cigen_plan.outputs.hash_toolchains-stable }}
@@ -503,9 +523,8 @@ jobs:
     - name: Compute source hash
       id: compute_hash
       run: |
-        set -euo pipefail
-        mkdir -p .cigen/skip-cache
-        mkdir -p .cigen/cache
+        set -eu
+        mkdir -p "${RUNNER_TEMP:-/tmp}/cigen"
         cigen hash \
           --job web \
           --base-dir . \
@@ -514,7 +533,7 @@ jobs:
           --node-releases "$CIGEN_NODE_RELEASES" \
           --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json" \
           --output job_hash \
-          --cache .cigen/cache/file-hashes.json
+          --cache "${RUNNER_TEMP:-/tmp}/cigen/file-hashes.json"
       env:
         CIGEN_EXPECT: ${{ needs.cigen_plan.outputs.hash_web }}
         CIGEN_NODE_RELEASES: ${{ needs.cigen_plan.outputs.node_releases_web }}
@@ -630,114 +649,123 @@ jobs:
         # a remote host.
         (cd "$dir" && tar -xzf "$asset" -C bin)
         echo "$dir/bin" >> "$GITHUB_PATH"
-        cigen_x(){
-        e=$(git rev-parse --git-path info/exclude 2>/dev/null)||return 0
-        mkdir -p "$(dirname "$e")"||return 1
-        [ ! -s "$e" ]||[ -z "$(tail -c1 "$e")" ]||echo>>"$e"||return 1
-        for s in skip-cache cache bin;do
-        tr -d '\r'<"$e"|grep -qxF ".cigen/$s/"||echo ".cigen/$s/">>"$e"||return 1
-        done
-        }
-        cigen_x 2>/dev/null||echo "cigen: couldn't add its state to $e, so it may show in git status">&2
       id: cigen_gate_install_0
       if: ${{ !cancelled() }}
       continue-on-error: true
+      shell: bash
+    - name: Write the record script
+      if: (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
+      run: |
+        mkdir -p "${RUNNER_TEMP:-/tmp}/cigen"
+        cat > "${RUNNER_TEMP:-/tmp}/cigen/record.sh" <<'CIGEN_RECORD'
+        set -e
+        if [ -z "${JOB_HASH:-}" ]; then
+          echo 'JOB_HASH missing' >&2
+          exit 1
+        fi
+        rm -rf "$HOME/.cache/cigen/skip-cache/$1" 2>/dev/null || true
+        if ! { mkdir -p "$HOME/.cache/cigen/skip-cache/$1" && date > "$HOME/.cache/cigen/skip-cache/$1"/"$JOB_HASH"; } 2>/dev/null; then
+          echo "::warning::cigen couldn't write its pass marker under $HOME, so this pass isn't recorded and the job runs next time"
+        fi
+        CIGEN_RECORD
       shell: bash
     - name: Record build
       if: needs.build.result == 'success' && needs.build.outputs.cigen_passed == 'true' && needs.build.outputs.cigen_hash != '' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
       env:
         JOB_HASH: ${{ needs.build.outputs.cigen_hash }}
       run: |
-        set -e
-        mkdir -p .cigen/skip-cache/build
-        date > ".cigen/skip-cache/build/$JOB_HASH"
+        sh "${RUNNER_TEMP:-/tmp}/cigen/record.sh" build
       shell: bash
     - name: Save build
       if: env.ACT != 'true' && needs.build.result == 'success' && needs.build.outputs.cigen_passed == 'true' && needs.build.outputs.cigen_hash != '' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
       continue-on-error: true
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
-        path: .cigen/skip-cache/build
+        path: ~/.cache/cigen/skip-cache/build
         key: cigen/1/0/build/${{ needs.build.outputs.cigen_hash }}
     - name: Record package
       if: needs.package.result == 'success' && needs.package.outputs.cigen_passed == 'true' && needs.package.outputs.cigen_hash != '' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
       env:
         JOB_HASH: ${{ needs.package.outputs.cigen_hash }}
       run: |
-        set -e
-        mkdir -p .cigen/skip-cache/package
-        date > ".cigen/skip-cache/package/$JOB_HASH"
+        sh "${RUNNER_TEMP:-/tmp}/cigen/record.sh" package
       shell: bash
     - name: Save package
       if: env.ACT != 'true' && needs.package.result == 'success' && needs.package.outputs.cigen_passed == 'true' && needs.package.outputs.cigen_hash != '' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
       continue-on-error: true
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
-        path: .cigen/skip-cache/package
+        path: ~/.cache/cigen/skip-cache/package
         key: cigen/1/0/package/${{ needs.package.outputs.cigen_hash }}
+    - name: Record platforms
+      if: needs.platforms.result == 'success' && needs.platforms.outputs.cigen_passed == 'true' && needs.platforms.outputs.cigen_hash != '' && needs.platforms.outputs.cigen_unchecked != 'true' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
+      env:
+        JOB_HASH: ${{ needs.platforms.outputs.cigen_hash }}
+      run: |
+        sh "${RUNNER_TEMP:-/tmp}/cigen/record.sh" platforms
+      shell: bash
+    - name: Save platforms
+      if: env.ACT != 'true' && needs.platforms.result == 'success' && needs.platforms.outputs.cigen_passed == 'true' && needs.platforms.outputs.cigen_hash != '' && needs.platforms.outputs.cigen_unchecked != 'true' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
+      continue-on-error: true
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.cache/cigen/skip-cache/platforms
+        key: cigen/1/0/platforms/${{ needs.platforms.outputs.cigen_hash }}
     - name: Record test
       if: needs.test.result == 'success' && needs.test.outputs.cigen_passed == 'true' && needs.test.outputs.cigen_hash != '' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
       env:
         JOB_HASH: ${{ needs.test.outputs.cigen_hash }}
       run: |
-        set -e
-        mkdir -p .cigen/skip-cache/test
-        date > ".cigen/skip-cache/test/$JOB_HASH"
+        sh "${RUNNER_TEMP:-/tmp}/cigen/record.sh" test
       shell: bash
     - name: Save test
       if: env.ACT != 'true' && needs.test.result == 'success' && needs.test.outputs.cigen_passed == 'true' && needs.test.outputs.cigen_hash != '' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
       continue-on-error: true
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
-        path: .cigen/skip-cache/test
+        path: ~/.cache/cigen/skip-cache/test
         key: cigen/1/0/test/${{ needs.test.outputs.cigen_hash }}
     - name: Record toolchains-beta
       if: needs.toolchains-beta.result == 'success' && needs.toolchains-beta.outputs.cigen_passed == 'true' && needs.toolchains-beta.outputs.cigen_hash != '' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
       env:
         JOB_HASH: ${{ needs.toolchains-beta.outputs.cigen_hash }}
       run: |
-        set -e
-        mkdir -p .cigen/skip-cache/toolchains-beta
-        date > ".cigen/skip-cache/toolchains-beta/$JOB_HASH"
+        sh "${RUNNER_TEMP:-/tmp}/cigen/record.sh" toolchains-beta
       shell: bash
     - name: Save toolchains-beta
       if: env.ACT != 'true' && needs.toolchains-beta.result == 'success' && needs.toolchains-beta.outputs.cigen_passed == 'true' && needs.toolchains-beta.outputs.cigen_hash != '' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
       continue-on-error: true
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
-        path: .cigen/skip-cache/toolchains-beta
+        path: ~/.cache/cigen/skip-cache/toolchains-beta
         key: cigen/1/0/toolchains-beta/${{ needs.toolchains-beta.outputs.cigen_hash }}
     - name: Record toolchains-stable
       if: needs.toolchains-stable.result == 'success' && needs.toolchains-stable.outputs.cigen_passed == 'true' && needs.toolchains-stable.outputs.cigen_hash != '' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
       env:
         JOB_HASH: ${{ needs.toolchains-stable.outputs.cigen_hash }}
       run: |
-        set -e
-        mkdir -p .cigen/skip-cache/toolchains-stable
-        date > ".cigen/skip-cache/toolchains-stable/$JOB_HASH"
+        sh "${RUNNER_TEMP:-/tmp}/cigen/record.sh" toolchains-stable
       shell: bash
     - name: Save toolchains-stable
       if: env.ACT != 'true' && needs.toolchains-stable.result == 'success' && needs.toolchains-stable.outputs.cigen_passed == 'true' && needs.toolchains-stable.outputs.cigen_hash != '' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
       continue-on-error: true
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
-        path: .cigen/skip-cache/toolchains-stable
+        path: ~/.cache/cigen/skip-cache/toolchains-stable
         key: cigen/1/0/toolchains-stable/${{ needs.toolchains-stable.outputs.cigen_hash }}
     - name: Record web
       if: needs.web.result == 'success' && needs.web.outputs.cigen_passed == 'true' && needs.web.outputs.cigen_hash != '' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
       env:
         JOB_HASH: ${{ needs.web.outputs.cigen_hash }}
       run: |
-        set -e
-        mkdir -p .cigen/skip-cache/web
-        date > ".cigen/skip-cache/web/$JOB_HASH"
+        sh "${RUNNER_TEMP:-/tmp}/cigen/record.sh" web
       shell: bash
     - name: Save web
       if: env.ACT != 'true' && needs.web.result == 'success' && needs.web.outputs.cigen_passed == 'true' && needs.web.outputs.cigen_hash != '' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
       continue-on-error: true
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
-        path: .cigen/skip-cache/web
+        path: ~/.cache/cigen/skip-cache/web
         key: cigen/1/0/web/${{ needs.web.outputs.cigen_hash }}
     - name: Check the jobs' results
       if: ${{ !cancelled() }}
@@ -751,6 +779,7 @@ jobs:
         CIGEN_GATE_RESULT_3: ${{ needs.package.result }}
         CIGEN_GATE_PLAN_3: ${{ needs.cigen_plan.outputs.plan_package }}
         CIGEN_GATE_RESULT_4: ${{ needs.platforms.result }}
+        CIGEN_GATE_PLAN_4: ${{ needs.cigen_plan.outputs.plan_platforms }}
         CIGEN_GATE_RESULT_5: ${{ needs.release.result }}
         CIGEN_GATE_RESULT_6: ${{ needs.test.result }}
         CIGEN_GATE_PLAN_6: ${{ needs.cigen_plan.outputs.plan_test }}
@@ -770,7 +799,7 @@ jobs:
           --job 'lint=never*' \
           --job notify=never:test \
           --job 'package=plan:build,test' --planned package \
-          --job platforms=never:build \
+          --job platforms=plan:build --planned platforms \
           --job release=never:build \
           --job test=if:build --planned test \
           --job toolchains-beta=plan --planned toolchains-beta \

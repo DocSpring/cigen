@@ -22,10 +22,10 @@ so they share one slot and one copy.
 
 ## What it does
 
-1. Takes a build slot with `fleetlayer lease run`: this machine's kind first and then the pool `.dev-host` names, or
-   whichever of its boxes' kinds is free first. `cargo fmt`, `cargo check` and `cargo clippy` take a light
-   slot (`<kind>-light`), since they don't link.
-   The slot is released when the command ends, however it ends.
+1. Takes a build slot with `fleetlayer lease run`: this machine's kind first, then any named box outside the pool, then
+   the pool `.dev-host` names, or whichever of its boxes' kinds is free first. `cargo fmt`, `cargo check` and
+   `cargo clippy` take a light slot (`<kind>-light`), since they don't link. The slot is released when the command ends,
+   however it ends.
    A run of the whole workspace's tests (`task ci`, `task test`, or `cargo test` with no `-p`, `--test`, `--lib`,
    `--bin`, `--doc`, `--example` or `--bench`) first takes the `cigen-workspace-test` lease, which allows two at once
    across the fleet, and only then asks for the build slot, so it holds none while it waits. Without that kind (outside
@@ -34,11 +34,13 @@ so they share one slot and one copy.
    `/opt/code/cigen/checkouts/<machine>-<checkout>` on the box the slot is on, by content and without `.git`, leaving
    out what `.gitignore` lists. The copy's `target/` stays there, so later runs build incrementally.
 3. Runs the command in the copy under `nice`, inside a `systemd-run --scope` with a memory limit and no swap, with
-   `~/.cargo/bin` on `PATH`, eight build jobs and a temporary directory of its own. If the box has no `protoc`,
-   `scripts/on-dev-protoc` installs a pinned, checksummed release under `/opt/code/cigen/tools` first.
+   `~/.cargo/bin` on `PATH`, eight build jobs and a temporary directory of its own (`TMPDIR`, with `RUNNER_TEMP`
+   inside it, so the file-hash cache the generated hash step keeps under `$RUNNER_TEMP/cigen` isn't shared between
+   checkouts). If the box has no `protoc`, `scripts/on-dev-protoc` installs a pinned, checksummed release under
+   `/opt/code/cigen/tools` first.
 
-`task` isn't needed on the box: `task ci`, `task test`, `task clippy` and `task fmt-check` are spelled out as their cargo
-commands, and `task ci` runs `lint` on this machine before taking the slot.
+`task` isn't needed on the box: `task ci`, `task test`, `task clippy` and `task fmt-check` are spelled out as their
+cargo commands, and `task ci` runs `lint` on this machine before taking the slot.
 
 ## `.dev-host`
 
@@ -60,11 +62,15 @@ pool <lease pool>
 - `<lease kind>` is the box's lease kind; its light kind is `<lease kind>-light`. A box with no light kind takes its
   light runs on its heavy kind.
 - The memory limits default to `24G` for a heavy run and `8G` for a light one.
-- The `pool` line is optional. With it, the run asks for the `local` lines' kinds and then the pool
-  (`fleetlayer lease run <local kind> --or <pool>`): this machine's slot if one is free, else a box the pool picks by
-  its tiers. A light run asks for the light kinds and `<pool>-light`. Fleetlayer refuses a pool beside one of its own
-  members, so a `local` kind that's in the pool is left to the pool, and no other line's kind is asked beside it.
-  When the pool hands out a box no line names, the script leaves that kind out and asks again.
+- The `pool` line is optional. With it, the run asks, in order, for the `local` lines' kinds, then every other
+  line's kind that isn't one of the pool's members (a box of your own, such as `build-1 build-1`), then the pool:
+  `fleetlayer lease run <local kind> --or <named kind> --or <pool>`. So this machine's slot comes first, then your
+  named boxes, and only then a box the pool picks by its tiers. At most four kinds go before the pool, in the order
+  of the lines, since `fleetlayer lease run` takes five. A light run asks for each kind's `-light` kind where there
+  is one, and `<pool>-light`. Fleetlayer refuses a pool beside one of its own members, so a line whose kind is in
+  the pool (or, for a light run, in the heavy pool) is left to the pool. When the pools can't be listed, only the
+  `local` lines go before the pool. When the pool hands out a box no line names, the script leaves that kind out and
+  asks again.
   Without it, the slot is any of the lines'
   kinds. `fleetlayer lease run` takes at most five kinds, so with more than five lines a run asks for five:
   `local` first, then the four others with the most slots free now (from `fleetlayer lease list`; for a light run,

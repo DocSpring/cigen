@@ -3,6 +3,7 @@
 //! becomes the given value or the default.
 use anyhow::{Context, Result, bail};
 use cigen::plugin::protocol::CommandDefinition;
+use cigen::templates;
 use serde_yaml::{Mapping, Value};
 use std::collections::BTreeMap;
 
@@ -98,40 +99,19 @@ fn whole_placeholder(text: &str) -> Option<&str> {
     is_name(name).then_some(name)
 }
 
+/// `text` filled by the one pass the skip reader also reads it with ([`templates::fill`]).
 fn substitute_text(text: &str, params: &BTreeMap<String, Value>) -> Result<String> {
-    let mut out = String::new();
-    let mut rest = text;
-    while let Some(start) = rest.find("<<") {
-        out.push_str(&rest[..start]);
-        let after = &rest[start + 2..];
-        let reference = after
-            .find(">>")
-            .map(|end| (after[..end].trim(), end))
-            .filter(|(inner, _)| {
-                inner.starts_with("parameters.") || inner.starts_with("pipeline.")
-            });
-        match reference {
-            Some((inner, end)) => {
-                let name = inner
-                    .strip_prefix("parameters.")
-                    .filter(|name| is_name(name));
-                match name.and_then(|name| params.get(name)) {
-                    Some(param) => out.push_str(&scalar_text(param)),
-                    None => bail!(
-                        "`<< {inner} >>` has no value here: a command can only use its own declared parameters on GitHub"
-                    ),
-                }
-                rest = &after[end + 2..];
-            }
-            // A heredoc (`<<EOF`) or other shell text, not a reference.
-            None => {
-                out.push_str("<<");
-                rest = after;
-            }
+    templates::fill(text, templates::Rules::GitHub, |inner| {
+        let name = inner
+            .strip_prefix("parameters.")
+            .filter(|name| is_name(name));
+        match name.and_then(|name| params.get(name)) {
+            Some(param) => Ok(scalar_text(param)),
+            None => bail!(
+                "`<< {inner} >>` has no value here: a command can only use its own declared parameters on GitHub"
+            ),
         }
-    }
-    out.push_str(rest);
-    Ok(out)
+    })
 }
 
 fn is_name(name: &str) -> bool {

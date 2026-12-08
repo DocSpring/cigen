@@ -70,6 +70,16 @@ pub fn step(command: &str) -> String {
     format!("          - run:\n              name: Run tests\n              command: {command}\n")
 }
 
+/// A step for a command with bash's `pushd` and `popd`: the fixture's job runs in a container,
+/// where a step with no `shell:` runs `sh`, as GitHub runs it there (#345).
+pub fn with_bash(step: &str) -> String {
+    step.replacen(
+        "              name: Run tests\n",
+        "              name: Run tests\n              shell: bash\n",
+        1,
+    )
+}
+
 /// A `run:` step with a multi-line `command`, as a YAML block, kept as written.
 pub fn block_step(command: &str) -> String {
     let indented: String = command

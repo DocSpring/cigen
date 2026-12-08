@@ -7,11 +7,13 @@ use super::parse::{parse, parse_all};
 use super::suggest;
 use crate::schema::{CigenConfig, CommandDefinition, ConfigDocument, Job, WorkflowConfig};
 use serde_yaml::{Mapping, Value};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 mod checks;
+mod needs;
 
 use checks::{check_cigen_install, check_input_groups, check_pass_store, check_unclaimed};
+use needs::{merge_after, resolve_sibling_needs};
 
 const PROVIDERS: &[&str] = &["github", "circleci"];
 
@@ -20,7 +22,15 @@ const PROVIDERS: &[&str] = &["github", "circleci"];
 /// groups) run on the jobs that parsed.
 pub fn lower(document: &Document) -> Result<CigenConfig, ConfigErrors> {
     // Unknown top-level keys are reported, and the rest is still checked.
-    let (top, mut errors) = parse_all(Value::Mapping(document.root.clone()), document, &[]);
+    // `flags` and `templates` are read apart: each flag's problems are `invalid_flag` errors at
+    // its path, and each template is merged into its jobs before they're read.
+    let mut root = document.root.clone();
+    let flags = root.shift_remove("flags");
+    let templates = root.shift_remove("templates");
+    let (top, mut errors) = parse_all(Value::Mapping(root), document, &[]);
+    let flags = super::flags::parse(flags, document, &mut errors);
+    let templates = super::templates::Templates::read(templates, document, &mut errors);
+    let mut extended = BTreeSet::new();
     let Some(top): Option<ConfigDocument> = top else {
         return Err(ConfigErrors(errors));
     };
@@ -36,6 +46,7 @@ pub fn lower(document: &Document) -> Result<CigenConfig, ConfigErrors> {
         pass_store: top.pass_store,
         planner: top.planner,
         act: top.act,
+        flags,
         github: top.github,
         circleci: top.circleci,
         ..CigenConfig::default()
@@ -123,25 +134,29 @@ pub fn lower(document: &Document) -> Result<CigenConfig, ConfigErrors> {
                 broken.insert(id);
                 continue;
             }
-            // A list of branches is planned (DIRECTION.md): say so at the key, not serde's
-            // "expected a boolean" at the job.
-            if let Some(Value::Sequence(_)) =
-                value.as_mapping().and_then(|job| job.get("always_run"))
-            {
-                let key = [at[0], at[1], at[2], at[3], "always_run"];
-                errors.push(
-                    document
-                        .error_at(ErrorCode::InvalidValue, &key, "`always_run` takes `true` or `false`; a list of branches isn't built yet")
-                        .suggest("Use `true`, which runs the job on every push to any branch."),
-                );
+            let (value, origins) = match templates.apply(value, document, &at) {
+                Ok(merged) => merged,
+                Err(found) => {
+                    errors.extend(found);
+                    broken.insert(id);
+                    continue;
+                }
+            };
+            if let Some(error) = super::always_run::list_value(&value, document, &at) {
+                errors.push(error);
                 broken.insert(id);
                 continue;
+            }
+            if let Some(error) = super::flags::empty_list(&value, document, &at) {
+                errors.push(error);
             }
             let image_written = value
                 .as_mapping()
                 .is_some_and(|job| job.contains_key("image"));
             match parse::<Job>(value, document, &at) {
                 Ok(mut job) => {
+                    extended.extend(job.extends.iter().cloned());
+                    job.template_origins = origins;
                     job.workflow = Some(name.clone());
                     job.image_written = image_written;
                     job.stage = Some(match id.split_once('/') {
@@ -163,12 +178,15 @@ pub fn lower(document: &Document) -> Result<CigenConfig, ConfigErrors> {
     errors.extend(check_unclaimed(&config));
     errors.extend(super::skip_mode::check(&config));
     errors.extend(super::always_run::check(&config));
+    errors.extend(super::narrow::check(&config));
     errors.extend(super::planner_runner::check(&config));
     errors.extend(super::workflow_runner::check(&config));
     errors.extend(super::triggers::check(&config));
+    errors.extend(super::flags::check(&config));
     errors.extend(config.validate(&broken));
     errors.extend(check_cigen_install(&config, &broken));
     errors.extend(check_pass_store(&config, document));
+    config.unused_templates = super::templates::unused(&templates, &extended);
     merge_after(&mut config.jobs);
     let errors: Vec<ConfigError> = errors
         .into_iter()
@@ -260,34 +278,4 @@ fn providers(value: Option<&Value>, document: &Document) -> Result<Vec<String>, 
         }
     }
     Ok(names)
-}
-
-/// A job in a nested directory can name a sibling without its directory: `needs: [compile]`
-/// in `build/test` means `build/compile` when that exists.
-fn resolve_sibling_needs(jobs: &mut BTreeMap<String, Job>, broken: &BTreeSet<String>) {
-    let ids: Vec<String> = jobs.keys().chain(broken).cloned().collect();
-    for (id, job) in jobs.iter_mut() {
-        let Some((dir, _)) = id.rsplit_once('/') else {
-            continue;
-        };
-        for need in job.needs.iter_mut().chain(job.after.iter_mut()) {
-            let sibling = format!("{dir}/{need}");
-            if !ids.contains(need) && ids.contains(&sibling) {
-                *need = sibling;
-            }
-        }
-    }
-}
-
-/// Adds each job's `after` to its `needs`, once checked: an `after` job is waited for, generated
-/// and hashed exactly like a need. Only the planner's closure, and the checks that the job
-/// consumes nothing from it, read `after` on its own.
-fn merge_after(jobs: &mut BTreeMap<String, Job>) {
-    for job in jobs.values_mut() {
-        for after in &job.after {
-            if !job.needs.contains(after) {
-                job.needs.push(after.clone());
-            }
-        }
-    }
 }

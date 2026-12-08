@@ -1,6 +1,8 @@
+mod analyze;
 mod check_toolchains;
 mod expand;
 mod explain;
+mod flags;
 mod gate_check;
 mod generate;
 mod hash;
@@ -18,9 +20,11 @@ mod unclaimed;
 mod unplanned;
 mod validate;
 
+pub use analyze::{AnalyzeArgs, analyze_command};
 pub use check_toolchains::{CheckToolchainsArgs, check_toolchains_command};
 pub use expand::{DocumentFormat, ExpandArgs, expand_command};
 pub use explain::{ExplainArgs, explain_command};
+pub use flags::{FlagsArgs, flags_command};
 pub use gate_check::{GateCheckArgs, gate_check_command};
 pub use generate::{GenerateArgs, generate_command};
 pub use hash::{HashArgs, hash_command};

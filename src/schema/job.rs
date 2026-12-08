@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 use serde_yaml::{Mapping, Value};
 use std::collections::{BTreeMap, BTreeSet};
 
+use super::InputList;
 use super::module_use::ModuleUse;
 use super::step::{Artifact, Step};
 
@@ -29,6 +30,16 @@ pub struct Job {
     #[schemars(with = "OneOrMany")]
     pub after: Vec<String>,
 
+    /// Commit flags the job waits for: it runs only when the commit sets one of them, and is
+    /// left out of the pipeline otherwise
+    #[serde(
+        default,
+        deserialize_with = "one_or_many",
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    #[schemars(with = "OneOrMany")]
+    pub run_if_flag: Vec<String>,
+
     /// Matrix build configuration
     #[serde(default)]
     pub matrix: Option<JobMatrix>,
@@ -36,6 +47,20 @@ pub struct Job {
     /// Modules the job uses, in order: `- rust` or `- rust: { components: [clippy] }`
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub modules: Vec<ModuleUse>,
+
+    /// The toolchains this job uses, each one of go, java, node, php, python, ruby, rust,
+    /// terraform. The job then hashes the lockfiles and pins of only these, its modules' and
+    /// those whose commands its steps name. You vouch for the list: if a script, hook, alias or
+    /// tool the job runs uses another toolchain (a package script that runs `cargo`), the job
+    /// skips when that toolchain's lockfile changes. Without the key a job hashes every
+    /// toolchain's.
+    #[serde(
+        default,
+        skip_serializing_if = "Vec::is_empty",
+        deserialize_with = "listed_toolchains"
+    )]
+    #[schemars(length(min = 1))]
+    pub toolchains: Vec<String>,
 
     /// Service containers, by name from the top-level `services`
     #[serde(default)]
@@ -48,21 +73,17 @@ pub struct Job {
 
     /// Checkout configuration overrides (applied to the auto checkout step)
     #[serde(default)]
-    #[schemars(with = "Option<serde_json::Map<String, serde_json::Value>>")]
+    #[schemars(with = "Option<BTreeMap<String, super::passed_on::PassedOnValue>>")]
     pub checkout: Option<BTreeMap<String, Value>>,
 
     /// Job steps
     #[serde(default)]
     pub steps: Vec<Step>,
 
-    /// What the job's result depends on: globs, or `@group` references to `input_groups`
-    #[serde(
-        default,
-        deserialize_with = "one_or_many",
-        skip_serializing_if = "Vec::is_empty"
-    )]
-    #[schemars(with = "OneOrMany")]
-    pub inputs: Vec<String>,
+    /// What the job's result depends on: globs, or `@group` references to `input_groups`, or
+    /// `{ include: [...], exclude: [...] }`
+    #[serde(default, skip_serializing_if = "InputList::is_empty")]
+    pub inputs: InputList,
 
     /// Docker image or runner label (e.g. "rust:latest", "ubuntu-latest")
     #[serde(default = "default_image")]
@@ -91,15 +112,27 @@ pub struct Job {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub skip: Option<super::workflow::SkipMode>,
 
+    /// Job templates (top-level `templates:`) whose settings the job starts from, in order: a
+    /// later one's value wins, and the job's own wins over all of them. Loading merges them in,
+    /// so the job is hashed as merged; the names alone aren't hashed.
+    #[serde(default, deserialize_with = "one_or_many", skip_serializing)]
+    #[schemars(with = "OneOrMany", transform = readable)]
+    pub extends: Vec<String>,
+
     /// Keys passed untouched to the GitHub Actions job
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[schemars(with = "Option<serde_json::Map<String, serde_json::Value>>")]
+    #[schemars(with = "Option<BTreeMap<String, super::passed_on::PassedOnValue>>")]
     pub github: Option<Mapping>,
 
     /// Keys passed untouched to the CircleCI job
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[schemars(with = "Option<serde_json::Map<String, serde_json::Value>>")]
+    #[schemars(with = "Option<BTreeMap<String, super::passed_on::PassedOnValue>>")]
     pub circleci: Option<Mapping>,
+
+    /// Where each setting its templates touched came from (set by the loader), for
+    /// `cigen explain`
+    #[serde(skip)]
+    pub template_origins: Vec<super::template::TemplateOrigin>,
 
     /// Workflow this job belongs to (set by the loader)
     #[serde(skip)]
@@ -160,12 +193,12 @@ impl Job {
 /// A string or a list of strings.
 #[derive(Deserialize, JsonSchema)]
 #[serde(untagged)]
-enum OneOrMany {
+pub(super) enum OneOrMany {
     One(String),
     Many(Vec<String>),
 }
 
-fn one_or_many<'de, D>(deserializer: D) -> Result<Vec<String>, D::Error>
+pub(super) fn one_or_many<'de, D>(deserializer: D) -> Result<Vec<String>, D::Error>
 where
     D: Deserializer<'de>,
 {
@@ -227,69 +260,25 @@ impl From<&str> for MatrixScalar {
     }
 }
 
+/// A `toolchains` list, which must name at least one: an empty one (`[]`, or the key alone)
+/// would read as a statement and narrow nothing.
+fn listed_toolchains<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Vec<String>, D::Error> {
+    let listed: Option<Vec<String>> = serde::Deserialize::deserialize(deserializer)?;
+    match listed {
+        Some(names) if !names.is_empty() => Ok(names),
+        _ => Err(serde::de::Error::custom(
+            "`toolchains` is empty: list the toolchains the job uses (`toolchains: [ruby, node]`), or remove the key",
+        )),
+    }
+}
+
 #[cfg(test)]
-mod tests {
-    use super::*;
+mod tests;
 
-    #[test]
-    fn test_simple_job() {
-        let yaml = r#"
-modules:
-  - ruby
-steps:
-  - run: bundle exec rspec
-"#;
-
-        let job: Job = serde_yaml::from_str(yaml).unwrap();
-        assert_eq!(job.modules.len(), 1);
-        assert_eq!(job.modules[0].name, "ruby");
-        assert_eq!(job.steps.len(), 1);
-    }
-
-    #[test]
-    fn packages_is_no_longer_a_key() {
-        let error = serde_yaml::from_str::<Job>("packages: [ruby]\n").unwrap_err();
-        assert!(
-            error.to_string().contains("unknown field `packages`"),
-            "{error}"
-        );
-    }
-
-    #[test]
-    fn test_job_with_matrix() {
-        let yaml = r#"
-matrix:
-  ruby:
-    - "3.2"
-    - "3.3"
-  arch:
-    - amd64
-    - arm64
-"#;
-
-        let job: Job = serde_yaml::from_str(yaml).unwrap();
-
-        match job.matrix {
-            Some(JobMatrix::Dimensions(dims)) => {
-                assert_eq!(dims.len(), 2);
-                assert_eq!(
-                    dims.get("ruby").unwrap(),
-                    &vec![MatrixScalar::from("3.2"), MatrixScalar::from("3.3")]
-                );
-            }
-            _ => panic!("Expected dimensions matrix"),
-        }
-    }
-
-    #[test]
-    fn test_job_with_services() {
-        let yaml = r#"
-services:
-  - postgres:15
-  - redis:7
-"#;
-
-        let job: Job = serde_yaml::from_str(yaml).unwrap();
-        assert_eq!(job.services, vec!["postgres:15", "redis:7"]);
-    }
+/// `extends` isn't serialized (so it isn't hashed), which schemars marks `writeOnly`; it's an
+/// ordinary setting in a config file.
+fn readable(schema: &mut schemars::Schema) {
+    schema.remove("writeOnly");
 }

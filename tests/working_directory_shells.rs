@@ -9,12 +9,18 @@ mod support;
 use support::fixture_repo::FixtureRepo;
 use support::working_directory::{
     SCRIPT, always_runs_because, always_runs_warning, editing_the_script_reruns, fixture, job_hash,
-    step,
+    step, with_bash,
 };
 
-/// `step` with `command` in single quotes, so YAML keeps it as written.
+/// `step` with `command` in single quotes, so YAML keeps it as written, under bash when it uses
+/// `pushd` or `popd`.
 fn quoted_step(command: &str) -> String {
-    step(&format!("'{}'", command.replace('\'', "''")))
+    let step = step(&format!("'{}'", command.replace('\'', "''")));
+    if command.contains("pushd") || command.contains("popd") {
+        with_bash(&step)
+    } else {
+        step
+    }
 }
 
 /// The job keeps its skip flow (no warning), and editing the script reruns it.
