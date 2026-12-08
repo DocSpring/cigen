@@ -1,6 +1,7 @@
 //! Renders the config into the files `cigen generate` would write, without writing anything.
 
-use super::{determine_plugin_dir, project_root};
+use super::super::project::{config_in_root, locate};
+use super::determine_plugin_dir;
 use anyhow::{Context, Result};
 use std::path::{Path, PathBuf};
 
@@ -76,20 +77,19 @@ impl Rendered {
     }
 }
 
-/// Loads the config (`config`, else the one found here), runs the providers, and works out
-/// where each file goes (`output`, else the project the config belongs to). `say` gets the
-/// progress lines.
+/// Loads the config (`config`, else the one found in `base_dir` or here) for its project
+/// (`base_dir`, else the folder that holds it: `super::super::project`), runs the providers, and
+/// works out where each file goes (`output`, else the project). `say` gets the progress lines.
 pub(super) fn render(
     config: Option<&str>,
     output: Option<&str>,
+    base_dir: Option<&str>,
     say: &dyn Fn(String),
 ) -> Result<Rendered> {
-    let config_path = match config {
-        Some(path) => PathBuf::from(path),
-        None => cigen::config::find(Path::new("."))?,
-    };
-    say(format!("Loading config from: {}", config_path.display()));
-    let config = cigen::config::load(&config_path)?;
+    let located = locate(config.map(Path::new), base_dir.map(Path::new))?;
+    let (config_path, root) = (located.config, located.root);
+    say(format!("Loading config from: {}", located.shown.display()));
+    let config = cigen::config::load_for(&config_path, &root)?;
     say(format!("Parsed config with {} job(s)", config.jobs.len()));
     for warning in cigen::untrusted_checkout::warnings(&config) {
         cigen::report::warn(
@@ -125,18 +125,33 @@ pub(super) fn render(
     let mut orchestrator = cigen::orchestrator::WorkflowOrchestrator::new(plugin_dir);
     say("Executing workflow...".to_string());
     let runtime = tokio::runtime::Runtime::new()?;
-    let config_file = config_path
-        .file_name()
-        .and_then(|name| name.to_str())
-        .with_context(|| format!("Config path has no file name: {}", config_path.display()))?;
-    let root = project_root(&config_path);
+    // The generated `cigen hash` steps run in CI's checkout of the project and name the config
+    // by its path from there.
+    let config_file = match config_in_root(&config_path, &root) {
+        Some(inside) => inside,
+        None => {
+            let name = config_path
+                .file_name()
+                .and_then(|name| name.to_str())
+                .with_context(|| {
+                    format!("Config path has no file name: {}", config_path.display())
+                })?
+                .to_string();
+            let warning = outside_warning(&located.shown, &root, &name);
+            cigen::report::warn(
+                CONFIG_OUTSIDE,
+                warning.clone(),
+                format!("warning: {warning}"),
+            );
+            name
+        }
+    };
+    let config_file = config_file.as_str();
     let result = runtime.block_on(orchestrator.execute(config.clone(), config_file, &root))?;
     let planned_warnings = cigen::planning::warnings::nothing_planned(&config, config_file, &root)?;
 
     // Without --output, files go in the project the config belongs to, wherever cigen runs.
-    let output_dir = output
-        .map(PathBuf::from)
-        .unwrap_or_else(|| project_root(&config_path));
+    let output_dir = output.map_or_else(|| root.clone(), PathBuf::from);
     // Each workflow and CircleCI config names the config it came from, by its path from the
     // output directory, so configs that share one each own only their own files.
     let source = cigen::generated::source(&config_path, &output_dir)?;
@@ -213,4 +228,20 @@ fn relative_to_output(path: &str, output_dir: &Path) -> PathBuf {
             .unwrap_or(path),
         None => path,
     }
+}
+
+/// The warning's code, stable for `--format json`.
+const CONFIG_OUTSIDE: &str = "config_outside_base_dir";
+
+/// A config outside the project it's generated for (`--base-dir`): the generated hash steps run
+/// in CI's checkout, which doesn't have it.
+fn outside_warning(config: &Path, root: &Path, name: &str) -> String {
+    format!(
+        "the config `{}` is outside the project `{}`, so the generated `cigen hash` steps, which run \
+         in CI's checkout of the project, won't find it: copy it to `{}` before CI runs these \
+         workflows",
+        config.display(),
+        root.display(),
+        root.join(name).display()
+    )
 }

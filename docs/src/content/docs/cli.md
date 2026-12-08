@@ -31,8 +31,7 @@ cigen validate --format json       # the problems as data
 repository it describes names that repository's paths, so pass `--base-dir` (unreleased, on main):
 `cigen validate --config ../trial/cigen.yml --base-dir .`. A relative `--config` is then read inside `--base-dir`. When
 such a config's excludes remove nothing, `validate` warns that its files were looked up in its own folder and gives
-that command (code `validate_base_dir`). `generate` has no `--base-dir` yet
-([#421](https://github.com/DocSpring/cigen/issues/421)).
+that command (code `validate_base_dir`). `generate` takes the same `--base-dir` (unreleased, on main).
 
 The top level is checked first, then each command, workflow and job on its own, so one broken job doesn't hide the
 problems in the others, then `needs` and input groups across the jobs that loaded. From 0.2.1, each
@@ -188,10 +187,19 @@ cigen generate --check              # write nothing; fail if a generated file is
 
 | Option                  | What it does                                                                                                               |
 | ----------------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| `-c`, `--config <path>` | The config: a `cigen.yml` file or a `.cigen/` directory. Default: whichever the current directory has.                     |
-| `-o`, `--output <dir>`  | Where to write the files. Default: the directory that holds the config.                                                    |
+| `-c`, `--config <path>` | The config: a `cigen.yml` file or a `.cigen/` directory. Default: whichever `--base-dir` (or `.`) has.                     |
+| `-o`, `--output <dir>`  | Where to write the files. Default: `--base-dir`, else the directory that holds the config.                                 |
+| `--base-dir <dir>`      | The project the config is for, where its files are looked up. Default: the directory that holds the config.                |
 | `--format <format>`     | `text` (the default) or `json`.                                                                                            |
 | `--check`               | Write nothing. Fail when a generated file is out of date, with a diff and the command that fixes it (unreleased, on main). |
+
+The project is the directory that holds the config, so `cigen generate --config packages/x/.cigen` run from a
+monorepo's root generates for `packages/x`. A config kept outside the repository it describes generates for that
+repository with `--base-dir` (unreleased, on main): `cigen generate --config ../trial/cigen.yml --base-dir .` checks
+the modules here and writes here. A relative `--config` is then read inside `--base-dir`, and a config inside it
+(`--config ci/cigen.yml --base-dir .`) is named by its path from there in the generated `cigen hash` steps. The hash
+steps run in CI's checkout, which has no config from outside the repository, so `generate` warns until it's copied in
+(code `config_outside_base_dir`). `validate` takes the same flag with the same default.
 
 Generated files are deterministic: the same config always gives the same bytes. Commit them, and check in CI that
 generating again changes nothing: `cigen generate --check` does that.

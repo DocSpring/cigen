@@ -1,9 +1,9 @@
 //! `cigen validate`: load the config and report every problem in it.
 
-use super::generate::project_root;
+use super::project::locate;
 use super::report::{OutputFormat, print_json};
 use anyhow::{Context, Result};
-use cigen::config::{ConfigErrors, find, load_for};
+use cigen::config::{ConfigErrors, load_for};
 use cigen::planning::warnings::nothing_planned;
 use clap::Args;
 use serde::Serialize;
@@ -37,25 +37,13 @@ struct Report<'a> {
 /// Returns whether the config is valid. Errors in text form go to stderr through the caller,
 /// like every other command's config errors; JSON goes to stdout either way.
 pub fn validate_command(args: ValidateArgs) -> Result<bool> {
-    // validate predicts generate, so files are looked up in the project generate writes for: the
-    // folder that holds the config. `--base-dir` overrides it, for a config kept outside the
-    // repository it describes (#379), and then a relative `--config` is read inside it, as
-    // `explain` and `hash` read theirs.
+    // validate predicts generate, so it checks the config against the project generate writes
+    // for, and `--base-dir` overrides it the same way (`super::project`).
+    let located = locate(args.config.as_deref(), args.base_dir.as_deref());
     let base_dir = args.base_dir.as_deref();
-    let (path, config_path) = match args.config {
-        Some(path) => {
-            let resolved = base_dir.map_or_else(|| path.clone(), |dir| in_base_dir(dir, &path));
-            (Ok(path), Some(resolved))
-        }
-        None => match find(base_dir.unwrap_or(Path::new("."))) {
-            Ok(found) => (Ok(found.clone()), Some(found)),
-            Err(error) => (Err(ConfigErrors::from(error)), None),
-        },
-    };
-    let root = match (base_dir, &config_path) {
-        (Some(dir), _) => dir.to_path_buf(),
-        (None, Some(config)) => project_root(config),
-        (None, None) => PathBuf::from("."),
+    let (path, config_path, root) = match located {
+        Ok(found) => (Ok(found.shown), Some(found.config), found.root),
+        Err(error) => (Err(ConfigErrors::from(error)), None, PathBuf::from(".")),
     };
     let root = root.as_path();
     let result = path
@@ -177,16 +165,6 @@ pub fn validate_command(args: ValidateArgs) -> Result<bool> {
             }
             Ok(true)
         }
-    }
-}
-
-/// `path` as given when it's absolute or `base_dir` is the current directory (so messages name it
-/// as the user wrote it), else inside `base_dir`.
-fn in_base_dir(base_dir: &Path, path: &Path) -> PathBuf {
-    if path.is_absolute() || base_dir == Path::new(".") {
-        path.to_path_buf()
-    } else {
-        base_dir.join(path)
     }
 }
 

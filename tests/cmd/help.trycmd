@@ -161,12 +161,13 @@ Generate CI configuration (default command)
 Usage: cigen generate [OPTIONS]
 
 Options:
-  -c, --config <CONFIG>  Path to .cigen directory or cigen.yml file
-  -o, --output <OUTPUT>  Output directory for generated files (default: .)
-      --format <FORMAT>  Output format: JSON prints the files written and the warnings, or the errors, on stdout [default: text] [possible values: text, json]
-      --check            Write nothing: compare the generated files with the ones on disk, and fail with a diff and the command that fixes them when any is out of date
-  -v, --verbose...       Enable verbose output (use -vv for debug output)
-  -h, --help             Print help
+  -c, --config <CONFIG>      Path to .cigen directory or cigen.yml file
+  -o, --output <OUTPUT>      Output directory for generated files (default: --base-dir, else the folder that holds the config)
+      --base-dir <BASE_DIR>  The project root, where input patterns, step paths and module files are looked up (default: the folder that holds the config)
+      --format <FORMAT>      Output format: JSON prints the files written and the warnings, or the errors, on stdout [default: text] [possible values: text, json]
+      --check                Write nothing: compare the generated files with the ones on disk, and fail with a diff and the command that fixes them when any is out of date
+  -v, --verbose...           Enable verbose output (use -vv for debug output)
+  -h, --help                 Print help
 
 ```
 

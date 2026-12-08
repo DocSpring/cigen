@@ -9,7 +9,10 @@ What the code does today, checked against the code in December 2026. Where cigen
   per-job hashes, finding the config in `--base-dir` unless `--config` names it, with a file-hash cache and GitHub output support; `--expect <hash>` prints a warning annotation when a job's hash
   differs from the planner's, and a planned job passes the planner's hash to it; for an `unplanned-<reason>-…` value, a
   job the planner didn't plan, it prints a notice with the reason instead (`cant-hash`, `config-didnt-load`, `planner-not-linux`, `case-insensitive-workspace`, `case-unchecked`), `src/commands/unplanned.rs`). Without `--output`, generated files go in the
-  project that holds the config, wherever cigen runs. `cigen validate [--config <path>] [--base-dir <dir>] [--format
+  project: the folder that holds the config, wherever cigen runs, or `--base-dir` when given (#421, shared with
+  `validate` in `src/commands/project.rs`: a relative `--config` is then read inside it, and without `--config` the
+  config is found there); the generated `cigen hash` steps name the config by its path from the project, and a config
+  outside it warns that CI's checkout won't have it (`config_outside_base_dir`, `tests/generate_base_dir.rs`). `cigen validate [--config <path>] [--base-dir <dir>] [--format
   text|json]` loads the config and exits non-zero with every problem it found; it looks every file up in the project `generate`
   writes for, the folder that holds the config, or in `--base-dir` when given (#379, `tests/validate_base_dir.rs`): a
   config kept outside the repository is checked with `--base-dir .`, a relative `--config` is then read inside
