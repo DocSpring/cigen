@@ -532,6 +532,30 @@
               "$ref": "#/$defs/MatrixScalar"
             }
           }
+        },
+        {
+          "description": "Dimensions less the combinations an `exclude` entry matches: every key it names has the\nvalue it gives, as GitHub's `strategy.matrix.exclude` reads it",
+          "type": "object",
+          "properties": {
+            "exclude": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": {
+                  "$ref": "#/$defs/MatrixScalar"
+                }
+              }
+            }
+          },
+          "additionalProperties": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/MatrixScalar"
+            }
+          },
+          "required": [
+            "exclude"
+          ]
         }
       ]
     },

@@ -518,6 +518,32 @@ keeps only letters, digits, `-` and `_`, the characters both GitHub and CircleCI
 value becomes `_`: `toolchain: ["1.90"]` gives `test-1_90`. Two combinations that would get the same name are an error,
 and so is a name that doesn't start with a letter.
 
+`exclude` drops combinations (unreleased, on main): each entry removes every combination whose keys all have the
+values it gives, as GitHub's `strategy.matrix.exclude` does.
+
+```yaml
+# cigen.yml
+provider: github
+workflows:
+  ci:
+    jobs:
+      test:
+        image: ubuntu-latest
+        inputs: ['src/**']
+        matrix:
+          store: [postgres, sqlite]
+          clickhouse: ['25.12.5', '26.8.34']
+          exclude:
+            - { store: postgres, clickhouse: '26.8.34' }
+        steps:
+          - run: sh scripts/test.sh ${{ matrix.store }} ${{ matrix.clickhouse }}
+```
+
+That gives three jobs, without `test-26_8_34-postgres`; the others keep their names and skip as before. An entry must
+name only keys and values the matrix has, so a misspelt one is an error rather than excluding nothing, and so are an
+empty entry and an `exclude` that leaves no combination. `include` isn't supported: list every combination as an
+entry instead (`matrix: [{ store: sqlite, clickhouse: '25.12.5' }, …]`), or split the job.
+
 Each job gets its values wherever the job says `${{ matrix.<key> }}`: its steps, module parameters, `image`, `env`,
 `inputs`, `services` and provider blocks. With the [rust module](/docs/modules/),
 `- rust: { toolchain: '${{ matrix.toolchain }}' }` installs each instance's toolchain. A module checks each value as it

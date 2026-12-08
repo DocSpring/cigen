@@ -111,7 +111,12 @@ fn job_to_proto(
     provider: &str,
 ) -> JobDefinition {
     let (matrix_dimensions_map, matrix_rows_vec) = match &job.matrix {
-        Some(JobMatrix::Dimensions(dims)) => (
+        Some(
+            JobMatrix::Dimensions(dims)
+            | JobMatrix::Filtered {
+                dimensions: dims, ..
+            },
+        ) => (
             dims.iter()
                 .map(|(key, value)| {
                     (

@@ -779,7 +779,11 @@ What the code does today, checked against the code in December 2026. Where cigen
     recording event (`cigen::github_events`); setup-python's and setup-uv's own caches stay off
     (`integration_tests/module_python`, `tests/module_python.rs`, `tests/module_python_versions.rs`).
 - **Job graph** (`src/orchestrator/dag.rs`): dependency resolution and matrix expansion, with job names both providers
-  accept (`src/orchestrator/job_names.rs`). Each instance of a cigen `matrix:` job gets its entry's values wherever the
+  accept (`src/orchestrator/job_names.rs`). A cigen `matrix:` of keys may have `exclude` entries (#457,
+  `src/schema/job/matrix.rs`, `JobMatrix::Filtered`): a combination whose keys all have an entry's values is no
+  instance, and the rest keep their names and hashes. Loading refuses an entry naming a key or value the matrix doesn't
+  have, an empty entry, an `exclude` that leaves nothing, a key whose value isn't a list, and `include` (not supported:
+  list the entries instead), each saying which (`tests/matrix_exclude.rs`). Each instance of a cigen `matrix:` job gets its entry's values wherever the
   job says `${{ matrix.<key> }}` (steps, module parameters, `image`, `env`, `inputs`, `services`, provider
   blocks; `src/orchestrator/matrix.rs`). Inside an expression (in `${{ }}`, or an `if:` without it, which GitHub
   reads as one) `matrix.<key>` becomes the value as a literal, a string quoted and a boolean or integer bare
