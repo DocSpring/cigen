@@ -157,7 +157,11 @@ pub fn find(name: &str) -> std::result::Result<&'static ModuleSpec, Problem> {
 
 /// Configures the module a job lists, checking its parameters first.
 pub fn load(module: &ModuleUse, context: &Context) -> Result<Box<dyn Module>> {
-    check(module, context).map_err(|problem| anyhow::anyhow!("{problem}"))
+    check(module, context).map_err(|problem| match problem.unreadable {
+        // Kept as the type, so hashing makes the hash a value used once.
+        true => crate::tree::Unreadable::message(problem.to_string()).into(),
+        false => anyhow::anyhow!("{problem}"),
+    })
 }
 
 /// Configures the module a job lists, or says what's wrong and where under its entry.

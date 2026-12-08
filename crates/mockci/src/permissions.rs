@@ -51,6 +51,31 @@ pub fn grants_id_token(permissions: Option<&Yaml>) -> Result<Option<bool>> {
     })
 }
 
+/// Whether `permissions` let the job's token read the Actions API (`actions: read` or
+/// `write`, `read-all` or `write-all`). `None` when they aren't set: with no block anywhere,
+/// mockci gives the token GitHub's permissive default, which reads it.
+pub fn grants_actions_read(permissions: Option<&Yaml>) -> Result<Option<bool>> {
+    Ok(match permissions {
+        None => None,
+        Some(Yaml::String(all)) => match all.as_str() {
+            "write-all" | "read-all" => Some(true),
+            other => {
+                bail!("`permissions` must be `read-all`, `write-all` or a mapping, got `{other}`")
+            }
+        },
+        Some(Yaml::Mapping(map)) => {
+            for (scope, level) in map {
+                check(scope, level)?;
+            }
+            Some(matches!(
+                map.get("actions").and_then(Yaml::as_str),
+                Some("read" | "write")
+            ))
+        }
+        Some(other) => bail!("`permissions` must be a string or a mapping, got {other:?}"),
+    })
+}
+
 fn check(scope: &Yaml, level: &Yaml) -> Result<()> {
     let Some(scope) = scope.as_str() else {
         bail!("a `permissions` scope must be a string, got {scope:?}");
@@ -92,6 +117,17 @@ mod tests {
         assert_eq!(parse("{}").unwrap(), Some(false));
         assert_eq!(parse("read-all").unwrap(), Some(false));
         assert_eq!(grants_id_token(None).unwrap(), None);
+    }
+
+    #[test]
+    fn actions_read_comes_from_the_scope_or_a_blanket_level() {
+        let parse = |text: &str| grants_actions_read(Some(&serde_yaml::from_str(text).unwrap()));
+        assert_eq!(parse("actions: read").unwrap(), Some(true));
+        assert_eq!(parse("actions: write").unwrap(), Some(true));
+        assert_eq!(parse("read-all").unwrap(), Some(true));
+        assert_eq!(parse("actions: none").unwrap(), Some(false));
+        assert_eq!(parse("contents: read").unwrap(), Some(false));
+        assert_eq!(grants_actions_read(None).unwrap(), None);
     }
 
     #[test]

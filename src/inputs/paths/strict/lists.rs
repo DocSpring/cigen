@@ -71,14 +71,35 @@ impl Parser<'_> {
     fn pipeline(&mut self) -> Result<(), Refusal> {
         if self.peek() == Some(&Kind::Op("!")) {
             self.index += 1;
+            let start = self.index;
             self.command(Context::Negated)?;
-            return self.rest_of_pipeline();
+            return self.rest_of_pipeline(start);
         }
+        let start = self.index;
         self.command(Context::Free)?;
-        self.rest_of_pipeline()
+        self.rest_of_pipeline(start)
     }
 
-    fn rest_of_pipeline(&mut self) -> Result<(), Refusal> {
+    /// Whether `tokens[start..self.index]` is one simple command, `find` (the program: a function
+    /// of that name is refused wherever it's defined) keeping inside where it starts (`deletes::confined_find`) and
+    /// printing NUL-separated paths, so a `xargs -0 rm` after it deletes only there. A group,
+    /// a redirection (`2>&1` would hand on its messages) or anything else isn't.
+    fn confined_find_from(&self, start: usize) -> bool {
+        let mut words = Vec::new();
+        for token in &self.tokens[start..self.index.min(self.tokens.len())] {
+            match &token.kind {
+                Kind::Word(word) => words.push(word.clone()),
+                _ => return false,
+            }
+        }
+        words
+            .first()
+            .is_some_and(|word| word.literal && !word.assignment && word.text == "find")
+            && super::deletes::confined_find(&words[1..])
+            && super::deletes::prints_nul(&words[1..])
+    }
+
+    fn rest_of_pipeline(&mut self, mut start: usize) -> Result<(), Refusal> {
         if self.peek() != Some(&Kind::Op("|")) {
             return Ok(());
         }
@@ -88,6 +109,7 @@ impl Parser<'_> {
         while self.peek() == Some(&Kind::Op("|")) {
             // What the command before this `|` printed, if it printed only text cigen saw.
             let bar = self.index;
+            let after_find = self.confined_find_from(start);
             self.piped = (self.printed.take())
                 .filter(|(end, _)| *end == bar)
                 .map(|(_, text)| text);
@@ -95,7 +117,8 @@ impl Parser<'_> {
             self.skip_newlines();
             let at = self.at();
             let before = self.moves.len();
-            let read = self.command(Context::Piped);
+            start = self.index;
+            let read = self.command(Context::Piped { after_find });
             self.piped = None;
             read?;
             if self.moves.len() != before + 1 || self.moves.pop() != Some(Move::Command) {

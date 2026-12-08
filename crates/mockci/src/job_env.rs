@@ -32,6 +32,11 @@ pub(crate) fn event_path(ctx: &JobContext) -> std::path::PathBuf {
     ctx.temp.join("_github_workflow").join("event.json")
 }
 
+/// `<repository>/<workflow file>@<ref>`, as GitHub sets it for the workflow a run started.
+pub(crate) fn workflow_ref(ctx: &JobContext) -> String {
+    format!("mockci/repo/{}@{}", ctx.workflow_path, ctx.event.git_ref())
+}
+
 /// The runner's own environment, with GitHub's variables set over it, and the guard of the
 /// job's OIDC grant, if it has one.
 pub(crate) fn defaults<'a>(
@@ -49,7 +54,13 @@ pub(crate) fn defaults<'a>(
             event_path(ctx).to_string_lossy().into_owned(),
         ),
         ("GITHUB_JOB".into(), job.id.clone()),
+        // mockci's own API: nothing a job runs ever reaches GitHub's.
+        ("GITHUB_API_URL".into(), ctx.sim.api.url.clone()),
         ("GITHUB_REF".into(), ctx.event.git_ref()),
+        ("GITHUB_REPOSITORY".into(), "mockci/repo".into()),
+        ("GITHUB_REPOSITORY_OWNER".into(), "mockci".into()),
+        // `<repository>/<workflow file>@<ref>`, as GitHub sets it for the workflow a run started.
+        ("GITHUB_WORKFLOW_REF".into(), workflow_ref(ctx)),
         (
             "GITHUB_REPOSITORY_ID".into(),
             ctx.sim.repository_ids.0.to_string(),

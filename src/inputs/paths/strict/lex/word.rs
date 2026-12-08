@@ -6,6 +6,17 @@ use super::{Kind, Lexer, Token, Word, literal_char};
 use crate::inputs::paths::strict::why::Why;
 
 impl Lexer<'_> {
+    /// Whether the next characters are `{}` standing alone as a word, which bash leaves as it
+    /// is (no brace expansion). PowerShell reads it as a script block.
+    fn lone_braces(&self) -> bool {
+        !self.windows
+            && self.peek(0) == Some('{')
+            && self.peek(1) == Some('}')
+            && self
+                .peek(2)
+                .is_none_or(|next| next.is_whitespace() || ";&|)".contains(next))
+    }
+
     pub(super) fn word(&mut self, at: usize) -> Result<Token, (Why, usize)> {
         let mut text = String::new();
         let mut literal = true;
@@ -45,6 +56,14 @@ impl Lexer<'_> {
                 '\\' if self.windows => {
                     text.push('/');
                     self.index += 1;
+                }
+                // A lone `\;` is the word `;`: `find`'s `-exec … \;` (#478 review).
+                '\\' if text.is_empty()
+                    && self.peek(1) == Some(';')
+                    && self.peek(2).is_none_or(char::is_whitespace) =>
+                {
+                    text.push(';');
+                    self.index += 2;
                 }
                 '\\' => return Err((Why::BackslashEscape, here)),
                 '\'' => {
@@ -119,6 +138,11 @@ impl Lexer<'_> {
                     }
                 }
                 c if c.is_whitespace() || ";&|()<>".contains(c) => break,
+                // A lone `{}` is a word, as bash leaves it: `find`'s placeholder (#434).
+                '{' if text.is_empty() && self.lone_braces() => {
+                    text.push_str("{}");
+                    self.index += 2;
+                }
                 '{' if braces.is_none() && !self.windows => {
                     literal = false;
                     braces = Some((text.len(), self.brace()?));

@@ -5,6 +5,7 @@
 //! a value cigen can't see may stand among them (`cargo build --target "$TARGET"`).
 
 use super::Refusal;
+use super::deletes;
 use super::expansions;
 use super::lex::Word;
 use crate::inputs::paths::strict::why::Why;
@@ -65,6 +66,7 @@ pub(super) fn check(
     args: &[Word],
     at: usize,
     unseen: &dyn Fn(&Word) -> bool,
+    after_find: bool,
 ) -> Result<(), Refusal> {
     let texts = || args.iter().map(|word| word.text.as_str());
     // A runner after a wrapper (`env find … -exec`, `timeout 9 run-parts`), checked as if it
@@ -72,19 +74,35 @@ pub(super) fn check(
     if !expansions::reads_without_running(name) {
         for (index, word) in args.iter().enumerate() {
             let base = word.text.rsplit('/').next().unwrap_or(&word.text);
+            // `find -name xargs` names a file, and runs nothing.
+            if name == "find" && deletes::quoted_pattern(args, index) {
+                continue;
+            }
             if RUNNERS.contains(&base) {
-                check(base, &args[index + 1..], at, unseen)?;
+                check(base, &args[index + 1..], at, unseen, after_find)?;
             }
         }
     }
     match name {
         // GNU takes any unambiguous abbreviation of `--compress-program`.
         "sort" if texts().any(|text| text.starts_with("--co")) => Err((Why::SortRuns, at)),
-        "find" if texts().any(|text| matches!(text, "-exec" | "-execdir" | "-ok" | "-okdir")) => {
+        // `find … -exec rm {} +` deletes what it finds, inside where it starts (#434).
+        "find"
+            if texts().any(|text| matches!(text, "-exec" | "-execdir" | "-ok" | "-okdir"))
+                && !deletes::confined_find(args) =>
+        {
             Err((Why::FindRuns, at))
         }
+        // `-delete` keeps to the same shape: from `/`, `..` or through a link it reaches past
+        // where `find` starts (#478 review round 2).
+        "find" if texts().any(|text| text == "-delete") && !deletes::confined_find(args) => {
+            Err((Why::FindDeletesUnconfined, at))
+        }
         "run-parts" | "parallel" => Err((Why::ScriptList, at)),
-        "xargs" if !xargs_fixed(args) => Err((Why::XargsRuns, at)),
+        // `find … -print0 | xargs -0 rm` deletes only what a confined `find` printed (#434).
+        "xargs" if !xargs_fixed(args) && !(after_find && deletes::xargs_removes(args)) => {
+            Err((Why::XargsRuns, at))
+        }
         "[[" if texts().any(|text| ARITHMETIC.contains(&text)) && args.iter().any(unseen) => {
             Err((Why::ArithmeticUnseen, at))
         }

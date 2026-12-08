@@ -12,6 +12,10 @@ pub struct Problem {
     pub code: ErrorCode,
     pub message: String,
     pub suggestion: Option<String>,
+    /// The module needed a file git couldn't give (`crate::tree::Unreadable`: a blob a partial
+    /// clone couldn't fetch, a link loop). Loading for a hash leaves it to the hash, which makes
+    /// the job's hash a value used once; everything else reports it.
+    pub unreadable: bool,
 }
 
 impl Problem {
@@ -21,6 +25,7 @@ impl Problem {
             code: ErrorCode::InvalidModule,
             message: message.into(),
             suggestion: None,
+            unreadable: false,
         }
     }
 
@@ -38,10 +43,12 @@ impl Problem {
     /// ("there's no `Cargo.toml` in `web`; set `path:` to the workspace root").
     pub fn from_module(at: &[&str], error: &anyhow::Error) -> Self {
         let text = format!("{error:#}");
-        match text.split_once("; ") {
+        let mut problem = match text.split_once("; ") {
             Some((message, fix)) => Self::new(at, message).suggest(fix),
             None => Self::new(at, text),
-        }
+        };
+        problem.unreadable = crate::tree::is_unreadable(error);
+        problem
     }
 }
 

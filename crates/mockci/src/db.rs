@@ -17,7 +17,8 @@ CREATE TABLE IF NOT EXISTS runs (
     git_ref TEXT NOT NULL,
     sha TEXT NOT NULL,
     started_at INTEGER NOT NULL,
-    conclusion TEXT
+    conclusion TEXT,
+    fork INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS jobs (
     id INTEGER PRIMARY KEY,
@@ -81,7 +82,7 @@ pub struct CacheEvent {
 }
 
 pub struct Db {
-    conn: Connection,
+    pub(crate) conn: Connection,
 }
 
 impl Db {
