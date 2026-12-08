@@ -1,6 +1,7 @@
 //! The setup job: installs cigen, hashes the planned jobs, looks up their passes and continues
 //! with the main config minus the jobs that passed (`cigen plan`, `passes.rs`).
 use crate::context::{CircleciContext, JobVariant};
+use crate::flag_steps;
 use crate::heredoc::read_value;
 use crate::install::install_step;
 use crate::job::build_checkout_invocation;
@@ -67,11 +68,24 @@ pub(crate) fn build_setup_job(
             )
         })
         .unwrap_or_default();
-    steps.push(plan_step(
-        context.scheduled_signal,
-        &format!("{}{store}", after.concat()),
-    ));
+    if context.schema.commit_flags {
+        steps.push(flag_steps::flags_step(&context.config_flag));
+        steps.push(flag_steps::flagged_plan_step(
+            context.scheduled_signal,
+            &after.concat(),
+            &store,
+            crate::flag_gates::fallback(context.schema),
+        ));
+    } else {
+        steps.push(plan_step(
+            context.scheduled_signal,
+            &format!("{}{store}", after.concat()),
+        ));
+    }
     steps.extend(build_continuation_steps(&context.raw_config)?);
+    if context.schema.commit_flags {
+        steps.push(flag_steps::check_step());
+    }
     job.insert("steps".into(), Value::Sequence(steps));
     Ok(Value::Mapping(job))
 }
@@ -224,10 +238,14 @@ pub(crate) fn build_continuation_steps(raw_config: &Value) -> Result<Vec<Value>>
                 );
             }
             let variable = format!("v{index}");
-            command.push_str(&read_value(
-                &variable,
-                &format!("pipeline.parameters.{name}"),
-            ));
+            if name == crate::flag_gates::UNHONOURED {
+                command.push_str(&crate::flag_gates::continuation_value(&variable));
+            } else {
+                command.push_str(&read_value(
+                    &variable,
+                    &format!("pipeline.parameters.{name}"),
+                ));
+            }
             // Booleans and integers are JSON as CircleCI writes them; anything else is a string.
             let flag = if type_ == "boolean" || type_ == "integer" {
                 "--argjson"

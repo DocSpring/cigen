@@ -91,6 +91,10 @@ pub struct CommitResult {
     /// and a failed run records no pass.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub hash_errors: Vec<HashError>,
+    /// Each run's hash at this commit, by name, as `cigen hash` computes it in CI (a matrix
+    /// instance with its entry): the runs replay hashed, so not those that always run.
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub hashes: std::collections::BTreeMap<String, String>,
 }
 
 impl CommitResult {
@@ -106,6 +110,7 @@ impl CommitResult {
             module_error: None,
             no_github: false,
             hash_errors: Vec::new(),
+            hashes: Default::default(),
         }
     }
 

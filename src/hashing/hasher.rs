@@ -17,6 +17,7 @@ use std::path::Path;
 
 mod action_pins;
 mod declared;
+mod floating_pins;
 mod job_json;
 mod needed;
 
@@ -209,37 +210,7 @@ impl<'a, 'f> JobHasher<'a, 'f> {
         action_pins::update(&mut hasher, config, &derived.config, &mut also_hashed);
 
         // What each floating pin resolves to now: a new release changes the hash.
-        let mut node_releases = std::collections::BTreeMap::new();
-        let mut release_outputs = std::collections::BTreeMap::new();
-        let mut own_rust_channels = std::collections::BTreeMap::new();
-        for pin in &derived.floating {
-            let resolution = super::floating::resolve(pin);
-            if pin.toolchain == "rust" && super::floating::is_checksum(&resolution.value) {
-                // By the toolchain rustup installs: `update-hashes` names its file so.
-                own_rust_channels.insert(pin.rust_toolchain(), resolution.value.clone());
-            }
-            if let Some(release) = &resolution.release {
-                node_releases.insert(pin.channel.clone(), release.clone());
-                if let Some(output) = &pin.output {
-                    release_outputs.insert(output.clone(), release.clone());
-                }
-            }
-            if pin.toolchain == super::floating::IMAGE
-                && !matches!(super::floating::ImageRef::parse(&pin.channel), Ok(None))
-            {
-                self.image_tags.insert(pin.channel.clone());
-            }
-            if pin.toolchain == super::floating::ACTION {
-                self.action_tags.insert(pin.channel.clone());
-            }
-            hasher.update(b"\0floating\0");
-            hasher.update(pin.toolchain.as_bytes());
-            hasher.update([0u8]);
-            hasher.update(pin.channel.as_bytes());
-            hasher.update([0u8]);
-            hasher.update(resolution.value.as_bytes());
-            also_hashed.push(resolution.described);
-        }
+        let resolved = self.mix_floating(&derived.floating, &mut hasher, &mut also_hashed);
 
         let declared = self.declared_inputs(job_id, &job.inputs, &mut hasher)?;
 
@@ -288,12 +259,12 @@ impl<'a, 'f> JobHasher<'a, 'f> {
             hash: hex::encode(&digest),
             templates: Vec::new(),
             always_runs: None,
-            node_releases,
-            release_outputs,
+            node_releases: resolved.node_releases,
+            release_outputs: resolved.release_outputs,
             image_tags: self.image_tags.iter().cloned().collect(),
             action_tags: self.action_tags.iter().cloned().collect(),
             rust_channels: std::collections::BTreeMap::new(),
-            own_rust_channels,
+            own_rust_channels: resolved.own_rust_channels,
             action_refs: std::collections::BTreeMap::new(),
         };
         Ok((digest, explained))

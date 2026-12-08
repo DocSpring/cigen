@@ -114,6 +114,10 @@ pub fn replay(options: &Options) -> Result<Report> {
             break;
         }
         worktree.checkout(&commit.sha)?;
+        // The checkout stays put until the next one, so git's listings are read once for loading
+        // its config and hashing every job and matrix instance (#360), and never reused for
+        // another commit.
+        let _snapshot = crate::pathspec::Snapshot::begin();
         let own;
         // With `--config`, a commit its modules don't fit (no `Cargo.toml` yet) still runs CI:
         // the hash step fails there, so every job runs. The config as checked stands in.

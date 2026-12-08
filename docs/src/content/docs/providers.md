@@ -59,6 +59,8 @@ config it came from and the command that regenerates it (`cigen generate`, with 
   as extra Docker images. From 0.2.1, each workflow ends with `cigen_gate` (`cigen_gate_<workflow>` when there are
   several), the one job to make a required check. Each job with `parallelism` and `inputs` gets a `cigen_record_<job>`
   job that records its pass once every container has passed.
+- `.circleci/ungated.yml`, with any job waiting for a commit flag: `main.yml` without those jobs, which the setup job
+  continues with when it can't tell which flags the commit set ([commit flags](/docs/configuration/#commit-flags)).
 
 Both start with the header a GitHub workflow has, naming the config and the command that regenerates them (see
 [the files cigen owns](/docs/cli/#the-files-cigen-owns)).

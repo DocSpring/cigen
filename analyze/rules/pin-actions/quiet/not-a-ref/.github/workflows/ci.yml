@@ -1,0 +1,9 @@
+# A ref git can't have: GitHub fails the step, and the fix would write it out as it is.
+on: push
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4;touch PWNED
+      - uses: actions/setup-node@$(id)
+      - run: make

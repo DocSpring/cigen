@@ -67,6 +67,11 @@ enum Commands {
         #[command(flatten)]
         args: Box<commands::PlanArgs>,
     },
+    /// Read the commit flags the checked-out commit's subject sets, for a CircleCI setup job
+    Flags {
+        #[command(flatten)]
+        args: commands::FlagsArgs,
+    },
     /// Record the passes a GitHub Actions run earned in an HTTP pass-record store
     Record {
         #[command(flatten)]
@@ -98,6 +103,11 @@ enum Commands {
         #[command(flatten)]
         args: commands::ValidateArgs,
     },
+    /// Report the CI best practices the repository's CI has and misses, with fixes for agents
+    Analyze {
+        #[command(flatten)]
+        args: commands::AnalyzeArgs,
+    },
 }
 
 impl Commands {
@@ -109,6 +119,7 @@ impl Commands {
             Commands::Plan { args } => args.format,
             Commands::Replay { args } => args.format,
             Commands::Validate { args } => args.format,
+            Commands::Analyze { args } => args.format,
             Commands::Unclaimed { args } => args.format,
             Commands::Modules { command } => command.format(),
             Commands::Expand { args } if args.format == commands::DocumentFormat::Json => {
@@ -117,6 +128,7 @@ impl Commands {
             Commands::Expand { .. }
             | Commands::Hash { .. }
             | Commands::Record { .. }
+            | Commands::Flags { .. }
             | Commands::CheckToolchains { .. }
             | Commands::GateCheck { .. } => OutputFormat::Text,
         }
@@ -164,8 +176,10 @@ fn run(cli: Cli) -> Result<bool> {
         Some(Commands::Modules { command }) => commands::modules_command(command)?,
         Some(Commands::Plan { args }) => commands::plan_command(*args)?,
         Some(Commands::Record { args }) => commands::record_command(args)?,
+        Some(Commands::Flags { args }) => commands::flags_command(args)?,
         Some(Commands::Replay { args }) => commands::replay_command(args)?,
         Some(Commands::Validate { args }) => return commands::validate_command(args),
+        Some(Commands::Analyze { args }) => return commands::analyze_command(args),
         Some(Commands::Unclaimed { args }) => return commands::unclaimed_command(args),
         Some(Commands::CheckToolchains { args }) => {
             return commands::check_toolchains_command(args);

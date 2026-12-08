@@ -46,6 +46,8 @@ pub struct CigenConfig {
 
     /// Settings for running the generated GitHub workflows with `act`
     pub act: Option<super::ActConfig>,
+    /// Commit flags, by name
+    pub flags: BTreeMap<String, super::FlagConfig>,
 
     /// Top-level keys passed untouched to the GitHub provider
     pub github: Option<Mapping>,

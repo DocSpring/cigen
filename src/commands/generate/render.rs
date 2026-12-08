@@ -98,6 +98,13 @@ pub(super) fn render(
             format!("warning: {warning}"),
         );
     }
+    for warning in cigen::config::flags::warnings(&config) {
+        cigen::report::warn(
+            cigen::config::flags::WARNING_CODE,
+            warning.clone(),
+            format!("warning: {warning}"),
+        );
+    }
     for warning in &config.unused_templates {
         cigen::report::warn(
             cigen::config::templates::UNUSED_WARNING_CODE,
