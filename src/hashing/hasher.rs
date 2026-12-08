@@ -41,6 +41,9 @@ pub(super) struct JobHasher<'a, 'f> {
     image_tags: std::collections::BTreeSet<String>,
     /// The actions by tag or branch (not commit) of every job hashed so far, needed jobs' included.
     action_tags: std::collections::BTreeSet<String>,
+    /// The values used once (a pin cigen can't hash, `floating::unresolved`) of every job hashed
+    /// so far, needed jobs' included, as `explain` describes them: no later hash can match.
+    used_once: std::collections::BTreeSet<String>,
     /// Every job's needs as generated, stage needs included (`orchestrator::generated_needs`),
     /// worked out on first use.
     generated_needs: Option<BTreeMap<String, std::collections::BTreeSet<String>>>,
@@ -59,6 +62,7 @@ impl<'a, 'f> JobHasher<'a, 'f> {
             github_entry: None,
             image_tags: Default::default(),
             action_tags: Default::default(),
+            used_once: Default::default(),
             generated_needs: None,
         }
     }
@@ -264,6 +268,7 @@ impl<'a, 'f> JobHasher<'a, 'f> {
             release_outputs: resolved.release_outputs,
             image_tags: self.image_tags.iter().cloned().collect(),
             action_tags: self.action_tags.iter().cloned().collect(),
+            used_once: self.used_once.iter().cloned().collect(),
             rust_channels: std::collections::BTreeMap::new(),
             own_rust_channels: resolved.own_rust_channels,
             action_refs: std::collections::BTreeMap::new(),

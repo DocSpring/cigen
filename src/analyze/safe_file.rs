@@ -5,7 +5,9 @@
 //! target is replaced, never written through.
 
 use std::fs::File;
-use std::io::{Read, Write};
+use std::io::Read;
+#[cfg(not(unix))]
+use std::io::Write;
 use std::path::Path;
 
 /// The regular file at `path`, at most `limit` bytes, or why not, in words for a report.
@@ -47,38 +49,58 @@ fn open(path: &Path) -> std::io::Result<File> {
     File::open(path)
 }
 
-/// Replaces `path` with `text`: written to a new file in the same directory, then renamed over
-/// it, keeping the permissions of the regular file it replaces.
-pub fn replace(path: &Path, text: &str) -> std::io::Result<()> {
-    let dir = path
-        .parent()
-        .filter(|dir| !dir.as_os_str().is_empty())
-        .unwrap_or(Path::new("."));
+/// Replaces `path`, which must be under `root`, with `text`: written to a new file beside it,
+/// then renamed over it. On Unix every directory from `root` down is opened without following
+/// a link ([`at`]); the file keeps the mode (and, where allowed, the owner) of the regular file
+/// it replaces, and a new one gets `0666` less the umask. Replacing needs a writable directory:
+/// a writable file in a read-only one can't be updated.
+pub fn replace(root: &Path, path: &Path, text: &str) -> std::io::Result<()> {
+    let outside = || {
+        std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "the path isn't inside the repository",
+        )
+    };
+    let relative = path.strip_prefix(root).map_err(|_| outside())?;
+    let normal = |part: std::path::Component| {
+        matches!(
+            part,
+            std::path::Component::Normal(_) | std::path::Component::CurDir
+        )
+    };
+    if !relative.components().all(normal) {
+        return Err(outside());
+    }
+    replace_under(root, relative, text)
+}
+
+#[cfg(unix)]
+fn replace_under(root: &Path, relative: &Path, text: &str) -> std::io::Result<()> {
+    at::replace(root, relative, text)
+}
+
+#[cfg(not(unix))]
+fn replace_under(root: &Path, relative: &Path, text: &str) -> std::io::Result<()> {
+    let path = root.join(relative);
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let dir = path.parent().unwrap_or(root);
     let mut temp = tempfile::Builder::new()
         .prefix(".cigen-")
         .tempfile_in(dir)?;
     temp.write_all(text.as_bytes())?;
-    match std::fs::symlink_metadata(path) {
-        Ok(meta) if meta.file_type().is_file() => {
-            temp.as_file().set_permissions(meta.permissions())?
+    if let Ok(meta) = std::fs::symlink_metadata(&path) {
+        if meta.file_type().is_file() {
+            temp.as_file().set_permissions(meta.permissions())?;
         }
-        _ => default_permissions(temp.as_file())?,
     }
-    temp.persist(path).map_err(|error| error.error)?;
+    temp.persist(&path).map_err(|error| error.error)?;
     Ok(())
 }
 
-/// A new file's permissions: what `std::fs::write` gives one under the usual umask.
 #[cfg(unix)]
-fn default_permissions(file: &File) -> std::io::Result<()> {
-    use std::os::unix::fs::PermissionsExt;
-    file.set_permissions(std::fs::Permissions::from_mode(0o644))
-}
-
-#[cfg(not(unix))]
-fn default_permissions(_: &File) -> std::io::Result<()> {
-    Ok(())
-}
+mod at;
 
 #[cfg(test)]
 mod tests;

@@ -102,9 +102,12 @@ pub fn read(root: &Path, path: &Path, rules: &[String]) -> Result<BTreeSet<(Stri
         .filter(|rule| !rules.iter().any(|r| r == rule))
         .collect();
     for rule in unknown {
+        // The baseline is a committed file and the path a command-line argument: both are
+        // printed with hidden characters escaped, so neither can rewrite the terminal.
         let message = format!(
-            "the baseline {} has entries for `{rule}`, which isn't a rule",
-            path.display()
+            "the baseline {} has entries for `{}`, which isn't a rule",
+            super::text::escape(&path.display().to_string()),
+            super::text::escape(rule)
         );
         crate::report::warn(
             "analyze_baseline_unknown_rule",
@@ -160,14 +163,10 @@ pub fn write(
          # rest. Rewrite it with `cigen analyze --write-baseline`.\n{}",
         serde_yaml::to_string(&baseline)?
     );
-    if let Some(parent) = path
-        .parent()
-        .filter(|parent| !parent.as_os_str().is_empty())
-    {
-        std::fs::create_dir_all(parent)?;
-    }
     // `load` refused a link or a device at `path`, and `check_inside` a directory that leads
-    // out of the repository. The rename replaces whatever is at `path` by now, so a link
-    // swapped in since is never written through.
-    super::safe_file::replace(path, &text).with_context(|| format!("writing {}", path.display()))
+    // out of the repository. `replace` makes missing directories and opens each without
+    // following a link, and the rename replaces whatever is at `path` by now, so a link swapped
+    // in since is never written through.
+    super::safe_file::replace(root, path, &text)
+        .with_context(|| format!("writing {}", path.display()))
 }

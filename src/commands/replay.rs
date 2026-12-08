@@ -3,6 +3,7 @@ use anyhow::{Context, Result, bail};
 use cigen::replay::{GITHUB_EXPIRY_DAYS, Options, Range, replay};
 use clap::Args;
 use std::collections::BTreeMap;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 
 /// Arguments for `cigen replay`.
@@ -53,6 +54,12 @@ pub struct ReplayArgs {
     #[arg(long)]
     pub assume_fixed_images: bool,
 
+    /// Write each commit's result to FILE as a JSON line as soon as it's replayed (the same
+    /// record as in `--format json`'s `commits`), so a replay that's stopped keeps what it
+    /// finished
+    #[arg(long, value_name = "FILE")]
+    pub records: Option<PathBuf>,
+
     /// List every commit with the jobs it ran and skipped (text output)
     #[arg(long)]
     pub commits: bool,
@@ -83,16 +90,24 @@ pub fn replay_command(args: ReplayArgs) -> Result<()> {
         durations,
         resolve_channels: !args.no_resolve,
         assume_fixed_images: args.assume_fixed_images,
+        records: args.records,
     };
     eprintln!("Replaying history (an estimate; see `cigen replay --help`)...");
     let report = replay(&options)?;
     match args.format {
-        OutputFormat::Json => print_json(&report),
-        OutputFormat::Text => {
-            print!("{}", report.to_text(args.commits));
-            Ok(())
-        }
+        OutputFormat::Json => print_json(&report)?,
+        OutputFormat::Text => print!("{}", report.to_text(args.commits)),
     }
+    // A stopped replay still reports what it finished, but never exits as if it were complete.
+    if let Some(stopped) = &report.interrupted {
+        std::io::stdout().flush()?;
+        eprintln!(
+            "Interrupted after {} of {} commits: the report covers those, and the replay worktree is removed",
+            stopped.after, stopped.of
+        );
+        std::process::exit(130);
+    }
+    Ok(())
 }
 
 /// The config is read outside the worktree, so a relative path is resolved here, once.

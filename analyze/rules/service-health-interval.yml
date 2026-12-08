@@ -10,7 +10,8 @@ confidence: low
 assurance: same
 scope: job
 # A service container whose `options` set `--health-interval` under a second. The check keeps running for the whole job.
-fires: job.service_health_intervals_ms.exists(ms, ms < 1000)
+# Docker reads a zero interval (`0s`) as unset (the image's own, or 30s), so zero isn't fast.
+fires: job.service_health_intervals_ms.exists(ms, ms > 0 && ms < 1000)
 evidence:
   at: [services]
   text: a service here runs its health check more than once a second, for as long as the job runs
