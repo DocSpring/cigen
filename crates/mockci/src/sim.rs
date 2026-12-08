@@ -4,7 +4,6 @@
 
 use crate::db::Db;
 use crate::event::Event;
-
 use crate::interrupt::Interrupt;
 use crate::oidc::OidcProvider;
 use crate::report::{Outcome, RunOrigin, RunReport};
@@ -13,6 +12,17 @@ use anyhow::{Context, Result};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use tempfile::TempDir;
+
+/// The repository's "Workflow permissions" setting: the token a job gets when neither it nor
+/// its workflow sets `permissions`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TokenDefault {
+    /// GitHub's default for new repositories and organisations: `contents` and `packages` read,
+    /// so no `actions: read`.
+    Restricted,
+    /// Read and write for every scope.
+    Permissive,
+}
 
 pub struct Simulator {
     pub(crate) repo: PathBuf,
@@ -58,6 +68,8 @@ pub struct Simulator {
     /// In the next run, what happens to the cache or the run's artifacts before a job starts
     /// (`sim_cache.rs`).
     pub(crate) before_job: Option<crate::sim_cache::BeforeJob>,
+    /// What a job's token may do when no `permissions` block says (the repository's setting).
+    pub(crate) token_default: TokenDefault,
     /// `MOCKCI_KEEP`: keep the state directory, and each job's temporary directories in it.
     pub(crate) keep: bool,
     /// How CircleCI pipelines connect to the repository, which decides their trigger values.
@@ -79,6 +91,7 @@ impl Simulator {
     /// deleted when the simulator drops, or by the next simulator if this process is killed
     /// first; set `MOCKCI_KEEP=1` to keep it and print where it is.
     pub fn new(repo: impl Into<PathBuf>) -> Result<Self> {
+        let repo: PathBuf = repo.into();
         let keep = std::env::var_os("MOCKCI_KEEP").is_some();
         let state = crate::state::create(keep)?;
         if keep {
@@ -86,10 +99,14 @@ impl Simulator {
         }
         let db = Db::open(&state.path().join("mockci.sqlite"))?;
         let repository_ids = (1001, 2002);
-        let api =
-            crate::api::ApiServer::start(&state.path().join("mockci.sqlite"), repository_ids.0)?;
+        let api = crate::api::ApiServer::start(
+            &state.path().join("mockci.sqlite"),
+            &repo,
+            repository_ids.0,
+            "main",
+        )?;
         Ok(Self {
-            repo: repo.into(),
+            repo,
             db,
             cache_dir: state.path().join("cache"),
             artifacts_dir: state.path().join("artifacts"),
@@ -115,6 +132,7 @@ impl Simulator {
             fork_pull_requests: false,
             interrupt: None,
             before_job: None,
+            token_default: TokenDefault::Restricted,
             keep,
             circleci_integration: Default::default(),
             circleci_schedule_name: crate::circleci::SCHEDULE_NAME.into(),
@@ -139,6 +157,9 @@ impl Simulator {
             workflow: workflow_path.to_string(),
             event: event.clone(),
         };
+        if self.is_fork_run(event) {
+            self.db.mark_fork(run_id)?;
+        }
         if !event.triggers(&workflow.on)? {
             self.db.finish_run(run_id, "not-triggered")?;
             return Ok(RunReport {
