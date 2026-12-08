@@ -10,7 +10,7 @@
 
 mod support;
 
-use cigen_mockci::{CircleciIntegration, Event, Outcome, PipelineReport, Simulator};
+use cigen_mockci::{CircleciIntegration, Event, Outcome, PipelineReport};
 use support::fixture_repo::FixtureRepo;
 
 const CONFIG: &str = "provider: circleci
@@ -51,8 +51,9 @@ fn pipeline(shim: &str, event: impl FnOnce(&FixtureRepo) -> Event) -> PipelineRe
         .write("src/main.sh", "echo main\n")
         .generate();
     let event = event(&repo);
-    let mut sim = Simulator::new(repo.path()).expect("start mockci");
-    sim.runner_env("CIGEN_RELEASE_URL", &support::release::release_url());
+    // Every stand-in, the registry's included: a live lookup of `cimg/base:current` could
+    // time out under load, or the tag move, between two pipelines (#459).
+    let mut sim = support::skip::simulator(&repo);
     sim.circleci_integration(CircleciIntegration::GithubApp);
     sim.runner_env("BASH_FUNC_cigen%%", &format!("() {{ {shim}; }}"));
     sim.run_circleci(&event).expect("run the pipeline")

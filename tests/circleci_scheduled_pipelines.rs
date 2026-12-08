@@ -22,8 +22,9 @@ fn fixture(config: &str) -> FixtureRepo {
 }
 
 fn simulator(repo: &FixtureRepo, integration: CircleciIntegration) -> Simulator {
-    let mut sim = Simulator::new(repo.path()).expect("start mockci");
-    sim.runner_env("CIGEN_RELEASE_URL", &support::release::release_url());
+    // Every stand-in, the registry's included: a live lookup of `cimg/base:current` could
+    // time out under load, or the tag move, between two pipelines (#459).
+    let mut sim = support::skip::simulator(repo);
     sim.circleci_integration(integration);
     sim
 }
@@ -68,7 +69,11 @@ fn a_schedule_runs_and_records(repo: &FixtureRepo, sim: &mut Simulator) {
         test_ran(sim, &schedule(&sha)),
         "a scheduled pipeline must run the job"
     );
-    assert!(!test_ran(sim, &push(&sha)), "pushes still skip afterwards");
+    let report = sim.run_circleci(&push(&sha)).expect("run the pipeline");
+    assert!(
+        !report.ran("test"),
+        "pushes still skip afterwards: {report}"
+    );
 
     // A scheduled pipeline that misses records its pass for the pushes after it.
     repo.write("src/test.sh", "echo testing again\n");
