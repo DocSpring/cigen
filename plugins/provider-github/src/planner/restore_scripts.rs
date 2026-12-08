@@ -16,18 +16,36 @@
 /// and so is one under which the job's steps made no file git doesn't track.
 pub(super) fn pack() -> &'static str {
     r#"set -euo pipefail
+# Whether a path is a symlink or sits under one, part by part (validation leaves only plain
+# relative parts), so a link above an output that doesn't exist yet counts too.
+under_link() {
+  local path="" part rest="$1"
+  while [ -n "$rest" ]; do
+    part=${rest%%/*}
+    if [ "$part" = "$rest" ]; then rest=""; else rest=${rest#*/}; fi
+    path=${path:+$path/}$part
+    if [ -L "$path" ]; then return 0; fi
+  done
+  return 1
+}
 list=$(mktemp)
 found=$(mktemp)
 missing=()
 linked=()
 nested=()
-root=$(pwd -P)
+submodules=()
+# Submodules (gitlinks, mode 160000): their files are another repository's, which neither
+# `ls-files --others` lists nor `git clean` enters.
+gitlinks=$(git ls-files -s -z | tr '\0' '\n' | awk '$1 == "160000" { sub(/^[^\t]*\t/, ""); print }')
 while IFS= read -r output; do
   [ -n "$output" ] || continue
   output=${output%/}
-  parent=$(cd "$(dirname -- "$output")" 2>/dev/null && pwd -P) || parent=""
-  if [ -L "$output" ] || { [ -e "$output" ] && [ "$parent/$(basename -- "$output")" != "$root/$output" ]; }; then
+  if under_link "$output"; then
     linked+=("$output")
+    continue
+  fi
+  if printf '%s\n' "$gitlinks" | awk -v p="$output" '$0 != "" && ($0 == p || index($0, p "/") == 1 || index(p, $0 "/") == 1) { found = 1 } END { exit !found }'; then
+    submodules+=("$output")
     continue
   fi
   GIT_LITERAL_PATHSPECS=1 git ls-files --others -z -- "$output" > "$found"
@@ -45,6 +63,10 @@ if [ ${#linked[@]} -gt 0 ]; then
   echo "::error title=cigen: ${CIGEN_JOB}'s outputs hold a symlink::$CIGEN_JOB lists outputs in artifacts: that are, are under, or hold a symlink (${linked[*]}), which cigen won't pack: unpacked, a link could write outside the workspace. List what the link points to, inside the checkout, in place of the link, or have the job's steps copy the file there."
   exit 1
 fi
+if [ ${#submodules[@]} -gt 0 ]; then
+  echo "::error title=cigen: ${CIGEN_JOB}'s outputs hold a submodule::$CIGEN_JOB lists outputs in artifacts: that are, are in or hold a git submodule (${submodules[*]}), whose files cigen can't hand on: they're another repository's, so neither the pack nor the clean-up before unpacking sees them. List paths outside the submodule, or have the job's steps copy what it builds out of it."
+  exit 1
+fi
 if [ ${#nested[@]} -gt 0 ]; then
   echo "::error title=cigen: ${CIGEN_JOB}'s outputs hold a git repository::$CIGEN_JOB's outputs hold a git repository of their own (${nested[*]}), which cigen won't pack: it would carry that repository's .git, and links git doesn't list. Delete its .git in the job's steps, or list only the files it builds in artifacts:."
   exit 1
@@ -53,6 +75,8 @@ if [ ${#missing[@]} -gt 0 ]; then
   echo "::error title=cigen: ${CIGEN_JOB}'s outputs are missing::$CIGEN_JOB lists ${missing[*]} in artifacts:, but its steps made no file there that git doesn't track (files in the commit come from each job's own checkout), so its pass can't be recorded with them. Fix the path in artifacts:, or remove it."
   exit 1
 fi
+# Nested outputs (`a` and `a/b`) list the same files twice.
+sort -z -u -o "$list" "$list"
 mkdir -p "$HOME/.cache/cigen/outputs" "${RUNNER_TEMP:-/tmp}/cigen-outputs"
 if ! tar --null -T "$list" -cf "$HOME/.cache/cigen/outputs/$CIGEN_JOB.tar"; then
   echo "::error title=cigen: ${CIGEN_JOB}'s outputs couldn't be packed::tar failed on $CIGEN_JOB's outputs (it says why above: a file it couldn't read, or one a step was still writing), so its pass isn't recorded. Make every output readable, and wait for every background step that writes one before the job ends."
@@ -74,6 +98,18 @@ pub(super) fn clear() -> &'static str {
 /// an output in it is missing.
 pub(super) fn unpack() -> &'static str {
     r#"set -euo pipefail
+# Whether a path is a symlink or sits under one, part by part (validation leaves only plain
+# relative parts), so a link above an output that doesn't exist yet counts too.
+under_link() {
+  local path="" part rest="$1"
+  while [ -n "$rest" ]; do
+    part=${rest%%/*}
+    if [ "$part" = "$rest" ]; then rest=""; else rest=${rest#*/}; fi
+    path=${path:+$path/}$part
+    if [ -L "$path" ]; then return 0; fi
+  done
+  return 1
+}
 if [ -n "$CIGEN_SKIPPED" ]; then
   tar_file="$HOME/.cache/cigen/outputs/$CIGEN_PRODUCER.tar"
   source="its cache entry ($CIGEN_KEY)"
@@ -102,6 +138,16 @@ while IFS= read -r output; do
   fi
 done <<< "$CIGEN_OUTPUTS"
 [ ${#missing[@]} -eq 0 ] || fail "$source has no ${missing[*]}"
+# A tracked symlink at or above an output would let the tar write outside the checkout.
+linked=()
+while IFS= read -r output; do
+  [ -n "$output" ] || continue
+  if under_link "${output%/}"; then linked+=("${output%/}"); fi
+done <<< "$CIGEN_OUTPUTS"
+if [ ${#linked[@]} -gt 0 ]; then
+  echo "::error title=cigen: ${CIGEN_PRODUCER}'s outputs would go through a symlink::$CIGEN_JOB's checkout has a symlink at or above ${linked[*]}, where it would unpack ${CIGEN_PRODUCER}'s outputs, and the tar could write outside the checkout through it. Make the path a plain directory in the commit, or list a path that isn't under a link in artifacts:."
+  exit 1
+fi
 # A runner that keeps its workspace (`clean: false`) may hold untracked files under an output
 # from an earlier job, which `--skip-old-files` would keep in place of the tar's. Only tracked
 # files, from this job's own checkout, may win.
