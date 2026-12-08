@@ -2,7 +2,7 @@
 //! definitions and the top-level `github:` block.
 use crate::planner::shell_quote;
 use anyhow::{Context as _, Result, bail};
-use cigen::plugin::config_file::config_flag;
+use cigen::plugin::config_file::cigen_flags;
 use cigen::plugin::protocol::{CigenSchema, CommandDefinition};
 use serde_yaml::{Mapping, Value};
 use std::collections::BTreeMap;
@@ -162,7 +162,7 @@ impl<'a> Context<'a> {
             commands: &schema.commands,
             services,
             workflow_defaults: raw,
-            config_flag: config_flag(&schema.config_file)?,
+            config_flag: cigen_flags(&schema.config_file, &schema.base_dir)?,
             install: install(schema, core_version)?,
             workflow_working_directory: false,
             pass_store: (!schema.pass_store_url.is_empty()).then(|| PassStore {

@@ -256,6 +256,13 @@ only the repository's root `.github/workflows/`). Each header names its own conf
 config removes only its own workflows, wherever the configs are. A shared script stays while another config's workflow
 is there, since that config may still run it.
 
+CI runs the generated steps from the output directory, its checkout's root. When that's above the project, every
+generated `cigen hash`, `cigen plan` and `cigen flags` names the project with `--base-dir` (`--base-dir app`), so each
+job hashes its own config's inputs, and the header's `# Regenerate with:` line runs from the output directory
+(unreleased, on main). Before, they hashed the config at the output directory's root, if there was one. An output
+directory that isn't above the project is a folder to look at: its files name the project as their own folder, so they
+run once copied to the project.
+
 cigen never follows a symlink to look for files to remove. When `.github`, `.github/cigen`, `.github/workflows` or
 `.circleci` is a symlink, it removes nothing there and gives the warning `symlink_not_followed`; a symlinked file is
 never removed either.
