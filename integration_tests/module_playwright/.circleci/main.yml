@@ -229,7 +229,7 @@ jobs:
             esac
           fi
           asset="cigen-$arch-$os.tar.gz"
-          dir="${TMPDIR:-/tmp}/cigen-install"
+          dir="${MOCKCI_TMP:-/tmp}/cigen-install"
           mkdir -p "$dir/bin"
           fetch() {
             if command -v curl >/dev/null 2>&1; then
@@ -261,9 +261,9 @@ jobs:
         name: Hash inputs
         command: |
           set -eu
-          mkdir -p "${TMPDIR:-/tmp}/cigen/hashes"
-          hash=$(cigen hash --job cross_browser --modules-digest e2ee3db58d427f80 --toolchains "${TMPDIR:-/tmp}/cigen/toolchains/cross_browser.json")
-          printf '%s' "$hash" > "${TMPDIR:-/tmp}/cigen/hashes/cross_browser"
+          mkdir -p "${MOCKCI_TMP:-/tmp}/cigen/hashes"
+          hash=$(cigen hash --job cross_browser --modules-digest e2ee3db58d427f80 --toolchains "${MOCKCI_TMP:-/tmp}/cigen/toolchains/cross_browser.json")
+          printf '%s' "$hash" > "${MOCKCI_TMP:-/tmp}/cigen/hashes/cross_browser"
           echo "Hash: $hash"
     - run:
         name: Enable Corepack
@@ -326,8 +326,8 @@ jobs:
         name: Mark job passed for cigen_gate
         command: |
           set -eu
-          mkdir -p "${TMPDIR:-/tmp}/cigen/gate/cross_browser"
-          touch "${TMPDIR:-/tmp}/cigen/gate/cross_browser/${CIRCLE_NODE_INDEX:-0}"
+          mkdir -p "${MOCKCI_TMP:-/tmp}/cigen/gate/cross_browser"
+          touch "${MOCKCI_TMP:-/tmp}/cigen/gate/cross_browser/${CIRCLE_NODE_INDEX:-0}"
     - persist_to_workspace:
         root: /tmp/cigen/gate
         paths:
@@ -341,12 +341,12 @@ jobs:
             circleci step halt
             exit 0
           fi
-          if ! cigen check-toolchains "${TMPDIR:-/tmp}/cigen/toolchains/cross_browser.json" --hash "$(cat "${TMPDIR:-/tmp}/cigen/hashes/cross_browser")"; then
+          if ! cigen check-toolchains "${MOCKCI_TMP:-/tmp}/cigen/toolchains/cross_browser.json" --hash "$(cat "${MOCKCI_TMP:-/tmp}/cigen/hashes/cross_browser")"; then
             circleci step halt
             exit 0
           fi
-          mkdir -p "${TMPDIR:-/tmp}/cigen/passed"
-          cp "${TMPDIR:-/tmp}/cigen/hashes/cross_browser" "${TMPDIR:-/tmp}/cigen/passed/cross_browser"
+          mkdir -p "${MOCKCI_TMP:-/tmp}/cigen/passed"
+          cp "${MOCKCI_TMP:-/tmp}/cigen/hashes/cross_browser" "${MOCKCI_TMP:-/tmp}/cigen/passed/cross_browser"
     - save_cache:
         name: Record pass
         key: 'cigen-pass-v2-cross_browser-{{ checksum "/tmp/cigen/hashes/cross_browser" }}-branch:{{ .Branch }}:'
@@ -387,7 +387,7 @@ jobs:
             esac
           fi
           asset="cigen-$arch-$os.tar.gz"
-          dir="${TMPDIR:-/tmp}/cigen-install"
+          dir="${MOCKCI_TMP:-/tmp}/cigen-install"
           mkdir -p "$dir/bin"
           fetch() {
             if command -v curl >/dev/null 2>&1; then
@@ -419,9 +419,9 @@ jobs:
         name: Hash inputs
         command: |
           set -eu
-          mkdir -p "${TMPDIR:-/tmp}/cigen/hashes"
-          hash=$(cigen hash --job e2e --modules-digest 7f4f36b00a0cb015 --toolchains "${TMPDIR:-/tmp}/cigen/toolchains/e2e.json")
-          printf '%s' "$hash" > "${TMPDIR:-/tmp}/cigen/hashes/e2e"
+          mkdir -p "${MOCKCI_TMP:-/tmp}/cigen/hashes"
+          hash=$(cigen hash --job e2e --modules-digest 7f4f36b00a0cb015 --toolchains "${MOCKCI_TMP:-/tmp}/cigen/toolchains/e2e.json")
+          printf '%s' "$hash" > "${MOCKCI_TMP:-/tmp}/cigen/hashes/e2e"
           echo "Hash: $hash"
     - run:
         name: Enable Corepack
@@ -534,8 +534,8 @@ jobs:
         name: Mark job passed for cigen_gate
         command: |
           set -eu
-          mkdir -p "${TMPDIR:-/tmp}/cigen/gate/e2e"
-          touch "${TMPDIR:-/tmp}/cigen/gate/e2e/${CIRCLE_NODE_INDEX:-0}"
+          mkdir -p "${MOCKCI_TMP:-/tmp}/cigen/gate/e2e"
+          touch "${MOCKCI_TMP:-/tmp}/cigen/gate/e2e/${CIRCLE_NODE_INDEX:-0}"
     - persist_to_workspace:
         root: /tmp/cigen/gate
         paths:
@@ -549,12 +549,12 @@ jobs:
             circleci step halt
             exit 0
           fi
-          if ! cigen check-toolchains "${TMPDIR:-/tmp}/cigen/toolchains/e2e.json" --hash "$(cat "${TMPDIR:-/tmp}/cigen/hashes/e2e")"; then
+          if ! cigen check-toolchains "${MOCKCI_TMP:-/tmp}/cigen/toolchains/e2e.json" --hash "$(cat "${MOCKCI_TMP:-/tmp}/cigen/hashes/e2e")"; then
             circleci step halt
             exit 0
           fi
-          mkdir -p "${TMPDIR:-/tmp}/cigen/passed"
-          cp "${TMPDIR:-/tmp}/cigen/hashes/e2e" "${TMPDIR:-/tmp}/cigen/passed/e2e"
+          mkdir -p "${MOCKCI_TMP:-/tmp}/cigen/passed"
+          cp "${MOCKCI_TMP:-/tmp}/cigen/hashes/e2e" "${MOCKCI_TMP:-/tmp}/cigen/passed/e2e"
     - save_cache:
         name: Record pass
         key: 'cigen-pass-v2-e2e-{{ checksum "/tmp/cigen/hashes/e2e" }}-branch:{{ .Branch }}:'
@@ -572,7 +572,7 @@ jobs:
         name: Check every job passed
         command: |
           set -eu
-          dir="${TMPDIR:-/tmp}/cigen/gate"
+          dir="${MOCKCI_TMP:-/tmp}/cigen/gate"
           missing=""
           for entry in $CIGEN_GATE_JOBS; do
             job="${entry%%:*}"

@@ -21,7 +21,7 @@ pub(crate) fn gate_name(workflow: &str, workflows: usize) -> String {
 /// After the job's own steps: its marker, one file per container, persisted to the workspace.
 pub(crate) fn marker_steps(job: &JobDefinition) -> Vec<Value> {
     let command = format!(
-        "set -eu\nmkdir -p \"${{TMPDIR:-/tmp}}/cigen/gate/{0}\"\ntouch \"${{TMPDIR:-/tmp}}/cigen/gate/{0}/${{CIRCLE_NODE_INDEX:-0}}\"\n",
+        "set -eu\nmkdir -p \"${{MOCKCI_TMP:-/tmp}}/cigen/gate/{0}\"\ntouch \"${{MOCKCI_TMP:-/tmp}}/cigen/gate/{0}/${{CIRCLE_NODE_INDEX:-0}}\"\n",
         job.id
     );
     let mut persist = Mapping::new();
@@ -54,7 +54,7 @@ pub(crate) fn gate_job(
     let mut attach = Mapping::new();
     attach.insert("at".into(), "/tmp/cigen/gate".into());
     let check = r#"set -eu
-dir="${TMPDIR:-/tmp}/cigen/gate"
+dir="${MOCKCI_TMP:-/tmp}/cigen/gate"
 missing=""
 for entry in $CIGEN_GATE_JOBS; do
   job="${entry%%:*}"

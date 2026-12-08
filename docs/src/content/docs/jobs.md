@@ -107,7 +107,8 @@ other jobs, always runs too, and the planner never plans it.
   at the tag the cigen release that generated the config pins (the setup job uses the same one). A release that moves
   the tag reruns those jobs once, as every new release does, since a job's hash includes the cigen version. Set `image`
   to choose the tag yourself. To use a machine or macOS executor instead, leave `image` unset and set `machine`, `macos` or
-  `executor` in the job's `circleci:` block.
+  `executor` in the job's `circleci:` block. cigen's steps keep their state in `/tmp/cigen` even where `TMPDIR` points
+  elsewhere, as on macOS (unreleased, on main).
 
 To choose a GitHub runner for a container job, set `runs-on` in the job's `github:` block: the job still runs in its
 `image`, on that runner.

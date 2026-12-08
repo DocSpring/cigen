@@ -169,7 +169,7 @@ fn saving_a_tmp_path_a_step_wrote_on_the_host_is_an_error() {
         "      - run: mkdir -p {host}/sub && touch {host}/sub/x\n      - save_cache: {{ key: k, paths: [{host}/sub] }}\n"
     );
     let error = error_for(&job("", &steps));
-    assert!(error.contains("TMPDIR"), "{error}");
+    assert!(error.contains("${MOCKCI_TMP:-/tmp}"), "{error}");
 }
 
 /// A host `/tmp` path that was there before the job started isn't the job's doing: saving it
@@ -215,7 +215,7 @@ fn a_write_deep_inside_an_old_host_tmp_directory_is_still_blamed() {
         "      - run: touch {host}/sub/x\n      - save_cache: {{ key: k, paths: [{host}] }}\n"
     );
     let error = error_for(&job("", &steps));
-    assert!(error.contains("TMPDIR"), "{error}");
+    assert!(error.contains("${MOCKCI_TMP:-/tmp}"), "{error}");
 }
 
 /// "If filters exclude all dependencies of a job, that job doesn't execute either", and that
