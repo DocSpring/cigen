@@ -86,9 +86,9 @@ waits for its containers) and a toolchain module (`node`, `ruby`, `rust`) before
 
 Loading the config checks every module a job lists, so `cigen validate` reports an unknown module or parameter, a
 project the module can't use (no `Cargo.toml` in its `path`), a module listed twice or before a module it needs, with
-the job's file and the fix. From 0.2.1, it expands each module for every provider the config
-names, as `generate` does, so a module
-that fails for one provider (`services` on CircleCI with no job `image`) fails `validate` too. An unknown name suggests the closest one:
+the job's file and the fix. From 0.2.1, it expands each module for every provider the config names, as `generate` does,
+so a module that fails for one provider (`services` on CircleCI with no job `image`) fails `validate` too. An unknown
+name suggests the closest one:
 
 ```yaml
 # cigen.yml
@@ -111,7 +111,8 @@ A module changes what a job runs, so everything about it goes into the job's has
 - its parameters, after defaults and detection (the toolchain it found in `rust-toolchain.toml`, say);
 - the steps it adds, for every provider the config names;
 - the files it depends on. The `rust` module adds `Cargo.toml`, `Cargo.lock`, the toolchain files and
-  `.cargo/config.toml` at any depth under its `path` and in each directory above it, as cargo and rustup read them, so a job that uses it reruns when any of them changes, without listing them in its `inputs`.
+  `.cargo/config.toml` at any depth under its `path` and in each directory above it, as cargo and rustup read them, so a
+  job that uses it reruns when any of them changes, without listing them in its `inputs`.
 
 The generated hash step also passes `--modules-digest`, a digest of the steps the job's modules generated, not their
 parameters. `cigen hash` mixes it into the hash and warns when the steps it would generate now differ, so a config
@@ -245,7 +246,7 @@ GitHub saves it only from `save_branch`, under a key named for the browsers and 
 other branches read `main`'s packages and never write a cache of their own. A workspace member takes the package manager
 from its workspace root. It adds `package.json`, the lockfile and `playwright.config.*` to the job's inputs. `chrome`
 and `msedge` install the vendor's current stable release, and apt's package versions aren't pinned, so neither moves the
-hash. On CircleCI (unreleased, on main) each branch saves both caches under its own name (so each new branch stores its
+hash. On CircleCI each branch saves both caches under its own name (so each new branch stores its
 own copy of the browsers) and restores its own, then `save_branch`'s, never another feature branch's. Its full reference
 is [`src/modules/playwright/README.md`](https://github.com/DocSpring/cigen/blob/main/src/modules/playwright/README.md).
 
@@ -287,11 +288,11 @@ check that GitHub waits for, and the host and port are chosen when the job runs:
 `127.0.0.1` and the published port on the runner. On CircleCI each service is a secondary image beside the job's
 container `image` (which it needs), and a step waits for its port. Every job that uses a service lists the module: a job
 that names another job's module service in its `services:` fails validation, since its hash wouldn't cover that service.
-A module's service belongs to its job (unreleased, on main), so two jobs, or the entries of a `matrix:` with
+A module's service belongs to its job, so two jobs, or the entries of a `matrix:` with
 `postgres: '${{ matrix.postgres }}'`, each run their own version under the same name. A top-level service's name may not
 hold an `@`, which cigen keeps for those.
 
-A service given as a mapping also takes `port: default` (unreleased, on main), which puts it at its own port on a GitHub
+A service given as a mapping also takes `port: default`, which puts it at its own port on a GitHub
 runner (`6379:6379`) where Docker would pick a free one, and `variables: false`, which sets none of that service's
 variables. Together they suit a suite that connects to `localhost:6379` itself, or that gives each parallel test worker
 its own Redis database unless `REDIS_URL` is set: `redis: { version: '7.4', port: default, variables: false }`.
@@ -304,7 +305,7 @@ There's no default version. The hash holds the digest a tag such as `postgres:17
 (see [moving image tags](/docs/skipping/#moving-image-tags)), so a new image under the tag reruns the job. A digest
 (`postgres: { image: 'postgres:17@sha256:<digest>' }`) is exact and isn't looked up.
 
-An image in a private registry (unreleased, on main) takes `credentials: { username, password }`: GitHub's service
+An image in a private registry takes `credentials: { username, password }`: GitHub's service
 `credentials`, with the password one `${{ }}` expression (`${{ secrets.GITHUB_TOKEN }}`), or CircleCI's `auth`, with the
 password an environment variable (`$REGISTRY_PASSWORD`). cigen refuses a password written out, which would be public in
 the generated config. Each provider names a secret its own way, so a config that generates for both can't use
@@ -336,13 +337,13 @@ workflows:
           - run: cargo test
 ```
 
-| Parameter           | Default                               | Meaning                                                                                                                                                                                                                                                                                  |
-| ------------------- | ------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `version`           | the release the module pins (`2.5.0`) | a kache release, such as `2.5.0`                                                                                                                                                                                                                                                         |
-| `save_branch`       | `main`                                | the only branch that saves the kache store; other branches read it                                                                                                                                                                                                                       |
-| `remote`            | none                                  | An S3-compatible bucket (unreleased, on main): `bucket`, and optionally `region` (`us-east-1`), `endpoint` (`https://` only), `prefix` (`artifacts`), and on GitHub `access_key_secret` and `secret_key_secret`; on GitHub each value may be `${{ vars.NAME }}` or `${{ secrets.NAME }}` |
-| `write_environment` | `kache-write`, with `remote`          | GitHub: the environment (unreleased, on main) holding the bucket's write keys; `null` names none                                                                                                                                                                                         |
-| `manifest_key`      | none                                  | GitHub, with `remote` (unreleased, on main): kache-action's `manifest-key`, which also turns on its sharded prefetch and upload                                                                                                                                                          |
+| Parameter           | Default                               | Meaning                                                                                                                                                                                                                                                            |
+| ------------------- | ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `version`           | the release the module pins (`2.5.0`) | a kache release, such as `2.5.0`                                                                                                                                                                                                                                   |
+| `save_branch`       | `main`                                | the only branch that saves the kache store; other branches read it                                                                                                                                                                                                 |
+| `remote`            | none                                  | An S3-compatible bucket: `bucket`, and optionally `region` (`us-east-1`), `endpoint` (`https://` only), `prefix` (`artifacts`), and on GitHub `access_key_secret` and `secret_key_secret`; on GitHub each value may be `${{ vars.NAME }}` or `${{ secrets.NAME }}` |
+| `write_environment` | `kache-write`, with `remote`          | GitHub: the environment holding the bucket's write keys; `null` names none                                                                                                                                                                                         |
+| `manifest_key`      | none                                  | GitHub, with `remote`: kache-action's `manifest-key`, which also turns on its sharded prefetch and upload                                                                                                                                                          |
 
 On GitHub Actions it uses `kunobi-ninja/kache-action`, pinned to a commit, with the store in the Actions cache. It
 saves only on `save_branch`, and only under a trigger that runs its own ref's code (never `pull_request_target`,
@@ -354,7 +355,7 @@ own config can still write under `save_branch`'s key
 keeps a store of its own.
 A setup that fails leaves Cargo compiling without kache, so the job is slower but still passes or fails on its own.
 
-With `remote` (unreleased, on main), kache also shares compiles through an S3-compatible bucket (S3, R2, MinIO). The
+With `remote`, kache also shares compiles through an S3-compatible bucket (S3, R2, MinIO). The
 keys come from secrets, never config: `KACHE_S3_ACCESS_KEY` and `KACHE_S3_SECRET_KEY`, or on GitHub the names in
 `access_key_secret` and `secret_key_secret`. Only `save_branch` writes:
 

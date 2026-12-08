@@ -19,7 +19,7 @@ hashes each of its instances, so it reruns when any one of them does. The steps:
    `stage_prefix`), and hashed as `build/test`. cigen keeps its state out of the checkout, so a step that walks it
    (a formatter, `git status --porcelain --ignored`, an untracked-files check) never sees it: pass markers under
    `~/.cache/cigen/skip-cache/<job>`, and its file-hash cache and the cigen an install job builds under
-   `$RUNNER_TEMP/cigen/`, which the runner empties every job (unreleased, on main). 0.2.1 keeps them in the checkout,
+   `$RUNNER_TEMP/cigen/`, which the runner empties every job (from 0.3.0). 0.2.2 and earlier keep them in the checkout,
    under `.cigen/cache/` and `.cigen/skip-cache/`. The marker path is written with `~` because
    actions/cache's version includes the path exactly as written, and a container job sees `runner.temp` as another
    path than the planner does; `~` is one string, and each side expands it to its own home. On a self-hosted runner,
@@ -28,7 +28,7 @@ hashes each of its instances, so it reruns when any one of them does. The steps:
    runs as a user who doesn't own `/github/home`) warns and records nothing, so the job stays green and runs next
    time.
 2. **Restore skip cache.** `actions/cache/restore` looks for the exact key `job-skip-<os>-<arch>-<job>-<hash>`. The
-   `<arch>` part is new (unreleased, on main): 0.2.1's key leaves it out. Only an exact match counts.
+   `<arch>` part is new in 0.3.0: 0.2.2's key leaves it out. Only an exact match counts.
 3. **Skip job (cached).** On a hit, every remaining step is skipped and the job ends green. A
    [scheduled run](#scheduled-runs) never skips.
 4. **Record job completion** and **Save skip cache.** If every step passed, a marker is saved under that key
@@ -87,27 +87,28 @@ The script lives in one file that `cigen generate` writes beside the workflows, 
 job's install step runs it from the checkout (`sh "$GITHUB_WORKSPACE/.github/cigen/install.sh" <version>`), so a
 workflow with many jobs stays under GitHub's limit on a workflow file. The step that records a job's pass runs
 `.github/cigen/record.sh` the same way, and so does the step that installs Node under `act` with
-[`act: { node: true }`](/docs/configuration/#running-locally-with-act) (`.github/cigen/act-node.sh`)
-(unreleased, on main). Commit these files with the workflows; `cigen generate` rewrites them, so a hand edit doesn't
-survive, and writes only the ones a step runs, with a `.github/cigen/.gitattributes` that keeps their line endings LF in
-every checkout. The install step passes the version it was generated for, and the script fails it when it installs
-another, so a file left from another `cigen generate` stops the job rather than install the wrong cigen.
+[`act: { node: true }`](/docs/configuration/#running-locally-with-act) (`.github/cigen/act-node.sh`). Commit these files
+with the workflows; `cigen generate` rewrites them, so a hand edit doesn't survive, and writes only the ones a step
+runs, with a `.github/cigen/.gitattributes` that keeps their line endings LF in every checkout. The install step passes
+the version it was generated for, and the script fails it when it installs another, so a file left from another
+`cigen generate` stops the job rather than install the wrong cigen.
 
 A job whose checkout may not hold these files, or holds another commit's, has the scripts in its steps instead: a job on
-Windows (or a runner cigen can't resolve), a job whose `checkout:` sets `ref`, `repository`, `path`, `sparse-checkout` or
-`filter`, and the planner's gate job, which checks nothing out. If the files are missing anyway (`.github/cigen/` deleted or not committed, or a later step that checks out a ref
-without them over the workspace), the step that runs one fails, and so does the job, which records no pass: it never
-skips on a missing script.
+Windows (or a runner cigen can't resolve), a job whose `checkout:` sets `ref`, `repository`, `path`, `sparse-checkout`
+or `filter`, and the planner's gate job, which checks nothing out. If the files are missing anyway (`.github/cigen/`
+deleted or not committed, or a later step that checks out a ref without them over the workspace), the step that runs one
+fails, and so does the job, which records no pass: it never skips on a missing script.
 
 GitHub refuses a workflow file over 512,000 bytes (500 KiB) as a "workflow file issue", and the workflow never runs.
 GitHub documents the limit as 500 KB; measured on 5 Dec 2026, a one-job workflow padded with comment lines to exactly
-512,000 bytes ran, and the same padded to 512,001 bytes didn't. `cigen generate` checks each workflow it writes
-against that limit. Over it, generate fails and writes nothing, and says to split the jobs into more than one workflow.
-At 90% of it (460,800 bytes) generate warns (code `workflow_size` in `--format json`), so a workflow that grows is
-caught before it breaks. A simple job with skipping takes about 2,660 bytes, since its actions are pinned to commits
-(unreleased, on main), so a workflow warns at about 174 such jobs and fails at 193.
+512,000 bytes ran, and the same padded to 512,001 bytes didn't. `cigen generate` checks each workflow it writes against
+that limit. Over it, generate fails and writes nothing, and says to split the jobs into more than one workflow. At 90%
+of it (460,800 bytes) generate warns (code `workflow_size` in `--format json`), so a workflow that grows is caught
+before it breaks. A simple job with skipping takes about 2,660 bytes, since its actions are pinned to commits, so a
+workflow warns at about 174 such jobs and fails at 193.
 
-A repository that builds cigen itself, as cigen's own does to test the commit under review, names the job that builds it:
+A repository that builds cigen itself, as cigen's own does to test the commit under review, names the job that builds
+it:
 
 ```yaml
 # cigen.yml
@@ -166,7 +167,7 @@ cigen reads the OS from the runner's labels (`windows-*`, `macos-*`, or `windows
 runner's labels); any other runner, a named runner group without `labels:` included, counts as Linux. It reads the
 architecture where the labels name it: `-arm` on GitHub's Ubuntu and Windows images (x64 otherwise), `macos-13` and
 older, `-large` and `-intel` for Intel Macs (Arm otherwise), and `ARM64` or `X64` among a self-hosted runner's labels.
-Depot's runner labels (unreleased, on main) read as the GitHub label they mirror: `depot-ubuntu-24.04-arm-16` as
+Depot's runner labels read as the GitHub label they mirror: `depot-ubuntu-24.04-arm-16` as
 `ubuntu-24.04-arm`, `depot-windows-2025` as Windows x64, and `depot-macos-15` as an Arm Mac. Only the labels Depot
 documents are read; any other `depot-` label (`depot-macos-13`, `depot-ubuntu-24.04-gpu`) is a runner cigen can't
 resolve. A runner whose labels don't name an architecture counts as able to run the build. When cigen can't tell the
@@ -209,10 +210,10 @@ cigen adds two jobs to the workflow, both on `ubuntu-latest`:
   skipped job leaves no outputs or artifacts behind, unless it's in the running job's [`after`](/docs/jobs/#after),
   which takes nothing from it. "Re-run all jobs" runs every job, and so does a scheduled run (a schedule exists to run
   unchanged code again) and a manual run with `cigen_force` ticked. When the workflow's `on:` has `workflow_dispatch`,
-  cigen (unreleased, on main) declares that boolean input on it (off by default), next to any inputs of your own; a
+  cigen declares that boolean input on it (off by default), next to any inputs of your own; a
   `cigen_force` input you declare yourself is kept as you wrote it. cigen never adds the trigger itself.
 - **`cigen_gate`** runs last, whatever happened (`if: always()`), and needs every job in the workflow and the planner.
-  It fails when any job failed or was cancelled, and (unreleased, on main) when one was skipped for no reason a skip may
+  It fails when any job failed or was cancelled, and when one was skipped for no reason a skip may
   have. A job may skip when the plan skipped it, when its own `if` may be false, or when a job it needs skipped for such
   an `if` in that run (its own, or one further up): on a pull request, a deploy that runs only on main skips, and so do
   the jobs after it, but on main, where the deploy runs, the jobs after it must run too. An `if` of status functions
@@ -245,7 +246,7 @@ Each planned job runs unless its plan is exactly `skip`, after the jobs it needs
 planned job, directly or through other jobs) gets the same condition without the plan, so it still runs when the planner
 fails: GitHub would otherwise skip every job that depends, however indirectly, on a job that failed. That condition
 reads only the jobs it needs, as GitHub's `needs` does, so behind a need whose `if:` runs it after a failure
-(`always()`, `!cancelled()`) it also waits for a job cigen adds (unreleased, on main), `cigen_behind_<need>`. That job
+(`always()`, `!cancelled()`) it also waits for a job cigen adds, `cigen_behind_<need>`. That job
 waits for every job the need waits for, runs only when one of them failed or was cancelled, and then fails, so a failure
 anywhere behind the job still skips it, as GitHub's own rule would. On a green run it's skipped and takes no runner. It
 doesn't wait for the planner, so a failed planner still runs every job. It hashes itself with
@@ -253,11 +254,11 @@ doesn't wait for the planner, so a failed planner still runs every job. It hashe
 hash either way. A job the planner couldn't hash runs, and prints a notice saying so in place of the warning.
 
 **Make `cigen_gate` the only required check.** A job the planner skips shows as skipped, and while GitHub counts a
-skipped required check as passing, other tools that read check runs may not, and a job that didn't run proves nothing
-on its own. The gate reports on every run, and fails when any job failed or was cancelled. A workflow that waits for other checks, as cigen's docs deploy does, should wait for
-`cigen_gate` too. With more than one workflow using `skip: planner`, each gate is named `cigen_gate_<workflow>`
-(`cigen_gate_ci`), so each workflow has its own check; adding a second planned workflow renames the first one's gate,
-so update the required checks with it.
+skipped required check as passing, other tools that read check runs may not, and a job that didn't run proves nothing on
+its own. The gate reports on every run, and fails when any job failed or was cancelled. A workflow that waits for other
+checks, as cigen's docs deploy does, should wait for `cigen_gate` too. With more than one workflow using
+`skip: planner`, each gate is named `cigen_gate_<workflow>` (`cigen_gate_ci`), so each workflow has its own check;
+adding a second planned workflow renames the first one's gate, so update the required checks with it.
 
 The gate records the passes, not each job, because the Actions cache files an entry under a version that includes its
 compression method: zstd when the runner has it, gzip when it doesn't. A marker a job saved from a container without
@@ -267,8 +268,6 @@ GitHub's Windows runners check text files out with CRLF (`core.autocrlf`), and c
 from, so a Windows job's hash differs from the planner's. The planner leaves Windows jobs out.
 
 #### The planner's runner
-
-> This section is new (unreleased, on main).
 
 The planner and the gate run on `ubuntu-latest` unless `planner: { runs_on }` names another runner: one label, or the
 list of labels a self-hosted runner must all have. At the top level it applies to every `skip: planner` workflow; a
@@ -321,12 +320,12 @@ planned workflow waits for its planner before any job starts. On a busy organiza
 every run, unless the planner runs elsewhere: a larger, third-party or self-hosted runner.
 
 If the planner goes wrong, everything runs. A lookup that fails counts as a miss. A planner that crashes, times out or
-never starts leaves its outputs empty, and every job runs, while the gate still checks them. The gate then warns
-(unreleased, on main) that skipping was off for the run, with a `::warning::` annotation and a note in the run's
-summary, so a broken planner doesn't go unnoticed; the warning never fails the check, which still judges the jobs alone.
-On CircleCI, a `cigen plan` that fails in the setup job continues with every job and prints a warning there. (A planner
-that times out ends `cancelled`, which makes GitHub mark the whole run failed, though the gate passes once every job
-has.) A run cancelled while the planner runs is cancelled whole, and the gate fails.
+never starts leaves its outputs empty, and every job runs, while the gate still checks them. The gate then warns that
+skipping was off for the run, with a `::warning::` annotation and a note in the run's summary, so a broken planner
+doesn't go unnoticed; the warning never fails the check, which still judges the jobs alone. On CircleCI, a `cigen plan`
+that fails in the setup job continues with every job and prints a warning there. (A planner that times out ends
+`cancelled`, which makes GitHub mark the whole run failed, though the gate passes once every job has.) A run cancelled
+while the planner runs is cancelled whole, and the gate fails.
 
 ### An HTTP pass store
 
@@ -351,21 +350,20 @@ workflows:
           - run: cargo test
 ```
 
-`cigen_plan` then looks every planned job up in one request (`cigen plan --github-decide --store-url`), and
-`cigen_gate` installs cigen and records the jobs that passed (`cigen record`). Both sign in with the run's GitHub OIDC
-token, so both jobs get `permissions: { id-token: write }`, and the planner `contents: read` to check out (and
-`actions: read` with a `cigen_install` job). A workflow another one calls (`on: workflow_call`) gets only the permissions
-its caller grants, so the calling job must grant `id-token: write`. The store decides each pass's scope from that token: a push to the default
+`cigen_plan` then looks every planned job up in one request (`cigen plan --github-decide --store-url`), and `cigen_gate`
+installs cigen and records the jobs that passed (`cigen record`). Both sign in with the run's GitHub OIDC token, so both
+jobs get `permissions: { id-token: write }`, and the planner `contents: read` to check out (and `actions: read` with a
+`cigen_install` job). A workflow another one calls (`on: workflow_call`) gets only the permissions its caller grants, so
+the calling job must grant `id-token: write`. The store decides each pass's scope from that token: a push to the default
 branch writes passes every run reads, and any other ref passes only it reads, so a pull request can't make `main` skip.
 The URL must be HTTPS, with no user info. Jobs' hashes don't change.
 
-Every way the store can fail runs the job: no token, the store down or slower than 2 seconds a request (10 for the
-whole lookup), any answer but the protocol's. A record that fails, or a store over its quota, is a warning: the gate
-still judges the jobs alone. There's no hosted store yet: VisualCI's is planned, and you can run your own, or use [a bucket](#an-s3-or-r2-bucket).
+Every way the store can fail runs the job: no token, the store down or slower than 2 seconds a request (10 for the whole
+lookup), any answer but the protocol's. A record that fails, or a store over its quota, is a warning: the gate still
+judges the jobs alone. There's no hosted store yet: VisualCI's is planned, and you can run your own, or use [a
+bucket](#an-s3-or-r2-bucket).
 
 ### An S3 or R2 bucket
-
-> This section is new (unreleased, on main).
 
 The passes can also live in an S3-compatible bucket you own (AWS S3, Cloudflare R2, MinIO), one small object per pass.
 Name it under `pass_store:` in place of `url`:
@@ -467,29 +465,28 @@ required check itself, on every trusted push:
 
 ### Jobs the planner leaves out
 
-The planner leaves some jobs out, and they run on every commit (checking their own pass in the job, as before, when
-they have `inputs`): jobs with `skip: in_job`, jobs with [`always_run: true`](/docs/jobs/#always_run) (which never check a pass), jobs without `inputs` or that need one without them, jobs that run GitHub's own matrix
-(`github: { strategy }`) from an expression, with `continue-on-error`, or with a runner, container, image or service
-that reads `matrix` (below), jobs whose `checkout` options give other files than the planner's checkout (below), jobs on a
-Windows runner (their checkout has CRLF text where the planner's has LF) or a runner cigen can't resolve (unless the
-job states its platform with [`runner_platform`](/docs/jobs/#image) and its runner reads only `github`, `vars` or
-`inputs`), and the `cigen_install` job.
-**Every job they need runs too**, on every commit, since they always run: a job without inputs, or with a GitHub
-matrix the planner leaves out, that needs your build job keeps that build from ever skipping. Give such a job
-`inputs`, or a cigen [`matrix:`](/docs/jobs/#matrix) in place of a GitHub matrix built from an expression, to let its
-needs skip. That doesn't help a Windows job: whatever it needs (a Linux build job that feeds a Windows test job, say)
-runs on every commit, while the Windows job itself still skips when its inputs are unchanged. To let such a build job
-skip, give it `skip: in_job`: it then starts on every commit but checks its own pass and stops early on a hit.
+The planner leaves some jobs out, and they run on every commit (checking their own pass in the job, as before, when they
+have `inputs`): jobs with `skip: in_job`, jobs with [`always_run: true`](/docs/jobs/#always_run) (which never check a
+pass), jobs without `inputs` or that need one without them, jobs that run GitHub's own matrix (`github: { strategy }`)
+from an expression, with `continue-on-error`, or with a runner, container, image or service that reads `matrix` (below),
+jobs whose `checkout` options give other files than the planner's checkout (below), jobs on a Windows runner (their
+checkout has CRLF text where the planner's has LF) or a runner cigen can't resolve (unless the job states its platform
+with [`runner_platform`](/docs/jobs/#image) and its runner reads only `github`, `vars` or `inputs`), and the
+`cigen_install` job. **Every job they need runs too**, on every commit, since they always run: a job without inputs, or
+with a GitHub matrix the planner leaves out, that needs your build job keeps that build from ever skipping. Give such a
+job `inputs`, or a cigen [`matrix:`](/docs/jobs/#matrix) in place of a GitHub matrix built from an expression, to let
+its needs skip. That doesn't help a Windows job: whatever it needs (a Linux build job that feeds a Windows test job,
+say) runs on every commit, while the Windows job itself still skips when its inputs are unchanged. To let such a build
+job skip, give it `skip: in_job`: it then starts on every commit but checks its own pass and stops early on a hit.
 
-**A job that runs GitHub's own matrix is planned as one unit** (unreleased, on main). 0.2.2 leaves every such job
-out.
-The planner looks up one pass for all its entries, under the job's hash without an entry, which covers the
-`strategy` block as written (axes, `include`, `exclude`, `fail-fast` and `max-parallel`) and the jobs it needs. The
-gate records that pass only when the job succeeded, so only when every entry did, and, for a job with modules or an
-action by tag or branch, only when every entry installed the toolchains and ran the action commits its hash covered. When the plan runs the job, each
-entry still checks its own pass and skips its steps if it has one, so a rerun after one entry failed runs that entry
-and the ones that didn't finish. The planner leaves the job out, and its entries check their own passes as under
-`skip: in_job`, when:
+**A job that runs GitHub's own matrix is planned as one unit**. 0.2.2 leaves every such job out. The planner looks up
+one pass for all its entries, under the job's hash without an entry, which covers the `strategy` block as written (axes,
+`include`, `exclude`, `fail-fast` and `max-parallel`) and the jobs it needs. The gate records that pass only when the
+job succeeded, so only when every entry did, and, for a job with modules or an action by tag or branch, only when every
+entry installed the toolchains and ran the action commits its hash covered. When the plan runs the job, each entry still
+checks its own pass and skips its steps if it has one, so a rerun after one entry failed runs that entry and the ones
+that didn't finish. The planner leaves the job out, and its entries check their own passes as under `skip: in_job`,
+when:
 
 - its `strategy` has an expression (`matrix: ${{ fromJSON(needs.gen.outputs.matrix) }}`): its entries aren't known
   when the planner hashes, and the hash would cover the expression's text, never its value;
@@ -506,18 +503,17 @@ needs, and plans the job like any other.
 
 A job that downloads artifacts (`actions/download-artifact`) and whose `if:` calls `always()` or `!cancelled()`, but not
 `failure()` or a bare `cancelled()`, is the exception: a report that runs `if: ${{ !cancelled() }}` to show what its
-needs did would find nothing to download from a job the plan skipped. The planner plans it instead
-(unreleased, on main), so it runs the jobs it downloads from whenever it runs, and it skips only when they all skip too.
-It keeps its own `if:` (the generated one is `(!cancelled()) && <the plan says run>`), so it still runs when a job it
-needs failed, and then records no pass: it passed on a broken job's output, so the next run, with the same inputs, runs
-it and that job again. The same goes for a cancelled run, and for a job it needs that was skipped by its own `if:`: it
-records a pass only when every job it waits for, directly or not, passed in that run. A job that runs only when
-something failed or was cancelled (an `if:` of nothing but `failure()` and `cancelled()`) is the one need that may be
-skipped, as it is on every green run. Without `inputs` (or with another reason the planner leaves a job out) it can't be
-planned, so it runs on every commit, and so does every job it needs; `cigen generate` warns. A job that downloads
-artifacts and runs only when something failed or was cancelled (`failure()`, or `cancelled()` without `!`) can't pass on
-a green run, so it stays out of the plan, and `cigen generate` warns if it downloads from a job the plan may skip: let
-its downloads tolerate a missing artifact.
+needs did would find nothing to download from a job the plan skipped. The planner plans it instead, so it runs the jobs
+it downloads from whenever it runs, and it skips only when they all skip too. It keeps its own `if:` (the generated one
+is `(!cancelled()) && <the plan says run>`), so it still runs when a job it needs failed, and then records no pass: it
+passed on a broken job's output, so the next run, with the same inputs, runs it and that job again. The same goes for a
+cancelled run, and for a job it needs that was skipped by its own `if:`: it records a pass only when every job it waits
+for, directly or not, passed in that run. A job that runs only when something failed or was cancelled (an `if:` of
+nothing but `failure()` and `cancelled()`) is the one need that may be skipped, as it is on every green run. Without
+`inputs` (or with another reason the planner leaves a job out) it can't be planned, so it runs on every commit, and so
+does every job it needs; `cigen generate` warns. A job that downloads artifacts and runs only when something failed or
+was cancelled (`failure()`, or `cancelled()` without `!`) can't pass on a green run, so it stays out of the plan, and
+`cigen generate` warns if it downloads from a job the plan may skip: let its downloads tolerate a missing artifact.
 
 #### Checkout options
 
@@ -558,7 +554,7 @@ Only `actions/checkout` steps are read: a fork or a wrapper of the action, or a 
 isn't seen, so a job that checks out another tree that way can skip on files it didn't build. Leave out such a
 job's `inputs`, so it always runs.
 
-On GitHub Actions, cigen also checks the checkout before it hashes (unreleased, on main). `HEAD` must be the commit the
+On GitHub Actions, cigen also checks the checkout before it hashes. `HEAD` must be the commit the
 workflow runs for (`$GITHUB_SHA`), no tracked file may differ from it, and git mustn't be told to stop looking at one
 (`git update-index --assume-unchanged` or `--skip-worktree`, which hide an edit). When a check fails, the hash is a
 value used once and the job runs, with a warning that says why. That covers a checkout action that left another commit,
@@ -675,7 +671,7 @@ block's `container` and `services`, a `circleci:` block's `docker` images, and t
 
 ## Actions by tag or branch
 
-> This section is new (unreleased, on main). In 0.2.1 a job's hash covers the action's name and ref as written, so a
+> In 0.2.2 and earlier, a job's hash covers the action's name and ref as written, so a
 > moved tag doesn't rerun it.
 
 An action from another repository named by a tag or branch (`uses: actions/setup-node@v4`, `@main`) can start running
@@ -719,7 +715,7 @@ steps of local composite actions (`uses: ./tools/setup`), however deep.
 - Not covered: the `uses:` inside a remote composite action. cigen hashes the commit the action's own ref points to,
   and so its `action.yml`, but not the actions that `action.yml` uses by tag in turn, which can move by themselves. A
   job that calls a reusable workflow (`jobs.<id>.uses`) always runs, so its refs don't matter. The actions cigen's
-  own steps and its modules' steps use are [pinned to commits](#the-actions-cigen-writes) (unreleased, on main), so
+  own steps and its modules' steps use are [pinned to commits](#the-actions-cigen-writes), so
   they need no lookup.
 - `cigen explain` shows the commit each ref resolved to, under the inputs it hashed.
 - [`cigen replay`](/docs/replay/) can't know where a ref pointed in the past: by default a job with one runs on every
@@ -730,8 +726,6 @@ steps of local composite actions (`uses: ./tools/setup`), however deep.
   skipping when their refs move. Don't set them outside tests.
 
 ## The actions cigen writes
-
-> This section is new (unreleased, on main).
 
 Every action cigen writes into a generated workflow (the checkout, the skip cache's restore and save, the `cigen-bin`
 download, and the modules' `setup-node`, `pnpm/action-setup`, `setup-ruby`, `rust-cache`, `kache-action` and
@@ -761,7 +755,7 @@ finds out that something outside its hash changed under it, such as a new nightl
 service image republished under the same tag. Pushes and pull requests after it skip as before. Under
 [the planner](#the-planner), a scheduled run plans every job to run.
 
-A CircleCI scheduled pipeline (unreleased, on main) does the same: its setup job continues with every job, as
+A CircleCI scheduled pipeline does the same: its setup job continues with every job, as
 `skip_cache` does. CircleCI refuses a config that names a pipeline value its pipeline doesn't define, so the setup job
 reads one value, chosen with the top-level `circleci: { scheduled_pipeline_signal: ... }`:
 
@@ -800,7 +794,8 @@ like a push.
 
 ## Merge queues
 
-A [merge queue](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/configuring-pull-request-merges/managing-a-merge-queue)
+A [merge
+queue](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/configuring-pull-request-merges/managing-a-merge-queue)
 waits for the required checks of each merge group, and they report only if the workflow runs on `merge_group`. The
 default `on:` includes it. If you write your own `on:`, add `merge_group: {}` beside `pull_request`, or the queue waits
 forever. A workflow whose triggers have `paths` filters may not run for a merge group, so don't make its jobs required
@@ -842,12 +837,11 @@ A job that skips its steps uploads no artifacts. Under `skip: in_job` each job c
 before skips its steps even when a job that needs it runs, and that job's `actions/download-artifact` finds nothing.
 Under [`skip: planner`](#the-planner) the planner runs every job a running job needs (through a job it leaves out for an
 `if:` of its own, such as `always()`), so a job that downloads the artifacts of a job the planner plans gets them. A job
-the planner leaves out (a GitHub matrix from an expression, a Windows runner, an `if: always()`: `cigen plan` says why) checks
-its own pass in the job, as under `skip: in_job`, and so does each entry of a GitHub matrix it plans, when the plan
-runs that job (unreleased, on main). A cigen [`matrix:`](/docs/jobs/#matrix) has none of this, since the planner
-plans each of its instances as a job. `cigen generate` (unreleased, on main) warns about each job with an
-`actions/download-artifact` step and each job it needs, directly or through other jobs, that checks its own pass in the
-job:
+the planner leaves out (a GitHub matrix from an expression, a Windows runner, an `if: always()`: `cigen plan` says why)
+checks its own pass in the job, as under `skip: in_job`, and so does each entry of a GitHub matrix it plans, when the
+plan runs that job. A cigen [`matrix:`](/docs/jobs/#matrix) has none of this, since the planner plans each of its
+instances as a job. `cigen generate` warns about each job with an `actions/download-artifact` step and each job it
+needs, directly or through other jobs, that checks its own pass in the job:
 
 ```text
 Plugin diagnostic: [GITHUB_ARTIFACT_FROM_SKIPPING_JOB] job `test` downloads artifacts (`actions/download-artifact`), but `build`, which it needs, checks its own pass in the job and uploads nothing when it skips its steps; let the planner plan `build` (`skip: planner`, and see `cigen plan` for why it leaves a job out), so it runs `build` whenever `test` runs
@@ -871,7 +865,7 @@ Let the planner plan the job it downloads from, or name it in `needs`.
 A job without `inputs` runs on every commit, and what it builds can change each time: cigen can't tell. So a job that
 needs it, directly or through other jobs, never skips either, in the job or under the planner, however its own `inputs`
 look. `cigen plan` names the job without inputs, and `cigen replay` gives the reason "a job it needs always runs". Give
-the needed job `inputs` to let both skip. `cigen generate` (unreleased, on main) warns once for each such job, with how
+the needed job `inputs` to let both skip. `cigen generate` warns once for each such job, with how
 many jobs it keeps from skipping (code `no_inputs_need` in `--format json`):
 
 ```text
@@ -890,8 +884,8 @@ but it still has a hash, and what it makes is assumed to follow from it, as for 
 Some jobs have `inputs` but never skip. cigen gives no skip flow to a job with a step in a directory it can't place, or
 one that needs a job that always runs. And a job whose hash holds something cigen can't hash gets a hash used once, so
 no pass ever matches it: a local action that uses its action path other than as a literal file under it, a file a
-manifest names that git doesn't track. `cigen explain <job>` says why for one job. `cigen validate` (unreleased, on
-main) warns for each such job, with the same reason and what to change (code `job_never_skips` in `--format json`):
+manifest names that git doesn't track. `cigen explain <job>` says why for one job. `cigen validate` warns for each such
+job, with the same reason and what to change (code `job_never_skips` in `--format json`):
 
 ```text
 warning: job `moves` never skips: a step uses a directory cigen can't place (a variable, an expression, a glob, a path outside the project, or a change of directory it doesn't follow). To fix: change into a literal directory (`cd api`, `working-directory: api`), or set `always_run: true` if the job should run every time
@@ -910,7 +904,7 @@ on an image or action tag too, under `--assume-fixed-images` or `--no-resolve`).
   and finds nothing when that job skipped its steps. Use `skip: planner` for such a workflow. The same goes for a
   download through another action (a composite or third-party one). An upload in a script (the artifact toolkit) goes
   unseen too, so a job that downloads from it may record its pass when that job uploaded nothing.
-- **A CircleCI job on Windows never skips** (unreleased, on main). CircleCI hashes every job in its Linux setup job,
+- **A CircleCI job on Windows never skips**. CircleCI hashes every job in its Linux setup job,
   where the checkout has LF text, while a Windows job checks out CRLF, so a change that only changes line endings there
   (a `.gitattributes` `eol` rule) wouldn't change the hash. A job whose `circleci:` block names a Windows executor (a
   `windows.*` `resource_class`, a `machine` image for Windows, the `circleci/windows` orb's executors, or one of the
@@ -940,7 +934,7 @@ on an image or action tag too, under `--assume-fixed-images` or `--no-resolve`).
 - **Inputs are case-sensitive, and some runners aren't.** A Windows or macOS build opens `README.MD` when git has
   `README.md`, so an input spelled in another case would match nothing while the build reads the file, and the job
   would skip when it changed. cigen refuses such an input, naming git's spelling, and warns about files that differ only
-  in case (unreleased, on main). See [letter case](/docs/inputs/#letter-case).
+  in case. See [letter case](/docs/inputs/#letter-case).
 - **Cache limits.** Markers live in the GitHub Actions cache, so they inherit its rules: scoped by branch, evicted after
   7 days unused or sooner once the repository's cache passes its size limit (10 GB by default, oldest first), one lookup
   per job. Under a merge queue, a changed job runs on the pull request, in the queue and on `main` (see
@@ -960,7 +954,7 @@ on an image or action tag too, under `--assume-fixed-images` or `--no-resolve`).
   that another workflow calls (`workflow_call`) from one of those triggers.
 - **Forcing a rerun** means deleting the job's cache entries, such as with
   `gh cache delete --all` or by key prefix `job-skip-`.
-- **Under `act`**, the restore step is turned off, so every job runs. With a pass store (unreleased, on main), the
+- **Under `act`**, the restore step is turned off, so every job runs. With a pass store, the
   planner doesn't read it and the gate records nothing in it (`cigen plan --github-decide` and `cigen record` check
   `ACT`, in any case, and the gate's record step has `env.ACT != 'true'`): a pass from a local run, with that machine's
   tools and secrets, would skip the job in CI.
@@ -1014,9 +1008,9 @@ What to know:
   `<< pipeline.git.branch >>`, a context only `main` may use), so a pass there says nothing about this one. The default
   branch is always `main`; in a repository whose default branch has another name, a branch reuses only its own passes.
 - **Fork builds** reuse `main`'s passes and never record their own.
-- **Anyone who can push** can still write a pass that `main` will trust: CircleCI's cache is shared by every branch, so a
-  branch whose config saves a cache under `main`'s key isn't stopped. [An HTTP pass store](#an-http-pass-store-on-circleci)
-  closes this.
+- **Anyone who can push** can still write a pass that `main` will trust: CircleCI's cache is shared by every branch, so
+  a branch whose config saves a cache under `main`'s key isn't stopped. [An HTTP pass
+  store](#an-http-pass-store-on-circleci) closes this.
 - **Rerunning a parallel job** with CircleCI's "Rerun failed tests" (or rerunning the workflow from failed) records its
   pass once the rerun passes, the same as any retry on the commit: the pass says the job's tests passed at those inputs.
 - **A job that uses pipeline values** (`<< pipeline.parameters.suite >>`, `<< pipeline.git.branch >>`) anywhere in its
@@ -1065,8 +1059,7 @@ What to know:
 
 ### An HTTP pass store on CircleCI
 
-> This section is new (unreleased, on main). Checked in cigen's CircleCI simulator against CircleCI's documentation, not
-> yet against CircleCI itself.
+> Checked in cigen's CircleCI simulator against CircleCI's documentation, not yet against CircleCI itself.
 
 An [HTTP pass store](#an-http-pass-store) works on CircleCI too, in place of the cache, and only a pipeline of `main`
 can write the passes every branch reads:

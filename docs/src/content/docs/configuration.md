@@ -52,7 +52,7 @@ Where each part of the document goes:
 | `.cigen/config.yml`                                            | Top-level keys. Required, with at least `provider`. |
 | `.cigen/config/*.yml`                                          | More top-level keys, merged into `config.yml`.      |
 | `.cigen/commands/<name>.yml`                                   | `commands.<name>`                                   |
-| `.cigen/templates/<name>.yml`                                  | `templates.<name>` (unreleased, on main)            |
+| `.cigen/templates/<name>.yml`                                  | `templates.<name>`                                  |
 | `.cigen/workflows/<name>.yml` or `workflows/<name>/config.yml` | `workflows.<name>`: the workflow's settings         |
 | `.cigen/workflows/<name>/jobs/<job>.yml`                       | `workflows.<name>.jobs.<job>`                       |
 
@@ -61,7 +61,7 @@ Jobs in subdirectories get ids with a slash: `workflows/ci/jobs/build/compile.ym
 Two rules keep the layouts equivalent:
 
 - A repository with both `cigen.yml` and `.cigen/` is an error. Keep one. A `.cigen/` beside `cigen.yml` counts only
-  if it holds config (`config.yml`, `config/`, `commands/`, `templates/` (unreleased, on main) or `workflows/`): the
+  if it holds config (`config.yml`, `config/`, `commands/`, `templates/` or `workflows/`): the
   generated skip steps keep files of their own there (`bin/`, `cache/`, `skip-cache/`).
 - Every key is defined in one place. Setting the same key in two files is an error that names both files.
 
@@ -82,8 +82,8 @@ workflows:
           - run: cargo test
 ```
 
-Keys from older cigen versions say what they're called now (`requires` is `needs`, `source_files` is `inputs`). Keys that
-only one provider understands say which provider block to move them into:
+Keys from older cigen versions say what they're called now (`requires` is `needs`, `source_files` is `inputs`). Keys
+that only one provider understands say which provider block to move them into:
 
 ```yaml
 # cigen.yml
@@ -113,7 +113,7 @@ one for completion and errors as you type.
 | [`workflow.schema.json`](https://raw.githubusercontent.com/DocSpring/cigen/main/schemas/v1/workflow.schema.json) | `.cigen/workflows/<name>.yml` and `.cigen/workflows/<name>/config.yml` |
 | [`job.schema.json`](https://raw.githubusercontent.com/DocSpring/cigen/main/schemas/v1/job.schema.json)           | `.cigen/workflows/<name>/jobs/**/*.yml`                                |
 | [`command.schema.json`](https://raw.githubusercontent.com/DocSpring/cigen/main/schemas/v1/command.schema.json)   | `.cigen/commands/<name>.yml`                                           |
-| [`template.schema.json`](https://raw.githubusercontent.com/DocSpring/cigen/main/schemas/v1/template.schema.json) | `.cigen/templates/<name>.yml` (unreleased, on main)                    |
+| [`template.schema.json`](https://raw.githubusercontent.com/DocSpring/cigen/main/schemas/v1/template.schema.json) | `.cigen/templates/<name>.yml`                                          |
 
 The top level of a config accepts a `$schema` key:
 
@@ -148,23 +148,23 @@ steps:
 
 ## Top-level keys
 
-| Key             | What it is                                                                                                                                                                                                                                                                      |
-| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `provider`      | Required. `github`, `circleci`, or a list of both.                                                                                                                                                                                                                              |
-| `input_groups`  | Named lists of globs that jobs reference as `@name`. See [inputs](/docs/inputs/).                                                                                                                                                                                               |
-| `unclaimed`     | Globs of files no job needs, on purpose. See [unclaimed files](/docs/inputs/#unclaimed-files).                                                                                                                                                                                  |
-| `services`      | Service containers jobs can name. See [jobs](/docs/jobs/#services).                                                                                                                                                                                                             |
-| `commands`      | Reusable steps. See [steps and commands](/docs/steps-and-commands/).                                                                                                                                                                                                            |
-| `templates`     | Settings several jobs share, which a job takes with `extends`. See [jobs](/docs/jobs/#templates) (unreleased, on main).                                                                                                                                                         |
-| `cigen_install` | How jobs that skip get cigen. See [skipping](/docs/skipping/#installing-cigen-on-the-runner).                                                                                                                                                                                   |
-| `pass_store`    | Where `skip: planner` workflows keep their passes: an HTTP pass-record store (`url`), or an S3-compatible bucket (`s3`, GitHub Actions only) (unreleased, on main). CircleCI pipelines use `url` too (unreleased, on main). See [skipping](/docs/skipping/#an-http-pass-store). |
-| `planner`       | The runner of every `skip: planner` workflow's planner and gate: `{ runs_on: <label or labels> }`. See [skipping](/docs/skipping/#the-planners-runner) (unreleased, on main).                                                                                                   |
-| `act`           | `{ node: true }` gives GitHub jobs that use certain JavaScript actions a step that installs Node, run only under [`act`](#running-locally-with-act). See there for which jobs. Off by default (unreleased, on main).                                                            |
-| `flags`         | CircleCI only: commit flags, a text in the built commit's subject that makes more run. See [commit flags](#commit-flags) (unreleased, on main).                                                                                                                                 |
-| `workflows`     | Workflows by name. Each holds its settings and its `jobs`.                                                                                                                                                                                                                      |
-| `github`        | Passed to the GitHub provider untouched.                                                                                                                                                                                                                                        |
-| `circleci`      | Passed to the CircleCI provider untouched.                                                                                                                                                                                                                                      |
-| `$schema`       | Ignored by cigen, so an editor can find the [JSON schema](#json-schemas).                                                                                                                                                                                                       |
+| Key             | What it is                                                                                                                                                                                                                          |
+| --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `provider`      | Required. `github`, `circleci`, or a list of both.                                                                                                                                                                                  |
+| `input_groups`  | Named lists of globs that jobs reference as `@name`. See [inputs](/docs/inputs/).                                                                                                                                                   |
+| `unclaimed`     | Globs of files no job needs, on purpose. See [unclaimed files](/docs/inputs/#unclaimed-files).                                                                                                                                      |
+| `services`      | Service containers jobs can name. See [jobs](/docs/jobs/#services).                                                                                                                                                                 |
+| `commands`      | Reusable steps. See [steps and commands](/docs/steps-and-commands/).                                                                                                                                                                |
+| `templates`     | Settings several jobs share, which a job takes with `extends`. See [jobs](/docs/jobs/#templates).                                                                                                                                   |
+| `cigen_install` | How jobs that skip get cigen. See [skipping](/docs/skipping/#installing-cigen-on-the-runner).                                                                                                                                       |
+| `pass_store`    | Where `skip: planner` workflows keep their passes: an HTTP pass-record store (`url`), or an S3-compatible bucket (`s3`, GitHub Actions only). CircleCI pipelines use `url` too. See [skipping](/docs/skipping/#an-http-pass-store). |
+| `planner`       | The runner of every `skip: planner` workflow's planner and gate: `{ runs_on: <label or labels> }`. See [skipping](/docs/skipping/#the-planners-runner).                                                                             |
+| `act`           | `{ node: true }` gives GitHub jobs that use certain JavaScript actions a step that installs Node, run only under [`act`](#running-locally-with-act). See there for which jobs. Off by default.                                      |
+| `flags`         | CircleCI only: commit flags, a text in the built commit's subject that makes more run. See [commit flags](#commit-flags).                                                                                                           |
+| `workflows`     | Workflows by name. Each holds its settings and its `jobs`.                                                                                                                                                                          |
+| `github`        | Passed to the GitHub provider untouched.                                                                                                                                                                                            |
+| `circleci`      | Passed to the CircleCI provider untouched.                                                                                                                                                                                          |
+| `$schema`       | Ignored by cigen, so an editor can find the [JSON schema](#json-schemas).                                                                                                                                                           |
 
 A config with no `provider` is an error:
 
@@ -181,11 +181,9 @@ workflows:
 
 ## Commit flags
 
-> This section is new (unreleased, on main).
-
-On CircleCI, a commit's subject can ask for more of the pipeline: `[run all]` to run every job again whatever passed before,
-`[extra]` to add jobs that don't run by default. Declare each flag under `flags`, and give the jobs that wait for one
-`run_if_flag`:
+On CircleCI, a commit's subject can ask for more of the pipeline: `[run all]` to run every job again whatever passed
+before, `[extra]` to add jobs that don't run by default. Declare each flag under `flags`, and give the jobs that wait
+for one `run_if_flag`:
 
 ```yaml
 # cigen.yml
@@ -228,25 +226,24 @@ way to write one that skips a job or reuses a pass, because a commit's subject i
   in the subject, so reverting a flagged commit sets its flag again. A merge sets one only if its own subject has the
   text: GitHub's merge commit names the pull request, not its commits, and a squash commit's subject is the pull
   request's title.
-- **Pull requests from forks:** CircleCI sets `CIRCLE_PR_REPONAME` only for those, and their flags are ignored unless the
-  flag says `forks: true`, so a fork's author can't make the pipeline run more than its defaults.
+- **Pull requests from forks:** CircleCI sets `CIRCLE_PR_REPONAME` only for those, and their flags are ignored unless
+  the flag says `forks: true`, so a fork's author can't make the pipeline run more than its defaults.
 - **Scheduled pipelines** ignore flags: every job without `run_if_flag` runs, and the flag-gated ones stay out. Tag
   and API-triggered pipelines read the flags of the commit they check out, like a push.
 - **Adding `run_if_flag`** to a job changes its hash once, so its first pipeline with it runs it again.
 - **If it can't tell:** a flag-gated job runs only when `cigen flags` read the subject and found its flag. When
   `cigen flags` fails, or the plan fails after a flag switched jobs on, the setup job continues with
-  `.circleci/ungated.yml` (the continued config without the flag-gated jobs, which generation writes beside
-  `main.yml`), so every other job runs. Then the setup job and `cigen_gate` both fail with a message saying so: the
-  pipeline isn't green as if the flagged jobs had run. Push again or rerun the pipeline to run them. If `ungated.yml`
-  isn't committed, the flags still decide which jobs run, but a failed plan has nothing safe to continue with, so the
-  setup job fails before continuing: commit it with the rest of `.circleci/`. When `.circleci/` is older than
-  `.cigen/` (a job's `run_if_flag` added, removed or renamed and not regenerated, or `ungated.yml` older than
-  `main.yml` or edited), the setup job fails before continuing too, on every commit, saying to run `cigen generate`
-  and push: once the generated files are stale, `ungated.yml` can't be trusted either, so no job runs (unreleased, on
-  main). A scheduled pipeline ignores flags, so failing to read them there fails nothing. Without `ungated.yml`
-  (deleted by hand), only part of that drift is caught: a job removed from `.cigen/` or taken off its flag, or a
-  matrix value removed, still runs from the old `main.yml` on every commit. A job `.cigen/` gates never runs that way
-  (unreleased, on main).
+  `.circleci/ungated.yml` (the continued config without the flag-gated jobs, which generation writes beside `main.yml`),
+  so every other job runs. Then the setup job and `cigen_gate` both fail with a message saying so: the pipeline isn't
+  green as if the flagged jobs had run. Push again or rerun the pipeline to run them. If `ungated.yml` isn't committed,
+  the flags still decide which jobs run, but a failed plan has nothing safe to continue with, so the setup job fails
+  before continuing: commit it with the rest of `.circleci/`. When `.circleci/` is older than `.cigen/` (a job's
+  `run_if_flag` added, removed or renamed and not regenerated, or `ungated.yml` older than `main.yml` or edited), the
+  setup job fails before continuing too, on every commit, saying to run `cigen generate` and push: once the generated
+  files are stale, `ungated.yml` can't be trusted either, so no job runs. A scheduled pipeline ignores flags, so failing
+  to read them there fails nothing. Without `ungated.yml` (deleted by hand), only part of that drift is caught: a job
+  removed from `.cigen/` or taken off its flag, or a matrix value removed, still runs from the old `main.yml` on every
+  commit. A job `.cigen/` gates never runs that way.
 - **A message that starts with a blank line** (git removes one unless it's committed with `--cleanup=verbatim`) has
   an empty first line, so no flag is found in it.
 
@@ -256,27 +253,27 @@ GitHub Actions doesn't read commit flags yet: `flags` or `run_if_flag` in a GitH
 
 Everything under `workflows.<name>` other than `jobs`:
 
-| Key                      | What it is                                                                                                                                                                            |
-| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `triggers`               | What starts the workflow: `pushes`, `tags`, `pull_requests`, `schedules` and `manual`. See [triggers](#triggers). CircleCI renders all but `tags` (unreleased, on main).              |
-| `github`                 | GitHub workflow keys, such as `on`, `permissions` and `concurrency`.                                                                                                                  |
-| `circleci`               | CircleCI workflow keys.                                                                                                                                                               |
-| `run_when`               | CircleCI only: conditions on pipeline parameters (`parameter`, `equals`) that decide whether the workflow runs.                                                                       |
-| `stage_prefix`           | `true` to name generated jobs after their full id: `build/compile` becomes `build_compile`. By default it's `compile`.                                                                |
-| `stage_prefix_separator` | What replaces the slash when `stage_prefix` is on. Default `_`.                                                                                                                       |
-| `skip`                   | GitHub only: `in_job` (the default) or `planner`. See [skipping](/docs/skipping/#the-planner). From 0.2.1.                                                                            |
-| `planner`                | With `skip: planner`, the runner of the workflow's planner and gate, in place of the top-level `planner:`. See [skipping](/docs/skipping/#the-planners-runner) (unreleased, on main). |
-| `runs_on`                | GitHub only: the runner of each job that names none of its own, in place of `ubuntu-latest`. See [jobs](/docs/jobs/#a-workflows-runner) (unreleased, on main).                        |
+| Key                      | What it is                                                                                                                                                      |
+| ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `triggers`               | What starts the workflow: `pushes`, `tags`, `pull_requests`, `schedules` and `manual`. See [triggers](#triggers). CircleCI renders all but `tags`.              |
+| `github`                 | GitHub workflow keys, such as `on`, `permissions` and `concurrency`.                                                                                            |
+| `circleci`               | CircleCI workflow keys.                                                                                                                                         |
+| `run_when`               | CircleCI only: conditions on pipeline parameters (`parameter`, `equals`) that decide whether the workflow runs.                                                 |
+| `stage_prefix`           | `true` to name generated jobs after their full id: `build/compile` becomes `build_compile`. By default it's `compile`.                                          |
+| `stage_prefix_separator` | What replaces the slash when `stage_prefix` is on. Default `_`.                                                                                                 |
+| `skip`                   | GitHub only: `in_job` (the default) or `planner`. See [skipping](/docs/skipping/#the-planner). From 0.2.1.                                                      |
+| `planner`                | With `skip: planner`, the runner of the workflow's planner and gate, in place of the top-level `planner:`. See [skipping](/docs/skipping/#the-planners-runner). |
+| `runs_on`                | GitHub only: the runner of each job that names none of its own, in place of `ubuntu-latest`. See [jobs](/docs/jobs/#a-workflows-runner).                        |
 
 A GitHub workflow without an `on:` runs on pull requests and on pushes to `main`.
 
 ### Triggers
 
-> This section is new (unreleased, on main). In 0.2.1, write each provider's own triggers in its block, such as
+> In 0.2.2 and earlier, write each provider's own triggers in its block, such as
 > `github: { on: }`.
 
-`triggers:` says what starts a workflow, in a form cigen renders for each provider, so a config doesn't repeat it in every
-provider block. Without it, each provider's default applies.
+`triggers:` says what starts a workflow, in a form cigen renders for each provider, so a config doesn't repeat it in
+every provider block. Without it, each provider's default applies.
 
 ```yaml
 # cigen.yml
@@ -298,13 +295,13 @@ workflows:
           - run: cargo test
 ```
 
-- **`pushes`** and **`tags`** select the branches and tags whose pushes start a run, with
-  [GitHub's filter patterns](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#filter-pattern-cheat-sheet):
-  `*` matches within one `/`-separated part and `**` across them, `?` and `+` make the character or `[...]` before
-  them optional or repeated, and `\` makes the next character literal. Patterns are read in order, and the last one
-  that matches decides: `!release/old/**` leaves out what `release/**` took in, and a later pattern can take it back.
-  A list needs at least one pattern without `!`. With only `pushes`, a tag push starts nothing; with only `tags`, a
-  branch push starts nothing.
+- **`pushes`** and **`tags`** select the branches and tags whose pushes start a run, with [GitHub's filter
+  patterns](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#filter-pattern-cheat-sheet):
+  `*` matches within one `/`-separated part and `**` across them, `?` and `+` make the character or `[...]` before them
+  optional or repeated, and `\` makes the next character literal. Patterns are read in order, and the last one that
+  matches decides: `!release/old/**` leaves out what `release/**` took in, and a later pattern can take it back. A list
+  needs at least one pattern without `!`. With only `pushes`, a tag push starts nothing; with only `tags`, a branch push
+  starts nothing.
 - **`pull_requests`** is `true` for any base branch, or patterns the base branch must match. It also runs the workflow
   in [merge queues](/docs/skipping/#merge-queues) into those base branches, as the default does.
 - **`schedules`** each have a `name` and a five-field `cron` in UTC. A [scheduled run](/docs/skipping/#scheduled-runs)
@@ -349,8 +346,8 @@ CircleCI, which runs on a pull request's branch too.
 
 ## Provider blocks
 
-Anything only one provider understands goes in a `github:` or `circleci:` block: at the top level, in a workflow, or in a
-job. When cigen generates for that provider, it merges the block in as if its keys were written beside it, unchanged.
+Anything only one provider understands goes in a `github:` or `circleci:` block: at the top level, in a workflow, or in
+a job. When cigen generates for that provider, it merges the block in as if its keys were written beside it, unchanged.
 Other providers never see it. On GitHub, the top-level `github:` block is merged into every workflow, and a key the
 workflow's own `github:` block sets wins, as a whole value (not merged key by key).
 
@@ -382,8 +379,6 @@ GitHub's `on`, `permissions`, `concurrency`, `timeout-minutes`, `if` and `output
 
 ## Running locally with act
 
-> This section is new (unreleased, on main).
-
 [`act`](https://github.com/nektos/act) runs GitHub Actions workflows on your machine, in Docker. A job with a container
 `image` (`rust:latest`) runs its JavaScript actions, the skip cache's included, with Node from that image under `act`,
 where GitHub's runners bring their own. If your images lack Node, ask for a step that installs it:
@@ -404,10 +399,12 @@ workflows:
 ```
 
 A job gets a step, `if: ${{ env.ACT == 'true' }}`, that installs Debian's `nodejs` when there's no `node`, if it skips
-on its inputs (its skip cache is `actions/cache`), downloads an artifact, or uses one of `actions/cache`, `actions/download-artifact`, `actions/upload-artifact`, `actions/github-script`, `actions/configure-pages`, `actions/deploy-pages` or `actions/setup-node`. cigen
-doesn't look inside other actions, so a job whose only JavaScript action is another one (`dorny/paths-filter`,
-`actions/setup-python`) gets no step: give its image Node. On GitHub the step is skipped. Without `act:`, it isn't generated. Under `act`, every job runs: the
-skip cache is turned off ([skipping](/docs/skipping/)).
+on its inputs (its skip cache is `actions/cache`), downloads an artifact, or uses one of `actions/cache`,
+`actions/download-artifact`, `actions/upload-artifact`, `actions/github-script`, `actions/configure-pages`,
+`actions/deploy-pages` or `actions/setup-node`. cigen doesn't look inside other actions, so a job whose only JavaScript
+action is another one (`dorny/paths-filter`, `actions/setup-python`) gets no step: give its image Node. On GitHub the
+step is skipped. Without `act:`, it isn't generated. Under `act`, every job runs: the skip cache is turned off
+([skipping](/docs/skipping/)).
 
 ## Job ids
 

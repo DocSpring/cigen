@@ -12,12 +12,11 @@ planned, in order. What's released is on the other pages.
 1. **Complex projects' CI, generated.** Convert real, complex pipelines to cigen and close each gap with a general
    feature: DocSpring's own CircleCI pipeline first, then large public projects (monorepos, matrices, several
    languages), measuring the config saved alongside the minutes. One such feature so far:
-   [job templates](/docs/jobs/#templates) (`templates:` and `extends:`), for settings several jobs share (unreleased,
-   on main).
+   [job templates](/docs/jobs/#templates) (`templates:` and `extends:`), for settings several jobs share.
 2. **More modules.** Packaged setups that each add the inputs they know about. `rust`, `node` and `playwright` are in
    0.2.0, and [`services`](/docs/modules/#the-services-module) (Postgres, Redis, MySQL),
    [`ruby`](/docs/modules/#the-ruby-module) and [`kache`](/docs/modules/#the-kache-module) are in 0.2.1. kache can also
-   share compiles through an S3-compatible remote (unreleased, on main). Next: Python, Docker builds and release
+   share compiles through an S3-compatible remote. Next: Python, Docker builds and release
    matrices.
 3. **Fast defaults.** Every generated job gets an efficient checkout: the smallest fetch it needs (shallow, partial or
    sparse where its inputs allow). On self-hosted runners, a module and a guide set up a local clone that a job fetches
@@ -38,7 +37,7 @@ planned, in order. What's released is on the other pages.
   HTTP pass-record protocol, for a GitHub workflow with `skip: planner`
   ([an HTTP pass store](/docs/skipping/#an-http-pass-store)). Also built: an
   [S3-compatible bucket](/docs/skipping/#an-s3-or-r2-bucket) (AWS S3, Cloudflare R2, MinIO), and the HTTP store for
-  CircleCI pipelines (unreleased, on main). Next: self-hosted stores such as Redis. If a store can't be reached,
+  CircleCI pipelines. Next: self-hosted stores such as Redis. If a store can't be reached,
   everything runs.
 - **Agent tools.** [`cigen plan`](/docs/cli/#locally), run locally, previews what the GitHub planner does with each job,
   and why; it's in 0.2.1. Next: the same preview reading a pass store you can reach from your machine, so it can say
@@ -50,8 +49,7 @@ planned, in order. What's released is on the other pages.
   7-day eviction, batch lookup, and a history of why each job ran. Records hold hashes, job names and who wrote them,
   never code.
 - **CircleCI parity**: modules and the other features GitHub Actions has. Skipping in the setup workflow is in 0.2.1.
-  A workflow's `triggers:` (schedules included), the `playwright` module and the HTTP pass store work on CircleCI
-  (unreleased, on main).
+  A workflow's `triggers:` (schedules included), the `playwright` module and the HTTP pass store work on CircleCI.
 - **Replay against real CI history.** [`cigen replay`](/docs/replay/) assumes every run passed today; reading which runs
   actually passed from a CI provider's history would make its estimate closer to what CI did.
 
