@@ -2,6 +2,7 @@
 
 use super::Refusal;
 use super::lex::{Kind, Token};
+use super::why::Why;
 
 /// PowerShell and cmd have call and dot-source operators (`& (…)`, `. ./x.ps1`), script blocks
 /// and methods that change directory (`$ExecutionContext.SessionState.Path.SetLocation`) this
@@ -19,13 +20,10 @@ pub(super) fn single_plain_command(tokens: &[Token]) -> Result<(), Refusal> {
                     in_line = true;
                 }
                 if lines > 1 {
-                    return Err((
-                        "a PowerShell or cmd script of more than one command",
-                        token.at,
-                    ));
+                    return Err((Why::WindowsLines, token.at));
                 }
             }
-            _ => return Err(("a PowerShell or cmd script cigen can't read", token.at)),
+            _ => return Err((Why::WindowsUnreadable, token.at)),
         }
     }
     Ok(())

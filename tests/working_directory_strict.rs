@@ -81,7 +81,11 @@ fn a_move_built_at_run_time_always_runs() {
         ),
         ("$'\\x63d' tools; sh check.sh", "a `$'…'` or `$\"…\"` quote"),
         ("c''d tools; sh check.sh", "a command word cigen can't read"),
-        ("{c,}d tools; sh check.sh", "a brace expansion"),
+        // A brace word is read, but one in command position names a program cigen can't see.
+        (
+            "{c,}d tools; sh check.sh",
+            "a command word cigen can't read",
+        ),
         ("$C$D tools; sh check.sh", "a command word cigen can't read"),
         (
             "$(printf '\\143d') tools; sh check.sh",

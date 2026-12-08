@@ -8,6 +8,7 @@ mod subcommands;
 
 use super::lex::Word;
 use super::{Parser, Refusal};
+use crate::inputs::paths::strict::why::Why;
 
 /// git's options before its subcommand that change nothing about what it reads or runs. Any
 /// other there (`--git-dir`, `--exec-path`, `--namespace`, `--work-tree`, one this list doesn't
@@ -64,10 +65,7 @@ impl Parser<'_> {
             } else if GIT_OPTIONS.contains(&text) {
                 index += 1;
             } else if text.starts_with('-') {
-                return Err((
-                    "a git option before its subcommand that cigen doesn't read",
-                    at,
-                ));
+                return Err((Why::GitBefore, at));
             } else {
                 break;
             }
@@ -82,7 +80,7 @@ impl Parser<'_> {
         }
         Ok(match subcommand {
             "config" => match config::read(rest) {
-                None => return Err(("a `git config` option cigen doesn't read", at)),
+                None => return Err((Why::GitConfigOption, at)),
                 Some(config::GitConfig::Reads) => false,
                 Some(config::GitConfig::Writes(key)) => {
                     check_git_key(&key, at)?;
@@ -107,9 +105,6 @@ fn check_git_key(setting: &str, at: usize) -> Result<(), Refusal> {
     if GIT_SAFE_KEYS.contains(&key.as_str()) {
         Ok(())
     } else {
-        Err((
-            "a git setting that may run a program (`core.hooksPath`, `alias.*`, a pager)",
-            at,
-        ))
+        Err((Why::GitSettingRuns, at))
     }
 }

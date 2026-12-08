@@ -1837,9 +1837,63 @@ What the code does today, checked against the code in December 2026. Where cigen
    or `local` with `-i`), a file the step wrote through a redirection, `tee` or `dd of=` and then names in a command
    other than one that runs nothing or a filter (`strict/written.rs`: `echo "sh $S" > gen.sh; sh gen.sh`), and text a
    shell runs with `-c` (after any options and `--`) holding quotes, a backslash, a glob or braces, which can build a
-   path cigen doesn't see (`sh -c "sh run_''me.sh"`). The raw-text check (move words even split by quotes, `$'…'`,
-   `/dev/stdin`, the directory options of `env`, `make`, `git`, `pnpm`, `docker` and `podman`) is an extra refusal only:
-   it never places a step. PowerShell and cmd scripts are placed only as one plain literal command; a `shell:` cigen
+   path cigen doesn't see (`sh -c "sh run_''me.sh"`). Read since #347's B: a backslash in double quotes before a
+   character other than `"`, `\`, `$`, a backtick or a newline stands for itself, as in bash, in the grammar and in
+   `shell_tokens` alike; a brace group of literal alternatives expands to its words (`strict/lex/brace.rs`), each
+   counted as a value cigen can't see (`shell_tokens` keeps the braces) except in a command that runs nothing, as a
+   pattern option's value or among `tar`'s files; a quoted glob as the value of `tar`'s, `rsync`'s or `grep`'s
+   `--exclude` or `--include` or `find -name` and its kin, and a glob among `tar`'s files that starts with a plain name,
+   follows no option and holds no `..` (`strict/patterns.rs`); and a write to `/etc/hosts` or
+   `/etc/apt/preferences.d/<name>` with any content, or to `/etc/apt/apt.conf.d/<name>`,
+   `/etc/apt/sources.list.d/<name>.list`, `/etc/apt/apt-mirrors.txt` or `/etc/docker/daemon.json` with content cigen
+   reads in full (`printf` or `echo` of literal words into a redirection, or piped into `tee` or `sudo tee` with no
+   input redirection of its own) and allows key by key and line by line (`strict/system.rs`, `strict/system/keys.rs`).
+   Any other write outside the project is refused where it stands, even as a step's last command, since a later step
+   may run what it wrote (`SystemSettings`, `targets::outside_write`, `writers.rs` for copies, links, moves and
+   extractions). The rule, for review against: an absolute path is read with `.`, `..` and repeated `/` resolved
+   (`targets::named`); a write of content cigen didn't see or doesn't allow is accepted outside the project only to a
+   device, GitHub's runner files, an allowed system file above, anything but a dotfile in or under `/tmp` or
+   `$RUNNER_TEMP` (`/tmp/junit.xml`, `cp x /tmp/artifacts/`, `tar -C /tmp -x`), or a log or report by extension
+   (`written::data_file`) directly in the home directory, never a dotfile or a file in a folder of the home directory
+   (`~/.bashrc`, `~/.config/**`, `~/.local/bin`, `~/bin`, `~/ws/target`); every other target, one cigen can't name
+   included (built from a variable, or a relative path that climbs out of the checkout, `../../../.gitconfig`), is
+   refused. Each name written there is carried into the job's later steps (`strict/carried.rs`,
+   `strict_moves_after`), and a copy's or extraction's every argument name with it (the directory's, the sources'; a
+   directory inside an option word too, `--target-directory=/tmp/d`, `-rt/tmp/d`, `-C/tmp/u`), matched as whole path
+   components: a command there that names one other than to read or print it (`sh /tmp/x.log`, `cd /tmp && sh x`,
+   `apt-get -c /tmp/x.log`, `APT_CONFIG=/tmp/x.log apt-get`), or a line naming
+   one written to `$GITHUB_ENV` or `$GITHUB_PATH`, is refused (`RunsWritten`). Of a copy's or extraction's options,
+   only those cigen knows name a path count as one, read from after their letter (`-C./build` is `./build`), and
+   any other option's value is skipped, joined or the next word (`--exclude=/node_modules`, `--suffix=/x`, bsdtar's
+   `-s /old/new/`; a long option abbreviated, such as `--t=`, counts for the path options only, and skips no next
+   word), for tar, bsdtar, cp, mv, ln, install, rsync and unzip (`carried/targets.rs`). Other programs keep
+   the wider reading (`carried::path_text`): a short option's text from its first `/`, `~` or `$`. A step word that
+   reaches a symbolic link in the checkout leading out of it (`tools/x.log -> /etc/apt/apt.conf.d/99x`, or a directory
+   link on the way) makes the job always run (`steps/text.rs`, `link_out_of`). An extraction that keeps its members'
+   absolute or `..` paths (tar's and bsdtar's `-P`, `--absolute-names`, `--insecure`, unzip's `-:`, 7-Zip's `-spf`)
+   writes wherever they say, so it's refused wherever it points (`writers/options/members.rs`). A cluster is read up to
+   its first letter that takes a value, which differs by tar: GNU tar's `-s` takes none (`gtar -xsPf` keeps `-P`),
+   bsdtar's takes a pattern, and plain `tar` stops only at letters that take one in both. Other extractors aren't
+   checked (known problem 59). A script run from a temporary directory as the command, or as the first word after a
+   shell or interpreter's options (`sh /tmp/d/x`, `python3 $RUNNER_TEMP/x.py`, `bash --rcfile=/tmp/r`), is refused in
+   any step (`RunsTemporary`, `carried::runs_temporary`). After an `actions/cache`, `actions/cache/restore` or
+   `actions/download-artifact` step whose `path:` is in a temporary directory, any later word naming a path under it is
+   refused, however it's spelled (`nohup /tmp/d/x`, `bash -o pipefail /tmp/d/x`, `sh //tmp/d/x`, `sh /var/../tmp/d/x`,
+   `$RUNNER_TEMP`'s real path `/home/runner/work/_temp`; `NamesRestored`, `steps/restored.rs`, `strict/restored.rs`):
+   what's there came from project files cigen can't name. Restores elsewhere are known problem 58. A carried directory
+   name refuses a later write into it too (after `cp coverage.xml /tmp/artifacts/`,
+   `pytest --junitxml=/tmp/artifacts/junit.xml`; after `cp x /tmp/`, any later word under `/tmp`): cigen can't tell a
+   program's output option from one it reads. A build tool after such a write in an earlier step is
+   not refused, so a committed build file that includes a temporary file an earlier step wrote isn't seen
+   (`tests/strict_review410_outside.rs`). A path word holding a backslash
+   is hashed both as bash reads it (a character of the name) and as Windows does (a separator), and a whole shell word
+   is a name too, so a quoted name with a space is hashed (`paths::readings`, `steps/text.rs`). Each refusal is a `Why`
+   (`strict/why.rs`), and the warning gives its hint, a spelling the grammar reads (`strict/hints.rs`):
+   `strict/tests/hints.rs` checks a
+   refused line and the hint's example for every reason, and `tests/strict_hints_hashed.rs` that each file a hint names
+   is hashed. The raw-text check (move words even split by quotes, `$'…'`, `/dev/stdin`, the directory options of `env`,
+   `make`, `git`, `pnpm`, `docker` and `podman`) is an extra refusal only: it never places a step. PowerShell and cmd
+   scripts are placed only as one plain literal command; a `shell:` cigen
    doesn't read, and `BASH_ENV`, `ENV` or a directory variable in a job's, block's or step's `env:`, are unplaced. The
    steps a module adds aren't walked (`Job::module_steps`): their text is cigen's own, and
    `src/modules/plain_parameters.rs` fails if any module parameter set to shell syntax loads and reaches a step (every
@@ -2176,7 +2230,8 @@ What the code does today, checked against the code in December 2026. Where cigen
     value that starts with a tracked path needs the file list, which the strict reader doesn't have. The other way,
     some common settings make a job always run though they run nothing from the checkout:
     `NODE_OPTIONS="--require ts-node/register"`, `RUBYOPT=-rbundler/setup`, `CC="ccache gcc"`,
-    `tee "$RUNNER_TEMP/x.log"` and any write outside the project, and `export PATH="$HOME/.cargo/bin:$PATH"`.
+    `tee "$RUNNER_TEMP/x.log"` and any write outside the project but the system files `strict/system.rs` allows (a
+    here-doc into one of those too, since every here-doc is refused), and `export PATH="$HOME/.cargo/bin:$PATH"`.
     Reading a script stays best-effort, and the declared `inputs` are the contract. Routes still open in the write
     rules: a package manager is trusted with a subcommand on its table in `strict/wrapped/managers.rs`, and its
     configuration may still run a program (an `.npmrc`'s `script-shell`, a `bunfig.toml` preload, a kubeconfig's
@@ -2206,6 +2261,38 @@ What the code does today, checked against the code in December 2026. Where cigen
     becomes an expression filter that compares `<< pipeline.git.tag >>`, such as
     `filters: pipeline.git.branch != "" or pipeline.git.tag != ""` (compared, since GitHub OAuth projects read an
     empty value as true), and mockci's `tag_filter.rs` models that instead.
+
+56. **A file a step writes outside the project can be read by a path inside a committed file.** A step may write a
+    file of content cigen didn't see in or under `/tmp` or `$RUNNER_TEMP`, or a log or report directly in the home
+    directory, and its name is carried into the job's later steps, which may not name it other than to read or print it
+    (`strict/carried.rs`). A build tool, interpreter or test runner in a later step that reads it by a path written
+    inside a committed file (a Makefile's `include /tmp/x.log`, a config naming `~/out.txt`) isn't seen. That matters
+    when the file is filled from content cigen doesn't read: `sh tools/gen.sh > /tmp/x.log`, where `gen.sh` prints
+    `tools/evil.mk`, so editing `tools/evil.mk` doesn't move the hash. (With `cat tools/evil.mk > /tmp/x.log` it does,
+    since the step names it.)
+
+57. **A CircleCI workspace root in the home directory makes its job always run.** A write of content cigen didn't see
+    into a folder of the home directory is refused (`targets::outside_write`). The strict reader carries names across a
+    job's `run` steps, but `persist_to_workspace` isn't one, so it can't tell a folder that step declares as its root
+    (`root: ~/ws`) from any other. A job that writes its workspace there (`echo x > ~/ws/target`) never skips. A root
+    under `/tmp` (`root: /tmp/ws`) skips, since anything but a dotfile there is written freely and its name carried into
+    later steps.
+
+58. **A script restored from a cache or an artifact outside a temporary directory isn't seen.** After an
+    `actions/cache`, `actions/cache/restore` or `actions/download-artifact` step into a temporary directory, a later
+    word naming a path under it makes the job always run (`strict/restored.rs`). A restore anywhere else (`~/d`,
+    `~/.cache/d`, `/opt/d`), by another action (a fork of `actions/cache`, a third-party cache), or on CircleCI
+    (`restore_cache`, `attach_workspace`), isn't noted. Without a restore, a script a wrapper or interpreter cigen
+    doesn't list runs from a temporary directory (`sudo /tmp/d/x`, `bash -o pipefail /tmp/d/x`, `deno run /tmp/d/x`)
+    is refused only when an earlier step of the job wrote it (carried names). So a script there that a cache or
+    artifact filled in a way cigen doesn't note, and that a later step runs, can hold a project file whose edits
+    don't move the hash.
+
+59. **Extractors other than tar, bsdtar, unzip and 7-Zip aren't checked for member paths.** `cpio -idm` (without
+    `--no-absolute-filenames`), `jar -xPf`, `python3 -m tarfile -e` (Python before 3.14 extracts with no filter),
+    `pax -r` and `dpkg -x` may write a member's absolute or `..` path wherever the archive says. As root (a container
+    job), a committed archive holding `/etc/apt/apt.conf.d/99x` sets what the next `apt-get` runs, and editing the
+    script it names doesn't move the hash.
 
 ## Next
 

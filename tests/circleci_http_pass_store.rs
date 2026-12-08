@@ -304,9 +304,10 @@ fn a_hash_file_that_isnt_one_hash_records_nothing() {
 #[test]
 fn containers_that_hashed_differently_record_nothing() {
     let store = PassStore::start().unwrap();
-    let repo = fixture_with(
-        &store,
-        "",
+    // A script, since the strict reader refuses this write as a step's own.
+    let repo = fixture_with(&store, "", "sh tools/tamper.sh");
+    repo.write(
+        "tools/tamper.sh",
         r#"[ "$CIRCLE_NODE_INDEX" != 1 ] || printf %064d 1 > "${MOCKCI_TMP:-/tmp}/cigen/hashes/split""#,
     );
     let mut sim = simulator(&repo, &store);
