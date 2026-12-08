@@ -1,0 +1,22 @@
+provider: github
+workflows:
+  ci:
+    github:
+      on:
+        push:
+          branches: [main]
+    jobs:
+      test:
+        image: ubuntu-latest
+        modules:
+          - python: { groups: [test] }
+        inputs: ["src/**", "tests/**"]
+        steps:
+          - run: uv run pytest
+      api:
+        image: ubuntu-latest
+        modules:
+          - python: { path: api }
+        inputs: ["api/app/**"]
+        steps:
+          - run: cd api && python -m pytest

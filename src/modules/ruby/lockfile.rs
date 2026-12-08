@@ -35,7 +35,7 @@ pub(super) fn gemspec_inputs(
     }
     let mut inputs = Vec::new();
     for (remote, glob) in sources {
-        let dir = resolve(path, &remote).ok_or_else(|| {
+        let dir = paths::relative(path, &remote).ok_or_else(|| {
             anyhow::anyhow!(
                 "`{lockfile}` has a path gem at `{remote}`, outside the repository, so cigen can't hash its gemspec; move the gem into the repository"
             )
@@ -82,33 +82,6 @@ fn expand_braces(glob: &str) -> Option<Vec<String>> {
         patterns.extend(expand_braces(&rest)?);
     }
     Some(patterns)
-}
-
-/// `remote` joined to `path`, with `.` and `..` resolved, or `None` if it leaves the root or is
-/// absolute.
-fn resolve(path: &str, remote: &str) -> Option<String> {
-    if remote.starts_with('/') || remote.starts_with('~') {
-        return None;
-    }
-    let mut parts: Vec<&str> = if path == "." {
-        Vec::new()
-    } else {
-        path.split('/').collect()
-    };
-    for part in remote.split('/') {
-        match part {
-            "" | "." => {}
-            ".." => {
-                parts.pop()?;
-            }
-            part => parts.push(part),
-        }
-    }
-    Some(if parts.is_empty() {
-        ".".to_string()
-    } else {
-        parts.join("/")
-    })
 }
 
 #[cfg(test)]

@@ -746,6 +746,27 @@ What the code does today, checked against the code in December 2026. Where cigen
     Inputs: `Gemfile`, `Gemfile.lock`, `gems.rb`, `gems.locked`, `*.gemspec`, `.bundle/config`, `.ruby-version` and
     `.tool-versions` in `path` and above it, and the gemspecs of the lockfile's path gems, by the source's `glob:` or
     Bundler's default `{,*,*/*}.gemspec` (one outside the repository is an error); never the installed gems.
+  - `python` (unreleased, on main; GitHub only): Python from `actions/setup-python` and, with uv, uv from
+    `astral-sh/setup-uv`, both pinned to commits; the install (`uv sync --locked` with `--group` and `--extra`, or
+    `python -m pip install -r` for each of `requirements`); and the download cache. Python's version comes from
+    `version:`, else `.python-version` in `path` or the nearest folder above it, else `requires-python` in
+    `pyproject.toml` (`src/modules/python/version.rs`); uv's from `uv_version:`, else `required-version` in the nearest
+    `uv.toml` or `[tool.uv]` in `path` or a folder above it, as uv finds them, else `latest`.
+    A loose version floats (`src/hashing/floating/python.rs`, `pyspec.rs` with
+    `pep440_rs`): the hash resolves it to the newest stable release in actions/python-versions' manifest or Astral's
+    uv release list (`CIGEN_PYTHON_VERSIONS_URL`, `CIGEN_UV_VERSIONS_URL`), the planner records it under
+    `python:<spec>` and `uv:<spec>`, and the setup actions install the resolved release (output
+    `python_release_<digest>`, `uv_release_<digest>`). Prereleases, PyPy and free-threaded builds are refused. pip
+    needs every requirement pinned with `==` or `===` (`requirements.rs`): a loose one, a URL, a path, `-e` or an
+    unknown option makes the job's hash used once, naming the line; `-r` and `-c` files are read the same way and
+    become inputs. pip installs with `--no-deps` then runs `pip check`, so the job gets exactly the hashed set and
+    fails when the files aren't the complete set (#462's review: `pytest==8.3.4` alone floated pluggy, iniconfig and
+    packaging); its cache key covers the `-r` and `-c` files too. Build backends float under both managers, a known
+    gap the README lists. uv.lock's path dependencies add their `pyproject.toml`, `setup.py` and `setup.cfg`
+    (`uv_lock.rs`). The cache (`UV_CACHE_DIR` or `PIP_CACHE_DIR` under `$RUNNER_TEMP`) restores by OS, architecture,
+    package manager, the Python that runs and the lockfile, and saves after `uv cache prune --ci` only under a
+    recording event (`cigen::github_events`); setup-python's and setup-uv's own caches stay off
+    (`integration_tests/module_python`, `tests/module_python.rs`, `tests/module_python_versions.rs`).
 - **Job graph** (`src/orchestrator/dag.rs`): dependency resolution and matrix expansion, with job names both providers
   accept (`src/orchestrator/job_names.rs`). Each instance of a cigen `matrix:` job gets its entry's values wherever the
   job says `${{ matrix.<key> }}` (steps, module parameters, `image`, `env`, `inputs`, `services`, provider
