@@ -34,7 +34,8 @@ fn health_interval(options: &str) -> Option<&str> {
 }
 
 /// A Go duration (`10ms`, `1.5s`, `1m30s`, `500us`), as Docker reads it, in whole milliseconds
-/// rounded down; None for anything else.
+/// rounded down, but at least 1 for any duration above zero: Docker reads zero as unset, so a
+/// sub-millisecond interval mustn't look like one. None for anything else.
 fn duration_ms(text: &str) -> Option<u64> {
     let mut rest = text.trim_matches(|c| c == '"' || c == '\'');
     if rest.is_empty() {
@@ -62,7 +63,11 @@ fn duration_ms(text: &str) -> Option<u64> {
         total += number * per_ms;
         rest = &rest[unit_end..];
     }
-    Some(total as u64)
+    Some(if total > 0.0 {
+        (total as u64).max(1)
+    } else {
+        0
+    })
 }
 
 #[cfg(test)]
@@ -75,7 +80,9 @@ mod tests {
         assert_eq!(duration_ms("2s"), Some(2000));
         assert_eq!(duration_ms("1.5s"), Some(1500));
         assert_eq!(duration_ms("1m30s"), Some(90_000));
-        assert_eq!(duration_ms("500us"), Some(0));
+        assert_eq!(duration_ms("500us"), Some(1));
+        assert_eq!(duration_ms("0s"), Some(0));
+        assert_eq!(duration_ms("0ms"), Some(0));
         assert_eq!(duration_ms("'5s'"), Some(5000));
         for bad in ["", "10", "fast", "10 ms", "s"] {
             assert_eq!(duration_ms(bad), None, "{bad}");
