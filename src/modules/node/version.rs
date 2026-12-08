@@ -43,7 +43,7 @@ impl Version {
         let version = match given {
             Some("preinstalled") => Version::Preinstalled,
             Some(version) => {
-                if let Some(files) = version_files(path, root) {
+                if let Some(files) = version_files(path, root)? {
                     bail!(
                         "`version: {version}` and `{}` both pin Node; remove one",
                         files[0]
@@ -51,7 +51,7 @@ impl Version {
                 }
                 Version::Given(version.to_string())
             }
-            None => match version_files(path, root) {
+            None => match version_files(path, root)? {
                 Some(files) => agreed(root, files)?,
                 None => match engines(root, package_json)? {
                     Some(range) => Version::Engines {
@@ -70,7 +70,7 @@ impl Version {
 
 /// `engines.node` in `package_json`, if it's set.
 fn engines(root: &Path, package_json: &str) -> Result<Option<String>> {
-    let text = std::fs::read_to_string(root.join(package_json))?;
+    let text = crate::tree::read_file(root, Path::new(package_json))?;
     let json: serde_json::Value = serde_json::from_str(&text)
         .map_err(|error| anyhow::anyhow!("`{package_json}` isn't valid JSON: {error}"))?;
     match json.pointer("/engines/node") {
@@ -85,19 +85,23 @@ fn engines(root: &Path, package_json: &str) -> Result<Option<String>> {
 }
 
 /// The version files in `path`, else at the root, in [`VERSION_FILES`] order.
-fn version_files(path: &str, root: &Path) -> Option<Vec<String>> {
+fn version_files(path: &str, root: &Path) -> Result<Option<Vec<String>>> {
     let mut dirs = vec![path.to_string()];
     if path != "." {
         dirs.push(".".to_string());
     }
-    dirs.into_iter().find_map(|dir| {
-        let found: Vec<String> = VERSION_FILES
-            .iter()
-            .map(|file| in_path(&dir, file))
-            .filter(|file| root.join(file).is_file())
-            .collect();
-        (!found.is_empty()).then_some(found)
-    })
+    for dir in dirs {
+        let mut found = Vec::new();
+        for file in VERSION_FILES.iter().map(|file| in_path(&dir, file)) {
+            if crate::tree::is_file(root, Path::new(&file))? {
+                found.push(file);
+            }
+        }
+        if !found.is_empty() {
+            return Ok(Some(found));
+        }
+    }
+    Ok(None)
 }
 
 /// The version `files` name, which must agree: setup-node reads the first, and the others are
@@ -105,7 +109,9 @@ fn version_files(path: &str, root: &Path) -> Option<Vec<String>> {
 fn agreed(root: &Path, files: Vec<String>) -> Result<Version> {
     let mut read = Vec::new();
     for file in &files {
-        let version = std::fs::read_to_string(root.join(file))?.trim().to_string();
+        let version = crate::tree::read_file(root, Path::new(file))?
+            .trim()
+            .to_string();
         if version.is_empty() {
             bail!("`{file}` is empty; write a Node version in it");
         }

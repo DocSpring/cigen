@@ -6,13 +6,15 @@
 //!
 //! Only a caller that knows the checkout stays put opens one (replay, for one commit, after
 //! checking it out, around loading its config and hashing its jobs). The case check is kept here
-//! too, so the one loading the config made (`CaseCheck::relist`) is the one hashing uses. Outside a snapshot every listing reads git, as before. Reused or read, a
-//! listing is the same bytes, so a hash is the same either way.
+//! too, so the one loading the config made (`CaseCheck::relist`) is the one hashing uses.
+//! Outside a snapshot every listing reads git, as before. Reused or read, a listing is the same
+//! bytes, so a hash is the same either way.
 
 use super::CaseCheck;
 use anyhow::Result;
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
+use std::marker::PhantomData;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -26,6 +28,10 @@ struct Memo {
     /// One case check per project: loading the config (`CaseCheck::relist`) and hashing use it
     /// alike, so the two can never list different files.
     cases: BTreeMap<PathBuf, Arc<CaseCheck>>,
+    /// The repository top level each directory is in (`crate::tree`), `None` outside one.
+    tops: BTreeMap<PathBuf, Option<PathBuf>>,
+    /// Each repository's listing for `crate::tree`, by its top level.
+    listings: BTreeMap<PathBuf, Arc<crate::tree::Listing>>,
 }
 
 thread_local! {
@@ -37,9 +43,19 @@ thread_local! {
 /// While it lives, git's listings on this thread are read once and reused: open it only while
 /// nothing changes the files (no checkout, no write to a tracked path or the index). A snapshot
 /// opened inside another reuses the outer one, and only the outer one forgets on drop.
+///
+/// The listings are the opening thread's, so a snapshot can't move to another thread, where
+/// dropping it would forget that thread's instead:
+///
+/// ```compile_fail
+/// fn send<T: Send>(_: T) {}
+/// send(cigen::pathspec::Snapshot::begin());
+/// ```
 #[must_use = "listings are reused only while the snapshot lives"]
 pub struct Snapshot {
     outermost: bool,
+    /// Not `Send` or `Sync`: the memo is thread-local.
+    thread: PhantomData<*const ()>,
 }
 
 impl Snapshot {
@@ -52,7 +68,10 @@ impl Snapshot {
             }
             outermost
         });
-        Self { outermost }
+        Self {
+            outermost,
+            thread: PhantomData,
+        }
     }
 }
 
@@ -133,6 +152,55 @@ pub(super) fn pins(base_dir: &Path, read: impl FnOnce() -> Result<Pins>) -> Resu
         }
     });
     Ok(pins)
+}
+
+/// Whether a snapshot is open on this thread.
+pub(crate) fn active() -> bool {
+    MEMO.with(|memo| memo.borrow().is_some())
+}
+
+/// The top level of the repository `dir` is in (`read`), reused inside a snapshot.
+pub(crate) fn top(
+    dir: &Path,
+    read: impl FnOnce() -> Result<Option<PathBuf>>,
+) -> Result<Option<PathBuf>> {
+    if let Some(top) = MEMO.with(|memo| {
+        memo.borrow()
+            .as_ref()
+            .and_then(|memo| memo.tops.get(dir).cloned())
+    }) {
+        return Ok(top);
+    }
+    READS.with(|reads| reads.set(reads.get() + 1));
+    let top = read()?;
+    MEMO.with(|memo| {
+        if let Some(memo) = memo.borrow_mut().as_mut() {
+            memo.tops.insert(dir.to_path_buf(), top.clone());
+        }
+    });
+    Ok(top)
+}
+
+/// The repository at `top`'s listing for `crate::tree` (`read`), reused inside a snapshot.
+pub(crate) fn listing(
+    top: &Path,
+    read: impl FnOnce() -> Result<crate::tree::Listing>,
+) -> Result<Arc<crate::tree::Listing>> {
+    if let Some(listing) = MEMO.with(|memo| {
+        memo.borrow()
+            .as_ref()
+            .and_then(|memo| memo.listings.get(top).cloned())
+    }) {
+        return Ok(listing);
+    }
+    READS.with(|reads| reads.set(reads.get() + 1));
+    let listing = Arc::new(read()?);
+    MEMO.with(|memo| {
+        if let Some(memo) = memo.borrow_mut().as_mut() {
+            memo.listings.insert(top.to_path_buf(), listing.clone());
+        }
+    });
+    Ok(listing)
 }
 
 #[cfg(test)]

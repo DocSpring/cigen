@@ -90,7 +90,7 @@ impl Cache<'_> {
         for (path, logical) in paths.iter().zip(&logical) {
             if logical.starts_with("/tmp/") && !path.exists() && self.changed_on_host(logical) {
                 bail!(
-                    "`save_cache` of `{logical}`: the job's /tmp has no `{logical}`, but the host's does, so a step wrote to the host. Steps reach the job's /tmp through `${{TMPDIR:-/tmp}}`"
+                    "`save_cache` of `{logical}`: the job's /tmp has no `{logical}`, but the host's does, so a step wrote to the host. Steps reach the job's /tmp through `${{MOCKCI_TMP:-/tmp}}`"
                 );
             }
         }

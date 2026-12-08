@@ -1,5 +1,5 @@
 id: pr-concurrency-cancel
-version: 2
+version: 3
 title: Cancel superseded pull request runs
 category: speed
 providers: [github]
@@ -9,35 +9,51 @@ detection: static
 confidence: high
 assurance: same
 scope: workflow
-# Quiet on a reusable workflow (a caller and callee would share one group) and on pull_request triggers with other
-# types (a `labeled` run would cancel the run for the push).
+# Quiet on a reusable workflow (a caller and callee would share one group) and on pull_request or
+# pull_request_target triggers with other types (a `labeled` run would cancel the run for the push). A group whose
+# `cancel-in-progress` is an expression is the author's choice, so only absent or `false` fires.
 when: >-
-  "pull_request" in workflow.events && !("workflow_call" in workflow.events)
+  ("pull_request" in workflow.events || "pull_request_target" in workflow.events)
+  && !("workflow_call" in workflow.events)
   && workflow.pull_request_types.all(t, t in ["opened", "synchronize", "reopened", "ready_for_review"])
-fires: workflow.concurrency == "" && workflow.jobs_with_concurrency == 0
+  && workflow.pull_request_target_types.all(t, t in ["opened", "synchronize", "reopened", "ready_for_review"])
+fires: >-
+  (workflow.concurrency_form == "" && workflow.jobs_with_concurrency == 0)
+  || (workflow.concurrency_form != "" && workflow.cancel_in_progress in ["", "false"])
 evidence:
   at: ["on"]
-  text: this workflow runs on pull_request with no concurrency group, so each push to a pull request leaves the previous run going
+  text: this workflow runs on pull requests with no concurrency group that cancels in progress, so each push to a pull request leaves the previous run going, or holds the new one pending until it ends
 why: >
   Every push to a pull request starts a new run of the workflow, and without a concurrency group the run for the
-  previous push keeps going to the end, using runners and minutes for a commit nobody will merge. A concurrency group
-  keyed by the workflow file (`github.workflow_ref`, so two workflows that share a name never share a group) and the
-  pull request's number cancels it. On any other event (a push, a schedule) the group falls back to the
-  run's own id, which no other run shares, so those runs are never cancelled or held pending: the default branch keeps
-  a result for every commit. GitHub's docs give this fallback for workflows with events besides pull_request.
+  previous push keeps going to the end, using runners and minutes for a commit nobody will merge. A group without
+  `cancel-in-progress: true` is slower still: GitHub holds the new run pending until the old one finishes. A
+  concurrency group keyed by the workflow file (`github.workflow_ref`, so two workflows that share a name never share a
+  group) and the pull request's number, with `cancel-in-progress: true`, cancels it. On any other event (a push, a
+  schedule) the group falls back to the run's own id, which no other run shares, so those runs are never cancelled or
+  held pending: the default branch keeps a result for every commit. GitHub's docs give this fallback for workflows
+  with events besides pull_request. `pull_request_target` starts a run per push the same way, and the same group keys
+  it: its `github.workflow_ref` names the base branch's workflow, and the event still carries the pull request.
 fix:
   edits:
     - op: set
       path: [concurrency]
       before: jobs
+      when: workflow.concurrency_form == ""
       value:
         group: "${{ github.workflow_ref }}-${{ github.event.pull_request.number || github.run_id }}"
         cancel-in-progress: true
+    - op: set
+      path: [concurrency, cancel-in-progress]
+      when: workflow.concurrency_form == "mapping"
+      value: true
+  # A group written as a plain string (`concurrency: ci-${{ github.ref }}`) gets the prompt alone: turning it into a
+  # block takes two edits to one path, which the engine never offers.
   prompt: >
-    Add a top-level `concurrency` block, before `jobs:`, to the workflow named in `evidence`, as the finding's `edits`
-    show: a group of the workflow file and the pull request's number, falling back to the run's id on other events,
-    with `cancel-in-progress: true`. Then only a newer push to the same pull request cancels a run. If a job already sets
-    its own `concurrency`, leave that job alone.
+    Give the workflow named in `evidence` a top-level `concurrency` block that cancels in progress, as the finding's
+    `edits` show. Without one, add it before `jobs:`: a group of the workflow file and the pull request's number,
+    falling back to the run's id on other events, with `cancel-in-progress: true`. With a group already, keep it and
+    set `cancel-in-progress: true`, turning a group written as a plain string into a `group:` key. Then only a newer
+    push to the same pull request cancels a run. If a job already sets its own `concurrency`, leave that job alone.
 references:
   - https://docs.github.com/en/actions/writing-workflows/choosing-what-your-workflow-does/control-the-concurrency-of-workflows-and-jobs
   - https://docs.github.com/en/actions/writing-workflows/workflow-syntax-for-github-actions#concurrency

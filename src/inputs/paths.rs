@@ -13,7 +13,7 @@ use std::path::{Component, Path};
 pub(super) use guard::{lines_joined, may_change_directory, normalize, templates_restored};
 pub(super) use moves::{Move, Shell, cd_moves};
 pub(super) use shell::{shell_tokens, unquote};
-pub(super) use strict::{strict_moves, wrapper_safe};
+pub(super) use strict::{strict_moves, variable_changes_commands, wrapper_safe};
 
 /// Stands for the project root at the start of a path: the workspace written as an expression
 /// or a variable becomes this, so the path resolves from the root wherever the step is.
@@ -156,6 +156,7 @@ pub(super) fn pops_a_link(root: &Path, dir: &str, path: &str) -> bool {
         match component {
             Component::Normal(part) => parts.push(part.to_string_lossy().into_owned()),
             Component::ParentDir => {
+                // tree: a `..` after a link climbs from where it leads, so it can't be placed
                 if !parts.is_empty() && root.join(parts.join("/")).is_symlink() {
                     return true;
                 }

@@ -10,7 +10,7 @@ use crate::yaml::run_step;
 use serde_yaml::Value;
 
 /// Where `cigen flags` writes what the commit's flags decide.
-pub(crate) const FLAGS_DIR: &str = "${TMPDIR:-/tmp}/cigen/flags";
+pub(crate) const FLAGS_DIR: &str = "${MOCKCI_TMP:-/tmp}/cigen/flags";
 
 /// Reads the commit flags the commit's subject sets (`cigen flags`). The subject never passes
 /// through a `<< >>` value or the shell: `cigen` reads it with git. If it fails, it leaves an
@@ -53,7 +53,7 @@ pub(crate) fn flagged_plan_step(
     let every = |flags: &str| {
         format!(
             r#"used="{flags}"
-  cigen plan --circleci-continue "$main" --passed "${{TMPDIR:-/tmp}}/cigen/none" --flags-dir "$used"{after} --output .circleci/planned.yml || cannot_plan"#
+  cigen plan --circleci-continue "$main" --passed "${{MOCKCI_TMP:-/tmp}}/cigen/none" --flags-dir "$used"{after} --output .circleci/planned.yml || cannot_plan"#
         )
     };
     let scheduled = scheduled
@@ -100,7 +100,7 @@ if [ "<< pipeline.parameters.skip_cache >>" = "true" ]; then
   echo "A commit flag says to run every job, whatever passed before"
   {every_job}
 else
-  cigen plan --circleci-continue "$main" --passed "${{TMPDIR:-/tmp}}/cigen/passed" --hash-dir "${{TMPDIR:-/tmp}}/cigen/hashes" --flags-dir "$used"{after}{store} --output .circleci/planned.yml || cannot_plan
+  cigen plan --circleci-continue "$main" --passed "${{MOCKCI_TMP:-/tmp}}/cigen/passed" --hash-dir "${{MOCKCI_TMP:-/tmp}}/cigen/hashes" --flags-dir "$used"{after}{store} --output .circleci/planned.yml || cannot_plan
 fi
 "#
     );

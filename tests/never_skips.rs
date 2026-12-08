@@ -1,6 +1,6 @@
 //! Jobs that can never skip (#389): `validate` names each one with the reason `explain` gives,
 //! and `replay` counts a job whose hash holds a value used once (here a local action that runs
-//! a script through its action path, which cigen can't follow) as always running.
+//! a script through a variable set to its action path, which cigen can't follow) as always running.
 
 mod support;
 
@@ -8,7 +8,7 @@ use support::fixture_repo::FixtureRepo;
 use support::replay::{counts, report};
 use support::replay_history::{DAY, IMAGE, START};
 
-const ACTION: &str = "runs:\n  using: composite\n  steps:\n    - run: $GITHUB_ACTION_PATH/script.sh\n      shell: bash\n";
+const ACTION: &str = "runs:\n  using: composite\n  steps:\n    - run: DIR=\"$GITHUB_ACTION_PATH\"; sh \"$DIR/script.sh\"\n      shell: bash\n";
 
 /// `api` uses the local action; `tagged` too, and a second one, beside an action by tag; `after_api` needs `api`
 /// and `after_mat` needs `mat`, a matrix job that uses the local action; `moves` changes into a
@@ -57,7 +57,7 @@ fn repo() -> FixtureRepo {
     repo
 }
 
-const ACTION_PATH: &str = "uses its action path other than as a literal file under it";
+const ACTION_PATH: &str = "uses its action path in a way cigen can't place";
 
 #[test]
 fn validate_names_every_job_that_can_never_skip() {

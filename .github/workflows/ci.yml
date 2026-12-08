@@ -741,6 +741,9 @@ jobs:
     - name: Symlink input tests
       run: cargo test -p cigen --test symlink_inputs
       shell: bash
+    - name: Local action path tests
+      run: cargo test -p cigen --test local_action_path --test local_action_path_review419
+      shell: bash
     - name: Install and hash step tests
       run: cargo test -p cigen --test install_step_scripts
       shell: bash

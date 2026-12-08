@@ -12,6 +12,7 @@ mod plan;
 mod plan_circleci;
 mod plan_github;
 mod plan_local;
+mod project;
 mod record;
 mod replay;
 pub mod report;

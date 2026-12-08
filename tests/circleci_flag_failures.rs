@@ -203,7 +203,8 @@ fn a_missing_ungated_yml_and_a_failed_plan_stop_the_pipeline() {
 /// the directory, and the pipeline runs without the gated job and fails.
 #[test]
 fn a_missing_off_list_runs_no_gated_job_and_fails() {
-    let shim = then("if [ \"$1\" = flags ]; then rm -f \"${TMPDIR:-/tmp}/cigen/flags/off\"; fi");
+    let shim =
+        then("if [ \"$1\" = flags ]; then rm -f \"${MOCKCI_TMP:-/tmp}/cigen/flags/off\"; fi");
     let report = pipeline(&shim, push("Check more [extra]"));
     unhonoured(&report, "job lists are missing");
 }

@@ -31,6 +31,7 @@ pub use action::{
     with_planned_action_refs,
 };
 pub use channel::from_file as rust_channel_from_file;
+pub use channel::from_text as rust_channel_from_text;
 pub use context::{ImageContext, image_context, with_image_context};
 pub(super) use fetch::fetch;
 pub use image::{ImageRef, docker_hub_last_pushed};

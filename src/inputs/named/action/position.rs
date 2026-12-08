@@ -1,7 +1,8 @@
 //! Where a literal file under the action path may stand: what runs it decides the language it's
 //! read in, not its name. A file is accepted only as the command itself, when its first line
-//! names `sh` or `bash`, or as what `sh`, `bash`, `source` or `.` runs. Anywhere else (after
-//! `python3`, `node`, `ruby`, `cat`) cigen can't tell how it's read, so the action is unhashable.
+//! names `sh` or `bash` or it has no `#!` line, or as what `sh`, `bash`, `source` or `.` runs.
+//! Anywhere else (after `python3`, `node`, `ruby`, `cat`) cigen can't tell how it's read, so the
+//! action is unhashable.
 
 use super::SHELL_SHEBANG;
 use std::path::Path;
@@ -22,9 +23,9 @@ pub(super) fn run_as_shell(text: &str, start: usize, path: &str, dir: &Path) -> 
         .split_whitespace()
         .skip_while(|word| PREFIXES.contains(word) || is_assignment(word));
     let Some(runner) = words.next() else {
-        // The command itself: the kernel reads its first line.
-        return std::fs::read_to_string(dir.join(path))
-            .is_ok_and(|script| SHELL_SHEBANG.is_match(&script));
+        // The command itself: the kernel reads its first line, and a file with no `#!` line is
+        // run by the shell that runs the command (`sh` and `bash` both, when the kernel won't).
+        return shell_script(dir, Path::new(path));
     };
     let shell = runner
         .rsplit('/')
@@ -39,6 +40,16 @@ pub(super) fn run_as_shell(text: &str, start: usize, path: &str, dir: &Path) -> 
             && word[1..].chars().all(|c| "euxv".contains(c))
     });
     (shell || sourced) && options_only
+}
+
+/// Whether the file at `path` (relative to `dir`), run as a command, is read by a shell: the kernel reads its first
+/// line, and a file with no `#!` line is run by the shell that runs the command (`sh` and `bash`
+/// both, when the kernel won't).
+pub(super) fn shell_script(dir: &Path, path: &Path) -> bool {
+    crate::tree::read_to_string(dir, path)
+        .ok()
+        .flatten()
+        .is_some_and(|script| SHELL_SHEBANG.is_match(&script) || !script.starts_with("#!"))
 }
 
 /// `NAME=value`, which sets a variable for the command after it.
