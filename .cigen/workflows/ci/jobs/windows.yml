@@ -41,6 +41,12 @@ steps:
       shell: bash
       command: cargo test -p cigen --test symlink_inputs
   - run:
+      # A file a local action reaches through its action path is hashed by its git path, with
+      # `/` on every OS (#419).
+      name: Local action path tests
+      shell: bash
+      command: cargo test -p cigen --test local_action_path --test local_action_path_review419
+  - run:
       # The generated install step installs a release of this build, and the generated hash
       # step runs twice and after an input changes, all in Git Bash.
       name: Install and hash step tests
