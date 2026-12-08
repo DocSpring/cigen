@@ -8,11 +8,12 @@
 //! can't place (a directory that isn't there, a path that leaves the project, a form it doesn't
 //! know), a link that leads out of the repository or nowhere, a JavaScript or Docker action's
 //! script or Dockerfile outside its directory, any use of the action path but a literal file
-//! under it, and a file of the action that computes a path (see `action::escapes` and
+//! not placed in the action's directory, and a file of the action that computes a path (see `action::escapes` and
 //! `action::file_escapes`). Paths a step computes at run time without naming the action path,
 //! and absolute workspace paths, aren't followed (STATUS.md, known problem 41).
 
 mod action;
+mod directory;
 mod escape;
 
 use super::{project_path, words};
@@ -111,6 +112,17 @@ impl<'a> Named<'a> {
         })
     }
 
+    /// Adds the files outside a local action that it reaches through its action path (git paths
+    /// from the project root); the submodule holding one stands for it.
+    fn reached(&mut self, files: &[String]) {
+        for file in files {
+            match self.submodule_holding(file) {
+                Some(submodule) => self.files.insert(submodule.clone()),
+                None => self.files.insert(file.clone()),
+            };
+        }
+    }
+
     fn cannot(&mut self, uses: &str, why: &str) {
         self.unhashable.push(format!(
             "`uses: {uses}` {why}, so cigen can't hash what it runs"
@@ -127,6 +139,19 @@ impl<'a> Named<'a> {
         // to, `$/` from the repository itself.
         let rest = uses.strip_prefix("./").or_else(|| uses.strip_prefix("$/"));
         let relative = match rest {
+            // A value passed to a local action that names the action path may be run as code in
+            // it (`${{ inputs.cmd }}`), where it reads as that action's directory.
+            Some(_)
+                if ["with", "env"]
+                    .iter()
+                    .any(|key| step.get(*key).is_some_and(action::mentions)) =>
+            {
+                self.cannot(
+                    uses,
+                    "is passed the action path in `with:` or `env:`, which it may run as code",
+                );
+                return Ok(());
+            }
             Some(rest) => match self.in_repository(rest) {
                 Some(relative) => relative,
                 None => {
@@ -180,84 +205,6 @@ impl<'a> Named<'a> {
     fn repository(&self) -> PathBuf {
         let project = std::fs::canonicalize(self.root).unwrap_or_else(|_| self.root.into());
         crate::git::repository_root(self.root).unwrap_or(project)
-    }
-
-    /// Every file and link in the action directory `relative`, and what its `action.yml` names.
-    fn directory(&mut self, uses: &str, relative: &str) -> Result<()> {
-        let dir = self.root.join(relative);
-        if !dir.is_dir() {
-            self.cannot(uses, "names a directory that isn't in the project");
-            return Ok(());
-        }
-        if !self.visited.insert(dir.clone()) {
-            return Ok(());
-        }
-        let repository = self.repository();
-        for entry in walkdir::WalkDir::new(&dir).sort_by_file_name() {
-            let entry = entry?;
-            let kind = entry.file_type();
-            if !kind.is_file() && !kind.is_symlink() {
-                continue;
-            }
-            // A link is hashed by its text and what it reaches, file or directory, as long as
-            // that's in the repository.
-            if kind.is_symlink() {
-                match std::fs::canonicalize(entry.path()) {
-                    Ok(target) if target.starts_with(&repository) => {}
-                    Ok(_) => {
-                        self.cannot(uses, "holds a link that leads out of the repository");
-                        return Ok(());
-                    }
-                    Err(error) => {
-                        let why = if error.kind() == std::io::ErrorKind::NotFound {
-                            "holds a link that is dangling"
-                        } else {
-                            "holds a link cigen can't follow"
-                        };
-                        self.cannot(uses, why);
-                        return Ok(());
-                    }
-                }
-            }
-            let path = entry.path().strip_prefix(self.root)?;
-            self.files.insert(path.to_string_lossy().replace('\\', "/"));
-        }
-        let read = ["action.yml", "action.yaml"].iter().find_map(|name| {
-            let text = std::fs::read_to_string(dir.join(name)).ok()?;
-            Some((*name, text))
-        });
-        let Some((name, text)) = read else {
-            // A directory with a Dockerfile and no metadata builds it: every file is hashed.
-            if !dir.join("Dockerfile").is_file() {
-                self.cannot(uses, "names a directory with no action.yml");
-            } else if let Some(why) = escape::files_escape(&dir, "")? {
-                self.cannot(uses, &why);
-            }
-            return Ok(());
-        };
-        let Ok(metadata) = serde_yaml::from_str::<serde_yaml::Value>(&text) else {
-            self.cannot(uses, "has an action.yml that isn't valid YAML");
-            return Ok(());
-        };
-        let metadata = serde_json::to_value(metadata)?;
-        if let Some(why) = action::escapes(&metadata, &dir) {
-            self.cannot(uses, why);
-            return Ok(());
-        }
-        let runs = metadata.get("runs").cloned().unwrap_or_default();
-        if let Some(why) = action::runs_unhashable(&runs) {
-            self.cannot(uses, why);
-            return Ok(());
-        }
-        if let Some(why) = escape::files_escape(&dir, name)? {
-            self.cannot(uses, &why);
-            return Ok(());
-        }
-        match runs.get("steps") {
-            Some(steps) => self.steps(steps)?,
-            None => self.strings(&runs),
-        }
-        Ok(())
     }
 }
 

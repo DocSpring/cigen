@@ -6,13 +6,15 @@
 //!
 //! Only a caller that knows the checkout stays put opens one (replay, for one commit, after
 //! checking it out, around loading its config and hashing its jobs). The case check is kept here
-//! too, so the one loading the config made (`CaseCheck::relist`) is the one hashing uses. Outside a snapshot every listing reads git, as before. Reused or read, a
-//! listing is the same bytes, so a hash is the same either way.
+//! too, so the one loading the config made (`CaseCheck::relist`) is the one hashing uses.
+//! Outside a snapshot every listing reads git, as before. Reused or read, a listing is the same
+//! bytes, so a hash is the same either way.
 
 use super::CaseCheck;
 use anyhow::Result;
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
+use std::marker::PhantomData;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -37,9 +39,19 @@ thread_local! {
 /// While it lives, git's listings on this thread are read once and reused: open it only while
 /// nothing changes the files (no checkout, no write to a tracked path or the index). A snapshot
 /// opened inside another reuses the outer one, and only the outer one forgets on drop.
+///
+/// The listings are the opening thread's, so a snapshot can't move to another thread, where
+/// dropping it would forget that thread's instead:
+///
+/// ```compile_fail
+/// fn send<T: Send>(_: T) {}
+/// send(cigen::pathspec::Snapshot::begin());
+/// ```
 #[must_use = "listings are reused only while the snapshot lives"]
 pub struct Snapshot {
     outermost: bool,
+    /// Not `Send` or `Sync`: the memo is thread-local.
+    thread: PhantomData<*const ()>,
 }
 
 impl Snapshot {
@@ -52,7 +64,10 @@ impl Snapshot {
             }
             outermost
         });
-        Self { outermost }
+        Self {
+            outermost,
+            thread: PhantomData,
+        }
     }
 }
 

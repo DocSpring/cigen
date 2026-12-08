@@ -91,8 +91,10 @@ pub struct CommitResult {
     /// and a failed run records no pass.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub hash_errors: Vec<HashError>,
-    /// Each run's hash at this commit, by name, as `cigen hash` computes it in CI (a matrix
-    /// instance with its entry): the runs replay hashed, so not those that always run.
+    /// Each run's hash at this commit, by name (a matrix instance with its entry): the runs
+    /// replay hashed, so not those that always run. It's what `cigen hash` computes, except that
+    /// image tags, actions by tag or branch and floating toolchains go in as replay models them,
+    /// not as a live `cigen hash` resolves them.
     #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub hashes: std::collections::BTreeMap<String, String>,
 }

@@ -49,7 +49,7 @@ workflows:
 | `matrix`          | Run the job once per combination of values. See below.                                                                                          |
 | `packages`        | GitHub only: `rust` or `node` adds a dependency cache restore step.                                                                             |
 | `checkout`        | GitHub only: options for the `actions/checkout` step cigen adds, such as `fetch-depth`.                                                         |
-| `artifacts`       | Accepted, but neither provider generates anything from it yet.                                                                                  |
+| `artifacts`       | Generates nothing yet. With `retention`, a `pass_store` or a matrix, a config error (unreleased, on main).                                      |
 | `toolchains`      | Hash only the lockfiles and pins of the toolchains listed, the job's modules' and those its steps name. See [inputs](/docs/inputs/#toolchains). |
 | `always_run`      | `true` runs the job on every push, even when nothing it hashes changed. See below.                                                              |
 | `run_if_flag`     | CircleCI only: run the job only when the commit sets one of these [flags](/docs/configuration/#commit-flags).                                   |
@@ -108,7 +108,8 @@ other jobs, always runs too, and the planner never plans it.
   at the tag the cigen release that generated the config pins (the setup job uses the same one). A release that moves
   the tag reruns those jobs once, as every new release does, since a job's hash includes the cigen version. Set `image`
   to choose the tag yourself. To use a machine or macOS executor instead, leave `image` unset and set `machine`, `macos`
-  or `executor` in the job's `circleci:` block.
+  or `executor` in the job's `circleci:` block. cigen's steps keep their state in `/tmp/cigen` even where `TMPDIR`
+  points elsewhere, as on macOS (unreleased, on main).
 
 To choose a GitHub runner for a container job, set `runs-on` in the job's `github:` block: the job still runs in its
 `image`, on that runner.

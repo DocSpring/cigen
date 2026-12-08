@@ -44,11 +44,13 @@ Every scalar is a string (an absent key is `""`), so CEL compares strings: `job.
 
 - `repo`: `root_files` (the files at the repository's root), `has_requirements_txt` (a `requirements.txt` in any
   folder), `node_package_manager` (from the root `package.json`).
-- `workflow`: `file`, `name`, `events`, `pull_request_types`, `concurrency`, `cancel_in_progress`,
-  `jobs_with_concurrency`.
+- `workflow`: `file`, `name`, `events`, `pull_request_types`, `pull_request_target_types`, `concurrency`,
+  `concurrency_form` (`""`, `string` or `mapping`), `cancel_in_progress`, `jobs_with_concurrency`.
 - `job`: `id`, `name`, `runs_on`, `uses`, `concurrency`, `timeout_minutes`, `matrix`, `fail_fast`, `run_text` (every
   `run:` joined), `actions` (`owner/repo`, lowercased), `step_uses`, `service_health_intervals_ms` (each service's
-  `--health-interval`, in milliseconds, where its `options` set one).
+  `--health-interval`, in milliseconds, where its `options` set one), `local_action_steps` (`{action, with}` for each
+  step of each local composite action the job uses, one level deep) and `local_actions_unread` (the local actions
+  cigen couldn't read: missing, linked, outside the repository or unparsable).
 - `step`: `index`, `name`, `uses`, `action`, `ref`, `ref_major` (from the ref or a `# v4` comment), `local`, `with`,
   `run`, `comments` (the `#` comments on the step's lines), `before_actions` and `before_run` (the job's earlier
   steps).

@@ -209,8 +209,8 @@ jobs:
         name: Mark job passed for cigen_gate
         command: |
           set -eu
-          mkdir -p "${TMPDIR:-/tmp}/cigen/gate/lint"
-          touch "${TMPDIR:-/tmp}/cigen/gate/lint/${CIRCLE_NODE_INDEX:-0}"
+          mkdir -p "${MOCKCI_TMP:-/tmp}/cigen/gate/lint"
+          touch "${MOCKCI_TMP:-/tmp}/cigen/gate/lint/${CIRCLE_NODE_INDEX:-0}"
     - persist_to_workspace:
         root: /tmp/cigen/gate
         paths:
@@ -227,7 +227,7 @@ jobs:
         name: Check every job passed
         command: |
           set -eu
-          dir="${TMPDIR:-/tmp}/cigen/gate"
+          dir="${MOCKCI_TMP:-/tmp}/cigen/gate"
           missing=""
           for entry in $CIGEN_GATE_JOBS; do
             job="${entry%%:*}"

@@ -299,8 +299,8 @@ jobs:
         name: Mark job passed for cigen_gate
         command: |
           set -eu
-          mkdir -p "${TMPDIR:-/tmp}/cigen/gate/rspec"
-          touch "${TMPDIR:-/tmp}/cigen/gate/rspec/${CIRCLE_NODE_INDEX:-0}"
+          mkdir -p "${MOCKCI_TMP:-/tmp}/cigen/gate/rspec"
+          touch "${MOCKCI_TMP:-/tmp}/cigen/gate/rspec/${CIRCLE_NODE_INDEX:-0}"
     - persist_to_workspace:
         root: /tmp/cigen/gate
         paths:
@@ -317,7 +317,7 @@ jobs:
         name: Check every job passed
         command: |
           set -eu
-          dir="${TMPDIR:-/tmp}/cigen/gate"
+          dir="${MOCKCI_TMP:-/tmp}/cigen/gate"
           missing=""
           for entry in $CIGEN_GATE_JOBS; do
             job="${entry%%:*}"
@@ -370,7 +370,7 @@ jobs:
             esac
           fi
           asset="cigen-$arch-$os.tar.gz"
-          dir="${TMPDIR:-/tmp}/cigen-install"
+          dir="${MOCKCI_TMP:-/tmp}/cigen-install"
           mkdir -p "$dir/bin"
           fetch() {
             if command -v curl >/dev/null 2>&1; then
@@ -402,9 +402,9 @@ jobs:
         name: Hash inputs
         command: |
           set -eu
-          mkdir -p "${TMPDIR:-/tmp}/cigen/hashes"
+          mkdir -p "${MOCKCI_TMP:-/tmp}/cigen/hashes"
           hash=$(cigen hash --job rspec)
-          printf '%s' "$hash" > "${TMPDIR:-/tmp}/cigen/hashes/rspec"
+          printf '%s' "$hash" > "${MOCKCI_TMP:-/tmp}/cigen/hashes/rspec"
           echo "Hash: $hash"
     - run:
         name: Mark pass
@@ -415,8 +415,8 @@ jobs:
             circleci step halt
             exit 0
           fi
-          mkdir -p "${TMPDIR:-/tmp}/cigen/passed"
-          cp "${TMPDIR:-/tmp}/cigen/hashes/rspec" "${TMPDIR:-/tmp}/cigen/passed/rspec"
+          mkdir -p "${MOCKCI_TMP:-/tmp}/cigen/passed"
+          cp "${MOCKCI_TMP:-/tmp}/cigen/hashes/rspec" "${MOCKCI_TMP:-/tmp}/cigen/passed/rspec"
     - save_cache:
         name: Record pass
         key: 'cigen-pass-v2-rspec-{{ checksum "/tmp/cigen/hashes/rspec" }}-branch:{{ .Branch }}:'

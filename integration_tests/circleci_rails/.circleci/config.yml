@@ -314,7 +314,7 @@ jobs:
             esac
           fi
           asset="cigen-$arch-$os.tar.gz"
-          dir="${TMPDIR:-/tmp}/cigen-install"
+          dir="${MOCKCI_TMP:-/tmp}/cigen-install"
           mkdir -p "$dir/bin"
           fetch() {
             if command -v curl >/dev/null 2>&1; then
@@ -346,7 +346,7 @@ jobs:
         name: Hash jobs
         command: |
           set -eu
-          dir="${TMPDIR:-/tmp}/cigen/hashes"
+          dir="${MOCKCI_TMP:-/tmp}/cigen/hashes"
           mkdir -p "$dir"
           cigen plan --hash-dir "$dir" --job rspec || echo "cigen plan failed, so every job runs"
           [ -s "$dir/rspec" ] || echo "unplanned-$CIRCLE_BUILD_NUM" > "$dir/rspec"
@@ -366,7 +366,7 @@ jobs:
             echo "A scheduled pipeline, so every job runs"
             cp .circleci/main.yml .circleci/planned.yml
           else
-            cigen plan --circleci-continue .circleci/main.yml --passed "${TMPDIR:-/tmp}/cigen/passed" --hash-dir "${TMPDIR:-/tmp}/cigen/hashes" --output .circleci/planned.yml \
+            cigen plan --circleci-continue .circleci/main.yml --passed "${MOCKCI_TMP:-/tmp}/cigen/passed" --hash-dir "${MOCKCI_TMP:-/tmp}/cigen/hashes" --output .circleci/planned.yml \
               || { echo "WARNING: cigen plan failed, so skipping is off for this pipeline: every job runs"; cp .circleci/main.yml .circleci/planned.yml; }
           fi
     - continuation/continue:

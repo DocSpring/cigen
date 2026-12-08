@@ -187,10 +187,10 @@ Each release's section is its GitHub release notes.
   the jobs it downloads from ran their steps, so an unchanged push skips it with them, and a run on an empty download
   records nothing. A job that uploads nothing doesn't count, nor does one that runs only on `failure()` or
   `cancelled()`. The gate writes no record step for a planned job it can never record.
-- GitHub only: #273's fix (unreleased) left a planned downloader behind such a job never recording, so the next push ran
-  it while that job skipped, and a plain download failed; it now records when that job ran. And the plan runs the
-  jobs behind a job it leaves out for its own `if` (`always()`, not `failure()`) when a running job needs that job, so
-  a downloader reached through one finds its artifact.
+- GitHub only: #273's fix, which never shipped in 0.2.x, left a planned downloader behind such a job never recording,
+  so the next push ran it while that job skipped, and a plain download failed; it now records when that job ran. And
+  the plan runs the jobs behind a job it leaves out for its own `if` (`always()`, not `failure()`) when a running job
+  needs that job, so a downloader reached through one finds its artifact.
 - GitHub only: a job with a download that may pass on nothing (`continue-on-error`, an `if`, a `pattern`...) records
   its pass only when each job it waits for that checks its own pass in the job (`skip: in_job`, or a job the planner
   leaves out) ran its steps (#273). So does an empty `name` (which downloads every artifact and passes on none), and a
