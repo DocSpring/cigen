@@ -21,8 +21,8 @@ fn hash_in(repo: &FixtureRepo) -> String {
 }
 
 /// A job whose step uses `./.github/actions/check` with `calling` lines under it, the action
-/// `files` (path under `.github/actions/`, text) and a shared script beside it; after an edit to
-/// `edited` (under `.github/actions/`), the job's hash must change.
+/// `files` (path under `.github/actions/`, or from the root after a `/`, and text) and a shared
+/// script beside it; after an edit to `edited` (the same way), the job's hash must change.
 fn reruns(label: &str, calling: &str, files: &[(&str, &str)], edited: &str) {
     let repo = FixtureRepo::new();
     repo.write(
@@ -32,17 +32,25 @@ fn reruns(label: &str, calling: &str, files: &[(&str, &str)], edited: &str) {
     .write("src/lib.rs", "pub fn one() {}\n")
     .write(".github/actions/shared/s.sh", "echo shared\n");
     for (path, text) in files {
-        repo.write(&format!(".github/actions/{path}"), text);
+        repo.write(&placed(path), text);
     }
     repo.commit("initial");
     let before = hash_in(&repo);
-    repo.write(&format!(".github/actions/{edited}"), "echo changed\n");
+    repo.write(&placed(edited), "echo changed\n");
     repo.commit("edit");
     assert_ne!(
         before,
         hash_in(&repo),
         "{label}: an edit to {edited} must make the job run"
     );
+}
+
+/// `path` under `.github/actions/`, or from the root when it starts with `/`.
+fn placed(path: &str) -> String {
+    match path.strip_prefix('/') {
+        Some(root) => root.to_string(),
+        None => format!(".github/actions/{path}"),
+    }
 }
 
 /// A composite action with `steps` (YAML list items), and `inputs` above them.
@@ -194,5 +202,62 @@ fn the_action_path_passed_in_with_runs() {
         "            with:\n              cmd: sh $GITHUB_ACTION_PATH/../shared/s.sh\n",
         &[("check/action.yml", &action(INPUT, steps))],
         "shared/s.sh",
+    );
+}
+
+/// Round 2 of the review: a `cd` to the action path is never placed, since what runs after it
+/// can build a path from the action's directory at run time.
+#[test]
+fn a_cd_to_the_action_path_runs() {
+    let cd = "    - run: cd \"$GITHUB_ACTION_PATH\" && sh run.sh\n      shell: bash\n";
+    reruns(
+        "a path built in a script after the cd",
+        "",
+        &[
+            ("check/action.yml", &action("", cd)),
+            ("check/run.sh", "D=.\nsh \"$D$D/shared/s.sh\"\n"),
+        ],
+        "shared/s.sh",
+    );
+    for run in [
+        "cd \"$GITHUB_ACTION_PATH\" && make -C../shared",
+        "cd \"$GITHUB_ACTION_PATH\" && sh /proc/self/cwd/../shared/s.sh",
+    ] {
+        let steps = format!("    - run: {run}\n      shell: bash\n");
+        let files = [
+            ("check/action.yml", action("", &steps)),
+            ("shared/Makefile", "all:\n\tsh s.sh\n".to_string()),
+        ];
+        let files: Vec<(&str, &str)> = files.iter().map(|(p, t)| (*p, t.as_str())).collect();
+        reruns(run, "", &files, "shared/s.sh");
+    }
+}
+
+/// Round 2 of the review: an input in a step's `env:` may not set a variable that changes what
+/// runs or where it looks.
+#[test]
+fn an_input_that_sets_path_or_bash_env_runs() {
+    let input = "inputs:\n  value: {required: true}\n";
+    let path = "    - run: sh \"$GITHUB_ACTION_PATH/run.sh\"\n      shell: bash\n      env:\n        PATH: ${{ inputs.value }}:/usr/bin:/bin\n";
+    reruns(
+        "PATH from an input",
+        "            with:\n              value: tools/bin\n",
+        &[
+            ("check/action.yml", &action(input, path)),
+            ("check/run.sh", "echo run\n"),
+            ("/tools/bin/sh", "#!/bin/dash\nexec /bin/dash \"$@\"\n"),
+        ],
+        "/tools/bin/sh",
+    );
+    let bash_env = "    - run: sh \"$GITHUB_ACTION_PATH/run.sh\"\n      shell: bash\n      env:\n        BASH_ENV: ${{ inputs.value }}/env.sh\n";
+    reruns(
+        "BASH_ENV from an input",
+        "            with:\n              value: tools\n",
+        &[
+            ("check/action.yml", &action(input, bash_env)),
+            ("check/run.sh", "echo run\n"),
+            ("/tools/env.sh", "echo env\n"),
+        ],
+        "/tools/env.sh",
     );
 }

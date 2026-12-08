@@ -1,7 +1,8 @@
 //! A local action's own action path (`${{ github.action_path }}`, `$GITHUB_ACTION_PATH`), from
-//! the reviews of #169: only a literal file under it, or one `..` reaches inside the project, is
-//! hashed, and a `cd` to it is placed (#390). Any other use, in any spelling, anywhere in the
-//! action, makes the job unhashable, since cigen can't follow where it leads.
+//! the reviews of #169 and #419: only a literal file under it, or one a `..` reaches inside the
+//! project, run by a shell, is hashed (#390). Any other use, in any spelling, anywhere in the
+//! action, a `cd` to it included, makes the job unhashable, since cigen can't follow where it
+//! leads.
 
 mod support;
 
@@ -56,7 +57,6 @@ fn the_action_path_with_a_parent_component_is_placed() {
         "    - run: sh ${{ GitHub.Action_Path }}/../../../shared/s.sh\n      shell: sh\n",
         "    - run: sh $GITHUB_ACTION_PATH/../../../shared/s.sh\n      shell: sh\n",
         "    - run: sh ${GITHUB_ACTION_PATH}/../../../shared/s.sh\n      shell: sh\n",
-        "    - run: cd \"$GITHUB_ACTION_PATH\" && sh ../../../shared/s.sh\n      shell: sh\n",
     ] {
         let repo = action_repo(step, "");
         let before = hash_in(&repo);
@@ -82,6 +82,8 @@ fn the_action_path_with_a_parent_component_is_placed() {
         "    - run: sh ../../../shared/s.sh\n      shell: sh\n      working-directory: ${{ github.action_path }}\n",
         // Out of the project.
         "    - run: sh $GITHUB_ACTION_PATH/../../../../outside.sh\n      shell: sh\n",
+        // A `cd` to it is never placed.
+        "    - run: cd \"$GITHUB_ACTION_PATH\" && sh ../../../shared/s.sh\n      shell: sh\n",
     ] {
         unhashable(&action_repo(step, ""), step);
     }

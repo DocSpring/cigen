@@ -61,41 +61,30 @@ static SHELL_SHEBANG: Lazy<Regex> = Lazy::new(|| {
 static ENV_EXPRESSION: Lazy<Regex> =
     Lazy::new(|| Regex::new(r"(?i)\$\{\{[^}]*\benv\s*[.\[]").expect("a valid regex"));
 
-/// What, after a placed `cd` into the action directory, carries that directory on in a file the
-/// action runs there: `pwd`, `$PWD` (and `OLDPWD`), `dirs`, or an expansion that computes a path
-/// from a variable (`${X/a/b}`, `${X:1}`, `${!X}`).
-static MOVED_PLACE: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r"\bpwd\b|PWD|\bdirs\b").expect("a valid regex"));
-
-/// What an action's metadata reaches through its action path, once every mention is placed.
-#[derive(Debug, Default, PartialEq)]
-pub(super) struct Reached {
-    /// The files outside the action's directory, as git paths from the project root.
-    pub(super) files: Vec<String>,
-    /// Whether a step changes into the action's directory, so the action's files run there.
-    pub(super) moved: bool,
-}
-
 /// Why the action's metadata may reach outside its directory through its action path. An
 /// allowlist over the whole action: every mention of the action path, in any spelling, must be
-/// placed in the action's own directory (`reach`). A plain spelling followed by `/` and a literal
-/// relative path that a shell runs names that file (`sh "${{ github.action_path }}/run.sh"`),
-/// and from a step's `run:` it may climb with `..` to a file elsewhere in `root`; as the whole
-/// target of a step's leading `cd`, it moves the rest of that step there, which may then hold
-/// only literal words. Nothing else in the metadata may compute a path (`..`, `dirname`,
-/// `realpath`, `readlink`, a `%`, `#`, `/` or offset expansion), paste an input or the
-/// environment into a step (`${{ inputs.x }}`, `${{ env.X }}`; an input in a step's `env:` only
-/// sets a variable), or name the action path any other way (an assignment, a write to
-/// `$GITHUB_ENV`, a `working-directory`, more in the same word). When in doubt, the job runs.
+/// placed in the action's own directory (`reach`): a plain spelling followed by `/` and a literal
+/// relative path that a shell runs (`sh "${{ github.action_path }}/run.sh"`), which from a
+/// step's `run:` may climb with `..` to a file elsewhere in `root`. Nothing else in the metadata
+/// may compute a path (`..`, `dirname`, `realpath`, `readlink`, a `%`, `#`, `/` or offset
+/// expansion), paste an input or the environment into a step (`${{ inputs.x }}`,
+/// `${{ env.X }}`), set a variable that changes what commands run or where they look from an
+/// input (`PATH`, `BASH_ENV`; any other input in a step's `env:` only sets a variable), or name
+/// the action path any other way (`cd` to it, an assignment, a write to `$GITHUB_ENV`, a
+/// `working-directory`, more in the same word). When in doubt, the job runs.
 ///
 /// A file reached outside `dir` is checked as the action's own files are (`readable`,
 /// `file_escapes`), and returned as a git path, to be hashed.
-pub(super) fn escapes(metadata: &Value, dir: &Path, root: &Path) -> Result<Reached, &'static str> {
+pub(super) fn escapes(
+    metadata: &Value,
+    dir: &Path,
+    root: &Path,
+) -> Result<Vec<String>, &'static str> {
     const WHY: &str = "uses its action path in a way cigen can't place";
     const FILE: &str = "reaches a file through its action path that isn't a shell script cigen \
                         can read for paths, or that computes a path";
     let (runs, others) = split(metadata);
-    let reach = reach::reached(&runs, &others, dir, root).ok_or(WHY)?;
+    let reached = reach::reached(&runs, &others, dir, root).ok_or(WHY)?;
     if runs
         .iter()
         .chain(&others)
@@ -106,36 +95,43 @@ pub(super) fn escapes(metadata: &Value, dir: &Path, root: &Path) -> Result<Reach
                 .iter()
                 .chain(&others)
                 .any(|text| ENV_EXPRESSION.is_match(text));
-        if pasted {
+        if pasted || input_sets_commands(metadata) {
             return Err(WHY);
         }
     }
     let mut files = Vec::new();
-    for file in &reach.files {
+    for file in &reached {
         let text = std::fs::read(file)
             .ok()
             .and_then(|bytes| readable(file, &bytes))
             .ok_or(FILE)?;
-        if file_escapes(&text, dir) || (reach.moved && moved_escapes(&text)) {
+        if file_escapes(&text, dir) {
             return Err(FILE);
         }
         files.push(reach::git_path(file, root).ok_or(WHY)?);
     }
-    Ok(Reached {
-        files,
-        moved: reach.moved,
-    })
+    Ok(files)
+}
+
+/// Whether a step's `env:` sets, from an input, a variable that changes what a command runs or
+/// where it looks (`PATH`, `BASH_ENV`, `CDPATH`, `LD_PRELOAD`), the same names a plain step may
+/// not set (`strict::variable_changes_commands`).
+fn input_sets_commands(metadata: &Value) -> bool {
+    let Some(Value::Array(steps)) = metadata.pointer("/runs/steps") else {
+        return false;
+    };
+    steps
+        .iter()
+        .filter_map(|step| step.get("env")?.as_object())
+        .flatten()
+        .any(|(name, value)| {
+            INPUT.is_match(&text(value)) && crate::inputs::paths::variable_changes_commands(name)
+        })
 }
 
 /// Whether any key or string in `value` mentions the action path, in any spelling.
 pub(super) fn mentions(value: &Value) -> bool {
     MENTION.is_match(&text(value))
-}
-
-/// Whether a file the action runs in its own directory, after a placed `cd`, may carry that
-/// directory on (`MOVED_PLACE`).
-pub(super) fn moved_escapes(text: &str) -> bool {
-    MOVED_PLACE.is_match(text) || reach::EXPANSION_COMPUTED.is_match(text)
 }
 
 /// The metadata's steps' `run:` texts, and every other key and string in it.
@@ -265,54 +261,6 @@ fn collect(value: &Value, out: &mut Vec<String>) {
     }
 }
 
-/// Why an action's `runs` makes it unhashable. Only a composite or Docker action hashes: a
-/// JavaScript action's files are read by Node, whatever their names. A Docker action's
-/// `entrypoint` must be a shell, or left to the image, and the runner joins a Dockerfile `image`
-/// to the action directory without bounding it (and builds it with that directory as the
-/// context).
-pub(super) fn runs_unhashable(runs: &Value) -> Option<&'static str> {
-    let Value::Object(runs) = runs else {
-        return Some("has no `runs` mapping");
-    };
-    match runs.get("using").and_then(Value::as_str) {
-        Some("composite") => {}
-        Some("docker") => {
-            for key in ["entrypoint", "pre-entrypoint", "post-entrypoint"] {
-                let shell =
-                    |entrypoint: &str| matches!(entrypoint.rsplit('/').next(), Some("sh" | "bash"));
-                if runs
-                    .get(key)
-                    .is_some_and(|value| !value.as_str().is_some_and(shell))
-                {
-                    return Some(
-                        "sets a Docker entrypoint other than `sh` or `bash`, which may read its \
-                         files as another language",
-                    );
-                }
-            }
-        }
-        Some(using) if using.starts_with("node") => {
-            return Some("is a JavaScript action, whose files Node reads whatever their names");
-        }
-        _ => return Some("isn't a composite or Docker action"),
-    }
-    for key in ["main", "pre", "post", "image"] {
-        let Some(path) = runs.get(key) else {
-            continue;
-        };
-        let Some(path) = path.as_str() else {
-            return Some("has a `runs` path that isn't text");
-        };
-        if key == "image" && path.starts_with("docker://") {
-            continue;
-        }
-        if !inside(path) {
-            return Some("runs a file outside its directory");
-        }
-    }
-    None
-}
-
 /// Whether `path`, joined to a directory, stays inside it.
 fn inside(path: &str) -> bool {
     let mut depth = 0usize;
@@ -329,6 +277,9 @@ fn inside(path: &str) -> bool {
 
 mod position;
 mod reach;
+mod runs;
+
+pub(super) use runs::runs_unhashable;
 
 #[cfg(test)]
 mod tests;

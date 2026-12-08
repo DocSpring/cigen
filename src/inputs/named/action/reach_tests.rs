@@ -29,7 +29,7 @@ fn reached(root: &Path, steps: &str) -> Result<Vec<String>, &'static str> {
     let yaml = format!("runs:\n  using: composite\n  steps:\n{steps}");
     let metadata =
         serde_json::to_value(serde_yaml::from_str::<serde_yaml::Value>(&yaml).unwrap()).unwrap();
-    escapes(&metadata, &root.join(".github/actions/x"), root).map(|reached| reached.files)
+    escapes(&metadata, &root.join(".github/actions/x"), root)
 }
 
 fn step(run: &str) -> String {
@@ -51,25 +51,10 @@ fn the_action_path_is_the_actions_own_directory() {
         reached(root, &step("sh \"$GITHUB_ACTION_PATH/../shared/s.sh\"")),
         Ok(vec![".github/actions/shared/s.sh".to_string()])
     );
-    assert_eq!(
-        reached(root, &step("cd \"$GITHUB_ACTION_PATH\" && sh run.sh")),
-        Ok(vec![])
-    );
-    assert_eq!(
-        reached(root, &step("cd $GITHUB_ACTION_PATH; sh ../shared/s.sh")),
-        Ok(vec![".github/actions/shared/s.sh".to_string()])
-    );
-    assert_eq!(
-        reached(
-            root,
-            &step("|\n        cd ${GITHUB_ACTION_PATH}\n        sh sub/s.sh")
-        ),
-        Ok(vec![])
-    );
 }
 
 #[test]
-fn a_path_that_leaves_the_project_or_moves_again_escapes() {
+fn a_path_that_leaves_the_project_or_a_cd_escapes() {
     let root = project();
     let root = root.path();
     for run in [
@@ -85,8 +70,12 @@ fn a_path_that_leaves_the_project_or_moves_again_escapes() {
         "$GITHUB_ACTION_PATH/py",
         "cd $GITHUB_ACTION_PATH && sh \"$(dirname run.sh)/s.sh\"",
         "sh $GITHUB_ACTION_PATH/run.sh ${{ inputs.args }}",
-        // The review of #419: after a placed cd, only literal words, and a `..` only to a file
-        // a shell runs.
+        // A `cd` to the action path is never placed (round 2 of the review of #419: a script
+        // run there can build a path at run time).
+        "cd \"$GITHUB_ACTION_PATH\" && sh run.sh",
+        "cd $GITHUB_ACTION_PATH; sh ../shared/s.sh",
+        "|\n        cd ${GITHUB_ACTION_PATH}\n        sh sub/s.sh",
+        "cd $GITHUB_ACTION_PATH && make -C../shared",
         "cd $GITHUB_ACTION_PATH && sh \"$S\"",
         "cd $GITHUB_ACTION_PATH && ${{ env.CMD }}",
         "cd $GITHUB_ACTION_PATH && make -C ../shared",
@@ -107,6 +96,13 @@ fn a_path_that_leaves_the_project_or_moves_again_escapes() {
     // Outside a step's `run:`, a path out of the action isn't run, so it stays a mention.
     let env = "    - run: echo\n      shell: bash\n      env:\n        P: ${{ github.action_path }}/../shared/s.sh\n";
     assert!(reached(root, env).is_err());
+    // An input that sets a variable changing what runs or where it looks (round 2 of #419).
+    for name in ["PATH", "BASH_ENV", "CDPATH", "LD_PRELOAD", "GITHUB_ENV"] {
+        let steps = format!(
+            "    - run: sh $GITHUB_ACTION_PATH/run.sh\n      shell: bash\n      env:\n        {name}: ${{{{ inputs.x }}}}\n"
+        );
+        assert!(reached(root, &steps).is_err(), "{name}");
+    }
     // A default (`${X:-a}`) computes no path.
     assert_eq!(
         reached(root, &step("sh $GITHUB_ACTION_PATH/run.sh \"${X:-a}\"")),

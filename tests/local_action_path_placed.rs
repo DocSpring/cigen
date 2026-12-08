@@ -121,17 +121,25 @@ fn a_nested_action_has_its_own_action_path() {
     skips_and_reruns(&repo, "inner/run.sh", "other/run.sh");
 }
 
-/// A `cd` to the action path moves the rest of the text there, `..` included.
+/// A `cd` to the action path isn't placed (round 2 of the review of #419), so the job runs on
+/// every commit, an unrelated one included.
 #[test]
-fn a_cd_to_the_action_path_places_what_follows() {
+fn a_cd_to_the_action_path_always_runs() {
     let action = "runs:\n  using: composite\n  steps:\n    - run: cd \"$GITHUB_ACTION_PATH\" && sh ../shared/s.sh\n      shell: bash\n";
     let repo = repo(
         "check",
         &[
             ("check/action.yml", action),
             ("shared/s.sh", "echo reached\n"),
-            ("other/s.sh", "echo other\n"),
         ],
     );
-    skips_and_reruns(&repo, "shared/s.sh", "other/s.sh");
+    let mut sim = simulator(&repo);
+    let first = repo.commit("initial");
+    assert!(tests_ran(&sim.run(WORKFLOW, &push(&first)).unwrap()));
+    assert!(
+        ran_after(&repo, &mut sim, &|repo| {
+            repo.write("README.md", "unrelated\n");
+        }),
+        "a cd to the action path must make the job run every time"
+    );
 }
