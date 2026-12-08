@@ -56,18 +56,16 @@ pub(super) fn hash_objects(
     Ok(ids)
 }
 
+/// Every `.gitattributes`, as a pathspec.
+const ATTRIBUTES: [&str; 2] = [":(glob).gitattributes", ":(glob)**/.gitattributes"];
+
 /// Fails unless every `.gitattributes` (on disk, staged, or left out by a sparse checkout) is
 /// `HEAD`'s, so `--attr-source=HEAD` gives the attributes `git add` would use.
 pub(super) fn attributes_match_head(top: &Path) -> Result<()> {
+    untracked_attributes(top)?;
     let status = crate::git::command(top)
-        .args([
-            "diff-index",
-            "--quiet",
-            "HEAD",
-            "--",
-            ":(glob).gitattributes",
-            ":(glob)**/.gitattributes",
-        ])
+        .args(["diff-index", "--quiet", "HEAD", "--"])
+        .args(ATTRIBUTES)
         .stdin(Stdio::null())
         .status()
         .context("running git diff-index")?;
@@ -81,6 +79,29 @@ pub(super) fn attributes_match_head(top: &Path) -> Result<()> {
         .into()),
         _ => bail!("git diff-index HEAD failed"),
     }
+}
+
+/// Fails if a `.gitattributes` git doesn't track is on disk: `git add` would use it, and
+/// `--attr-source=HEAD` doesn't. One `.gitignore` leaves out (under `node_modules/`, say) applies
+/// only to ignored paths, so it's passed over.
+fn untracked_attributes(top: &Path) -> Result<()> {
+    let mut command = crate::git::command(top);
+    command
+        .args(["ls-files", "--others", "--exclude-standard", "-z", "--"])
+        .args(ATTRIBUTES);
+    let output = run(&mut command, &[], "git ls-files --others")?;
+    let Some(first) = output
+        .split(|byte| *byte == 0)
+        .find(|name| !name.is_empty())
+    else {
+        return Ok(());
+    };
+    Err(crate::tree::Unreadable::message(format!(
+        "a sparse checkout left a `.gitattributes` off the disk, and `{}` isn't tracked, so cigen \
+         can't tell which attributes `git add` would use: commit it or remove it",
+        String::from_utf8_lossy(first)
+    ))
+    .into())
 }
 
 /// Whether `--stdin-paths` reads `path` back as itself. It reads one path a line, drops a

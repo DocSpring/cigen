@@ -4,6 +4,7 @@
 //! change to one of them must make it run too.
 
 use super::files::FileHasher;
+use super::floating::FloatingPin;
 use super::job::{DerivedFile, DerivedInputs, DerivedPattern, JobHash, NeededJob};
 use super::needs;
 use super::patterns::Reach;
@@ -163,6 +164,8 @@ impl<'a, 'f> JobHasher<'a, 'f> {
             pipeline: pipeline_values.clone(),
         };
         let derived = derive::derived(config, job_id, base_dir, context)?;
+        // A file git can't give makes this job's hash a value used once (`files/unreadable.rs`).
+        let tolerated = self.files.tolerate_unreadable();
         super::derived_config::update(&mut hasher, &derived.config);
         let derived_files: Vec<std::path::PathBuf> =
             derived.files.iter().map(std::path::PathBuf::from).collect();
@@ -222,6 +225,10 @@ impl<'a, 'f> JobHasher<'a, 'f> {
         let resolved = self.mix_floating(&derived.floating, &mut hasher, &mut also_hashed);
 
         let declared = self.declared_inputs(job_id, &job.inputs, &mut hasher)?;
+        let unreadable: Vec<FloatingPin> = (self.files.stop_tolerating(tolerated).into_iter())
+            .map(FloatingPin::unhashable)
+            .collect();
+        self.mix_floating(&unreadable, &mut hasher, &mut also_hashed);
 
         // The jobs it needs as generated, its stage's included, each by its whole hash.
         let job_needs = self.needs_of(job_id)?;

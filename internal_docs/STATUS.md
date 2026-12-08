@@ -579,17 +579,26 @@ What the code does today, checked against the code in December 2026. Where cigen
   Attributes: before hashing, every `.gitattributes` the checkout left out is fetched
   (`tree::left_out_attributes`), so `check-attr` reads it from the index; one that can't be fetched fails the hash.
   `git hash-object` ignores a left-out one, so it then runs with `--attr-source=HEAD`, after `diff-index` shows every
-  `.gitattributes` is `HEAD`'s (else the hash fails). A step-named script is read through the tree with a size cap
+  `.gitattributes` is `HEAD`'s and `ls-files --others --exclude-standard` lists no untracked one (else the files are
+  unreadable). A failed fetch is split in halves down to the blobs the remote won't serve (`tree/fetch/bisect.rs`,
+  after fetching the batch's first and last blob alone tells a fetch failing for every blob apart; 32 more fetches
+  at most), so one unservable blob costs only its file. Fetches run with `maintenance.auto=false` and `gc.auto=0`. The
+  index's records are cached by the index file's size, time, inode and change time. A step-named script is read through the tree with a size cap
   (`tree::read_at_most`), so a left-out one still adds its toolchains. A file git can't give (a blob still missing, a
   loop, a link out of the repository) is a `tree::Unreadable` error, which the hasher turns into a value used once,
   so the job runs; any other failed read (git failing) fails the hash when a module asks, and makes it a value used
-  once when a step's text asks. Hashing hashes only regular files left out: a left-out link among a job's inputs
-  fails the hash, and a local action outside the sparse set whose steps use `$GITHUB_ACTION_PATH` can't be placed,
-  so the hash is a value used once; either way the job runs. Tests: `tests/tree_blobs.rs` (a blobless clone hashes
+  once when a step's text asks. File hashing raises `Unreadable` too (a left-out link among a job's inputs, which it
+  can't follow off the disk; attributes it can't pin down), and the job hasher, alone, tolerates it while it hashes a
+  job's files (`hashing/files/unreadable.rs`): each such file digests to a placeholder and its reason goes into the
+  job's hash as an unhashable pin, a value used once. Every other caller of file hashing (replay, `cigen hash
+--pattern`) still gets the error. A local action outside the sparse set whose steps use `$GITHUB_ACTION_PATH` can't
+  be placed, so the hash is a value used once; either way the job runs. Tests: `tests/tree_blobs.rs` (a blobless clone hashes
   as a full checkout and fetches only the blob it reads; a full sparse clone reads without the network; a left-out
   file changing between commits moves the hash; a fetch that can't succeed makes the hash a value used once;
   promisor rules; links and a loop), `tests/tree_blobs_review.rs` (a left-out script's toolchains, a left-out
-  `.gitattributes` eol change, kept links to left-out targets, a 200-member workspace in one fetch) and
+  `.gitattributes` eol change, kept links to left-out targets, a 200-member workspace in one fetch),
+  `tests/tree_blobs_followup.rs` (an untracked `.gitattributes` beside a left-out one, and a left-out link among the
+  inputs, each make the job run) and
   `tests/tree_blobs_token.rs` (a fake git: the token only in the environment, scoped to the exact URL, after any
   existing `GIT_CONFIG_COUNT` entries, redirects off, git's credentials tried first, never sent to a non-https
   remote, never in `.git/config`; every git call has `GIT_NO_LAZY_FETCH=1` and no token variable).
