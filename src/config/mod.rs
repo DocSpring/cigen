@@ -6,6 +6,7 @@ mod artifacts;
 mod code;
 mod error;
 pub mod flags;
+mod inline_commands;
 mod input_matches;
 mod layout;
 mod lower;

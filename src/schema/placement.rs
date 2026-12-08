@@ -55,27 +55,12 @@ pub fn placements(job: &Job) -> BTreeMap<&str, usize> {
 
 /// Every problem with the config's `- modules:` steps.
 pub fn validate(config: &CigenConfig) -> Vec<ConfigError> {
+    // A command's `- modules:` steps are in its jobs by now (`config::inline_commands`).
     let mut errors = Vec::new();
-    for (name, command) in &config.commands {
-        if command.steps.iter().any(is_marker) {
-            errors.push(
-                ConfigError::new(
-                    ErrorCode::ModulePlacement,
-                    format!("command `{name}` has a `- modules:` step"),
-                )
-                .at(&["commands", name, "steps"])
-                .suggest("Put `- modules:` in the steps of a job that lists the modules, not in a command."),
-            );
-        }
-    }
     for (job_id, job) in &config.jobs {
         validate_job(job_id, job, &mut errors);
     }
     errors
-}
-
-fn is_marker(step: &Step) -> bool {
-    matches!(step, Step::Modules { .. })
 }
 
 fn validate_job(job_id: &str, job: &Job, errors: &mut Vec<ConfigError>) {
