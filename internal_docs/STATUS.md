@@ -1513,9 +1513,11 @@ What the code does today, checked against the code in December 2026. Where cigen
    option is a subcommand on its own table, matched exactly, and no word is `exec`, `run`, `x` or `dlx`, so `npm exe`,
    `bundle e`, `pnpm --silent exec` and `corepack pnpm exec` count, and a build tool's words are targets:
    `strict/wrapped/managers.rs`, which also refuses `cmake -E` but for commands that run nothing, go's `-exec`,
-   `-toolexec` and `-vettool`, cargo's `--config`, `gh alias set --shell`, maven's `exec:` goals, apt's `-c` and an `-o`
-   outside a short list, npm's `--script-shell` and `--node-options`, helm's `--post-renderer` and pacman's `--hookdir`,
-   while `bun exec` is read as a shell's text; a function named like a writer is checked as the writer too, and
+   `-toolexec` and `-vettool`, cargo's `--config`, a gh shell alias (`--shell`, an expansion starting `!`,
+   `gh alias import`), maven's `exec:` goals, apt's `-c` and an `-o` outside a short list in any case (`--Option`),
+   npm's `--script-shell`, `--node-options`, `--userconfig` and `--globalconfig`, abbreviated too (`--node-opt=`), and
+   `npm config set` of a key outside a short list, helm's `--post-renderer` and pacman's `--hookdir`, while `bun exec`
+   is read as a shell's text; a function named like a writer is checked as the writer too, and
    functions defined in nested text stay there), and for text another shell runs (`sh -c`, `flock -c`, `script -c`,
    `--command=`, a command substitution in any word, a `for` list or a `case` word included), which the same grammar
    reads as a script of its
@@ -1863,7 +1865,8 @@ What the code does today, checked against the code in December 2026. Where cigen
     needs). It runs on every push, as `cigen replay` counts it. `GITHUB_ARTIFACT_FROM_SKIPPING_JOB` warns. Let the
     planner plan the producer, or name it in `needs`.
 52. The strict reader refuses a variable that names a config directory or module in the checkout only for the variables
-    it lists (`XDG_CONFIG_HOME`, `PYTEST_PLUGINS`, `NPM_CONFIG_*` and the rest in `strict/wrappers.rs`): one it doesn't
+    it lists (`XDG_CONFIG_HOME`, `PYTEST_PLUGINS`, `NPM_CONFIG_USERCONFIG`, `NPM_CONFIG_GLOBALCONFIG` and the rest in
+    `strict/wrappers/kinds.rs`, which refuses any other `NPM_CONFIG_*` outside a short list): one it doesn't
     list may still point a program at a committed directory, which it reads without cigen hashing it. Refusing any
     value that starts with a tracked path needs the file list, which the strict reader doesn't have. The other way,
     some common settings make a job always run though they run nothing from the checkout:
@@ -1873,7 +1876,8 @@ What the code does today, checked against the code in December 2026. Where cigen
     Reading a script stays best-effort, and the declared `inputs` are the contract. Routes still open in the write
     rules: a package manager is trusted with a subcommand on its table in `strict/wrapped/managers.rs`, and its
     configuration may still run a program (an `.npmrc`'s `script-shell`, a `bunfig.toml` preload, a kubeconfig's
-    `exec`), as a build tool's words are targets in files cigen hashes; a program that runs a command line given as one
+    `exec`), as a build tool's words are targets in files the job declares; a program that runs a command line given as
+    one
     word (`hyperfine '…'`, `watch '…'`, `tmux new '…'`, `nix-shell --run '…'`) and
     `python -m pkg.mod` running a module from the checkout aren't read; a build tool outside the list after a write
     (`npm run`, `cargo`, `meson`, `scons`) isn't refused (all three in #404); a program written in a file the step names
