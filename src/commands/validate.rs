@@ -23,6 +23,10 @@ pub struct ValidateArgs {
     /// Output format
     #[arg(long, value_enum, default_value_t = OutputFormat::Text)]
     pub format: OutputFormat,
+
+    /// Fail when there's a warning, too: an input that matches no file, say
+    #[arg(long)]
+    pub strict: bool,
 }
 
 #[derive(Serialize)]
@@ -138,6 +142,14 @@ pub fn validate_command(args: ValidateArgs) -> Result<bool> {
                         }),
                 )
                 .chain(
+                    cigen::config::unmatched_inputs::warnings(config, root)
+                        .into_iter()
+                        .map(|message| cigen::report::Warning {
+                            code: cigen::config::unmatched_inputs::CODE.to_string(),
+                            message,
+                        }),
+                )
+                .chain(
                     config
                         .unused_templates
                         .iter()
@@ -159,28 +171,38 @@ pub fn validate_command(args: ValidateArgs) -> Result<bool> {
         warnings.push(hint);
     }
     let result = result.map(|(_, config, _)| (config.jobs.len(), config.workflows.len()));
+    // `--strict` fails a config that loads but has a warning.
+    let strict_failure = args.strict && result.is_ok() && !warnings.is_empty();
     match args.format {
         OutputFormat::Json => {
             let none = ConfigErrors(Vec::new());
             print_json(&Report {
-                valid: result.is_ok(),
+                valid: result.is_ok() && !strict_failure,
                 config: path.as_deref().ok(),
                 errors: result.as_ref().err().unwrap_or(&none),
                 warnings: &warnings,
             })?;
-            Ok(result.is_ok())
+            Ok(result.is_ok() && !strict_failure)
         }
         OutputFormat::Text => {
             let (jobs, workflows) = result?;
             let path = path.expect("the config loaded, so it was found");
-            println!(
-                "{} is valid: {jobs} job(s) in {workflows} workflow(s).",
-                path.display()
-            );
+            if !strict_failure {
+                println!(
+                    "{} is valid: {jobs} job(s) in {workflows} workflow(s).",
+                    path.display()
+                );
+            }
             for warning in &warnings {
                 eprintln!("warning: {}", warning.message);
             }
-            Ok(true)
+            if strict_failure {
+                eprintln!(
+                    "error: {} warning(s), and --strict fails on any warning",
+                    warnings.len()
+                );
+            }
+            Ok(!strict_failure)
         }
     }
 }
