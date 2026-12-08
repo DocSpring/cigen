@@ -170,13 +170,16 @@ changes no hash and no skip.
 
 Installs the Rust toolchain your project pins, adds components and targets, and caches cargo's downloads and `target/`.
 
-| Parameter    | Default                                                             | Meaning                                                                   |
-| ------------ | ------------------------------------------------------------------- | ------------------------------------------------------------------------- |
-| `toolchain`  | what `rust-toolchain.toml` or `rust-toolchain` names, else `stable` | a channel or version; setting it when a toolchain file exists is an error |
-| `components` | `[]`                                                                | components to add, such as `[clippy, rustfmt]`                            |
-| `targets`    | `[]`                                                                | targets to add, such as `[x86_64-unknown-linux-musl]`                     |
-| `cache`      | `true`                                                              | cache the cargo registry, git dependencies and `target/`                  |
-| `path`       | `.`                                                                 | the workspace root, where `Cargo.toml` and `Cargo.lock` are               |
+| Parameter    | Default                                                             | Meaning                                                                                    |
+| ------------ | ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| `toolchain`  | what `rust-toolchain.toml` or `rust-toolchain` names, else `stable` | a channel or version; with a toolchain file, this job uses it instead (`RUSTUP_TOOLCHAIN`) |
+| `components` | `[]`                                                                | components to add, such as `[clippy, rustfmt]`                                             |
+| `targets`    | `[]`                                                                | targets to add, such as `[x86_64-unknown-linux-musl]`                                      |
+| `cache`      | `true`                                                              | cache the cargo registry, git dependencies and `target/`                                   |
+| `path`       | `.`                                                                 | the workspace root, where `Cargo.toml` and `Cargo.lock` are                                |
+
+A job's `toolchain:` beside a toolchain file wins for that job (unreleased, on main): the install step sets
+`RUSTUP_TOOLCHAIN`, which rustup reads before the file, so a nightly `cargo fmt` job can sit beside a pinned stable.
 
 It installs with `rustup`, which GitHub's runners and the Rust images ship. On GitHub Actions it caches with
 `Swatinem/rust-cache`, pinned to a commit; on CircleCI with `restore_cache` and `save_cache`, keyed by the
