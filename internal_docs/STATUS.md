@@ -27,8 +27,8 @@ What the code does today, checked against the code in December 2026. Where cigen
   excludes remove nothing gets a `validate_base_dir` hint naming that command; it warns about a job's include input
   that matches no file (`input_matches_nothing`, #449, `src/config/unmatched_inputs.rs`,
   `tests/validate_unmatched_inputs.rs`): a path, with a tracked file of the same name (`**/<name>`) as "did you mean",
-  and a glob only when its fixed folder doesn't exist; a file or folder on disk that git doesn't track yet
-  isn't warned about; only
+  and a glob only when its fixed folder doesn't exist; a file or folder git doesn't track yet but doesn't
+  ignore isn't warned about (`cigen::tree`), and an ignored one doesn't count; only
   `validate` lists it; `--strict` fails a config that loads with any warning (`valid: false`); `--format json` prints
   `{valid, config, errors: [{code, file, line, path, message, suggestion}]}` on stdout. Every command prints config errors
   the same way (`src/commands/report.rs`); one run with `--format json` (`generate --format json` included) prints a
