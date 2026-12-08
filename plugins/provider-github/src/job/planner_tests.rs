@@ -1,6 +1,7 @@
 //! How the planner treats a job by its runner: a Windows job, or one whose runner cigen can't
 //! resolve, checks its own pass instead of being planned.
 use super::*;
+use crate::planner::PLAN_JOB;
 
 /// In a `skip: planner` workflow a Windows job is left to check its own pass, exactly as a
 /// `skip: in_job` job is: the same `needs`, `if`, steps and outputs, the same `--always` and

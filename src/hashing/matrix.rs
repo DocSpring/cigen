@@ -105,6 +105,17 @@ pub(super) fn instance_digest(
     bail!("`{instance_name}` is neither a job nor an instance of a `matrix:` job")
 }
 
+/// The hash of a GitHub matrix job as one unit, all its entries together: `digest` (the job,
+/// its `strategy` block as written and its needs) marked as a unit, so it never equals the hash
+/// of any one entry, or of a job with the same digest and no matrix. The planner looks the
+/// matrix's pass up under it, and the gate records it only when every entry succeeded.
+pub fn unit_hash(digest: &[u8]) -> Vec<u8> {
+    let mut hasher = Sha256::new();
+    hasher.update(digest);
+    hasher.update(b"\0matrix-unit\0");
+    hasher.finalize().to_vec()
+}
+
 /// `digest` with the matrix entry mixed in. The entry is JSON, compared with its keys sorted, so
 /// the same entry gives the same hash however GitHub orders it.
 pub(super) fn with_matrix_entry(digest: &[u8], entry: &str) -> Result<Vec<u8>> {
