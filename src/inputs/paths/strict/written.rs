@@ -16,16 +16,13 @@ use super::expansions;
 use super::lex::{Redirect, Word};
 use super::programs::runner_file;
 use super::{Parser, Refusal};
+use crate::inputs::paths::strict::why::Why;
 
 /// Why a command after a write that isn't [`harmless`] is refused.
-pub(super) const WRITE: &str = "a command after a write to a file a program may read (anything but a log or report in the project)";
+pub(super) const WRITE: Why = Why::AfterWrite;
 
 /// Programs that read build files cigen doesn't, which can include any other file.
 const BUILD_TOOLS: &[&str] = &["make", "gmake", "cmake", "ninja", "just", "task", "rake"];
-
-/// Why a build tool after a write is refused.
-pub(super) const BUILT: &str =
-    "a build tool after a write: a committed build file may include what the step wrote";
 
 /// Extensions of files no program reads to decide what to run: logs, reports and data.
 const DATA_EXTENSIONS: &[&str] = &[
@@ -109,12 +106,15 @@ fn sort_outputs(args: &[Word]) -> Vec<(&Word, &str)> {
 }
 
 impl Parser<'_> {
-    /// Keeps the files `redirects` write and, for `tee`, its arguments.
+    /// Keeps the files `redirects` write and, for `tee`, its arguments. `printed` is what the
+    /// command prints when cigen saw all of it, which goes into its redirections; `tee` writes
+    /// what the pipe hands it.
     pub(super) fn record_written(
         &mut self,
         name: Option<&str>,
         args: &[Word],
         redirects: &[Redirect],
+        printed: Option<&str>,
     ) {
         let tee = (if name == Some("tee") { args } else { &[] })
             .iter()
@@ -134,29 +134,34 @@ impl Parser<'_> {
                 .collect(),
             _ => Vec::new(),
         };
-        // A descriptor (`>&2`) has no target.
-        let targets: Vec<(&Word, &str)> = (redirects.iter().filter(|r| r.writes))
+        // A descriptor (`>&2`) has no target. Each target comes with what goes into it, when
+        // cigen saw all of it.
+        let piped = self.piped.clone();
+        let targets: Vec<(&Word, &str, Option<&str>)> = (redirects.iter().filter(|r| r.writes))
             .filter(|r| !r.target.text.is_empty())
-            .map(|r| (&r.target, r.target.text.as_str()))
-            .chain(tee.map(|word| (word, word.text.as_str())))
-            .chain(dd)
-            .chain(filter)
+            .map(|r| (&r.target, r.target.text.as_str(), printed))
+            .chain(tee.map(|word| (word, word.text.as_str(), piped.as_deref())))
+            .chain(dd.into_iter().map(|(word, text)| (word, text, None)))
+            .chain(filter.into_iter().map(|(word, text)| (word, text, None)))
             .collect();
         // A target in the workspace (`"$GITHUB_WORKSPACE/summary.log"`) is a file cigen can name.
-        let targets: Vec<(&Word, Option<String>)> = targets
+        let targets: Vec<(&Word, Option<String>, Option<&str>)> = targets
             .into_iter()
-            .map(|(word, text)| (word, self.named(word, text)))
+            .map(|(word, text, content)| (word, self.named(word, text), content))
             .collect();
         if self.unseen_write.is_none() {
-            self.unseen_write = targets.iter().find_map(|(word, path)| match path {
+            self.unseen_write = targets.iter().find_map(|(word, path, content)| match path {
                 _ if runner_target(word) => None,
+                Some(path) if path.starts_with("/etc/") => {
+                    (!super::system::harmless(path, *content)).then_some(WRITE)
+                }
                 Some(path) if harmless(path) => None,
                 _ => Some(WRITE),
             });
         }
         let written = targets
             .into_iter()
-            .filter_map(|(_, path)| path)
+            .filter_map(|(_, path, _)| path)
             .filter(|path| !path.is_empty() && !super::targets::device(path))
             .map(|path| file_name(&path).to_string())
             .filter(|name| !name.is_empty() && !matches!(name.as_str(), "." | ".."));
@@ -188,7 +193,7 @@ impl Parser<'_> {
             .chain(redirects.iter().map(|r| &r.target))
             .any(substitutes)
         {
-            return Err(("a command substitution after a write", at));
+            return Err((Why::SubstitutionAfterWrite, at));
         }
         Ok(())
     }
@@ -219,17 +224,14 @@ impl Parser<'_> {
                 !runner_target(word) && !named.is_some_and(|path| harmless(&path))
             });
         if writes {
-            return Err((
-                "a write while a command sent to the background may still run (add `wait` first)",
-                at,
-            ));
+            return Err((Why::BackgroundWrite, at));
         }
         Ok(())
     }
 
     /// The write cigen can't follow that keeps the command `name` from coming after it: any
     /// command but one that only reads or prints.
-    pub(super) fn after_unseen_write(&self, name: &str) -> Option<&'static str> {
+    pub(super) fn after_unseen_write(&self, name: &str) -> Option<Why> {
         self.unseen_write
             .filter(|_| !expansions::reads_without_running(name))
     }
@@ -278,7 +280,7 @@ impl Parser<'_> {
             return Err((why, at));
         }
         if self.builds_after_write(program) {
-            return Err((BUILT, at));
+            return Err((Why::BuildAfterWrite, at));
         }
         Ok(())
     }

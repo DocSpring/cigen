@@ -268,8 +268,10 @@ file an inline `python -c` or `awk` program opens), list it.
 - A committed symbolic link named like a log (`ci.log` pointing at `Makefile`) lets a step write through it to a file
   a program reads, and cigen takes the write for a log.
 - A job whose steps may change directory in a way cigen can't follow exactly always runs, and `cigen generate` warns
-  about it: a script there could be any file. A step is placed only if a small strict grammar reads all of its script,
-  as the shell will (continued lines joined; on CircleCI, `\<<` as `<<`; a template such as
+  about it: a script there could be any file. The warning names what the grammar refused, the line, and a spelling it
+  reads instead (unreleased, on main), most often a script file the step runs by name (`bash ci/step.sh`), which cigen
+  hashes. A step is placed only if a small strict grammar reads all of its script, as the shell will (continued lines
+  joined; on CircleCI, `\<<` as `<<`; a template such as
   `<< pipeline.parameters.x >>` as a variable). The grammar is an allow-list: plain commands and literal words, single
   quotes, double quotes with the escapes `\"`, `\\`, `\$` and `` \` ``, `$NAME`, `$( )` and defaults that only read
   (`${NAME:-word}`) in arguments, `;`, `&&`, `||`, comments, pipes, `if`, `!` before a command that doesn't move (where
@@ -346,9 +348,22 @@ file an inline `python -c` or `awk` program opens), list it.
   counts as `--template`, `ls-remote --exec` as `--upload-pack`, and each `git config` option is read against git's own
   list with the value it takes (`--comm get` is `--comment get`): one not on it is refused (unreleased, on main). A
   write while a command sent to the background may still run is refused (add `wait` first) unless it's to a log or
-  report. A loop or a function that writes a file is read again with that
-  write known, as
-  its next pass runs after it, and a function defined before a write can't be called after it.
+  report. A loop or a function that writes a file is read again with that write known, as its next pass runs after it,
+  and a function defined before a write can't be called after it. These forms run nothing, and are read (unreleased, on
+  main). A backslash in double quotes before any character but `"`, `\`, `$`, a backtick or a newline stands for itself,
+  as in bash (`printf "a\tb\n"`). A brace group of literal alternatives expands to its words
+  (`--exclude={"*.br","*.gz"}`), but a word it makes counts as a value cigen can't see wherever it may name a script:
+  it's read in a command that runs nothing, as a pattern option's value or among `tar`'s files. A quoted glob is read as
+  the value of an option that takes a pattern (`tar --exclude='*.br'`, `rsync --exclude`, `grep --include`,
+  `find -name`), and so is a glob among `tar`'s files that starts with a project path (`public/packs*`). A write to a
+  system file outside the checkout leaves the commands after it read when the file can't make a program run a project
+  file: `/etc/hosts` and `/etc/apt/preferences.d/*` with any content, and `/etc/apt/apt.conf.d/*`,
+  `/etc/apt/sources.list.d/*.list`, `/etc/apt/apt-mirrors.txt` and `/etc/docker/daemon.json` when cigen sees all their
+  content (`printf` or `echo` of literal words into a redirection, or piped into `tee` or `sudo tee`) and every line of
+  it is on an allow-list. In apt's files that's a few settings such as `Acquire::Retries` (never `DPkg::Post-Invoke` or
+  `Dir::Bin::*`), and `deb` lines and mirrors with an `http` or `https` URL whose host is a domain name (no `[…]`
+  options, `file:`, `localhost` or address). In daemon.json it's `registry-mirrors`, `log-driver`, `log-opts`, `dns` and
+  a few more (never `runtimes`).
   Anything outside the allow-list makes the job always run: a here-doc or a
   here-string (their text isn't read), a carriage return or any whitespace but spaces, tabs and newlines, an arithmetic
   command or expansion (`$[ ]` too), a value cigen can't see where it may name a script (below), a command substitution

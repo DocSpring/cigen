@@ -18,6 +18,7 @@ mod systems;
 
 use super::super::Refusal;
 use super::super::lex::Word;
+use crate::inputs::paths::strict::why::Why;
 
 /// What a manager with its arguments does.
 pub(super) enum Read<'a> {
@@ -63,9 +64,6 @@ const APT_SETTINGS: &[&str] = &[
     "Dpkg::Options::=--force-",
     "Dpkg::Options::=\"--force-",
 ];
-
-/// Why an option that runs a program is refused.
-const RUNS: &str = "a package manager's or build tool's option that runs a program";
 
 fn listed(list: &str, name: &str) -> bool {
     list.split_whitespace().any(|item| item == name)
@@ -142,7 +140,7 @@ fn refuse(program: &str, args: &[Word], at: usize) -> Result<(), Refusal> {
             let commands = texts.windows(2).filter(|pair| pair[0] == "-E");
             let mut commands = commands.map(|pair| pair[1]);
             if commands.any(|command| !listed(CMAKE_E, command)) || texts.last() == Some(&"-E") {
-                return Err(("a `cmake -E` command cigen doesn't read", at));
+                return Err((Why::CmakeCommand, at));
             }
             false
         }
@@ -168,7 +166,7 @@ fn refuse(program: &str, args: &[Word], at: usize) -> Result<(), Refusal> {
         _ => false,
     };
     if refused {
-        return Err((RUNS, at));
+        return Err((Why::ManagerOptionRuns, at));
     }
     Ok(())
 }

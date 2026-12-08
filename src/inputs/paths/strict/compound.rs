@@ -7,6 +7,7 @@ use super::checks::{REFUSED, check_words};
 use super::lex::Word;
 use super::programs;
 use super::{Frame, Kind, Move, Parser, Refusal, Stage};
+use crate::inputs::paths::strict::why::Why;
 
 /// Names a function may not take: calling one would look like a builtin cigen reads.
 const RESERVED_NAMES: &[&str] = &[
@@ -59,21 +60,21 @@ impl Parser<'_> {
         let reserved = RESERVED_NAMES.contains(&name.text.as_str())
             || REFUSED.iter().any(|(word, _)| *word == name.text);
         if !name.literal || reserved {
-            return Err(("a function cigen can't read", at));
+            return Err((Why::Function, at));
         }
         // A function named like a command cigen trusts (`cat() { xargs sh; }`, `xargs() { sh; }`)
         // would run in its place.
         if programs::trusted(&name.text) {
-            return Err(("a function named like a command cigen trusts", at));
+            return Err((Why::FunctionNamedTrusted, at));
         }
         self.index += 1;
         if self.peek() != Some(&Kind::Op(")")) {
-            return Err(("a function cigen can't read", at));
+            return Err((Why::Function, at));
         }
         self.index += 1;
         self.skip_newlines();
         if self.peek() != Some(&Kind::Op("{")) {
-            return Err(("a function whose body isn't a `{ }` group", at));
+            return Err((Why::FunctionBody, at));
         }
         let start = self.moves.len();
         // A function may run more than once, and after any write the step makes later: it's
@@ -106,10 +107,7 @@ impl Parser<'_> {
             )
         });
         if moves_or_sets {
-            return Err((
-                "a change of directory or `set` inside a loop, `case`, group or function",
-                at,
-            ));
+            return Err((Why::MoveInLoop, at));
         }
         self.moves.truncate(start);
         self.moves.push(Move::Command);
@@ -117,7 +115,7 @@ impl Parser<'_> {
     }
 
     /// Expects the keyword `word` after a separator, and steps past it.
-    fn expect(&mut self, word: &str, what: &'static str) -> Result<(), Refusal> {
+    fn expect(&mut self, word: &str, what: Why) -> Result<(), Refusal> {
         let separated = matches!(self.moves.last(), Some(Move::End));
         if self.keyword() != Some(word) || !separated {
             return Err((what, self.at()));
@@ -130,9 +128,9 @@ impl Parser<'_> {
     fn while_loop(&mut self) -> Result<(), Refusal> {
         self.index += 1;
         self.list()?;
-        self.expect("do", "a loop cigen can't read")?;
+        self.expect("do", Why::Loop)?;
         self.list()?;
-        self.expect("done", "a loop cigen can't read")
+        self.expect("done", Why::Loop)
     }
 
     /// `for NAME [in WORDS…]; do LIST; done`.
@@ -141,7 +139,7 @@ impl Parser<'_> {
         self.index += 1;
         let name = match self.peek() {
             Some(Kind::Word(word)) if word.literal => word.clone(),
-            _ => return Err(("a loop cigen can't read", at)),
+            _ => return Err((Why::Loop, at)),
         };
         self.index += 1;
         let mut words = vec![name];
@@ -157,13 +155,13 @@ impl Parser<'_> {
         match self.peek() {
             Some(Kind::Op(";") | Kind::Newline) => self.index += 1,
             _ if self.keyword() == Some("do") => {}
-            _ => return Err(("a loop cigen can't read", at)),
+            _ => return Err((Why::Loop, at)),
         }
         self.skip_newlines();
         self.moves.push(Move::End);
-        self.expect("do", "a loop cigen can't read")?;
+        self.expect("do", Why::Loop)?;
         self.list()?;
-        self.expect("done", "a loop cigen can't read")
+        self.expect("done", Why::Loop)
     }
 
     /// `case WORD in [(]PATTERN[|PATTERN]…) LIST ;; … esac`.
@@ -171,7 +169,7 @@ impl Parser<'_> {
         let at = self.at();
         self.index += 1;
         let Some(Kind::Word(subject)) = self.peek().cloned() else {
-            return Err(("a `case` cigen can't read", at));
+            return Err((Why::Case, at));
         };
         check_words(std::slice::from_ref(&subject), &[], at, &|text| {
             self.rules.rooted(text)
@@ -180,7 +178,7 @@ impl Parser<'_> {
         self.index += 1;
         self.skip_newlines();
         if self.keyword() != Some("in") {
-            return Err(("a `case` cigen can't read", at));
+            return Err((Why::Case, at));
         }
         self.index += 1;
         loop {
@@ -194,7 +192,7 @@ impl Parser<'_> {
             }
             loop {
                 let Some(Kind::Word(pattern)) = self.peek().cloned() else {
-                    return Err(("a `case` pattern cigen can't read", self.at()));
+                    return Err((Why::CasePattern, self.at()));
                 };
                 check_words(&[pattern], &[], at, &|text| self.rules.rooted(text))?;
                 self.index += 1;
@@ -204,7 +202,7 @@ impl Parser<'_> {
                 self.index += 1;
             }
             if self.peek() != Some(&Kind::Op(")")) {
-                return Err(("a `case` pattern cigen can't read", self.at()));
+                return Err((Why::CasePattern, self.at()));
             }
             self.index += 1;
             self.list()?;
@@ -214,7 +212,7 @@ impl Parser<'_> {
                     self.moves.push(Move::End);
                 }
                 _ if self.keyword() == Some("esac") => {}
-                _ => return Err(("a `case` cigen can't read", self.at())),
+                _ => return Err((Why::Case, self.at())),
             }
         }
     }
@@ -225,7 +223,7 @@ impl Parser<'_> {
         self.index += 1;
         self.list()?;
         if self.peek() != Some(&Kind::Op("}")) {
-            return Err(("a `{ }` group that never ends", at));
+            return Err((Why::GroupNeverEnds, at));
         }
         self.index += 1;
         Ok(())
@@ -259,7 +257,7 @@ impl Parser<'_> {
                     self.frames.pop();
                     return self.redirections();
                 }
-                _ => return Err(("an `if` cigen can't read", at)),
+                _ => return Err((Why::If, at)),
             }
             self.index += 1;
         }

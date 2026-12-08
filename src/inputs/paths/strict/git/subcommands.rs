@@ -7,6 +7,7 @@
 
 use super::Word;
 use super::{Refusal, check_git_key};
+use crate::inputs::paths::strict::why::Why;
 
 /// Subcommands that run no program named in their arguments, once [`check`] has read their
 /// options. Any other (`difftool`, `filter-branch`, `send-email`, an alias, a `git-*` program on
@@ -95,9 +96,6 @@ const SUBCOMMANDS: &[&str] = &[
     "write-tree",
 ];
 
-/// Why a subcommand or option that runs a program is refused.
-const RUNS: &str = "a git subcommand or option that runs a program or installs hooks (`--template`, `--upload-pack`, `rebase -x`)";
-
 /// Whether the long option `text` (`--name` or `--name=value`) is `option`, or a prefix of it
 /// that git would take for it.
 fn names(text: &str, option: &str) -> bool {
@@ -115,7 +113,7 @@ fn cluster(text: &str) -> Option<&str> {
 /// a program.
 pub(super) fn check(subcommand: &str, args: &[Word], at: usize) -> Result<(), Refusal> {
     if !SUBCOMMANDS.contains(&subcommand) {
-        return Err(("a git subcommand cigen doesn't read", at));
+        return Err((Why::GitSubcommand, at));
     }
     let refused = |long: &[&str], short: &str| {
         args.iter().map(|word| word.text.as_str()).any(|text| {
@@ -133,7 +131,7 @@ pub(super) fn check(subcommand: &str, args: &[Word], at: usize) -> Result<(), Re
         _ => false,
     };
     if runs {
-        return Err((RUNS, at));
+        return Err((Why::GitOptionRuns, at));
     }
     if matches!(
         subcommand,
@@ -169,7 +167,7 @@ fn repository(subcommand: &str, args: &[Word], at: usize) -> Result<(), Refusal>
         }
         // `--exec` is `ls-remote`'s and `fetch`'s old name for `--upload-pack`.
         if names(text, "--template") || names(text, "--upload-pack") || names(text, "--exec") {
-            return Err((RUNS, at));
+            return Err((Why::GitOptionRuns, at));
         }
         if subcommand != "clone" {
             continue;
@@ -191,7 +189,7 @@ fn repository(subcommand: &str, args: &[Word], at: usize) -> Result<(), Refusal>
             } else if letters.contains(['c', 'u']) {
                 // `-u` is `--upload-pack`; a cluster ending in `-c` takes a key cigen won't place
                 // (`-qc key=value`).
-                return Err((RUNS, at));
+                return Err((Why::GitCluster, at));
             }
         }
     }

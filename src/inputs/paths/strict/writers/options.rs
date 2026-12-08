@@ -5,9 +5,7 @@
 
 use super::Refusal;
 use super::Word;
-
-/// Why such an option is refused.
-const RUNS: &str = "an option cigen doesn't read, which may run a program (`tar --to-command`, `rsync -e`, `ssh -o ProxyCommand`)";
+use crate::inputs::paths::strict::why::Why;
 
 /// tar's short options that take no value, and those that take one.
 const TAR_SHORT: (&str, &str) = ("AcdrtuxvzjJaZpkOmhWSPlBiswUGM", "fCTXHbgNKVL");
@@ -140,7 +138,11 @@ pub(super) fn check(program: &str, args: &[Word], at: usize) -> Result<(), Refus
         "ssh" | "scp" | "sftp" => ssh(&texts, program),
         _ => true,
     };
-    if fine { Ok(()) } else { Err((RUNS, at)) }
+    if fine {
+        Ok(())
+    } else {
+        Err((Why::OptionRuns, at))
+    }
 }
 
 /// Whether tar's options run nothing: each long one is on [`TAR_LONG`], each letter of a cluster

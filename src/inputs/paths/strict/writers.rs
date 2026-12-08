@@ -15,6 +15,7 @@ use super::inline::{Inline, inline};
 use super::lex::{Redirect, Word};
 use super::written::in_config_directory;
 use super::{Parser, Refusal, programs, unwrap};
+use crate::inputs::paths::strict::why::Why;
 
 /// Programs that write files they name.
 const WRITERS: &[&str] = &[
@@ -32,11 +33,10 @@ const COMPRESSORS: &[&str] = &[
 const FIND_WRITES: &[&str] = &["-fprint", "-fprint0", "-fprintf", "-fls"];
 
 /// Why a command after one of [`WRITERS`] is refused.
-const WROTE: &str = "a command after a copy, link, move, download or extracted archive";
+const WROTE: Why = Why::AfterCopy;
 
 /// Why a command after an inline program is refused.
-const INLINE: &str =
-    "a command after an inline program that writes a file (`sed -i`, `awk` with a `>`)";
+const INLINE: Why = Why::AfterInline;
 
 impl Parser<'_> {
     /// Checks the command `name` with `args` for a write it makes itself, and keeps the step
@@ -86,10 +86,7 @@ impl Parser<'_> {
             name if name.starts_with("python") && extracts_with_python(args) => Some(WROTE),
             name => match inline(name, args) {
                 Some(Inline::Runs) => {
-                    return Err((
-                        "an inline program, which may run a script cigen can't see (move it into a script file the step names)",
-                        at,
-                    ));
+                    return Err((Why::Inline, at));
                 }
                 Some(Inline::Writes) => Some(INLINE),
                 Some(Inline::Filter) | None => None,
@@ -99,20 +96,14 @@ impl Parser<'_> {
             return Ok(());
         };
         if self.background {
-            return Err((
-                "a write while a command sent to the background may still run (add `wait` first)",
-                at,
-            ));
+            return Err((Why::BackgroundWrite, at));
         }
         if args
             .iter()
             .filter(|word| !word.text.starts_with('-'))
             .any(|word| in_config_directory(&self.rules.rooted(&word.text)))
         {
-            return Err((
-                "a copy, link, move or edit in a directory that configures a program (`.git`, `.cargo`)",
-                at,
-            ));
+            return Err((Why::ConfigDirectory, at));
         }
         if self.unseen_write.is_none() {
             self.unseen_write = Some(why);
@@ -129,8 +120,7 @@ impl Parser<'_> {
         redirects: &[Redirect],
         at: usize,
     ) -> Result<(), Refusal> {
-        let (program, given) =
-            unwrap::unwrapped(name, rest).ok_or(("a wrapper's option cigen doesn't read", at))?;
+        let (program, given) = unwrap::unwrapped(name, rest).ok_or((Why::WrapperOption, at))?;
         self.check_background_write(Some(program), given, redirects, at)?;
         // A function named like a writer (`install() { … }`) may not exist where it's called: it
         // may have been defined in a branch not taken or a subshell, or unset. Its body is read
@@ -140,7 +130,16 @@ impl Parser<'_> {
         if program != name {
             self.check_after_write(program, at)?;
         }
-        self.record_written(Some(program), given, redirects);
+        let printed = if self.windows {
+            None
+        } else {
+            super::system::printed(program, given)
+        };
+        self.record_written(Some(program), given, redirects, printed.as_deref());
+        // What it prints goes down a pipe unless a redirection takes it.
+        self.printed = printed
+            .filter(|_| !redirects.iter().any(|r| r.writes))
+            .map(|text| (self.index, text));
         self.record_shell_text(name, rest, at)
     }
 
@@ -199,10 +198,12 @@ impl Parser<'_> {
             path_values: std::mem::take(&mut self.path_values),
             background: self.background,
             exported: std::mem::take(&mut self.exported),
+            printed: None,
+            piped: None,
         };
         let read = nested.list().and_then(|()| {
             if nested.index < nested.tokens.len() {
-                Err(("a keyword or `)` out of place", nested.at()))
+                Err((Why::OutOfPlace, nested.at()))
             } else {
                 Ok(())
             }

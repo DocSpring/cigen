@@ -69,6 +69,9 @@ impl Parser<'_> {
                 .flatten()
                 .map(|rest| format!("{temp}{rest}"));
         }
+        if let Some(path) = super::system::listed(text).filter(|_| !word.expands && plain(text)) {
+            return Some(path);
+        }
         if word.expands || text.starts_with('/') || !plain(text) {
             return None;
         }

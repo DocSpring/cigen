@@ -1550,9 +1550,22 @@ What the code does today, checked against the code in December 2026. Where cigen
    or `local` with `-i`), a file the step wrote through a redirection, `tee` or `dd of=` and then names in a command
    other than one that runs nothing or a filter (`strict/written.rs`: `echo "sh $S" > gen.sh; sh gen.sh`), and text a
    shell runs with `-c` (after any options and `--`) holding quotes, a backslash, a glob or braces, which can build a
-   path cigen doesn't see (`sh -c "sh run_''me.sh"`). The raw-text check (move words even split by quotes, `$'…'`,
-   `/dev/stdin`, the directory options of `env`, `make`, `git`, `pnpm`, `docker` and `podman`) is an extra refusal only:
-   it never places a step. PowerShell and cmd scripts are placed only as one plain literal command; a `shell:` cigen
+   path cigen doesn't see (`sh -c "sh run_''me.sh"`). Read since #347's B: a backslash in double quotes before a
+   character other than `"`, `\`, `$`, a backtick or a newline stands for itself, as in bash, in the grammar and in
+   `shell_tokens` alike; a brace group of literal alternatives expands to its words (`strict/lex/brace.rs`), each
+   counted as a value cigen can't see (`shell_tokens` keeps the braces) except in a command that runs nothing, as a
+   pattern option's value or among `tar`'s files; a quoted glob as the value of `tar`'s, `rsync`'s or `grep`'s
+   `--exclude` or `--include` or `find -name` and its kin, and a glob among `tar`'s files that starts with a plain name,
+   follows no option and holds no `..` (`strict/patterns.rs`); and a write to `/etc/hosts` or
+   `/etc/apt/preferences.d/<name>` with any content, or to `/etc/apt/apt.conf.d/<name>`,
+   `/etc/apt/sources.list.d/<name>.list`, `/etc/apt/apt-mirrors.txt` or `/etc/docker/daemon.json` with content cigen
+   reads in full (`printf` or `echo` of literal words into a redirection, or piped into `tee` or `sudo tee`) and allows
+   key by key and line by line (`strict/system.rs`, `strict/system/keys.rs`). Each refusal is a `Why` (`strict/why.rs`),
+   and the warning gives its hint, a spelling the grammar reads (`strict/hints.rs`): `strict/tests/hints.rs` checks a
+   refused line and the hint's example for every reason, and `tests/strict_hints_hashed.rs` that each file a hint names
+   is hashed. The raw-text check (move words even split by quotes, `$'…'`, `/dev/stdin`, the directory options of `env`,
+   `make`, `git`, `pnpm`, `docker` and `podman`) is an extra refusal only: it never places a step. PowerShell and cmd
+   scripts are placed only as one plain literal command; a `shell:` cigen
    doesn't read, and `BASH_ENV`, `ENV` or a directory variable in a job's, block's or step's `env:`, are unplaced. The
    steps a module adds aren't walked (`Job::module_steps`): their text is cigen's own, and
    `src/modules/plain_parameters.rs` fails if any module parameter set to shell syntax loads and reaches a step (every
@@ -1855,7 +1868,8 @@ What the code does today, checked against the code in December 2026. Where cigen
     value that starts with a tracked path needs the file list, which the strict reader doesn't have. The other way,
     some common settings make a job always run though they run nothing from the checkout:
     `NODE_OPTIONS="--require ts-node/register"`, `RUBYOPT=-rbundler/setup`, `CC="ccache gcc"`,
-    `tee "$RUNNER_TEMP/x.log"` and any write outside the project, and `export PATH="$HOME/.cargo/bin:$PATH"`.
+    `tee "$RUNNER_TEMP/x.log"` and any write outside the project but the system files `strict/system.rs` allows (a
+    here-doc into one of those too, since every here-doc is refused), and `export PATH="$HOME/.cargo/bin:$PATH"`.
     Reading a script stays best-effort, and the declared `inputs` are the contract. Routes still open in the write
     rules: a package manager is trusted with a subcommand on its table in `strict/wrapped/managers.rs`, and its
     configuration may still run a program (an `.npmrc`'s `script-shell`, a `bunfig.toml` preload, a kubeconfig's

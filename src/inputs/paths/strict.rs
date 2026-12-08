@@ -12,17 +12,22 @@ mod env_files;
 mod expansions;
 mod exports;
 mod git;
+mod hints;
 mod inline;
 mod lex;
 mod path_var;
+mod patterns;
 mod programs;
+mod system;
 mod targets;
 mod unwrap;
+mod why;
 mod windows;
 mod wrapped;
 mod wrappers;
 mod writers;
 mod written;
+use why::Why;
 
 use super::Rules;
 use super::moves::{
@@ -30,6 +35,7 @@ use super::moves::{
 };
 use lex::{Kind, Token};
 
+pub(crate) use hints::refusal_hint;
 pub(in crate::inputs) use wrappers::exported_safe as wrapper_safe;
 
 /// The moves of `text` (already [`super::guard::normalize`]d), ending with [`Move::End`], or
@@ -98,7 +104,7 @@ enum Frame {
     Subshell,
 }
 
-type Refusal = (&'static str, usize);
+type Refusal = (Why, usize);
 
 fn read(text: &str, windows: bool, rules: &Rules) -> Result<Vec<Move>, Refusal> {
     let tokens = lex::tokens(text, windows)?;
@@ -118,10 +124,12 @@ fn read(text: &str, windows: bool, rules: &Rules) -> Result<Vec<Move>, Refusal> 
         path_values: Vec::new(),
         background: false,
         exported: Vec::new(),
+        printed: None,
+        piped: None,
     };
     parser.list()?;
     if parser.index < parser.tokens.len() {
-        return Err(("a keyword or `)` out of place", parser.at()));
+        return Err((Why::OutOfPlace, parser.at()));
     }
     Ok(parser.moves)
 }
@@ -137,10 +145,10 @@ struct Parser<'a> {
     written: Vec<String>,
     /// A write cigen can't follow (`written`): to a target it can't see, or to a file a program
     /// reads without being told. After one, only a command that runs nothing may follow.
-    unseen_write: Option<&'static str>,
+    unseen_write: Option<Why>,
     /// Functions the step defines, with how much it had written by then (`written`'s length,
     /// `unseen_write`): one called after a later write may run what it wrote.
-    functions: Vec<(String, usize, Option<&'static str>)>,
+    functions: Vec<(String, usize, Option<Why>)>,
     /// Variables the step set, unexported, to a file that may be in the checkout (`exports`):
     /// exporting one later is refused.
     path_values: Vec<String>,
@@ -150,6 +158,11 @@ struct Parser<'a> {
     /// Variables `export NAME` handed on before the step set them: a later `NAME=…` reaches
     /// every program after it.
     exported: Vec<String>,
+    /// What the last plain command printed, when cigen saw all of it (`system::printed`), and
+    /// the token after it: a `|` there hands it to the next command.
+    printed: Option<(usize, String)>,
+    /// What the pipe hands the command being read, when cigen saw all of it.
+    piped: Option<String>,
 }
 
 impl Parser<'_> {
@@ -176,101 +189,9 @@ impl Parser<'_> {
             self.index += 1;
         }
     }
-
-    /// Commands joined by `&&`, `||` and separators, until the end, a `)` or a keyword that
-    /// closes the frame around it.
-    fn list(&mut self) -> Result<(), Refusal> {
-        loop {
-            self.skip_newlines();
-            if self.at_close() {
-                return Ok(());
-            }
-            let start = self.moves.len();
-            let at = self.at();
-            self.and_or()?;
-            match self.peek() {
-                None => return Ok(()),
-                Some(Kind::Op(";") | Kind::Newline) => {
-                    self.index += 1;
-                    self.moves.push(Move::End);
-                }
-                // Sent to the background, it runs in a subshell: it may not move or exit.
-                Some(Kind::Op("&")) => {
-                    if self.moves[start..]
-                        .iter()
-                        .any(|step| !matches!(step, Move::Command | Move::And | Move::Or))
-                    {
-                        return Err(("a move or `exit` sent to the background", at));
-                    }
-                    self.index += 1;
-                    self.moves.push(Move::End);
-                    self.background = true;
-                }
-                _ if self.at_close() => return Ok(()),
-                _ => return Err(("a command cigen can't read", self.at())),
-            }
-        }
-    }
-
-    /// The end of the text, or what closes the construct around a list: `)`, `}`, `;;`, or a
-    /// keyword (`then`, `fi`, `do`, `done`, `esac`, …).
-    fn at_close(&self) -> bool {
-        matches!(self.peek(), None | Some(Kind::Op(")" | "}" | ";;")))
-            || matches!(
-                self.keyword(),
-                Some("then" | "elif" | "else" | "fi" | "do" | "done" | "esac")
-            )
-    }
-
-    /// Pipelines joined by `&&` and `||`.
-    fn and_or(&mut self) -> Result<(), Refusal> {
-        self.pipeline()?;
-        while let Some(Kind::Op(operator @ ("&&" | "||"))) = self.peek() {
-            self.moves.push(if *operator == "&&" {
-                Move::And
-            } else {
-                Move::Or
-            });
-            self.index += 1;
-            self.skip_newlines();
-            self.pipeline()?;
-        }
-        Ok(())
-    }
-
-    /// One command, or commands joined by `|`, none of which may move, set `errexit` or exit.
-    fn pipeline(&mut self) -> Result<(), Refusal> {
-        if self.peek() == Some(&Kind::Op("!")) {
-            self.index += 1;
-            self.command(Context::Negated)?;
-            return self.rest_of_pipeline();
-        }
-        self.command(Context::Free)?;
-        self.rest_of_pipeline()
-    }
-
-    fn rest_of_pipeline(&mut self) -> Result<(), Refusal> {
-        if self.peek() != Some(&Kind::Op("|")) {
-            return Ok(());
-        }
-        if self.moves.last() != Some(&Move::Command) {
-            return Err(("a pipe beside a move", self.at()));
-        }
-        while self.peek() == Some(&Kind::Op("|")) {
-            self.index += 1;
-            self.skip_newlines();
-            let at = self.at();
-            let before = self.moves.len();
-            self.command(Context::Piped)?;
-            if self.moves.len() != before + 1 || self.moves.pop() != Some(Move::Command) {
-                return Err(("a pipe beside a move", at));
-            }
-        }
-        Ok(())
-    }
 }
 
 mod command;
-use command::Context;
+mod lists;
 #[cfg(test)]
 mod tests;
