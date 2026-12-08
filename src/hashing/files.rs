@@ -2,13 +2,14 @@
 //! listing the files a pattern matches.
 
 use anyhow::{Context, Result, bail};
-use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::fs::{self, File};
+
+mod cache;
+pub use cache::HashCache;
 use std::io::{BufReader, Read};
 use std::path::{Path, PathBuf};
-use std::time::UNIX_EPOCH;
 
 /// Digests files by path relative to the project, each file read at most once.
 pub struct FileHasher {
@@ -62,7 +63,7 @@ impl FileHasher {
             .with_context(|| format!("Failed to read metadata for {}", absolute.display()))?;
 
         if let Some(cache) = &self.persistent
-            && let Some(bytes) = cache.lookup(relative, &metadata)?
+            && let Some(bytes) = cache.lookup(relative, &metadata)
         {
             self.cache.insert(relative.to_path_buf(), bytes.clone());
             return Ok(bytes);
@@ -150,105 +151,6 @@ fn base_of(absolute: &Path, relative: &Path) -> PathBuf {
         base.pop();
     }
     base
-}
-
-/// File digests kept between runs, keyed by path and checked against size and mtime. A key is
-/// the file's absolute path under the checkout's root, not its path relative to it: a cache two
-/// checkouts share (a `--cache` outside the checkout, such as `/tmp`) would otherwise give one
-/// checkout's digest to a file of the other with the same path, size and mtime, a false skip.
-#[derive(Default)]
-pub struct HashCache {
-    path: PathBuf,
-    /// The checkout's root, as `std::fs::canonicalize` gives it.
-    root: PathBuf,
-    entries: BTreeMap<String, CacheEntry>,
-}
-
-#[derive(Serialize, Deserialize)]
-struct CacheEntry {
-    modified: u64,
-    size: u64,
-    hash: String,
-}
-
-impl HashCache {
-    /// The cache at `path`, for files under `root`.
-    pub fn load(path: &Path, root: &Path) -> Result<Self> {
-        let root = fs::canonicalize(root)
-            .with_context(|| format!("Failed to resolve {}", root.display()))?;
-        if let Some(parent) = path.parent() {
-            fs::create_dir_all(parent).with_context(|| {
-                format!("Failed to create cache directory {}", parent.display())
-            })?;
-        }
-
-        let entries = if path.exists() {
-            let file = File::open(path)
-                .with_context(|| format!("Failed to open cache file {}", path.display()))?;
-            serde_json::from_reader(BufReader::new(file))
-                .with_context(|| format!("Failed to parse cache file {}", path.display()))?
-        } else {
-            BTreeMap::new()
-        };
-
-        Ok(Self {
-            path: path.to_path_buf(),
-            root,
-            entries,
-        })
-    }
-
-    fn lookup(&self, relative: &Path, metadata: &fs::Metadata) -> Result<Option<Vec<u8>>> {
-        let (modified, size) = signature(metadata);
-        if let Some(entry) = self.entries.get(&self.key(relative))
-            && entry.modified == modified
-            && entry.size == size
-        {
-            return Ok(Some(hex::decode(&entry.hash)?));
-        }
-        Ok(None)
-    }
-
-    fn store(&mut self, relative: &Path, metadata: &fs::Metadata, hash: &[u8]) {
-        let (modified, size) = signature(metadata);
-        self.entries.insert(
-            self.key(relative),
-            CacheEntry {
-                modified,
-                size,
-                hash: hex::encode(hash),
-            },
-        );
-    }
-
-    /// `relative`'s key: its absolute path under the root.
-    fn key(&self, relative: &Path) -> String {
-        self.root.join(relative).to_string_lossy().into_owned()
-    }
-
-    fn save(self) -> Result<()> {
-        if let Some(parent) = self.path.parent() {
-            fs::create_dir_all(parent).with_context(|| {
-                format!("Failed to create cache directory {}", parent.display())
-            })?;
-        }
-        let mut file = File::create(&self.path)
-            .with_context(|| format!("Failed to create cache file {}", self.path.display()))?;
-        serde_json::to_writer_pretty(&mut file, &self.entries)
-            .with_context(|| format!("Failed to write cache file {}", self.path.display()))?;
-        Ok(())
-    }
-}
-
-/// `(modified seconds, size)`, what decides whether a cached digest still holds.
-fn signature(metadata: &fs::Metadata) -> (u64, u64) {
-    let modified = metadata
-        .modified()
-        .ok()
-        .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
-        .map(|duration| duration.as_secs())
-        .unwrap_or(0);
-    (modified, metadata.len())
 }
 
 #[cfg(test)]
