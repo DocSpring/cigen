@@ -198,7 +198,7 @@ fn configure(kind: &'static Kind, value: &Value) -> Result<Configured> {
         Some(_) => bail!("`env` must map variable names to values"),
     }
     // Check the connection variables now, so `cigen validate` reports a bad credential.
-    kind.exports(&env, "host", "1")?;
+    kind.exports(&env, "host", "1", &str::to_string)?;
     let credentials = settings
         .remove("credentials")
         .map(|value| credentials::parse(&value))

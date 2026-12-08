@@ -200,8 +200,16 @@ fn mistakes_fail_with_a_fix() {
             "which GitHub reads as one service id",
         ),
         (
-            "{postgres: { version: \"17\", env: { POSTGRES_PASSWORD: \"p@ss\" } }}",
+            "{postgres: { version: \"17\", env: { POSTGRES_USER: \"p@ss\" } }}",
             "must be letters, digits",
+        ),
+        (
+            "{postgres: { version: \"17\", env: { POSTGRES_PASSWORD: \"a\\nb\" } }}",
+            "no control characters",
+        ),
+        (
+            "{postgres: { version: \"17\", env: { POSTGRES_PASSWORD: \"a<<b\" } }}",
+            "its own syntax",
         ),
         (
             "{mysql: { version: \"8.4\", env: { MYSQL_USER: app } }}",
@@ -251,6 +259,7 @@ fn a_default_port_and_no_variables() {
 }
 
 mod database_url;
+mod password;
 
 /// MariaDB from 11.0 ships `mariadb-admin` and no `mysqladmin`, and MySQL ships only
 /// `mysqladmin`, so the `mysql` service's check tries both: a MariaDB image set with `image`

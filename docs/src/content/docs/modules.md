@@ -293,7 +293,8 @@ workflows:
 
 The job gets `DATABASE_URL` (when there's one database; `database_url: false` sets none, for Rails' parallel tests, and
 `database_url: TEST_DATABASE_URL` names another variable), `PGHOST`, `PGPORT`, `PGUSER`, `PGPASSWORD` and `PGDATABASE`
-for Postgres, `REDIS_URL` for Redis, and `MYSQL_HOST` and `MYSQL_TCP_PORT` for MySQL, whose `mysql` client logs in from
+for Postgres (a password with symbols is percent-encoded in `DATABASE_URL` and set as written in `PGPASSWORD`
+(unreleased, on main)), `REDIS_URL` for Redis, and `MYSQL_HOST` and `MYSQL_TCP_PORT` for MySQL, whose `mysql` client logs in from
 the `~/.my.cnf` the module writes (it takes no user from the environment). On GitHub Actions each service gets a health
 check that GitHub waits for, and the host and port are chosen when the job runs: a service's name in a container job,
 `127.0.0.1` and the published port on the runner. On CircleCI each service is a secondary image beside the job's

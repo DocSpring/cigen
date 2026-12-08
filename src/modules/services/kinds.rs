@@ -47,29 +47,34 @@ pub const KINDS: &[Kind] = &[
 impl Kind {
     /// The variables a job connects with, for a service at `host` and `port` (shell words such
     /// as `$host`). `DATABASE_URL` is left to the caller, which sets it only when one database
-    /// is configured.
+    /// is configured. A Postgres password may hold any printable character: `quote` writes it
+    /// for the shell line that sets the variable, and the URL holds it percent-encoded.
     pub fn exports(
         &self,
         env: &BTreeMap<String, String>,
         host: &str,
         port: &str,
+        quote: &dyn Fn(&str) -> String,
     ) -> Result<Vec<(String, String)>> {
         let get = |key: &str| env.get(key).map(String::as_str);
         let vars = match self.name {
             "postgres" => {
                 let user = credential("POSTGRES_USER", get("POSTGRES_USER").unwrap_or("postgres"))?;
                 let password =
-                    credential("POSTGRES_PASSWORD", get("POSTGRES_PASSWORD").unwrap_or(""))?;
+                    password("POSTGRES_PASSWORD", get("POSTGRES_PASSWORD").unwrap_or(""))?;
                 let database = credential("POSTGRES_DB", get("POSTGRES_DB").unwrap_or(user))?;
                 vec![
                     ("PGHOST", host.to_string()),
                     ("PGPORT", port.to_string()),
                     ("PGUSER", user.to_string()),
-                    ("PGPASSWORD", password.to_string()),
+                    ("PGPASSWORD", quote(password)),
                     ("PGDATABASE", database.to_string()),
                     (
                         "DATABASE_URL",
-                        format!("postgres://{user}:{password}@{host}:{port}/{database}"),
+                        format!(
+                            "postgres://{user}:{}@{host}:{port}/{database}",
+                            percent_encoded(password)
+                        ),
                     ),
                 ]
             }
@@ -153,4 +158,34 @@ fn credential<'a>(key: &str, value: &'a str) -> Result<&'a str> {
         );
     }
     Ok(value)
+}
+
+/// A Postgres password: any printable characters, which the module percent-encodes in
+/// `DATABASE_URL` and quotes in the shell line that sets `PGPASSWORD`. Not a line break or
+/// another control character, which no environment line holds, nor `${{` or `<<`, which GitHub
+/// and CircleCI read as their own syntax in the generated config.
+fn password<'a>(key: &str, value: &'a str) -> Result<&'a str> {
+    if value.is_empty() || value.chars().any(char::is_control) {
+        bail!("`{key}` must be a non-empty password on one line, with no control characters");
+    }
+    if value.contains("${{") || value.contains("<<") {
+        bail!(
+            "`{key}: {value}` holds `${{{{` or `<<`, which GitHub Actions or CircleCI reads as its own syntax in the generated config; choose another test password"
+        );
+    }
+    Ok(value)
+}
+
+/// `value` percent-encoded for a URL's user information: every byte but the unreserved
+/// characters (letters, digits, `-`, `.`, `_`, `~`) as `%XX`.
+pub(super) fn percent_encoded(value: &str) -> String {
+    value
+        .bytes()
+        .map(|byte| match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' => {
+                (byte as char).to_string()
+            }
+            _ => format!("%{byte:02X}"),
+        })
+        .collect()
 }
