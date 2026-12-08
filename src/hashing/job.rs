@@ -62,6 +62,10 @@ pub struct JobHash {
     /// jobs it needs use: their commits were resolved, and can move.
     #[serde(skip)]
     pub action_tags: Vec<String>,
+    /// What in the job's hash, or a needed job's, is used once, as `explain` describes it: a
+    /// hash holding one never matches a pass, so the job never skips.
+    #[serde(skip)]
+    pub used_once: Vec<String>,
     /// The checksum each Rust channel resolved to while hashing the job, its needed jobs'
     /// included (`stable` → sha256), which the planner hands the job (`CIGEN_RUST_CHANNELS`).
     #[serde(skip)]

@@ -26,7 +26,11 @@ impl JobHasher<'_, '_> {
         let mut release_outputs = BTreeMap::new();
         let mut own_rust_channels = BTreeMap::new();
         for pin in pins {
+            let before = crate::hashing::floating::used_once_count();
             let resolution = crate::hashing::floating::resolve(pin);
+            if crate::hashing::floating::used_once_count() > before {
+                self.used_once.insert(resolution.described.clone());
+            }
             if pin.toolchain == "rust" && crate::hashing::floating::is_checksum(&resolution.value) {
                 // By the toolchain rustup installs: `update-hashes` names its file so.
                 own_rust_channels.insert(pin.rust_toolchain(), resolution.value.clone());
