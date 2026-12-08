@@ -66,13 +66,29 @@ pub fn run(ctx: &JobContext, workflow: &Workflow, job: &Job, needs: &Value) -> R
     std::fs::create_dir_all(&ctx.temp)?;
     let _temp = crate::state::JobTemp::new([ctx.temp.clone()], ctx.sim.keep);
     std::fs::create_dir_all(&ctx.home)?;
-    let github = ctx.event.github_context(
+    let mut github = ctx.event.github_context(
         &ctx.workspace.to_string_lossy(),
         ctx.run_id,
         ctx.attempt,
         ctx.sim.repository_ids,
         &ctx.sim.default_branch,
     );
+    // The job's token works with mockci's API while the job runs (`crate::api`).
+    let token = crate::api::token(ctx.run_id, ctx.attempt, ctx.job_row);
+    if let Value::Object(fields) = &mut github {
+        fields.insert("token".into(), Value::string(token.clone()));
+        // What `GITHUB_API_URL`, `GITHUB_REPOSITORY_OWNER` and `GITHUB_WORKFLOW_REF` carry.
+        fields.insert("api_url".into(), Value::string(ctx.sim.api.url.clone()));
+        fields.insert("repository_owner".into(), Value::string("mockci"));
+        fields.insert(
+            "workflow_ref".into(),
+            Value::string(job_env::workflow_ref(ctx)),
+        );
+    }
+    let actions_read = job
+        .actions_read
+        .unwrap_or(ctx.sim.token_default == crate::TokenDefault::Permissive);
+    let _token = crate::api::Grant::new(&ctx.sim.api, token, actions_read);
     // The event's payload, where `GITHUB_EVENT_PATH` points, as on a runner.
     let event_path = job_env::event_path(ctx);
     std::fs::create_dir_all(event_path.parent().expect("a directory"))?;

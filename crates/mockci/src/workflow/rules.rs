@@ -1,7 +1,7 @@
 //! What the parser accepts: the keys GitHub allows at each level, runner labels, and
 //! `timeout-minutes`.
 
-use crate::yaml::{check_keys, optional_scalar, scalar};
+use crate::yaml::{check_keys, optional_bool, optional_scalar, scalar};
 use anyhow::{Context, Result, bail};
 use serde_yaml::{Mapping, Value as Yaml};
 
@@ -159,5 +159,18 @@ pub(super) fn environment(map: &Mapping) -> Result<Option<String>> {
             crate::expr::check_interpolation(&name)?;
             Ok(Some(name))
         }
+    }
+}
+
+/// A job's `continue-on-error`. GitHub takes an expression too, most often one that reads the
+/// matrix (`${{ matrix.experimental }}`) so that some entries may fail; mockci takes only true or
+/// false.
+pub(super) fn job_continue_on_error(map: &Mapping) -> Result<bool> {
+    match map.get("continue-on-error") {
+        Some(Yaml::String(text)) if text.contains("${{") => bail!(
+            "mockci doesn't evaluate an expression in a job's `continue-on-error` (`{text}`), such \
+             as one that lets some entries of a GitHub matrix fail: write true or false"
+        ),
+        _ => optional_bool(map, "continue-on-error"),
     }
 }
