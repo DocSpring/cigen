@@ -43,19 +43,6 @@ fn worktrees(repo: &FixtureRepo) -> Vec<String> {
         .collect()
 }
 
-/// How many worktrees `git worktree list` shows while the replay may be adding one. `git worktree
-/// add` creates `.git/worktrees/<name>/` before it writes `commondir` there, and a list in between
-/// fails ("failed to read .git/worktrees/tree/commondir"), so a failed list counts as not added yet.
-fn worktrees_while_adding(repo: &FixtureRepo) -> usize {
-    cigen_mockci::git::run(&["worktree", "list", "--porcelain"], repo.path())
-        .map(|out| {
-            out.lines()
-                .filter(|line| line.starts_with("worktree "))
-                .count()
-        })
-        .unwrap_or(0)
-}
-
 #[test]
 fn git_dir_in_the_environment_doesnt_change_which_files_are_hashed() {
     let repo = FixtureRepo::new();
@@ -123,25 +110,30 @@ fn a_worktree_left_by_a_killed_replay_is_removed() {
     );
 }
 
+/// SIGTERM stops the replay at the next commit: it removes its worktree, still reports the
+/// commits it finished (and has written each to `--records`), and exits 130, never as if the
+/// replay were complete (#383).
 #[cfg(unix)]
 #[test]
-fn sigterm_stops_the_replay_and_removes_its_worktree() {
+fn sigterm_stops_the_replay_reports_what_it_finished_and_removes_its_worktree() {
     let repo = history(200);
+    let records = repo.path().join("records.jsonl");
     let child = std::process::Command::new(assert_cmd::cargo::cargo_bin("cigen"))
-        .args(["replay", "--last", "200", "--format", "json"])
+        .args(["replay", "--last", "200", "--format", "json", "--records"])
+        .arg(&records)
         .current_dir(repo.path())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
         .spawn()
         .unwrap();
-    // Wait until the replay has its worktree, then stop it.
+    // Wait until the replay has finished a commit, then stop it.
     let started = std::time::Instant::now();
-    while worktrees_while_adding(&repo) < 2 {
+    while std::fs::read_to_string(&records).map_or(true, |text| text.is_empty()) {
         assert!(
-            started.elapsed().as_secs() < 30,
-            "replay never added a worktree"
+            started.elapsed().as_secs() < 60,
+            "replay never finished a commit"
         );
-        std::thread::sleep(std::time::Duration::from_millis(20));
+        std::thread::sleep(std::time::Duration::from_millis(10));
     }
     let pid = child.id().to_string();
     std::process::Command::new("kill")
@@ -149,8 +141,27 @@ fn sigterm_stops_the_replay_and_removes_its_worktree() {
         .status()
         .unwrap();
     let output = child.wait_with_output().unwrap();
-    // Run with --format json, so the error is JSON on stdout.
-    let message = support::replay::error_message(&output);
-    assert!(message.contains("interrupted"), "{message}");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(130), "{stderr}");
+    assert!(stderr.contains("Interrupted after"), "{stderr}");
+    let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let after = report["interrupted"]["after"].as_u64().unwrap();
+    assert_eq!(report["interrupted"]["of"], 200);
+    assert!((1..200).contains(&after), "{after}");
+    assert_eq!(report["range"]["commits"], after);
+    assert_eq!(report["commits"].as_array().unwrap().len() as u64, after);
+    // Every commit it reports is in the records file, in order.
+    let text = std::fs::read_to_string(&records).unwrap();
+    let shas: Vec<String> = text
+        .lines()
+        .map(|line| serde_json::from_str::<serde_json::Value>(line).unwrap()["sha"].to_string())
+        .collect();
+    let reported: Vec<String> = report["commits"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|commit| commit["sha"].to_string())
+        .collect();
+    assert_eq!(shas, reported);
     assert_eq!(worktrees(&repo).len(), 1, "{:?}", worktrees(&repo));
 }

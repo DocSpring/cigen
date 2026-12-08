@@ -9,10 +9,13 @@ const VERSION_FILES: &[&str] = &[".nvmrc", ".node-version"];
 /// Where Node's version comes from.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Version {
-    /// A version file, relative to the project root, and the version it holds.
+    /// A version file, relative to the project root, and the version it holds. `also` are the
+    /// other version files beside it that name the same version (#368: projects keep `.nvmrc`
+    /// for nvm and `.node-version` for fnm or volta): hashed too, never read by setup-node.
     File {
         file: String,
         version: String,
+        also: Vec<String>,
     },
     Given(String),
     /// `engines.node` in a `package.json` (relative to the project root): a range.
@@ -40,21 +43,16 @@ impl Version {
         let version = match given {
             Some("preinstalled") => Version::Preinstalled,
             Some(version) => {
-                if let Some(file) = version_file(path, root)? {
-                    bail!("`version: {version}` and `{file}` both pin Node; remove one");
+                if let Some(files) = version_files(path, root) {
+                    bail!(
+                        "`version: {version}` and `{}` both pin Node; remove one",
+                        files[0]
+                    );
                 }
                 Version::Given(version.to_string())
             }
-            None => match version_file(path, root)? {
-                Some(file) => {
-                    let version = std::fs::read_to_string(root.join(&file))?
-                        .trim()
-                        .to_string();
-                    if version.is_empty() {
-                        bail!("`{file}` is empty; write a Node version in it");
-                    }
-                    Version::File { file, version }
-                }
+            None => match version_files(path, root) {
+                Some(files) => agreed(root, files)?,
                 None => match engines(root, package_json)? {
                     Some(range) => Version::Engines {
                         file: package_json.to_string(),
@@ -86,23 +84,50 @@ fn engines(root: &Path, package_json: &str) -> Result<Option<String>> {
     }
 }
 
-/// The version file in `path`, else at the root. Two in one directory are an error.
-fn version_file(path: &str, root: &Path) -> Result<Option<String>> {
+/// The version files in `path`, else at the root, in [`VERSION_FILES`] order.
+fn version_files(path: &str, root: &Path) -> Option<Vec<String>> {
     let mut dirs = vec![path.to_string()];
     if path != "." {
         dirs.push(".".to_string());
     }
-    for dir in dirs {
+    dirs.into_iter().find_map(|dir| {
         let found: Vec<String> = VERSION_FILES
             .iter()
             .map(|file| in_path(&dir, file))
             .filter(|file| root.join(file).is_file())
             .collect();
-        match found.as_slice() {
-            [] => continue,
-            [file] => return Ok(Some(file.clone())),
-            _ => bail!("`{}` and `{}` both pin Node; keep one", found[0], found[1]),
+        (!found.is_empty()).then_some(found)
+    })
+}
+
+/// The version `files` name, which must agree: setup-node reads the first, and the others are
+/// hashed with it. A leading `v` doesn't count (`v22` and `22` are the same to nvm and fnm).
+fn agreed(root: &Path, files: Vec<String>) -> Result<Version> {
+    let mut read = Vec::new();
+    for file in &files {
+        let version = std::fs::read_to_string(root.join(file))?.trim().to_string();
+        if version.is_empty() {
+            bail!("`{file}` is empty; write a Node version in it");
+        }
+        read.push(version);
+    }
+    let bare = |version: &str| version.strip_prefix('v').unwrap_or(version).to_string();
+    for (file, version) in files.iter().zip(&read).skip(1) {
+        if bare(version) != bare(&read[0]) {
+            bail!(
+                "`{}` pins Node `{}` but `{file}` pins `{version}`; setup-node reads `{}`, so change `{file}` to `{}` (or delete it)",
+                files[0],
+                read[0],
+                files[0],
+                read[0]
+            );
         }
     }
-    Ok(None)
+    let mut files = files.into_iter();
+    let file = files.next().expect("version_files finds at least one");
+    Ok(Version::File {
+        file,
+        version: read.swap_remove(0),
+        also: files.collect(),
+    })
 }

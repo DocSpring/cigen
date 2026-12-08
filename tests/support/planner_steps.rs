@@ -55,6 +55,9 @@ pub fn run_step_printing(
     (script, env): (&str, Vec<(String, String)>),
 ) -> (BTreeMap<String, String>, String, String) {
     let output_file = tempfile::NamedTempFile::new().unwrap();
+    // Its own `RUNNER_TEMP`, as each job has on GitHub: the hash step keeps its file-hash cache
+    // there, and a shared fallback (`/tmp/cigen`) would mix every test's and checkout's caches.
+    let runner_temp = tempfile::tempdir().unwrap();
     let cigen = assert_cmd::cargo::cargo_bin("cigen");
     let path = format!(
         "{}:{}",
@@ -67,6 +70,7 @@ pub fn run_step_printing(
         .current_dir(dir)
         .env("PATH", path)
         .env("GITHUB_OUTPUT", output_file.path())
+        .env("RUNNER_TEMP", runner_temp.path())
         .env("CIGEN_EXPECT", "")
         .env("CIGEN_NODE_RELEASES", "")
         .env("CIGEN_NODE_DIST_URL", super::node_dist_url())

@@ -57,39 +57,7 @@ pub(crate) fn build_circleci_fragments(
     schema: &CigenSchema,
     core_version: &str,
 ) -> Result<Vec<Fragment>> {
-    if !schema.cigen_install_job.is_empty() {
-        bail!(
-            "`cigen_install: {{ job: {} }}` is for GitHub Actions only. On CircleCI the setup job and every job download the cigen release that generated the config; remove `cigen_install` or set it to `release`.",
-            schema.cigen_install_job
-        );
-    }
-    if !cigen::plugin::install::is_release_version(core_version) {
-        bail!("The core sent `{core_version}` as its version, which can't name a cigen release");
-    }
-    let mut raw_config: Value = serde_yaml::from_str(&schema.raw_config_yaml)
-        .context("Failed to parse raw configuration from schema")?;
-    let scheduled_signal = extract_scheduled_signal(&raw_config)?;
-    let triggers = crate::triggers::extract(schema, scheduled_signal)?;
-    crate::triggers::add_manual_parameters(&mut raw_config, &triggers)?;
-
-    let orbs_without_pipeline_values = extract_pinned_orbs(&raw_config)?;
-    let mut context = CircleciContext {
-        schema,
-        setup_options: extract_setup_options(&raw_config)?,
-        checkout: extract_checkout_config(&raw_config),
-        scheduled_signal,
-        services: extract_services(&raw_config),
-        workflow_conditions: extract_workflow_conditions(schema)?,
-        triggers,
-        raw_config,
-        config_flag: config_flag(&schema.config_file)?,
-        version: core_version.to_string(),
-        orbs_without_pipeline_values,
-        pipeline: Default::default(),
-        store: store(schema)?,
-    };
-    context.pipeline = crate::pipeline_values::scan_jobs(&context)?;
-
+    let context = build_context(schema, core_version)?;
     let mut fragments = Vec::new();
 
     // 1. Generate .circleci/config.yml (setup workflow)
@@ -124,7 +92,66 @@ pub(crate) fn build_circleci_fragments(
         order: 0,
     });
 
+    // 3. With flag-gated jobs, the continued config without them: what the setup job continues
+    // with when it can't establish the commit's flags, or can't plan.
+    if crate::flag_gates::any(schema) {
+        let ungated = crate::flag_gates::without_gated(schema);
+        let ungated_context = build_context(&ungated, core_version)?;
+        let config = generate_main_config(&ungated_context)?;
+        crate::tags::check(&config, crate::flag_gates::UNGATED)?;
+        let yaml = cigen::yaml11::quote_for_yaml11(&serde_yaml::to_string(&config)?)?;
+        validate_config_content(&yaml)
+            .context("Validation failed for the config without flag-gated jobs")?;
+        fragments.push(Fragment {
+            path: crate::flag_gates::UNGATED.to_string(),
+            content: yaml,
+            strategy: 0, // Replace
+            format: "yaml".to_string(),
+            order: 0,
+        });
+    }
+
     Ok(fragments)
+}
+
+/// The context for generating `schema`'s CircleCI configs. `core_version` is the version of the
+/// cigen that is generating.
+fn build_context<'a>(schema: &'a CigenSchema, core_version: &str) -> Result<CircleciContext<'a>> {
+    if !schema.cigen_install_job.is_empty() {
+        bail!(
+            "`cigen_install: {{ job: {} }}` is for GitHub Actions only. On CircleCI the setup job and every job download the cigen release that generated the config; remove `cigen_install` or set it to `release`.",
+            schema.cigen_install_job
+        );
+    }
+    if !cigen::plugin::install::is_release_version(core_version) {
+        bail!("The core sent `{core_version}` as its version, which can't name a cigen release");
+    }
+    let mut raw_config: Value = serde_yaml::from_str(&schema.raw_config_yaml)
+        .context("Failed to parse raw configuration from schema")?;
+    let scheduled_signal = extract_scheduled_signal(&raw_config)?;
+    let triggers = crate::triggers::extract(schema, scheduled_signal)?;
+    crate::triggers::add_manual_parameters(&mut raw_config, &triggers)?;
+    crate::flag_gates::add_parameter(&mut raw_config, schema)?;
+
+    let orbs_without_pipeline_values = extract_pinned_orbs(&raw_config)?;
+    let mut context = CircleciContext {
+        schema,
+        setup_options: extract_setup_options(&raw_config)?,
+        checkout: extract_checkout_config(&raw_config),
+        scheduled_signal,
+        services: extract_services(&raw_config),
+        workflow_conditions: extract_workflow_conditions(schema)?,
+        triggers,
+        raw_config,
+        config_flag: config_flag(&schema.config_file)?,
+        version: core_version.to_string(),
+        orbs_without_pipeline_values,
+        pipeline: Default::default(),
+        store: store(schema)?,
+    };
+    context.pipeline = crate::pipeline_values::scan_jobs(&context)?;
+
+    Ok(context)
 }
 
 /// The HTTP store `pass_store` names, if any. `cigen validate` refuses a bucket on CircleCI first.

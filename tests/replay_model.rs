@@ -137,3 +137,32 @@ fn each_instance_of_a_cigen_matrix_job_counts_as_a_job() {
     assert_eq!(counts(&report, "test-1_80"), (1, 4));
     assert_eq!(counts(&report, "lint"), (1, 4));
 }
+
+/// One input every instance hashes moves every instance; one entry's value moves only that
+/// instance (#360: replay lists the files once per commit, and each instance still hashes its own
+/// entry).
+#[test]
+fn an_input_reruns_every_instance_and_an_entry_only_its_own() {
+    let matrix = |values: &str| format!("        matrix:\n          rust: [{values}]\n");
+    let repo = FixtureRepo::new();
+    repo.write(
+        "cigen.yml",
+        &config("github", "", &job("test", &matrix("stable, beta"))),
+    )
+    .write("src/lib.rs", "v1")
+    .write("README.md", "v1");
+    repo.commit_at("c1", START);
+    repo.write("src/lib.rs", "v2");
+    repo.commit_at("c2: an input", START + DAY);
+    repo.write(
+        "cigen.yml",
+        &config("github", "", &job("test", &matrix("stable, nightly"))),
+    );
+    repo.commit_at("c3: beta becomes nightly", START + 2 * DAY);
+    repo.write("README.md", "v2");
+    repo.commit_at("c4: not an input", START + 3 * DAY);
+    let report = report(repo.path(), &["--last", "4"], &[]);
+    assert_eq!(counts(&report, "test-stable"), (2, 2));
+    assert_eq!(counts(&report, "test-beta"), (2, 0));
+    assert_eq!(counts(&report, "test-nightly"), (1, 1));
+}

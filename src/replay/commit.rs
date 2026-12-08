@@ -75,7 +75,8 @@ pub(super) fn replay_commit(
     state: &mut State,
 ) -> CommitResult {
     state.other_providers |= config.providers.iter().any(|p| p != "github");
-    // File digests are cached by path, so each commit starts a fresh cache.
+    // File digests are cached by path, so each commit starts a fresh cache (git's listings are
+    // in the commit's snapshot, opened by `replay`).
     let mut files = FileHasher::new(None);
     let mut result = CommitResult::new(commit);
     let left_out = super::left_out::left_out(config, branch);
@@ -124,6 +125,12 @@ pub(super) fn replay_commit(
                 pending.push(never_runs(config, instance, source));
                 continue;
             }
+            // Each instance of a `matrix:` job gets its own skip flow, as generated: one that
+            // can't place a directory doesn't keep the others from skipping.
+            let eligible = match &instance.entry {
+                Some(_) => skip_flows.of_instance(id, &instance.name, "github"),
+                None => eligible,
+            };
             let name = instance.name;
             let entries = runs::entries(config, &instance.job, source);
             let mut image_tags = false;
@@ -146,7 +153,8 @@ pub(super) fn replay_commit(
                     Ok(hash) => {
                         let tags = hash.image_tags.iter().chain(&hash.action_tags);
                         let tags: Vec<String> = tags.cloned().collect();
-                        if !tags.is_empty() {
+                        let tagged = !tags.is_empty();
+                        if tagged {
                             image_tags = state.image_tags_run;
                             state
                                 .image_jobs
@@ -155,7 +163,15 @@ pub(super) fn replay_commit(
                                 .extend(tags);
                         }
                         hashed = Some(hash.hash.clone());
-                        Ok(state.store.lookup(&name, &hash.hash, commit.time))
+                        match hash.used_once.first() {
+                            // A value used once matches no pass, at this commit or any
+                            // other: the job always runs, as `explain` says. Image tags
+                            // say so with their own reason, but only where replay counts
+                            // them as running (not under `--assume-fixed-images` or
+                            // `--no-resolve`).
+                            Some(reason) if !image_tags => Err(reason.clone()),
+                            _ => Ok(state.store.lookup(&name, &hash.hash, commit.time)),
+                        }
                     }
                     // CI's hash step would fail too, and a failed run records no pass.
                     Err(error) => {
@@ -197,11 +213,14 @@ pub(super) fn replay_commit(
         outcome,
         image_tags,
         counted,
-        ..
+        hash,
     } in pending
     {
         if !counted {
             continue;
+        }
+        if let Some(hash) = hash {
+            result.hashes.insert(name.clone(), hash);
         }
         if !entries.listed {
             state.unlisted_matrix.insert(name.clone());

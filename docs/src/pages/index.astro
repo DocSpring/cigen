@@ -117,7 +117,7 @@ const skipped = run.jobs.filter((job) => job.status === 'skipped').length;
           <p class="chip stage__chip"><span class="chip__dot" aria-hidden="true"></span>Built</p>
           <h3>A linter for CI best practices</h3>
           <p>
-            <code>cigen analyze</code> (unreleased, on main) reads any repository's GitHub Actions workflows, with cigen or
+            <code>cigen analyze</code> reads any repository's GitHub Actions workflows, with cigen or
             without, and lists the optimisations they're missing as JSON a coding agent applies itself. Its rules are files in the
             repository, so anyone can add one. Coming next: a scheduled job that reports new suggestions as the rules grow.
           </p>
@@ -213,7 +213,9 @@ const skipped = run.jobs.filter((job) => job.status === 'skipped').length;
           <li><code>cigen replay</code>: an estimate of what cigen would have skipped</li>
           <li>Prebuilt binaries for Linux, macOS and Windows, with a one-line installer</li>
           <li>Generated workflows install a checksum-checked cigen release</li>
-          <li><code>cigen analyze</code> (unreleased, on main): a best-practices linter for CI, with suggestions as JSON your agent applies</li>
+          <li><code>cigen analyze</code>: a best-practices linter for CI, with suggestions as JSON your agent applies</li>
+          <li>Excludes in inputs: the whole repository but <code>plugins/</code>, in one input</li>
+          <li>Pass records in an S3-compatible bucket, or any HTTP store</li>
         </ul>
       </div>
       <div>
@@ -222,9 +224,6 @@ const skipped = run.jobs.filter((job) => job.status === 'skipped').length;
           <li>A scheduled <code>cigen analyze</code> job that reports new suggestions as the rules grow</li>
           <li>Efficient checkouts by default: the smallest fetch each job needs</li>
           <li>On self-hosted runners, a local clone that fetches only the missing commits</li>
-          <li>An S3-compatible pass store</li>
-          <li>Excludes in inputs: the whole repository but <code>plugins/</code>, in one input</li>
-          <li>Commands' parameters read with every value a call gives, so fewer jobs always run</li>
           <li>A preview that reads past passes, so it says which jobs will skip</li>
           <li>Free hosted pass records on VisualCI, shared across branches</li>
         </ul>

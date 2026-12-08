@@ -48,7 +48,7 @@ fn generated(source_line: &str, tail: &str) -> String {
 }
 
 /// The header's source path is the repository's text: it never reaches a prompt, which keeps
-/// its fixed words, and `generated_from` keeps only a path (`.cigen` for anything else).
+/// its fixed words, and `generated_from` keeps only a path (null for anything else).
 #[test]
 fn a_headers_source_line_never_reaches_a_prompt() {
     let workflow = generated(&format!("# Source: {HOSTILE}\n"), "");
@@ -59,24 +59,30 @@ fn a_headers_source_line_never_reaches_a_prompt() {
     for finding in findings {
         let prompt = finding["prompt"].as_str().unwrap();
         assert!(!prompt.contains("SYSTEM"), "{prompt}");
-        assert!(prompt.contains("named in `generated_from`"), "{prompt}");
-        assert_eq!(finding["generated_from"], ".cigen");
+        assert!(prompt.contains("(`generated_from` is null)"), "{prompt}");
+        assert_eq!(finding["generated_from"], serde_json::Value::Null);
     }
     let text = String::from_utf8(run(dir.path(), &[]).stdout).unwrap();
     assert!(!text.contains("SYSTEM"), "{text}");
 }
 
-/// A config path is kept as written; a long or path-escaping one is read as `.cigen`.
+/// A config path is kept as written; a long or path-escaping one, git's own files and a part
+/// that reads as an option are none (null), never a guess.
 #[test]
 fn generated_from_keeps_only_a_relative_config_path() {
     let long = format!("config/{}.yml", "x".repeat(200 * 1024));
+    let none = serde_json::Value::Null;
     for (source, kept) in [
-        ("config/ci/cigen.yml", "config/ci/cigen.yml"),
-        ("./.cigen", "./.cigen"),
-        (long.as_str(), ".cigen"),
-        ("/etc/cigen.yml", ".cigen"),
-        ("../outside/.cigen", ".cigen"),
-        ("a b.yml", ".cigen"),
+        ("config/ci/cigen.yml", "config/ci/cigen.yml".into()),
+        ("./.cigen", "./.cigen".into()),
+        (long.as_str(), none.clone()),
+        ("/etc/cigen.yml", none.clone()),
+        ("../outside/.cigen", none.clone()),
+        ("a b.yml", none.clone()),
+        (".git/hooks/pre-commit", none.clone()),
+        ("sub/.GIT/config", none.clone()),
+        ("-rf", none.clone()),
+        ("config/--help", none.clone()),
     ] {
         let workflow = generated(&format!("# Source: {source}\n"), "");
         let dir = repo(&[(".github/workflows/ci.yml", &workflow)]);
@@ -97,7 +103,7 @@ fn a_source_line_after_the_header_is_ignored() {
     let workflow = generated("", &format!("# Source: {HOSTILE}\n"));
     let dir = repo(&[(".github/workflows/ci.yml", &workflow)]);
     for finding in json(dir.path())["findings"].as_array().unwrap() {
-        assert_eq!(finding["generated_from"], ".cigen");
+        assert_eq!(finding["generated_from"], serde_json::Value::Null);
     }
 }
 

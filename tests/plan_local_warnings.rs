@@ -52,15 +52,47 @@ fn a_workflow_that_only_runs_on_a_schedule_runs_every_job() {
     assert_eq!(jobs["docs"]["verdict"], "looks_up");
 }
 
-/// Each entry of GitHub's own matrix hashes with its entry, so the job's own hash isn't shown.
+fn lint_with(strategy: &str) -> String {
+    format!(
+        "      lint:\n        image: rust:latest\n        inputs: ['src/**']\n        \
+         github:\n          strategy:\n{strategy}        \
+         steps:\n          - run: {{ name: Lint, command: echo lint }}\n"
+    )
+}
+
+/// A GitHub matrix the planner plans shows its unit hash, the one pass for all its entries.
 #[test]
-fn a_github_matrix_job_shows_no_hash() {
+fn a_planned_github_matrix_shows_its_unit_hash() {
     let repo = fixture_with_jobs(
         "",
         "",
-        "      lint:\n        image: rust:latest\n        inputs: ['src/**']\n        \
-         github:\n          strategy:\n            matrix:\n              os: [a, b]\n        \
-         steps:\n          - run: { name: Lint, command: echo lint }\n",
+        &lint_with("            matrix:\n              os: [a, b]\n"),
+    );
+    repo.commit("fixture");
+    let (jobs, _) = plan(repo.path());
+    let hash = jobs["lint"]["hash"]
+        .as_str()
+        .unwrap_or_else(|| panic!("{}", jobs["lint"]));
+    assert_eq!(jobs["lint"]["key"], format!("cigen/1/0/lint/{hash}"));
+    assert_eq!(jobs["lint"]["planned"], true);
+    assert!(
+        jobs["lint"]["reason"]
+            .as_str()
+            .unwrap()
+            .contains("covers every entry"),
+        "{}",
+        jobs["lint"]
+    );
+}
+
+/// Each entry of a GitHub matrix the planner leaves out hashes with its entry, so the job's own
+/// hash isn't shown.
+#[test]
+fn a_left_out_github_matrix_job_shows_no_hash() {
+    let repo = fixture_with_jobs(
+        "",
+        "",
+        &lint_with("            matrix: ${{ fromJSON(vars.OSES) }}\n"),
     );
     repo.commit("fixture");
     let (jobs, _) = plan(repo.path());

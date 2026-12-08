@@ -155,3 +155,45 @@ fn a_submodule_leaves_only_when_an_exclude_covers_its_path() {
     assert!(!pinned("e2e/**"), "a directory above");
     assert!(pinned("e2e/assets/src/*.c"), "partly inside");
 }
+
+/// An exclude with a `/` before its end is anchored to the root, as in gitignore: `/docs` and
+/// `docs/**` leave `docs/` out and keep a nested `src/app/docs/`, whose changes rerun the job.
+/// One with no `/` (`docs`), or only a trailing one (`docs/`), leaves out every `docs` at any
+/// depth.
+#[test]
+fn an_anchored_exclude_keeps_a_nested_directory_of_the_same_name() {
+    let nested = |exclude: &str| {
+        let inputs = format!("{{ include: ['**'], exclude: ['{exclude}'] }}");
+        let repo = project(&config(&inputs, "make check"));
+        repo.write("src/app/docs/x.md", "# x\n");
+        repo.commit("nested docs");
+        assert!(!moves(&repo, "docs/guide.md"), "{exclude}");
+        moves(&repo, "src/app/docs/x.md")
+    };
+    assert!(nested("/docs"));
+    assert!(nested("docs/**"));
+    assert!(!nested("docs"));
+    assert!(!nested("docs/"));
+}
+
+/// Unlike gitignore, a trailing `/` doesn't limit an exclude to directories (the docs say so).
+#[test]
+fn a_trailing_slash_exclude_also_drops_a_plain_file() {
+    let repo = project(&config(
+        "{ include: ['**'], exclude: ['docs/'] }",
+        "make check",
+    ));
+    repo.write("src/docs", "plain file\n");
+    repo.commit("plain docs file");
+    assert!(!moves(&repo, "src/docs"));
+}
+
+/// `exclude:` with no value (`~`, `null`) means no excludes, as it always has.
+#[test]
+fn a_null_exclude_means_none() {
+    for null in ["", "~", "null"] {
+        let inputs = format!("{{ include: ['**'], exclude: {null} }}");
+        let repo = project(&config(&inputs, "make check"));
+        assert!(moves(&repo, "docs/guide.md"), "{null:?}");
+    }
+}

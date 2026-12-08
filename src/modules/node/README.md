@@ -22,8 +22,9 @@ jobs:
 | `cache`           | `true`                                                                                                           | cache the package manager's downloads                                                         |
 | `path`            | `.`                                                                                                              | the directory holding `package.json` and the lockfile                                         |
 
-- The version file is `.nvmrc` or `.node-version` in `path`, else at the root. Two in one directory, or a file and
-  `version:`, are an error. `version: preinstalled` ignores them.
+- The version file is `.nvmrc` or `.node-version` in `path`, else at the root. Both in one directory are fine when they
+  name the same version (a leading `v` aside): setup-node reads `.nvmrc`, and both are hashed. When they disagree, it's
+  an error naming the file to change. A file and `version:` are an error. `version: preinstalled` ignores them.
 - Without a version file, `engines.node` in `path`'s `package.json` pins Node: GitHub's `setup-node` takes the range
   (`>=20 <23`) and installs the newest Node in it. On CircleCI the image must match: its tag must be an exact version
   in the range. A version file wins over `engines`: it's the exact version, and `engines` the range
@@ -132,6 +133,13 @@ A file a strict manifest points at that git doesn't track (gitignored, or missin
 can't be hashed, so the job runs every time, and the hash step says why in a warning. Commit the file to let the job
 skip. Remote specs (versions and tags, `npm:` aliases, git and tarball URLs including `git+file:`, `workspace:`,
 `catalog:`) are pinned by the lockfile, which is hashed already, so they add nothing.
+
+A frozen install or the cache needs the lockfile, so without one the module refuses them. With `install: false` and
+`cache: false` and no lockfile for the package manager in `path` or a folder above it (`package-lock.json` or
+`npm-shrinkwrap.json` for npm), an install the job runs itself picks the dependencies' versions then, and a new release
+of one changes nothing cigen hashes: a job that passed keeps skipping. `cigen validate` notes each such `path` (code
+`lockfile_missing`), and `cigen explain` notes it beside the lockfile's line. Commit the lockfile,
+or rely on a scheduled run (`triggers: schedules`), which runs every job. The note changes no hash.
 
 ## Pinned actions
 

@@ -22,10 +22,13 @@ const PROVIDERS: &[&str] = &["github", "circleci"];
 /// groups) run on the jobs that parsed.
 pub fn lower(document: &Document) -> Result<CigenConfig, ConfigErrors> {
     // Unknown top-level keys are reported, and the rest is still checked.
-    // `templates` is read apart: each is merged into its jobs before they're read.
+    // `flags` and `templates` are read apart: each flag's problems are `invalid_flag` errors at
+    // its path, and each template is merged into its jobs before they're read.
     let mut root = document.root.clone();
+    let flags = root.shift_remove("flags");
     let templates = root.shift_remove("templates");
     let (top, mut errors) = parse_all(Value::Mapping(root), document, &[]);
+    let flags = super::flags::parse(flags, document, &mut errors);
     let templates = super::templates::Templates::read(templates, document, &mut errors);
     let mut extended = BTreeSet::new();
     let Some(top): Option<ConfigDocument> = top else {
@@ -43,6 +46,7 @@ pub fn lower(document: &Document) -> Result<CigenConfig, ConfigErrors> {
         pass_store: top.pass_store,
         planner: top.planner,
         act: top.act,
+        flags,
         github: top.github,
         circleci: top.circleci,
         ..CigenConfig::default()
@@ -143,6 +147,9 @@ pub fn lower(document: &Document) -> Result<CigenConfig, ConfigErrors> {
                 broken.insert(id);
                 continue;
             }
+            if let Some(error) = super::flags::empty_list(&value, document, &at) {
+                errors.push(error);
+            }
             let image_written = value
                 .as_mapping()
                 .is_some_and(|job| job.contains_key("image"));
@@ -175,6 +182,7 @@ pub fn lower(document: &Document) -> Result<CigenConfig, ConfigErrors> {
     errors.extend(super::planner_runner::check(&config));
     errors.extend(super::workflow_runner::check(&config));
     errors.extend(super::triggers::check(&config));
+    errors.extend(super::flags::check(&config));
     errors.extend(config.validate(&broken));
     errors.extend(check_cigen_install(&config, &broken));
     errors.extend(check_pass_store(&config, document));
