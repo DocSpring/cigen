@@ -5,8 +5,9 @@
 //!
 //! Only files git doesn't track are packed (`git ls-files --others`, ignored files included): a
 //! tracked file under an output comes from each job's own checkout of its commit, which may have
-//! changed it without changing the producer's hash. The dependent unpacks with
-//! `--skip-old-files`, so a file its checkout has always wins, and checks the tar holds a file
+//! changed it without changing the producer's hash. The dependent first deletes what git
+//! doesn't track under each output (a runner that keeps its workspace may hold an earlier job's
+//! copies), then unpacks with `--skip-old-files`, so a file its checkout has always wins. It checks the tar holds a file
 //! (not only directories) under every output. Validation leaves only plain paths inside the checkout, never `.git`
 //! (`src/config/artifacts.rs`).
 
@@ -19,6 +20,7 @@ list=$(mktemp)
 found=$(mktemp)
 missing=()
 linked=()
+nested=()
 root=$(pwd -P)
 while IFS= read -r output; do
   [ -n "$output" ] || continue
@@ -28,18 +30,23 @@ while IFS= read -r output; do
     linked+=("$output")
     continue
   fi
-  git ls-files --others -z -- "$output" > "$found"
+  GIT_LITERAL_PATHSPECS=1 git ls-files --others -z -- "$output" > "$found"
   if [ ! -s "$found" ]; then
     missing+=("$output")
     continue
   fi
   while IFS= read -r -d '' file; do
     if [ -L "$file" ]; then linked+=("$file"); fi
+    case "$file" in */) nested+=("$file") ;; esac
   done < "$found"
   cat "$found" >> "$list"
 done <<< "$CIGEN_OUTPUTS"
 if [ ${#linked[@]} -gt 0 ]; then
   echo "::error title=cigen: ${CIGEN_JOB}'s outputs hold a symlink::$CIGEN_JOB lists outputs in artifacts: that are, are under, or hold a symlink (${linked[*]}), which cigen won't pack: unpacked, a link could write outside the workspace. List what the link points to, inside the checkout, in place of the link, or have the job's steps copy the file there."
+  exit 1
+fi
+if [ ${#nested[@]} -gt 0 ]; then
+  echo "::error title=cigen: ${CIGEN_JOB}'s outputs hold a git repository::$CIGEN_JOB's outputs hold a git repository of their own (${nested[*]}), which cigen won't pack: it would carry that repository's .git, and links git doesn't list. Delete its .git in the job's steps, or list only the files it builds in artifacts:."
   exit 1
 fi
 if [ ${#missing[@]} -gt 0 ]; then
@@ -95,6 +102,17 @@ while IFS= read -r output; do
   fi
 done <<< "$CIGEN_OUTPUTS"
 [ ${#missing[@]} -eq 0 ] || fail "$source has no ${missing[*]}"
+# A runner that keeps its workspace (`clean: false`) may hold untracked files under an output
+# from an earlier job, which `--skip-old-files` would keep in place of the tar's. Only tracked
+# files, from this job's own checkout, may win.
+while IFS= read -r output; do
+  [ -n "$output" ] || continue
+  output=${output%/}
+  if ! GIT_LITERAL_PATHSPECS=1 git clean -ffdxq -- "$output"; then
+    echo "::error title=cigen: ${CIGEN_PRODUCER}'s outputs couldn't be placed::$CIGEN_JOB couldn't delete the files git doesn't track under $output before unpacking ${CIGEN_PRODUCER}'s outputs (git says why above), so a file an earlier job left there could stand in for one of them. The job must check out a git repository, and $output can't be under a symlink."
+    exit 1
+  fi
+done <<< "$CIGEN_OUTPUTS"
 tar --skip-old-files -xf "$tar_file" || fail "$source couldn't be unpacked"
 "#
 }

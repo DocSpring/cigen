@@ -282,3 +282,6 @@ fn a_tar_without_an_output_fails() {
     );
     assert!(!scratch.repo().join("public/app.js").exists());
 }
+
+#[path = "restore_scripts_workspace_tests.rs"]
+mod workspace;

@@ -901,10 +901,13 @@ later than that needs "Re-run all jobs".
   that's gone (deleted, or past its one day) fails the same way.
 - **Only files git doesn't track are handed on.** A file the commit tracks under `dist` comes from each job's own
   checkout, never from the tar: it can change without changing `build`'s hash, so an earlier commit's copy would be
-  stale. `test` never overwrites a file its checkout has.
+  stale. `test` never overwrites a file its checkout has. Before unpacking, it deletes the files git doesn't track
+  under each output, so on a runner that keeps its workspace (`clean: false`) an earlier job's copy never stands in
+  for the one handed on.
 - **The producer checks its outputs before it passes.** `build` fails when its steps made no file at a path it lists
   that git doesn't track (nothing there, only empty directories, or only files the commit tracks), when an output is,
-  is under or holds a symlink (unpacked, a link could write outside the workspace), or when tar fails on a file.
+  is under or holds a symlink (unpacked, a link could write outside the workspace), when it holds a git repository of
+  its own (its `.git` would come along), or when tar fails on a file.
 - **Only when nothing else crosses the edge.** `build` skips while `test` runs only when `test`, and every job
   downstream of it, takes nothing else from `build` or from a job only `build` keeps running: no `needs.build` read
   (outputs or `result`, in an `if:` too), no artifact download, no cache restore that could find what it saves. These
@@ -921,7 +924,7 @@ later than that needs "Re-run all jobs".
   run.
 
 The paths are plain paths inside the checkout, relative to its root, with no glob; `~/`, absolute paths, `..`, `.`
-or empty parts, `.git` and a step's own upload named `cigen-outputs-...` are refused. The producer and each job that takes its outputs run on a Linux
+or empty parts, `.git`, a leading `:` (git's pathspec magic) and a step's own upload named `cigen-outputs-...` are refused. The producer and each job that takes its outputs run on a Linux
 runner, not in a container: their cache entries must match the planner's lookup, which a container without zstd
 wouldn't. A job in a container, or one whose `if:` decides for itself, gets no outputs and keeps the producer running, and
 `cigen generate` warns about it (`GITHUB_ARTIFACTS_HANDED_TO_NO_JOB`), as it does about a producer that can't save its

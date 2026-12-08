@@ -88,7 +88,7 @@ pub fn check(config: &CigenConfig) -> Vec<ConfigError> {
 }
 
 /// Why `path` isn't a plain path inside the checkout: empty, under the home directory, absolute,
-/// a glob, with a `.`, `..` or empty part, or in `.git`. Outputs are unpacked over each
+/// a glob, git pathspec magic, with a `.`, `..` or empty part, or in `.git`. Outputs are unpacked over each
 /// dependent's checkout, so one that could name the checkout's root or `.git` would let a skipped
 /// producer's old files replace the new commit's.
 fn outside_checkout(path: &str) -> Option<&'static str> {
@@ -102,6 +102,8 @@ fn outside_checkout(path: &str) -> Option<&'static str> {
         Some("is absolute")
     } else if path.contains(['*', '?', '[', ']', '{', '}', '!']) {
         Some("is a glob")
+    } else if path.starts_with(':') {
+        Some("starts with `:`, which git reads as pathspec magic")
     } else if parts.contains(&"..") {
         Some("has a `..` part")
     } else if parts.iter().any(|part| *part == "." || part.is_empty()) {

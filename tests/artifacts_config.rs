@@ -140,6 +140,8 @@ fn an_output_outside_the_checkout_is_refused() {
         ("*", "is a glob"),
         ("dist/*.js", "is a glob"),
         (".git", "is in `.git`"),
+        (":/dist", "starts with `:`"),
+        (":(glob)dist", "starts with `:`"),
         ("sub/.GIT/hooks", "is in `.git`"),
     ] {
         let errors = refusals(&config(

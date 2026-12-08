@@ -1843,11 +1843,13 @@ What the code does today, checked against the code in December 2026. Where cigen
     its checkout: the artifact when it ran, the exact matched entry when the plan skipped it (only over a restored edge,
     `after_checks::restored_needs`, sent as `JobDefinition.restores` and `--restores`), and fails closed when one is
     missing. It first deletes any tar a self-hosted runner kept, compares the restore's `cache-matched-key` with the
-    planned key (a miss only warns), checks the tar holds every output, and unpacks with `--skip-old-files`, so its
-    checkout's files win (`planner/restore_scripts.rs`, tested in bash by `restore_scripts_tests.rs`). Any other
+    planned key (a miss only warns), checks the tar holds every output, deletes what git doesn't track under each
+    output (`git clean -ffdxq`, so a kept workspace's copy from an earlier job can't win), and unpacks with
+    `--skip-old-files`, so its checkout's files win. The pack lists paths literally (`GIT_LITERAL_PATHSPECS`) and
+    refuses a git repository inside an output (`planner/restore_scripts.rs`, tested in bash by `restore_scripts_tests.rs`). Any other
     dependent gets nothing and keeps the producer running; `cigen generate` warns about it and about a producer that
     saves no record of its own (`GITHUB_ARTIFACTS_HANDED_TO_NO_JOB`, `planner/artifact_warnings.rs`). `cigen validate` refuses an artifact's
-    `retention`, a path outside the checkout or in `.git` (also empty, a glob, a `.` or empty part), `artifacts:` beside a `pass_store` or on a matrix job, and a step's own
+    `retention`, a path outside the checkout or in `.git` (also empty, a glob, a leading `:`, a `.` or empty part), `artifacts:` beside a `pass_store` or on a matrix job, and a step's own
     upload named `cigen-outputs-...` (`invalid_artifacts`, `src/config/artifacts.rs`). The local `cigen plan`
     (`src/planning/local.rs`) and `cigen replay` don't model restored edges yet: they show the producer running for a
     dependent that restores it, never a false skip.
