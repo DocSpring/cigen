@@ -1,5 +1,5 @@
 id: setup-cache
-version: 3
+version: 4
 title: Cache dependencies in the setup action
 category: cache
 providers: [github]
@@ -12,10 +12,14 @@ scope: step
 # Quiet when another step in the job already caches (actions/cache, setup-uv, an action that caches on its own), and
 # when the job installs no dependencies a cache would hold (a lockfile or requirements install, or an install script).
 # yarn counts only as an install (bare `yarn`, `yarn install`, `yarn --frozen-lockfile`, `yarn --immutable`), never as
-# a script runner (`yarn lint`).
+# a script runner (`yarn lint`). A local composite action the job uses (`./.github/actions/setup`) counts by its own
+# steps, one level deep; one cigen can't read (missing, a link, not YAML) keeps the rule quiet rather than guess.
 when: >-
   step.action in ["actions/setup-node", "actions/setup-python"]
   && !job.actions.exists(a, a in ["actions/cache", "astral-sh/setup-uv", "bahmutov/npm-install", "cypress-io/github-action", "pnpm/action-setup", "pre-commit/action"])
+  && !job.local_action_steps.exists(s, s.action in ["actions/cache", "astral-sh/setup-uv", "bahmutov/npm-install", "cypress-io/github-action", "pnpm/action-setup", "pre-commit/action"]
+    || (s.action in ["actions/setup-node", "actions/setup-python"] && ("cache" in s.with || "package-manager-cache" in s.with)))
+  && size(job.local_actions_unread) == 0
   && !job.run_text.matches("(?m)^\\s*uv |\\buv (sync|pip|run)\\b|install-uv\\b")
   && job.run_text.matches("(?m)\\bnpm (ci|install|i)\\b|(^|[;&|(])\\s*yarn(\\s+install\\b|\\s+--(frozen-lockfile|immutable)\\b|[ \\t]*($|[;&|)]))|\\bpnpm (install|i)\\b|\\bpip3? install (-r|--requirement|-e|--editable|\\.)|\\b(poetry|pipenv) install\\b|scripts?/[\\w./-]*(install|bootstrap|setup|deps)")
 fires: >-
