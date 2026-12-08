@@ -32,6 +32,7 @@ const BASH_WITHOUT_ERREXIT: Shell = Shell {
 };
 
 mod actions;
+mod conditional;
 mod follow;
 mod matrix;
 mod parameters;

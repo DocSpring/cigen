@@ -57,12 +57,41 @@ impl Walk<'_> {
     /// not read again. `filled` says the command's parameters are already in.
     fn text_with_matrix(&mut self, text: &str, starts: &Starts, script: bool, filled: bool) {
         if let Some(texts) = super::matrix::instances(text, &self.matrix) {
-            for text in texts {
-                self.read(&text, starts, script, filled);
+            // One budget for both: each matrix instance gets its share.
+            let most = super::conditional::MOST_TEXTS / texts.len().max(1);
+            for text in &texts {
+                self.with_choices(text, starts, script, filled, most);
             }
             return;
         }
-        self.read(text, starts, script, filled);
+        self.with_choices(text, starts, script, filled, super::conditional::MOST_TEXTS);
+    }
+
+    /// `text` read once with each value its conditional expressions can give
+    /// (`cond && 'a' || 'b'`, [`super::conditional`]), at most `most` times, or as it stands.
+    /// Only GitHub puts an expression's value in before the shell runs: on CircleCI the text is
+    /// the shell's as it stands.
+    fn with_choices(
+        &mut self,
+        text: &str,
+        starts: &Starts,
+        script: bool,
+        filled: bool,
+        most: usize,
+    ) {
+        let choices = if self.rules.circleci() {
+            None
+        } else {
+            super::conditional::instances(text, most)
+        };
+        match choices {
+            Some(texts) => {
+                for text in texts {
+                    self.read(&text, starts, script, filled);
+                }
+            }
+            None => self.read(text, starts, script, filled),
+        }
     }
 
     /// The files `text` names, read as it stands. Text whose templates are filled already is

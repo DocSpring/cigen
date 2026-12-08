@@ -1768,7 +1768,12 @@ What the code does today, checked against the code in December 2026. Where cigen
    a `~` other than `~/` (`~+`, `~-`, `~name`), a here-string, arithmetic, a move in a pipeline, a command word that
    expands, an expression other than the workspace (a `${{ matrix.<key> }}` whose values cigen knows from
    `strategy.matrix` is put in first, and the step read once per combination, at most 64: `src/inputs/steps/matrix.rs`;
-   one from `fromJSON`, an expression or a key only `include` sets stays), a backslash escape, commands that change how
+   one from `fromJSON`, an expression or a key only `include` sets stays; then an expression that picks between plain
+   literals, `c && 'a' || 'b'` or a chain of `&& '<non-empty>'` terms ending in a literal, is read once with each,
+   since its value is always one of them, on GitHub only, the matrix instances and literals together at most 64 reads
+   of a step, #467, `src/inputs/steps/conditional.rs`, `tests/expression_operators.rs`; still refused though safe:
+   `(c && 'a') || 'b'`, a literal with a space, an empty literal after `&&`, a conditional in `working-directory:`),
+   a backslash escape, commands that change how
    later ones run or run other code (`strict/checks.rs`: `eval`, `source`, `alias`, `trap`, `shopt`, `mapfile`, `exec`,
    `command`, `builtin`, `kill` and others), `set` options beyond errexit's kin, a variable `cd` reads (`CDPATH`,
    `HOME`, `OLDPWD`, `PWD`, `DIRSTACK`), a startup or shell-setting variable (`BASH_ENV`, `ENV`, `PROMPT_COMMAND`,

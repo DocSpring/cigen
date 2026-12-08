@@ -471,7 +471,14 @@ file an inline `python -c` or `awk` program opens), list it.
   such an expression where cigen knows each value: each instance of a [`matrix:` job](/docs/jobs/#matrix) is read with
   its own values, as it runs (from 0.3.0), so `cd ${{ matrix.dir }}` is followed into each instance's directory,
   `cargo +${{ matrix.toolchain }} test` is a literal argument, and only an instance whose own directory can't be placed
-  always runs; a GitHub `strategy.matrix` is read once per value when every value is a plain word. This errs towards running: a
+  always runs; a GitHub `strategy.matrix` is read once per value when every value is a plain word. An expression that
+  picks between string literals, `${{ matrix.project == 'webkit' && '--workers=1' || '' }}` (or a chain,
+  `a && 'x' || b && 'y' || 'z'`), is read once with each literal when each is a plain word or empty (unreleased, on
+  main): GitHub puts the expression's value in before the shell runs, so its `&&` and `||` never reach the shell, and
+  its value is always one of them. Matrix instances and literals share one limit: a step is read at most 64 times in
+  all. Only on GitHub: CircleCI's shell sees `${{ }}` as it's written. Any other expression still always runs the job,
+  including some that would be safe: parentheses around a term (`(c && 'a') || 'b'`), a literal holding a space or other
+  shell syntax, an empty literal after `&&`, and a conditional in `working-directory:`. This errs towards running: a
   step with no change of directory at all still always runs when the grammar can't read it (`git commit -m "cd fix"`, an
   arithmetic expansion).
 - A value cigen can't see (a variable, a command's output, a glob, or a `$` or backtick in quoted text another program
