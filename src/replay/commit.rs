@@ -125,6 +125,12 @@ pub(super) fn replay_commit(
                 pending.push(never_runs(config, instance, source));
                 continue;
             }
+            // Each instance of a `matrix:` job gets its own skip flow, as generated: one that
+            // can't place a directory doesn't keep the others from skipping.
+            let eligible = match &instance.entry {
+                Some(_) => skip_flows.of_instance(id, &instance.name, "github"),
+                None => eligible,
+            };
             let name = instance.name;
             let entries = runs::entries(config, &instance.job, source);
             let mut image_tags = false;
