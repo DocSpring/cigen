@@ -106,6 +106,16 @@ A glob that starts with `!` is an error. In gitignore it would exclude files, bu
 of its own that matches nothing. Use an [exclude](#excludes) instead. A `!` later in a glob is an ordinary character
 (`docs/!notes.md`), `[!x]` is a negated character class, and `/!notes.md` names a root file whose name starts with `!`.
 
+### Inputs that match nothing
+
+A misspelled input leaves the file the job reads out of its hash, so the job skips when only that file changes.
+`cigen validate` warns about an include that matches no file git tracks (unreleased, on main), code
+`input_matches_nothing`: a path, naming a tracked file of the same name when there is one (`/lit-localize.json` when git
+has `web/lit-localize.json`), and a glob only when its fixed folder doesn't exist (`web/src/locales/**` with no
+`web/src/locales/`). A glob such as `**/*.snap` may be meant for files added later, and a file on disk git doesn't track
+yet is about to be added, so neither is warned about.
+`cigen validate --strict` fails on any warning, for CI.
+
 ## Excludes
 
 **An exclude is your promise that the job doesn't read those files at run time.** cigen keeps only what it can see the

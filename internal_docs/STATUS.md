@@ -24,7 +24,12 @@ What the code does today, checked against the code in December 2026. Where cigen
   writes for, the folder that holds the config, or in `--base-dir` when given (#379, `tests/validate_base_dir.rs`): a
   config kept outside the repository is checked with `--base-dir .`, a relative `--config` is then read inside
   `--base-dir`, and without `--config` the config is found there; a config outside the current directory whose
-  excludes remove nothing gets a `validate_base_dir` hint naming that command; `--format json` prints
+  excludes remove nothing gets a `validate_base_dir` hint naming that command; it warns about a job's include input
+  that matches no file (`input_matches_nothing`, #449, `src/config/unmatched_inputs.rs`,
+  `tests/validate_unmatched_inputs.rs`): a path, with a tracked file of the same name (`**/<name>`) as "did you mean",
+  and a glob only when its fixed folder doesn't exist; a file or folder on disk that git doesn't track yet
+  isn't warned about; only
+  `validate` lists it; `--strict` fails a config that loads with any warning (`valid: false`); `--format json` prints
   `{valid, config, errors: [{code, file, line, path, message, suggestion}]}` on stdout. Every command prints config errors
   the same way (`src/commands/report.rs`); one run with `--format json` (`generate --format json` included) prints a
   failure as `{errors: [...]}` on stdout instead, each with a stable code (`src/config/code.rs`, names pinned by a
@@ -387,7 +392,10 @@ What the code does today, checked against the code in December 2026. Where cigen
     and `checkout` merge by key; `image`, `runner_platform`, `always_run` and `skip` are replaced; `inputs`,
     `services` and `after` are joined (a null or empty map or list adds nothing, so it keeps the templates' entries;
     `inputs` written as `{ include, exclude }` on either side joins as that form, the includes and the excludes each in
-    order, `join_inputs`, #436, `tests/job_templates_inputs.rs`);
+    order, `join_inputs`, #436, `tests/job_templates_inputs.rs`; each exclude a template adds is recorded as a
+    `inputs.exclude` origin, and `validate` warns when one removes a file the job's own include, or a group it lists,
+    names, `template_exclude_removes_job_input`, #449, `config/template_excludes.rs`,
+    `tests/validate_template_excludes.rs`);
     `modules` and `artifacts` may be set in one place only. A template with
     `needs`, `matrix`, `steps`, `run_if_flag` or `extends` (one level only), an empty one, an unknown key, a value a job couldn't
     take, and an `extends` naming an undefined template, none, or one twice are `invalid_template` errors; a template

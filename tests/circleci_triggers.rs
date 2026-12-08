@@ -225,6 +225,7 @@ fn base_branches_are_a_warning_on_circleci() {
         config("    triggers:\n      pull_requests: [main]\n"),
     )
     .unwrap();
+    std::fs::create_dir(dir.path().join("src")).unwrap();
     let output = support::cigen()
         .current_dir(dir.path())
         .args(["validate", "--format", "json"])
