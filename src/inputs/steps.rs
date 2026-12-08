@@ -37,6 +37,7 @@ mod matrix;
 mod parameters;
 mod shells;
 mod text;
+pub(crate) use matrix::values as github_matrix_values;
 use shells::{quoted, runner_shell};
 
 pub(super) struct Walk<'a> {
