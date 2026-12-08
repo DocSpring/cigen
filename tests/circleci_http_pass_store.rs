@@ -286,7 +286,7 @@ fn a_hash_file_that_isnt_one_hash_records_nothing() {
     let store = PassStore::start().unwrap();
     let repo = fixture_with(
         &store,
-        r#"printf " --job split=%064d" 0 >> "${TMPDIR:-/tmp}/cigen/hashes/build""#,
+        r#"printf " --job split=%064d" 0 >> "${MOCKCI_TMP:-/tmp}/cigen/hashes/build""#,
         "",
     );
     repo.write("src/fail", "1\n");
@@ -307,7 +307,7 @@ fn containers_that_hashed_differently_record_nothing() {
     let repo = fixture_with(
         &store,
         "",
-        r#"[ "$CIRCLE_NODE_INDEX" != 1 ] || printf %064d 1 > "${TMPDIR:-/tmp}/cigen/hashes/split""#,
+        r#"[ "$CIRCLE_NODE_INDEX" != 1 ] || printf %064d 1 > "${MOCKCI_TMP:-/tmp}/cigen/hashes/split""#,
     );
     let mut sim = simulator(&repo, &store);
     let sha = repo.commit("initial");

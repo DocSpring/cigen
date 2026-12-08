@@ -6,7 +6,7 @@ use serde_yaml::Value;
 pub(crate) fn install_step(version: &str) -> Value {
     let script = cigen::plugin::install::release_script(
         version,
-        "${TMPDIR:-/tmp}/cigen-install",
+        "${MOCKCI_TMP:-/tmp}/cigen-install",
         r#"echo "export PATH=\"$dir/bin:\$PATH\"" >> "$BASH_ENV""#,
     );
     run_step(&format!("Install cigen {version}"), &script, None)

@@ -297,7 +297,9 @@ for Postgres, `REDIS_URL` for Redis, and `MYSQL_HOST` and `MYSQL_TCP_PORT` for M
 the `~/.my.cnf` the module writes (it takes no user from the environment). On GitHub Actions each service gets a health
 check that GitHub waits for, and the host and port are chosen when the job runs: a service's name in a container job,
 `127.0.0.1` and the published port on the runner. On CircleCI each service is a secondary image beside the job's
-container `image` (which it needs), and a step waits for its port. Every job that uses a service lists the module: a job
+container `image` (which it needs), and a step waits for its port. For MariaDB, give the `mysql` service its image
+(`mysql: { image: 'mariadb:12.3' }`): the health check tries `mariadb-admin` before `mysqladmin`, so MariaDB 11.0 and
+later, which have no `mysqladmin`, get healthy (unreleased, on main). Every job that uses a service lists the module: a job
 that names another job's module service in its `services:` fails validation, since its hash wouldn't cover that service.
 A module's service belongs to its job, so two jobs, or the entries of a `matrix:` with
 `postgres: '${{ matrix.postgres }}'`, each run their own version under the same name. A top-level service's name may not

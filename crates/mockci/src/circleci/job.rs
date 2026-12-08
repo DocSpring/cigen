@@ -251,13 +251,14 @@ impl<'a> JobRun<'a> {
                 command.env(name, value);
             }
         }
+        // `TMPDIR` comes first, so a job's `environment` can move it, as on CircleCI (a macOS
+        // executor sets its own). `MOCKCI_TMP` stays the job's `/tmp`, for a step that must write
+        // where `/tmp/...` in a `checksum`, cache or workspace path reads.
         command
+            .env("TMPDIR", &self.tmp)
             .envs(env)
             .env("HOME", &self.home)
             .env("PATH", path.join(":"))
-            .env("TMPDIR", &self.tmp)
-            // The same directory, for a step that must write where `/tmp/...` in a `checksum`
-            // or a cache path reads, whatever a step sets `TMPDIR` to.
             .env("MOCKCI_TMP", &self.tmp)
             .env("BASH_ENV", self.bash_env());
         command

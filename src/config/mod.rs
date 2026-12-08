@@ -2,6 +2,7 @@
 //! document split into files under `.cigen/` (see `layout`).
 
 mod always_run;
+mod artifacts;
 mod code;
 mod error;
 pub mod flags;
