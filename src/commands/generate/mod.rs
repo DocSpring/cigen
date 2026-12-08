@@ -22,6 +22,7 @@ struct Generated {
 pub struct GenerateArgs {
     pub config: Option<String>,
     pub output: Option<String>,
+    pub base_dir: Option<String>,
     pub format: OutputFormat,
     pub check: bool,
 }
@@ -39,7 +40,12 @@ pub fn generate_command(args: GenerateArgs) -> Result<bool> {
             println!("{line}");
         }
     };
-    let rendered = render(args.config.as_deref(), args.output.as_deref(), &say)?;
+    let rendered = render(
+        args.config.as_deref(),
+        args.output.as_deref(),
+        args.base_dir.as_deref(),
+        &say,
+    )?;
     if args.check {
         let fresh = check::run(&rendered, &args, json)?;
         return Ok(fresh);

@@ -230,3 +230,26 @@ fn the_case_check_is_the_snapshots_while_it_lives() {
     assert!(!Arc::ptr_eq(&first, &CaseCheck::relist(root).unwrap()));
     assert!(!Arc::ptr_eq(&first, &CaseCheck::current(root).unwrap()));
 }
+
+/// Each snapshot lists the files for its own case check: one opened after another closes
+/// lists again, since the files may have changed between them (replay checks out the next
+/// commit), while loading and hashing inside one share a single check.
+#[test]
+fn each_snapshot_has_its_own_case_check() {
+    use crate::pathspec::CaseCheck;
+    use std::sync::Arc;
+    let dir = project();
+    let root = dir.path();
+    let first = {
+        let _snapshot = super::Snapshot::begin();
+        let loaded = CaseCheck::relist(root).unwrap();
+        assert!(Arc::ptr_eq(&loaded, &CaseCheck::current(root).unwrap()));
+        loaded
+    };
+    let _snapshot = super::Snapshot::begin();
+    let second = CaseCheck::relist(root).unwrap();
+    assert!(
+        !Arc::ptr_eq(&first, &second),
+        "a later snapshot reused an earlier one's case check"
+    );
+}

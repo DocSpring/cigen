@@ -251,3 +251,20 @@ fn a_default_port_and_no_variables() {
 }
 
 mod database_url;
+
+/// MariaDB from 11.0 ships `mariadb-admin` and no `mysqladmin`, and MySQL ships only
+/// `mysqladmin`, so the `mysql` service's check tries both: a MariaDB image set with `image`
+/// gets healthy too (#435).
+#[test]
+fn the_mysql_check_works_on_mysql_and_mariadb_images() {
+    let check = "--health-cmd \"mariadb-admin ping -h 127.0.0.1 -P 3306 --silent || mysqladmin ping -h 127.0.0.1 -P 3306 --silent\" --health-interval 2s --health-timeout 5s --health-retries 30";
+    for spec in ["{mysql: \"8.4\"}", "{mysql: { image: \"mariadb:12.3\" }}"] {
+        let module = services(spec, "").unwrap();
+        let github = module.expand("github").unwrap();
+        assert_eq!(
+            github.services["mysql"].options.as_deref(),
+            Some(check),
+            "{spec}"
+        );
+    }
+}

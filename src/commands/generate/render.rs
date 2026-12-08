@@ -1,7 +1,10 @@
 //! Renders the config into the files `cigen generate` would write, without writing anything.
 
-use super::{determine_plugin_dir, project_root};
-use anyhow::{Context, Result};
+use super::super::project::{
+    CONFIG_OUTSIDE, hash_config, locate, project_from_output, regenerate_flags,
+};
+use super::determine_plugin_dir;
+use anyhow::Result;
 use std::path::{Path, PathBuf};
 
 /// The code of the warning about a workflow that runs untrusted code where it keeps passes
@@ -76,20 +79,19 @@ impl Rendered {
     }
 }
 
-/// Loads the config (`config`, else the one found here), runs the providers, and works out
-/// where each file goes (`output`, else the project the config belongs to). `say` gets the
-/// progress lines.
+/// Loads the config (`config`, else the one found in `base_dir` or here) for its project
+/// (`base_dir`, else the folder that holds it: `super::super::project`), runs the providers, and
+/// works out where each file goes (`output`, else the project). `say` gets the progress lines.
 pub(super) fn render(
     config: Option<&str>,
     output: Option<&str>,
+    base_dir: Option<&str>,
     say: &dyn Fn(String),
 ) -> Result<Rendered> {
-    let config_path = match config {
-        Some(path) => PathBuf::from(path),
-        None => cigen::config::find(Path::new("."))?,
-    };
-    say(format!("Loading config from: {}", config_path.display()));
-    let config = cigen::config::load(&config_path)?;
+    let located = locate(config.map(Path::new), base_dir.map(Path::new))?;
+    let (config_path, root) = (located.config.clone(), located.root.clone());
+    say(format!("Loading config from: {}", located.shown.display()));
+    let config = cigen::config::load_for(&config_path, &root)?;
     say(format!("Parsed config with {} job(s)", config.jobs.len()));
     for warning in cigen::untrusted_checkout::warnings(&config) {
         cigen::report::warn(
@@ -125,22 +127,31 @@ pub(super) fn render(
     let mut orchestrator = cigen::orchestrator::WorkflowOrchestrator::new(plugin_dir);
     say("Executing workflow...".to_string());
     let runtime = tokio::runtime::Runtime::new()?;
-    let config_file = config_path
-        .file_name()
-        .and_then(|name| name.to_str())
-        .with_context(|| format!("Config path has no file name: {}", config_path.display()))?;
-    let root = project_root(&config_path);
-    let result = runtime.block_on(orchestrator.execute(config.clone(), config_file, &root))?;
+    // The generated `cigen hash` steps run in CI's checkout of the project and name the config
+    // by its path from there.
+    let hash = hash_config(&located)?;
+    if let Some(warning) = &hash.warning {
+        cigen::report::warn(
+            CONFIG_OUTSIDE,
+            warning.clone(),
+            format!("warning: {warning}"),
+        );
+    }
+    let config_file = hash.file;
+    let config_file = config_file.as_str();
+    // Without --output, files go in the project the config belongs to, wherever cigen runs.
+    let output_dir = output.map_or_else(|| root.clone(), PathBuf::from);
+    // CI runs the generated steps from the output directory, its checkout's root, so they name
+    // the project by its path from there (#439).
+    let base_dir = project_from_output(&root, &output_dir);
+    let result =
+        runtime.block_on(orchestrator.execute(config.clone(), config_file, &root, &base_dir))?;
     let planned_warnings = cigen::planning::warnings::nothing_planned(&config, config_file, &root)?;
 
-    // Without --output, files go in the project the config belongs to, wherever cigen runs.
-    let output_dir = output
-        .map(PathBuf::from)
-        .unwrap_or_else(|| project_root(&config_path));
     // Each workflow and CircleCI config names the config it came from, by its path from the
     // output directory, so configs that share one each own only their own files.
     let source = cigen::generated::source(&config_path, &output_dir)?;
-    let config_flag = cigen::plugin::config_file::config_flag(config_file)?;
+    let regenerate = regenerate_flags(config_file, &base_dir)?;
     let stamped: Vec<(String, String)> = result
         .files
         .iter()
@@ -148,7 +159,7 @@ pub(super) fn render(
             let relative = relative_to_output(path, &output_dir)
                 .to_string_lossy()
                 .replace('\\', "/");
-            let content = cigen::generated::stamp(&relative, content, &source, &config_flag);
+            let content = cigen::generated::stamp(&relative, content, &source, &regenerate);
             (path.clone(), content)
         })
         .collect();

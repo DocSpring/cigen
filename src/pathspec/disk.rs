@@ -1,7 +1,8 @@
 //! Listing files outside git, or every file under a directory: the walks over the files on
 //! disk that stand in for `git ls-files` when the project isn't a git checkout.
 
-use super::{invalid_glob, slash};
+use super::checks::invalid_glob;
+use super::slash;
 use anyhow::{Context, Result, bail};
 use globset::{GlobBuilder, GlobSet, GlobSetBuilder};
 use std::path::{Path, PathBuf};

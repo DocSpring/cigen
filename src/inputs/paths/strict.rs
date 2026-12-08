@@ -32,6 +32,20 @@ use lex::{Kind, Token};
 
 pub(in crate::inputs) use wrappers::exported_safe as wrapper_safe;
 
+/// Whether setting the variable `name` may change what a later command runs or where it looks:
+/// `PATH`, a variable `cd` reads (`CDPATH`), one that runs a script at startup (`BASH_ENV`,
+/// `ENV`), one the runner sets (`GITHUB_WORKSPACE`), an environment file (`GITHUB_ENV`), or one
+/// that names a program another runs (`LD_PRELOAD`, `RUSTC_WRAPPER`). A plain step may set none
+/// of them to an unknown value; a local action's input in a step's `env:` may set none at all.
+pub(in crate::inputs) fn variable_changes_commands(name: &str) -> bool {
+    name == "PATH"
+        || checks::DIRECTORY_VARIABLES.contains(&name)
+        || checks::STARTUP_VARIABLES.contains(&name)
+        || checks::RUNNER_VARIABLES.contains(&name)
+        || env_files::ENV_FILES.contains(&name)
+        || wrappers::names_a_program(name)
+}
+
 /// The moves of `text` (already [`super::guard::normalize`]d), ending with [`Move::End`], or
 /// a single [`Move::Unreadable`] saying what the grammar doesn't read.
 pub(in crate::inputs) fn strict_moves(text: &str, windows: bool, rules: &Rules) -> Vec<Move> {

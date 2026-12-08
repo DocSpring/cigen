@@ -82,7 +82,7 @@ pub(super) fn job_facts(
     }
 }
 
-fn step_facts(index: usize, step: &Value) -> Json {
+pub(super) fn step_facts(index: usize, step: &Value) -> Json {
     let uses = step.get("uses").map(scalar).unwrap_or_default();
     let (name, reference) = uses.split_once('@').unwrap_or((uses.as_str(), ""));
     let local = uses.starts_with("./") || uses.starts_with("docker://");

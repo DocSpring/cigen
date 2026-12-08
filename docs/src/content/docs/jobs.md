@@ -108,7 +108,8 @@ other jobs, always runs too, and the planner never plans it.
   at the tag the cigen release that generated the config pins (the setup job uses the same one). A release that moves
   the tag reruns those jobs once, as every new release does, since a job's hash includes the cigen version. Set `image`
   to choose the tag yourself. To use a machine or macOS executor instead, leave `image` unset and set `machine`, `macos`
-  or `executor` in the job's `circleci:` block.
+  or `executor` in the job's `circleci:` block. cigen's steps keep their state in `/tmp/cigen` even where `TMPDIR`
+  points elsewhere, as on macOS (unreleased, on main).
 
 To choose a GitHub runner for a container job, set `runs-on` in the job's `github:` block: the job still runs in its
 `image`, on that runner.
@@ -433,6 +434,10 @@ merge in the order the job lists them, and then the job's own settings go on top
 | `image`, `runner_platform`, `always_run`, `skip` | Replaced by a later template's value, or the job's.                                                                                                    |
 | `inputs`, `services`, `after`                    | Joined, never replaced: dropping a template's input would let a job skip when a file it depends on changed.                                            |
 | `modules`, `artifacts`                           | Set in one place only, a template or the job. Their order and entries both matter, so no merge is right for every job: setting them twice is an error. |
+
+When a template or the job writes `inputs` as `{ include, exclude }` (unreleased, on main), they join as that form:
+the includes join in order, then the excludes, so a template's excludes leave files out of the job's own inputs, and a
+job that extends a template can still leave files out.
 
 A map or list left empty (`env:` with nothing under it, `env: {}` or `inputs: []`) adds nothing, so it keeps what the
 templates set. An entry left empty inside a map (`github: { timeout-minutes: }`) is an error, in a job or a template,

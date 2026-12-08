@@ -1,0 +1,35 @@
+id: pin-reusable-workflows
+version: 1
+title: Pin reusable workflows to a full commit SHA
+category: hygiene
+providers: [github]
+cigen: recommends
+impact: low
+detection: static
+confidence: high
+assurance: same
+scope: job
+# Only a call to a workflow in another repository, `owner/repo/path@ref`: not a local `./.github/workflows/x.yml`.
+# The path and ref must look like a path and a git ref (no `;`, quotes, spaces, `$` or hidden characters): they go
+# into the fix as written. The pin resolves `owner/repo@ref`, the commit the whole repository is at.
+when: job.uses.matches("^[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9._-]+/[A-Za-z0-9._/-]+@[A-Za-z0-9._/-]+$")
+fires: '!job.uses.matches("@[0-9a-f]{40}$")'
+evidence:
+  at: [uses]
+  text: this job calls a reusable workflow by a ref other than a full commit SHA (a tag, a branch or a short SHA), which can be moved or become ambiguous
+why: >
+  A job that calls a reusable workflow from another repository runs that repository's code, as an action does. A tag
+  or branch can be moved to new code at any time, by the repository's owner or by anyone who takes over their account,
+  and the next run executes it with the secrets the job passes on (all of them, with `secrets: inherit`). A full
+  commit SHA can't move. cigen writes a `uses:` of your own config's jobs as you wrote it.
+fix:
+  edits:
+    - op: pin
+      path: [uses]
+  prompt: >
+    Replace the job's `uses:` named in `evidence` with the same workflow at the full commit SHA its ref points to now,
+    keeping the ref as a comment (`uses: owner/repo/.github/workflows/x.yml@<40-hex sha> # <ref>`). `cigen analyze
+    --fix` with the finding's id does this, resolving the ref over the network.
+references:
+  - https://docs.github.com/en/actions/sharing-automations/reusing-workflows#calling-a-reusable-workflow
+  - https://docs.github.com/en/actions/security-for-github-actions/security-guides/security-hardening-for-github-actions#using-third-party-actions
