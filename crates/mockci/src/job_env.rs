@@ -49,6 +49,8 @@ pub(crate) fn defaults<'a>(
             event_path(ctx).to_string_lossy().into_owned(),
         ),
         ("GITHUB_JOB".into(), job.id.clone()),
+        // mockci's own API: nothing a job runs ever reaches GitHub's.
+        ("GITHUB_API_URL".into(), ctx.sim.api.url.clone()),
         ("GITHUB_REF".into(), ctx.event.git_ref()),
         (
             "GITHUB_REPOSITORY_ID".into(),

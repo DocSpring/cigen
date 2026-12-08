@@ -7,6 +7,7 @@
 //! because something was silently ignored. See `internal_docs/MOCK_CI.md`.
 
 mod actions;
+mod api;
 mod artifacts;
 mod attempt;
 mod cache;
@@ -35,6 +36,7 @@ mod runner;
 pub mod services;
 mod shell;
 mod sim;
+mod sim_api;
 mod state;
 pub mod workflow;
 mod yaml;

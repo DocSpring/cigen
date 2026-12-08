@@ -146,7 +146,20 @@ what GitHub would do with it.
   `actions/download-artifact` by name, within a run. Each attempt of a run can upload a name once, and a download takes
   the latest attempt that uploaded it. An empty name downloads every artifact of the run, each into a folder of its own
   under `path`, and passes when there are none, as GitHub's does. `path` may be in the job's workspace, its
-  `RUNNER_TEMP` or its home.
+  `RUNNER_TEMP` or its home. With `run-id`, a download takes another run's artifact (its latest attempt that uploaded
+  the name), and needs a `github-token` that is live and may read the Actions API, else it fails as the action does;
+  `repository` can only be `mockci/repo`.
+- **The Actions API** (`crates/mockci/src/api.rs`): every job's `GITHUB_API_URL` points at a local fake, so nothing a
+  job runs reaches GitHub's. It serves `GET /repos/mockci/repo/actions/workflows/{file}/runs` from the record, newest
+  first, with `event`, `head_sha`, `per_page` (at most 100) and `page`, a `Link: ...; rel="next"` header when there's
+  another page, and run objects with GitHub's fields (`id`, `path`, `event`, `head_sha`, `head_branch`, `status`,
+  `conclusion`, `run_attempt`, `repository` and `head_repository` with their `id`). A run still going is
+  `in_progress` with no conclusion; a workflow its event didn't trigger has no run. Each job gets a token
+  (`github.token`, `secrets.GITHUB_TOKEN`) that works while the job runs: without `actions: read` (its own
+  `permissions`, or the workflow's; with neither, mockci gives GitHub's permissive default) the API answers 403, and an
+  unknown token gets 401. Tests shape the answers with `Simulator::api_status` (every request fails with a status),
+  `api_page_size`, `api_extra_run` (a run object from elsewhere, such as another repository's) and `api_in_progress`.
+  `tests/mockci_runs_api.rs` covers it.
 - **Attempts and re-runs:** `Simulator::rerun_all(&run)` and `Simulator::rerun_failed(&run)` make the next attempt of a
   run, as the run page's buttons do: the same event, commit and ref, with `github.run_attempt` and `GITHUB_RUN_ATTEMPT`
   one higher. "Re-run failed jobs" runs the failed jobs and every job that depends on them; the others keep their

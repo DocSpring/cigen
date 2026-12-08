@@ -66,6 +66,8 @@ pub struct Simulator {
     /// One home for every GitHub job of every run, as a self-hosted runner's persistent
     /// `HOME`; `None`: each job gets its own, as on a GitHub-hosted runner.
     pub(crate) shared_home: Option<PathBuf>,
+    /// The fake of GitHub's REST API every job's `GITHUB_API_URL` points at.
+    pub(crate) api: crate::api::ApiServer,
     _state: TempDir,
 }
 
@@ -80,6 +82,9 @@ impl Simulator {
             eprintln!("mockci state: {}", state.path().display());
         }
         let db = Db::open(&state.path().join("mockci.sqlite"))?;
+        let repository_ids = (1001, 2002);
+        let api =
+            crate::api::ApiServer::start(&state.path().join("mockci.sqlite"), repository_ids.0)?;
         Ok(Self {
             repo: repo.into(),
             db,
@@ -99,7 +104,7 @@ impl Simulator {
             bin_dir: state.path().join("bin"),
             runner_env: BTreeMap::new(),
             oidc: None,
-            repository_ids: (1001, 2002),
+            repository_ids,
             circleci_ids: (
                 "00000000-0000-4000-8000-00000000000a".into(),
                 "00000000-0000-4000-8000-0000000000b1".into(),
@@ -111,6 +116,7 @@ impl Simulator {
             circleci_schedule_name: crate::circleci::SCHEDULE_NAME.into(),
             circleci_ssh_rerun: BTreeMap::new(),
             shared_home: None,
+            api,
             _state: state,
         })
     }
@@ -290,6 +296,7 @@ impl Simulator {
     /// The repository's `repository_id` and `repository_owner_id`, as OIDC claims carry them.
     pub fn repository_ids(&mut self, repository_id: u64, owner_id: u64) -> &mut Self {
         self.repository_ids = (repository_id, owner_id);
+        self.api.set_repository_id(repository_id);
         self
     }
 
