@@ -183,7 +183,8 @@ what GitHub would do with it.
   for a fork's pull request keep secrets and tokens, since they run the default branch's workflow
   (`tests/mockci_pull_request_target.rs`). Every job sees
   `GITHUB_REPOSITORY_ID` and `${{ github.repository_id }}` (and `github.repository_owner_id`), from
-  `Simulator::repository_ids`. Not modelled: the fork's read-only `GITHUB_TOKEN` (there's no `GITHUB_TOKEN`),
+  `Simulator::repository_ids`, and `GITHUB_REPOSITORY` (`mockci/repo`), `GITHUB_REPOSITORY_OWNER` and
+  `GITHUB_WORKFLOW_REF` (`mockci/repo/<workflow file>@<the run's ref>`). Not modelled: the fork's read-only `GITHUB_TOKEN` (there's no `GITHUB_TOKEN`),
   `pull_request_review` and `pull_request_review_comment` from forks, and a private repository's "send secrets to
   workflows from fork pull requests" setting.
 - **A reference pass store** (`crates/passstore`, package `cigen-passstore`, test-only): an HTTP server on a random

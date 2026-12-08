@@ -234,3 +234,40 @@ fn tests_can_fail_the_api_page_it_and_add_runs() {
     assert_eq!(body["workflow_runs"][0]["status"], "in_progress", "{body}");
     assert_eq!(body["workflow_runs"][0]["conclusion"], Value::Null);
 }
+
+/// What a job reads to name its own repository and workflow, as GitHub sets it.
+#[test]
+fn a_job_knows_its_repository_and_workflow_ref() {
+    let config = "on: [push, pull_request]\njobs:\n  show:\n    runs-on: ubuntu-latest\n    steps:\n      - name: Show\n        run: echo \"$GITHUB_REPOSITORY $GITHUB_REPOSITORY_OWNER $GITHUB_WORKFLOW_REF\"\n";
+    let (_repo, mut sim, sha) = fixture(config);
+    let push = sim
+        .run(
+            WORKFLOW,
+            &Event::Push {
+                branch: "main".into(),
+                sha: sha.clone(),
+            },
+        )
+        .unwrap();
+    assert_eq!(
+        push.job("show").step("Show").log.trim(),
+        "mockci/repo mockci mockci/repo/.github/workflows/ci.yml@refs/heads/main",
+        "{push}"
+    );
+    let pull = sim
+        .run(
+            WORKFLOW,
+            &Event::PullRequest {
+                number: 3,
+                head: "feature".into(),
+                base: "main".into(),
+                sha,
+            },
+        )
+        .unwrap();
+    assert_eq!(
+        pull.job("show").step("Show").log.trim(),
+        "mockci/repo mockci mockci/repo/.github/workflows/ci.yml@refs/pull/3/merge",
+        "{pull}"
+    );
+}
