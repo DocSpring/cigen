@@ -30,13 +30,14 @@ edit, applied by them, uses the network).
 Each rule is a data file in the cigen repository (`analyze/rules/<id>.yml`), with fixtures that must fire and fixtures
 that must stay quiet. The rules today:
 
-| Rule                      | Finds                                                                             | Confidence |
-| ------------------------- | --------------------------------------------------------------------------------- | ---------- |
-| `pr-concurrency-cancel`   | a pull request workflow with no concurrency group, so superseded runs keep going  | high       |
-| `setup-cache`             | `actions/setup-node` or `actions/setup-python` without its `cache` option         | low        |
-| `pin-actions`             | an action named by a tag or branch, which its owner can move                      | high       |
-| `job-timeout`             | a job without `timeout-minutes` (the default is six hours)                        | low        |
-| `service-health-interval` | a service container whose health check runs more than once a second, all job long | low        |
+| Rule                      | Finds                                                                                         | Confidence |
+| ------------------------- | --------------------------------------------------------------------------------------------- | ---------- |
+| `pr-concurrency-cancel`   | a pull request workflow with no concurrency group, so superseded runs keep going              | high       |
+| `setup-cache`             | `actions/setup-node` or `actions/setup-python` without its `cache` option                     | low        |
+| `pin-actions`             | an action named by a tag or branch, which its owner can move                                  | high       |
+| `pin-reusable-workflows`  | a job calling another repository's reusable workflow by a tag or branch (unreleased, on main) | high       |
+| `job-timeout`             | a job without `timeout-minutes` (the default is six hours)                                    | low        |
+| `service-health-interval` | a service container whose health check runs more than once a second, all job long             | low        |
 
 Every finding says whether cigen does the practice out of the box (`"cigen": "generates"`, in the CI it generates) or
 can only recommend it (`"recommends"`).
@@ -65,6 +66,7 @@ lines it couldn't place, whose findings carry no edits.
   "rules": [
     "job-timeout",
     "pin-actions",
+    "pin-reusable-workflows",
     "pr-concurrency-cancel",
     "service-health-interval",
     "setup-cache"

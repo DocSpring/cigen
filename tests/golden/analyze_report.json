@@ -7,6 +7,7 @@
   "rules": [
     "job-timeout",
     "pin-actions",
+    "pin-reusable-workflows",
     "pr-concurrency-cancel",
     "service-health-interval",
     "setup-cache"
