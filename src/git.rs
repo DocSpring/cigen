@@ -13,11 +13,19 @@ use std::process::Command;
 /// `GIT_INDEX_FILE` and the rest of `git rev-parse --local-env-vars`). A git hook, or a CI
 /// step run from one, can leave them set, and then git would list another checkout's files:
 /// `HEAD`'s in place of the old commit `cigen replay` checked out.
+///
+/// And it sets `GIT_NO_LAZY_FETCH=1`: in a partial clone, a blob git doesn't have locally would
+/// otherwise be fetched behind cigen's back, with whatever credentials git finds. The one fetch
+/// planning makes is `crate::tree::fetch`'s, on purpose; replay's checkouts opt back in.
 pub fn command(dir: &Path) -> Command {
     let mut command = Command::new("git");
     for name in LOCAL_ENV_VARS {
         command.env_remove(name);
     }
+    command.env(NO_LAZY_FETCH, "1");
+    // No git cigen runs needs the checkout token in its environment: `crate::tree::fetch` hands
+    // it to its one fetch as a scoped header.
+    command.env_remove("CIGEN_CHECKOUT_TOKEN");
     if let Some(root) = repository_root(dir) {
         command
             .arg("-c")
@@ -26,6 +34,10 @@ pub fn command(dir: &Path) -> Command {
     command.current_dir(dir);
     command
 }
+
+/// Tells git not to fetch a missing object from a promisor remote on demand (git 2.45 and later;
+/// an older git ignores it).
+pub const NO_LAZY_FETCH: &str = "GIT_NO_LAZY_FETCH";
 
 /// `git rev-parse --local-env-vars` (git 2.56): the variables git itself clears before it works in
 /// another repository.

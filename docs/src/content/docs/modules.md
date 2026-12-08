@@ -242,9 +242,12 @@ and each folder above it the lockfiles, workspace and package manager config, th
 cache, patches and the version files, to the job's inputs, along with files the config names elsewhere (a `pnpmfile`,
 Yarn's `yarnPath`, plugins, `cacheFolder` and `patchFolder`), and the files `package.json` and `pnpm-workspace.yaml`
 point the install at: patches (pnpm's `patchedDependencies`, Yarn's `patch:`), local `file:` tarballs and directories, a
-`link:` or `portal:` package's `package.json`, and Yarn's `exec:` scripts. One of those that git doesn't track makes the
-job run every time. On GitHub a loose version (`22`, `lts/*`, an `engines.node` range) is hashed as the newest Node
-release it takes in, so a new release reruns the job (see [floating toolchains](/docs/skipping/#floating-toolchains)).
+`link:` or `portal:` package's `package.json`, and Yarn's `exec:` scripts. A path through a symbolic link git tracks
+(`link:packages/client-ts`, with `packages/client-ts` a link to `../../packages/client-ts`) is read where the link
+leads, and the link counts too, with everything it reaches; a link that leaves the project makes the job run every time
+(unreleased, on main). One of those that git doesn't track makes the job run every time. On GitHub a loose version
+(`22`, `lts/*`, an `engines.node` range) is hashed as the newest Node release it takes in, so a new release reruns the
+job (see [floating toolchains](/docs/skipping/#floating-toolchains)).
 Its full reference is
 [`src/modules/node/README.md`](https://github.com/DocSpring/cigen/blob/main/src/modules/node/README.md).
 
@@ -596,7 +599,9 @@ module's is; setup-python's and setup-uv's own caches stay off.
 uv installs exactly what `uv.lock` says. pip installs what a loose requirement resolves to on the day, so with pip every
 requirement must be pinned with `==`: a loose one, a URL, a local path or `-e` makes the job run every time, and
 `cigen explain` names the line. Pinned means the complete set, as `pip-compile` or `uv pip compile` write it: the module
-installs with `--no-deps` and then runs `pip check`, which fails the job when a dependency isn't pinned. Build
+installs with `--no-deps` and then runs `pip check`, which fails the job when a dependency isn't pinned. `pip check`
+doesn't see an extra's dependencies (`requests[socks]` without `PySocks` passes), so list them too, as `pip-compile`
+does. Build
 backends (`hatchling`, `setuptools`) aren't pinned by either manager, so a new release of one doesn't rerun the job.
 `pyproject.toml`, `uv.lock`, `uv.toml`, `setup.cfg`, `setup.py`, `requirements*.txt` and
 `.python-version` in `path` and each folder above it are inputs, with the files a requirements file includes and the

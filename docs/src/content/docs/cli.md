@@ -155,7 +155,7 @@ option, a missing argument) isn't JSON: it exits 2 with the usage error on stder
 | `misplaced_always_run`       | `always_run` on a step, or on a job with no `inputs`, where it can't change anything                                                                                                     |
 | `invalid_flag`               | A commit flag or `run_if_flag` that isn't valid (two flags with one `subject`, `run_if_flag: []`), or flags on GitHub Actions                                                            |
 | `invalid_template`           | A [job template](/docs/jobs/#templates) or `extends:` that isn't valid                                                                                                                   |
-| `invalid_artifacts`          | A job's [`artifacts`](/docs/jobs/) with `retention`, beside a `pass_store`, or on a matrix job                                                                                           |
+| `invalid_artifacts`          | A job's [`artifacts`](/docs/jobs/) with `retention`, outside the checkout or in `.git`, a glob, beside a `pass_store` or on a matrix job, or an upload named `cigen-outputs-...`         |
 | `provider_error`             | A provider plugin's own error, with its code in `provider_code`                                                                                                                          |
 | `error`                      | Any other failure                                                                                                                                                                        |
 
@@ -724,26 +724,29 @@ planner job and each hash step evaluate the same expression, so both get the sam
 `--github-decide` writes `plan_<name>=run` or `plan_<name>=skip` for every job at once, and a table of the reasons to
 the step summary. A job skips only when its lookup's `cache-hit` is exactly `true`; a miss, or a lookup that failed and
 left it empty, means it runs. A job that a running job needs runs too, since a skipped job leaves no outputs or
-artifacts behind, unless it's in that job's [`after`](/docs/jobs/#after) (`--after`). `--run-attempt` above 1 ("re-run
+artifacts behind, unless it's in that job's [`after`](/docs/jobs/#after) (`--after`). A need also may skip when the
+running job restores its [`artifacts:`](/docs/skipping/#handing-outputs-on-with-artifacts) from its pass and takes
+nothing else from it, given as `--restores` (unreleased, on main). `--run-attempt` above 1 ("re-run
 all jobs"), `--force true` and `--event schedule` run every job.
 
-| Option                                  | What it does                                                                                                         |
-| --------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| `--github-job <name>[:<id>][=<digest>]` | A planned job: its generated name, its id in the config, and its modules digest.                                     |
-| `--github-matrix <name>=<json>`         | The entry of a job that is an instance of a cigen `matrix:` job, as JSON.                                            |
-| `--hit <name>=<value>`                  | The job's lookup result (its `cache-hit` output). Once per job.                                                      |
-| `--always <name>=<reason>`              | A job the planner doesn't plan, which always runs. Once per job.                                                     |
-| `--needs <job>=<need>`                  | An edge of the workflow's job graph: a job with two needs is named twice.                                            |
-| `--after <job>=<after>`                 | An edge that's also a `--needs` edge, to a job in the job's `after`: it may skip.                                    |
-| `--run-attempt <n>`                     | `github.run_attempt`.                                                                                                |
-| `--force <value>`                       | `true` runs every job.                                                                                               |
-| `--event <name>`                        | `github.event_name`: `schedule` runs every job.                                                                      |
-| `--store-url <url>`                     | Look the jobs up in a pass-record store, in place of `--hit`: an HTTP store's base URL, or `s3://<bucket>/<prefix>`. |
-| `--hash <name>=<hash>`                  | A job's hash (its `hash_<name>` output), for `--store-url`.                                                          |
-| `--generation <n>`                      | The key generation, for `--store-url`. Default `0`.                                                                  |
-| `--s3-region <region>`                  | The bucket's region (`auto` for Cloudflare R2), for an `s3://` store. Required there.                                |
-| `--s3-endpoint <url>`                   | The S3 API's base URL, for an `s3://` store; AWS's regional endpoint when left out.                                  |
-| `--s3-repository <id>`                  | The repository whose passes these are (`github.repository_id`), for an `s3://` store. Required there.                |
+| Option                                  | What it does                                                                                                            |
+| --------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `--github-job <name>[:<id>][=<digest>]` | A planned job: its generated name, its id in the config, and its modules digest.                                        |
+| `--github-matrix <name>=<json>`         | The entry of a job that is an instance of a cigen `matrix:` job, as JSON.                                               |
+| `--hit <name>=<value>`                  | The job's lookup result (its `cache-hit` output). Once per job.                                                         |
+| `--always <name>=<reason>`              | A job the planner doesn't plan, which always runs. Once per job.                                                        |
+| `--needs <job>=<need>`                  | An edge of the workflow's job graph: a job with two needs is named twice.                                               |
+| `--after <job>=<after>`                 | An edge that's also a `--needs` edge, to a job in the job's `after`: it may skip.                                       |
+| `--restores <job>=<need>`               | An edge that's also a `--needs` edge, to a need whose `artifacts:` the job restores: it may skip (unreleased, on main). |
+| `--run-attempt <n>`                     | `github.run_attempt`.                                                                                                   |
+| `--force <value>`                       | `true` runs every job.                                                                                                  |
+| `--event <name>`                        | `github.event_name`: `schedule` runs every job.                                                                         |
+| `--store-url <url>`                     | Look the jobs up in a pass-record store, in place of `--hit`: an HTTP store's base URL, or `s3://<bucket>/<prefix>`.    |
+| `--hash <name>=<hash>`                  | A job's hash (its `hash_<name>` output), for `--store-url`.                                                             |
+| `--generation <n>`                      | The key generation, for `--store-url`. Default `0`.                                                                     |
+| `--s3-region <region>`                  | The bucket's region (`auto` for Cloudflare R2), for an `s3://` store. Required there.                                   |
+| `--s3-endpoint <url>`                   | The S3 API's base URL, for an `s3://` store; AWS's regional endpoint when left out.                                     |
+| `--s3-repository <id>`                  | The repository whose passes these are (`github.repository_id`), for an `s3://` store. Required there.                   |
 
 With `--store-url`, the planner asks the store itself, in batches of 256 keys, signed in with the job's GitHub OIDC
 token (audience `cigen`; the job needs `id-token: write`). One 10-second deadline covers the token request and every

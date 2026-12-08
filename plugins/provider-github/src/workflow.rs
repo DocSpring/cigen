@@ -48,6 +48,9 @@ pub(crate) fn build_workflow_fragments(
         let gate = gate_job_name(&workflow_name, planned_workflows > 1);
         let install = install_job(&jobs, &context).ok().flatten();
         diagnostics.extend(crate::artifacts::warnings(&workflow_name, &jobs, install));
+        if let Ok(Some(planning)) = crate::planner::Planning::new(&jobs, install, gate.clone()) {
+            diagnostics.extend(planning.artifact_warnings(&workflow_name));
+        }
         match render_workflow_file(&workflow_name, &jobs, metadata, &context, gate) {
             Ok(content) => fragments.push(Fragment {
                 path: format!(".github/workflows/{workflow_name}.yml"),

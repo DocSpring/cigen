@@ -54,13 +54,15 @@ impl Refs<'_, '_> {
     }
 
     fn local(&mut self, key: &str, local: Local) -> Result<()> {
-        let candidates = match &local {
+        let resolved = match &local {
             Local::Copied(path) | Local::File(path) => {
                 self.resolve(path, key)?.into_iter().collect()
             }
             Local::Linked(path) => match self.resolve(path, key)? {
                 Some(dir) => {
-                    self.follow(&dir)?;
+                    if let Some(real) = self.through_links(&dir)? {
+                        self.follow(&real)?;
+                    }
                     vec![in_path(&dir, "package.json")]
                 }
                 None => Vec::new(),
@@ -75,6 +77,21 @@ impl Refs<'_, '_> {
                 candidates
             }
         };
+        // Each through the tracked links on its way; one a link takes out of the project can't
+        // be hashed (`links`).
+        let mut candidates = Vec::new();
+        for path in &resolved {
+            match self.through_links(path)? {
+                Some(real) => candidates.push(real),
+                None => {
+                    self.problem(format!(
+                        "`{path}`, which `{key}` in `{}` names, is reached through a symbolic link that leaves the project, so cigen can't hash it",
+                        self.manifest
+                    ));
+                    return Ok(());
+                }
+            }
+        }
         if let Local::Copied(_) = local
             && let Some(path) = candidates.first()
         {

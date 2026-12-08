@@ -373,6 +373,17 @@ What the code does today, checked against the code in December 2026. Where cigen
   the continue plan keeps every approval upstream of a staying job's leaving `requires` (through staying jobs too), and
   adds it to that job's `requires` (`plan_circleci/approvals.rs`, `rewrite::add_requires`). Consumption it can't see (a
   reusable workflow's steps, an action's own cache or downloads, the API) is documented in `jobs.md`.
+- **Restored needs** (`src/orchestrator/after_checks/restores.rs`): `restored_needs` gives the needs
+  (not `after`) with `artifacts:` that a job could restore in place of running them: neither it nor any job downstream
+  of it takes anything else from them (a `needs` read, a download, a cache a need or a job upstream of it saves, a
+  workspace), read with the same `reasons` as an `after` edge. The candidates are checked as a set, every candidate's
+  edge read as order-only in `producers` at once, dropping failures until none fail, so a job upstream of two restored
+  needs that only they keep running counts as skipping with both. `src/orchestrator/workflow.rs` sends the result as
+  `JobDefinition.restores`; `cigen plan --github-decide` takes `--restores JOB=NEED` (each also a `--needs` edge; with
+  `--github-hashes` or `--circleci-continue` it's an error) and lets such a need skip while its dependent runs, with the
+  reason "`job` restores its `artifacts:` from that pass" (`plan_github/decide.rs`). The GitHub planner passes it
+  for each job's `restored` producers (`planner/restore.rs`: only those it generates the restore steps for, see
+  known problem 17).
 - **A workflow's runner** (`runs_on`, `src/schema/default_runner.rs`): the GitHub runner of each job that names none
   of its own, in place of `ubuntu-latest`. A job names one with a `runs-on` in its `github:` block, or a runner label
   or an expression it wrote as its `image:`; the loader records whether `image:` was written (`Job::image_written`),
@@ -530,9 +541,9 @@ What the code does today, checked against the code in December 2026. Where cigen
   `$GITHUB_SHA`; `git status --porcelain --untracked-files=no` found no tracked file changed, comparing the worktree
   with the index, refreshing stat-dirty entries by content, and the index with HEAD, with git's default stat checks
   whatever the repository's config says (`-c core.trustctime=true -c core.checkStat=default -c core.fsmonitor=false`,
-  so a same-size edit with its mtime put back still shows); and no entry is assume-unchanged or skip-worktree), the
-  IDs and modes come from the index (`git ls-files -s -v`, read once) and attributes from it
-  (`check-attr --cached`), without reading a file. Anywhere else (a laptop, CircleCI, a guard that failed, which
+  so a same-size edit with its mtime put back still shows); no entry is assume-unchanged, and every skip-worktree
+  entry is absent from disk), the IDs and modes come from the index (`git ls-files -s -v`, read once) and attributes
+  from it (`check-attr --cached`), without reading a file. Anywhere else (a laptop, CircleCI, a guard that failed, which
   already makes the hash a value used once) they come from the disk through `git hash-object --stdin-paths` (clean
   filters and eol normalisation applied, as `git add` does; run from the top level, which is where it reads paths;
   it drops a line's trailing CR and unquotes a line starting with `"`, so a name with a newline or CR, or starting
@@ -543,9 +554,10 @@ What the code does today, checked against the code in December 2026. Where cigen
   simply deleted fails, as before. Links, submodules and files
   outside a git work tree are as below; a file outside one hashes by its bytes under its own tag. Every job hash and
   `cigen hash --pattern` digest includes `HASH_FORMAT` (2) beside the cigen version, so a pass recorded under the
-  byte-hashing format is never found again: every recorded pass misses once. A file a step names counts only when
-  it's on disk, so in a sparse checkout one outside the sparse set isn't counted (on GitHub Actions the guard refuses
-  skip-worktree entries, so the hash is a value used once there). Tests: `tests/hash_git_objects.rs` (an unstaged
+  byte-hashing format is never found again: every recorded pass misses once. A file a step names that a sparse
+  checkout left off the disk counts by the index's ID, as it would on disk (`cigen::tree`, PR 2b); on GitHub Actions
+  the guard accepts a skip-worktree entry only when it's absent from disk (one on disk could hide an edit), and still
+  refuses assume-unchanged. Tests: `tests/hash_git_objects.rs` (an unstaged
   edit, an edit before the hash step in CI, assume-unchanged and skip-worktree edits, a sparse checkout, `chmod +x`,
   an eol attribute, a clean filter's config, an untracked file under a glob, a tracked file `.gitignore` matches, a
   symlink retarget, CI and laptop agreeing) and `tests/mockci_git_objects.rs` (content, eol attribute and mode
@@ -556,23 +568,55 @@ What the code does today, checked against the code in December 2026. Where cigen
   asks about the project's files in `src/inputs` and `src/modules` (which lockfile, which version file, does the
   script a step names exist, the files under a local action) answers as CI's checkout would. An ignored file never
   counts; a tracked file counts with its content from disk; an untracked file git doesn't ignore counts as the disk has
-  it (so before the first commit, every unignored file counts); a skip-worktree file absent from disk is an error.
-  Outside git, or for a path outside the work tree, the disk answers. The repository the project is in answers: a
-  nested `.git` it doesn't track as a gitlink (a stray `git init`, an upstream cloned over a vendored copy) never
-  does, and a file inside one isn't there; a submodule's index answers inside it (the nearest directory above the path
-  with a `.git` that the outer index has as mode 160000). Untracked files are listed one by one (never
-  `--directory`, which prints a directory whose files are all ignored), so the snapshot and per-path answers agree
-  (`tests/untracked_probes.rs` checks both). `files_under` leaves out a tracked file deleted from disk, as hashing
-  does. A local action's escape check walks the tree's files too, following links to directories once each, so an
-  ignored file there counts for nothing. `inputs::derive` opens a snapshot (reusing replay's), so each repository's
-  listing is read once per job; elsewhere it runs one `git ls-files` per path (two for an untracked one). A read that
-  fails (a skip-worktree file, git failing) fails the hash with the error when a module asks, and makes the hash a
-  value used once when a step's text asks; either way the job runs. `tests/tree_reads_only.rs` fails any other disk
-  read there (a `// tree: <why>` comment waives one; only the item a `#[cfg(test)]` gates is skipped); the rust
+  it (so before the first commit, every unignored file counts). Outside git, or for a path outside the work tree, the
+  disk answers. The repository the project is in answers: a nested `.git` it doesn't track as a gitlink (a stray
+  `git init`, an upstream cloned over a vendored copy) never does, and a file inside one isn't there; a submodule's
+  index answers inside it (the nearest directory above the path with a `.git` that the outer index has as mode
+  160000). Untracked files are listed one by one (never `--directory`, which prints a directory whose files are all
+  ignored), so the snapshot and per-path answers agree (`tests/untracked_probes.rs` checks both). `files_under` leaves
+  out a tracked file deleted from disk, as hashing does, and lists a skip-worktree one. A local action's escape check
+  walks the tree's files too, following links to directories once each, so an ignored file there counts for nothing.
+  `inputs::derive` opens a snapshot (reusing replay's), so each repository's listing is read once per job; elsewhere
+  it runs one `git ls-files` per path (two for an untracked one). `tests/tree_reads_only.rs` fails any other disk
+  read there, written through a type or an alias of one (`P::is_file(p)`), with `fs` from a `use std::` list, or
+  through the `ignore` crate's walker included (a `// tree: <why>` comment waives one; only the item a
+  `#[cfg(test)]` gates is skipped); the rust
   module reads its toolchain file through the tree too. Tests: `tests/tree_api.rs`, `tests/untracked_probes.rs` (an
   ignored lockfile, toolchain, version file or build output moves nothing, with the directory or its files ignored,
   or a negated pattern; an untracked, unignored file a step names does; a nested repository; a local action's
   ignored and deleted files).
+  A skip-worktree file absent from disk is read from git (PR 2b, `src/tree/blobs.rs`): its mode and blob from the
+  index, read once per repository while the index file is unchanged (`src/tree/index.rs`, `ls-files -s -v`), its
+  bytes from one `cat-file --batch` and kept by object ID for the process (`src/tree/objects.rs`); a link (120000) is
+  read and followed, through other absent entries too, at most 40 links (`MAX_LINKS`); a gitlink isn't a file, and a
+  path with a merge conflict is unreadable. A tracked link on disk whose target the checkout left out is followed the
+  same way, for reads and for hashing (`hashing/links.rs` digests the target's bytes from git). Blobs a partial clone
+  lacks are fetched in one `git fetch --filter=blob:none <promisor> <oid>...` (`src/tree/fetch.rs`, 1000 IDs a
+  fetch): `tree::prefetch` takes every manifest a node workspace reads (and nested `.yarnrc.yml` files) in one batch,
+  and a single read fetches its own. The promisor is the one remote with `remote.<name>.promisor` or
+  `partialclonefilter` (none or several is an error); the fetch runs with `-c http.followRedirects=false` and
+  `GIT_TERMINAL_PROMPT=0`, first with git's own credentials, then, if `CIGEN_CHECKOUT_TOKEN` is set and the remote is
+  `https://`, with it as `http.<the remote's normalised URL>.extraheader` through `GIT_CONFIG_COUNT` and the next
+  `GIT_CONFIG_KEY_<n>`/`VALUE_<n>` only (never argv, never `.git/config`, keeping entries the environment has).
+  Every other git cigen runs sets `GIT_NO_LAZY_FETCH=1` and drops `CIGEN_CHECKOUT_TOKEN` (`crate::git::command`);
+  replay's checkouts drop `GIT_NO_LAZY_FETCH`, as checking an old commit out in a partial clone needs blobs.
+  Attributes: before hashing, every `.gitattributes` the checkout left out is fetched
+  (`tree::left_out_attributes`), so `check-attr` reads it from the index; one that can't be fetched fails the hash.
+  `git hash-object` ignores a left-out one, so it then runs with `--attr-source=HEAD`, after `diff-index` shows every
+  `.gitattributes` is `HEAD`'s (else the hash fails). A step-named script is read through the tree with a size cap
+  (`tree::read_at_most`), so a left-out one still adds its toolchains. A file git can't give (a blob still missing, a
+  loop, a link out of the repository) is a `tree::Unreadable` error, which the hasher turns into a value used once,
+  so the job runs; any other failed read (git failing) fails the hash when a module asks, and makes it a value used
+  once when a step's text asks. Hashing hashes only regular files left out: a left-out link among a job's inputs
+  fails the hash, and a local action outside the sparse set whose steps use `$GITHUB_ACTION_PATH` can't be placed,
+  so the hash is a value used once; either way the job runs. Tests: `tests/tree_blobs.rs` (a blobless clone hashes
+  as a full checkout and fetches only the blob it reads; a full sparse clone reads without the network; a left-out
+  file changing between commits moves the hash; a fetch that can't succeed makes the hash a value used once;
+  promisor rules; links and a loop), `tests/tree_blobs_review.rs` (a left-out script's toolchains, a left-out
+  `.gitattributes` eol change, kept links to left-out targets, a 200-member workspace in one fetch) and
+  `tests/tree_blobs_token.rs` (a fake git: the token only in the environment, scoped to the exact URL, after any
+  existing `GIT_CONFIG_COUNT` entries, redirects off, git's credentials tried first, never sent to a non-https
+  remote, never in `.git/config`; every git call has `GIT_NO_LAZY_FETCH=1` and no token variable).
 - **Submodules** (`src/hashing/files.rs`): `git ls-files` lists a submodule as one entry, its gitlink, and it hashes
   by the commit the index pins it to (`git ls-files -s`, mode 160000), checked out, empty or gone; nothing inside it
   counts. A listed directory that isn't a gitlink fails with that message. A glob that could match a path inside a
@@ -656,11 +700,17 @@ What the code does today, checked against the code in December 2026. Where cigen
     `file:` tarball or every tracked file in a `file:` directory (or npm's bare `./` path), a `link:` or `portal:`
     package's `package.json`, and Yarn's `exec:` scripts, read from the `package.json` files in and above `path` and
     under it and from `pnpm-workspace.yaml` in and above it, and followed into each local package's own `package.json`.
+    A path through a symbolic link git tracks is read where the link leads, and each link on the way is an input
+    (`manifest/links.rs`, #445), hashed with everything it reaches: with `web/vendor -> ../packages`, a change to any
+    package there reruns the job. A link that leaves the project, is absolute, dangles or loops makes the path one
+    cigen can't hash, so the job runs; that includes a link that leaves a project below the repository root but stays
+    in the repository, which could be followed and isn't.
     Yarn's percent-encoded `patch:` sources and paths are decoded. Manifests the install reads (in and above `path`,
     workspace members, followed local packages) are strict: a path outside the project or invalid JSON fails
-    generation. Other manifests under `path` (fixtures) are read leniently. A referenced file git doesn't track, or a
-    form cigen can't read, makes the job run every time with a warning (`FloatingPin::unhashable`). A linked
-    package's source is left to `inputs`; remote specs, `git+file:` included, are pinned by the lockfile.
+    generation (a path that leaves it through a symbolic link warns and runs the job instead). Other manifests under
+    `path` (fixtures) are read leniently. A referenced file git doesn't track, or a form cigen can't read, makes the job
+    run every time with a warning (`FloatingPin::unhashable`). A linked package's source is left to `inputs`; remote
+    specs, `git+file:` included, are pinned by the lockfile.
   - `playwright`: reads the installed Playwright's version, caches `~/.cache/ms-playwright` under it and
     the OS release (macOS's major and minor version on macOS, where the version step links
     `~/Library/Caches/ms-playwright` to the cached directory unless one is there already), and installs the browsers. On Linux it installs their system packages with apt keeping the `.deb`
@@ -772,9 +822,11 @@ What the code does today, checked against the code in December 2026. Where cigen
     unknown option makes the job's hash used once, naming the line; `-r` and `-c` files are read the same way and
     become inputs. pip installs with `--no-deps` then runs `pip check`, so the job gets exactly the hashed set and
     fails when the files aren't the complete set (#462's review: `pytest==8.3.4` alone floated pluggy, iniconfig and
-    packaging); its cache key covers the `-r` and `-c` files too. Build backends float under both managers, a known
-    gap the README lists. uv.lock's path dependencies add their `pyproject.toml`, `setup.py` and `setup.cfg`
-    (`uv_lock.rs`). The cache (`UV_CACHE_DIR` or `PIP_CACHE_DIR` under `$RUNNER_TEMP`) restores by OS, architecture,
+    packaging). `pip check` ignores extras: `requests[socks]` without `PySocks` passes, the same set every run, so
+    not a false skip; the docs say to list an extra's dependencies. Its cache key covers the `-r` and `-c` files too.
+    Build backends float under both managers, a known gap the README lists. uv.lock's path dependencies add their
+    `pyproject.toml`, `setup.py` and `setup.cfg` (`uv_lock.rs`). The cache (`UV_CACHE_DIR` or `PIP_CACHE_DIR` under
+    `$RUNNER_TEMP`) restores by OS, architecture,
     package manager, the Python that runs and the lockfile, and saves after `uv cache prune --ci` only under a
     recording event (`cigen::github_events`); setup-python's and setup-uv's own caches stay off
     (`integration_tests/module_python`, `tests/module_python.rs`, `tests/module_python_versions.rs`).
@@ -1759,7 +1811,12 @@ What the code does today, checked against the code in December 2026. Where cigen
    a `~` other than `~/` (`~+`, `~-`, `~name`), a here-string, arithmetic, a move in a pipeline, a command word that
    expands, an expression other than the workspace (a `${{ matrix.<key> }}` whose values cigen knows from
    `strategy.matrix` is put in first, and the step read once per combination, at most 64: `src/inputs/steps/matrix.rs`;
-   one from `fromJSON`, an expression or a key only `include` sets stays), a backslash escape, commands that change how
+   one from `fromJSON`, an expression or a key only `include` sets stays; then an expression that picks between plain
+   literals, `c && 'a' || 'b'` or a chain of `&& '<non-empty>'` terms ending in a literal, is read once with each,
+   since its value is always one of them, on GitHub only, the matrix instances and literals together at most 64 reads
+   of a step, #467, `src/inputs/steps/conditional.rs`, `tests/expression_operators.rs`; still refused though safe:
+   `(c && 'a') || 'b'`, a literal with a space, an empty literal after `&&`, a conditional in `working-directory:`),
+   a backslash escape, commands that change how
    later ones run or run other code (`strict/checks.rs`: `eval`, `source`, `alias`, `trap`, `shopt`, `mapfile`, `exec`,
    `command`, `builtin`, `kill` and others), `set` options beyond errexit's kin, a variable `cd` reads (`CDPATH`,
    `HOME`, `OLDPWD`, `PWD`, `DIRSTACK`), a startup or shell-setting variable (`BASH_ENV`, `ENV`, `PROMPT_COMMAND`,
@@ -1828,9 +1885,63 @@ What the code does today, checked against the code in December 2026. Where cigen
    or `local` with `-i`), a file the step wrote through a redirection, `tee` or `dd of=` and then names in a command
    other than one that runs nothing or a filter (`strict/written.rs`: `echo "sh $S" > gen.sh; sh gen.sh`), and text a
    shell runs with `-c` (after any options and `--`) holding quotes, a backslash, a glob or braces, which can build a
-   path cigen doesn't see (`sh -c "sh run_''me.sh"`). The raw-text check (move words even split by quotes, `$'…'`,
-   `/dev/stdin`, the directory options of `env`, `make`, `git`, `pnpm`, `docker` and `podman`) is an extra refusal only:
-   it never places a step. PowerShell and cmd scripts are placed only as one plain literal command; a `shell:` cigen
+   path cigen doesn't see (`sh -c "sh run_''me.sh"`). Read since #347's B: a backslash in double quotes before a
+   character other than `"`, `\`, `$`, a backtick or a newline stands for itself, as in bash, in the grammar and in
+   `shell_tokens` alike; a brace group of literal alternatives expands to its words (`strict/lex/brace.rs`), each
+   counted as a value cigen can't see (`shell_tokens` keeps the braces) except in a command that runs nothing, as a
+   pattern option's value or among `tar`'s files; a quoted glob as the value of `tar`'s, `rsync`'s or `grep`'s
+   `--exclude` or `--include` or `find -name` and its kin, and a glob among `tar`'s files that starts with a plain name,
+   follows no option and holds no `..` (`strict/patterns.rs`); and a write to `/etc/hosts` or
+   `/etc/apt/preferences.d/<name>` with any content, or to `/etc/apt/apt.conf.d/<name>`,
+   `/etc/apt/sources.list.d/<name>.list`, `/etc/apt/apt-mirrors.txt` or `/etc/docker/daemon.json` with content cigen
+   reads in full (`printf` or `echo` of literal words into a redirection, or piped into `tee` or `sudo tee` with no
+   input redirection of its own) and allows key by key and line by line (`strict/system.rs`, `strict/system/keys.rs`).
+   Any other write outside the project is refused where it stands, even as a step's last command, since a later step
+   may run what it wrote (`SystemSettings`, `targets::outside_write`, `writers.rs` for copies, links, moves and
+   extractions). The rule, for review against: an absolute path is read with `.`, `..` and repeated `/` resolved
+   (`targets::named`); a write of content cigen didn't see or doesn't allow is accepted outside the project only to a
+   device, GitHub's runner files, an allowed system file above, anything but a dotfile in or under `/tmp` or
+   `$RUNNER_TEMP` (`/tmp/junit.xml`, `cp x /tmp/artifacts/`, `tar -C /tmp -x`), or a log or report by extension
+   (`written::data_file`) directly in the home directory, never a dotfile or a file in a folder of the home directory
+   (`~/.bashrc`, `~/.config/**`, `~/.local/bin`, `~/bin`, `~/ws/target`); every other target, one cigen can't name
+   included (built from a variable, or a relative path that climbs out of the checkout, `../../../.gitconfig`), is
+   refused. Each name written there is carried into the job's later steps (`strict/carried.rs`,
+   `strict_moves_after`), and a copy's or extraction's every argument name with it (the directory's, the sources'; a
+   directory inside an option word too, `--target-directory=/tmp/d`, `-rt/tmp/d`, `-C/tmp/u`), matched as whole path
+   components: a command there that names one other than to read or print it (`sh /tmp/x.log`, `cd /tmp && sh x`,
+   `apt-get -c /tmp/x.log`, `APT_CONFIG=/tmp/x.log apt-get`), or a line naming
+   one written to `$GITHUB_ENV` or `$GITHUB_PATH`, is refused (`RunsWritten`). Of a copy's or extraction's options,
+   only those cigen knows name a path count as one, read from after their letter (`-C./build` is `./build`), and
+   any other option's value is skipped, joined or the next word (`--exclude=/node_modules`, `--suffix=/x`, bsdtar's
+   `-s /old/new/`; a long option abbreviated, such as `--t=`, counts for the path options only, and skips no next
+   word), for tar, bsdtar, cp, mv, ln, install, rsync and unzip (`carried/targets.rs`). Other programs keep
+   the wider reading (`carried::path_text`): a short option's text from its first `/`, `~` or `$`. A step word that
+   reaches a symbolic link in the checkout leading out of it (`tools/x.log -> /etc/apt/apt.conf.d/99x`, or a directory
+   link on the way) makes the job always run (`steps/text.rs`, `link_out_of`). An extraction that keeps its members'
+   absolute or `..` paths (tar's and bsdtar's `-P`, `--absolute-names`, `--insecure`, unzip's `-:`, 7-Zip's `-spf`)
+   writes wherever they say, so it's refused wherever it points (`writers/options/members.rs`). A cluster is read up to
+   its first letter that takes a value, which differs by tar: GNU tar's `-s` takes none (`gtar -xsPf` keeps `-P`),
+   bsdtar's takes a pattern, and plain `tar` stops only at letters that take one in both. Other extractors aren't
+   checked (known problem 59). A script run from a temporary directory as the command, or as the first word after a
+   shell or interpreter's options (`sh /tmp/d/x`, `python3 $RUNNER_TEMP/x.py`, `bash --rcfile=/tmp/r`), is refused in
+   any step (`RunsTemporary`, `carried::runs_temporary`). After an `actions/cache`, `actions/cache/restore` or
+   `actions/download-artifact` step whose `path:` is in a temporary directory, any later word naming a path under it is
+   refused, however it's spelled (`nohup /tmp/d/x`, `bash -o pipefail /tmp/d/x`, `sh //tmp/d/x`, `sh /var/../tmp/d/x`,
+   `$RUNNER_TEMP`'s real path `/home/runner/work/_temp`; `NamesRestored`, `steps/restored.rs`, `strict/restored.rs`):
+   what's there came from project files cigen can't name. Restores elsewhere are known problem 58. A carried directory
+   name refuses a later write into it too (after `cp coverage.xml /tmp/artifacts/`,
+   `pytest --junitxml=/tmp/artifacts/junit.xml`; after `cp x /tmp/`, any later word under `/tmp`): cigen can't tell a
+   program's output option from one it reads. A build tool after such a write in an earlier step is
+   not refused, so a committed build file that includes a temporary file an earlier step wrote isn't seen
+   (`tests/strict_review410_outside.rs`). A path word holding a backslash
+   is hashed both as bash reads it (a character of the name) and as Windows does (a separator), and a whole shell word
+   is a name too, so a quoted name with a space is hashed (`paths::readings`, `steps/text.rs`). Each refusal is a `Why`
+   (`strict/why.rs`), and the warning gives its hint, a spelling the grammar reads (`strict/hints.rs`):
+   `strict/tests/hints.rs` checks a
+   refused line and the hint's example for every reason, and `tests/strict_hints_hashed.rs` that each file a hint names
+   is hashed. The raw-text check (move words even split by quotes, `$'…'`, `/dev/stdin`, the directory options of `env`,
+   `make`, `git`, `pnpm`, `docker` and `podman`) is an extra refusal only: it never places a step. PowerShell and cmd
+   scripts are placed only as one plain literal command; a `shell:` cigen
    doesn't read, and `BASH_ENV`, `ENV` or a directory variable in a job's, block's or step's `env:`, are unplaced. The
    steps a module adds aren't walked (`Job::module_steps`): their text is cigen's own, and
    `src/modules/plain_parameters.rs` fails if any module parameter set to shell syntax loads and reaches a step (every
@@ -1908,10 +2019,30 @@ What the code does today, checked against the code in December 2026. Where cigen
     so changing one entry reruns only that instance (#47). (Job names were fixed in PR #31: characters neither GitHub
     nor CircleCI allows become `_`, so `1.90` gives `test-1_90` instead of a name both rejected, and collisions are
     errors.)
-17. A job's `artifacts:` loads, but neither provider generates anything from it (sc-9471 builds it: DIRECTION.md,
-    "Restoring a skipped producer's outputs"). It's sent as `JobDefinition.artifacts` (its paths), and `cigen validate`
-    refuses an artifact's `retention`, `artifacts:` beside a `pass_store`, and `artifacts:` on a cigen `matrix:` or GitHub
-    `strategy` job (`invalid_artifacts`, `src/config/artifacts.rs`). Its paths are in the job's hash.
+17. A job's `artifacts:` (sent as `JobDefinition.artifacts`, its paths, which are in the job's hash) generates
+    nothing on CircleCI. On GitHub it works only for a planned job that saves its own record
+    (`Planning::saves_own_record`, `plugins/provider-github/src/planner/restore.rs`: on a Linux runner, not in a
+    container, recordable by the gate with no condition on other jobs, and never beside a `pass_store`, which
+    `build_jobs_mapping` refuses too): it packs the files under its outputs that git doesn't track (`git ls-files
+--others`, so a tracked file comes from each job's own checkout) into a tar, refusing a symlink anywhere in an
+    output, and failing when tar does, uploads it as
+    the run artifact `cigen-outputs-<job>` on every trigger, and saves it as its pass record (one cache entry,
+    `<pass key>/<run id>-<attempt>`, looked up by the prefix `<pass key>/`; the gate records it no more). A job that
+    needs it, on a Linux runner and not in a container, with no `if` that decides for itself, unpacks the outputs after
+    its checkout: the artifact when it ran, the exact matched entry when the plan skipped it (only over a restored edge,
+    `after_checks::restored_needs`, sent as `JobDefinition.restores` and `--restores`), and fails closed when one is
+    missing. It first deletes any tar a self-hosted runner kept, compares the restore's `cache-matched-key` with the
+    planned key (a miss only warns), checks the tar holds every output, deletes what git doesn't track under each
+    output (`git clean -ffdxq`, so a kept workspace's copy from an earlier job can't win), and unpacks with
+    `--skip-old-files`, so its checkout's files win. The pack lists paths literally (`GIT_LITERAL_PATHSPECS`), each
+    file once, and refuses a git repository or a submodule in, at or above an output; the unpack refuses an output at
+    or under a symlink in the dependent's checkout (`planner/restore_scripts.rs`, tested in bash by `restore_scripts_tests.rs`). Any other
+    dependent gets nothing and keeps the producer running; `cigen generate` warns about it and about a producer that
+    saves no record of its own (`GITHUB_ARTIFACTS_HANDED_TO_NO_JOB`, `planner/artifact_warnings.rs`). `cigen validate` refuses an artifact's
+    `retention`, a path outside the checkout or in `.git` (also empty, a glob, a leading `:`, a `.` or empty part), `artifacts:` beside a `pass_store` or on a matrix job, and a step's own
+    upload named `cigen-outputs-...` (`invalid_artifacts`, `src/config/artifacts.rs`). The local `cigen plan`
+    (`src/planning/local.rs`) and `cigen replay` don't model restored edges yet: they show the producer running for a
+    dependent that restores it, never a false skip.
 18. The install step downloads the release whose version generated the workflow, with the asset names of the
     v0.2.0 release workflow (PR #23), the first release with those assets. A workflow generated by an unreleased build
     (from source, on `main`) fails at that step until its version is released. Set `CIGEN_RELEASE_URL` on the runner to
@@ -2147,7 +2278,8 @@ What the code does today, checked against the code in December 2026. Where cigen
     value that starts with a tracked path needs the file list, which the strict reader doesn't have. The other way,
     some common settings make a job always run though they run nothing from the checkout:
     `NODE_OPTIONS="--require ts-node/register"`, `RUBYOPT=-rbundler/setup`, `CC="ccache gcc"`,
-    `tee "$RUNNER_TEMP/x.log"` and any write outside the project, and `export PATH="$HOME/.cargo/bin:$PATH"`.
+    `tee "$RUNNER_TEMP/x.log"` and any write outside the project but the system files `strict/system.rs` allows (a
+    here-doc into one of those too, since every here-doc is refused), and `export PATH="$HOME/.cargo/bin:$PATH"`.
     Reading a script stays best-effort, and the declared `inputs` are the contract. Routes still open in the write
     rules: a package manager is trusted with a subcommand on its table in `strict/wrapped/managers.rs`, and its
     configuration may still run a program (an `.npmrc`'s `script-shell`, a `bunfig.toml` preload, a kubeconfig's
@@ -2177,6 +2309,38 @@ What the code does today, checked against the code in December 2026. Where cigen
     becomes an expression filter that compares `<< pipeline.git.tag >>`, such as
     `filters: pipeline.git.branch != "" or pipeline.git.tag != ""` (compared, since GitHub OAuth projects read an
     empty value as true), and mockci's `tag_filter.rs` models that instead.
+
+56. **A file a step writes outside the project can be read by a path inside a committed file.** A step may write a
+    file of content cigen didn't see in or under `/tmp` or `$RUNNER_TEMP`, or a log or report directly in the home
+    directory, and its name is carried into the job's later steps, which may not name it other than to read or print it
+    (`strict/carried.rs`). A build tool, interpreter or test runner in a later step that reads it by a path written
+    inside a committed file (a Makefile's `include /tmp/x.log`, a config naming `~/out.txt`) isn't seen. That matters
+    when the file is filled from content cigen doesn't read: `sh tools/gen.sh > /tmp/x.log`, where `gen.sh` prints
+    `tools/evil.mk`, so editing `tools/evil.mk` doesn't move the hash. (With `cat tools/evil.mk > /tmp/x.log` it does,
+    since the step names it.)
+
+57. **A CircleCI workspace root in the home directory makes its job always run.** A write of content cigen didn't see
+    into a folder of the home directory is refused (`targets::outside_write`). The strict reader carries names across a
+    job's `run` steps, but `persist_to_workspace` isn't one, so it can't tell a folder that step declares as its root
+    (`root: ~/ws`) from any other. A job that writes its workspace there (`echo x > ~/ws/target`) never skips. A root
+    under `/tmp` (`root: /tmp/ws`) skips, since anything but a dotfile there is written freely and its name carried into
+    later steps.
+
+58. **A script restored from a cache or an artifact outside a temporary directory isn't seen.** After an
+    `actions/cache`, `actions/cache/restore` or `actions/download-artifact` step into a temporary directory, a later
+    word naming a path under it makes the job always run (`strict/restored.rs`). A restore anywhere else (`~/d`,
+    `~/.cache/d`, `/opt/d`), by another action (a fork of `actions/cache`, a third-party cache), or on CircleCI
+    (`restore_cache`, `attach_workspace`), isn't noted. Without a restore, a script a wrapper or interpreter cigen
+    doesn't list runs from a temporary directory (`sudo /tmp/d/x`, `bash -o pipefail /tmp/d/x`, `deno run /tmp/d/x`)
+    is refused only when an earlier step of the job wrote it (carried names). So a script there that a cache or
+    artifact filled in a way cigen doesn't note, and that a later step runs, can hold a project file whose edits
+    don't move the hash.
+
+59. **Extractors other than tar, bsdtar, unzip and 7-Zip aren't checked for member paths.** `cpio -idm` (without
+    `--no-absolute-filenames`), `jar -xPf`, `python3 -m tarfile -e` (Python before 3.14 extracts with no filter),
+    `pax -r` and `dpkg -x` may write a member's absolute or `..` path wherever the archive says. As root (a container
+    job), a committed archive holding `/etc/apt/apt.conf.d/99x` sets what the next `apt-get` runs, and editing the
+    script it names doesn't move the hash.
 
 ## Next
 

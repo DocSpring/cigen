@@ -19,6 +19,16 @@ pub(crate) fn build_jobs_mapping(
     jobs.iter()
         .try_for_each(crate::steps::check_job_condition)?;
     let install_job = install_job(jobs, context)?;
+    // `artifacts:` hands outputs on through the Actions cache, which a pass store replaces: the
+    // config refuses the two together, and no job may save its outputs where no plan looks.
+    if context.pass_store.is_some()
+        && let Some(job) = jobs.iter().find(|job| !job.artifacts.is_empty())
+    {
+        anyhow::bail!(
+            "job '{}' lists `artifacts:` in a config with a `pass_store`, which hands no outputs on yet: drop one of them",
+            job.id
+        );
+    }
     let planning = Planning::new(jobs, install_job, gate)?;
     let runs_on = RunsOn::of(jobs);
     let mut mapping = Mapping::new();

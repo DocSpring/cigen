@@ -93,19 +93,20 @@ fn an_edit_nobody_staged_is_read_from_disk() {
     );
 }
 
+/// A file a sparse checkout left off the disk (skip-worktree) is read from git, as the commit has
+/// it: never "not there".
 #[test]
-fn a_file_a_sparse_checkout_left_out_is_an_error_not_absent() {
+fn a_file_a_sparse_checkout_left_out_is_read_from_git() {
     let repo = repo();
     repo.git_output(&["update-index", "--skip-worktree", "Cargo.toml"]);
     std::fs::remove_file(repo.path().join("Cargo.toml")).unwrap();
-    let error = tree::read_to_string(repo.path(), p("Cargo.toml"))
-        .unwrap_err()
-        .to_string();
-    assert!(
-        error.contains("sparse checkout left it off the disk"),
-        "{error}"
+    assert_eq!(
+        tree::read_to_string(repo.path(), p("Cargo.toml"))
+            .unwrap()
+            .as_deref(),
+        Some("[package]\n")
     );
-    assert!(tree::is_file(repo.path(), p("Cargo.toml")).is_err());
+    assert!(tree::is_file(repo.path(), p("Cargo.toml")).unwrap());
 }
 
 #[test]
@@ -140,7 +141,7 @@ fn a_path_outside_the_work_tree_is_the_disks() {
 }
 
 /// A tracked file deleted from disk (not yet staged) isn't among a directory's files, as hashing
-/// leaves it out (review S2); one a sparse checkout left out is an error.
+/// leaves it out (review S2); one a sparse checkout left out is.
 #[test]
 fn files_under_leaves_out_a_deleted_tracked_file() {
     let repo = repo();
@@ -151,7 +152,11 @@ fn files_under_leaves_out_a_deleted_tracked_file() {
         tree::files_under(repo.path(), p("src")).unwrap(),
         [std::path::PathBuf::from("src/lib.rs")]
     );
+    // A sparse checkout's file is in CI's checkout: listed, and read from git.
     repo.git_output(&["update-index", "--skip-worktree", "src/lib.rs"]);
     std::fs::remove_file(repo.path().join("src/lib.rs")).unwrap();
-    assert!(tree::files_under(repo.path(), p("src")).is_err());
+    assert_eq!(
+        tree::files_under(repo.path(), p("src")).unwrap(),
+        [std::path::PathBuf::from("src/lib.rs")]
+    );
 }

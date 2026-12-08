@@ -181,6 +181,8 @@ fn job_to_proto(
             .iter()
             .map(|artifact| artifact.path.clone())
             .collect(),
+        // Read across jobs, from the config with modules expanded: filled in by `workflow.rs`.
+        restores: Vec::new(),
         skip_mode: skip_mode(config, job).to_string(),
         config_id: job.config_id.clone().unwrap_or_else(|| id.to_string()),
         runner_platform: job.runner_platform.clone().unwrap_or_default(),

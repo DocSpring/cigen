@@ -11,6 +11,9 @@
 //! - Except over `after` edges: a job consumes nothing from the jobs in its `after`, so one of
 //!   those may skip while it runs. Its hash still covers them, so when one's inputs change, it
 //!   runs, and so does the job.
+//! - And over restored edges: a job that restores a need's `artifacts:` from the need's pass
+//!   record takes nothing else from it (`after_checks::restored_needs`), so the need may skip
+//!   while the job runs, as over `after`.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -31,6 +34,8 @@ pub struct Lookups {
     pub needs: BTreeMap<String, BTreeSet<String>>,
     /// `(job, a job in its after)`: edges that don't make the needed job run
     pub after: BTreeSet<(String, String)>,
+    /// `(job, a need whose artifacts it restores)`: edges that don't make the need run either
+    pub restores: BTreeSet<(String, String)>,
     /// `github.run_attempt`
     pub run_attempt: u32,
     /// Whether the run asked for every job to run (`cigen_force`)
@@ -52,9 +57,11 @@ pub fn decide(lookups: &Lookups) -> BTreeMap<String, Decision> {
         let mut changed = Vec::new();
         for (job, _) in plan.iter().filter(|(_, decision)| decision.skip) {
             let dependent = lookups.needs.iter().find(|(dependent, needs)| {
+                let edge = ((*dependent).clone(), job.clone());
                 needs.contains(job)
                     && running.contains(dependent.as_str())
-                    && !lookups.after.contains(&((*dependent).clone(), job.clone()))
+                    && !lookups.after.contains(&edge)
+                    && !lookups.restores.contains(&edge)
             });
             if let Some((dependent, _)) = dependent {
                 changed.push((job.clone(), dependent.clone()));
@@ -80,7 +87,8 @@ pub fn decide(lookups: &Lookups) -> BTreeMap<String, Decision> {
 /// Such a job runs whenever its `if` says so, so a running job that needs it may read what its
 /// own needs made (an artifact it passes on, an output): they run too, through it. One that runs
 /// only when something failed or was cancelled never runs on a green run: the provider leaves
-/// its edges out of `--needs`, so it makes nothing run.
+/// its edges out of `--needs`, so it makes nothing run. An `after` or restored edge doesn't make
+/// it run either.
 fn running<'a>(lookups: &'a Lookups, plan: &'a BTreeMap<String, Decision>) -> BTreeSet<&'a str> {
     let mut running: BTreeSet<&str> = lookups
         .always
@@ -104,6 +112,9 @@ fn running<'a>(lookups: &'a Lookups, plan: &'a BTreeMap<String, Decision>) -> BT
                         && !lookups
                             .after
                             .contains(&(dependent.clone(), (*need).clone()))
+                        && !lookups
+                            .restores
+                            .contains(&(dependent.clone(), (*need).clone()))
                 })
             })
             .map(String::as_str)
@@ -116,7 +127,8 @@ fn running<'a>(lookups: &'a Lookups, plan: &'a BTreeMap<String, Decision>) -> BT
     }
 }
 
-/// Says why a skipped job didn't run for a dependent that runs: it's in that job's `after`.
+/// Says why a skipped job didn't run for a dependent that runs: it's in that job's `after`, or
+/// that job restores its `artifacts:`.
 fn with_after_reasons(
     lookups: &Lookups,
     mut plan: BTreeMap<String, Decision>,
@@ -125,17 +137,28 @@ fn with_after_reasons(
         .into_iter()
         .map(String::from)
         .collect();
-    // Named once, by the first such dependent in order, so the reason stays deterministic.
-    let mut named = BTreeSet::new();
-    for (dependent, job) in &lookups.after {
+    // Each reason named once, by the first such dependent in order, so it stays deterministic.
+    let (mut named_after, mut named_restores) = (BTreeSet::new(), BTreeSet::new());
+    let after = lookups.after.iter().map(|edge| (edge, false));
+    let restores = lookups.restores.iter().map(|edge| (edge, true));
+    for ((dependent, job), restored) in after.chain(restores) {
+        let named = if restored {
+            &mut named_restores
+        } else {
+            &mut named_after
+        };
         if !running.contains(dependent) || !named.insert(job) {
             continue;
         }
         if let Some(decision) = plan.get_mut(job).filter(|decision| decision.skip) {
-            decision.reason = format!(
-                "{}; `{job}` is in `{dependent}`'s `after`: `{dependent}` consumes nothing from it",
-                decision.reason
-            );
+            let why = if restored {
+                format!("`{dependent}` restores its `artifacts:` from that pass")
+            } else {
+                format!(
+                    "`{job}` is in `{dependent}`'s `after`: `{dependent}` consumes nothing from it"
+                )
+            };
+            decision.reason = format!("{}; {why}", decision.reason);
         }
     }
     plan
@@ -167,114 +190,13 @@ fn first_decision(lookups: &Lookups, hit: &str) -> Decision {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn lookups(planned: &[(&str, &str)], needs: &[(&str, &str)]) -> Lookups {
-        let mut lookups = Lookups {
-            planned: planned
-                .iter()
-                .map(|(job, hit)| (job.to_string(), hit.to_string()))
-                .collect(),
-            run_attempt: 1,
-            ..Lookups::default()
-        };
-        for (job, need) in needs {
-            lookups
-                .needs
-                .entry(job.to_string())
-                .or_default()
-                .insert(need.to_string());
-        }
-        lookups
-    }
-
-    fn skipped(plan: &BTreeMap<String, Decision>) -> Vec<&str> {
-        plan.iter()
-            .filter(|(_, decision)| decision.skip)
-            .map(|(job, _)| job.as_str())
-            .collect()
-    }
-
-    #[test]
-    fn only_an_exact_hit_skips() {
-        let plan = decide(&lookups(
-            &[
-                ("hit", "true"),
-                ("miss", "false"),
-                ("failed", ""),
-                ("odd", "TRUE"),
-            ],
-            &[],
-        ));
-        assert_eq!(skipped(&plan), ["hit"]);
-        assert_eq!(
-            plan["failed"].reason,
-            "no pass for this hash, or the lookup failed"
-        );
-    }
-
-    #[test]
-    fn a_job_that_a_running_job_needs_runs_too() {
-        // test needs build, deploy needs test: deploy runs, so test and build run.
-        let plan = decide(&lookups(
-            &[("build", "true"), ("test", "true"), ("deploy", "false")],
-            &[("test", "build"), ("deploy", "test")],
-        ));
-        assert!(skipped(&plan).is_empty(), "{plan:?}");
-        assert_eq!(
-            plan["build"].reason,
-            "passed before, but `test` needs it and runs"
-        );
-
-        // Everything passed: everything skips.
-        let plan = decide(&lookups(
-            &[("build", "true"), ("test", "true")],
-            &[("test", "build")],
-        ));
-        assert_eq!(skipped(&plan), ["build", "test"]);
-    }
-
-    /// `report` needs `mid`, left out because its own `if` decides (`always()`), which needs
-    /// `low`: when `report` runs, `low` runs too, so what `mid` passes on from it is there.
-    /// Nothing running needs `mid` when `report` skips, so then `low` may skip.
-    #[test]
-    fn a_running_job_runs_the_needs_of_a_job_that_decides_itself() {
-        let needs = [("mid", "low"), ("report", "mid")];
-        let plan = decide(&lookups(&[("low", "true"), ("report", "false")], &needs));
-        assert!(skipped(&plan).is_empty(), "{plan:?}");
-        assert_eq!(
-            plan["low"].reason,
-            "passed before, but `mid` needs it and runs"
-        );
-        let plan = decide(&lookups(&[("low", "true"), ("report", "true")], &needs));
-        assert_eq!(skipped(&plan), ["low", "report"]);
-    }
-
-    #[test]
-    fn a_job_the_planner_doesnt_plan_always_runs_and_keeps_its_needs() {
-        let mut input = lookups(&[("build", "true")], &[("matrix_test", "build")]);
-        input
-            .always
-            .insert("matrix_test".into(), "runs GitHub's own matrix".into());
-        let plan = decide(&input);
-        assert!(skipped(&plan).is_empty(), "{plan:?}");
-    }
-
-    #[test]
-    fn rerun_all_force_and_schedule_run_everything() {
-        let mut input = lookups(&[("build", "true")], &[]);
-        input.run_attempt = 2;
-        assert!(skipped(&decide(&input)).is_empty());
-        input.run_attempt = 1;
-        input.force = true;
-        assert!(skipped(&decide(&input)).is_empty());
-        input.force = false;
-        input.scheduled = true;
-        assert!(skipped(&decide(&input)).is_empty());
-    }
-}
+#[path = "decide_tests.rs"]
+mod tests;
 
 #[cfg(test)]
 #[path = "decide_after_tests.rs"]
 mod after_tests;
+
+#[cfg(test)]
+#[path = "decide_restores_tests.rs"]
+mod restores_tests;

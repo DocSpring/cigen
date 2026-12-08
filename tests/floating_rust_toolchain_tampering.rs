@@ -9,25 +9,34 @@ use cigen_mockci::{Outcome, Simulator};
 use support::rust_planned::*;
 use support::skip::{WORKFLOW, push};
 
-/// A step that writes `payload` to the toolchains file at `path` (a shell word).
-fn overwrite(path: &str, payload: &str) -> String {
-    let payload = payload.replace('"', "\\\"");
-    format!(
-        "          - run:\n              name: Overwrite\n              \
-         command: \"printf '%s' '{payload}' > {path}\"\n"
-    )
+/// The project with a step that writes `payload` to the toolchains file at `path` (a shell
+/// word). It runs a script, since the strict reader refuses a write outside the project of content
+/// it didn't see: the runtime check is what this tests.
+fn overwritten(
+    provider: &str,
+    workflow: &str,
+    path: &str,
+    payload: &str,
+) -> support::fixture_repo::FixtureRepo {
+    let step = "          - run: { name: Overwrite, command: sh tools/overwrite.sh }\n";
+    let repo = project_with(provider, workflow, "", step);
+    repo.write(
+        "tools/overwrite.sh",
+        &format!("printf '%s' '{payload}' > {path}\n"),
+    );
+    repo
 }
 
 /// A well-formed record saying "no Rust channel", of another job's hash.
 const OTHER_HASH: &str = r#"{"hash":"0","toolchains":{}}"#;
-const GITHUB_FILE: &str = "\\\"${RUNNER_TEMP:-/tmp}/cigen-toolchains.json\\\"";
-const CIRCLECI_FILE: &str = "\\\"${MOCKCI_TMP:-/tmp}/cigen/toolchains/test.json\\\"";
+const GITHUB_FILE: &str = "\"${RUNNER_TEMP:-/tmp}/cigen-toolchains.json\"";
+const CIRCLECI_FILE: &str = "\"${MOCKCI_TMP:-/tmp}/cigen/toolchains/test.json\"";
 
 #[test]
 fn github_planned_a_toolchains_file_for_another_hash_records_nothing() {
     // The dist server has moved on from what rustup installs: only an unchecked record skips.
     let (new, old) = (dist(SHA_B), dist(SHA_A));
-    let repo = project_with("github", PLANNER, "", &overwrite(GITHUB_FILE, OTHER_HASH));
+    let repo = overwritten("github", PLANNER, GITHUB_FILE, OTHER_HASH);
     let mut sim = simulator(&repo, new.path(), old.path());
     let sha = repo.commit("initial");
     assert!(planned_ran(&sim.run(WORKFLOW, &push(&sha)).unwrap()));
@@ -38,7 +47,7 @@ fn github_planned_a_toolchains_file_for_another_hash_records_nothing() {
 #[test]
 fn circleci_a_toolchains_file_for_another_hash_records_nothing() {
     let (new, old) = (dist(SHA_B), dist(SHA_A));
-    let repo = project_with("circleci", "", "", &overwrite(CIRCLECI_FILE, OTHER_HASH));
+    let repo = overwritten("circleci", "", CIRCLECI_FILE, OTHER_HASH);
     let mut sim = simulator(&repo, new.path(), old.path());
     let sha = repo.commit("initial");
     let run = |sim: &mut Simulator| support::circleci::run(sim, "main", &sha);
