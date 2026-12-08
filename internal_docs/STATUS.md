@@ -1801,7 +1801,8 @@ What the code does today, checked against the code in December 2026. Where cigen
    splits, a value standing as an option or a positional argument, and every other option are refused), a command
    substitution whose commands hold such a value, wherever it stands, a command after a `|` other than one that runs
    nothing or a filter that runs nothing it reads (`cat`, `grep`, `head`, `tail`, `sort`, `uniq`, `wc`, `cut`, `tr`,
-   `jq`; not `sed` or `awk`), `xargs [-0] [-r] [-n N] rustfmt`, or `docker login --password-stdin`, since a pipe may
+   `jq`; not `sed` or `awk`), `xargs [-0] [-r] [-n N] rustfmt`, `xargs -0 [-r] rm` with only delete options straight
+   after one simple, confined `find … -print0` that isn't a function (below), or `docker login --password-stdin`, since a pipe may
    carry a script's name or text (`echo $S | xargs sh`, so `curl … | sh` always runs: a remote script is an input cigen
    can't hash), an expression or template in single quotes (GitHub and CircleCI put its value in before the shell runs),
    a `~` other than `~/` (`~+`, `~-`, `~name`), a here-string, arithmetic, a move in a pipeline, a command word that
@@ -1873,8 +1874,12 @@ What the code does today, checked against the code in December 2026. Where cigen
    may include it, a write to anything but a log while a background command may still run, a program that runs what it's
    given (`sort --co…`,
    GNU's abbreviations of
-   `--compress-program`, `find -exec`, `-execdir`, `-ok` or `-okdir`,
-   `run-parts`, `parallel`, and any `xargs` but `xargs [-0] [-r] [-n N] rustfmt`, each wherever it stands in a command,
+   `--compress-program`, `find -exec`, `-execdir`, `-ok` or `-okdir` but a confined delete (#434,
+   `strict/deletes.rs`: start paths relative and literal, no `..`, no `-L`/`-H`/`-follow`, only name, path, type and
+   depth tests (a quoted glob allowed as `-name`, `-iname`, `-path` or `-ipath`'s pattern; an unquoted one, which
+   `Word.glob` marks, still refused; `strict/patterns.rs` reads the pattern), `-delete`, and each `-exec`/`-execdir` exactly `rm [delete options] {} +` or
+   `;`; a lone `{}` lexes as a word, not in PowerShell, and a lone `\;` as the word `;`; tested by `strict/tests/review434.rs` and `tests/find_deletes.rs`),
+   `run-parts`, `parallel`, and any `xargs` but `xargs [-0] [-r] [-n N] rustfmt` and that delete, each wherever it stands in a command,
    so behind a wrapper too), a function named like a command cigen trusts (`cat() { xargs sh; }`, `xargs() { sh; }`, or
    any program on the allow-list), arithmetic on a value cigen can't see (`[[` with `-eq` and its kin or `-v`,
    `test -v`, `printf -v`: bash evaluates a subscript's command substitution), an integer variable (`declare`, `typeset`
