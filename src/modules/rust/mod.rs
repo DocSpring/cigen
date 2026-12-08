@@ -116,7 +116,9 @@ fn load(params: &Mapping, context: &Context) -> Result<Box<dyn Module>> {
         (Some(file), None) => {
             // Without a channel rustup uses the runner's default toolchain, which moves when
             // the image does, and the hash couldn't say which one that was.
-            if crate::hashing::floating::rust_channel_from_file(&root.join(&file))?.is_none() {
+            let text = crate::tree::read_file(root, Path::new(&file))?;
+            if crate::hashing::floating::rust_channel_from_text(&text, Path::new(&file))?.is_none()
+            {
                 bail!(
                     "`{file}` names no channel, so rustup would use whatever toolchain the runner has as its default; add `channel = \"stable\"` (or a version) under `[toolchain]`"
                 );

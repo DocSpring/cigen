@@ -39,7 +39,10 @@ pub fn gather(
         if !small || file.ends_with("package.json") {
             continue;
         }
-        if let Ok(Some(text)) = crate::tree::read_to_string(root, Path::new(file)) {
+        // A file that isn't text (an image) has no words; a file git can't give is an error.
+        if let Some(text) = crate::tree::read(root, Path::new(file))?
+            .and_then(|bytes| String::from_utf8(bytes).ok())
+        {
             texts.push((format!("`{file}`"), text));
         }
     }
@@ -49,7 +52,7 @@ pub fn gather(
             .any(|manager| holds_word(text, manager))
     });
     if runs_packages {
-        texts.extend(package_scripts(&texts, root));
+        texts.extend(package_scripts(&texts, root)?);
     }
     Ok(texts)
 }
@@ -72,11 +75,9 @@ fn collect(value: &serde_json::Value, strings: &mut Vec<String>) {
 /// The root `package.json`'s scripts the job runs: those a package manager runs on install,
 /// those whose name stands in one of `texts`, and those whose name stands in one of these in
 /// turn (`"lint": "yarn lint:js && yarn lint:css"`).
-fn package_scripts(texts: &[(String, String)], root: &Path) -> Vec<(String, String)> {
+fn package_scripts(texts: &[(String, String)], root: &Path) -> Result<Vec<(String, String)>> {
     let scripts: BTreeMap<String, String> =
-        crate::tree::read_to_string(root, Path::new("package.json"))
-            .ok()
-            .flatten()
+        crate::tree::read_to_string(root, Path::new("package.json"))?
             .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
             .and_then(|package| package.get("scripts")?.as_object().cloned())
             .map(|scripts| {
@@ -111,12 +112,13 @@ fn package_scripts(texts: &[(String, String)], root: &Path) -> Vec<(String, Stri
             }
         }
     }
-    run.into_iter()
+    Ok(run
+        .into_iter()
         .map(|(name, command)| {
             (
                 format!("the `{name}` script of `package.json`"),
                 command.to_string(),
             )
         })
-        .collect()
+        .collect())
 }

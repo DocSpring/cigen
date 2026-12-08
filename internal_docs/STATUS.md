@@ -531,12 +531,22 @@ What the code does today, checked against the code in December 2026. Where cigen
   script a step names exist, the files under a local action) answers as CI's checkout would. An ignored file never
   counts; a tracked file counts with its content from disk; an untracked file git doesn't ignore counts as the disk has
   it (so before the first commit, every unignored file counts); a skip-worktree file absent from disk is an error.
-  Outside git, or for a path outside the work tree, the disk answers. Git is asked from the path's own directory, so a
-  submodule's files are answered by its index. `inputs::derive` opens a snapshot (reusing replay's), so each
-  repository's listing is read once per job; elsewhere it runs one `git ls-files` per path (two for an untracked one). A read the tree can't place makes the hash a
-  value used once. `tests/tree_reads_only.rs` fails any other disk read there (a `// tree: <why>` comment waives
-  one); tests: `tests/tree_api.rs`, `tests/untracked_probes.rs` (an ignored lockfile, toolchain, version file or
-  build output moves nothing; an untracked, unignored file a step names does).
+  Outside git, or for a path outside the work tree, the disk answers. The repository the project is in answers: a
+  nested `.git` it doesn't track as a gitlink (a stray `git init`, an upstream cloned over a vendored copy) never
+  does, and a file inside one isn't there; a submodule's index answers inside it (the nearest directory above the path
+  with a `.git` that the outer index has as mode 160000). Untracked files are listed one by one (never
+  `--directory`, which prints a directory whose files are all ignored), so the snapshot and per-path answers agree
+  (`tests/untracked_probes.rs` checks both). `files_under` leaves out a tracked file deleted from disk, as hashing
+  does. A local action's escape check walks the tree's files too, following links to directories once each, so an
+  ignored file there counts for nothing. `inputs::derive` opens a snapshot (reusing replay's), so each repository's
+  listing is read once per job; elsewhere it runs one `git ls-files` per path (two for an untracked one). A read that
+  fails (a skip-worktree file, git failing) fails the hash with the error when a module asks, and makes the hash a
+  value used once when a step's text asks; either way the job runs. `tests/tree_reads_only.rs` fails any other disk
+  read there (a `// tree: <why>` comment waives one; only the item a `#[cfg(test)]` gates is skipped); the rust
+  module reads its toolchain file through the tree too. Tests: `tests/tree_api.rs`, `tests/untracked_probes.rs` (an
+  ignored lockfile, toolchain, version file or build output moves nothing, with the directory or its files ignored,
+  or a negated pattern; an untracked, unignored file a step names does; a nested repository; a local action's
+  ignored and deleted files).
 - **Submodules** (`src/hashing/files.rs`): `git ls-files` lists a submodule as one entry, its gitlink, and it hashes
   by the commit the index pins it to (`git ls-files -s`, mode 160000), checked out, empty or gone; nothing inside it
   counts. A listed directory that isn't a gitlink fails with that message. A glob that could match a path inside a

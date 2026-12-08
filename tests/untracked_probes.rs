@@ -143,3 +143,139 @@ fn an_untracked_file_git_doesnt_ignore_is_an_input() {
         "an edit to the untracked, unignored file didn't move the hash"
     );
 }
+
+/// Untracked files under a directory git has no tracked file in, ignored by a pattern on the
+/// files rather than the directory (`build/*`, `*.txt`): still ignored, so an edit moves
+/// nothing. A negated pattern's file isn't ignored, so an edit to it does (review M2).
+#[test]
+fn files_ignored_by_a_pattern_in_an_untracked_directory_dont_count() {
+    for ignore in ["build/*", "*.txt\n!keep.txt"] {
+        let job = "inputs: \"src/**\"\nsteps:\n  - run: make && cat build/out.txt build/keep.txt\n";
+        let files = [("src/main.c", "int main(void) { return 0; }\n")];
+        let repo = repo(job, &files, &[ignore]);
+        repo.write("build/out.txt", "one\n")
+            .write("build/keep.txt", "one\n");
+        let before = hash(&repo);
+        repo.write("build/out.txt", "two\n");
+        let after = hash(&repo);
+        if ignore == "build/*" {
+            assert_eq!(before, after, "{ignore}: an ignored file moved the hash");
+            continue;
+        }
+        assert_eq!(before, after, "{ignore}: an ignored file moved the hash");
+        repo.write("build/keep.txt", "two\n");
+        assert_ne!(
+            after,
+            hash(&repo),
+            "{ignore}: a negated, untracked file is an input"
+        );
+    }
+}
+
+/// A nested repository the outer one doesn't track as a submodule (a stray `git init`, an
+/// upstream cloned over a vendored copy) never answers for files the outer one tracks: an edit
+/// to one moves the hash even when the nested repository ignores it (review M1).
+#[test]
+fn a_nested_repository_never_hides_a_file_the_outer_one_tracks() {
+    let job = "inputs: \"src/**\"\nsteps:\n  - run: make && node vendor/act/dist/index.js\n";
+    let files = [
+        ("src/main.c", "int main(void) { return 0; }\n"),
+        ("vendor/act/dist/index.js", "console.log(1)\n"),
+    ];
+    let repo = repo(job, &files, &[]);
+    let nested = repo.path().join("vendor/act");
+    let init = cigen::git::command(&nested)
+        .args(["init", "-q", "."])
+        .status()
+        .unwrap();
+    assert!(init.success());
+    repo.write("vendor/act/.gitignore", "dist/\n");
+    let before = hash(&repo);
+    repo.write("vendor/act/dist/index.js", "console.log(2)\n");
+    assert_ne!(
+        before,
+        hash(&repo),
+        "an edit to a tracked file must move the hash"
+    );
+}
+
+/// Inside a snapshot and outside one, the tree gives the same answer for every path.
+#[test]
+fn the_tree_answers_the_same_in_a_snapshot_and_out() {
+    let repo = repo(
+        "steps:\n  - run: true\n",
+        &[("src/main.c", "x\n")],
+        &["build/*", "*.log", "!keep.log"],
+    );
+    repo.write("build/out.txt", "x\n")
+        .write("keep.log", "x\n")
+        .write("debug.log", "x\n")
+        .write("notes/todo.txt", "x\n");
+    let nested = repo.path().join("stray");
+    std::fs::create_dir_all(&nested).unwrap();
+    assert!(
+        cigen::git::command(&nested)
+            .args(["init", "-q", "."])
+            .status()
+            .unwrap()
+            .success()
+    );
+    repo.write("stray/inner.txt", "x\n");
+    let paths = [
+        "src/main.c",
+        "src",
+        "build",
+        "build/out.txt",
+        "keep.log",
+        "debug.log",
+        "notes",
+        "notes/todo.txt",
+        "stray",
+        "stray/inner.txt",
+        "nothing",
+        "src/../src/main.c",
+    ];
+    let outside: Vec<_> = paths
+        .iter()
+        .map(|path| cigen::tree::entry(repo.path(), std::path::Path::new(path)).unwrap())
+        .collect();
+    let _snapshot = cigen::pathspec::Snapshot::begin();
+    for (path, expected) in paths.iter().zip(outside) {
+        let inside = cigen::tree::entry(repo.path(), std::path::Path::new(path)).unwrap();
+        assert_eq!(inside, expected, "{path}");
+    }
+}
+
+/// In a local action's directory, an ignored file (a `debug.log`) isn't there, so it neither
+/// moves the hash nor makes it a value used once (review S3); a tracked file deleted from disk
+/// but not yet staged is left out, as elsewhere, rather than failing the hash (review S2).
+#[test]
+fn a_local_actions_ignored_and_deleted_files() {
+    let job = "inputs: \"src/**\"\nsteps:\n  - uses: ./.github/actions/setup\n  - run: make\n";
+    let files = [
+        ("src/main.c", "int main(void) { return 0; }\n"),
+        (
+            ".github/actions/setup/action.yml",
+            "name: s\nruns:\n  using: composite\n  steps:\n    - run: bash \"$GITHUB_ACTION_PATH/helper.sh\"\n      shell: bash\n",
+        ),
+        (".github/actions/setup/helper.sh", "echo hi\n"),
+        (".github/actions/setup/other.sh", "echo other\n"),
+    ];
+    let repo = repo(job, &files, &["*.log"]);
+    let before = hash(&repo);
+    assert_eq!(before, hash(&repo), "the hash is stable");
+    repo.write(".github/actions/setup/debug.log", "x\n");
+    assert_eq!(
+        before,
+        hash(&repo),
+        "an ignored file in the action's directory changed the hash"
+    );
+    std::fs::remove_file(repo.path().join(".github/actions/setup/other.sh")).unwrap();
+    let deleted = hash(&repo);
+    assert_ne!(before, deleted, "a deleted file moves the hash");
+    assert_eq!(
+        deleted,
+        hash(&repo),
+        "and the hash is stable, not a value used once"
+    );
+}

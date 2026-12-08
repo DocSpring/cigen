@@ -12,22 +12,19 @@ use std::path::{Component, Path, PathBuf};
 pub struct Listing {
     /// Each tracked path and its `ls-files -v` tag (`S` for skip-worktree).
     tracked: BTreeMap<String, u8>,
-    /// Untracked paths git doesn't ignore; a directory with nothing tracked ends in `/`.
+    /// Untracked files git doesn't ignore, each listed (never a directory standing for its
+    /// files, which `--directory` would print even when git ignores every file in it); a nested
+    /// repository the index doesn't track ends in `/`, and stands only for itself.
     untracked: BTreeSet<String>,
+    /// Tracked gitlinks (mode 160000): submodules, whose own index answers inside them.
+    gitlinks: BTreeSet<String>,
 }
 
 pub(super) fn entry(dir: &Path, rel: &Path) -> Result<Entry> {
-    let Some(top) = crate::pathspec::snapshot_top(dir, || top_level(dir))? else {
+    let Some(top) = repository_top(dir)? else {
         return Ok(Entry::Disk);
     };
-    // tree: the directory git is asked from, to name the path from the top level
-    let Ok(dir) = std::fs::canonicalize(dir) else {
-        return Ok(Entry::Disk);
-    };
-    let Ok(inside) = dir.strip_prefix(&top) else {
-        return Ok(Entry::Disk);
-    };
-    let Some(path) = normalised(&inside.join(rel)) else {
+    let Some(path) = top_path(&top, dir, rel) else {
         return Ok(Entry::Disk);
     };
     let listing = crate::pathspec::snapshot_listing(&top, || read(&top))?;
@@ -57,23 +54,56 @@ impl Listing {
         {
             return Entry::Dir;
         }
+        // As `ls-files --others -- <path>` answers: the file itself, or a directory with an
+        // unignored untracked file (or nested repository) under it.
         let untracked = self.untracked.contains(path)
-            || self.untracked.contains(&under)
             || self
                 .untracked
                 .range(under.clone()..)
                 .next()
-                .is_some_and(|name| name.starts_with(&under))
-            || self
-                .untracked
-                .iter()
-                .any(|name| name.ends_with('/') && path.starts_with(name.as_str()));
+                .is_some_and(|name| name.starts_with(&under));
         if untracked {
             Entry::Untracked
         } else {
             Entry::Ignored
         }
     }
+}
+
+/// `rel` (relative to `dir`, or absolute) as a path from the top level `top`: its directory
+/// resolved as git resolves the directory it runs in, `.` dropped and `name/..` folded. `None`
+/// when it's outside `top` or isn't UTF-8.
+fn top_path(top: &Path, dir: &Path, rel: &Path) -> Option<String> {
+    let full = dir.join(rel);
+    let resolved = match (full.parent(), full.file_name()) {
+        (Some(parent), Some(name)) if Path::new(name) != Path::new("..") => {
+            // tree: the directory a path is in, to name it from the top level
+            std::fs::canonicalize(parent)
+                .ok()
+                .map(|parent| parent.join(name))
+        }
+        _ => None,
+    };
+    let full = match resolved {
+        Some(full) => full,
+        // tree: the directory git is asked from, when the path's own isn't on disk
+        None => std::fs::canonicalize(dir).ok()?.join(rel),
+    };
+    normalised(full.strip_prefix(top).ok()?)
+}
+
+/// Whether the repository at `top` tracks `at` (a path from the top level) as a gitlink.
+pub(super) fn is_gitlink(top: &Path, at: &str) -> Result<bool> {
+    if crate::pathspec::snapshot_active() {
+        let listing = crate::pathspec::snapshot_listing(top, || read(top))?;
+        return Ok(listing.gitlinks.contains(at));
+    }
+    Ok(ls_files(top, &["-s", "--", &format!(":(literal){at}")])?
+        .iter()
+        .any(|line| {
+            let line = String::from_utf8_lossy(line);
+            line.starts_with("160000 ") && line.split_once('\t').is_some_and(|(_, name)| name == at)
+        }))
 }
 
 /// `path` relative to the top level, `.` parts dropped and `name/..` folded; `None` when it
@@ -91,6 +121,12 @@ fn normalised(path: &Path) -> Option<String> {
         }
     }
     Some(parts.join("/"))
+}
+
+/// The top level of the repository `dir` is in, resolved (remembered inside a snapshot), or
+/// `None` outside one.
+pub(super) fn repository_top(dir: &Path) -> Result<Option<PathBuf>> {
+    crate::pathspec::snapshot_top(dir, || top_level(dir))
 }
 
 /// The top level of the repository `dir` is in, resolved, or `None` outside one.
@@ -115,15 +151,24 @@ fn top_level(dir: &Path) -> Result<Option<PathBuf>> {
 
 fn read(top: &Path) -> Result<Listing> {
     let mut listing = Listing::default();
-    for line in ls_files(top, &["-v"])? {
-        if let Some((tag, name)) = line.split_first().and_then(|(tag, rest)| {
-            rest.strip_prefix(b" ")
-                .map(|name| (*tag, String::from_utf8_lossy(name).into_owned()))
-        }) {
-            listing.tracked.insert(name, tag);
+    // `<tag> <mode> <oid> <stage>\t<path>`
+    for line in ls_files(top, &["-v", "-s"])? {
+        let line = String::from_utf8_lossy(&line);
+        let (Some(tag), Some((meta, name))) = (line.bytes().next(), line.split_once('\t')) else {
+            continue;
+        };
+        // `S`, or `s` when it's assume-unchanged too.
+        let tag = if tag.eq_ignore_ascii_case(&b'S') {
+            b'S'
+        } else {
+            tag
+        };
+        if meta.split(' ').nth(1) == Some("160000") {
+            listing.gitlinks.insert(name.to_string());
         }
+        listing.tracked.insert(name.to_string(), tag);
     }
-    for line in ls_files(top, &["--others", "--exclude-standard", "--directory"])? {
+    for line in ls_files(top, &["--others", "--exclude-standard"])? {
         listing
             .untracked
             .insert(String::from_utf8_lossy(&line).into_owned());

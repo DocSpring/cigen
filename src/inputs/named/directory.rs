@@ -20,6 +20,7 @@ impl Named<'_> {
             let full = self.root.join(&path);
             // A link is hashed by its text and what it reaches, file or directory, as long as
             // that's in the repository.
+            // tree: whether a file the tree listed is a link, and where it leads
             if full.is_symlink() {
                 // tree: where a tracked link leads
                 match std::fs::canonicalize(&full) {
@@ -53,7 +54,7 @@ impl Named<'_> {
             // A directory with a Dockerfile and no metadata builds it: every file is hashed.
             if !crate::tree::is_file(self.root, &Path::new(relative).join("Dockerfile"))? {
                 self.cannot(uses, "names a directory with no action.yml");
-            } else if let Some(why) = escape::files_escape(&dir, "")? {
+            } else if let Some(why) = escape::files_escape(self.root, relative, "")? {
                 self.cannot(uses, &why);
             }
             return Ok(());
@@ -76,7 +77,7 @@ impl Named<'_> {
             self.cannot(uses, why);
             return Ok(());
         }
-        if let Some(why) = escape::files_escape(&dir, name)? {
+        if let Some(why) = escape::files_escape(self.root, relative, name)? {
             self.cannot(uses, &why);
             return Ok(());
         }

@@ -138,3 +138,20 @@ fn a_path_outside_the_work_tree_is_the_disks() {
     assert_eq!(tree::entry(repo.path(), &outside).unwrap(), Entry::Disk);
     assert!(tree::is_file(repo.path(), &outside).unwrap());
 }
+
+/// A tracked file deleted from disk (not yet staged) isn't among a directory's files, as hashing
+/// leaves it out (review S2); one a sparse checkout left out is an error.
+#[test]
+fn files_under_leaves_out_a_deleted_tracked_file() {
+    let repo = repo();
+    repo.write("src/two.rs", "two\n");
+    repo.commit("two");
+    std::fs::remove_file(repo.path().join("src/two.rs")).unwrap();
+    assert_eq!(
+        tree::files_under(repo.path(), p("src")).unwrap(),
+        [std::path::PathBuf::from("src/lib.rs")]
+    );
+    repo.git_output(&["update-index", "--skip-worktree", "src/lib.rs"]);
+    std::fs::remove_file(repo.path().join("src/lib.rs")).unwrap();
+    assert!(tree::files_under(repo.path(), p("src")).is_err());
+}

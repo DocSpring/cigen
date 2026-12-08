@@ -28,18 +28,52 @@ const DISK: &[&str] = &[
     ".read_link()",
     ".read_dir()",
     ".canonicalize()",
+    ".is_symlink()",
+    ".symlink_metadata()",
+    "OpenOptions",
+    "std::fs as",
+    "use std::fs::{",
 ];
 
 const WAIVER: &str = "// tree: ";
 
-/// The 1-based lines of `text` that read the disk without a waiver, before any test module.
+/// The 0-based lines of the items `#[cfg(test)]` gates: a `mod x;` line, or an item through
+/// the line that closes its braces.
+fn test_lines(lines: &[&str]) -> std::collections::BTreeSet<usize> {
+    let mut gated = std::collections::BTreeSet::new();
+    let mut index = 0;
+    while index < lines.len() {
+        if lines[index].trim() != "#[cfg(test)]" {
+            index += 1;
+            continue;
+        }
+        gated.insert(index);
+        index += 1;
+        let mut depth = 0i32;
+        let mut opened = false;
+        while index < lines.len() {
+            let code = lines[index].split("//").next().unwrap_or_default();
+            gated.insert(index);
+            depth += code.matches('{').count() as i32 - code.matches('}').count() as i32;
+            opened |= code.contains('{');
+            index += 1;
+            let attribute = code.trim_start().starts_with("#[");
+            if !attribute && ((opened && depth <= 0) || (!opened && code.trim_end().ends_with(';')))
+            {
+                break;
+            }
+        }
+    }
+    gated
+}
+
+/// The 1-based lines of `text` that read the disk without a waiver, outside the items
+/// `#[cfg(test)]` gates.
 fn disk_reads(text: &str) -> Vec<usize> {
     let lines: Vec<&str> = text.lines().collect();
-    let end = lines
-        .iter()
-        .position(|line| line.trim() == "#[cfg(test)]")
-        .unwrap_or(lines.len());
-    (0..end)
+    let gated = test_lines(&lines);
+    (0..lines.len())
+        .filter(|index| !gated.contains(index))
         .filter(|&index| {
             let line = lines[index];
             let code = line.split("//").next().unwrap_or_default();
@@ -98,6 +132,12 @@ fn a_read_is_caught_and_a_waiver_or_a_test_module_passes() {
         fn b() {\n    // tree: a temp file\n    std::fs::read(\"/tmp/x\");\n}\n\
         fn c() { std::fs::read(\"/tmp/y\"); } // tree: a temp file\n\
         // p.exists() in a comment\n\
-        #[cfg(test)]\nmod tests { fn t(p: &Path) { p.exists(); } }\n";
-    assert_eq!(disk_reads(text), [2]);
+        #[cfg(test)]\nmod tests { fn t(p: &Path) { p.exists(); } }\n\
+        #[cfg(test)]\nmod other_tests;\n\
+        fn d(p: &Path) -> bool { p.is_symlink() }\n\
+        use std::fs as disk;\n\
+        fn e(p: &Path) -> bool { p.symlink_metadata().is_ok() }\n\
+        #[cfg(test)]\nmod more {\n    fn t(p: &Path) { p.exists(); }\n}\n\
+        fn f(p: &Path) -> bool { p.exists() }\n";
+    assert_eq!(disk_reads(text), [2, 14, 15, 16, 21]);
 }

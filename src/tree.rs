@@ -41,26 +41,61 @@ pub enum Entry {
 }
 
 /// What git tracks at `rel` (relative to `base`, or absolute), remembered inside a
-/// [`crate::pathspec::Snapshot`].
+/// [`crate::pathspec::Snapshot`]. The repository `base` is in answers, so a nested `.git` it
+/// doesn't know about (a stray `git init`, an upstream cloned over a vendored copy) never answers
+/// for files it tracks; a submodule's index answers for the files inside it.
 pub fn entry(base: &Path, rel: &Path) -> Result<Entry> {
-    let (dir, rel) = asked_from(base, rel);
-    if crate::pathspec::snapshot_active() {
-        return listed::entry(&dir, &rel);
+    if let Some((submodule, inside)) = submodule(base, rel)? {
+        return entry(&submodule, &inside);
     }
-    read_entry(&dir, &rel)
+    if crate::pathspec::snapshot_active() {
+        return listed::entry(base, rel);
+    }
+    read_entry(base, rel)
 }
 
-/// Where to ask git about `rel`: from the path's own directory when the disk has it, so a file
-/// inside a submodule is answered by the submodule's index, as git tracks it there. A directory a
-/// sparse checkout left out is asked about from `base`.
-fn asked_from(base: &Path, rel: &Path) -> (PathBuf, PathBuf) {
+/// The submodule `rel` is inside, and its path there: the nearest directory above it that holds
+/// a `.git` and that the repository `base` is in tracks as a gitlink (mode 160000). A nested
+/// repository it doesn't track as one never takes over. `None` when there's none.
+fn submodule(base: &Path, rel: &Path) -> Result<Option<(PathBuf, PathBuf)>> {
     let full = base.join(rel);
-    match (full.parent(), full.file_name()) {
-        (Some(parent), Some(name)) if parent.is_dir() && Path::new(name) != Path::new("..") => {
-            (parent.to_path_buf(), PathBuf::from(name))
-        }
-        _ => (base.to_path_buf(), rel.to_path_buf()),
+    let (Some(parent), Some(name)) = (full.parent(), full.file_name()) else {
+        return Ok(None);
+    };
+    if Path::new(name) == Path::new("..") {
+        return Ok(None);
     }
+    // tree: the directory a path is in, to find the repository that tracks it
+    let Ok(parent) = std::fs::canonicalize(parent) else {
+        return Ok(None);
+    };
+    // tree: the directory git is asked from, to find its repository's top level
+    let Ok(dir) = std::fs::canonicalize(base) else {
+        return Ok(None);
+    };
+    let Some(top) = listed::repository_top(&dir)? else {
+        return Ok(None);
+    };
+    for above in parent.ancestors() {
+        if above == top.as_path() || !above.starts_with(&top) {
+            break;
+        }
+        // tree: whether a directory holds a repository (a submodule's checkout)
+        if !above.join(".git").exists() {
+            continue;
+        }
+        let Some(at) = above.strip_prefix(&top).ok().and_then(Path::to_str) else {
+            continue;
+        };
+        if listed::is_gitlink(&top, at)? {
+            let inside = parent
+                .strip_prefix(above)
+                .unwrap_or(Path::new(""))
+                .join(name);
+            return Ok(Some((above.to_path_buf(), inside)));
+        }
+    }
+    Ok(None)
 }
 
 /// [`entry`] outside a snapshot: one `git ls-files` for the path (and one more for an untracked
@@ -94,8 +129,9 @@ fn read_entry(base: &Path, rel: &Path) -> Result<Entry> {
             continue;
         };
         if prefix.as_deref() == Some(name) {
+            // `S`, or `s` when it's assume-unchanged too.
             return Ok(Entry::File {
-                skip_worktree: tag == b'S',
+                skip_worktree: tag.eq_ignore_ascii_case(&b'S'),
             });
         }
         entry = Entry::Dir;
@@ -231,14 +267,16 @@ pub fn read(base: &Path, rel: &Path) -> Result<Option<Vec<u8>>> {
 }
 
 /// Every file under the directory `dir` (relative to `base`), relative to `base` and sorted: in
-/// a git repository the tracked ones and the untracked ones it doesn't ignore, else those on
-/// disk.
+/// a git repository the tracked ones on disk and the untracked ones it doesn't ignore, else those
+/// on disk. A tracked file deleted from disk (not yet staged) is left out, as hashing leaves it
+/// out; one a sparse checkout left off the disk (skip-worktree) is an error.
 pub fn files_under(base: &Path, dir: &Path) -> Result<Vec<PathBuf>> {
     let dir_text = dir.to_string_lossy();
     let output = crate::git::command(base)
         .args([
             "ls-files",
             "-z",
+            "-v",
             "--cached",
             "--others",
             "--exclude-standard",
@@ -259,12 +297,25 @@ pub fn files_under(base: &Path, dir: &Path) -> Result<Vec<PathBuf>> {
         }
         bail!("git ls-files failed for `{dir_text}`: {}", stderr.trim());
     }
-    let mut files: Vec<PathBuf> = String::from_utf8(output.stdout)
+    let mut files = Vec::new();
+    // `<tag> <path>`: `?` for an untracked file, `S` (or `s`) for skip-worktree.
+    for line in String::from_utf8(output.stdout)
         .context("git ls-files printed a non-UTF-8 path")?
         .split('\0')
-        .filter(|path| !path.is_empty())
-        .map(PathBuf::from)
-        .collect();
+    {
+        let Some((tag, path)) = line.split_once(' ') else {
+            continue;
+        };
+        let path = PathBuf::from(path);
+        // tree: whether a tracked file is still on disk
+        if tag != "?" && base.join(&path).symlink_metadata().is_err() {
+            if tag.eq_ignore_ascii_case("S") {
+                return Err(sparse(&path));
+            }
+            continue;
+        }
+        files.push(path);
+    }
     files.sort();
     files.dedup();
     Ok(files)
