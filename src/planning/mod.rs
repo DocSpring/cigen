@@ -7,6 +7,7 @@ pub mod condition;
 mod downloads;
 mod install;
 pub mod local;
+pub mod matrix;
 mod os;
 pub mod producers;
 pub mod warnings;
@@ -16,6 +17,7 @@ pub use install::{
     cigen_from, install_job, runner_platforms, runs_in_container, runs_on_value,
     stated_runner_reads_vars,
 };
+pub use matrix::runs_github_matrix;
 pub use os::WINDOWS_REASON;
 
 use crate::plugin::protocol::JobDefinition;
@@ -23,13 +25,12 @@ use anyhow::Result;
 use std::collections::BTreeMap;
 
 /// Job `id`'s pass key, `cigen/<scheme>/<generation>/<job>/<hash>`, where the planner looks
-/// its pass up and records it. The hash covers the job's runner, so the key needs no OS part.
+/// its pass up and records it. The hash covers the job's runner, so the key needs no OS part. A
+/// job that runs GitHub's own matrix records one pass for all its entries under its unit hash,
+/// which has a domain of its own (`hashing::matrix::unit_hash`).
 pub fn pass_key(id: &str, hash: &str) -> String {
     format!("cigen/1/0/{id}/{hash}")
 }
-
-/// The reason given for a job that runs GitHub's own matrix (`strategy`).
-pub const GITHUB_MATRIX: &str = "it runs GitHub's own matrix, so each entry checks its own pass";
 
 /// The reason given for a job that calls a reusable workflow (`github: { uses }`).
 pub const REUSABLE_CALLER: &str =
@@ -143,8 +144,11 @@ pub fn unplanned_reason(
         Some(reason)
     } else if !job.skip_flow {
         Some(no_skip_flow_reason(job))
-    } else if job.extra.contains_key("strategy") {
-        Some(GITHUB_MATRIX)
+    } else if let Some(reason) = runs_github_matrix(job)
+        .then(|| matrix::matrix_reason(job))
+        .flatten()
+    {
+        Some(reason)
     } else if let Some(reason) = os::os_reason(job) {
         Some(reason)
     } else if let Some(reason) = checkout::own_reason(job) {

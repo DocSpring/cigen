@@ -57,6 +57,9 @@ fn skip_key(repo: &FixtureRepo, job: &str, matrix: Option<&str>) -> String {
     let workflow = workflow(repo);
     let compute = step(&workflow, job, "Compute source hash");
     let output = tempfile::NamedTempFile::new().unwrap();
+    // Its own `RUNNER_TEMP`, as each job has on GitHub: the step keeps its file-hash cache there,
+    // and a shared fallback (`/tmp/cigen`) would mix every test's and every checkout's caches.
+    let runner_temp = tempfile::tempdir().unwrap();
     let cigen_dir = assert_cmd::cargo::cargo_bin("cigen")
         .parent()
         .unwrap()
@@ -68,6 +71,7 @@ fn skip_key(repo: &FixtureRepo, job: &str, matrix: Option<&str>) -> String {
         .current_dir(repo.path())
         .env("PATH", path)
         .env("GITHUB_OUTPUT", output.path())
+        .env("RUNNER_TEMP", runner_temp.path())
         .env("CIGEN_IMAGE_DIGESTS", support::image_digests_url());
     for name in support::inherited_to_drop(&["GITHUB_OUTPUT"]) {
         command.env_remove(name);

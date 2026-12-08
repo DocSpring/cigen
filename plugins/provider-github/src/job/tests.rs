@@ -1,4 +1,5 @@
 use super::*;
+use crate::planner::PLAN_JOB;
 
 fn job_with_sources(id: &str, sources: &[&str]) -> JobDefinition {
     JobDefinition {
