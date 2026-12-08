@@ -33,6 +33,13 @@ match the files git tracks (`git ls-files`), so build output and untracked files
 same rules apply to the files on disk. A checkout owned by another user, as in a container job, works too. If git fails
 for any other reason, `cigen hash` stops with git's message rather than guess at the files.
 
+Files cigen finds by itself (unreleased, on main), such as a module's lockfile and version files or a script a step
+names, are read as CI's checkout would have them. A file git ignores never counts, so a local `Cargo.lock`, a
+`.node-version` only you have, or build output changes neither what a module picks nor the hash. A tracked file counts
+with its content from disk. An untracked file git doesn't ignore counts as the disk has it, since it's about to be
+committed; before a project's first commit, that's every file it doesn't ignore. A tracked file a sparse checkout left
+off the disk is an error, since cigen can't read it. Outside a git repository the disk answers.
+
 In a git repository each file is hashed the way git stores it (unreleased, on main): by its git object ID (the blob
 `git add` would store), its mode, and what decides the bytes a checkout writes for it. Those are its `text`, `eol`,
 `filter`, `working-tree-encoding`, `ident` and legacy `crlf` attributes, a filter's own config, and `core.autocrlf`

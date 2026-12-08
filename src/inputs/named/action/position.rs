@@ -23,8 +23,10 @@ pub(super) fn run_as_shell(text: &str, start: usize, path: &str, dir: &Path) -> 
         .skip_while(|word| PREFIXES.contains(word) || is_assignment(word));
     let Some(runner) = words.next() else {
         // The command itself: the kernel reads its first line.
-        return std::fs::read_to_string(dir.join(path))
-            .is_ok_and(|script| SHELL_SHEBANG.is_match(&script));
+        return crate::tree::read_to_string(dir, Path::new(path))
+            .ok()
+            .flatten()
+            .is_some_and(|script| SHELL_SHEBANG.is_match(&script));
     };
     let shell = runner
         .rsplit('/')

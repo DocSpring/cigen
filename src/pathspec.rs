@@ -27,6 +27,9 @@ pub use gitlinks::{pins as submodule_pins, unchecked_submodule};
 pub use snapshot::Snapshot;
 #[cfg(test)]
 pub(crate) use snapshot::reads as git_reads;
+pub(crate) use snapshot::{
+    active as snapshot_active, listing as snapshot_listing, top as snapshot_top,
+};
 
 use disk::files_on_disk;
 

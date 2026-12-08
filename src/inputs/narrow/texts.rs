@@ -32,13 +32,14 @@ pub fn gather(
     }
     for file in files {
         let path = root.join(file);
+        // The size of a file the job's inputs already chose.
         let small = path
-            .metadata()
-            .is_ok_and(|data| data.is_file() && data.len() <= LARGEST);
+            .metadata() // tree: see above
+            .is_ok_and(|data| data.is_file() && data.len() <= LARGEST); // tree: see above
         if !small || file.ends_with("package.json") {
             continue;
         }
-        if let Ok(text) = std::fs::read_to_string(&path) {
+        if let Ok(Some(text)) = crate::tree::read_to_string(root, Path::new(file)) {
             texts.push((format!("`{file}`"), text));
         }
     }
@@ -72,16 +73,18 @@ fn collect(value: &serde_json::Value, strings: &mut Vec<String>) {
 /// those whose name stands in one of `texts`, and those whose name stands in one of these in
 /// turn (`"lint": "yarn lint:js && yarn lint:css"`).
 fn package_scripts(texts: &[(String, String)], root: &Path) -> Vec<(String, String)> {
-    let scripts: BTreeMap<String, String> = std::fs::read_to_string(root.join("package.json"))
-        .ok()
-        .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
-        .and_then(|package| package.get("scripts")?.as_object().cloned())
-        .map(|scripts| {
-            (scripts.into_iter())
-                .filter_map(|(name, command)| Some((name, command.as_str()?.to_string())))
-                .collect()
-        })
-        .unwrap_or_default();
+    let scripts: BTreeMap<String, String> =
+        crate::tree::read_to_string(root, Path::new("package.json"))
+            .ok()
+            .flatten()
+            .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
+            .and_then(|package| package.get("scripts")?.as_object().cloned())
+            .map(|scripts| {
+                (scripts.into_iter())
+                    .filter_map(|(name, command)| Some((name, command.as_str()?.to_string())))
+                    .collect()
+            })
+            .unwrap_or_default();
     let mut run: BTreeMap<&str, &str> = BTreeMap::new();
     let mut pending: Vec<&str> = texts.iter().map(|(_, text)| text.as_str()).collect();
     for name in LIFECYCLE {

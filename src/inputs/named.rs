@@ -63,24 +63,24 @@ impl<'a> Named<'a> {
                         // like any other, its `uses:` included.
                         Value::Object(step) if step.contains_key("parallel") => {
                             self.steps(&step["parallel"])?;
-                            self.strings(item);
+                            self.strings(item)?;
                         }
                         Value::Object(step) => {
                             self.action(step)?;
-                            self.strings(item);
+                            self.strings(item)?;
                         }
-                        _ => self.strings(item),
+                        _ => self.strings(item)?,
                     }
                 }
             }
-            other => self.strings(other),
+            other => self.strings(other)?,
         }
         Ok(())
     }
 
     /// Every project file a string in `value` names. A `uses:` counts only as a step's own key
     /// (see [`Named::steps`]), never inside `with:` or `env:`.
-    fn strings(&mut self, value: &Value) {
+    fn strings(&mut self, value: &Value) -> Result<()> {
         match value {
             Value::String(text) => {
                 for word in words(text) {
@@ -91,15 +91,24 @@ impl<'a> Named<'a> {
                     // whether the submodule is checked out or not.
                     if let Some(submodule) = self.submodule_holding(&relative) {
                         self.files.insert(submodule.clone());
-                    } else if self.root.join(&relative).is_file() {
+                    } else if crate::tree::is_file(self.root, Path::new(&relative))? {
                         self.files.insert(relative);
                     }
                 }
             }
-            Value::Array(items) => items.iter().for_each(|item| self.strings(item)),
-            Value::Object(map) => map.values().for_each(|item| self.strings(item)),
+            Value::Array(items) => {
+                for item in items {
+                    self.strings(item)?;
+                }
+            }
+            Value::Object(map) => {
+                for item in map.values() {
+                    self.strings(item)?;
+                }
+            }
             _ => {}
         }
+        Ok(())
     }
 
     /// The submodule `relative` is, or is inside, if any.
@@ -166,7 +175,7 @@ impl<'a> Named<'a> {
     /// when it leaves the project or names the whole repository.
     fn in_repository(&self, rest: &str) -> Option<String> {
         let rest = project_path(rest)?;
-        let project = std::fs::canonicalize(self.root).ok()?;
+        let project = std::fs::canonicalize(self.root).ok()?; // tree: the project root itself
         let relative = self
             .repository()
             .join(rest)
@@ -178,6 +187,7 @@ impl<'a> Named<'a> {
 
     /// The repository holding the project, or the project itself outside git.
     fn repository(&self) -> PathBuf {
+        // tree: the project root itself
         let project = std::fs::canonicalize(self.root).unwrap_or_else(|_| self.root.into());
         crate::git::repository_root(self.root).unwrap_or(project)
     }
@@ -185,7 +195,7 @@ impl<'a> Named<'a> {
     /// Every file and link in the action directory `relative`, and what its `action.yml` names.
     fn directory(&mut self, uses: &str, relative: &str) -> Result<()> {
         let dir = self.root.join(relative);
-        if !dir.is_dir() {
+        if !crate::tree::is_dir(self.root, Path::new(relative))? {
             self.cannot(uses, "names a directory that isn't in the project");
             return Ok(());
         }
@@ -193,16 +203,13 @@ impl<'a> Named<'a> {
             return Ok(());
         }
         let repository = self.repository();
-        for entry in walkdir::WalkDir::new(&dir).sort_by_file_name() {
-            let entry = entry?;
-            let kind = entry.file_type();
-            if !kind.is_file() && !kind.is_symlink() {
-                continue;
-            }
+        for path in crate::tree::files_under(self.root, Path::new(relative))? {
+            let full = self.root.join(&path);
             // A link is hashed by its text and what it reaches, file or directory, as long as
             // that's in the repository.
-            if kind.is_symlink() {
-                match std::fs::canonicalize(entry.path()) {
+            if full.is_symlink() {
+                // tree: where a tracked link leads
+                match std::fs::canonicalize(&full) {
                     Ok(target) if target.starts_with(&repository) => {}
                     Ok(_) => {
                         self.cannot(uses, "holds a link that leads out of the repository");
@@ -219,16 +226,19 @@ impl<'a> Named<'a> {
                     }
                 }
             }
-            let path = entry.path().strip_prefix(self.root)?;
             self.files.insert(path.to_string_lossy().replace('\\', "/"));
         }
-        let read = ["action.yml", "action.yaml"].iter().find_map(|name| {
-            let text = std::fs::read_to_string(dir.join(name)).ok()?;
-            Some((*name, text))
-        });
+        let mut read = None;
+        for name in ["action.yml", "action.yaml"] {
+            let file = Path::new(relative).join(name);
+            if let Some(text) = crate::tree::read_to_string(self.root, &file)? {
+                read = Some((name, text));
+                break;
+            }
+        }
         let Some((name, text)) = read else {
             // A directory with a Dockerfile and no metadata builds it: every file is hashed.
-            if !dir.join("Dockerfile").is_file() {
+            if !crate::tree::is_file(self.root, &Path::new(relative).join("Dockerfile"))? {
                 self.cannot(uses, "names a directory with no action.yml");
             } else if let Some(why) = escape::files_escape(&dir, "")? {
                 self.cannot(uses, &why);
@@ -255,7 +265,7 @@ impl<'a> Named<'a> {
         }
         match runs.get("steps") {
             Some(steps) => self.steps(steps)?,
-            None => self.strings(&runs),
+            None => self.strings(&runs)?,
         }
         Ok(())
     }

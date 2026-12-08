@@ -106,7 +106,7 @@ fn load(params: &Mapping, context: &Context) -> Result<Box<dyn Module>> {
     let root = context.root;
     let params: Params = parse_params(params)?;
     let path = module_path(&params.path, root)?;
-    if !root.join(in_path(&path, "Cargo.toml")).is_file() {
+    if !crate::tree::is_file(root, Path::new(&in_path(&path, "Cargo.toml")))? {
         bail!("there's no `Cargo.toml` in `{path}`; set `path:` to the workspace root");
     }
     let toolchain = match (toolchain_file(&path, root)?, params.toolchain) {
@@ -142,11 +142,14 @@ fn load(params: &Mapping, context: &Context) -> Result<Box<dyn Module>> {
     for target in &params.targets {
         check_token("targets", target, "")?;
     }
-    let lockfile = ["Cargo.lock", "Cargo.toml"]
-        .iter()
-        .map(|file| in_path(&path, file))
-        .find(|file| root.join(file).is_file())
-        .expect("Cargo.toml exists");
+    // A `Cargo.lock` git doesn't track (ignored, as libraries often keep it) isn't the lockfile:
+    // CI's checkout never has it.
+    let committed_lock = in_path(&path, "Cargo.lock");
+    let lockfile = if crate::tree::is_file(root, Path::new(&committed_lock))? {
+        committed_lock
+    } else {
+        in_path(&path, "Cargo.toml")
+    };
     Ok(Box::new(Rust {
         path,
         toolchain,

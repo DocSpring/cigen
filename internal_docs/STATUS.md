@@ -516,6 +516,17 @@ What the code does today, checked against the code in December 2026. Where cigen
   changes each run the job in mockci; an unrelated commit skips) and `tests/hash_git_objects_edges.rs` (a legacy
   `-crlf` attribute under `core.autocrlf=true`, a same-size edit with its mtime put back under `core.trustctime=false`
   or `core.checkStat=minimal`, files named `"b"` and `src/c<CR>`).
+- **Planning reads through `cigen::tree`** (`src/tree.rs`, fast defaults PR 2a): every question a module or step
+  asks about the project's files in `src/inputs` and `src/modules` (which lockfile, which version file, does the
+  script a step names exist, the files under a local action) answers as CI's checkout would. An ignored file never
+  counts; a tracked file counts with its content from disk; an untracked file git doesn't ignore counts as the disk has
+  it (so before the first commit, every unignored file counts); a skip-worktree file absent from disk is an error.
+  Outside git, or for a path outside the work tree, the disk answers. Git is asked from the path's own directory, so a
+  submodule's files are answered by its index. `inputs::derive` opens a snapshot (reusing replay's), so each
+  repository's listing is read once per job; elsewhere it runs one `git ls-files` per path (two for an untracked one). A read the tree can't place makes the hash a
+  value used once. `tests/tree_reads_only.rs` fails any other disk read there (a `// tree: <why>` comment waives
+  one); tests: `tests/tree_api.rs`, `tests/untracked_probes.rs` (an ignored lockfile, toolchain, version file or
+  build output moves nothing; an untracked, unignored file a step names does).
 - **Submodules** (`src/hashing/files.rs`): `git ls-files` lists a submodule as one entry, its gitlink, and it hashes
   by the commit the index pins it to (`git ls-files -s`, mode 160000), checked out, empty or gone; nothing inside it
   counts. A listed directory that isn't a gitlink fails with that message. A glob that could match a path inside a

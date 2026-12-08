@@ -8,13 +8,15 @@ use std::path::Path;
 /// (`action::file_escapes`). `metadata` names the action.yml read, which isn't checked
 /// again as text. Any file but a shell script or a `Dockerfile` makes the action unhashable.
 pub(super) fn files_escape(dir: &Path, metadata: &str) -> Result<Option<String>> {
-    for entry in walkdir::WalkDir::new(dir)
+    // Every file it finds can only make the action unhashable (it runs), so ignored ones count.
+    for entry in walkdir::WalkDir::new(dir) // tree: see above
         .follow_links(true)
         .sort_by_file_name()
     {
         let Ok(entry) = entry else {
             return Ok(Some("holds a link cigen can't follow".into()));
         };
+        // tree: as above
         if !entry.file_type().is_file() || entry.path() == dir.join(metadata) {
             continue;
         }
@@ -23,6 +25,7 @@ pub(super) fn files_escape(dir: &Path, metadata: &str) -> Result<Option<String>>
             .strip_prefix(dir)?
             .to_string_lossy()
             .replace('\\', "/");
+        // tree: as above
         let Some(text) = action::readable(entry.path(), &std::fs::read(entry.path())?) else {
             return Ok(Some(format!(
                 "has a file, `{file}`, that isn't a shell script cigen can read for paths \
