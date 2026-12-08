@@ -114,3 +114,23 @@ fn the_package_manager_parameter_moves_the_hash() {
         );
     });
 }
+
+/// A file git ignores isn't in CI's checkout (`cigen::tree`), so it never picks the package
+/// manager or Python's version: a local `uv.lock` beside `requirements.txt` leaves pip, and a
+/// local `.python-version` leaves `requires-python`.
+#[test]
+fn an_ignored_file_never_picks_the_manager_or_the_version() {
+    let repo = pip_files("");
+    repo.write(".gitignore", "uv.lock\n.python-version\n")
+        .write("uv.lock", "version = 1\nrequires-python = \">=3.12\"\n")
+        .write(".python-version", "3.13\n")
+        .generate();
+    let workflow = std::fs::read_to_string(repo.path().join(".github/workflows/ci.yml")).unwrap();
+    assert!(workflow.contains("python -m pip install"), "{workflow}");
+    assert!(!workflow.contains("uv sync"), "{workflow}");
+    assert!(
+        workflow.contains("python-version-file: ${{ steps.compute_hash.outputs.")
+            && workflow.contains("'pyproject.toml'"),
+        "{workflow}"
+    );
+}

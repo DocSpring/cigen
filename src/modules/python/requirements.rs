@@ -47,7 +47,7 @@ pub(super) fn read(root: &Path, path: &str, files: &[String]) -> Read {
         if !read.files.insert(file.clone()) {
             continue;
         }
-        let Ok(text) = std::fs::read_to_string(root.join(&file)) else {
+        let Ok(Some(text)) = crate::tree::read_to_string(root, Path::new(&file)) else {
             read.problems.push(format!("`{file}` can't be read"));
             continue;
         };

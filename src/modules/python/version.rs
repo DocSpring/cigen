@@ -54,7 +54,7 @@ pub(super) fn python(root: &Path, path: &str, given: Option<&str>) -> Result<Ver
 fn version_file(root: &Path, path: &str) -> Result<Option<Version>> {
     for dir in paths::dirs_up(path) {
         let file = in_path(&dir, ".python-version");
-        let Ok(text) = std::fs::read_to_string(root.join(&file)) else {
+        let Some(text) = crate::tree::read_to_string(root, Path::new(&file))? else {
             continue;
         };
         let spec = text
@@ -142,7 +142,7 @@ fn required_uv(root: &Path, path: &str) -> Result<Option<Version>> {
 }
 
 fn read_toml(root: &Path, file: &str) -> Result<Option<toml::Table>> {
-    let Ok(text) = std::fs::read_to_string(root.join(file)) else {
+    let Some(text) = crate::tree::read_to_string(root, Path::new(file))? else {
         return Ok(None);
     };
     match text.parse::<toml::Table>() {
@@ -175,10 +175,10 @@ pub(super) fn manager(root: &Path, path: &str, given: Option<&str>) -> Result<Ma
         Some(other) => bail!("`package_manager: {other}` isn't one cigen knows; use `uv` or `pip`"),
         None => {}
     }
-    if root.join(in_path(path, "uv.lock")).is_file() {
+    if crate::tree::is_file(root, Path::new(&in_path(path, "uv.lock")))? {
         return Ok(Manager::Uv);
     }
-    if root.join(in_path(path, "requirements.txt")).is_file() {
+    if crate::tree::is_file(root, Path::new(&in_path(path, "requirements.txt")))? {
         return Ok(Manager::Pip);
     }
     match crate::modules::in_unchecked_submodule(root, path) {

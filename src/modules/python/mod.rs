@@ -168,12 +168,12 @@ fn load_python(params: &Mapping, context: &Context) -> Result<Python> {
                 bail!("`requirements` is for pip; uv installs what `uv.lock` says");
             }
             let lockfile = in_path(&path, "uv.lock");
-            match std::fs::read_to_string(root.join(&lockfile)) {
-                Ok(text) => also.extend(uv_lock::path_inputs(&text, &lockfile, &path)?),
-                Err(_) if params.install => bail!(
-                    "there's no `{lockfile}`, which `uv sync --locked` needs; commit it, or set `install: false`"
+            match crate::tree::read_to_string(root, Path::new(&lockfile))? {
+                Some(text) => also.extend(uv_lock::path_inputs(&text, &lockfile, &path)?),
+                None if params.install => bail!(
+                    "there's no `{lockfile}`, which `uv sync --locked` needs; commit it (a file git ignores doesn't count), or set `install: false`"
                 ),
-                Err(_) => {}
+                None => {}
             }
             Some(version::uv(root, &path, params.uv_version.as_deref())?)
         }
