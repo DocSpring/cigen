@@ -10,8 +10,9 @@
   (`make install` is read as before). `cmake -E` but for commands that run nothing, go's `-exec`, `-toolexec` and
   `-vettool`, cargo's `--config`, a gh shell alias (`--shell`, `!…`, `gh alias import`), maven's `exec:` goals, apt's
   `-c` and most `-o` settings in any case, npm's `--script-shell`, `--node-options` and `--userconfig`, abbreviated too,
-  an `npm_config_*` variable or `npm config set` key outside a short list, helm's `--post-renderer`, git's `ext::` URLs,
-  `GIT_ALLOW_PROTOCOL` and an `rsync -e` value holding a quote make the job always run.
+  an `npm_config_*` variable or `npm config set` key outside a short list (`npm conf set` too, as npm takes a command's
+  prefix), helm's `--post-renderer`, git's `ext::` URLs, `GIT_ALLOW_PROTOCOL` and an `rsync -e` value holding a quote
+  make the job always run.
 - An inline program is read to tell what it may do. A `sed` filter script, an `awk` program with no `system`, pipe or
   `@`, and a `python -c`, `ruby -e` or `node -p` that only prints literals and names are read; `sed -i` and `awk`
   with a `>` count as writes; any other (`python -c 'import os; …'`, `perl -e`, `sed 's/a/b/e'`) makes the job always

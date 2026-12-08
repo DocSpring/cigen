@@ -1516,9 +1516,10 @@ What the code does today, checked against the code in December 2026. Where cigen
    `-toolexec` and `-vettool`, cargo's `--config`, a gh shell alias (`--shell`, an expansion starting `!`,
    `gh alias import`), maven's `exec:` goals, apt's `-c` and an `-o` outside a short list in any case (`--Option`),
    npm's `--script-shell`, `--node-options`, `--userconfig` and `--globalconfig`, abbreviated too (`--node-opt=`), and
-   `npm config set` of a key outside a short list, helm's `--post-renderer` and pacman's `--hookdir`, while `bun exec`
-   is read as a shell's text; a function named like a writer is checked as the writer too, and
-   functions defined in nested text stay there), and for text another shell runs (`sh -c`, `flock -c`, `script -c`,
+   `npm config set` of a key outside a short list (the command read as npm reads it: `c`, or a prefix such as `conf`,
+   after any option's value), helm's `--post-renderer` and pacman's `--hookdir`, while `bun exec` is read as a shell's
+   text; a function named like a writer is checked as the writer too, and functions defined in nested text stay there),
+   and for text another shell runs (`sh -c`, `flock -c`, `script -c`,
    `--command=`, a command substitution in any word, a `for` list or a `case` word included), which the same grammar
    reads as a script of its
    own with the step's state (`record_text` in `strict/writers.rs`), so every rule here applies there too; an inline

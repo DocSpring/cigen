@@ -44,6 +44,31 @@ fn npm_options_are_matched_as_npm_abbreviates_them() {
         "pnpm config set node-options x",
         "npm config edit",
     ]);
+}
+
+/// npm reads a command as its exact name, an alias (`c`) or a unique prefix of a name (`conf`),
+/// and an option's value can stand before the command (`--loglevel warn`).
+#[test]
+fn npm_config_is_matched_as_npm_resolves_commands() {
+    refuses(&[
+        "npm conf set node-options='--require ./tools'\nnpm test",
+        "npm co set node-options=x",
+        "npm confi set node-options=x",
+        "npm c set script-shell ./tools/s",
+        "npm conf edit",
+        "npm conf rm node-options",
+        "npm config del node-options",
+        "npm --loglevel warn config set node-options=x",
+        "npm --loglevel warn set node-options=x",
+    ]);
+    reads(&[
+        "npm conf get registry",
+        "npm conf set registry https://registry.npmjs.org/",
+        "npm conf list",
+        "npm s config",
+        "npm install config",
+        "yarn conf set x",
+    ]);
     reads(&[
         "npm ci --no-audit",
         "npm --prefix web ci",

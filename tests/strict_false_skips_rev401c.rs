@@ -17,9 +17,17 @@ const INDEX: (&str, &str) = ("tools/index.js", "console.error('loaded');\n");
 const INDEX_BROKEN: &str = "process.exit(1);\n";
 
 /// A stand-in `npm`: its `node-options` setting from `--node-options` (abbreviated too),
-/// `npm_config_node_options` or a `--userconfig` file, passed to `node -e 1` for `test`.
+/// `npm_config_node_options`, a `--userconfig` file or an earlier `config set` (spelled `c`, or
+/// any prefix from `co`, as npm takes it), passed to `node -e 1` for `test`.
 const NPM: &str = r#"#!/bin/sh
+case $1 in
+  c|co*)
+    case "config" in "$1"*|c) ;; *) exit 1 ;; esac
+    if [ "$2" = set ]; then echo "${3#node-options=}" > .npm-stand-in-config; fi
+    exit 0 ;;
+esac
 options=${npm_config_node_options:-}
+[ -f .npm-stand-in-config ] && options=$(cat .npm-stand-in-config)
 test=
 for arg in "$@"; do
   case $arg in
@@ -92,6 +100,15 @@ fn npm_userconfig_option() {
     npm_reruns(
         "npm --userconfig=./tools/npmrc test",
         &[("tools/npmrc", "node-options=--require ./tools\n")],
+    );
+}
+
+// npm takes a unique prefix of a command's name: `conf` is `config`.
+#[test]
+fn npm_config_set_abbreviated() {
+    npm_reruns(
+        "npm conf set node-options='--require ./tools'\nnpm test",
+        &[],
     );
 }
 
