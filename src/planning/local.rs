@@ -218,10 +218,11 @@ pub fn plan_workflow(
             .find(|job| job.id == id)
             .expect("ordered jobs are the workflow's");
         // Each entry of GitHub's own matrix hashes with its entry, so the job's own hash is
-        // none CI uses.
+        // none CI uses, except as the pass of a planned matrix, all its entries as one.
+        let matrix = super::runs_github_matrix(job);
         let hash_value = hash(id)
             .and_then(|hashed| hashed.ok())
-            .filter(|_| !job.extra.contains_key("strategy"));
+            .filter(|_| !matrix || planned.contains(id));
         let (verdict, key, runs_if, reason) = if let Some(reason) = running.get(id) {
             // A `skip: in_job` job checks its own pass once it has a runner, under a key that
             // holds the runner's OS and architecture.
@@ -277,6 +278,12 @@ pub fn plan_workflow(
                      while {they}",
                     after_of.join(" and ")
                 ));
+            }
+            if matrix {
+                reason.push_str(
+                    "; its pass covers every entry of its GitHub matrix, and when it runs, each \
+                     entry skips its steps if a pass is recorded under its own key",
+                );
             }
             let key = hash_value.as_ref().map(|hash| pass_key(id, hash));
             (Verdict::LooksUp, key, runs_if, reason)

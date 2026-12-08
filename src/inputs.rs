@@ -33,6 +33,7 @@ pub mod narrow;
 mod packages;
 mod paths;
 mod steps;
+mod unplaced;
 
 use crate::schema::{CigenConfig, Job};
 use anyhow::{Context, Result, bail};
@@ -44,6 +45,7 @@ pub(crate) use paths::{project_path, refusal_hint};
 use serde_json::Value;
 use std::collections::BTreeSet;
 use std::path::Path;
+pub use unplaced::{unplaced_directories, unplaced_instances};
 
 /// Toolchain version files, hashed into every job that has them in its project root.
 pub const TOOLCHAIN_PINS: &[&str] = &[
@@ -235,17 +237,6 @@ pub fn resolves_action_refs(config: &CigenConfig, job_id: &str, project_root: &P
         .and_then(|commands| named_in_steps(config, job, &commands, project_root, submodules?))
         .ok()
         .is_none_or(|named| !named.actions.is_empty())
-}
-
-/// Directories `job_id`'s steps name that cigen can't place (an expression, a variable), so it
-/// can't tell which files they reach: the job must always run.
-pub fn unplaced_directories(config: &CigenConfig, job_id: &str) -> Result<BTreeSet<String>> {
-    let Some(job) = config.jobs.get(job_id) else {
-        return Ok(BTreeSet::new());
-    };
-    let mut walk = steps::Walk::new(None);
-    walk.job(config, job, &commands_used(config, job)?)?;
-    Ok(walk.unplaced)
 }
 
 /// Commands the job's steps use, directly or through other commands. A step uses a command by

@@ -189,9 +189,18 @@ impl Fixes {
             }
             let text = match next.entry(edit.file.clone()) {
                 std::collections::btree_map::Entry::Occupied(entry) => entry.into_mut(),
-                std::collections::btree_map::Entry::Vacant(entry) => entry.insert(
-                    edits::Text::new(&std::fs::read_to_string(root.join(&edit.file))?),
-                ),
+                std::collections::btree_map::Entry::Vacant(entry) => {
+                    // As the workflow was read: never through a link swapped in since the
+                    // check above, and at most the size limit.
+                    let path = root.join(&edit.file);
+                    let bytes = safe_file::read(&path, facts::MAX_BYTES).map_err(|error| {
+                        anyhow::anyhow!("{}: {}: {error}", finding.id, edit.file)
+                    })?;
+                    let text = String::from_utf8(bytes).map_err(|_| {
+                        anyhow::anyhow!("{}: {} isn't UTF-8 text", finding.id, edit.file)
+                    })?;
+                    entry.insert(edits::Text::new(&text))
+                }
             };
             if !text
                 .apply(edit, Some(resolve))
@@ -213,7 +222,7 @@ impl Fixes {
         for (file, text) in &self.texts {
             // Renamed over the file: a link or hard link swapped in since it was checked is
             // replaced, never written through.
-            safe_file::replace(&root.join(file), &text.text())
+            safe_file::replace(root, &root.join(file), &text.text())
                 .with_context(|| format!("writing {file}"))?;
         }
         Ok(self.texts.into_keys().collect())

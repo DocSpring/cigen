@@ -70,6 +70,10 @@ pub struct ConfigDocument {
     /// step that installs Node for actions, under `act` only
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub act: Option<super::ActConfig>,
+    /// Commit flags: a text in the built commit's subject that makes more run, by name:
+    /// `{ run_all: { subject: '[run all]', effect: rerun } }`
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub flags: BTreeMap<String, super::FlagConfig>,
 
     /// Job templates, by name: settings several jobs share, which a job takes with `extends:`
     #[serde(default)]

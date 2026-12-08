@@ -187,6 +187,17 @@ impl Rust {
 }
 
 impl Module for Rust {
+    fn missing_lockfile(&self, root: &Path) -> Option<super::lockfile_note::MissingLockfile> {
+        // Cargo reads the lockfile at the workspace root, in `path` or a folder above it.
+        super::lockfile_note::MissingLockfile::unless_found(
+            root,
+            &self.path,
+            &["Cargo.lock"],
+            true,
+            "cargo",
+        )
+    }
+
     fn resolved(&self) -> serde_json::Value {
         let toolchain = match &self.toolchain {
             Toolchain::File(file) => serde_json::json!({ "file": file }),

@@ -160,7 +160,7 @@ fn the_mappings_mistakes_are_errors() {
         ),
         (
             "{ include: ['**'], excludes: ['docs/**'] }",
-            "inputs are a glob",
+            "`excludes` isn't a key here",
         ),
     ] {
         let repo = project(&config(inputs, "make"));
@@ -208,4 +208,24 @@ fn awkward_names_match_alike_with_or_without_the_mapping() {
     assert_eq!(list, unmatched);
     assert!(list.0.as_array().unwrap().len() >= 6, "{:?}", list.0);
     assert!(!list.1.is_empty(), "{:?}", list.1);
+}
+
+/// Two excludes that both cover a file: explain counts it once, and the derived-file warning
+/// names both, not whichever sorts first.
+#[test]
+fn overlapping_excludes_count_a_file_once_and_are_all_named() {
+    let inputs = "{ include: ['**'], exclude: ['plugins/**', '*.sh'] }";
+    let repo = project(&config(inputs, "sh plugins/tool.sh"));
+    let (ok, out, err) = cigen(repo.path(), &["explain", "check"]);
+    assert!(ok, "{err}");
+    assert!(out.contains("; 2 excluded)"), "{out}");
+    let (ok, _, err) = cigen(repo.path(), &["validate"]);
+    assert!(ok, "{err}");
+    assert!(
+        err.contains(
+            "excludes `*.sh` (in inputs) and `plugins/**` (in inputs) cover `plugins/tool.sh`, \
+             which the job derives"
+        ),
+        "{err}"
+    );
 }

@@ -49,8 +49,17 @@ fn generate_and_validate_say_why_nothing_is_planned() {
     let report: Json = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(report["valid"], true);
     let warnings = report["warnings"].as_array().unwrap();
-    assert_eq!(warnings.len(), 1, "{report}");
+    assert_eq!(warnings.len(), 2, "{report}");
     assert_eq!(warnings[0]["code"], "nothing_planned", "{report}");
+    // The job the planner can't plan can't skip either (#389).
+    assert_eq!(warnings[1]["code"], "job_never_skips", "{report}");
+    assert!(
+        warnings[1]["message"]
+            .as_str()
+            .unwrap()
+            .starts_with("job `build` never skips: "),
+        "{report}"
+    );
 
     let output = support::cigen()
         .current_dir(repo.path())

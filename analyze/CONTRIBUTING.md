@@ -47,7 +47,8 @@ Every scalar is a string (an absent key is `""`), so CEL compares strings: `job.
 - `workflow`: `file`, `name`, `events`, `pull_request_types`, `concurrency`, `cancel_in_progress`,
   `jobs_with_concurrency`.
 - `job`: `id`, `name`, `runs_on`, `uses`, `concurrency`, `timeout_minutes`, `matrix`, `fail_fast`, `run_text` (every
-  `run:` joined), `actions` (`owner/repo`, lowercased), `step_uses`.
+  `run:` joined), `actions` (`owner/repo`, lowercased), `step_uses`, `service_health_intervals_ms` (each service's
+  `--health-interval`, in milliseconds, where its `options` set one).
 - `step`: `index`, `name`, `uses`, `action`, `ref`, `ref_major` (from the ref or a `# v4` comment), `local`, `with`,
   `run`, `comments` (the `#` comments on the step's lines), `before_actions` and `before_run` (the job's earlier
   steps).

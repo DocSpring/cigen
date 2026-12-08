@@ -70,6 +70,7 @@ pub(super) fn job_facts(
         "matrix": strategy.and_then(|s| s.get("matrix")).is_some(),
         "fail_fast": strategy.and_then(|s| s.get("fail-fast")).map(scalar).unwrap_or_default(),
         "run_text": run_text,
+        "service_health_intervals_ms": super::services::health_intervals_ms(job),
         "actions": steps.iter().filter_map(|step| step["action"].as_str()).filter(|a| !a.is_empty()).collect::<Vec<_>>(),
         // Every step's `uses:`, local actions (`./…`) included.
         "step_uses": steps.iter().filter_map(|step| step["uses"].as_str()).filter(|u| !u.is_empty()).collect::<Vec<_>>(),
@@ -114,12 +115,14 @@ fn step_facts(index: usize, step: &Value) -> Json {
 }
 
 /// The package manager the root `package.json` names (`packageManager`, or
-/// `devEngines.packageManager.name`), such as `npm@11.0.0`; empty when it names none.
+/// `devEngines.packageManager.name`), such as `npm@11.0.0`; empty when it names none, or when
+/// it isn't a regular file of at most [`super::files::MAX_BYTES`] (a link, a FIFO, `/dev/zero`).
 pub(super) fn node_package_manager(root: &Path) -> String {
-    let Ok(text) = std::fs::read_to_string(root.join("package.json")) else {
+    let path = root.join("package.json");
+    let Ok(bytes) = super::super::safe_file::read(&path, super::files::MAX_BYTES) else {
         return String::new();
     };
-    let Ok(manifest) = serde_json::from_str::<Json>(&text) else {
+    let Ok(manifest) = serde_json::from_slice::<Json>(&bytes) else {
         return String::new();
     };
     manifest["packageManager"]
@@ -185,5 +188,25 @@ pub(super) fn scalar(value: &Value) -> String {
         other => serde_yaml::to_string(other)
             .map(|text| text.trim_end().to_string())
             .unwrap_or_default(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::node_package_manager;
+
+    /// `package.json` is read as the workflows are: a link (to a file outside, or a device) is
+    /// never followed, so it names no package manager (#402).
+    #[cfg(unix)]
+    #[test]
+    fn a_linked_package_json_is_never_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let manifest = "{\"packageManager\": \"pnpm@10.0.0\"}";
+        std::fs::write(dir.path().join("real.json"), manifest).unwrap();
+        std::os::unix::fs::symlink("real.json", dir.path().join("package.json")).unwrap();
+        assert_eq!(node_package_manager(dir.path()), "");
+        std::fs::remove_file(dir.path().join("package.json")).unwrap();
+        std::fs::write(dir.path().join("package.json"), manifest).unwrap();
+        assert_eq!(node_package_manager(dir.path()), "pnpm@10.0.0");
     }
 }

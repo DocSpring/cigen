@@ -45,6 +45,13 @@
       },
       "default": {}
     },
+    "flags": {
+      "description": "Commit flags: a text in the built commit's subject that makes more run, by name:\n`{ run_all: { subject: '[run all]', effect: rerun } }`",
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/FlagConfig"
+      }
+    },
     "github": {
       "description": "Top-level keys passed untouched to GitHub Actions",
       "type": [
@@ -255,8 +262,75 @@
         }
       ]
     },
+    "FlagConfig": {
+      "description": "One commit flag.",
+      "type": "object",
+      "properties": {
+        "effect": {
+          "description": "What the flag does besides switching on the jobs that wait for it: `rerun` runs every\njob, as `skip_cache` does, and still records their passes",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FlagEffect"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "forks": {
+          "description": "Whether a pull request from a fork may set the flag. Off by default, so a fork's author\ncan't make the pipeline run more than its defaults",
+          "type": "boolean"
+        },
+        "subject": {
+          "description": "The text that sets the flag when the commit's subject contains it, matched literally\nand with case (`[run all]`)",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "subject"
+      ]
+    },
+    "FlagEffect": {
+      "description": "What a flag does to the whole pipeline.",
+      "oneOf": [
+        {
+          "description": "Every job runs, whatever passed before, and records its pass",
+          "type": "string",
+          "const": "rerun"
+        }
+      ]
+    },
+    "IncludeExclude": {
+      "description": "`{ include: [...], exclude: [...] }`.",
+      "type": "object",
+      "properties": {
+        "exclude": {
+          "description": "Globs whose files are left out of what `include` matches. They never remove a file the\njob's steps name or a module adds. An exclude is your promise that the job doesn't read\nthose files at run time.",
+          "type": [
+            "array",
+            "null"
+          ],
+          "default": null,
+          "items": {
+            "type": "string"
+          }
+        },
+        "include": {
+          "description": "Globs and `@group` references, as in the list form.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "include"
+      ]
+    },
     "InputList": {
-      "description": "How it's written in YAML.",
+      "description": "A glob, a list of globs and `@group` references, or a mapping of `include` and `exclude`.",
       "anyOf": [
         {
           "type": "string"
@@ -268,7 +342,7 @@
           }
         },
         {
-          "$ref": "#/$defs/Split"
+          "$ref": "#/$defs/IncludeExclude"
         }
       ]
     },
@@ -386,6 +460,10 @@
           "description": "Jobs that must finish first",
           "$ref": "#/$defs/OneOrMany",
           "default": []
+        },
+        "run_if_flag": {
+          "description": "Commit flags the job waits for: it runs only when the commit sets one of them, and is\nleft out of the pipeline otherwise",
+          "$ref": "#/$defs/OneOrMany"
         },
         "runner_platform": {
           "description": "GitHub only: the platform a job runs on when cigen can't resolve its `runs-on`, which is an\nexpression (`${{ fromJSON(vars.RUNNER || '\"ubuntu-latest\"') }}`): `linux`, `macos` or\n`windows`, optionally with `-x64` or `-arm64` (`linux-x64`). The planner then plans the job,\nand it can take `cigen_install`'s build, as it would with a label naming that platform.",
@@ -1126,32 +1204,6 @@
           "const": "planner"
         }
       ]
-    },
-    "Split": {
-      "description": "`{ include: [...], exclude: [...] }`.",
-      "type": "object",
-      "properties": {
-        "exclude": {
-          "description": "Globs whose files are left out of what `include` matches. They never remove a file the\njob's steps name or a module adds. An exclude is your promise that the job doesn't read\nthose files at run time.",
-          "type": [
-            "array",
-            "null"
-          ],
-          "default": null,
-          "items": {
-            "type": "string"
-          }
-        },
-        "include": {
-          "description": "Globs and `@group` references, as in the list form.",
-          "type": "array",
-          "default": [],
-          "items": {
-            "type": "string"
-          }
-        }
-      },
-      "additionalProperties": false
     },
     "StageDefinition": {
       "type": "object",

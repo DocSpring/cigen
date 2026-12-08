@@ -97,6 +97,10 @@
       "$ref": "#/$defs/OneOrMany",
       "default": []
     },
+    "run_if_flag": {
+      "description": "Commit flags the job waits for: it runs only when the commit sets one of them, and is\nleft out of the pipeline otherwise",
+      "$ref": "#/$defs/OneOrMany"
+    },
     "runner_platform": {
       "description": "GitHub only: the platform a job runs on when cigen can't resolve its `runs-on`, which is an\nexpression (`${{ fromJSON(vars.RUNNER || '\"ubuntu-latest\"') }}`): `linux`, `macos` or\n`windows`, optionally with `-x64` or `-arm64` (`linux-x64`). The planner then plans the job,\nand it can take `cigen_install`'s build, as it would with a label naming that platform.",
       "type": [
@@ -185,8 +189,36 @@
         }
       ]
     },
+    "IncludeExclude": {
+      "description": "`{ include: [...], exclude: [...] }`.",
+      "type": "object",
+      "properties": {
+        "exclude": {
+          "description": "Globs whose files are left out of what `include` matches. They never remove a file the\njob's steps name or a module adds. An exclude is your promise that the job doesn't read\nthose files at run time.",
+          "type": [
+            "array",
+            "null"
+          ],
+          "default": null,
+          "items": {
+            "type": "string"
+          }
+        },
+        "include": {
+          "description": "Globs and `@group` references, as in the list form.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "include"
+      ]
+    },
     "InputList": {
-      "description": "How it's written in YAML.",
+      "description": "A glob, a list of globs and `@group` references, or a mapping of `include` and `exclude`.",
       "anyOf": [
         {
           "type": "string"
@@ -198,7 +230,7 @@
           }
         },
         {
-          "$ref": "#/$defs/Split"
+          "$ref": "#/$defs/IncludeExclude"
         }
       ]
     },
@@ -620,32 +652,6 @@
           "const": "planner"
         }
       ]
-    },
-    "Split": {
-      "description": "`{ include: [...], exclude: [...] }`.",
-      "type": "object",
-      "properties": {
-        "exclude": {
-          "description": "Globs whose files are left out of what `include` matches. They never remove a file the\njob's steps name or a module adds. An exclude is your promise that the job doesn't read\nthose files at run time.",
-          "type": [
-            "array",
-            "null"
-          ],
-          "default": null,
-          "items": {
-            "type": "string"
-          }
-        },
-        "include": {
-          "description": "Globs and `@group` references, as in the list form.",
-          "type": "array",
-          "default": [],
-          "items": {
-            "type": "string"
-          }
-        }
-      },
-      "additionalProperties": false
     },
     "Step": {
       "description": "Job step. Every key a step is given is kept: keys cigen doesn't model go in `extra` and are\npassed to the provider untouched, never dropped. Read by `step_parse`.",

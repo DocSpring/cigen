@@ -70,7 +70,7 @@ fn under_the_planner_there_is_no_warning() {
 fn under_the_planner_a_need_it_leaves_out_warns() {
     // Each of these keeps the planner from planning `build`, which then checks its own pass.
     for extra in [
-        "        github:\n          strategy:\n            matrix:\n              rust: [stable, beta]\n",
+        "        github:\n          strategy:\n            matrix: ${{ fromJSON(vars.RUSTS) }}\n",
         "        github:\n          runs-on: windows-latest\n",
         "        github:\n          if: always()\n",
     ] {
@@ -91,4 +91,22 @@ fn an_action_named_in_another_case_warns_too() {
     let config =
         config("", false).replace("actions/download-artifact", "Actions/Download-Artifact");
     assert!(stderr_of(&config).contains(CODE));
+}
+
+/// A GitHub matrix the planner plans as one unit still checks each entry's own pass when the plan
+/// runs it, so a job that downloads from it may get nothing: it warns, pointing to a cigen
+/// `matrix:`.
+#[test]
+fn under_the_planner_a_planned_github_matrix_warns() {
+    let extra = "        github:\n          strategy:\n            matrix:\n              rust: [stable, beta]\n";
+    let config = config("    skip: planner\n", false).replace(
+        "inputs: ['src/**']\n",
+        &format!("inputs: ['src/**']\n{extra}"),
+    );
+    let stderr = stderr_of(&config);
+    assert!(
+        stderr.contains("`build`, which it needs, runs GitHub's own matrix")
+            && stderr.contains("cigen `matrix:`"),
+        "{stderr}"
+    );
 }

@@ -1,0 +1,32 @@
+id: service-health-interval
+version: 1
+title: Check a service's health every few seconds, not every few milliseconds
+category: speed
+providers: [github]
+cigen: generates
+impact: high
+detection: static
+confidence: low
+assurance: same
+scope: job
+# A service container whose `options` set `--health-interval` under a second. The check keeps running for the whole job.
+# Docker reads a zero interval (`0s`) as unset (the image's own, or 30s), so zero isn't fast.
+fires: job.service_health_intervals_ms.exists(ms, ms > 0 && ms < 1000)
+evidence:
+  at: [services]
+  text: a service here runs its health check more than once a second, for as long as the job runs
+why: >
+  Docker runs a container's health command (`pg_isready`, `redis-cli ping`) every `--health-interval` for the whole
+  life of the container, not only until it's ready. At `10ms` that's about 100 commands a second competing with the
+  job's own work. On mastodon's RSpec job, on a 4-core hosted runner, moving Postgres and Redis from `10ms` to `2s` took
+  the test step from 498 s to 307 s on average (14 and 3 runs, ranges not overlapping). A short interval is usually meant
+  to start the job sooner: `--health-start-interval` polls fast only while the container starts, on Docker versions that
+  have it. cigen's services module writes `--health-interval 2s --health-timeout 5s --health-retries 30`.
+fix:
+  prompt: >
+    In the job named in `evidence`, set each service's `--health-interval` to 2s or more (`--health-interval 2s`),
+    keeping its other options. If a fast start matters, add `--health-start-period` and `--health-start-interval`
+    instead of a short interval. The edit changes only how often the check runs.
+references:
+  - https://docs.docker.com/reference/dockerfile/#healthcheck
+  - https://docs.github.com/en/actions/writing-workflows/workflow-syntax-for-github-actions#jobsjob_idservicesservice_idoptions

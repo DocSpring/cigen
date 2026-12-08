@@ -206,23 +206,46 @@ fn refuse(program: &str, args: &[Word], at: usize) -> Result<(), Refusal> {
 }
 
 /// Whether a node package manager's options run a program, or `config set` writes a setting
-/// every later command reads (`npm config set node-options=…`).
+/// every later command reads (`npm config set node-options=…`). Any word may be the command, not
+/// only the first: an option's value can stand before it (`npm --loglevel warn config set`).
 fn node_manager(program: &str, texts: &[&str]) -> bool {
     let options = texts.iter().any(|text| {
         NPM_OPTIONS.iter().any(|option| names(text, option))
             || (text.starts_with('-') && (text.contains("shell") || text.contains("node-options")))
     });
-    let mut words = texts.iter().filter(|text| !is_option(text));
-    let config = match words.next() {
-        // yarn's `set` is `yarn set version`.
-        Some(&"set") if program != "yarn" => words.next().is_none_or(|key| !npm_key(key)),
-        Some(&("config" | "c")) => match words.next() {
-            Some(&"set") => words.next().is_none_or(|key| !npm_key(key)),
-            next => matches!(next, Some(&("edit" | "delete" | "fix"))),
-        },
-        _ => false,
-    };
+    let words: Vec<&str> = texts
+        .iter()
+        .copied()
+        .filter(|text| !is_option(text))
+        .collect();
+    let config = (0..words.len()).any(|at| {
+        let mut rest = words[at + 1..].iter().copied();
+        match settings_command(program, words[at]) {
+            Some("set") => rest.next().is_none_or(|key| !npm_key(key)),
+            Some(_) => match rest.next() {
+                Some("set") => rest.next().is_none_or(|key| !npm_key(key)),
+                next => matches!(next, Some("edit" | "delete" | "rm" | "del" | "fix")),
+            },
+            None => false,
+        }
+    });
     options || config
+}
+
+/// The settings command a node manager reads `word` as: `config` (its alias `c`) or `set`.
+/// npm, unlike pnpm, yarn and bun, also takes a unique prefix of a command name (`deref` in its
+/// `lib/utils/cmd-list.js`): `co` to `confi` are prefixes of `config` alone or of `config` and
+/// `completion` (an error), so each counts as `config`; `s` and `se` are aliases of `search`.
+/// Its camelCase spellings gain a `-`, so they're never these. `config`'s own subcommands are
+/// matched exactly.
+fn settings_command(program: &str, word: &str) -> Option<&'static str> {
+    match word {
+        "config" | "c" => Some("config"),
+        // yarn's `set` is `yarn set version`.
+        "set" if program != "yarn" => Some("set"),
+        _ if program == "npm" && word.len() >= 2 && "config".starts_with(word) => Some("config"),
+        _ => None,
+    }
 }
 
 /// Whether `npm config set` may set the key of `setting` (`key=value` or `key`): a registry, an

@@ -28,10 +28,10 @@ workflows:
           - run: cargo test
 ```
 
-Globs are relative to the project root, the directory that holds `cigen.yml` or `.cigen/`. In a git repository they match
-the files git tracks (`git ls-files`), so build output and untracked files never change a hash. Outside one, the same
-rules apply to the files on disk. A checkout owned by another user, as in a container job, works too. If git fails for
-any other reason, `cigen hash` stops with git's message rather than guess at the files.
+Globs are relative to the project root, the directory that holds `cigen.yml` or `.cigen/`. In a git repository they
+match the files git tracks (`git ls-files`), so build output and untracked files never change a hash. Outside one, the
+same rules apply to the files on disk. A checkout owned by another user, as in a container job, works too. If git fails
+for any other reason, `cigen hash` stops with git's message rather than guess at the files.
 
 A symlink counts as a file, as in git, and the hash covers both where it points and what it points at: re-pointing it,
 changing the file it points at, or adding a file under a directory it points at reruns the job, even when the target is
@@ -78,8 +78,8 @@ Separate directories with `/`, on Windows too. In a glob `\` escapes the next ch
 that doesn't escape a glob character, a `\\`, and any glob with a `\` that matches no files, and suggests the `/`
 spelling.
 
-A glob that starts with `!` is an error. In gitignore it would exclude files, but in a list of inputs it would be a
-glob of its own that matches nothing. Use an [exclude](#excludes) instead. A `!` later in a glob is an ordinary character
+A glob that starts with `!` is an error. In gitignore it would exclude files, but in a list of inputs it would be a glob
+of its own that matches nothing. Use an [exclude](#excludes) instead. A `!` later in a glob is an ordinary character
 (`docs/!notes.md`), `[!x]` is a negated character class, and `/!notes.md` names a root file whose name starts with `!`.
 
 ## Excludes
@@ -88,7 +88,7 @@ glob of its own that matches nothing. Use an [exclude](#excludes) instead. A `!`
 job read: files its steps name, what its modules add, lockfiles and toolchain pins. Everything else an exclude covers
 leaves the hash, and a change there skips the job.
 
-Write `inputs` (or an input group) as a mapping of `include` and `exclude` (unreleased, on main):
+Write `inputs` (or an input group) as a mapping of `include` and `exclude`:
 
 ```yaml
 # cigen.yml
@@ -113,6 +113,12 @@ A list's files are its includes' files minus its excludes' files. Excluding ever
 `plugins/**`) is safer than listing what's left: a new top-level directory is an input as soon as it exists, where a
 written-out list would miss it until someone adds it.
 
+- **Anchor your excludes.** An exclude follows the same glob rules as an include (the table above), so one with no `/`,
+  or only a trailing one, matches at any depth: `exclude: ['docs']` and `exclude: ['docs/']` also drop
+  `src/app/docs/helper.rb`, and a change there skips the job. Unlike gitignore, `docs/` also drops a plain file named
+  `docs` (`src/docs`). For an include, matching more is the safe side; for an exclude it's the risky one. Write `/docs`
+  or `docs/**` for the root's `docs/` only, and keep a bare name (`*.md`, `.DS_Store`) for files you mean to drop
+  everywhere.
 - **No order.** An exclude never re-includes, and the order of the globs means nothing.
 - **Scope.** An exclude applies to everything in the list it's written in. A group's exclude removes files only from
   that group's includes, so `['@core', 'plugins/chat/**']` keeps `plugins/chat/`. A job's exclude removes files from
@@ -124,13 +130,15 @@ written-out list would miss it until someone adds it.
 - **Hashes.** `inputs: [a]` and `inputs: { include: [a] }` hash alike, so moving to the mapping reruns nothing. Adding,
   removing or editing an exclude reruns the job once.
 - **Errors.** An empty `include`, an empty `exclude`, an exclude that's also an include, a `@group` or a leading `!` in
-  `exclude`, and any other key in the mapping.
-- **Warnings** (`cigen validate` and `cigen generate`): an exclude that removes nothing (a typo or a stale path), excludes
-  that remove every file an input matches, and an exclude that covers a file the job derives.
+  `exclude`, an `include` or `exclude` written as one string rather than a list, and any other key in the mapping. Each
+  error names the key and where it is (`workflows.ci.jobs.check.inputs`, `input_groups.core`).
+- **Warnings** (`cigen validate` and `cigen generate`): an exclude that removes nothing (a typo or a stale path),
+  one that matches files only ignoring case (globs are case-sensitive, so it removes nothing), excludes that remove
+  every file an input matches, and an exclude that covers a file the job derives.
 
 `cigen explain` shows each include's file count after its excludes, then each exclude, where it was written and how many
-files it removed. The JSON gives every pattern an `excluded` list of `{pattern, from, files}`. `cigen unclaimed` reports
-a file every job excludes.
+of the include's files it covers (a file two excludes cover counts under both). The JSON gives every pattern an
+`excluded` list of `{pattern, from, files}`. `cigen unclaimed` reports a file every job excludes.
 
 ## `input_groups`
 
@@ -173,7 +181,7 @@ On top of the job's `inputs`, a job's hash covers:
 - **Top-level provider blocks** (`github:`, `circleci:`), which shape every generated job.
 - **Files its steps name.** Any word in a step that is a path to a project file: `sh scripts/check.sh`,
   `require('./.github/wait-for-checks.js')`, a file in an action's `with:`. A word is looked up from the project root
-  and from each directory the step may start in (unreleased, on main), where 0.2.1 looks only from the project root.
+  and from each directory the step may start in (from 0.3.0), where 0.2.2 and earlier look only from the project root.
   Those directories are its `working-directory` (a CircleCI run step's `working_directory`), GitHub's
   `defaults.run.working-directory` (the job's, the workflow's or the top-level `github:` block's), and any directory a
   `cd` or `pushd` in the step moves to, so `cd tools && sh check.sh` names `tools/check.sh`. cigen follows the script as
@@ -243,8 +251,8 @@ On top of the job's `inputs`, a job's hash covers:
 
 A command or service the job doesn't use isn't in its hash, so changing it doesn't rerun the job.
 
-The patterns cigen adds (every `package.json`, a module's inputs and lockfiles) count a submodule only when they reach it
-by name. A pattern counts a submodule it matches, or one its leading path segments before any glob go inside:
+The patterns cigen adds (every `package.json`, a module's inputs and lockfiles) count a submodule only when they reach
+it by name. A pattern counts a submodule it matches, or one its leading path segments before any glob go inside:
 `node: { path: web }` with `web` a submodule counts `web`'s pin through `web/pnpm-lock.yaml`. `**/package.json` doesn't
 reach inside any submodule, so a new pin doesn't rerun every job. A module whose path is inside a submodule reads its
 lockfile from disk, so check submodules out before the hash step (`submodules: true` on `actions/checkout`); when they
@@ -285,8 +293,7 @@ file an inline `python -c` or `awk` program opens), list it.
   runner directories (`$HOME`, `$RUNNER_TEMP`, `$RUNNER_TOOL_CACHE`, or an absolute path under a system or home
   directory), whether the step sets it, writes it to `$GITHUB_ENV` or `$BASH_ENV`, or adds a line to `$GITHUB_PATH`
   (`echo "$HOME/.local/bin" >> "$GITHUB_PATH"`): a project directory there (`PATH="$PWD/tools:$PATH"`, `printf -v PATH`)
-  lets a bare command name run a script. From here to "Anything outside the allow-list", this item is new
-  (unreleased, on main). A `work` directory under a home directory (where GitHub's runners check out)
+  lets a bare command name run a script. A `work` directory under a home directory (where GitHub's runners check out)
   and a self-hosted runner's `_work` (or `/root/work`) are refused however they're written (`$HOME/work/…`,
   `/home/runner//work/…`), as are the old `::add-path::` and `::set-env::` workflow commands. A variable that makes a
   program run another one or load files (`RUSTC_WRAPPER`, `RUSTC`, `CC`, `CC_<target>`, `TARGET_CC`,
@@ -321,8 +328,9 @@ file an inline `python -c` or `awk` program opens), list it.
   `remove`), go's `-exec`, `-toolexec` and `-vettool`, cargo's `--config`, a gh shell alias (`--shell`, `!…`,
   `gh alias import`), maven's `exec:` goals, apt's `-c` and most `-o` settings in any case, npm's `--script-shell`,
   `--node-options` and `--userconfig`, abbreviated too, an `npm_config_*` variable or `npm config set` key outside a
-  short list (`registry`, an auth token), helm's `--post-renderer`, and git's `ext::` URLs and `GIT_ALLOW_PROTOCOL`.
-  rsync's `-e` holding a quote or backslash is refused, since rsync splits it as a shell would. A function named like a
+  short list (`registry`, an auth token; `npm conf set` too, since npm takes a unique prefix of a command's name),
+  helm's `--post-renderer`, and git's `ext::` URLs and `GIT_ALLOW_PROTOCOL`. rsync's `-e` holding a quote or backslash
+  is refused, since rsync splits it as a shell would. A function named like a
   writer doesn't hide it, since it may not exist where it's called (defined in a branch not taken or a subshell, or
   unset), and a function defined in a command substitution or
   `sh -c` stays there. Text another shell runs (`sh -c '…'`, `flock -c`, `script -c`, `--command=…`, a command
@@ -382,13 +390,17 @@ file an inline `python -c` or `awk` program opens), list it.
   words, and single quotes holding `$`, `\` or a backtick, or a backslash in double quotes, are refused there. A
   `shell:` other than bash or sh with their usual options, or pwsh, powershell or cmd alone, makes the job always run,
   and so do `BASH_ENV`, `ENV`, `CDPATH`, `HOME`, `OLDPWD` or `PWD` set in an `env:` block or in a script. So does a
-  directory cigen can't place: a variable or an expression (`${{ matrix.dir }}`, `cd "$APP_DIR"`,
+  directory cigen can't place: a variable or an expression (`${{ inputs.dir }}`, `cd "$APP_DIR"`,
   `cd "$(dirname "$0")"`, and the workspace followed by one: `${{ github.workspace }}/${{ matrix.package }}`), a glob
   (`cd build-*`), a path that leaves the project (`cd ..` from the root), an absolute, home or temporary path
   (`cd /tmp`, `cd ~`, `cd "$RUNNER_TEMP"`; on CircleCI, any but the checkout's), more than 64 directory changes in one
   step, more than 16 places the script may be in, `pushd -n`, a `popd` or `cd -` with nowhere to go back to, and, on a
   runner cigen can't tell is Windows or not (`runs-on: ${{ matrix.os }}`), a backslash in a path. Write the directory as
-  a project path (on GitHub, `${{ github.workspace }}/<path>` too) to let the job skip. This errs towards running: a
+  a project path (on GitHub, `${{ github.workspace }}/<path>` too) to let the job skip. A `${{ matrix.<key> }}` isn't
+  such an expression where cigen knows each value: each instance of a [`matrix:` job](/docs/jobs/#matrix) is read with
+  its own values, as it runs (from 0.3.0), so `cd ${{ matrix.dir }}` is followed into each instance's directory,
+  `cargo +${{ matrix.toolchain }} test` is a literal argument, and only an instance whose own directory can't be placed
+  always runs; a GitHub `strategy.matrix` is read once per value when every value is a plain word. This errs towards running: a
   step with no change of directory at all still always runs when the grammar can't read it (`git commit -m "cd fix"`, an
   arithmetic expansion).
 - A value cigen can't see (a variable, a command's output, a glob, or a `$` or backtick in quoted text another program
@@ -432,7 +444,7 @@ file an inline `python -c` or `awk` program opens), list it.
   job's `strategy.matrix` (its lists, and `include` entries that set a listed key) is read once with each. A cigen
   command's `<< parameters.x >>` is read with its default and with each call's value, whatever the value is: one word,
   several (`extra: ffmpeg libpam-dev`) or none, since cigen puts it in before any shell runs and the result is the
-  text that runs (unreleased, on main). So `sh << parameters.script >>` with a default of `tools/check.sh` follows
+  text that runs. So `sh << parameters.script >>` with a default of `tools/check.sh` follows
   that script, and an argument that holds shell syntax is read as that syntax. cigen reads the text by calling the
   same function the provider fills it with: one pass from left to right over the text as written, so a value put in
   is never read again for templates, and a value ending in a backslash escapes nothing. On GitHub a `\` before `<<`
@@ -477,11 +489,11 @@ file an inline `python -c` or `awk` program opens), list it.
   words in the step, so a new release doesn't rerun the job. Use the module, in a cigen
   [`matrix:`](/docs/jobs/#matrix) for one toolchain per entry.
 - Toolchain pins and lockfiles go into every job, so a `yarn.lock` change reruns Rust jobs too, unless the job lists
-  its [`toolchains`](#toolchains) (unreleased, on main).
+  its [`toolchains`](#toolchains).
 
 ## `toolchains`
 
-This section is new (unreleased, on main). By default every job hashes every toolchain's lockfiles and pins, so a
+By default every job hashes every toolchain's lockfiles and pins, so a
 `yarn.lock` change reruns a job that only runs `cargo`. A job that lists its toolchains hashes only theirs, and skips
 when another toolchain's lockfile changes.
 
@@ -596,7 +608,7 @@ An entry must be a glob: an empty one, an input group (`@name`) or a Windows pat
 
 Globs are case-sensitive on every runner, as git is, so every runner hashes the same files. Windows and macOS open
 `README.MD` when git has `README.md`, so an input spelled in another case would match nothing while the build reads the
-file, and the job would skip when the file changes. From here to the end of this section is new (unreleased, on main).
+file, and the job would skip when the file changes.
 A glob that matches no files, but matches some in another case that none of the job's other inputs hash, is an error
 that names git's spelling, when the config loads and when the job hashes; a submodule named in another case counts as a
 file:
@@ -613,13 +625,13 @@ checkout keeps only one of them; `inputs_differ_only_in_case`), and about an inp
 ignoring case, such as `Split/**` with `split/two.rs`, which a Windows or macOS build reads as one directory
 (`input_matches_more_ignoring_case`).
 
-A glob too big for cigen to check its case is an error too (unreleased, on main), since it can't be hashed safely: a
+A glob too big for cigen to check its case is an error too, since it can't be hashed safely: a
 glob over globset's size limit even on its own, such as a brace list of thousands of alternatives. Split it into
 smaller globs. The error quotes the glob's first 80 characters and its length.
 
 Case is compared in ASCII only, as git's case-insensitive matching does: `É.md` and `é.md` count as different names, so
 an input in the wrong case of a non-ASCII name isn't caught. Outside a git checkout hashing reads every file on disk, so
-the error does too, ignored ones included (unreleased, on main); the warnings leave out what the project's `.gitignore`
+the error does too, ignored ones included; the warnings leave out what the project's `.gitignore`
 files ignore, such as `node_modules/`.
 
 ## See a job's hash
