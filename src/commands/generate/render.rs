@@ -200,6 +200,9 @@ pub(super) fn render(
         })
         .collect();
     let relative: Vec<&str> = files.iter().map(|file| file.relative.as_str()).collect();
+    if let Some(claimed) = cigen::generated::claimed(&output_dir, &source, &relative)? {
+        return Err(super::owner::refusal(&claimed, &source).into());
+    }
     let orphans = cigen::generated::orphans(&output_dir, &source, &relative)?;
     Ok(Rendered {
         output_dir,
