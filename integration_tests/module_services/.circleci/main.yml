@@ -520,7 +520,7 @@ jobs:
         command: |
           set -eu
           mkdir -p "${MOCKCI_TMP:-/tmp}/cigen/hashes"
-          hash=$(cigen hash --job mysql --modules-digest 9de1f31c479ed2ea --toolchains "${MOCKCI_TMP:-/tmp}/cigen/toolchains/mysql.json")
+          hash=$(cigen hash --job mysql --modules-digest 4f40f6450c4cc47b --toolchains "${MOCKCI_TMP:-/tmp}/cigen/toolchains/mysql.json")
           printf '%s' "$hash" > "${MOCKCI_TMP:-/tmp}/cigen/hashes/mysql"
           echo "Hash: $hash"
     - run:
