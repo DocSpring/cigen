@@ -2,7 +2,9 @@
 //! in one store entry (DIRECTION.md, "Restoring a skipped producer's outputs"), so the outputs
 //! expire with the pass: `retention` can't change that. A `pass_store` keeps passes apart from
 //! the outputs, and nothing checks yet that each pass expires no later than its outputs. A
-//! matrix job's instances would share the outputs' paths, which isn't built yet.
+//! matrix job's instances would share the outputs' paths, which isn't built yet. Outputs are
+//! unpacked into the checkout of each job that needs them, so each is a path inside it, and
+//! `cigen-outputs-<job>`, the run artifact that carries them, is no step's own upload.
 
 use super::code::ErrorCode;
 use super::error::ConfigError;
@@ -17,10 +19,25 @@ pub fn check(config: &CigenConfig) -> Vec<ConfigError> {
         let workflow = job.workflow.as_deref().unwrap_or_default();
         let at = ["workflows", workflow, "jobs", id, "artifacts"];
         for (index, artifact) in job.artifacts.iter().enumerate() {
+            let index = index.to_string();
+            if let Some(problem) = outside_checkout(&artifact.path) {
+                let mut path = at.to_vec();
+                path.extend([index.as_str(), "path"]);
+                errors.push(
+                    ConfigError::new(
+                        ErrorCode::InvalidArtifacts,
+                        format!(
+                            "job `{id}`'s artifact `{}` {problem}, but outputs are unpacked into the checkout of each job that needs it",
+                            artifact.path
+                        ),
+                    )
+                    .at(&path)
+                    .suggest("Give a path relative to the checkout's root, inside it (`dist`, `target/release/app`)."),
+                );
+            }
             if artifact.retention.is_none() {
                 continue;
             }
-            let index = index.to_string();
             let mut path = at.to_vec();
             path.extend([index.as_str(), "retention"]);
             errors.push(
@@ -63,6 +80,54 @@ pub fn check(config: &CigenConfig) -> Vec<ConfigError> {
                 .suggest(format!(
                     "Remove `artifacts:` from `{id}`: the jobs that need it then run it whenever they run."
                 )),
+            );
+        }
+    }
+    errors.extend(reserved_uploads(config));
+    errors
+}
+
+/// Why `path` isn't inside the checkout: it's under the home directory, absolute, or climbs out
+/// with `..`.
+fn outside_checkout(path: &str) -> Option<&'static str> {
+    if path.starts_with('~') {
+        Some("is under the home directory")
+    } else if path.starts_with('/') || path.starts_with('\\') || path.get(1..2) == Some(":") {
+        Some("is absolute")
+    } else if path.split(['/', '\\']).any(|part| part == "..") {
+        Some("has a `..` part")
+    } else {
+        None
+    }
+}
+
+/// A step's own upload named like the artifact a producer hands its outputs on in
+/// (`cigen-outputs-<job>`): the two would clash, and a run can upload a name once.
+fn reserved_uploads(config: &CigenConfig) -> Vec<ConfigError> {
+    let mut errors = Vec::new();
+    for (id, job) in &config.jobs {
+        let workflow = job.workflow.as_deref().unwrap_or_default();
+        for (index, step) in job.steps.iter().enumerate() {
+            let crate::schema::Step::Uses(uses) = step else {
+                continue;
+            };
+            let name = uses.with.get("name").and_then(|name| name.as_str());
+            let Some(name) = name.filter(|name| name.starts_with("cigen-outputs-")) else {
+                continue;
+            };
+            if !uses.uses.starts_with("actions/upload-artifact@") {
+                continue;
+            }
+            let index = index.to_string();
+            errors.push(
+                ConfigError::new(
+                    ErrorCode::InvalidArtifacts,
+                    format!(
+                        "job `{id}` uploads an artifact named `{name}`, a name cigen keeps for the outputs a job with `artifacts:` hands on"
+                    ),
+                )
+                .at(&["workflows", workflow, "jobs", id, "steps", &index, "with", "name"])
+                .suggest("Name the artifact something that doesn't start with `cigen-outputs-`."),
             );
         }
     }

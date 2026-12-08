@@ -126,3 +126,68 @@ fn a_matrix_job_is_refused() {
         assert!(refusals(&config("", extra)).is_empty(), "{extra}");
     }
 }
+
+#[test]
+fn an_output_outside_the_checkout_is_refused() {
+    for (output, problem) in [
+        ("~/x", "is under the home directory"),
+        ("/abs", "is absolute"),
+        ("a/../..", "has a `..` part"),
+    ] {
+        let errors = refusals(&config(
+            "",
+            &format!("        artifacts: [{{path: '{output}'}}]\n"),
+        ));
+        assert_eq!(errors.len(), 1, "{output}: {errors:?}");
+        let error = &errors[0];
+        assert_eq!(
+            path(error),
+            ["workflows", "ci", "jobs", "build", "artifacts", "0", "path"]
+        );
+        says(
+            error,
+            "message",
+            &format!("job `build`'s artifact `{output}` {problem}"),
+        );
+        says(error, "suggestion", "relative to the checkout's root");
+    }
+}
+
+#[test]
+fn an_upload_named_like_cigens_outputs_is_refused() {
+    let upload = |name: &str| {
+        config(
+            "",
+            "",
+        )
+        .replace(
+            "          - run: make test\n",
+            &format!(
+                "          - run: make test\n          - uses: actions/upload-artifact@v4\n            with: {{ name: {name}, path: out }}\n"
+            ),
+        )
+    };
+    let errors = refusals(&upload("cigen-outputs-build"));
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    let error = &errors[0];
+    assert_eq!(
+        path(error),
+        [
+            "workflows",
+            "ci",
+            "jobs",
+            "test",
+            "steps",
+            "1",
+            "with",
+            "name"
+        ]
+    );
+    says(
+        error,
+        "message",
+        "uploads an artifact named `cigen-outputs-build`",
+    );
+    says(error, "suggestion", "doesn't start with `cigen-outputs-`");
+    assert!(refusals(&upload("reports")).is_empty());
+}

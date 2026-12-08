@@ -210,6 +210,25 @@ impl Db {
             .optional()?)
     }
 
+    /// Marks every live entry whose key starts with `prefix` as evicted.
+    pub fn evict_cache_entries_with_prefix(&self, prefix: &str, now: i64) -> Result<usize> {
+        Ok(self.conn.execute(
+            "UPDATE cache_entries SET evicted_at = ?1
+             WHERE evicted_at IS NULL AND substr(cache_key, 1, length(?2)) = ?2",
+            params![now, prefix],
+        )?)
+    }
+
+    /// The ids of the live entries whose keys start with `prefix`.
+    pub fn cache_entry_ids_with_prefix(&self, prefix: &str) -> Result<Vec<i64>> {
+        let mut statement = self.conn.prepare(
+            "SELECT id FROM cache_entries
+             WHERE evicted_at IS NULL AND substr(cache_key, 1, length(?1)) = ?1 ORDER BY id",
+        )?;
+        let ids = statement.query_map(params![prefix], |row| row.get(0))?;
+        Ok(ids.collect::<rusqlite::Result<Vec<i64>>>()?)
+    }
+
     pub fn touch_cache_entry(&self, id: i64, now: i64) -> Result<()> {
         self.conn.execute(
             "UPDATE cache_entries SET last_accessed_at = ?1 WHERE id = ?2",
@@ -284,6 +303,15 @@ impl Db {
             Ok((row.get(0)?, row.get(1)?))
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Deletes every attempt's artifact named `name` from the run, as its expiry or a deletion
+    /// does, and says how many it deleted.
+    pub fn delete_artifact(&self, run_id: i64, name: &str) -> Result<usize> {
+        Ok(self.conn.execute(
+            "DELETE FROM artifacts WHERE run_id = ?1 AND name = ?2",
+            params![run_id, name],
+        )?)
     }
 
     /// The latest attempt of the run, up to `attempt`, that uploaded an artifact named `name`.

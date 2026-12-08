@@ -15,6 +15,8 @@ mod force_input;
 mod gate;
 mod graph;
 mod plan_job;
+mod restore;
+mod restore_scripts;
 
 use crate::context::Context;
 use anyhow::{Result, bail};

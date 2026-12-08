@@ -228,6 +228,18 @@ pub(crate) fn render_job(
             .is_some_and(|value| *value != Value::Bool(false))
     });
 
+    // The outputs of each producer the plan skipped, restored after the checkout (whose clean
+    // would delete them) and checked before any step can read them.
+    for mut step in planning
+        .map(|planning| planning.restore_steps(job))
+        .unwrap_or_default()
+    {
+        if let Some(condition) = skip_condition {
+            apply_condition(&mut step, condition);
+        }
+        steps.push(Value::Mapping(step));
+    }
+
     // PHASE 4: User-defined steps (only if not skipped)
     user_range.start = steps.len();
     for mut rendered in user_steps {
@@ -252,6 +264,10 @@ pub(crate) fn render_job(
     // PHASE 6: A planned job says it passed, for the gate to record (only if every step
     // succeeded: `continue-on-error` on the job hides a failure from the gate's `needs`).
     if planned {
+        // A producer that saves its outputs with its pass checks first that it made them, and
+        // hands them to this run's jobs.
+        let plan = planning.expect("a planned job has a plan");
+        steps.extend(plan.pack_steps(job).into_iter().map(Value::Mapping));
         // Its Rust toolchains, and the action refs its plan handed it, must be what it hashed.
         let checked = !job.modules_digest.is_empty()
             || planning.is_some_and(|planning| planning.resolves_action_refs(job));
@@ -259,6 +275,7 @@ pub(crate) fn render_job(
             shell,
             passed_step(checked, planned_matrix),
         )));
+        steps.extend(plan.own_record_steps(job).into_iter().map(Value::Mapping));
     }
 
     if pin {

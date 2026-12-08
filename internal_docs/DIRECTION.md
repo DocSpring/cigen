@@ -449,8 +449,8 @@ them, and cigen builds the same design on each provider's own cache, never a cac
   running job that needs it restores it; with no restored edges the plan is unchanged. The provider sends `--restores`
   only for a planned need it generates the restore for.
 - **One record (the default).** The producer's pass and its outputs are one store entry. On GitHub that's one
-  `actions/cache` entry holding the pass marker and the output paths, saved by the record step after every other step
-  succeeded. The planner's lookup stays lookup-only (nothing is downloaded), so a hit means the outputs are there
+  `actions/cache` entry holding a tar of the outputs, saved by the producer itself after every other step succeeded
+  (the gate doesn't have its files); the entry's existence is the pass. The planner's lookup stays lookup-only (nothing is downloaded), so a hit means the outputs are there
   too, and an evicted entry takes both: the producer runs again on its own. GitHub evicts per entry (least recently
   used past the repository's limit, or unused for 7 days), which is why the outputs can't sit in an entry of their
   own beside the pass: two entries of the same age can be evicted apart.
@@ -459,6 +459,11 @@ them, and cigen builds the same design on each provider's own cache, never a cac
   fresh copy with a fresh pass, so neither ages past the other. The planner hands each running dependent the exact
   key it matched (`cache-matched-key`), so the dependent restores that entry whatever runner it's on, rather than
   building a key from its own `runner.os`.
+- **The outputs travel with the run when the producer runs** (built in sc-9471 B2, after mockci showed a dependent
+  on its own runner had nothing on the first run). Before it passes, the producer checks its outputs, packs the tar
+  and uploads it as the run artifact `cigen-outputs-<job>`, on every trigger, so a run that may not write the cache
+  still hands them on. A dependent downloads it when the producer ran and restores the cache entry when the plan
+  skipped it, after its checkout (whose clean would delete what it restored), then unpacks and checks.
 - **The restore fails closed.** Where a dependent runs and its producer skipped, a step before the dependent's own
   restores the producer's entry and checks every output path exists. A miss fails the job with an error naming the
   producer, its hash, the missing output and the likely cause (evicted after the plan looked it up, or recorded
