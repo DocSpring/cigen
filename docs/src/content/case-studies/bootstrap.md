@@ -378,7 +378,7 @@ And gaps, filed as issues:
 - [#33](https://github.com/DocSpring/cigen/issues/33): `# v7.1.0` comments after pinned SHAs are dropped, and
   Dependabot reads them to update the pins.
 - [#34](https://github.com/DocSpring/cigen/issues/34): every job got a step that only runs under `act`, for local
-  testing. Fixed (unreleased, on main): the step is generated only with `act: { node: true }`.
+  testing. Fixed in 0.3.0: the step is generated only with `act: { node: true }`.
 - [#35](https://github.com/DocSpring/cigen/issues/35): bundlewatch reports sizes to a service, and the JS job uploads
   coverage to Coveralls. A skipped run reports nothing, so those services see a gap for that commit.
 - [#36](https://github.com/DocSpring/cigen/issues/36): triggers have to be written as GitHub YAML.

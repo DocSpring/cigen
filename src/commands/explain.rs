@@ -1,10 +1,11 @@
 //! `cigen explain <job>`: what a job's hash covers, and the hash itself.
 
-use super::hash::job_hash;
+use super::hash::{job_hash, lockfile_notes};
 use super::pipeline_args::PipelineValueArgs;
 use super::report::{OutputFormat, print_json};
 use anyhow::Result;
 use cigen::hashing::{JobHash, PatternFiles};
+use cigen::modules::lockfile_note::MissingLockfile;
 use clap::Args;
 use std::path::PathBuf;
 
@@ -44,16 +45,30 @@ pub fn explain_command(args: ExplainArgs) -> Result<()> {
         args.matrix.as_deref(),
         &args.pipeline.parse()?,
     )?;
+    let missing = lockfile_notes(&args.base_dir, args.config.as_deref(), &args.job)?;
     match args.format {
-        OutputFormat::Json => print_json(&explained),
+        OutputFormat::Json => print_json(&Explained {
+            job: &explained,
+            lockfile_notes: missing.iter().map(MissingLockfile::note).collect(),
+        }),
         OutputFormat::Text => {
-            print!("{}", render(&explained));
+            print!("{}", render(&explained, &missing));
             Ok(())
         }
     }
 }
 
-fn render(job: &JobHash) -> String {
+/// The job's hash, with the notes `explain` adds beside its inputs, which aren't hashed.
+#[derive(serde::Serialize)]
+struct Explained<'a> {
+    #[serde(flatten)]
+    job: &'a JobHash,
+    /// A lockfile the job's modules would read is missing (`cigen::modules::lockfile_note`)
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    lockfile_notes: Vec<String>,
+}
+
+fn render(job: &JobHash, missing: &[MissingLockfile]) -> String {
     let mut out = format!("Job `{}` in workflow `{}`\n", job.job, job.workflow);
 
     if let Some(reason) = &job.always_runs {
@@ -106,6 +121,7 @@ fn render(job: &JobHash) -> String {
             kept(&file.path)
         ));
     }
+    let mut noted = vec![false; missing.len()];
     for derived in &job.derived.patterns {
         let pattern = PatternFiles {
             pattern: derived.pattern.clone(),
@@ -131,6 +147,18 @@ fn render(job: &JobHash) -> String {
                 }
             },
         );
+        // Each missing lockfile's note, beside its pattern in the module's `path`.
+        if derived.files.is_empty() {
+            for (index, note) in missing.iter().enumerate() {
+                if !noted[index] && derived.pattern == note.pattern() {
+                    out.push_str(&format!("    note: {}\n", note.note()));
+                    noted[index] = true;
+                }
+            }
+        }
+    }
+    for (note, _) in missing.iter().zip(&noted).filter(|(_, noted)| !**noted) {
+        out.push_str(&format!("  note: {}\n", note.note()));
     }
 
     if !derived.toolchains.is_empty() {

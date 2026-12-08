@@ -5,7 +5,7 @@ description: cigen analyze reports the CI best practices a repository has and mi
 
 `cigen analyze` is a linter for CI best practices: not for syntax or formatting, but for the speed, cost and safety
 habits a careful team adds one at a time. It reads a repository's CI (GitHub Actions workflows today), whether or not
-the repository uses cigen (unreleased, on main). It reports each finding with:
+the repository uses cigen. It reports each finding with:
 
 - the evidence: the file, the line and what was found;
 - the edits that fix it, as structured operations and a unified diff;

@@ -97,5 +97,12 @@ repository is an error. The installed gems are never an input. Its resolved para
 change, a new setup-ruby commit or a change to `without`, `with` or `only` reruns the job. A change to the job's own
 `env:` is in its hash too.
 
+A frozen install or the cache needs the lockfile, so without one the module refuses them. With `install: false` and
+`cache: false` and no `Gemfile.lock` (or `gems.locked`) beside the Gemfile, a `bundle install` the job runs itself picks
+the gems' versions then, and a new release of one changes nothing cigen hashes: a job that passed keeps skipping.
+`cigen validate` notes each such `path` (code `lockfile_missing`), and `cigen explain` notes it beside the lockfile's
+line. Commit the lockfile, or rely on a scheduled run (`triggers: schedules`), which runs every
+job. The note changes no hash.
+
 Not covered: files a Gemfile loads with `eval_gemfile`, and the code of path gems (only their gemspecs are inputs).
 Declare those in the job's `inputs`.
