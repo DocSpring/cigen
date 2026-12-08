@@ -33,7 +33,8 @@ jobs:
   `REDIS_URL` is set: `redis: { version: '7.4', port: default, variables: false }`. `port: default` publishes the
   service's own port on the runner; `variables: false` sets none of that service's variables.
 - Set a database name or user with `env`, such as `postgres: { version: '17', env: { POSTGRES_DB: app_test } }`.
-  Credentials must be letters, digits, `.`, `_` or `-`.
+  A Postgres password may hold symbols (percent-encoded in `DATABASE_URL`); other credentials must be letters,
+  digits, `.`, `_` or `-`.
 - On CircleCI, the job needs a container `image` with bash in it (the module waits for the services' ports with bash).
 - Every job that uses a database lists the module itself: naming another job's module service in `services:` is an
   error. Don't also list the service in the same job's `services:`. Two jobs, or the entries of a `matrix:`

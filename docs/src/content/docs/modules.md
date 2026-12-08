@@ -335,9 +335,11 @@ workflows:
 The job gets `DATABASE_URL` (when there's one database; `database_url: false` sets none, for Rails' parallel tests, and
 `database_url: TEST_DATABASE_URL` names another variable), `PGHOST`, `PGPORT`, `PGUSER`, `PGPASSWORD` and `PGDATABASE`
 for Postgres, `REDIS_URL` for Redis, and `MYSQL_HOST` and `MYSQL_TCP_PORT` for MySQL, whose `mysql` client logs in from
-the `~/.my.cnf` the module writes (it takes no user from the environment). On GitHub Actions each service gets a health
-check that GitHub waits for, and the host and port are chosen when the job runs: a service's name in a container job,
-`127.0.0.1` and the published port on the runner. On CircleCI each service is a secondary image beside the job's
+the `~/.my.cnf` the module writes (it takes no user from the environment). A Postgres password may hold symbols: it's
+percent-encoded in `DATABASE_URL` and set as written in `PGPASSWORD`, though not `${{`, `<<` or whitespace beyond
+ASCII's (unreleased, on main). On GitHub Actions each service gets a health check that GitHub waits for, and the host
+and port are chosen when the job runs: a service's name in a container job, `127.0.0.1` and the published port on the
+runner. On CircleCI each service is a secondary image beside the job's
 container `image` (which it needs), and a step waits for its port. For MariaDB, give the `mysql` service its image
 (`mysql: { image: 'mariadb:12.3' }`): the health check tries `mariadb-admin` before `mysqladmin`, so MariaDB 11.0 and
 later, which have no `mysqladmin`, get healthy (unreleased, on main). Every job that uses a service lists the module: a job
