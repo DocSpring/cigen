@@ -311,21 +311,29 @@ file an inline `python -c` or `awk` program opens), list it.
   path (`/bin/cp`), behind `env`, `sudo`, `nice`, `timeout`, `nohup`, `stdbuf` and their kin (an option of theirs that
   cigen doesn't read is refused). From here to "`git config`", this is new (unreleased, on main). A command cigen
   doesn't know to run none of its arguments counts as running each program named after it (`flock lock cp …`,
-  `taskset -c 0 git config …`, `bundle exec cp …`, a quoted name too: `flock lock "cp" …`; a package manager or build
-  tool takes subcommands, so `make install` stays a subcommand, unless `exec`, `run`, `x` or `dlx` is among its words:
-  `pnpm --silent exec cp …`). A function named like a writer doesn't hide it, since it may not exist where it's called
-  (defined in a branch not taken or a subshell, or unset), and a function defined in a command substitution or
+  `taskset -c 0 git config …`, `bundle exec cp …`, a quoted name too: `flock lock "cp" …`; a package manager's first
+  word that isn't an option must be a subcommand on its own list, spelled in full, with no `exec`, `run`, `x` or `dlx`
+  among its words, so `npm ci` and `bundle install` stay subcommands while `npm exe`, `bundle e` and
+  `pnpm --silent exec cp …` don't, and a build tool's words are targets: `make install`). Options of theirs that run a
+  program make the job always run: `cmake -E` with anything but a command that runs nothing (`echo`, `make_directory`,
+  `remove`), go's `-exec`, `-toolexec` and `-vettool`, cargo's `--config`, `gh alias set --shell`, maven's `exec:`
+  goals, apt's `-c` and most `-o` settings, npm's `--script-shell`, helm's `--post-renderer`. A function named like a
+  writer doesn't hide it, since it may not exist where it's called (defined in a branch not taken or a subshell, or
+  unset), and a function defined in a command substitution or
   `sh -c` stays there. Text another shell runs (`sh -c '…'`, `flock -c`, `script -c`, `--command=…`, a command
   substitution anywhere, in a `for` list or a `case` word too) is read by the same grammar as the step, starting from
   what the step did so far, so everything the step may not do, it may not do there either. A database client (`psql`,
   `mysql`, `sqlite3`) is read from a list: its common connection and output options, spelled in full, and SQL with no
   client command (a backslash, a line starting with `.`) and none of the words that run a program, write a file or
   read another file of commands (`COPY`, `PROGRAM`, `system`, `pager`, `tee`, `source`, `OUTFILE`, `edit`,
-  `writefile`); any other (`psql -f`, `psql -o`, `sqlite3 -init`, `sqlite3 db '.sh …'`) makes the job always run.
-  tar's, rsync's, ssh's and scp's options are read from a list too: `tar --to-command`, `--checkpoint-action`, `-I`,
-  `rsync -e` with anything but `ssh`, `--rsync-path`, `ssh -o ProxyCommand=`, `-F` and `scp -S` make the job always
-  run. A build tool (`make`, `cmake`, `ninja`, `just`, `task`, `rake`) after any write, a log included, behind a
-  wrapper or by its path too (`nice make`, `/usr/bin/make`), makes the job always run, since a
+  `writefile`); any other (`psql -f`, `psql -o`, `sqlite3 -init`, `sqlite3 db '.sh …'`) makes the job always run. tar's,
+  rsync's, ssh's, scp's and sftp's options are read from a list too: `tar --to-command`, `--checkpoint-action`, `-I`,
+  `rsync -e` with anything but `ssh`, `--rsync-path`, an `ssh -o` setting outside a short list (`StrictHostKeyChecking`,
+  `BatchMode`, `Port` and a few more; `ProxyCommand` isn't), ssh's options after the host too, `-F`, `scp -S`, `-D` and
+  `sftp -b` make the job always run, as do `TAR_OPTIONS`, `RSYNC_RSH` and `RSYNC_CONNECT_PROG` set to anything, and
+  `PSQLRC` or `PYTHONUSERBASE` naming a path in the project. A build tool (`make`, `cmake`, `ninja`, `just`, `task`,
+  `rake`) after any write, a log included, behind a wrapper or by its path too (`nice make`, `/usr/bin/make`), makes the
+  job always run, since a
   committed build file may include what the step wrote, and a written file's name counts anywhere in a later word
   (`make -frules.txt`). `git config` and `git -c` may set only keys that run nothing (`user.name`, `user.email`,
   `safe.directory`, `core.autocrlf`, `core.longpaths` and a few more), never `core.hooksPath`, an alias or a pager, and
@@ -335,8 +343,10 @@ file an inline `python -c` or `awk` program opens), list it.
   refused. Only git subcommands that run nothing they're given are read: `difftool`, `filter-branch`, an alias and any
   subcommand not on cigen's list make the job always run, as do `rebase -x`, `bisect run`, `grep -O`,
   `archive --exec`, `push --receive-pack` and `submodule foreach`. git takes a long option abbreviated, so `--templ=`
-  counts as `--template` (unreleased, on main). A write while a command sent to the background may still run is refused
-  (add `wait` first) unless it's to a log or report. A loop or a function that writes a file is read again with that
+  counts as `--template`, `ls-remote --exec` as `--upload-pack`, and each `git config` option is read against git's own
+  list with the value it takes (`--comm get` is `--comment get`): one not on it is refused (unreleased, on main). A
+  write while a command sent to the background may still run is refused (add `wait` first) unless it's to a log or
+  report. A loop or a function that writes a file is read again with that
   write known, as
   its next pass runs after it, and a function defined before a write can't be called after it.
   Anything outside the allow-list makes the job always run: a here-doc or a

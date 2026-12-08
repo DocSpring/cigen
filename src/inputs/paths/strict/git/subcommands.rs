@@ -1,9 +1,9 @@
 //! git's subcommands, read positively. Only those on [`SUBCOMMANDS`] may stand, and their options
 //! that run a program or set what a new repository runs are refused: `rebase -x`, `bisect run`,
 //! `grep -O`, `archive --exec`, `push --receive-pack`, `submodule foreach`, a template directory
-//! and `--upload-pack`, and `-c` or `--config` with a key not on the safe list. git takes a long
-//! option abbreviated (`--templ=`, `--conf=`, `--upload-pa=`), so an option that is a prefix of
-//! one of these counts as it.
+//! and `--upload-pack` (or `--exec`, its old name), and `-c` or `--config` with a key not on the
+//! safe list. git takes a long option abbreviated (`--templ=`, `--conf=`, `--upload-pa=`), so an
+//! option that is a prefix of one of these counts as it.
 
 use super::Word;
 use super::{Refusal, check_git_key};
@@ -144,9 +144,15 @@ pub(super) fn check(subcommand: &str, args: &[Word], at: usize) -> Result<(), Re
     Ok(())
 }
 
-/// Whether `args` hold `--output` (or a prefix of it), which writes a file.
-pub(super) fn writes_output(args: &[Word]) -> bool {
-    args.iter().any(|word| names(&word.text, "--output"))
+/// Whether `subcommand` with `args` writes a file it names: `--output` (or a prefix of it),
+/// `archive -o` and `format-patch -o`, and `bundle create`.
+pub(super) fn writes_output(subcommand: &str, args: &[Word]) -> bool {
+    let short_o = matches!(subcommand, "archive" | "format-patch")
+        && args
+            .iter()
+            .any(|word| cluster(&word.text).is_some_and(|letters| letters.contains('o')));
+    let bundle = subcommand == "bundle" && args.iter().any(|word| word.text == "create");
+    short_o || bundle || args.iter().any(|word| names(&word.text, "--output"))
 }
 
 /// The options of `git clone`, `init`, `fetch`, `pull`, `ls-remote` and `submodule` that set what
@@ -161,7 +167,8 @@ fn repository(subcommand: &str, args: &[Word], at: usize) -> Result<(), Refusal>
         if text == "--" {
             break;
         }
-        if names(text, "--template") || names(text, "--upload-pack") {
+        // `--exec` is `ls-remote`'s and `fetch`'s old name for `--upload-pack`.
+        if names(text, "--template") || names(text, "--upload-pack") || names(text, "--exec") {
             return Err((RUNS, at));
         }
         if subcommand != "clone" {

@@ -1,0 +1,159 @@
+//! The variables [`super`] knows, and what each one's value is to the programs that read it.
+
+/// What a variable's value is to the programs that read it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Kind {
+    /// A program: by name (found on `PATH`, which `path_var` guards), or a path outside the
+    /// project.
+    Program,
+    /// Directories or files a program loads from: paths outside the project only.
+    Paths,
+    /// Flags, any of which may name a program or file (`-C linker=…`, `-toolexec=…`, `@args`).
+    Flags,
+    /// `make`'s flags: only those that run nothing more (`-j4`, `-k`, `-s`).
+    MakeFlags,
+    /// Git's configuration from the environment: never read.
+    Refused,
+}
+
+const PROGRAMS: &[&str] = &[
+    "RUSTC",
+    "RUSTC_WRAPPER",
+    "RUSTC_WORKSPACE_WRAPPER",
+    "RUSTDOC",
+    "RUSTUP_TOOLCHAIN",
+    "CARGO",
+    "CARGO_BUILD_RUSTC",
+    "CARGO_BUILD_RUSTC_WRAPPER",
+    "CARGO_BUILD_RUSTC_WORKSPACE_WRAPPER",
+    "CARGO_BUILD_RUSTDOC",
+    "CARGO_REGISTRY_CREDENTIAL_PROVIDER",
+    "CC",
+    "CXX",
+    "CPP",
+    "AR",
+    "LD",
+    "HOST_CC",
+    "HOST_CXX",
+    "TARGET_CC",
+    "TARGET_CXX",
+    "TARGET_AR",
+    "MAKE",
+    "GOCACHEPROG",
+    "GIT_SSH",
+    "GIT_SSH_COMMAND",
+    "GIT_EDITOR",
+    "GIT_PAGER",
+    "GIT_ASKPASS",
+    "GIT_EXTERNAL_DIFF",
+    "SSH_ASKPASS",
+    "EDITOR",
+    "VISUAL",
+    "PAGER",
+];
+
+const PATHS: &[&str] = &[
+    "CARGO_HOME",
+    "RUSTUP_HOME",
+    "GOROOT",
+    "GOPATH",
+    "GOTOOLDIR",
+    "GOENV",
+    "GIT_DIR",
+    "GIT_COMMON_DIR",
+    "GIT_WORK_TREE",
+    "GIT_EXEC_PATH",
+    "GIT_TEMPLATE_DIR",
+    "GIT_CONFIG_GLOBAL",
+    "GIT_CONFIG_SYSTEM",
+    "MAKEFILES",
+    "LD_PRELOAD",
+    "LD_LIBRARY_PATH",
+    "DYLD_INSERT_LIBRARIES",
+    "DYLD_LIBRARY_PATH",
+    "PYTHONPATH",
+    "PYTHONSTARTUP",
+    "PYTHONHOME",
+    "PYTHONUSERBASE",
+    "PSQLRC",
+    "RUBYLIB",
+    "PERL5LIB",
+    "NODE_PATH",
+    "BUNDLE_GEMFILE",
+    "NPM_CONFIG_USERCONFIG",
+    "NPM_CONFIG_GLOBALCONFIG",
+    "XDG_CONFIG_HOME",
+    "XDG_CONFIG_DIRS",
+    "XDG_DATA_HOME",
+    "XDG_DATA_DIRS",
+];
+
+/// Variables any value of which may run a program: options tar and rsync read that their readers
+/// (`writers/options.rs`) never see.
+const REFUSED: &[&str] = &["TAR_OPTIONS", "RSYNC_RSH", "RSYNC_CONNECT_PROG"];
+
+const FLAGS: &[&str] = &[
+    "RUSTFLAGS",
+    "RUSTDOCFLAGS",
+    "CARGO_ENCODED_RUSTFLAGS",
+    "CARGO_ENCODED_RUSTDOCFLAGS",
+    "CARGO_BUILD_RUSTFLAGS",
+    "CARGO_BUILD_RUSTDOCFLAGS",
+    "GOFLAGS",
+    "CFLAGS",
+    "CXXFLAGS",
+    "CPPFLAGS",
+    "LDFLAGS",
+    "HOST_CFLAGS",
+    "TARGET_CFLAGS",
+    "NODE_OPTIONS",
+    "RUBYOPT",
+    "PERL5OPT",
+    "JAVA_TOOL_OPTIONS",
+    "_JAVA_OPTIONS",
+    "PYTEST_ADDOPTS",
+    "PYTEST_PLUGINS",
+];
+
+/// What the variable `name` is to the programs that read it, if this module knows it.
+pub(super) fn kind(name: &str) -> Option<Kind> {
+    // npm reads its settings from the environment in any case (`npm_config_userconfig`).
+    let upper = name.to_ascii_uppercase();
+    if upper.starts_with("NPM_CONFIG_") && upper != name {
+        return kind(&upper);
+    }
+    let between = |start: &str, end: &str| {
+        name.strip_prefix(start)
+            .and_then(|rest| rest.strip_suffix(end))
+            .is_some_and(|middle| !middle.is_empty())
+    };
+    let per_target = |prefix: &str| {
+        name.strip_prefix(prefix)
+            .is_some_and(|rest| rest.starts_with('_') && rest.len() > 1)
+    };
+    if name == "MAKEFLAGS" || name == "MFLAGS" || name == "GNUMAKEFLAGS" {
+        Some(Kind::MakeFlags)
+    } else if name == "GIT_CONFIG_NOSYSTEM" {
+        // It only turns the system's configuration off.
+        None
+    } else if name.starts_with("GIT_CONFIG") || REFUSED.contains(&name) {
+        Some(Kind::Refused)
+    } else if FLAGS.contains(&name)
+        || between("CARGO_TARGET_", "_RUSTFLAGS")
+        || per_target("CFLAGS")
+        || per_target("CXXFLAGS")
+    {
+        Some(Kind::Flags)
+    } else if PATHS.contains(&name) {
+        Some(Kind::Paths)
+    } else if PROGRAMS.contains(&name)
+        || between("CARGO_TARGET_", "_RUNNER")
+        || between("CARGO_TARGET_", "_LINKER")
+        || between("CARGO_REGISTRIES_", "_CREDENTIAL_PROVIDER")
+        || ["CC", "CXX", "AR"].iter().any(|tool| per_target(tool))
+    {
+        Some(Kind::Program)
+    } else {
+        None
+    }
+}

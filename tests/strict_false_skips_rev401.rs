@@ -4,7 +4,9 @@
 
 mod support;
 
-use support::breaking::{BROKEN, COMMIT, breaking_reruns, hook_reruns, reruns};
+use support::breaking::{
+    BROKEN, COMMIT, breaking_reruns, breaking_reruns_with, hook_reruns, reruns,
+};
 
 const POST_CHECKOUT: &str = "#!/bin/sh\necho hook ran\n";
 
@@ -13,6 +15,14 @@ macro_rules! hook {
         #[test]
         fn $name() {
             hook_reruns(&format!("{}\n{COMMIT}", $command));
+        }
+    };
+}
+macro_rules! script_sqlite {
+    ($name:ident, $command:expr) => {
+        #[test]
+        fn $name() {
+            sqlite_reruns($command);
         }
     };
 }
@@ -25,18 +35,49 @@ macro_rules! script {
     };
 }
 
-/// A test that needs a sqlite3 CLI, which not every machine has: it says so and passes there.
-macro_rules! sqlite {
-    ($name:ident, $command:expr) => {
-        #[test]
-        fn $name() {
-            if !support::breaking::on_path("sqlite3") {
-                eprintln!("no sqlite3 on PATH: not run");
-                return;
-            }
-            reruns($command);
-        }
-    };
+/// A stand-in `node`: `-r DIR` loads `DIR/index.js`, which fails when it calls `process.exit(1)`.
+const NODE: &str = r#"#!/bin/sh
+while [ $# -gt 0 ]; do
+  if [ "$1" = -r ]; then
+    if grep -q 'process.exit(1)' "$2/index.js"; then exit 1; fi
+    shift
+  fi
+  shift
+done
+"#;
+
+/// A stand-in `pnpm`: everything after `exec` runs.
+const PNPM: &str = r#"#!/bin/sh
+while [ $# -gt 0 ] && [ "$1" != exec ]; do shift; done
+shift
+exec "$@"
+"#;
+
+/// A stand-in `sqlite3` for two of its commands: `.sh CMD` runs CMD, and after `.output '|CMD'`
+/// a `select` of quoted strings joined by `||` is piped to CMD.
+const SQLITE3: &str = r#"#!/bin/sh
+shift
+pipe=
+for arg in "$@"; do
+  case $arg in
+    .sh\ *) sh -c "${arg#.sh }" ;;
+    .output\ *) pipe=$(printf '%s' "${arg#.output }" | tr -d "'|") ;;
+    select\ *)
+      text=$(printf '%s' "${arg#select }" | sed "s/' *|| *'//g; s/^'//; s/'$//")
+      if [ -n "$pipe" ]; then printf '%s\n' "$text" | $pipe; else printf '%s\n' "$text"; fi ;;
+  esac
+done
+"#;
+
+/// [`reruns`] on a runner whose `sqlite3` is [`SQLITE3`].
+fn sqlite_reruns(command: &str) {
+    breaking_reruns_with(
+        command,
+        &[],
+        "tools/check.sh",
+        BROKEN,
+        &[("sqlite3", SQLITE3)],
+    );
 }
 
 // Controls: spellings #401's own tests cover.
@@ -90,7 +131,7 @@ hook!(
 // A package manager's global option before `exec` hides the subcommand.
 #[test]
 fn package_manager_option_before_exec() {
-    breaking_reruns(
+    breaking_reruns_with(
         &format!("pnpm --silent exec cp -r hooks/. .git/hooks/\n{COMMIT}"),
         &[
             ("hooks/pre-commit!", "#!/bin/sh\necho hook ran\n"),
@@ -98,6 +139,7 @@ fn package_manager_option_before_exec() {
         ],
         "hooks/pre-commit",
         BROKEN,
+        &[("pnpm", PNPM)],
     );
 }
 // Options of tar and git that run a program.
@@ -112,11 +154,12 @@ script!(
 // node's options after `-p`'s expression still load a module.
 #[test]
 fn node_print_then_require() {
-    breaking_reruns(
+    breaking_reruns_with(
         "node -p 1 -r ./tools",
         &[("tools/index.js", "console.log('index ran')\n")],
         "tools/index.js",
         "process.exit(1)\n",
+        &[("node", NODE)],
     );
 }
 
@@ -155,11 +198,11 @@ fn build_tool_by_path_after_write() {
 }
 
 // sqlite3 abbreviates dot-commands, and `.output` pipes.
-sqlite!(
+script_sqlite!(
     sqlite_shell_abbreviated,
     "sqlite3 :memory: \".sh sh tools/che''ck.sh || touch FAIL\"\ntest ! -e FAIL"
 );
-sqlite!(
+script_sqlite!(
     sqlite_output_pipe,
     "sqlite3 :memory: \".output '|sh'\" \"select 'sh tools/' || 'check.sh || touch FAIL'\"\ntest ! -e FAIL"
 );

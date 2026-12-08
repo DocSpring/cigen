@@ -6,9 +6,9 @@
 //! as text a shell runs, read by the same grammar.
 //!
 //! Package managers and build tools take subcommands, packages and targets (`make install`,
-//! `npm link`), so they are known, but one with `exec`, `run`, `x` or `dlx` among its words is a
-//! wrapper (`bundle exec cp …`, `pnpm --silent exec cp …`, `corepack pnpm exec cp …`).
+//! `npm link`), read in `managers`: one is trusted only with a subcommand on its own table.
 
+mod managers;
 mod sql;
 
 use super::lex::Word;
@@ -117,95 +117,11 @@ const RUN_NO_ARGUMENTS: &[&str] = &[
     "git",
 ];
 
-/// Package managers, version managers and build tools: their words are subcommands, packages
-/// and targets.
-const SUBCOMMANDS: &[&str] = &[
-    "make",
-    "gmake",
-    "cmake",
-    "ninja",
-    "just",
-    "task",
-    "rake",
-    "npm",
-    "pnpm",
-    "yarn",
-    "bun",
-    "corepack",
-    "volta",
-    "pip",
-    "pip3",
-    "pipx",
-    "uv",
-    "poetry",
-    "pdm",
-    "hatch",
-    "rye",
-    "conda",
-    "mamba",
-    "micromamba",
-    "bundle",
-    "bundler",
-    "gem",
-    "cargo",
-    "rustup",
-    "go",
-    "apt-get",
-    "apt",
-    "aptitude",
-    "dnf",
-    "yum",
-    "apk",
-    "zypper",
-    "pacman",
-    "brew",
-    "port",
-    "choco",
-    "scoop",
-    "winget",
-    "snap",
-    "asdf",
-    "mise",
-    "rtx",
-    "rbenv",
-    "pyenv",
-    "nodenv",
-    "goenv",
-    "tfenv",
-    "sdk",
-    "opam",
-    "stack",
-    "cabal",
-    "luarocks",
-    "gradle",
-    "gradlew",
-    "mvn",
-    "mvnw",
-    "dotnet",
-    "nuget",
-    "composer",
-    "mix",
-    "rebar3",
-    "helm",
-    "kubectl",
-    "gh",
-    "swift",
-    "pod",
-    "flutter",
-    "dart",
-    "bazel",
-    "bazelisk",
-    "tlmgr",
-];
-
 /// Programs whose `-c` (or `-e`) takes a program in their own language, or checks one.
 const INTERPRETERS: &[&str] = &[
     "ruby", "perl", "node", "nodejs", "bun", "deno", "php", "sed", "gsed", "awk", "gawk", "mawk",
     "nawk",
 ];
-
-/// Their subcommands that run a program named after them.
-const RUNNING_SUBCOMMANDS: &[&str] = &["exec", "run", "x", "dlx"];
 
 /// PowerShell, whose `-c` (`-Command`, which it takes abbreviated and in any case) is
 /// PowerShell, not a shell's text.
@@ -229,22 +145,21 @@ impl Parser<'_> {
                 let option = option.trim_start_matches(['-', '/']);
                 word.text.starts_with(['-', '/'])
                     && !option.is_empty()
-                    && ["command", "encodedcommand", "ec"]
+                    && ["command", "encodedcommand", "ec", "commandwithargs", "cwa"]
                         .iter()
                         .any(|full| full.starts_with(option))
             })
         {
             return Err(("PowerShell's `-Command`, which cigen doesn't read", at));
         }
-        // A word anywhere may be the subcommand: options come before it (`pnpm --silent exec`,
-        // `bundle _2.5.0_ exec`), and corepack's first word is a package manager.
-        let runs = args
-            .iter()
-            .any(|word| RUNNING_SUBCOMMANDS.contains(&word.text.as_str()));
+        let manager = managers::read(program, args, at)?;
+        if let managers::Read::Text(script) = manager {
+            return self.record_text(script, at);
+        }
         if expansions::reads_without_running(program)
             || RUN_NO_ARGUMENTS.contains(&program)
             || programs::is_shell(program)
-            || (SUBCOMMANDS.contains(&program) && !runs)
+            || matches!(manager, managers::Read::Trusted)
         {
             return Ok(());
         }

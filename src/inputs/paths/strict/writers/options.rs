@@ -116,52 +116,28 @@ const TAR_LONG: &[&str] = &[
     "--version",
 ];
 
-/// ssh's options (`-o KEY=VALUE`) that run nothing.
+/// ssh's settings (`-o KEY=VALUE`) that run nothing and name no file it runs. Any other
+/// (`ProxyCommand`, `LocalCommand`, `PermitLocalCommand`, `Match`) is refused.
 const SSH_KEYS: &[&str] = &[
+    "batchmode",
     "stricthostkeychecking",
     "userknownhostsfile",
-    "globalknownhostsfile",
-    "batchmode",
+    "connecttimeout",
     "port",
     "user",
-    "identityfile",
     "identitiesonly",
-    "connecttimeout",
-    "connectionattempts",
+    "identityfile",
+    "loglevel",
     "serveraliveinterval",
     "serveralivecountmax",
-    "loglevel",
-    "hostkeyalgorithms",
-    "pubkeyacceptedkeytypes",
-    "pubkeyacceptedalgorithms",
-    "compression",
-    "passwordauthentication",
-    "preferredauthentications",
-    "updatehostkeys",
-    "checkhostip",
-    "addressfamily",
-    "controlmaster",
-    "controlpath",
-    "controlpersist",
-    "forwardagent",
-    "requesttty",
-    "setenv",
-    "sendenv",
-    "tcpkeepalive",
-    "hashknownhosts",
-    "verifyhostkeydns",
-    "kexalgorithms",
-    "ciphers",
-    "macs",
 ];
-
 /// Refuses the options of `program` with `args` that may run a program.
 pub(super) fn check(program: &str, args: &[Word], at: usize) -> Result<(), Refusal> {
     let texts: Vec<&str> = args.iter().map(|word| word.text.as_str()).collect();
     let fine = match program {
         "tar" | "gtar" | "bsdtar" => tar(&texts),
         "rsync" => rsync(&texts),
-        "ssh" | "scp" | "sftp" => ssh(&texts, if program == "ssh" { "" } else { "S" }),
+        "ssh" | "scp" | "sftp" => ssh(&texts, program),
         _ => true,
     };
     if fine { Ok(()) } else { Err((RUNS, at)) }
@@ -237,21 +213,29 @@ fn rsync(texts: &[&str]) -> bool {
             return false;
         };
         let words: Vec<&str> = shell.split_whitespace().collect();
-        if words.first() != Some(&"ssh") || !ssh(&words[1..], "") {
+        if words.first() != Some(&"ssh") || !ssh(&words[1..], "ssh") {
             return false;
         }
     }
     true
 }
 
-/// Whether ssh's (or scp's, whose `extra` letters run a program too) options run nothing: no
-/// `-F` config file, no `-o` but one of [`SSH_KEYS`].
-fn ssh(texts: &[&str], extra: &str) -> bool {
+/// Whether ssh's, scp's or sftp's options run nothing: no `-F` config file, no `-I` library, no
+/// `-o` but one of [`SSH_KEYS`], and for scp and sftp no program of their own (`-S`, `-D`) or
+/// sftp batch file (`-b`, whose `!` lines run). ssh reads options after the host too, up to the
+/// remote command; scp and sftp read every word.
+fn ssh(texts: &[&str], program: &str) -> bool {
+    let (refused, values) = match program {
+        "ssh" => ("FI", "BbcDEeFIiJLlmOoPpQRSWw"),
+        "scp" => ("FISD", "cDFiJloPSX"),
+        _ => ("FISDb", "BbcDFiJloPRSsX"),
+    };
+    let mut host = false;
     let mut rest = texts.iter();
     while let Some(text) = rest.next() {
         let Some(letters) = text.strip_prefix('-').filter(|l| !l.is_empty()) else {
-            // The host: what follows is ssh's remote command, or scp's files.
-            if extra.is_empty() {
+            if program == "ssh" && std::mem::replace(&mut host, true) {
+                // The remote command, which runs on the host.
                 return true;
             }
             continue;
@@ -259,25 +243,26 @@ fn ssh(texts: &[&str], extra: &str) -> bool {
         if letters.starts_with('-') {
             return false;
         }
-        if letters.contains('F') || letters.contains(|c| extra.contains(c)) {
-            return false;
-        }
-        if let Some(at) = letters.find('o') {
-            let value = &letters[at + 1..];
-            let value = if value.is_empty() {
-                rest.next().copied().unwrap_or("")
-            } else {
-                value
-            };
-            let key = value.split(['=', ' ']).next().unwrap_or("");
-            if !SSH_KEYS.contains(&key.to_ascii_lowercase().as_str()) {
+        for (at, letter) in letters.char_indices() {
+            if refused.contains(letter) {
                 return false;
             }
-        } else if letters.ends_with([
-            'i', 'p', 'l', 'J', 'L', 'R', 'D', 'P', 'c', 'm', 'b', 'E', 'w', 'W', 'O', 'Q', 'B',
-            'I', 'e',
-        ]) {
-            rest.next();
+            if !values.contains(letter) {
+                continue;
+            }
+            let joined = &letters[at + 1..];
+            let value = if joined.is_empty() {
+                rest.next().copied().unwrap_or("")
+            } else {
+                joined
+            };
+            if letter == 'o' {
+                let key = value.split(['=', ' ']).next().unwrap_or("");
+                if !SSH_KEYS.contains(&key.to_ascii_lowercase().as_str()) {
+                    return false;
+                }
+            }
+            break;
         }
     }
     true

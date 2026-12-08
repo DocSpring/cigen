@@ -98,8 +98,6 @@ const MYSQL: (&[&str], &[&str]) = (
     &[
         "-u",
         "--user",
-        "-p",
-        "--password",
         "-h",
         "--host",
         "-P",
@@ -186,7 +184,11 @@ pub(super) fn check(program: &str, args: &[Word], at: usize) -> Result<(), Refus
             }
             continue;
         }
-        if switches.contains(&text) {
+        // mysql's password is joined to its option or not given (`-psecret`, `-p` asks for it):
+        // the next word is never its value.
+        let password = matches!(program, "mysql" | "mariadb")
+            && (text.starts_with("-p") || text == "--password" || text.starts_with("--password="));
+        if switches.contains(&text) || password {
             continue;
         }
         if values.contains(&text) {
