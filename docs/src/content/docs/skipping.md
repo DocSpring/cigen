@@ -892,7 +892,9 @@ warning: job `moves` never skips: a step uses a directory cigen can't place (a v
 ```
 
 The warning names every value used once in a job's hash. A job whose hash holds one only through a job it needs names
-that job instead (it needs `api`, whose hash holds a value used once), whose own warning says what to fix. A job
+that job instead (it needs `api`, whose hash holds a value used once), whose own warning says what to fix. A
+[`matrix:` job](/docs/jobs/#matrix) is judged instance by instance: when only some of its instances can't place a
+directory, the warning names them, and the others still skip. A job
 without `inputs`, one with `always_run: true` and the `cigen_install` job never skip by design, and get no warning.
 `cigen replay` counts each such job as always running, with the reason, in `always_runs_because`, in every mode (a job
 on an image or action tag too, under `--assume-fixed-images` or `--no-resolve`).
@@ -952,6 +954,12 @@ on an image or action tag too, under `--assume-fixed-images` or `--no-resolve`).
   `head_branch`, or a `refs/pull/` or `pull/` ref) while any job keeps its passes in the cache. It doesn't see a `run:`
   step that checks the code out itself (`gh pr checkout`, `git fetch origin pull/<n>/head`), or a workflow of cigen's
   that another workflow calls (`workflow_call`) from one of those triggers.
+- **Without a lockfile, a dependency's new release changes no hash.** The package manager then picks the dependencies'
+  versions when the job runs, the newest the manifest allows, so a job that passed keeps skipping while the packages it
+  would now install differ. A Rust library without `Cargo.lock` is the common case. `cigen validate` names each
+  module's missing lockfile and the jobs that use it (code `lockfile_missing`), and `cigen explain` notes it beside the
+  lockfile's input line (unreleased, on main). Commit the lockfile, or rely on a [scheduled run](#scheduled-runs),
+  which runs every job.
 - **Forcing a rerun** means deleting the job's cache entries, such as with
   `gh cache delete --all` or by key prefix `job-skip-`.
 - **Under `act`**, the restore step is turned off, so every job runs. With a pass store, the

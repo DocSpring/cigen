@@ -337,13 +337,17 @@ file an inline `python -c` or `awk` program opens), list it.
   words, and single quotes holding `$`, `\` or a backtick, or a backslash in double quotes, are refused there. A
   `shell:` other than bash or sh with their usual options, or pwsh, powershell or cmd alone, makes the job always run,
   and so do `BASH_ENV`, `ENV`, `CDPATH`, `HOME`, `OLDPWD` or `PWD` set in an `env:` block or in a script. So does a
-  directory cigen can't place: a variable or an expression (`${{ matrix.dir }}`, `cd "$APP_DIR"`,
+  directory cigen can't place: a variable or an expression (`${{ inputs.dir }}`, `cd "$APP_DIR"`,
   `cd "$(dirname "$0")"`, and the workspace followed by one: `${{ github.workspace }}/${{ matrix.package }}`), a glob
   (`cd build-*`), a path that leaves the project (`cd ..` from the root), an absolute, home or temporary path
   (`cd /tmp`, `cd ~`, `cd "$RUNNER_TEMP"`; on CircleCI, any but the checkout's), more than 64 directory changes in one
   step, more than 16 places the script may be in, `pushd -n`, a `popd` or `cd -` with nowhere to go back to, and, on a
   runner cigen can't tell is Windows or not (`runs-on: ${{ matrix.os }}`), a backslash in a path. Write the directory as
-  a project path (on GitHub, `${{ github.workspace }}/<path>` too) to let the job skip. This errs towards running: a
+  a project path (on GitHub, `${{ github.workspace }}/<path>` too) to let the job skip. A `${{ matrix.<key> }}` isn't
+  such an expression where cigen knows each value: each instance of a [`matrix:` job](/docs/jobs/#matrix) is read with
+  its own values, as it runs (unreleased, on main), so `cd ${{ matrix.dir }}` is followed into each instance's directory,
+  `cargo +${{ matrix.toolchain }} test` is a literal argument, and only an instance whose own directory can't be placed
+  always runs; a GitHub `strategy.matrix` is read once per value when every value is a plain word. This errs towards running: a
   step with no change of directory at all still always runs when the grammar can't read it (`git commit -m "cd fix"`, an
   arithmetic expansion).
 - A value cigen can't see (a variable, a command's output, a glob, or a `$` or backtick in quoted text another program

@@ -46,7 +46,8 @@ pub fn warnings(config: &CigenConfig, root: &Path) -> Vec<String> {
         match flows.of(job_id, provider) {
             Err(reason) if by_design(&reason) => {}
             Err(reason) => out.push(format!(
-                "job `{job_id}` never skips: {reason}. To fix: {}",
+                "job `{job_id}` never skips{}: {reason}. To fix: {}",
+                instances_note(config, job_id, &reason),
                 fix(&reason)
             )),
             Ok(()) => {
@@ -114,6 +115,32 @@ fn needed_jobs(config: &CigenConfig) -> BTreeMap<String, BTreeSet<String>> {
             (job, ids)
         })
         .collect()
+}
+
+/// For a `matrix:` job only some of whose instances can't place a directory, which ones: the
+/// others skip as generated (`inputs::unplaced_instances`). Empty otherwise.
+fn instances_note(config: &CigenConfig, job_id: &str, reason: &AlwaysRuns) -> String {
+    let matrix = config
+        .jobs
+        .get(job_id)
+        .is_some_and(|job| job.matrix.is_some());
+    if !matrix || !matches!(reason, AlwaysRuns::UnplacedDirectory) {
+        return String::new();
+    }
+    let (Ok(unplaced), Ok(all)) = (
+        crate::inputs::unplaced_instances(config, job_id),
+        crate::orchestrator::job_instances(config, job_id),
+    ) else {
+        return String::new();
+    };
+    if unplaced.is_empty() || unplaced.len() == all.len() {
+        return String::new();
+    }
+    let names: Vec<String> = unplaced.keys().map(|name| format!("`{name}`")).collect();
+    format!(
+        " in its instance {} (its other instances can skip)",
+        names.join(", ")
+    )
 }
 
 /// A reason the config chose, or that cigen's design gives: nothing to warn about.

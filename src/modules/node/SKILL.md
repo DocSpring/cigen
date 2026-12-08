@@ -16,7 +16,7 @@ jobs:
       - run: pnpm lint
 ```
 
-- Pin Node in `.nvmrc` or `.node-version` (or `engines.node` in `package.json`) rather than with `version:`; setting both is an error. On GitHub a loose
+- Pin Node in `.nvmrc` or `.node-version` (or `engines.node` in `package.json`) rather than with `version:`; setting a file and `version:` is an error. `.nvmrc` and `.node-version` together are fine when they name the same version. On GitHub a loose
   version (`22`, `lts/*`) follows Node's releases: a new one reruns the job. On CircleCI, Node comes from the job's image:
   use a `cimg/node:<version>` image with an exact version the pin takes in (`cimg/node:22.12.0`, never `cimg/node:22`),
   or `version: preinstalled`.

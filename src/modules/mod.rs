@@ -9,6 +9,7 @@
 pub mod catalogue;
 mod expand;
 pub mod kache;
+pub mod lockfile_note;
 pub mod node;
 mod paths;
 #[cfg(test)]
@@ -23,7 +24,7 @@ pub(crate) mod shell;
 mod steps;
 mod versions;
 
-pub use expand::{JobModules, expand_jobs, for_job};
+pub use expand::{JobModules, expand_jobs, for_job, missing_lockfiles};
 pub use problem::Problem;
 pub use service::{Credentials, Service, add_to_job, service_id};
 
@@ -110,6 +111,11 @@ pub trait Module {
         _providers: &[String],
     ) -> Result<Vec<crate::hashing::floating::FloatingPin>> {
         Ok(Vec::new())
+    }
+    /// The lockfile the module's package manager would read, when the project doesn't have it
+    /// (`root` is the project root). Only a note: the hash is the same either way.
+    fn missing_lockfile(&self, _root: &Path) -> Option<lockfile_note::MissingLockfile> {
+        None
     }
 }
 
@@ -252,47 +258,4 @@ fn quoted(names: &[&str]) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn module(yaml: &str) -> ModuleUse {
-        serde_yaml::from_str(yaml).unwrap()
-    }
-
-    #[test]
-    fn an_unknown_module_names_the_closest() {
-        let error = spec("rsut").err().unwrap().to_string();
-        assert!(error.contains("did you mean `rust`?"), "{error}");
-        let error = spec("elixir").err().unwrap().to_string();
-        assert!(
-            error.contains(
-                "the modules are `kache`, `node`, `playwright`, `ruby`, `rust`, `services`"
-            ),
-            "{error}"
-        );
-    }
-
-    #[test]
-    fn an_unknown_parameter_names_the_closest() {
-        let dir = tempfile::tempdir().unwrap();
-        let error = load(
-            &module("rust: { component: [clippy] }"),
-            &Context::project(dir.path()),
-        )
-        .err()
-        .unwrap()
-        .to_string();
-        assert!(error.contains("did you mean `components`?"), "{error}");
-    }
-
-    #[test]
-    fn paths_stay_inside_the_project() {
-        let dir = tempfile::tempdir().unwrap();
-        std::fs::create_dir(dir.path().join("docs")).unwrap();
-        assert_eq!(module_path(".", dir.path()).unwrap(), ".");
-        assert_eq!(module_path("./docs/", dir.path()).unwrap(), "docs");
-        assert!(module_path("../x", dir.path()).is_err());
-        assert!(module_path("missing", dir.path()).is_err());
-        assert!(module_path("docs;rm", dir.path()).is_err());
-    }
-}
+mod tests;
