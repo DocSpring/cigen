@@ -141,7 +141,9 @@ architecture, the toolchain and `Cargo.lock`. Its full reference is
 
 Installs Node and the package manager your project pins (npm, pnpm or Yarn), runs a frozen install, and caches the
 package manager's downloads. Node's version comes from `.nvmrc` or `.node-version`, else `engines.node` in
-`package.json`, and pnpm's or Yarn's from `packageManager` in `package.json`:
+`package.json`, and pnpm's or Yarn's from `packageManager` in `package.json`. A project may keep both version files
+when they name the same Node (unreleased, on main); both are hashed, and two that disagree are an error naming the
+file to change:
 
 ```json title="package.json"
 {
