@@ -170,6 +170,9 @@ impl Parser<'_> {
         if self.unseen_write.is_none() {
             self.unseen_write = targets.iter().find_map(|(word, path, content)| match path {
                 _ if runner_target(word) => None,
+                // A name with a token in it (`out-${{ github.job }}.log`) is no name a later
+                // command can be matched against (#488's review).
+                _ if super::expansions::token_only(word) => Some(WRITE),
                 Some(path) if path.starts_with("/etc/") => {
                     (!super::system::harmless(path, *content)).then_some(WRITE)
                 }

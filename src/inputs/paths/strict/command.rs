@@ -123,7 +123,14 @@ impl Parser<'_> {
             if moves_elsewhere(None) {
                 return Err((Why::QuotedMove, at));
             }
-            // Only assignments or redirections
+            // Only assignments or redirections. What one reads is a command's output in
+            // `$(< "$F")`, so a file cigen can't see may be a script it runs (`sh -c "$(<$F)"`).
+            if redirects
+                .iter()
+                .any(|r| r.reads && expansions::unseen(&r.target, &rooted))
+            {
+                return Err((Why::Unseen, at));
+            }
             self.check_exports(&words, at)?;
             self.check_substitutions(&words, &redirects, at)?;
             self.check_background_write(None, &[], &redirects, at)?;

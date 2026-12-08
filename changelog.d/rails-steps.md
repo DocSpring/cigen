@@ -9,8 +9,9 @@
   - An inline `sed`, `awk` or one-line print that cigen proves only filters may follow a pipe
     (`getent hosts db | awk 'NR == 1 { print $1 }'`), and its `$` and glob characters are its own text.
   - A subshell after `!` is read when nothing in it changes directory (`if ! (bin/rails runner x); then …`).
-  - `ruby -e` may print a constant or its predicate in a string (`"#{RubyVM::YJIT.enabled?}"`) after
-    `--disable=gems`.
-  - On GitHub, an expression whose value is a plain token (`github.run_id`, `github.sha`, `job.check_run_id`,
-    `runner.os` and the like) is read as a variable, and may name the file a copy or a redirection writes
-    (`cp tmp/report.json tmp/report-${{ job.check_run_id }}.json`).
+  - `ruby -e` may print a constant or its predicate in a string (`"#{RubyVM::YJIT.enabled?}"`) after a
+    `--disable=…` option.
+  - On GitHub, an expression whose value is a plain token (`github.run_id`, `run_number`, `run_attempt`, `sha`,
+    `job` and `event_name`, `job.check_run_id`, `runner.os`, `runner.arch`) is read as a variable, and may name the
+    file a copy or a redirection writes in the project (`cp tmp/report.json tmp/report-${{ job.check_run_id }}.json`);
+    no later command of the step may run what was written there.

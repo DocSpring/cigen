@@ -40,7 +40,14 @@ fn a_substitution_is_read_as_the_steps_own_commands() {
         "time -p -$(bash $S)",
         "dirname \"$D\" | sh",
         "basename \"$(make)\" > out\nmake",
+        // #488's review: what a bare redirection reads is the substitution's output.
+        "X=$(< \"$F\")",
+        "X=$(< $(echo f))",
+        "FEATURES=\"$(<$F)\" cargo test",
+        "for f in tools/*.sh; do X=$(<$f); done",
+        "sh -c \"$(<$F)\"",
     ]);
+    reads(&["X=$(< tools/list)"]);
 }
 
 #[test]
@@ -58,6 +65,8 @@ fn an_inline_filter_keeps_its_own_text_and_may_follow_a_pipe() {
         "awk '{print $1 | \"sh\"}' f",
         "echo x | awk '{\"sh\" | getline y}'",
         "awk -f $S f",
+        "awk '{print}' -f tools/x.awk",
+        "echo x | awk '{print}' --exec tools/x.awk",
         "awk \"$P\" f",
         "awk '{print}' $F | sh",
         "echo x | awk '{print}' $F",
@@ -126,6 +135,14 @@ fn a_token_expression_stands_only_where_a_variable_may_and_in_a_copies_target() 
         "make ${{ runner.os }}",
         "cp ${{ github.sha }} b",
         "cp -t ${{ github.sha }} a",
+        "cp -t tmp a ${{ github.sha }}",
+        // #488's review: a token-named write can't be matched against what runs later.
+        "curl -sSf https://example.com/x > out-${{ github.job }}.log; sh out-test.log",
+        "echo x > out-${{ runner.os }}.sh; sh out-Linux.sh",
+        "cp tools/a out-${{ github.event_name }}.sh\nsh out-push.sh",
+        // Outside the project a name is carried to later steps, so it must be exact.
+        "echo x > /tmp/out-${{ github.job }}.sh",
+        "echo x > \"$RUNNER_TEMP/out-${{ github.job }}.sh\"",
         "cp -at ${{ github.sha }} a",
         "cp --target-directory=${{ github.sha }} a",
         "cp a tmp/${{ github.ref }}",

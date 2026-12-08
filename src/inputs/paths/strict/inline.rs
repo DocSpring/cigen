@@ -88,6 +88,10 @@ fn awk(texts: &[&str]) -> Inline {
             text => break text,
         }
     };
+    // A word after the program is a file, never an option to read cigen can tell apart.
+    if rest.any(|text| text.starts_with('-') && *text != "-") {
+        return Inline::Runs;
+    }
     if program.contains("system") || program.contains(['|', '@']) {
         Inline::Runs
     } else if program.contains('>') {

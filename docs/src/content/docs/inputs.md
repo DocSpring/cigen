@@ -319,12 +319,12 @@ file an inline `python -c` or `awk` program opens), list it.
   aren't inputs unless you declare them. A `sed` script of filter commands, an `awk` program with no `system`, pipe or
   `@`, and a `python -c`, `ruby -e` or `node -p`/`-e` that only prints literals and names, with no option after the
   code, leave the job alone. A `ruby -e` print may also put a constant or one of its predicates in a string
-  (`"YJIT: #{RubyVM::YJIT.enabled?}"`) and come after `--disable=gems` (unreleased, on main), and the `$` and glob
-  characters in such a program are its own text, not values cigen can't see (`awk 'NR == 1 { print $1 }'`). `sed -i` and
-  an `awk` program with a `>` may write a file, so a command after one makes the job always run. Any other
-  (`python -c 'import os; …'`, `perl -e`, `php8.3 -r`, `sed 's/a/b/e'`, `node -p 1 -r ./tools`, `osascript -e`,
-  `pwsh -c`) may run a script cigen never sees, so the job always runs: move the program into a script file the step
-  names.
+  (`"YJIT: #{RubyVM::YJIT.enabled?}"`) and come after `--disable=…` or `--disable-…` options (unreleased, on main), and
+  the `$` and glob characters in such a program are its own text, not values cigen can't see
+  (`awk 'NR == 1 { print $1 }'`). `sed -i` and an `awk` program with a `>` may write a file, so a command after one
+  makes the job always run. Any other (`python -c 'import os; …'`, `perl -e`, `php8.3 -r`, `sed 's/a/b/e'`,
+  `node -p 1 -r ./tools`, `osascript -e`, `pwsh -c`) may run a script cigen never sees, so the job always runs: move the
+  program into a script file the step names.
 - A committed symbolic link named like a log (`ci.log` pointing at `Makefile`) lets a step write through it to a file
   a program reads, and cigen takes the write for a log.
 - A job whose steps may change directory in a way cigen can't follow exactly always runs, and `cigen generate` warns
@@ -491,7 +491,8 @@ file an inline `python -c` or `awk` program opens), list it.
   token, `github.run_id`, `github.run_number`, `github.run_attempt`, `github.sha`, `github.job`, `github.event_name`,
   `job.check_run_id`, `runner.os` or `runner.arch`, is read as a value cigen can't see, like a variable, and may also
   stand in the file name `cp`, `mv` or `install` writes (`cp tmp/report.json tmp/report-${{ job.check_run_id }}.json`)
-  or a redirection writes, since it holds no `/` and is never `..` (unreleased, on main). Any other expression still
+  or a redirection writes in the project, since it holds no `/` and is never `..` (unreleased, on main); no later
+  command of the step may run what was written there, since cigen can't match its name. Any other expression still
   always runs the job, including some that would be safe: parentheses around a term (`(c && 'a') || 'b'`), a literal
   holding a space or other shell syntax, an empty literal after `&&`, and a conditional in `working-directory:`. This
   errs towards running: a step with no change of directory at all still always runs when the grammar can't read it

@@ -1819,7 +1819,8 @@ What the code does today, checked against the code in December 2026. Where cigen
    expression whose value is a plain token, `github.run_id`, `run_number`, `run_attempt`, `sha`, `job`, `event_name`,
    `job.check_run_id`, `runner.os` and `runner.arch`, is lexed as a value cigen can't see, and may also stand in a
    write's file name, `cp`/`mv`/`install`'s last path (`expansions::token_destination`, never with `-t`) or a
-   redirection, which `targets::named` names with a placeholder token, #431),
+   redirection in the project, which `targets::named` names with a placeholder token and `written.rs` counts as a write
+   cigen can't follow, so only a command that runs nothing may come after it, #431),
    a backslash escape, commands that change how
    later ones run or run other code (`strict/checks.rs`: `eval`, `source`, `alias`, `trap`, `shopt`, `mapfile`, `exec`,
    `command`, `builtin`, `kill` and others), `set` options beyond errexit's kin, a variable `cd` reads (`CDPATH`,

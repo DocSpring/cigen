@@ -67,7 +67,10 @@ impl Parser<'_> {
     pub(super) fn named(&self, word: &Word, text: &str) -> Option<String> {
         // An expression whose value is a plain token (`${{ github.run_id }}`) holds no `/` and is
         // never `.` or `..`, so it names a file in the directory it stands in (#431).
-        let tokens = super::expansions::token_only(word).then(|| tokens_replaced(text));
+        // Only in the project: a name carried to later steps outside it must be exact.
+        let tokens = (super::expansions::token_only(word))
+            .then(|| tokens_replaced(text))
+            .filter(|named| !named.trim_matches(['"', '\'']).starts_with(['/', '~', '$']));
         let expands = word.expands && tokens.is_none();
         let text = tokens.as_deref().unwrap_or(text);
         let text = text.trim_matches(['"', '\'']);
