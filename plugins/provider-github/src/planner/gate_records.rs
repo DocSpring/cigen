@@ -2,7 +2,7 @@
 //! job for the Actions cache. Neither runs under `act` (`env.ACT != 'true'`): a pass from a local
 //! run would skip the job in CI.
 
-use super::super::{HASH_OUTPUT, PASSED, Planning, marker_path, pass_key, shell_quote};
+use super::super::{HASH_OUTPUT, PASSED, Planning, UNCHECKED, marker_path, pass_key, shell_quote};
 use crate::context::PassStore;
 use cigen::github_events::recording_event;
 use serde_yaml::{Mapping, Value};
@@ -14,6 +14,14 @@ fn passed(planning: &Planning, name: &str) -> String {
     let mut condition = format!(
         "needs.{name}.result == 'success' && needs.{name}.outputs.{PASSED} == 'true' && needs.{name}.outputs.{HASH_OUTPUT} != ''"
     );
+    // A GitHub matrix: no entry failed its toolchain or action-ref check (`UNCHECKED`).
+    if planning
+        .planned
+        .get(name)
+        .is_some_and(|job| cigen::planning::runs_github_matrix(job))
+    {
+        condition.push_str(&format!(" && needs.{name}.outputs.{UNCHECKED} != 'true'"));
+    }
     if let Some(needs) = planning.needs_passed(name) {
         condition.push_str(&format!(" && {needs}"));
     }

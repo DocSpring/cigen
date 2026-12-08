@@ -134,7 +134,7 @@ share one planner and one gate.
 | `runs-on: ubuntu-latest` (or another runner label)                  | `image: ubuntu-latest`, or nothing for `ubuntu-latest` ([`image`](/docs/jobs/#image))                               |
 | `container: rust:1.91`                                              | `image: rust:1.91`                                                                                                  |
 | `needs:`                                                            | `needs:`, hashed: a change that reruns a needed job reruns this one                                                 |
-| `strategy.matrix`                                                   | [`matrix`](/docs/jobs/#matrix), or the GitHub matrix in the job's `github:` block (which the planner leaves out)    |
+| `strategy.matrix`                                                   | [`matrix`](/docs/jobs/#matrix), or the GitHub matrix in the job's `github:` block (planned as one unit)             |
 | `env:`                                                              | `env:`                                                                                                              |
 | `services:`                                                         | the `services` module for Postgres, Redis and MySQL; top-level [`services`](/docs/jobs/#services) for anything else |
 | `steps:`                                                            | `steps:`, minus the checkout and the setup a module does                                                            |

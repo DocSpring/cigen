@@ -136,14 +136,18 @@ Options:
           GitHub: what a job's `runs-on` resolved to in this run, by config id, for a job that states `runner_platform` (`test="ubuntu-latest"`). It goes into that job's hash, and so into the hash of every job that needs it
       --expect <EXPECT>
           The hash the planner computed for this job. If this job's hash differs, it prints a warning annotation (naming the reason when it knows one, such as a moved image tag) and carries on with the hash it computed. Empty means no plan
+      --unit-output <NAME>
+          For an entry of GitHub's own matrix (`--matrix`): write the job's hash without the entry to this step output. The planner looks a matrix job up, and the gate records it, under that hash, as one unit
+      --expect-unit <EXPECT_UNIT>
+          As `--expect`, for the hash `--unit-output` writes: the planner hashes a matrix job without an entry
       --node-releases <NODE_RELEASES>
           The Node releases the planner resolved this job's loose Node versions to, as JSON (`{"22": "v22.12.0"}`). The job hashes and installs those rather than a release published since. Empty means no plan
+  -v, --verbose...
+          Enable verbose output (use -vv for debug output)
       --rust-channels <RUST_CHANNELS>
           The checksums the planner resolved this job's Rust channels to, as JSON (`{"stable": "<sha256>"}`). The job hashes those rather than fetching the channels, so only the plan needs to reach the dist server. Empty means no plan. Without it, `--job` reads `CIGEN_RUST_CHANNELS`
       --toolchains <FILE>
           Write the checksum each of the job's own Rust channels resolved to here, as JSON, for `cigen check-toolchains` to compare with the toolchains the job installs
-  -v, --verbose...
-          Enable verbose output (use -vv for debug output)
   -h, --help
           Print help
 
