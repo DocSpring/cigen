@@ -37,7 +37,7 @@ pub fn warnings(config: &CigenConfig, root: &Path) -> Vec<String> {
 }
 
 /// What to add to the warning when `pattern` matches nothing and should: `None` when it
-/// matches a file, names one on disk git doesn't track yet, or is a glob whose fixed folder
+/// matches a file, names one git doesn't track yet but doesn't ignore, or is a glob whose fixed folder
 /// exists (the root always does).
 fn unmatched(root: &Path, pattern: &str) -> Option<String> {
     // An error (a `\` glob, a leading `!`) is load's to report.
@@ -45,8 +45,9 @@ fn unmatched(root: &Path, pattern: &str) -> Option<String> {
         return None;
     }
     let Some(glob) = pattern.find(['*', '?', '[']) else {
-        // A file not committed yet is the user's to add, not a typo.
-        if root.join(pattern.trim_start_matches('/')).exists() {
+        // A file not committed yet is the user's to add, not a typo; an ignored one CI's
+        // checkout never has, so it doesn't count.
+        if crate::tree::exists(root, Path::new(pattern.trim_start_matches('/'))).unwrap_or(false) {
             return None;
         }
         let name = pattern.rsplit('/').next().unwrap_or(pattern);
@@ -61,5 +62,6 @@ fn unmatched(root: &Path, pattern: &str) -> Option<String> {
         .map(|end| &pattern[..=end])?
         .trim_start_matches("./")
         .trim_start_matches('/');
-    (!root.join(folder).exists()).then(|| format!(", and there's no folder `{folder}`"))
+    let there = crate::tree::exists(root, Path::new(folder.trim_end_matches('/'))).unwrap_or(false);
+    (!there).then(|| format!(", and there's no folder `{folder}`"))
 }

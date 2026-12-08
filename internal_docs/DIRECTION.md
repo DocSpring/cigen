@@ -1535,8 +1535,15 @@ fails the pipeline, which runs nothing rather than skipping). CircleCI `tags` ar
 every job of a workflow with `tags` and on the setup job, `matches` on `<< pipeline.git.tag >>`, and a tag pipeline
 that never skips and never records. A scope of its own (`tag:<name>:`) would be safe but almost never reused, since a
 tag is pushed once, and a branch's pass says nothing about a release. To check on real CircleCI as well: that the
-setup job runs for a tag with the filter, and that a tag pipeline's `<< pipeline.git.branch >>` is empty there (the
-`when` doesn't depend on it).
+setup job runs for a tag with the filter, and that a tag no workflow takes (the setup job's filter takes every tag)
+meets the continuation check above. And, in a GitHub App project as well as an OAuth one, what an empty pipeline value
+is. CircleCI's docs disagree: the pipeline values table says `<< pipeline.git.tag >>` is empty on a branch, but the
+expressions reference says a value with nothing in it is undefined, and equal to nothing, outside GitHub OAuth
+projects. If it's undefined there, `equal: ['', << pipeline.git.tag >>]` is false on every branch, so a workflow with
+both `tags` and `pushes` or `pull_requests` never runs on a branch, and its gate never reports (a broken pipeline, not
+a false skip). The same goes for `<< pipeline.git.branch >>` in a tag pipeline, which every other workflow's
+`matches` reads. mockci models only the OAuth reading. Check a branch push to a workflow with `tags` and `pushes`, and
+a tag push beside a workflow with `pushes` only.
 
 ## Not building
 
