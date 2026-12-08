@@ -1,0 +1,8 @@
+on:
+  pull_request_target:
+    types: [labeled]
+jobs:
+  label:
+    runs-on: ubuntu-latest
+    steps:
+      - run: make check

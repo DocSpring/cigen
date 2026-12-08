@@ -173,7 +173,7 @@
     {
       "id": "pr-concurrency-cancel:5531a974af127e7b",
       "rule": "pr-concurrency-cancel",
-      "version": 2,
+      "version": 3,
       "title": "<text>",
       "category": "speed",
       "cigen": "recommends",
@@ -223,7 +223,7 @@
     {
       "id": "setup-cache:6312e8ad72c67734",
       "rule": "setup-cache",
-      "version": 3,
+      "version": 4,
       "title": "<text>",
       "category": "cache",
       "cigen": "generates",

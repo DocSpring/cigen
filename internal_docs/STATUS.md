@@ -251,7 +251,11 @@ What the code does today, checked against the code in December 2026. Where cigen
   them, a baseline's unknown rule names included, and the JSON writes them as `\uXXXX` (an astral one as a surrogate
   pair). A generated workflow's source path goes in `generated_from`, never the prompt, and only when it's a relative
   config path with no `.git` part and no part starting with `-` (null otherwise, with a prompt that says so)
-  (`tests/analyze_hostile.rs`). `setup-cache` counts
+  (`tests/analyze_hostile.rs`). `pr-concurrency-cancel` reads `pull_request_target` as `pull_request`, and fires on a
+  workflow group without `cancel-in-progress` (absent or `false`; an expression is quiet), a plain-string group as a
+  prompt only (#375, #376). `setup-cache` reads a job's local composite actions one level deep
+  (`facts/local_actions.rs`: a regular file inside the repository, never through a link) and is quiet when one caches
+  or can't be read (#387). `setup-cache` counts
   yarn only as an install (bare `yarn`, `yarn install`, `--frozen-lockfile`, `--immutable`), and `pin-actions` fires
   only on a path-shaped action and ref.
   `--fix` and `--fix-safe` place every fix before writing, apply those that place and report the rest (exit 1); `pin`
