@@ -7,7 +7,7 @@
 use once_cell::sync::Lazy;
 use regex::Regex;
 use serde_json::Value;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Component, Path};
 
 /// The action path in any spelling: `github.action_path`, `github['action_path']`,
 /// `$GITHUB_ACTION_PATH`, or inside a longer expression.
@@ -55,34 +55,105 @@ static SHELL_SHEBANG: Lazy<Regex> = Lazy::new(|| {
         .expect("a valid regex")
 });
 
+/// An expression reading the environment (`${{ env.X }}`), which GitHub pastes into a step's
+/// text before the shell reads it, as it does an input: an `env:` that holds an input makes it
+/// any code.
+static ENV_EXPRESSION: Lazy<Regex> =
+    Lazy::new(|| Regex::new(r"(?i)\$\{\{[^}]*\benv\s*[.\[]").expect("a valid regex"));
+
+/// What, after a placed `cd` into the action directory, carries that directory on in a file the
+/// action runs there: `pwd`, `$PWD` (and `OLDPWD`), `dirs`, or an expansion that computes a path
+/// from a variable (`${X/a/b}`, `${X:1}`, `${!X}`).
+static MOVED_PLACE: Lazy<Regex> =
+    Lazy::new(|| Regex::new(r"\bpwd\b|PWD|\bdirs\b").expect("a valid regex"));
+
+/// What an action's metadata reaches through its action path, once every mention is placed.
+#[derive(Debug, Default, PartialEq)]
+pub(super) struct Reached {
+    /// The files outside the action's directory, as git paths from the project root.
+    pub(super) files: Vec<String>,
+    /// Whether a step changes into the action's directory, so the action's files run there.
+    pub(super) moved: bool,
+}
+
 /// Why the action's metadata may reach outside its directory through its action path. An
 /// allowlist over the whole action: every mention of the action path, in any spelling, must be
-/// a plain spelling followed by `/` and a literal relative path that ends the word and names a
-/// file in the action `dir` (`sh "${{ github.action_path }}/scripts/run.sh"`), never a
-/// directory (`cd`, `working-directory`), and then nothing anywhere in the metadata
-/// may compute a path (`..`, `dirname`, `realpath`, `readlink`, a `%` or `#` expansion, an
-/// input). Anything else is unhashable: the path on its own (`cd "$GITHUB_ACTION_PATH"`, an
-/// assignment, a write to `$GITHUB_ENV`), another spelling, or more in the same word. When in
-/// doubt, the job runs.
+/// placed in the action's own directory (`reach`). A plain spelling followed by `/` and a literal
+/// relative path that a shell runs names that file (`sh "${{ github.action_path }}/run.sh"`),
+/// and from a step's `run:` it may climb with `..` to a file elsewhere in `root`; as the whole
+/// target of a step's leading `cd`, it moves the rest of that step there, which may then hold
+/// only literal words. Nothing else in the metadata may compute a path (`..`, `dirname`,
+/// `realpath`, `readlink`, a `%`, `#`, `/` or offset expansion), paste an input or the
+/// environment into a step (`${{ inputs.x }}`, `${{ env.X }}`; an input in a step's `env:` only
+/// sets a variable), or name the action path any other way (an assignment, a write to
+/// `$GITHUB_ENV`, a `working-directory`, more in the same word). When in doubt, the job runs.
 ///
-/// The action path is placed in the action's own directory (`reach`): a literal path after it may
-/// climb with `..` and a `cd` to it moves the rest of its text there, as long as each stays inside
-/// `root`. The files outside `dir` they reach are returned, to be hashed. An input in a step's
-/// `env:` only sets a variable, so it counts only elsewhere.
-pub(super) fn escapes(
-    metadata: &Value,
-    dir: &Path,
-    root: &Path,
-) -> Result<Vec<PathBuf>, &'static str> {
+/// A file reached outside `dir` is checked as the action's own files are (`readable`,
+/// `file_escapes`), and returned as a git path, to be hashed.
+pub(super) fn escapes(metadata: &Value, dir: &Path, root: &Path) -> Result<Reached, &'static str> {
     const WHY: &str = "uses its action path in a way cigen can't place";
-    let mut strings = Vec::new();
-    collect(metadata, &mut strings);
-    let files = reach::reached(&strings, dir, root).ok_or(WHY)?;
-    let mentioned = strings.iter().any(|text| MENTION.is_match(text));
-    if mentioned && INPUT.is_match(&text(&without_step_env(metadata))) {
-        return Err(WHY);
+    const FILE: &str = "reaches a file through its action path that isn't a shell script cigen \
+                        can read for paths, or that computes a path";
+    let (runs, others) = split(metadata);
+    let reach = reach::reached(&runs, &others, dir, root).ok_or(WHY)?;
+    if runs
+        .iter()
+        .chain(&others)
+        .any(|text| MENTION.is_match(text))
+    {
+        let pasted = INPUT.is_match(&text(&without_step_env(metadata)))
+            || runs
+                .iter()
+                .chain(&others)
+                .any(|text| ENV_EXPRESSION.is_match(text));
+        if pasted {
+            return Err(WHY);
+        }
     }
-    Ok(files)
+    let mut files = Vec::new();
+    for file in &reach.files {
+        let text = std::fs::read(file)
+            .ok()
+            .and_then(|bytes| readable(file, &bytes))
+            .ok_or(FILE)?;
+        if file_escapes(&text, dir) || (reach.moved && moved_escapes(&text)) {
+            return Err(FILE);
+        }
+        files.push(reach::git_path(file, root).ok_or(WHY)?);
+    }
+    Ok(Reached {
+        files,
+        moved: reach.moved,
+    })
+}
+
+/// Whether any key or string in `value` mentions the action path, in any spelling.
+pub(super) fn mentions(value: &Value) -> bool {
+    MENTION.is_match(&text(value))
+}
+
+/// Whether a file the action runs in its own directory, after a placed `cd`, may carry that
+/// directory on (`MOVED_PLACE`).
+pub(super) fn moved_escapes(text: &str) -> bool {
+    MOVED_PLACE.is_match(text) || reach::EXPANSION_COMPUTED.is_match(text)
+}
+
+/// The metadata's steps' `run:` texts, and every other key and string in it.
+fn split(metadata: &Value) -> (Vec<String>, Vec<String>) {
+    let mut others = metadata.clone();
+    let mut runs = Vec::new();
+    if let Some(Value::Array(steps)) = others.pointer_mut("/runs/steps") {
+        for step in steps {
+            if let Value::Object(step) = step
+                && let Some(Value::String(run)) = step.remove("run")
+            {
+                runs.push(run);
+            }
+        }
+    }
+    let mut strings = Vec::new();
+    collect(&others, &mut strings);
+    (runs, strings)
 }
 
 /// `metadata` without its steps' `env:` mappings.

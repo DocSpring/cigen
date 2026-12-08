@@ -4,7 +4,7 @@
 
 use super::super::escapes;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 fn project() -> tempfile::TempDir {
     let root = tempfile::tempdir().unwrap();
@@ -29,17 +29,7 @@ fn reached(root: &Path, steps: &str) -> Result<Vec<String>, &'static str> {
     let yaml = format!("runs:\n  using: composite\n  steps:\n{steps}");
     let metadata =
         serde_json::to_value(serde_yaml::from_str::<serde_yaml::Value>(&yaml).unwrap()).unwrap();
-    let real = fs::canonicalize(root).unwrap();
-    let files = escapes(&metadata, &root.join(".github/actions/x"), root)?;
-    Ok(files
-        .iter()
-        .map(|file: &PathBuf| {
-            file.strip_prefix(&real)
-                .unwrap()
-                .to_string_lossy()
-                .into_owned()
-        })
-        .collect())
+    escapes(&metadata, &root.join(".github/actions/x"), root).map(|reached| reached.files)
 }
 
 fn step(run: &str) -> String {
@@ -95,7 +85,31 @@ fn a_path_that_leaves_the_project_or_moves_again_escapes() {
         "$GITHUB_ACTION_PATH/py",
         "cd $GITHUB_ACTION_PATH && sh \"$(dirname run.sh)/s.sh\"",
         "sh $GITHUB_ACTION_PATH/run.sh ${{ inputs.args }}",
+        // The review of #419: after a placed cd, only literal words, and a `..` only to a file
+        // a shell runs.
+        "cd $GITHUB_ACTION_PATH && sh \"$S\"",
+        "cd $GITHUB_ACTION_PATH && ${{ env.CMD }}",
+        "cd $GITHUB_ACTION_PATH && make -C ../shared",
+        "cd $GITHUB_ACTION_PATH && python3 ../shared/s.sh",
+        "cd $GITHUB_ACTION_PATH && sh ../sub/missing.sh",
+        "cd $GITHUB_ACTION_PATH && pwd",
+        "cd $GITHUB_ACTION_PATH && echo \u{a0}../shared/s.sh",
+        "cd $GITHUB_ACTION_PATH && sh `echo run.sh`",
+        "echo; cd $GITHUB_ACTION_PATH && sh ../shared/s.sh",
+        "D=$(cd \"$GITHUB_ACTION_PATH\" && pwd)",
+        "if false; then cd $GITHUB_ACTION_PATH; fi; sh run.sh",
+        "sh $GITHUB_ACTION_PATH/run.sh; sh \"${D/x/shared}/s.sh\"",
+        "sh $GITHUB_ACTION_PATH/run.sh; sh \"${D:0:5}/s.sh\"",
+        "sh $GITHUB_ACTION_PATH/run.sh; ${{ env.CMD }}",
     ] {
         assert!(reached(root, &step(run)).is_err(), "{run}");
     }
+    // Outside a step's `run:`, a path out of the action isn't run, so it stays a mention.
+    let env = "    - run: echo\n      shell: bash\n      env:\n        P: ${{ github.action_path }}/../shared/s.sh\n";
+    assert!(reached(root, env).is_err());
+    // A default (`${X:-a}`) computes no path.
+    assert_eq!(
+        reached(root, &step("sh $GITHUB_ACTION_PATH/run.sh \"${X:-a}\"")),
+        Ok(vec![])
+    );
 }

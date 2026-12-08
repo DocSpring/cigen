@@ -111,23 +111,13 @@ impl<'a> Named<'a> {
         })
     }
 
-    /// The files outside an action's directory its action path reaches (absolute, inside the
-    /// project), hashed as named files are.
-    fn reached(&mut self, files: &[PathBuf]) {
-        let Ok(project) = std::fs::canonicalize(self.root) else {
-            return;
-        };
+    /// Adds the files outside a local action that it reaches through its action path (git paths
+    /// from the project root); the submodule holding one stands for it.
+    fn reached(&mut self, files: &[String]) {
         for file in files {
-            let Some(relative) = file
-                .strip_prefix(&project)
-                .ok()
-                .and_then(|relative| project_path(relative.to_str()?))
-            else {
-                continue;
-            };
-            match self.submodule_holding(&relative) {
+            match self.submodule_holding(file) {
                 Some(submodule) => self.files.insert(submodule.clone()),
-                None => self.files.insert(relative),
+                None => self.files.insert(file.clone()),
             };
         }
     }
@@ -148,6 +138,19 @@ impl<'a> Named<'a> {
         // to, `$/` from the repository itself.
         let rest = uses.strip_prefix("./").or_else(|| uses.strip_prefix("$/"));
         let relative = match rest {
+            // A value passed to a local action that names the action path may be run as code in
+            // it (`${{ inputs.cmd }}`), where it reads as that action's directory.
+            Some(_)
+                if ["with", "env"]
+                    .iter()
+                    .any(|key| step.get(*key).is_some_and(action::mentions)) =>
+            {
+                self.cannot(
+                    uses,
+                    "is passed the action path in `with:` or `env:`, which it may run as code",
+                );
+                return Ok(());
+            }
             Some(rest) => match self.in_repository(rest) {
                 Some(relative) => relative,
                 None => {
@@ -251,7 +254,7 @@ impl<'a> Named<'a> {
             // A directory with a Dockerfile and no metadata builds it: every file is hashed.
             if !dir.join("Dockerfile").is_file() {
                 self.cannot(uses, "names a directory with no action.yml");
-            } else if let Some(why) = escape::files_escape(&dir, "")? {
+            } else if let Some(why) = escape::files_escape(&dir, "", false)? {
                 self.cannot(uses, &why);
             }
             return Ok(());
@@ -261,19 +264,20 @@ impl<'a> Named<'a> {
             return Ok(());
         };
         let metadata = serde_json::to_value(metadata)?;
-        match action::escapes(&metadata, &dir, self.root) {
+        let reached = match action::escapes(&metadata, &dir, self.root) {
             Err(why) => {
                 self.cannot(uses, why);
                 return Ok(());
             }
-            Ok(reached) => self.reached(&reached),
-        }
+            Ok(reached) => reached,
+        };
+        self.reached(&reached.files);
         let runs = metadata.get("runs").cloned().unwrap_or_default();
         if let Some(why) = action::runs_unhashable(&runs) {
             self.cannot(uses, why);
             return Ok(());
         }
-        if let Some(why) = escape::files_escape(&dir, name)? {
+        if let Some(why) = escape::files_escape(&dir, name, reached.moved)? {
             self.cannot(uses, &why);
             return Ok(());
         }

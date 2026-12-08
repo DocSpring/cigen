@@ -1,121 +1,189 @@
 //! What a local action's metadata reaches through its action path. The runner sets the action
-//! path to the action's own directory, so a plain spelling of it is placed there: followed by a
-//! literal path (`sh "$GITHUB_ACTION_PATH/../shared/s.sh"`), it names that file; as the whole
-//! target of a `cd`, it moves the rest of that text there (`cd "$GITHUB_ACTION_PATH" && sh
-//! run.sh`). A path that leaves the project, or a mention placed neither way, makes the action
-//! unhashable.
+//! path to the action's own directory, so a plain spelling of it is placed there, in two forms
+//! only. Followed by a literal path that a shell runs (`sh "$GITHUB_ACTION_PATH/../shared/s.sh"`),
+//! it names that file. As the whole target of a `cd` that is a step's first command
+//! (`cd "$GITHUB_ACTION_PATH" && sh run.sh`), it moves the rest of that step's text there, which
+//! may then hold only literal words: no expansion, no `pwd`, no other change of directory. A path
+//! that leaves the project, a `..` to anything but a file a shell runs, or a mention placed
+//! neither way makes the action unhashable.
 
 use super::{MENTION, PATH_COMPUTED, PLAIN, literal_file, position};
-use std::path::{Path, PathBuf};
+use once_cell::sync::Lazy;
+use regex::Regex;
+use std::path::{Component, Path, PathBuf};
 
-/// Commands after which a `cd` to the action directory no longer says where the text is.
-const MOVES: &[&str] = &["cd", "pushd", "popd"];
+/// Commands that change or print the directory, which may not follow a placed `cd`.
+const MOVES: &[&str] = &["cd", "pushd", "popd", "pwd", "dirs"];
 
-/// The files outside `dir` that `strings` (the metadata's text) reach through the action path,
-/// as absolute paths, or None when a mention can't be placed inside `root`. Before any is
-/// placed, nothing else in the text may compute a path (`..` outside a placed path, `dirname`,
-/// a `%` or `#` expansion), so the placed spans are blanked and the rest is checked.
-pub(super) fn reached(strings: &[String], dir: &Path, root: &Path) -> Option<Vec<PathBuf>> {
-    if !strings.iter().any(|text| MENTION.is_match(text)) {
-        return Some(Vec::new());
+/// Shell expansions that compute a path from a variable, beyond `PATH_COMPUTED`'s: `${X/a/b}`,
+/// `${X:offset}` (not `${X:-default}` and its kin) and `${!X}`.
+pub(super) static EXPANSION_COMPUTED: Lazy<Regex> = Lazy::new(|| {
+    Regex::new(r"\$\{[A-Za-z_][A-Za-z0-9_]*(?:/|:[^-=?+}])|\$\{!").expect("a valid regex")
+});
+
+/// What the metadata reaches through its action path.
+#[derive(Debug, Default, PartialEq)]
+pub(super) struct Reach {
+    /// The files outside the action's directory, as absolute paths inside the project.
+    pub(super) files: Vec<PathBuf>,
+    /// Whether a step changes into the action's directory, so its files run there.
+    pub(super) moved: bool,
+}
+
+/// What `runs` (the steps' `run:` texts) and `others` (every other key and string of the
+/// metadata) reach through the action path, or None when a mention can't be placed inside
+/// `root`. A file outside the action directory `dir` is reached only from a `run:` text. Placed
+/// spans are blanked, and nothing in the rest may mention the action path or compute a path.
+pub(super) fn reached(
+    runs: &[String],
+    others: &[String],
+    dir: &Path,
+    root: &Path,
+) -> Option<Reach> {
+    if !runs.iter().chain(others).any(|text| MENTION.is_match(text)) {
+        return Some(Reach::default());
     }
     let root = std::fs::canonicalize(root).ok()?;
     let dir = &std::fs::canonicalize(dir).ok()?;
-    let mut files = Vec::new();
+    let mut reach = Reach::default();
     let mut rest = String::new();
-    for text in strings {
-        rest.push_str(&place(text, dir, &root, &mut files)?);
+    for (text, run) in runs
+        .iter()
+        .map(|text| (text, true))
+        .chain(others.iter().map(|text| (text, false)))
+    {
+        rest.push_str(&place(text, run, dir, &root, &mut reach)?);
         rest.push('\n');
     }
     // Any mention left is one placed neither way (another spelling, more in the same word).
-    (!MENTION.is_match(&rest) && !PATH_COMPUTED.is_match(&rest)).then_some(files)
+    let computed = PATH_COMPUTED.is_match(&rest) || EXPANSION_COMPUTED.is_match(&rest);
+    (!MENTION.is_match(&rest) && !computed).then_some(reach)
 }
 
-/// `text` with each placed mention (and the path or words it places) blanked, pushing the
-/// files outside `dir` it reaches; None when a mention after `/` or `cd` leaves `root`.
-fn place(text: &str, dir: &Path, root: &Path, files: &mut Vec<PathBuf>) -> Option<String> {
+/// `text` with each placed mention (and the path or text it places) blanked, adding what it
+/// reaches to `reach`; None when a placed path leaves `root`, or a placed `cd` is followed by
+/// anything but literal words.
+fn place(text: &str, run: bool, dir: &Path, root: &Path, reach: &mut Reach) -> Option<String> {
     let mut out = text.to_string();
+    if run && let Some((start, after)) = leading_cd(text) {
+        moved(&text[after..], dir, root, &mut reach.files)?;
+        reach.moved = true;
+        blank(&mut out, start..text.len());
+        return Some(out);
+    }
     for found in PLAIN.find_iter(text) {
         let (start, end) = (found.start(), found.end());
-        if let Some(path) = literal_file(text, start, end) {
-            let target = inside(&dir.join(path), root)?;
-            if !target.is_file() || !position::run_as_shell(text, start, path, dir) {
+        let Some(path) = literal_file(text, start, end) else {
+            continue;
+        };
+        let target = inside(&dir.join(path), root)?;
+        if !target.is_file() || !position::run_as_shell(text, start, path, dir) {
+            continue;
+        }
+        if !target.starts_with(dir) {
+            // Only a step's own text runs a file; elsewhere (`env:`, `with:`) it stays a mention.
+            if !run {
                 continue;
             }
-            if !target.starts_with(dir) {
-                files.push(target);
-            }
-            blank(&mut out, start..end + 1 + path.len());
-        } else if let Some(after) = cd_target(text, start, end) {
-            blank(&mut out, start..end);
-            moved(text, after, dir, root, files, &mut out)?;
+            reach.files.push(target);
         }
+        blank(&mut out, start..end + 1 + path.len());
     }
     Some(out)
 }
 
-/// Where the text after a `cd` whose whole target is the plain action path at `start..end`
-/// continues, if it is one: `cd` alone at the start of a command, the mention as the whole word
-/// (quoted or not), then the end of the command.
-fn cd_target(text: &str, start: usize, end: usize) -> Option<usize> {
-    let before = &text[..start];
-    let (quote, before) = match before.chars().last() {
-        Some(quote @ ('"' | '\'')) => (Some(quote), &before[..before.len() - 1]),
-        _ => (None, before),
-    };
-    let command_start = before
-        .rfind(|c: char| "\n;|&(`{".contains(c))
-        .map_or(0, |at| at + 1);
-    let words: Vec<&str> = before[command_start..].split_whitespace().collect();
-    if words != ["cd"] || !before.ends_with(char::is_whitespace) {
+/// Where the text after a leading `cd` to the plain action path continues, and where the `cd`
+/// starts: `cd` as the text's first word, the mention as its whole target (quoted or not), then
+/// the end, a newline, `;` or `&&`. A `cd` anywhere else (after another command, inside `$( )`,
+/// in a branch that may not run) isn't placed.
+fn leading_cd(text: &str) -> Option<(usize, usize)> {
+    let start = text.len() - text.trim_start().len();
+    let after_cd = text[start..].strip_prefix("cd")?;
+    let target = after_cd.trim_start_matches([' ', '\t']);
+    if target.len() == after_cd.len() {
         return None;
     }
-    let mut after = end;
+    let at = text.len() - target.len();
+    let (quote, at) = match target.chars().next() {
+        Some(quote @ ('"' | '\'')) => (Some(quote), at + 1),
+        _ => (None, at),
+    };
+    let found = PLAIN
+        .find_at(text, at)
+        .filter(|found| found.start() == at)?;
+    let mut after = found.end();
     if let Some(quote) = quote {
         after += text[after..]
             .strip_prefix(quote)
             .map(|_| quote.len_utf8())?;
     }
     let tail = text[after..].trim_start_matches([' ', '\t']);
-    (tail.is_empty() || tail.starts_with(['\n', ';', '&'])).then_some(after)
+    let ends = tail.is_empty()
+        || tail.starts_with(['\n', ';'])
+        || (tail.starts_with("&&") && !tail.starts_with("&&&"));
+    ends.then_some((start, after))
 }
 
-/// Reads the text after a `cd` to `dir` (from `after`): no other move may follow, and each word
-/// that is a relative path (not starting with `$`, `/` or `~`) is placed from `dir`: one that
-/// leaves `root` makes it None, a file outside `dir` is reached, and a word with `..` that stays
-/// inside is blanked in `out`.
-fn moved(
-    text: &str,
-    after: usize,
-    dir: &Path,
-    root: &Path,
-    files: &mut Vec<PathBuf>,
-    out: &mut String,
-) -> Option<()> {
-    let mut at = after;
-    for word in text[after..].split(|c: char| c.is_whitespace() || ";&|()<>`".contains(c)) {
-        let start = at;
-        at += word.len() + 1;
-        let bare = word.trim_matches(['"', '\'']);
-        if MOVES.contains(&bare) {
-            return None;
-        }
-        let literal = !bare.is_empty()
-            && bare
-                .chars()
-                .all(|c| c.is_ascii_alphanumeric() || "._-/".contains(c));
-        if !literal || bare.starts_with('/') {
-            continue;
-        }
-        let target = inside(&dir.join(bare), root)?;
-        if target.is_file() && !target.starts_with(dir) {
-            files.push(target);
-        }
-        if bare.split('/').any(|part| part == "..") {
-            blank(out, start..start + word.len());
+/// Reads the text after a placed `cd` to `dir`. It may hold only literal words (ASCII letters,
+/// digits and `._-/=:,+@%`, each whole word optionally in one pair of quotes) between spaces,
+/// newlines, `;`, `&` and `|`: no expansion of any kind, so nothing can carry the directory on
+/// or build a path from it, and no command that moves or prints it. A word that is a relative
+/// path reaching outside `dir` must be a file a shell runs, and is reached; any other `..`, or a
+/// path that leaves `root`, makes it None.
+fn moved(rest: &str, dir: &Path, root: &Path, files: &mut Vec<PathBuf>) -> Option<()> {
+    let literal = |c: char| c.is_ascii_alphanumeric() || "._-/=:,+@%".contains(c);
+    if !rest
+        .chars()
+        .all(|c| literal(c) || " \t\n;&|\"'".contains(c))
+    {
+        return None;
+    }
+    for command in rest.split(['\n', ';', '&', '|']) {
+        let words = command
+            .split([' ', '\t'])
+            .filter(|word| !word.is_empty())
+            .map(unquote)
+            .collect::<Option<Vec<&str>>>()?;
+        for (at, word) in words.iter().enumerate() {
+            if MOVES.contains(word) {
+                return None;
+            }
+            let climbs = word.split(['/', '=', ':', ',']).any(|part| part == "..");
+            if word.starts_with('/') {
+                continue;
+            }
+            let target = inside(&dir.join(word), root)?;
+            if !climbs && (target.starts_with(dir) || !target.exists()) {
+                continue;
+            }
+            // Outside the directory: only a file a shell runs, as the command or after one runner.
+            let runner = match &words[..at] {
+                [] => target.is_file() && position::shell_script(&target),
+                [runner] => matches!(*runner, "sh" | "bash" | "source" | "."),
+                _ => false,
+            };
+            if !target.is_file() || !runner {
+                return None;
+            }
+            if !target.starts_with(dir) {
+                files.push(target);
+            }
         }
     }
     Some(())
+}
+
+/// `word` without one pair of quotes around it; None when a quote stands anywhere else.
+fn unquote(word: &str) -> Option<&str> {
+    for quote in ['"', '\''] {
+        if let Some(inner) = word
+            .strip_prefix(quote)
+            .and_then(|rest| rest.strip_suffix(quote))
+        {
+            return (!inner.contains(['"', '\''])).then_some(inner);
+        }
+    }
+    (!word.contains(['"', '\''])).then_some(word)
 }
 
 /// `path` as the kernel reaches it (links followed, `..` from where they lead), if it's inside
@@ -144,11 +212,27 @@ fn inside(path: &Path, root: &Path) -> Option<PathBuf> {
     resolved.starts_with(root).then_some(resolved)
 }
 
+/// `file` (absolute, inside `root`) as git names it from `root`: its parts joined by `/` on
+/// every OS, never `\`; None when a part isn't UTF-8, so no file drops out of the hash unnamed.
+pub(super) fn git_path(file: &Path, root: &Path) -> Option<String> {
+    let root = std::fs::canonicalize(root).ok()?;
+    let parts = file
+        .strip_prefix(&root)
+        .ok()?
+        .components()
+        .map(|part| match part {
+            Component::Normal(name) => name.to_str(),
+            _ => None,
+        })
+        .collect::<Option<Vec<&str>>>()?;
+    (!parts.is_empty()).then(|| parts.join("/"))
+}
+
 /// Replaces `range` of `out` with spaces, so a placed path neither counts as a mention nor as
 /// computing one.
 fn blank(out: &mut String, range: std::ops::Range<usize>) {
-    let end = range.end.min(out.len());
-    out.replace_range(range.start..end, &" ".repeat(end - range.start));
+    let spaces = " ".repeat(out[range.clone()].chars().count());
+    out.replace_range(range, &spaces);
 }
 
 #[cfg(test)]
