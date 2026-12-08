@@ -8,15 +8,17 @@
 //! dependent's run rather than passing it, since `after` jobs stay in the hash.
 
 mod keys;
+mod producers;
 mod restores;
 mod scan;
 
 use anyhow::Result;
 use serde_yaml::Value;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use crate::config::{ConfigError, ConfigErrors, ErrorCode};
 use crate::schema::{CigenConfig, CigenInstall, Job};
+use producers::producers;
 pub use restores::restored_needs;
 use scan::{CacheUse, Uses};
 
@@ -33,7 +35,7 @@ pub fn check(config: &CigenConfig, provider: &str) -> Result<()> {
             let Some(after) = config.jobs.get(after_id) else {
                 continue;
             };
-            let producers = producers(config, provider, dependent_id, after_id);
+            let producers = producers(config, provider, dependent_id, after_id, &[after_id]);
             if provider == "circleci" {
                 for (approval, label) in producers.iter().skip(1) {
                     if crate::skip_flow::is_approval(&config.jobs[approval]) {
@@ -241,57 +243,6 @@ fn cache_reason(restores: &[CacheUse], saves: &[CacheUse], label: &str) -> Optio
         }
     }
     None
-}
-
-/// The jobs whose uploads, saves, persists and approvals may be missing when `dependent_id` runs and `after_id`
-/// skips, each with how to name it: `after_id` itself, and every job it needs, directly or not,
-/// that the dependent doesn't make run through a consuming need of its own (or, on CircleCI, an
-/// approval in an `after`, which stays while its job runs). The edge from `dependent_id` to
-/// `after_id` never counts as consuming, so a need that skips while its outputs are restored
-/// (`restores.rs`) is read as an `after` job is.
-fn producers(
-    config: &CigenConfig,
-    provider: &str,
-    dependent_id: &str,
-    after_id: &str,
-) -> Vec<(String, String)> {
-    let walk = |start: &str, consuming_only: bool| {
-        let mut seen = BTreeSet::new();
-        let mut queue = vec![start.to_string()];
-        while let Some(id) = queue.pop() {
-            if !seen.insert(id.clone()) {
-                continue;
-            }
-            if let Some(job) = config.jobs.get(&id) {
-                // On CircleCI, an approval in `after` stays while its job runs (the plan keeps
-                // it). Other providers have no approval jobs: a `circleci:` block means nothing.
-                queue.extend(
-                    job.needs
-                        .iter()
-                        .filter(|need| {
-                            !consuming_only
-                                || (!job.after.contains(*need)
-                                    && !(id == dependent_id && need.as_str() == after_id))
-                                || (provider == "circleci"
-                                    && config
-                                        .jobs
-                                        .get(*need)
-                                        .is_some_and(crate::skip_flow::is_approval))
-                        })
-                        .cloned(),
-                );
-            }
-        }
-        seen
-    };
-    let runs_with_dependent = walk(dependent_id, true);
-    let mut producers = vec![(after_id.to_string(), format!("`{after_id}`"))];
-    for id in walk(after_id, false) {
-        if id != after_id && !runs_with_dependent.contains(&id) && config.jobs.contains_key(&id) {
-            producers.push((id.clone(), format!("`{id}`, upstream of `{after_id}`,")));
-        }
-    }
-    producers
 }
 
 /// The part of a job a provider generates from: everything but the other provider's block.

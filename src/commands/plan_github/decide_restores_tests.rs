@@ -75,14 +75,15 @@ fn a_restored_need_with_no_pass_or_on_a_rerun_runs() {
 #[test]
 fn a_restored_edge_must_be_an_edge() {
     let input = chain(&[]);
-    let error = super::super::needed_edges(&input, &["test=setup".into()], "restores")
+    let error = super::super::lookups::needed_edges(&input, &["test=setup".into()], "restores")
         .unwrap_err()
         .to_string();
     assert_eq!(
         error,
         "`--restores test=setup` isn't also given as `--needs test=setup`"
     );
-    let edges = super::super::needed_edges(&input, &["test=build".into()], "restores").unwrap();
+    let edges =
+        super::super::lookups::needed_edges(&input, &["test=build".into()], "restores").unwrap();
     assert_eq!(edges.len(), 1);
 }
 
@@ -124,5 +125,40 @@ fn a_restored_edge_only_lets_the_need_and_its_upstream_skip() {
             );
         }
         assert_eq!(restored["test"], plain["test"], "hits {bits:03b}");
+        if bits == 0b011 {
+            // `setup` and `build` passed, `test` didn't: the restore lets both skip.
+            assert_eq!(skipped(&restored), ["build", "setup"]);
+        }
     }
+}
+
+/// A need left out of the plan because its own `if` decides for itself runs whenever its `if`
+/// says so: a job that restores it doesn't make it run, any more than one with it in `after`.
+#[test]
+fn a_restored_need_that_decides_itself_makes_nothing_run() {
+    let mut input = chain(&[]);
+    input.planned.remove("build");
+    input.restores.insert(("test".into(), "build".into()));
+    assert_eq!(skipped(&decide(&input)), ["setup"]);
+    input.restores.clear();
+    assert!(skipped(&decide(&input)).is_empty());
+}
+
+/// A job in one running job's `after` that another restores gets both reasons.
+#[test]
+fn after_and_restored_reasons_are_named_apart() {
+    let mut input = chain(&[("test", "build")]);
+    input.planned.insert("lint".into(), "false".into());
+    input
+        .needs
+        .entry("lint".into())
+        .or_default()
+        .insert("build".into());
+    input.after.insert(("lint".into(), "build".into()));
+    let plan = decide(&input);
+    assert_eq!(
+        plan["build"].reason,
+        "passed before with this hash; `build` is in `lint`'s `after`: `lint` consumes nothing \
+         from it; `test` restores its `artifacts:` from that pass"
+    );
 }

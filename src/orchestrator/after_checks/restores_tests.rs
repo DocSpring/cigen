@@ -108,3 +108,44 @@ fn an_after_job_is_not_restored() {
     let after = TEST.replace("needs: [build]", "after: [build]");
     assert!(restored(SETUP, BUILD, &after, DEPLOY).is_empty());
 }
+
+/// `setup` (its body given) → `b1` and `b2` (each with `artifacts:`) → `test` → `deploy`.
+/// Returns `test`'s restored needs.
+fn restored_pair(setup: &str, test: &str, deploy: &str) -> Vec<String> {
+    let need = |name: &str| {
+        format!("needs: [setup]\nartifacts: [{{path: {name}}}]\nsteps:\n  - run: ./{name}\n")
+    };
+    let body = |text: &str| -> String {
+        text.lines()
+            .map(|line| format!("        {line}\n"))
+            .collect()
+    };
+    let text = format!(
+        "provider: github\nworkflows:\n  ci:\n    jobs:\n      setup:\n{}      b1:\n{}      b2:\n{}      test:\n{}      deploy:\n{}",
+        body(setup),
+        body(&need("b1")),
+        body(&need("b2")),
+        body(test),
+        body(deploy)
+    );
+    let mut config = crate::config::from_str(&text).unwrap_or_else(|e| panic!("{e}\n{text}"));
+    crate::orchestrator::expand_instances(&mut config).expect("expands");
+    let dir = tempfile::tempdir().unwrap();
+    crate::modules::expand_jobs(&mut config, "github", dir.path()).expect("modules");
+    restored_needs(&config, "github", "test")
+}
+
+const PAIR: &str = "needs: [b1, b2]\nsteps:\n  - run: ./test\n";
+
+/// Each of `b1` and `b2` keeps `setup` running for the other, but restored together both skip
+/// and so does `setup`: the cache it saves for `test` (or for `deploy`) is missing.
+#[test]
+fn needs_restored_together_share_what_only_they_keep_running() {
+    let setup = with(SETUP, SAVE);
+    assert!(restored_pair(&setup, &with(PAIR, RESTORE), DEPLOY).is_empty());
+    assert!(restored_pair(&setup, PAIR, &with(DEPLOY, RESTORE)).is_empty());
+    // Controls: nothing taken from `setup`, or `test` keeps it running itself.
+    assert_eq!(restored_pair(&setup, PAIR, DEPLOY), ["b1", "b2"]);
+    let needs_setup = with(&PAIR.replace("[b1, b2]", "[b1, b2, setup]"), RESTORE);
+    assert_eq!(restored_pair(&setup, &needs_setup, DEPLOY), ["b1", "b2"]);
+}

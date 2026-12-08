@@ -5,7 +5,9 @@
 //! (a `needs.<job>` read, a download, a cache, a workspace), or from a job upstream of it that
 //! only it keeps running, is read as for an `after` edge (`reasons`), and keeps the need running.
 //! So does anything a job downstream of the job takes from them: when that job runs, the job
-//! runs, and the need may skip under both.
+//! runs, and the need may skip under both. The restored needs are checked as a set, since all of
+//! them may skip at once: a job upstream of two of them that only they keep running skips with
+//! both, though either alone would keep it running for the other.
 
 use super::scan::Uses;
 use super::{producers, reasons};
@@ -33,20 +35,33 @@ pub fn restored_needs(config: &CigenConfig, provider: &str, dependent_id: &str) 
         .iter()
         .map(|id| Uses::of(&config.jobs[id.as_str()], provider))
         .collect();
-    dependent
+    // Start from every candidate and drop the ones that fail, checked with every edge still in
+    // the set read as order-only, until no more fail. Each need left passes with all the others
+    // skipped at once.
+    let mut restored: Vec<&str> = dependent
         .needs
         .iter()
         .filter(|need| !dependent.after.contains(*need))
         .filter(|need| has_artifacts(need))
-        .filter(|need| {
-            let producer = &config.jobs[*need];
-            let producers = producers(config, provider, dependent_id, need);
-            consumers
-                .iter()
-                .all(|used| reasons(config, provider, used, &producers, need, producer).is_empty())
-        })
-        .cloned()
-        .collect()
+        .map(String::as_str)
+        .collect();
+    loop {
+        let kept: Vec<&str> = restored
+            .iter()
+            .copied()
+            .filter(|need| {
+                let producer = &config.jobs[*need];
+                let producers = producers(config, provider, dependent_id, need, &restored);
+                consumers.iter().all(|used| {
+                    reasons(config, provider, used, &producers, need, producer).is_empty()
+                })
+            })
+            .collect();
+        if kept.len() == restored.len() {
+            return kept.into_iter().map(String::from).collect();
+        }
+        restored = kept;
+    }
 }
 
 /// `start` and every job that needs it (or has it in its `after`), directly or not.
