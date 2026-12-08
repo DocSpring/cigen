@@ -25,7 +25,7 @@ push, and 2 run their CI outside GitHub Actions.**
 | Nothing: every CI workflow runs on every push                                                                                                                                    |       21 |
 | CI outside GitHub Actions                                                                                                                                                        |        2 |
 
-medusa counts as a build tool in the table, and its hand-written `paths:` lists on two pull-request workflows count it
+medusa is in the table as a build tool, but its hand-written `paths:` lists on two pull-request workflows also put it
 among the 66.
 
 13 of the 31 gates control ten or more jobs (a job counts when its `if:`, or one of its steps', reads the gate's
@@ -35,8 +35,8 @@ changed-files job, and most of prisma's 12 skip steps inside jobs that still sta
 picked well-known projects in each language, then projects with services or several languages, the kind of repository
 cigen is for. The full list and how we counted are [at the end](#the-90-projects).
 
-None of this is a criticism of those projects. Slow CI is a real cost, and these rules are a sensible answer to it. The
-question is what the answer costs to keep up.
+Slow CI is a real cost, and these rules are a sensible answer to it. They also have to be kept up by hand as the jobs
+change.
 
 ## What a hand-kept gate looks like
 
@@ -44,7 +44,7 @@ A gate is usually a job near the top of the workflow that runs a path filter
 ([dorny/paths-filter](https://github.com/dorny/paths-filter), a changed-files action, `git diff --name-only`, or the
 project's own action) and publishes one output per area. Each later job then carries an `if:` that reads one of them.
 
-The config that takes is bigger than people expect:
+In the larger projects, a gate is a lot of config:
 
 - **payload**: 7 filters in a `changes` job, about 135 lines, read by 14 jobs in 13 `if:` lines of a 1,109-line
   workflow
@@ -90,9 +90,9 @@ release-notes generator and its spec) and
 version-bump code and its spec), the check runs show `changes` passing and `tests-unit` skipped
 ([the skipped job on 3c1dad0](https://github.com/payloadcms/payload/actions/runs/46511556903/job/142176046686)).
 
-It's a small one. This is release tooling, not the product, and the specs may run somewhere else, on a developer's
-machine or in a release job. What it shows is the shape: CI's unit job skipped commits that changed files its own test
-project covers.
+It's a small one. The files are release tooling, not product code, and the specs may run somewhere else, on a
+developer's machine or in a release job. Still, the unit job in CI skipped commits that changed files in its own test
+project.
 
 ### immich: end-to-end jobs gated on half of what they test (read from config)
 
@@ -110,20 +110,20 @@ server
 ([L621–L625](https://github.com/immich-app/immich/blob/a703878dd77033f004c065951ab13622e35190bf/.github/workflows/test.yml#L621-L625)):
 38 commits matched the server filter and neither the web nor the end-to-end filter, so it didn't run.
 
-A fair reading is that immich chose speed here, and that may be the right call. The trouble is that the choice is
-invisible: the config doesn't say the end-to-end tests skip half the code they exercise, and nothing would tell a
-maintainer who didn't already know. Some projects get fast pull requests with less risk: paperless-ngx filters pull
-requests and runs everything on every push to its main branches.
+immich may have chosen speed here on purpose, and that may be the right call. But the config doesn't say the end-to-end
+tests skip half the code they exercise, and nothing would tell a maintainer who didn't already know. Some projects get
+fast pull requests with less risk. paperless-ngx filters pull requests and runs everything on every push to its main
+branches.
 
 ## A filter can't tell you what it misses
 
-That's the common weakness. A path filter is a list of what someone remembered a job reads. When it's wrong, the job
-skips and the check is green, and nothing in CI says a skip happened for a reason nobody intended.
+A path filter is a list of what someone remembered a job reads. When it's wrong, the job skips, the check is green, and
+nothing in CI says the skip was a mistake.
 
 cigen keeps the list on the job and makes it something you can check:
 
-- **A job's inputs sit on the job.** There's no separate filter job, output names or `if:` per job to keep in step: you
-  list what the job reads, and the generated workflow works out which jobs a change needs.
+- **A job's inputs sit on the job.** You list what the job reads, and the generated workflow works out which jobs a
+  change needs. There's no filter job, set of output names or per-job `if:` to keep in step.
 - **cigen adds the inputs people forget.** Every job's hash covers the lockfiles and toolchain pins in the project root,
   the files its steps name (a script it runs, a local action), and the job's own definition
   ([derived inputs](/docs/inputs/#derived-inputs)). Modules such as `node`, `ruby` and `rust` set up the toolchain and
@@ -173,7 +173,8 @@ sidekiq/sidekiq, sveltejs/svelte, tokio-rs/axum, typst/typst, vuejs/core.
 
 A script parsed every GitHub Actions workflow triggered by `push`, `pull_request`, `pull_request_target` or
 `merge_group`, with the local actions and reusable workflows its jobs call. A project is a gate when a job works out
-what changed and another job's or step's `if:` reads its output, then commit tags, build tool, `paths:`, nothing. We
+what changed and another job's or step's `if:` reads its output. Otherwise it goes in the first of these that fits:
+commit tags, build tool, `paths:`, nothing. We
 read the matches by hand and changed 11: four in-job matches that weren't skipping CI work (a changeset check, a publish
 job, a pull request content guard, a backport bot), four in-job skips that were, medusa's docs generator, and lemmy and
 zammad, whose tests run on Woodpecker and GitLab CI. A gate in another repository's action is caught only when its name
