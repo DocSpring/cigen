@@ -417,7 +417,8 @@ changed therefore runs three times: on the pull request, in the queue, and on `m
   build makes the tests that use its artifact run. Today's hash does this too (PR #30).
 - **Skips are closed under `needs`.** A job is skipped only if every job that needs it is skipped too, because a
   skipped job leaves no outputs or artifacts behind. A job listed in another's `after:` (an order-only dependency
-  that consumes nothing) is the one exception: see "Order-only dependencies" below.
+  that consumes nothing) is one exception: see "Order-only dependencies" below. A producer whose outputs are saved
+  with its pass will be the other: see "Restoring a skipped producer's outputs".
 - **The job checks the plan.** It recomputes its hash before its own steps and records under its own hash. A
   difference from the planner's hash is a warning annotation (a cigen bug), never a failure. mockci asserts it never
   happens.
@@ -425,6 +426,44 @@ changed therefore runs three times: on the pull request, in the queue, and on `m
   succeeded. It never records when cancelled, and never under the triggers above.
 - **Doubt runs.** Store down, a slow store, garbage, a planner error, or a plan whose output is missing all mean the job
   runs. A skip needs an exact key match on a record the run's scope may trust.
+
+### Restoring a skipped producer's outputs
+
+Skips are closed under `needs` because a skipped job leaves nothing behind: when a job that downloads another job's
+output must run, the job that makes it runs too, only to rebuild it. Outreach replays show this is the largest cap on
+skipping after Windows (in one Python project, 11.7% of job runs skip today and 28.9% would if a skipped producer's
+outputs could be restored; two other large projects have the same shape). DocSpring's generator already restores
+them, and cigen builds the same design on each provider's own cache, never a cache service of ours.
+
+- **The config.** A producer names what its dependents use with `artifacts:` (paths, as globs are matched today). The
+  key is accepted now and generates nothing; once this is built it means "saved with the pass, restored where a
+  dependent runs". `retention` is refused while the outputs live in the pass's own record (below): they expire with it.
+- **One record (the default).** The producer's pass and its outputs are one store entry. On GitHub that's one
+  `actions/cache` entry holding the pass marker and the output paths, saved by the record step after every other step
+  succeeded. The planner's lookup stays lookup-only (nothing is downloaded), so a hit means the outputs are there
+  too, and an evicted entry takes both: the producer runs again on its own. GitHub evicts per entry (least recently
+  used past the repository's limit, or unused for 7 days), which is why the outputs can't sit in an entry of their
+  own beside the pass: two entries of the same age can be evicted apart.
+- **A rerun refreshes both.** Cache keys are immutable, so the key gains a suffix per save (the run's id and attempt,
+  as DocSpring's `{{ epoch }}` does), and the lookup matches the newest entry for the hash by prefix. A rerun saves a
+  fresh copy with a fresh pass, so neither ages past the other. The planner hands each running dependent the exact
+  key it matched (`cache-matched-key`), so the dependent restores that entry whatever runner it's on, rather than
+  building a key from its own `runner.os`.
+- **The restore fails closed.** Where a dependent runs and its producer skipped, a step before the dependent's own
+  restores the producer's entry and checks every output path exists. A miss fails the job with an error naming the
+  producer, its hash, the missing output and the likely cause (evicted after the plan looked it up, or recorded
+  without it), and the fix ("Re-run all jobs", or a manual run with `cigen_force`; on CircleCI a commit flag with
+  `effect: rerun`): never a silent rebuild or an empty directory. The producer's record step checks its outputs exist
+  before saving, so a pass is never recorded without them.
+- **Two stores** (passes in an HTTP store or S3, outputs in the provider's cache): the pass must expire no later than
+  its outputs, preferably a little earlier, and validate refuses a config whose output store keeps entries for less
+  time than its pass store. Until that check exists, `artifacts:` with a pass store is a config error.
+- **CircleCI** follows on the same rules: `save_cache` keys are immutable too, and `restore_cache` already matches the
+  newest key by prefix. A dependent in the continued pipeline restores the producer's entry into its workspace paths.
+- **Replay** models it, so a producer whose dependents only take its `artifacts:` can skip in the count.
+
+Tests (as for every skip change): evict the producer's entry and assert the producer runs; store an entry without one
+output and assert the dependent fails with the message; change an input and assert the producer runs.
 
 ### Order-only dependencies (`after`)
 
@@ -1473,12 +1512,14 @@ Next, in this order of weight (the pillars in "What cigen is"):
    never here.
 2. **Other complex projects.** Convert large public projects' CI (monorepos, matrices, several languages) and measure
    the config saved, alongside the minutes. A module that's missing (Python, #310) comes before more skipping work.
-3. **Fast defaults.** Efficient checkouts for every generated job; the self-hosted runner local clone (module plus
+3. **Restoring a skipped producer's outputs**, on GitHub's cache first: the largest cap on skipping after Windows. See
+   "Restoring a skipped producer's outputs" for the design.
+4. **Fast defaults.** Efficient checkouts for every generated job; the self-hosted runner local clone (module plus
    guide); module caches reviewed against current best practice.
-4. **`cigen analyze`**, the best-practices linter: the community rule set (detections and the changes an agent
+5. **`cigen analyze`**, the best-practices linter: the community rule set (detections and the changes an agent
    applies, as data, with a contribution guide), JSON output an agent acts on, and a scheduled CI job that updates
    cigen and reports new suggestions.
-5. **Skipping correctness** stays a standing rule, not a roadmap item: every hash or skip change needs a test that
+6. **Skipping correctness** stays a standing rule, not a roadmap item: every hash or skip change needs a test that
    changes an input and asserts the job runs.
 
 ## Provider-neutral triggers (#36)
@@ -1500,7 +1541,7 @@ fails the pipeline, which runs nothing rather than skipping). Next:
 ## Not building
 
 Runners or compute (cigen configures self-hosted runners' checkouts, but doesn't run machines), a cache service of our
-own (modules configure existing caches), test selection inside a job, test analytics, flaky-test tracking, merge
+own (modules configure existing caches, and a skipped producer's outputs go in the provider's own cache), test selection inside a job, test analytics, flaky-test tracking, merge
 queues, local CI runners, or a CI platform of our own.
 
 ## DocSpring
