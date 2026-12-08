@@ -22,7 +22,13 @@ fn deleting_what_a_confined_find_finds_is_read() {
         "find . -name tmp -exec rm -f {} +",
         "find -P a/b c '(' -name x -o -iname y ')' -exec rm {} +",
         "find examples -mindepth 1 -maxdepth 1 -type d ! -name web -print0 | xargs -0 rm -rf --",
-        "find examples -type f -print | xargs -r rm -f",
+        "find examples -type f -print0 | xargs -0r rm -f",
+        // A quoted pattern, `-delete`, `\;`, and a pattern that's a runner's name.
+        "find . -name '*.pyc' -delete",
+        "find . -name '*.pyc' -exec rm -f {} +",
+        "find . -path './.git*' -exec rm -rf {} +",
+        "find . -type f -name '*.tmp' -print0 | xargs -0 -r rm -f",
+        "find . -name xargs -exec rm {} \\;",
         "env find tools -exec rm -rf {} +",
         // `{}` is a word bash leaves as it is.
         "echo {}",
@@ -59,6 +65,14 @@ fn any_other_find_or_xargs_stays_refused() {
         "find tools -print0 | xargs -0 rm -rf x",
         "find tools -print0 | xargs -0 -I F rm F",
         "xargs rm < list",
+        // `xargs rm` after anything but one simple `find` printing NUL-separated paths.
+        "{ find . -print0 ; cat list; } | xargs -0 rm -rf",
+        "{ find . -print0 ; sh tools/x.sh; } | xargs -0 rm",
+        "find() { cat list; }; find examples -print0 | xargs -0 rm -rf",
+        "find examples -print0 2>&1 | xargs -0 rm -rf",
+        "find examples -print | xargs rm -rf",
+        "find examples -print0 | xargs rm -rf",
+        "find examples -print | xargs -0 rm -rf",
     ] {
         let got = refused(text).unwrap_or_else(|| panic!("{text} was read: {:?}", moves(text)));
         assert!(
@@ -69,4 +83,8 @@ fn any_other_find_or_xargs_stays_refused() {
     // `{}` inside a word is still a brace expansion, and PowerShell's is a script block.
     refused_because("echo a{}b", "a brace expansion");
     refused_because("echo {}x", "a brace expansion");
+    // An unquoted glob is the shell's to expand, and `\;` inside a word is still an escape.
+    refused_because("find . -name *.pyc -delete", "a value cigen can't see");
+    refused_because("echo a\\;b", "a backslash escape");
+    refused_because("echo \\;x", "a backslash escape");
 }

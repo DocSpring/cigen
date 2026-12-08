@@ -41,6 +41,7 @@ const PRIMARIES: &[(&str, bool)] = &[
     ("-depth", false),
     ("-print", false),
     ("-print0", false),
+    ("-delete", false),
     ("!", false),
     ("-not", false),
     ("-a", false),
@@ -86,17 +87,39 @@ pub(super) fn confined_find(args: &[Word]) -> bool {
     true
 }
 
-/// Whether `xargs` with `args` is `xargs [-0] [-r] rm` with [`RM_OPTIONS`] and nothing else, so
-/// it deletes only the paths it reads.
+/// Whether `xargs` with `args` is `xargs -0 [-r] rm` (`-0r` too) with [`RM_OPTIONS`] and nothing
+/// else, so it deletes only the NUL-separated paths it reads: without `-0`, a path with a space
+/// would split into two.
 pub(super) fn xargs_removes(args: &[Word]) -> bool {
     let mut texts = args.iter().map(|word| word.text.as_str());
+    let mut nul = false;
     loop {
         match texts.next() {
-            Some("-0" | "-r") => {}
-            Some("rm") => return texts.all(|text| RM_OPTIONS.contains(&text)),
+            Some("-0" | "-0r" | "-r0") => nul = true,
+            Some("-r") => {}
+            Some("rm") => return nul && texts.all(|text| RM_OPTIONS.contains(&text)),
             _ => return false,
         }
     }
+}
+
+/// The primaries whose value is a pattern `find` matches names against, never a file it reads
+/// or a program it runs.
+const PATTERNS: &[&str] = &["-name", "-iname", "-path", "-ipath"];
+
+/// Whether `args[index]` is the pattern of a [`PATTERNS`] primary, quoted so the shell leaves
+/// its glob alone (`-name '*.pyc'`), with nothing that expands.
+pub(super) fn quoted_pattern(args: &[Word], index: usize) -> bool {
+    let word = &args[index];
+    index > 0
+        && PATTERNS.contains(&args[index - 1].text.as_str())
+        && word.expansions.is_empty()
+        && !word.globs
+}
+
+/// Whether a confined `find` with `args` prints NUL-separated paths, for `xargs -0`.
+pub(super) fn prints_nul(args: &[Word]) -> bool {
+    args.iter().any(|word| word.text == "-print0")
 }
 
 /// The words `rm [options] {} +` takes after `-exec`, its terminator included. None for any

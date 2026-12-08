@@ -9,9 +9,10 @@ use support::fixture_repo::FixtureRepo;
 const FIND: &str = "find examples -mindepth 1 -maxdepth 1 -type d ! -name ${{ matrix.example }}";
 
 /// Each form the strict reader accepts.
-fn forms() -> [String; 3] {
+fn forms() -> [String; 4] {
     [
         format!("{FIND} -exec rm -rf -- {{}} +"),
+        format!("{FIND} -name '[a-z]*' -exec rm -rf {{}} +"),
         format!("{FIND} -execdir rm -r '{{}}' ';'"),
         format!("{FIND} -print0 | xargs -0 rm -rf --"),
     ]

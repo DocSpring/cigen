@@ -33,6 +33,7 @@ impl Lexer<'_> {
             assignment: false,
             split: false,
             expansions: Vec::new(),
+            globs: false,
         };
         if operator.ends_with('&') && descriptor {
             self.index += 1;

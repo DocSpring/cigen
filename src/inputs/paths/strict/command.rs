@@ -1,6 +1,7 @@
 //! One command for the strict grammar: an `if`, a subshell, or a simple command.
 
 use super::checks::{REFUSED, check_set, check_words};
+use super::deletes;
 use super::env_files;
 use super::expansions;
 use super::lex::Word;
@@ -264,12 +265,14 @@ impl Parser<'_> {
         };
         // A value cigen doesn't see may name a script wherever it stands, except in a command
         // that runs nothing (`expansions`).
-        let unseen = words[first..]
+        // A confined `find`'s quoted pattern (`-name '*.pyc'`) names no script (#478 review).
+        let patterns = name == "find" && deletes::confined_find(rest);
+        let unseen = words[first..].iter().enumerate().any(|(index, word)| {
+            expansions::unseen(word, &rooted)
+                && !(patterns && index > 0 && deletes::quoted_pattern(rest, index - 1))
+        }) || redirects
             .iter()
-            .any(|word| expansions::unseen(word, &rooted))
-            || redirects
-                .iter()
-                .any(|r| r.reads && expansions::unseen(&r.target, &rooted));
+            .any(|r| r.reads && expansions::unseen(&r.target, &rooted));
         if unseen && !allowed && !expansions::runs_nothing(&name) {
             return Err(("a value cigen can't see where it may name a script", at));
         }

@@ -265,20 +265,25 @@ impl Parser<'_> {
         self.rest_of_pipeline(start)
     }
 
-    /// Whether the command in `tokens[start..self.index]` is a `find` that keeps inside where
-    /// it starts (`deletes::confined_find`), so a `xargs rm` after it deletes only there.
+    /// Whether `tokens[start..self.index]` is one simple command, `find` (the program, not a
+    /// function of that name) keeping inside where it starts (`deletes::confined_find`) and
+    /// printing NUL-separated paths, so a `xargs -0 rm` after it deletes only there. A group,
+    /// a redirection (`2>&1` would hand on its messages) or anything else isn't.
     fn confined_find_from(&self, start: usize) -> bool {
-        let words: Vec<_> = self.tokens[start..self.index.min(self.tokens.len())]
-            .iter()
-            .filter_map(|token| match &token.kind {
-                Kind::Word(word) => Some(word.clone()),
-                _ => None,
-            })
-            .collect();
-        words
-            .first()
-            .is_some_and(|word| word.literal && word.text == "find")
+        let mut words = Vec::new();
+        for token in &self.tokens[start..self.index.min(self.tokens.len())] {
+            match &token.kind {
+                Kind::Word(word) => words.push(word.clone()),
+                _ => return false,
+            }
+        }
+        let function = self.functions.iter().any(|(name, ..)| name == "find");
+        !function
+            && words
+                .first()
+                .is_some_and(|word| word.literal && !word.assignment && word.text == "find")
             && deletes::confined_find(&words[1..])
+            && deletes::prints_nul(&words[1..])
     }
 
     fn rest_of_pipeline(&mut self, mut start: usize) -> Result<(), Refusal> {

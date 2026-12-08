@@ -461,22 +461,29 @@ file an inline `python -c` or `awk` program opens), list it.
   `bash -c -x '…'`) that holds quotes, a backslash, a glob or braces, which can build a path cigen doesn't see
   (`sh -c "sh tools/run_''me.sh"`).
 - Deleting what `find` finds is read (unreleased, on main): `find … -exec rm -rf -- {} +` (or `-execdir`, `'{}'`,
-  `';'`), and `find … -print0 | xargs -0 rm -rf --` straight after the `find`. `rm` runs nothing it's given, and
-  deleting can't add a read: the job reads what it would have, or less. So a step that prunes the checkout before an
-  install still lets the job skip:
+  `';'`, `\;`), `find … -delete`, and `find … -print0 | xargs -0 rm -rf --` straight after the `find`. Neither `rm` nor
+  `find` runs anything it's given, so these can't start a script, the same as a plain `rm`, which was read already. So
+  a step that prunes the checkout before an install still lets the job skip:
 
   ```yaml
   # fragment
   - run: find examples -mindepth 1 -maxdepth 1 -type d ! -name ${{ matrix.example }} -exec rm -rf -- {} +
   ```
 
-  Only one shape is read, whose targets stay inside where `find` starts: plain relative paths without `..`, nothing
-  followed through a symlink (`-L`, `-H` and `-follow` are refused), tests that pick by name, path, type or depth
-  (`-name`, `-iname`, `-path`, `-ipath`, `-type`, `-mindepth`, `-maxdepth`, `-empty`, `-prune`, `-depth`, with `!`,
-  `-o` and quoted parentheses), and `rm` with only its delete options and `{}` as its last word before `+` or `;`
-  (`\;` is a backslash escape, so write `';'`). Any other `find -exec`, or an `xargs rm` after anything but such a
-  `find`, still makes the job always run. A lone `{}` is a plain word, as bash reads it; inside a word (`a{}b`) it's
-  still a brace expansion.
+  Only one shape is read, whose targets stay inside the directory `find` starts from (relative to where the step is,
+  which isn't always the project): plain relative paths without `..`, nothing followed through a symlink (`-L`, `-H`
+  and `-follow` are refused), tests that pick by name, path, type or depth (`-name`, `-iname`, `-path`, `-ipath`,
+  `-type`, `-mindepth`, `-maxdepth`, `-empty`, `-prune`, `-depth`, with `!`, `-o` and quoted parentheses), and `rm`
+  with only its delete options and `{}` as its last word before `+` or `;`. A pattern after `-name`, `-iname`, `-path`
+  or `-ipath` may be a quoted glob (`-name '*.pyc'`); an unquoted one is the shell's to expand, so it's refused.
+  `xargs` must be `xargs -0 [-r] rm` straight after one plain `find … -print0`: not a `{ }` group, a function named
+  `find`, or a redirection. Any other `find -exec` or `xargs rm` still makes the job always run. A lone `{}` is a plain
+  word, as bash reads it; inside a word (`a{}b`) it's still a brace expansion.
+
+  The hash is taken before any of the job's steps run, so a delete can't hide a change from it. A delete can still
+  widen what a later tool reads: removing `.eslintignore`, `.dockerignore` or a `tsconfig.json` with `exclude` makes
+  that tool read files it skipped before. If a step deletes such a file, list what the tool then reads in the job's
+  `inputs`.
 
 - What a pipe carries is text cigen doesn't see, and a command may run it (`echo $S | xargs sh`,
   `printf tools/%s.sh check | xargs -n1 sh`, `curl -sSf https://example.com/install.sh | sh`). So after a `|` only a

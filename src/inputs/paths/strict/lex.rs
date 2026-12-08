@@ -45,6 +45,8 @@ pub(super) struct Word {
     /// Where in `text` each expansion stands, as written (`$D`, `${D}`, `$(…)`); a `$` quoted
     /// or escaped to be literal isn't one.
     pub expansions: Vec<std::ops::Range<usize>>,
+    /// It holds an unquoted `*`, `?`, `[` or `]`, which the shell may expand.
+    pub globs: bool,
 }
 
 /// Characters a literal word may hold unquoted. A `!` is plain text in a script (`!=`): history
@@ -189,6 +191,7 @@ impl Lexer<'_> {
         let mut expands = false;
         let mut expansions = Vec::new();
         let mut split = false;
+        let mut globs = false;
         // The length of the start of the word that's plain, unquoted characters
         let mut plain = None;
         // `~+` is the current directory, `~-` the last one and `~name` a user's home: none of
@@ -212,12 +215,21 @@ impl Lexer<'_> {
                 }
                 '*' | '?' | '[' | ']' => {
                     literal = false;
+                    globs = true;
                     text.push(c);
                     self.index += 1;
                 }
                 '\\' if self.windows => {
                     text.push('/');
                     self.index += 1;
+                }
+                // A lone `\;` is the word `;`: `find`'s `-exec … \;` (#478 review).
+                '\\' if text.is_empty()
+                    && self.peek(1) == Some(';')
+                    && self.peek(2).is_none_or(char::is_whitespace) =>
+                {
+                    text.push(';');
+                    self.index += 2;
                 }
                 '\\' => return Err(("a backslash escape", here)),
                 '\'' => {
@@ -306,6 +318,7 @@ impl Lexer<'_> {
                 assignment,
                 split,
                 expansions,
+                globs,
             }),
             at,
         })

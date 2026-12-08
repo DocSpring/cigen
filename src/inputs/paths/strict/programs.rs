@@ -73,6 +73,10 @@ pub(super) fn check(
     if !expansions::reads_without_running(name) {
         for (index, word) in args.iter().enumerate() {
             let base = word.text.rsplit('/').next().unwrap_or(&word.text);
+            // `find -name xargs` names a file, and runs nothing.
+            if name == "find" && deletes::quoted_pattern(args, index) {
+                continue;
+            }
             if RUNNERS.contains(&base) {
                 check(base, &args[index + 1..], at, unseen, after_find)?;
             }
