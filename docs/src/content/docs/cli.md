@@ -110,6 +110,7 @@ option, a missing argument) isn't JSON: it exits 2 with the usage error on stder
 | `config_not_found`           | No config at the path given, or none in the project                                                                                                                                      |
 | `config_shadowed`            | A config outside the project (`--base-dir`) where the project has its own config at the path the generated `cigen hash` steps read, so CI would hash with that one (unreleased, on main) |
 | `output_not_repository_root` | `generate --output` above the project that isn't the root of the repository it's in, where CI runs the generated steps (unreleased, on main)                                             |
+| `generated_file_owned`       | A file `generate` would write that another config in the same output directory wrote, by its `Source:` header: two configs with a workflow of the same name (unreleased, on main)        |
 | `both_layouts`               | Both a `cigen.yml` and a `.cigen/` directory                                                                                                                                             |
 | `unreadable`                 | A config file or directory that can't be read                                                                                                                                            |
 | `invalid_yaml`               | A file that isn't valid YAML                                                                                                                                                             |
@@ -261,6 +262,12 @@ Several configs can generate into one directory (`cigen generate --config app/.c
 only the repository's root `.github/workflows/`). Each header names its own config (`# Source: app/.cigen`), so each
 config removes only its own workflows, wherever the configs are. A shared script stays while another config's workflow
 is there, since that config may still run it.
+
+Two configs that generate a workflow of the same name into one directory would overwrite each other's file, so
+`generate` refuses (unreleased, on main): `.github/workflows/ci.yml` was generated from `.cigen`, and `app/.cigen`
+would overwrite it (code `generated_file_owned`). Rename the workflow in one of them, or generate one into another
+directory. `generate --check` refuses the same way. A file whose header names a config that's no longer there, because
+you moved or renamed it, is taken over by the config generating it now.
 
 CI runs the generated steps from the output directory, its checkout's root. When that's above the project, every
 generated `cigen hash`, `cigen plan` and `cigen flags` names the project with `--base-dir` (`--base-dir app`), so each

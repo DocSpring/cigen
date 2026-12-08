@@ -41,7 +41,10 @@ What the code does today, checked against the code in December 2026. Where cigen
   directory, through `..` when outside it, both resolved through symlinks (`source`, `src/generated/source.rs`), and decides which files cigen owns (`mark`, `orphans`): a top-level
   `.github/workflows/*.yml|yaml`, `.circleci/config.yml` or `main.yml` whose header names this config (a CRLF
   checkout included), and a file in `.github/cigen/` carrying the scripts' marker line, kept while another config's
-  workflow shares the directory. Orphans are found before anything is written; a rendered path differing only in case
+  workflow shares the directory. Before anything is written, `generate` and `--check` refuse a file they would write
+  whose header names another config that's still on disk (`claimed`, `src/generated/owner.rs`; code
+  `generated_file_owned`, `tests/generate_file_owner.rs`): two configs with a workflow of the same name in one output
+  directory. A header naming a config that's gone (moved or renamed) doesn't stop it. Orphans are found before anything is written; a rendered path differing only in case
   is one only when it's another file on disk (not the same device and inode), and nothing behind a symlinked `.github`, `.github/cigen`, `.github/workflows` or `.circleci`, or a
   symlinked file, is scanned or removed (warning `symlink_not_followed`). `generate` removes each owned file it no
   longer writes (an orphan), then any directory under `.github/cigen/` that left empty, and lists them in `removed`.
