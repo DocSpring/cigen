@@ -138,7 +138,7 @@ A frozen install or the cache needs the lockfile, so without one the module refu
 `cache: false` and no lockfile for the package manager in `path` or a folder above it (`package-lock.json` or
 `npm-shrinkwrap.json` for npm), an install the job runs itself picks the dependencies' versions then, and a new release
 of one changes nothing cigen hashes: a job that passed keeps skipping. `cigen validate` notes each such `path` (code
-`lockfile_missing`), and `cigen explain` notes it beside the lockfile's line (unreleased, on main). Commit the lockfile,
+`lockfile_missing`), and `cigen explain` notes it beside the lockfile's line. Commit the lockfile,
 or rely on a scheduled run (`triggers: schedules`), which runs every job. The note changes no hash.
 
 ## Pinned actions

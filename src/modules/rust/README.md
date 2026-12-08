@@ -69,7 +69,7 @@ Without a `Cargo.lock` in `path` or a folder above it (a library that doesn't co
 versions when the job runs: the newest each requirement in `Cargo.toml` allows. Changing a requirement reruns the job,
 but a dependency's new release changes nothing cigen hashes, so a job that passed keeps skipping while the crates it
 would now build differ. `cigen validate` notes each workspace without a lockfile (code `lockfile_missing`), and
-`cigen explain` notes it beside the `Cargo.lock` line (unreleased, on main). Commit the lockfile, or rely on a scheduled
+`cigen explain` notes it beside the `Cargo.lock` line. Commit the lockfile, or rely on a scheduled
 run (`triggers: schedules`), which runs every job. The note changes no hash.
 
 A toolchain that moves (`stable`, `beta`, `nightly`, or a version without its patch, such as `1.80`), from `toolchain:`
