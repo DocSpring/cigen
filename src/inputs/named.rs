@@ -64,24 +64,24 @@ impl<'a> Named<'a> {
                         // like any other, its `uses:` included.
                         Value::Object(step) if step.contains_key("parallel") => {
                             self.steps(&step["parallel"])?;
-                            self.strings(item);
+                            self.strings(item)?;
                         }
                         Value::Object(step) => {
                             self.action(step)?;
-                            self.strings(item);
+                            self.strings(item)?;
                         }
-                        _ => self.strings(item),
+                        _ => self.strings(item)?,
                     }
                 }
             }
-            other => self.strings(other),
+            other => self.strings(other)?,
         }
         Ok(())
     }
 
     /// Every project file a string in `value` names. A `uses:` counts only as a step's own key
     /// (see [`Named::steps`]), never inside `with:` or `env:`.
-    fn strings(&mut self, value: &Value) {
+    fn strings(&mut self, value: &Value) -> Result<()> {
         match value {
             Value::String(text) => {
                 for word in words(text) {
@@ -92,15 +92,24 @@ impl<'a> Named<'a> {
                     // whether the submodule is checked out or not.
                     if let Some(submodule) = self.submodule_holding(&relative) {
                         self.files.insert(submodule.clone());
-                    } else if self.root.join(&relative).is_file() {
+                    } else if crate::tree::is_file(self.root, Path::new(&relative))? {
                         self.files.insert(relative);
                     }
                 }
             }
-            Value::Array(items) => items.iter().for_each(|item| self.strings(item)),
-            Value::Object(map) => map.values().for_each(|item| self.strings(item)),
+            Value::Array(items) => {
+                for item in items {
+                    self.strings(item)?;
+                }
+            }
+            Value::Object(map) => {
+                for item in map.values() {
+                    self.strings(item)?;
+                }
+            }
             _ => {}
         }
+        Ok(())
     }
 
     /// The submodule `relative` is, or is inside, if any.
@@ -191,7 +200,7 @@ impl<'a> Named<'a> {
     /// when it leaves the project or names the whole repository.
     fn in_repository(&self, rest: &str) -> Option<String> {
         let rest = project_path(rest)?;
-        let project = std::fs::canonicalize(self.root).ok()?;
+        let project = std::fs::canonicalize(self.root).ok()?; // tree: the project root itself
         let relative = self
             .repository()
             .join(rest)
@@ -203,6 +212,7 @@ impl<'a> Named<'a> {
 
     /// The repository holding the project, or the project itself outside git.
     fn repository(&self) -> PathBuf {
+        // tree: the project root itself
         let project = std::fs::canonicalize(self.root).unwrap_or_else(|_| self.root.into());
         crate::git::repository_root(self.root).unwrap_or(project)
     }

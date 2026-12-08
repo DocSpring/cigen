@@ -90,6 +90,50 @@ pub(super) fn hash_config(located: &Located) -> Result<HashConfig, ConfigError> 
     })
 }
 
+/// The project's path from the output directory, `/`-separated, where CI runs the generated
+/// steps: `.` when they're the same folder, or when the output isn't above the project (a
+/// folder to look at, whose files run only once copied to the project).
+pub(super) fn project_from_output(root: &Path, output: &Path) -> String {
+    let (Ok(root), Ok(output)) = (std::fs::canonicalize(root), std::fs::canonicalize(output))
+    else {
+        return ".".to_string();
+    };
+    let parts: Vec<String> = match root.strip_prefix(&output) {
+        Ok(inside) => inside
+            .components()
+            .map(|part| part.as_os_str().to_string_lossy().into_owned())
+            .collect(),
+        Err(_) => Vec::new(),
+    };
+    if parts.is_empty() {
+        ".".to_string()
+    } else {
+        parts.join("/")
+    }
+}
+
+/// The flags of the header's regenerate line, which runs from the output directory. A config in a
+/// folder of the project needs `--base-dir` to keep the project, and is then read inside it, so
+/// it's named by its path from the project; a config in the project's own folder is named by its
+/// path from the output directory. `--output .` when the project isn't the output directory.
+pub(super) fn regenerate_flags(config_file: &str, base_dir: &str) -> anyhow::Result<String> {
+    use cigen::plugin::config_file::config_flag;
+    if base_dir == "." {
+        let flag = config_flag(config_file)?;
+        return Ok(if config_file.contains('/') {
+            format!("{flag} --base-dir .")
+        } else {
+            flag
+        });
+    }
+    let flags = if config_file.contains('/') {
+        format!("{} --base-dir {base_dir}", config_flag(config_file)?)
+    } else {
+        config_flag(&format!("{base_dir}/{config_file}"))?
+    };
+    Ok(format!("{flags} --output ."))
+}
+
 /// Whether the config inside `root` resolves to somewhere outside it, through a link.
 fn links_outside(config: &Path, root: &Path) -> bool {
     match (std::fs::canonicalize(config), std::fs::canonicalize(root)) {

@@ -11,7 +11,10 @@ What the code does today, checked against the code in December 2026. Where cigen
   job the planner didn't plan, it prints a notice with the reason instead (`cant-hash`, `config-didnt-load`, `planner-not-linux`, `case-insensitive-workspace`, `case-unchecked`), `src/commands/unplanned.rs`). Without `--output`, generated files go in the
   project: the folder that holds the config, wherever cigen runs, or `--base-dir` when given (#421, shared with
   `validate` in `src/commands/project.rs`: a relative `--config` is then read inside it, and without `--config` the
-  config is found there); the generated `cigen hash` steps name the config by its path from the project, and a config
+  config is found there); the generated `cigen hash` steps name the config by its path from the project, and the
+  project by its path from the output directory, where CI runs them (`--base-dir`, through the provider request's
+  `base_dir` and `cigen::plugin::config_file::cigen_flags`, for every generated `cigen` command; `.` when the output
+  isn't above the project; #439, `tests/generate_output_project.rs`), and a config
   outside it (or linked from outside) warns that CI's checkout won't have it (`config_outside_base_dir`,
   `tests/generate_base_dir.rs`); an outside config where the project has its own at the path the hash steps read is
   refused (`config_shadowed`: CI would hash the other config's inputs, a false skip), and validate refuses and warns
@@ -21,7 +24,12 @@ What the code does today, checked against the code in December 2026. Where cigen
   writes for, the folder that holds the config, or in `--base-dir` when given (#379, `tests/validate_base_dir.rs`): a
   config kept outside the repository is checked with `--base-dir .`, a relative `--config` is then read inside
   `--base-dir`, and without `--config` the config is found there; a config outside the current directory whose
-  excludes remove nothing gets a `validate_base_dir` hint naming that command; `--format json` prints
+  excludes remove nothing gets a `validate_base_dir` hint naming that command; it warns about a job's include input
+  that matches no file (`input_matches_nothing`, #449, `src/config/unmatched_inputs.rs`,
+  `tests/validate_unmatched_inputs.rs`): a path, with a tracked file of the same name (`**/<name>`) as "did you mean",
+  and a glob only when its fixed folder doesn't exist; a file or folder on disk that git doesn't track yet
+  isn't warned about; only
+  `validate` lists it; `--strict` fails a config that loads with any warning (`valid: false`); `--format json` prints
   `{valid, config, errors: [{code, file, line, path, message, suggestion}]}` on stdout. Every command prints config errors
   the same way (`src/commands/report.rs`); one run with `--format json` (`generate --format json` included) prints a
   failure as `{errors: [...]}` on stdout instead, each with a stable code (`src/config/code.rs`, names pinned by a
@@ -382,7 +390,12 @@ What the code does today, checked against the code in December 2026. Where cigen
     order, and then the job's own settings, before the job is read (`templates/merge.rs`), so it's checked, hashed and
     generated as merged and a template's change reruns exactly the jobs that extend it. `env`, `github`, `circleci`
     and `checkout` merge by key; `image`, `runner_platform`, `always_run` and `skip` are replaced; `inputs`,
-    `services` and `after` are joined (a null or empty map or list adds nothing, so it keeps the templates' entries);
+    `services` and `after` are joined (a null or empty map or list adds nothing, so it keeps the templates' entries;
+    `inputs` written as `{ include, exclude }` on either side joins as that form, the includes and the excludes each in
+    order, `join_inputs`, #436, `tests/job_templates_inputs.rs`; each exclude a template adds is recorded as a
+    `inputs.exclude` origin, and `validate` warns when one removes a file the job's own include, or a group it lists,
+    names, `template_exclude_removes_job_input`, #449, `config/template_excludes.rs`,
+    `tests/validate_template_excludes.rs`);
     `modules` and `artifacts` may be set in one place only. A template with
     `needs`, `matrix`, `steps`, `run_if_flag` or `extends` (one level only), an empty one, an unknown key, a value a job couldn't
     take, and an `extends` naming an undefined template, none, or one twice are `invalid_template` errors; a template
@@ -534,6 +547,27 @@ What the code does today, checked against the code in December 2026. Where cigen
   changes each run the job in mockci; an unrelated commit skips) and `tests/hash_git_objects_edges.rs` (a legacy
   `-crlf` attribute under `core.autocrlf=true`, a same-size edit with its mtime put back under `core.trustctime=false`
   or `core.checkStat=minimal`, files named `"b"` and `src/c<CR>`).
+- **Planning reads through `cigen::tree`** (`src/tree.rs`, fast defaults PR 2a): every question a module or step
+  asks about the project's files in `src/inputs` and `src/modules` (which lockfile, which version file, does the
+  script a step names exist, the files under a local action) answers as CI's checkout would. An ignored file never
+  counts; a tracked file counts with its content from disk; an untracked file git doesn't ignore counts as the disk has
+  it (so before the first commit, every unignored file counts); a skip-worktree file absent from disk is an error.
+  Outside git, or for a path outside the work tree, the disk answers. The repository the project is in answers: a
+  nested `.git` it doesn't track as a gitlink (a stray `git init`, an upstream cloned over a vendored copy) never
+  does, and a file inside one isn't there; a submodule's index answers inside it (the nearest directory above the path
+  with a `.git` that the outer index has as mode 160000). Untracked files are listed one by one (never
+  `--directory`, which prints a directory whose files are all ignored), so the snapshot and per-path answers agree
+  (`tests/untracked_probes.rs` checks both). `files_under` leaves out a tracked file deleted from disk, as hashing
+  does. A local action's escape check walks the tree's files too, following links to directories once each, so an
+  ignored file there counts for nothing. `inputs::derive` opens a snapshot (reusing replay's), so each repository's
+  listing is read once per job; elsewhere it runs one `git ls-files` per path (two for an untracked one). A read that
+  fails (a skip-worktree file, git failing) fails the hash with the error when a module asks, and makes the hash a
+  value used once when a step's text asks; either way the job runs. `tests/tree_reads_only.rs` fails any other disk
+  read there (a `// tree: <why>` comment waives one; only the item a `#[cfg(test)]` gates is skipped); the rust
+  module reads its toolchain file through the tree too. Tests: `tests/tree_api.rs`, `tests/untracked_probes.rs` (an
+  ignored lockfile, toolchain, version file or build output moves nothing, with the directory or its files ignored,
+  or a negated pattern; an untracked, unignored file a step names does; a nested repository; a local action's
+  ignored and deleted files).
 - **Submodules** (`src/hashing/files.rs`): `git ls-files` lists a submodule as one entry, its gitlink, and it hashes
   by the commit the index pins it to (`git ls-files -s`, mode 160000), checked out, empty or gone; nothing inside it
   counts. A listed directory that isn't a gitlink fails with that message. A glob that could match a path inside a
@@ -1684,7 +1718,7 @@ What the code does today, checked against the code in December 2026. Where cigen
    variable the runner sets (`GITHUB_WORKSPACE`, `RUNNER_TEMP`, GitHub's output files), a variable that makes a program
    run another one or load files set to anything but a program by name or a path outside the checkout, or named without
    a value (`strict/wrappers.rs`: programs such as `RUSTC_WRAPPER`, `CC_<target>`, `CARGO_TARGET_<triple>_RUNNER`,
-   paths such as `CARGO_HOME`, `GOENV`, `LD_PRELOAD`, flags such as `RUSTFLAGS` (no `@argfile`), `CFLAGS` (no `-B`),
+   paths such as `CARGO_HOME`, `GOENV`, `LD_PRELOAD`, `APT_CONFIG`, flags such as `RUSTFLAGS` (no `@argfile`), `CFLAGS` (no `-B`),
    `NODE_OPTIONS` and `MAKEFLAGS`, and `GIT_CONFIG_*`), any variable a program can read (`env:`, `$GITHUB_ENV`,
    `export`, `env`, one set for a command: `strict/exports.rs`) set to a script, module or library that may be in the
    checkout, any command but one that runs nothing or a filter, and any command substitution, after a write to

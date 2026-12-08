@@ -60,7 +60,7 @@ impl Refs<'_, '_> {
             }
             Local::Linked(path) => match self.resolve(path, key)? {
                 Some(dir) => {
-                    self.follow(&dir);
+                    self.follow(&dir)?;
                     vec![in_path(&dir, "package.json")]
                 }
                 None => Vec::new(),
@@ -79,7 +79,7 @@ impl Refs<'_, '_> {
             && let Some(path) = candidates.first()
         {
             let path = path.clone();
-            self.follow(&path);
+            self.follow(&path)?;
         }
         let mut tracked = false;
         for path in &candidates {
@@ -102,12 +102,13 @@ impl Refs<'_, '_> {
     }
 
     /// A local package's own manifest, read as strictly as the one that points at it.
-    fn follow(&mut self, path: &str) {
-        if self.state.root.join(path).is_dir() {
+    fn follow(&mut self, path: &str) -> Result<()> {
+        if crate::tree::is_dir(self.state.root, std::path::Path::new(path))? {
             self.state
                 .queue
                 .push((in_path(path, "package.json"), self.strict));
         }
+        Ok(())
     }
 
     /// Every spec in a nested object (npm's `overrides`, pnpm's catalogs).

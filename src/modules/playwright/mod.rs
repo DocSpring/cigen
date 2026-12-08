@@ -112,7 +112,7 @@ fn load(params: &Mapping, context: &Context) -> Result<Box<dyn Module>> {
     let params: Params = parse_params(params)?;
     let path = module_path(&params.path, root)?;
     let package_json = in_path(&path, "package.json");
-    let Ok(text) = std::fs::read_to_string(root.join(&package_json)) else {
+    let Some(text) = crate::tree::read_to_string(root, Path::new(&package_json))? else {
         if let Some(error) = super::in_unchecked_submodule(root, &path) {
             return Err(error);
         }
@@ -146,7 +146,7 @@ fn load(params: &Mapping, context: &Context) -> Result<Box<dyn Module>> {
         );
     }
     check_token("save_branch", &params.save_branch, "/")?;
-    let workspace = workspace_root(root, &path);
+    let workspace = workspace_root(root, &path)?;
     let manager = manager::detect(root, &workspace, None)?.manager;
     let exec = match manager {
         Manager::Npm => "npx --no --",
@@ -167,21 +167,27 @@ fn load(params: &Mapping, context: &Context) -> Result<Box<dyn Module>> {
 /// The folder that says which package manager `path` uses: the nearest one, from `path` up,
 /// whose `package.json` has `packageManager` or that has a lockfile. A workspace member has
 /// neither, so it's the workspace root.
-fn workspace_root(root: &Path, path: &str) -> String {
-    let decides = |dir: &str| {
-        let pinned = std::fs::read_to_string(root.join(in_path(dir, "package.json")))
-            .ok()
+fn workspace_root(root: &Path, path: &str) -> Result<String> {
+    let decides = |dir: &str| -> Result<bool> {
+        let pinned = crate::tree::read_to_string(root, Path::new(&in_path(dir, "package.json")))?
             .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
             .is_some_and(|json| json.get("packageManager").is_some());
-        pinned
-            || [Manager::Npm, Manager::Pnpm, Manager::Yarn]
-                .iter()
-                .any(|manager| root.join(in_path(dir, manager.lockfile())).is_file())
+        if pinned {
+            return Ok(true);
+        }
+        for manager in [Manager::Npm, Manager::Pnpm, Manager::Yarn] {
+            if crate::tree::is_file(root, Path::new(&in_path(dir, manager.lockfile())))? {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     };
-    dirs_up(path)
-        .into_iter()
-        .find(|dir| decides(dir))
-        .unwrap_or_else(|| path.to_string())
+    for dir in dirs_up(path) {
+        if decides(&dir)? {
+            return Ok(dir);
+        }
+    }
+    Ok(path.to_string())
 }
 
 impl Module for Playwright {
