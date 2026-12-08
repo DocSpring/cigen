@@ -14,6 +14,8 @@
 use super::Parser;
 use super::lex::Word;
 
+pub(super) mod targets;
+
 impl Parser<'_> {
     /// Notes the file `word` names (`path`, when cigen can name it) if it's outside the project
     /// and not a device or one of GitHub's files.
@@ -38,12 +40,12 @@ impl Parser<'_> {
         }
     }
 
-    /// Notes the files outside the project among a copy's or an extraction's `args`: when any
-    /// is, every name among them, the sources' too, since the copies take their names.
-    pub(super) fn note_outside_args(&mut self, args: &[Word]) {
-        let named: Vec<(&Word, &str, Option<String>)> = args
-            .iter()
-            .filter_map(|word| Some((word, path_text(&word.text)?)))
+    /// Notes the files outside the project among the `args` of a copy or an extraction by
+    /// `program`: when any is, every name among them, the sources' too, since the copies take
+    /// their names.
+    pub(super) fn note_outside_args(&mut self, program: &str, args: &[Word]) {
+        let named: Vec<(&Word, &str, Option<String>)> = targets::paths(program, args)
+            .into_iter()
             .map(|(word, text)| (word, text, self.named(word, text)))
             .collect();
         let outside = named.iter().any(|(word, _, path)| {
@@ -81,9 +83,10 @@ impl Parser<'_> {
     }
 }
 
-/// The path a copy's or extraction's argument names: the word itself, a long option's value
+/// The path an argument may name, read widely: the word itself, a long option's value
 /// (`--target-directory=/tmp/d`) or a short cluster's from its first `/`, `~` or `$`
-/// (`-rt/tmp/d`, `-C$RUNNER_TEMP/u`). `None` for an option with no path in it.
+/// (`-rt/tmp/d`, `-C$RUNNER_TEMP/u`). `None` for an option with no path in it. Programs
+/// [`targets`] knows read their options exactly instead.
 pub(super) fn path_text(text: &str) -> Option<&str> {
     if text.starts_with("--") {
         // A directory option's value, any other's only when it's a path outside the project

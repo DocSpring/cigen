@@ -88,6 +88,7 @@ reasons! {
     DatabaseRuns => "a database client's option or command that may run a program or write a file (`\\!`, `.shell`, `COPY`, `-o`)",
     RunsWritten => "a file the step wrote, run or read by a command that may run it",
     RunsTemporary => "a script run from a temporary directory (`sh /tmp/d/x.sh`), which an earlier step, a cache or an artifact may have filled with files cigen never saw",
+    NamesRestored => "a path under a temporary directory a cache or an artifact restored (`/tmp/d` from `actions/cache`), which holds files cigen never saw",
     SystemSettings => "a write outside the project, where a program may run or read it in a later step (`/etc/apt/…`, `/usr/local/bin/…`, `~/.bashrc`), of content cigen didn't see or doesn't allow",
     FunctionAfterWrite => "a function called after a write it may run",
     Function => "a function cigen can't read",

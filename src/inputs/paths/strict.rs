@@ -20,6 +20,7 @@ mod lex;
 mod path_var;
 mod patterns;
 mod programs;
+mod restored;
 mod system;
 mod targets;
 mod unwrap;
@@ -38,7 +39,17 @@ use super::moves::{
 use lex::{Kind, Token};
 
 pub(crate) use hints::refusal_hint;
+pub(in crate::inputs) use restored::restored_prefix;
 pub(in crate::inputs) use wrappers::exported_safe as wrapper_safe;
+
+/// What the steps read so far left for the ones after them: the names of files they wrote
+/// outside the project (`carried`), and the temporary directories a cache or an artifact
+/// restored into (`restored`).
+#[derive(Default)]
+pub(in crate::inputs) struct Carried {
+    pub names: Vec<String>,
+    pub restored: Vec<String>,
+}
 
 /// Whether setting the variable `name` may change what a later command runs or where it looks:
 /// `PATH`, a variable `cd` reads (`CDPATH`), one that runs a script at startup (`BASH_ENV`,
@@ -58,17 +69,18 @@ pub(in crate::inputs) fn variable_changes_commands(name: &str) -> bool {
 /// a single [`Move::Unreadable`] saying what the grammar doesn't read.
 #[cfg(test)]
 pub(in crate::inputs) fn strict_moves(text: &str, windows: bool, rules: &Rules) -> Vec<Move> {
-    strict_moves_after(text, windows, rules, &mut Vec::new())
+    strict_moves_after(text, windows, rules, &mut Carried::default())
 }
 
 /// [`strict_moves`] for a step after others in its job: `outside` holds the names of files the
 /// earlier steps wrote outside the project (`/tmp/build.log`), which a command here may not run
-/// or point a program at, and gains the ones this step writes.
+/// or point a program at, and gains the ones this step writes, and the directories a cache or
+/// an artifact restored, which no word here may name.
 pub(in crate::inputs) fn strict_moves_after(
     text: &str,
     windows: bool,
     rules: &Rules,
-    outside: &mut Vec<String>,
+    outside: &mut Carried,
 ) -> Vec<Move> {
     match read(text, windows, rules, outside) {
         Ok(mut moves) => {
@@ -139,7 +151,7 @@ fn read(
     text: &str,
     windows: bool,
     rules: &Rules,
-    outside: &mut Vec<String>,
+    outside: &mut Carried,
 ) -> Result<Vec<Move>, Refusal> {
     let tokens = lex::tokens(text, windows)?;
     if windows {
@@ -153,7 +165,8 @@ fn read(
         windows,
         rules,
         written: Vec::new(),
-        carried: outside.clone(),
+        carried: outside.names.clone(),
+        restored: &outside.restored,
         outside: Vec::new(),
         unseen_write: None,
         functions: Vec::new(),
@@ -168,8 +181,8 @@ fn read(
         return Err((Why::OutOfPlace, parser.at()));
     }
     for name in parser.outside {
-        if !outside.contains(&name) {
-            outside.push(name);
+        if !outside.names.contains(&name) {
+            outside.names.push(name);
         }
     }
     Ok(parser.moves)
@@ -186,6 +199,8 @@ struct Parser<'a> {
     written: Vec<String>,
     /// Files earlier steps of the job wrote outside the project, by name (`carried`)
     carried: Vec<String>,
+    /// Temporary directories a cache or an artifact restored into (`restored`)
+    restored: &'a [String],
     /// Files this step writes outside the project, by name, for the steps after it (`carried`)
     outside: Vec<String>,
     /// A write cigen can't follow (`written`): to a target it can't see, or to a file a program

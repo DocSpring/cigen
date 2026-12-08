@@ -228,6 +228,9 @@ impl Parser<'_> {
         if super::carried::runs_temporary(&name, rest) {
             return Err((Why::RunsTemporary, at));
         }
+        if self.names_restored(&words, &redirects) {
+            return Err((Why::NamesRestored, at));
+        }
         if self.runs_written(&name, &words, &redirects) || self.exports_written(&words, &redirects)
         {
             return Err((Why::RunsWritten, at));

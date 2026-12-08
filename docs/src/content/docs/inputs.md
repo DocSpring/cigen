@@ -434,9 +434,13 @@ file an inline `python -c` or `awk` program opens), list it.
   `pytest --junitxml=/tmp/artifacts/junit.xml` makes the job always run, so write reports to a directory of their own.
   A path through a symbolic link in the checkout that leads out of it makes the job always run, and so does an
   extraction that keeps its members' absolute or `..` paths (`tar -P`, `--absolute-names`, `unzip -:`), wherever it
-  points. Running a script from a temporary directory (`sh /tmp/d/x.sh`, `python3 $RUNNER_TEMP/x.py`) makes the job
-  always run in any step, since an earlier step, a cache or an artifact may have put it there: run it from the
-  project.
+  points. Only an option that names a directory counts as where a copy or extraction writes (`-C./build`,
+  `--target-directory=/tmp/d`), so `rsync --exclude=/node_modules` and `cp --suffix=/x` don't (unreleased, on main).
+  Running a script from a temporary directory as the command or by a shell or interpreter (`sh /tmp/d/x.sh`,
+  `python3 $RUNNER_TEMP/x.py`) makes the job always run in any step. After an `actions/cache` or
+  `actions/download-artifact` step restores into a temporary directory (`path: /tmp/d`), so does any later word naming
+  a path under it, however it runs (`nohup /tmp/d/x`); a restore elsewhere (`~/.cache/d`) isn't checked
+  (unreleased, on main). Run scripts from the project.
   In apt's files that's a few settings such as `Acquire::Retries` (never `DPkg::Post-Invoke` or
   `Dir::Bin::*`), and `deb` lines and mirrors with an `http` or `https` URL whose host is a domain name (no `[…]`
   options, `file:`, `localhost` or address). In daemon.json it's `registry-mirrors`, `log-driver`, `log-opts`, `dns` and
