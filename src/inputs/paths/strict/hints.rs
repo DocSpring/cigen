@@ -74,6 +74,10 @@ impl Why {
                 "Commit the script and name it in the step, instead of writing it and running it there, as in \
                  `sh tools/build.sh`."
             }
+            Why::RunsTemporary => {
+                "Run the script from the project, never a copy of it in a temporary directory: cigen hashes a \
+                 committed script, as in `sh tools/build.sh`."
+            }
             Why::SystemSettings => {
                 "Write system settings with `printf` or `echo` of text written out, piped into `tee` (with `sudo` if \
                  needed) with no other input: cigen reads that text and allows settings that run nothing. Any other \

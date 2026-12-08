@@ -73,6 +73,7 @@ fn refused_line(why: Why) -> (bool, &'static str) {
         Why::ConfigDirectory => (false, "cp a .git/hooks/"),
         Why::DatabaseRuns => (false, "psql -c '\\! sh x'"),
         Why::RunsWritten => (false, "echo x > a.txt; sh a.txt"),
+        Why::RunsTemporary => (false, "sh /tmp/d/x.sh"),
         Why::FunctionAfterWrite => (false, "f() { cat a.txt; }; echo x > a.txt; f"),
         Why::Function => (false, "echo f() { echo; }"),
         Why::FunctionBody => (false, "f() echo x"),

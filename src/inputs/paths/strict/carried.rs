@@ -41,23 +41,20 @@ impl Parser<'_> {
     /// Notes the files outside the project among a copy's or an extraction's `args`: when any
     /// is, every name among them, the sources' too, since the copies take their names.
     pub(super) fn note_outside_args(&mut self, args: &[Word]) {
-        let words: Vec<&Word> = args
+        let named: Vec<(&Word, &str, Option<String>)> = args
             .iter()
-            .filter(|word| !word.text.starts_with('-'))
+            .filter_map(|word| Some((word, path_text(&word.text)?)))
+            .map(|(word, text)| (word, text, self.named(word, text)))
             .collect();
-        let named: Vec<(&Word, Option<String>)> = words
-            .iter()
-            .map(|word| (*word, self.named(word, &word.text)))
-            .collect();
-        let outside = named.iter().any(|(word, path)| {
+        let outside = named.iter().any(|(word, _, path)| {
             !super::written::runner_target(word)
                 && path
                     .as_deref()
                     .is_some_and(|path| path.starts_with(['/', '~', '$']))
         });
         if outside {
-            for (word, _) in named {
-                self.carry(&word.text);
+            for (_, text, _) in named {
+                self.carry(text);
             }
         }
     }
@@ -82,6 +79,79 @@ impl Parser<'_> {
             .any(|r| super::env_files::mentions(&r.target.text))
             && words.iter().any(|word| self.names_written(&word.text))
     }
+}
+
+/// The path a copy's or extraction's argument names: the word itself, a long option's value
+/// (`--target-directory=/tmp/d`) or a short cluster's from its first `/`, `~` or `$`
+/// (`-rt/tmp/d`, `-C$RUNNER_TEMP/u`). `None` for an option with no path in it.
+pub(super) fn path_text(text: &str) -> Option<&str> {
+    if text.starts_with("--") {
+        // A directory option's value, any other's only when it's a path outside the project
+        // (`--exclude=*.tmp` names no file).
+        let (name, value) = text.split_once('=')?;
+        let directory = name.len() > 4
+            && ["--target-directory", "--directory"]
+                .iter()
+                .any(|option| option.starts_with(name));
+        return (directory
+            || value
+                .trim_start_matches(['"', '\''])
+                .starts_with(['/', '~', '$']))
+        .then_some(value);
+    }
+    if text.starts_with('-') {
+        return text.find(['/', '~', '$']).map(|at| &text[at..]);
+    }
+    Some(text)
+}
+
+/// Where a temporary directory starts, in the spellings a step may use for it.
+const TEMPORARY: &[&str] = &[
+    "/tmp/",
+    "/var/tmp/",
+    "/private/tmp/",
+    "/dev/shm/",
+    "$RUNNER_TEMP",
+    "${RUNNER_TEMP}",
+    "$TMPDIR",
+    "${TMPDIR}",
+];
+
+/// Programs whose first argument that isn't an option is a script they run.
+const RUN_SCRIPTS: &[&str] = &[
+    ".", "source", "exec", "python", "python3", "node", "ruby", "perl", "php", "Rscript", "lua",
+];
+
+/// Whether the command `name` with `args` runs a script from a temporary directory: the command
+/// itself, or the script a shell or interpreter runs (`sh /tmp/d/x`, `bash --rcfile=/tmp/r`,
+/// `sudo python3 $RUNNER_TEMP/x.py`). An earlier step, an `actions/cache` or a downloaded
+/// artifact may have filled it from project files cigen can't name, so their edits must move
+/// the hash, and can't.
+pub(super) fn runs_temporary(name: &str, args: &[Word]) -> bool {
+    let temporary = |text: &str| {
+        let text = text.trim_matches(['"', '\'']);
+        text == "/tmp" || TEMPORARY.iter().any(|temp| text.starts_with(temp))
+    };
+    if temporary(name) {
+        return true;
+    }
+    let words: Vec<&str> = std::iter::once(name)
+        .chain(args.iter().map(|word| word.text.as_str()))
+        .collect();
+    let Some(runner) = words.iter().position(|word| {
+        !word.contains('/') && (super::programs::is_shell(word) || RUN_SCRIPTS.contains(word))
+    }) else {
+        return false;
+    };
+    for word in &words[runner + 1..] {
+        if !word.starts_with('-') {
+            return temporary(word);
+        }
+        if path_text(word).is_some_and(temporary) {
+            return true;
+        }
+    }
+    false
 }
 
 /// A path component without the `$` and braces a variable is spelled with (`${RUNNER_TEMP}`).

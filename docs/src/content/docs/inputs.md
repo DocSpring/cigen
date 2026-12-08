@@ -408,9 +408,16 @@ file an inline `python -c` or `awk` program opens), list it.
   (`/tmp/junit.xml`, `cp coverage.xml /tmp/artifacts/`, `tar -C /tmp -x`) and a log or report (the extensions above)
   directly in the home directory (`~/test.log`). On CircleCI, a `persist_to_workspace` root in the home directory
   (`mkdir -p ~/ws && echo x > ~/ws/target`) makes the job always run; a root under `/tmp` (`root: /tmp/ws`) keeps
-  it skipping. A later step of the job that names such a file, or a copy's or extraction's source or directory, other than
-  to read or print it (`sh /tmp/x.log`, `apt-get -c /tmp/x.log`, `echo APT_CONFIG=/tmp/x.log >> "$GITHUB_ENV"`) makes
-  the job always run, and so does a path through a symbolic link in the checkout that leads out of it.
+  it skipping. A later step of the job that names such a file, or a copy's or extraction's source or directory (written
+  alone or in an option, `--target-directory=/tmp/d`), other than to read or print it (`sh /tmp/x.log`,
+  `apt-get -c /tmp/x.log`, `echo APT_CONFIG=/tmp/x.log >> "$GITHUB_ENV"`), makes the job always run. That includes a
+  write into a directory a copy filled: after `cp coverage.xml /tmp/artifacts/`,
+  `pytest --junitxml=/tmp/artifacts/junit.xml` makes the job always run, so write reports to a directory of their own.
+  A path through a symbolic link in the checkout that leads out of it makes the job always run, and so does an
+  extraction that keeps its members' absolute or `..` paths (`tar -P`, `--absolute-names`, `unzip -:`), wherever it
+  points. Running a script from a temporary directory (`sh /tmp/d/x.sh`, `python3 $RUNNER_TEMP/x.py`) makes the job
+  always run in any step, since an earlier step, a cache or an artifact may have put it there: run it from the
+  project.
   In apt's files that's a few settings such as `Acquire::Retries` (never `DPkg::Post-Invoke` or
   `Dir::Bin::*`), and `deb` lines and mirrors with an `http` or `https` URL whose host is a domain name (no `[…]`
   options, `file:`, `localhost` or address). In daemon.json it's `registry-mirrors`, `log-driver`, `log-opts`, `dns` and

@@ -225,11 +225,12 @@ fn a_copy_to_a_temporary_file_then_running_it_is_refused() {
     let repo = fixture_in("", "", "", &steps, "tools/x.log");
     let warning = always_runs_warning(&repo).expect("the job always runs");
     assert!(warning.contains("sh /tmp/x.log"), "{warning}");
-    // Without the copy, nothing the job wrote is run.
+    // Without the copy, nothing the job wrote is read. (Running any script from a temporary
+    // directory is refused since round 4: a cache or an artifact may have filled it.)
     let steps = format!(
         "{}{}",
         block_step("cp tools/x.log out.log"),
-        block_step("sh /tmp/x.log")
+        block_step("grep -c error /tmp/x.log")
     );
     let repo = fixture_in("", "", "", &steps, "tools/x.log");
     assert_eq!(always_runs_warning(&repo), None);

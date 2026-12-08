@@ -112,9 +112,9 @@ impl Parser<'_> {
             || COMPRESSORS.contains(&name)
             || matches!(name, "tar" | "bsdtar" | "gtar");
         let outside = |word: &Word| {
-            let text = word.text.trim_start_matches("--target-directory=");
-            !text.starts_with('-')
-                && self.outside_write(word, self.named(word, text).as_deref(), None)
+            super::carried::path_text(&word.text).is_some_and(|text| {
+                self.outside_write(word, self.named(word, text).as_deref(), None)
+            })
         };
         if copies && args.iter().any(outside) {
             return Err((Why::SystemSettings, at));

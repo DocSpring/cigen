@@ -1740,12 +1740,21 @@ What the code does today, checked against the code in December 2026. Where cigen
    (`~/.bashrc`, `~/.config/**`, `~/.local/bin`, `~/bin`, `~/ws/target`); every other target, one cigen can't name
    included (built from a variable, or a relative path that climbs out of the checkout, `../../../.gitconfig`), is
    refused. Each name written there is carried into the job's later steps (`strict/carried.rs`,
-   `strict_moves_after`), and a copy's or extraction's every argument name with it (the directory's, the sources'),
+   `strict_moves_after`), and a copy's or extraction's every argument name with it (the directory's, the sources'; a
+   directory inside an option word too, `--target-directory=/tmp/d`, `-rt/tmp/d`, `-C/tmp/u`: `carried::path_text`),
    matched as whole path components: a command there that names one other than to read or print it
    (`sh /tmp/x.log`, `cd /tmp && sh x`, `apt-get -c /tmp/x.log`, `APT_CONFIG=/tmp/x.log apt-get`), or a line naming
    one written to `$GITHUB_ENV` or `$GITHUB_PATH`, is refused (`RunsWritten`). A step word that reaches a symbolic
    link in the checkout leading out of it (`tools/x.log -> /etc/apt/apt.conf.d/99x`, or a directory link on the way)
-   makes the job always run (`steps/text.rs`, `link_out_of`). A build tool after such a write in an earlier step is
+   makes the job always run (`steps/text.rs`, `link_out_of`). An extraction that keeps its members' absolute or `..`
+   paths (tar's and bsdtar's `-P`, `--absolute-names`, `--insecure`, unzip's `-:`, 7-Zip's `-spf`) writes wherever
+   they say, so it's refused wherever it points (`writers/options/members.rs`). A script run from a temporary
+   directory, as the command or by a shell or interpreter (`sh /tmp/d/x`, `python3 $RUNNER_TEMP/x.py`,
+   `bash --rcfile=/tmp/r`), is refused in any step (`RunsTemporary`, `carried::runs_temporary`): an earlier step, an
+   `actions/cache` restore or a downloaded artifact may have filled it from project files cigen can't name. A carried
+   directory name refuses a later write into it too (after `cp coverage.xml /tmp/artifacts/`,
+   `pytest --junitxml=/tmp/artifacts/junit.xml`; after `cp x /tmp/`, any later word under `/tmp`): cigen can't tell
+   a program's output option from one it reads. A build tool after such a write in an earlier step is
    not refused, so a committed build file that includes a temporary file an earlier step wrote isn't seen
    (`tests/strict_review410_outside.rs`). A path word holding a backslash
    is hashed both as bash reads it (a character of the name) and as Windows does (a separator), and a whole shell word
@@ -2103,11 +2112,11 @@ What the code does today, checked against the code in December 2026. Where cigen
     `tools/evil.mk`, so editing `tools/evil.mk` doesn't move the hash. (With `cat tools/evil.mk > /tmp/x.log` it does,
     since the step names it.)
 56. **A CircleCI workspace root in the home directory makes its job always run.** A write of content cigen didn't see
-    into a folder of the home directory is refused (`targets::outside_write`), and the strict reader reads one step at
-    a time, so it can't tell a folder the same job's `persist_to_workspace` declares as its root (`root: ~/ws`) from any
-    other. A job that writes its workspace there (`echo x > ~/ws/target`) never skips. A root under `/tmp`
-    (`root: /tmp/ws`) skips, since anything but a dotfile there is written freely and its name carried into later
-    steps.
+    into a folder of the home directory is refused (`targets::outside_write`). The strict reader carries names across a
+    job's `run` steps, but `persist_to_workspace` isn't one, so it can't tell a folder that step declares as its root
+    (`root: ~/ws`) from any other. A job that writes its workspace there (`echo x > ~/ws/target`) never skips. A root
+    under `/tmp` (`root: /tmp/ws`) skips, since anything but a dotfile there is written freely and its name carried into
+    later steps.
 
 ## Next
 

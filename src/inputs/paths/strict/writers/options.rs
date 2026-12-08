@@ -3,6 +3,8 @@
 //! (`-e`), and ssh's and scp's (`-o ProxyCommand=`, `-F`, `-S`). Programs accept a long option
 //! abbreviated (`--to-c`), so a long option must be one of the list in full.
 
+mod members;
+
 use super::Refusal;
 use super::Word;
 use crate::inputs::paths::strict::why::Why;
@@ -132,6 +134,9 @@ const SSH_KEYS: &[&str] = &[
 /// Refuses the options of `program` with `args` that may run a program.
 pub(super) fn check(program: &str, args: &[Word], at: usize) -> Result<(), Refusal> {
     let texts: Vec<&str> = args.iter().map(|word| word.text.as_str()).collect();
+    if members::leave(program, &texts) {
+        return Err((Why::SystemSettings, at));
+    }
     let fine = match program {
         "tar" | "gtar" | "bsdtar" => tar(&texts),
         "rsync" => rsync(&texts),
