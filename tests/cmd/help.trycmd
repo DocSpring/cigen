@@ -97,6 +97,7 @@ Options:
       --durations <FILE>     A JSON file of average minutes per job (`{"test": 12.5}`), to estimate minutes saved
       --no-resolve           Treat floating Rust toolchains (`stable`, `nightly`, `1.80`) as never changing, for replaying offline. By default each resolves as of the commit's date from static.rust-lang.org, as CI resolves it when hashing. Overstates skips
       --assume-fixed-images  Treat image tags (`rust:latest`, `postgres:17`) and actions by tag or branch (`actions/setup-node@v4`) as never changing, for an upper bound. By default a job with one counts as running on every commit: no registry or server keeps where a tag pointed, so replay can't know when it moved. Overstates skips
+      --records <FILE>       Write each commit's result to FILE as a JSON line as soon as it's replayed (the same record as in `--format json`'s `commits`), so a replay that's stopped keeps what it finished
       --commits              List every commit with the jobs it ran and skipped (text output)
       --format <FORMAT>      Output format [default: text] [possible values: text, json]
   -v, --verbose...           Enable verbose output (use -vv for debug output)

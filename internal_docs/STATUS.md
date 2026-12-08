@@ -248,7 +248,7 @@ What the code does today, checked against the code in December 2026. Where cigen
   `--fix` and `--fix-safe` place every fix before writing, apply those that place and report the rest (exit 1); `pin`
   resolves refs as `cigen hash` does. Rules that need history are listed in `skipped_rules`.
   `cigen replay (<from>..<to> | --last N) [--config <path>] [--repo <dir>] [--workflow <name>] [--no-expiry]
-[--no-resolve] [--durations <file>] [--format text|json]` (`src/replay/`) estimates skipping from git history. It checks each
+[--no-resolve] [--durations <file>] [--records <file>] [--format text|json]` (`src/replay/`) estimates skipping from git history. It checks each
   first-parent commit out in a temporary worktree (locked with its pid; hooks off, `GIT_LFS_SKIP_SMUDGE=1`), hashes
   every job with `hashing::hash_job` (modules and `needs` included, as in CI), and counts a run as skipped when the same
   job and hash ran on an earlier commit and its marker hasn't gone 7 days unused (by commit date; a hit refreshes it).
@@ -284,8 +284,11 @@ What the code does today, checked against the code in December 2026. Where cigen
   `windows:ltsc2022`, which cigen reads as a container image. A config with no GitHub provider is refused with
   `--config` and left out per commit (replay models only GitHub workflows). A job it can't hash at a commit counts as ran there and is
   listed with the commit. It assumes every run passed and one push per commit, models no pull requests, and its notes
-  say which way each assumption moves the number. Ctrl-C or SIGTERM stops it between commits and removes the worktree; a
-  worktree left by a killed replay is removed when the next one starts. Each commit is loaded and hashed inside a
+  say which way each assumption moves the number. Progress goes to stderr every 10 commits or 30 s, with the time left
+  at the pace so far, and `--records` writes each commit's `CommitResult` as a JSON line, flushed as it finishes
+  (`src/replay/progress.rs`). Ctrl-C or SIGTERM stops it between commits and removes the worktree; it still reports the
+  commits it finished, with `interrupted`, and exits 130. A worktree left by a killed replay is removed when the next one
+  starts. Each commit is loaded and hashed inside a
   `pathspec::Snapshot` (`src/pathspec/snapshot.rs`, opened after its checkout and dropped before the next), which
   reuses git's listings (`git ls-files` for a pattern, the submodule pins) and holds the one `CaseCheck` that loading
   the config (`CaseCheck::relist`) and hashing (`CaseCheck::current`) both use, so every job and matrix instance at a
@@ -1322,7 +1325,9 @@ What the code does today, checked against the code in December 2026. Where cigen
   in a subdirectory and one in a stage, and on every push when a job it leaves out for its `if:` needs it (one false on
   a push, one it can't tell, either way round, and a matrix instance whose `if:` is false once filled in).
 - `tests/replay_git.rs`: with `GIT_DIR` set, replay still hashes each old commit's own file list; the repository's
-  hooks don't run; a worktree left by a killed replay is removed; SIGTERM stops a replay and removes its worktree.
+  hooks don't run; a worktree left by a killed replay is removed; SIGTERM stops a replay, which removes its worktree, reports the commits it finished (all in
+  `--records`) and exits 130. `tests/replay_progress.rs`: progress every 10 commits on stderr, and records equal to the
+  report's commits.
 - `tests/config_outside_project.rs`: a config outside the project (`--config ../cigen.yml`) checks its modules against
   the project, in `cigen replay` and `cigen hash`; a commit its modules don't fit counts every job as ran.
 - `tests/generated_skip_flow.rs`: the generated workflow gives a skip flow to a job with inputs and to each cigen
