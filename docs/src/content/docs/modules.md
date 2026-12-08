@@ -126,7 +126,7 @@ A lockfile can only be hashed when it's there. Without one (a Rust library that 
 dependencies' versions when the job runs, the newest the manifest allows. A change to the manifest reruns the job, but
 a dependency's new release changes nothing cigen hashes, so a job that passed keeps skipping while the packages it would
 now install differ. `cigen validate` names each missing lockfile once, with the jobs whose modules would read it (code
-`lockfile_missing`), and `cigen explain` gives the same note beside the lockfile's input line (unreleased, on main).
+`lockfile_missing`), and `cigen explain` gives the same note beside the lockfile's input line (from 0.3.0).
 Commit the lockfile, or rely on a [scheduled run](/docs/skipping/#scheduled-runs), which runs every job. The note
 changes no hash and no skip.
 
@@ -152,7 +152,7 @@ architecture, the toolchain and `Cargo.lock`. Its full reference is
 Installs Node and the package manager your project pins (npm, pnpm or Yarn), runs a frozen install, and caches the
 package manager's downloads. Node's version comes from `.nvmrc` or `.node-version`, else `engines.node` in
 `package.json`, and pnpm's or Yarn's from `packageManager` in `package.json`. A project may keep both version files
-when they name the same Node (unreleased, on main); both are hashed, and two that disagree are an error naming the
+when they name the same Node (from 0.3.0); both are hashed, and two that disagree are an error naming the
 file to change:
 
 ```json title="package.json"

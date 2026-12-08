@@ -958,7 +958,7 @@ on an image or action tag too, under `--assume-fixed-images` or `--no-resolve`).
   versions when the job runs, the newest the manifest allows, so a job that passed keeps skipping while the packages it
   would now install differ. A Rust library without `Cargo.lock` is the common case. `cigen validate` names each
   module's missing lockfile and the jobs that use it (code `lockfile_missing`), and `cigen explain` notes it beside the
-  lockfile's input line (unreleased, on main). Commit the lockfile, or rely on a [scheduled run](#scheduled-runs),
+  lockfile's input line (from 0.3.0). Commit the lockfile, or rely on a [scheduled run](#scheduled-runs),
   which runs every job.
 - **Forcing a rerun** means deleting the job's cache entries, such as with
   `gh cache delete --all` or by key prefix `job-skip-`.

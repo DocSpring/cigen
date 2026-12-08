@@ -345,7 +345,7 @@ file an inline `python -c` or `awk` program opens), list it.
   runner cigen can't tell is Windows or not (`runs-on: ${{ matrix.os }}`), a backslash in a path. Write the directory as
   a project path (on GitHub, `${{ github.workspace }}/<path>` too) to let the job skip. A `${{ matrix.<key> }}` isn't
   such an expression where cigen knows each value: each instance of a [`matrix:` job](/docs/jobs/#matrix) is read with
-  its own values, as it runs (unreleased, on main), so `cd ${{ matrix.dir }}` is followed into each instance's directory,
+  its own values, as it runs (from 0.3.0), so `cd ${{ matrix.dir }}` is followed into each instance's directory,
   `cargo +${{ matrix.toolchain }} test` is a literal argument, and only an instance whose own directory can't be placed
   always runs; a GitHub `strategy.matrix` is read once per value when every value is a plain word. This errs towards running: a
   step with no change of directory at all still always runs when the grammar can't read it (`git commit -m "cd fix"`, an
