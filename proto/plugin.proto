@@ -96,6 +96,10 @@ message CigenSchema {
   // Set when the config defines commit flags (`flags:`): the CircleCI setup job reads them with
   // `cigen flags`.
   bool commit_flags = 19;
+  // The project's path from where CI runs the generated steps (the output directory, its
+  // checkout's root), `/`-separated: generated `cigen` commands pass it as `--base-dir`. Empty or
+  // `.` when that's the project itself.
+  string base_dir = 20;
 }
 
 // An S3-compatible bucket of passes (`pass_store: { s3 }`)

@@ -14,7 +14,8 @@ pub(crate) struct HashStep<'a> {
     /// The job's id in the config, which `cigen hash --job` takes (`build/test` for a job
     /// generated as `test`)
     pub config_id: &'a str,
-    /// What `cigen hash` needs to find the config (empty for the default names)
+    /// What `cigen hash` needs to find the config (empty for the default names), and the project
+    /// when it isn't CI's root (`cigen_flags`: ` --base-dir <dir>`)
     pub config_flag: &'a str,
     /// The digest of the job's module expansions when it was generated, so the hash covers the
     /// steps this workflow runs even if a different cigen computes it. A job with modules also
@@ -82,13 +83,19 @@ impl HashStep<'_> {
         for arg in runs_on_args {
             args.push_str(&format!("  {arg} \\\n"));
         }
+        // The project is CI's root unless the flags name another one.
+        let base_dir = if self.config_flag.contains(" --base-dir ") {
+            ""
+        } else {
+            "  --base-dir . \\\n"
+        };
         let script = format!(
             concat!(
                 "set -eu\n",
                 "mkdir -p {state_dir}\n",
                 "cigen hash \\\n",
                 "  --job {config_id}{config_flag} \\\n",
-                "  --base-dir . \\\n",
+                "{base_dir}",
                 "{args}",
                 "  --output job_hash \\\n",
                 "  --cache {file_hashes}\n"
@@ -97,6 +104,7 @@ impl HashStep<'_> {
             file_hashes = crate::state_paths::FILE_HASHES_SH,
             config_id = self.config_id,
             config_flag = self.config_flag,
+            base_dir = base_dir,
             args = args,
         );
 
