@@ -1,7 +1,7 @@
 ### Upgrading
 
-- Every hash changes once, in 0.3.0: files now hash by git object ID (hash format 2), so every recorded pass misses
-  once and every job runs once after the upgrade. The `--cache` file's format moves to version 3, and an older cache
+- Every hash changes once: files now hash by git object ID (hash format 2), so every recorded pass misses once after
+  upgrading, and every job runs once. The `--cache` file's format moves to version 3, and an older cache
   is ignored.
 
 ### Skipping

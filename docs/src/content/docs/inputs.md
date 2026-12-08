@@ -41,8 +41,8 @@ filter's config (Git LFS's, say), though the stored blob stays the same. On GitH
 [checkout check](/docs/skipping/) has passed, cigen reads the IDs from git's index without opening the files. Anywhere
 else (your machine, CircleCI) it runs `git hash-object` on the files on disk, so an edit you haven't staged counts, and
 a clean checkout hashes as CI does. A tracked file a sparse checkout left off the disk hashes by the index's ID. Outside
-a git repository, files hash by their bytes. In 0.2.1 every file hashes by its bytes, so upgrading reruns every job
-once.
+a git repository, files hash by their bytes. Earlier releases hash every file by its bytes, so every recorded pass
+misses once after upgrading.
 
 A symlink counts as a file, as in git, and the hash covers both where it points and what it points at: re-pointing it,
 changing the file it points at, or adding a file under a directory it points at reruns the job, even when the target is
