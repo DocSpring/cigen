@@ -3,9 +3,9 @@
 //! A job with `skip: in_job` that finds its pass skips its steps, so it uploads no artifacts,
 //! however the jobs that need it fare: `actions/download-artifact` in one of them then finds
 //! nothing. Under `skip: planner` the planner runs every job a running planned job needs, so a
-//! planned need never skips under it; but a job the planner leaves out (a GitHub
-//! `strategy.matrix`, a Windows runner...) checks its own pass in the job, as under
-//! `skip: in_job`. Two more cases come from jobs whose `if` decides for themselves: a
+//! planned need never skips under it; but a job the planner leaves out (a GitHub matrix from an
+//! expression, a Windows runner...) checks its own pass in the job, as under `skip: in_job`, and
+//! so does each entry of a GitHub matrix it plans, when the plan runs it. Two more cases come from jobs whose `if` decides for themselves: a
 //! `failure()` or bare `cancelled()` downloader stays out of the plan, so the plan may skip a
 //! job it downloads from; and an `always()` or `!cancelled()` downloader the planner can't plan runs on every commit,
 //! and so does every job it needs. cigen sees only `actions/download-artifact` steps; a download
@@ -33,14 +33,28 @@ pub(crate) fn warnings(
         }
         for need in needs_of(job, jobs) {
             let planned = matches!(unplanned_reason(need, install_job), Ok(None));
-            if !need.skip_flow || planned {
+            // A planned GitHub matrix still checks each entry's pass in the job.
+            let planned_matrix = planned && cigen::planning::runs_github_matrix(need);
+            if !need.skip_flow || (planned && !planned_matrix) {
                 continue;
             }
-            let mut message = format!(
-                "job `{}` downloads artifacts (`actions/download-artifact`), but `{}`, which it needs, checks its own pass in the job and uploads nothing when it skips its steps; let the planner plan `{}` (`skip: planner`, and see `cigen plan` for why it leaves a job out), so it runs `{}` whenever `{}` runs",
-                job.id, need.id, need.id, need.id, job.id
-            );
-            let mut fix_hint = "let the planner plan the job it downloads from".to_string();
+            let (mut message, mut fix_hint) = if planned_matrix {
+                (
+                    format!(
+                        "job `{}` downloads artifacts (`actions/download-artifact`), but `{}`, which it needs, runs GitHub's own matrix, and when the plan runs it each entry checks its own pass in the job and uploads nothing when it skips its steps; give `{}` a cigen `matrix:` instead, whose instances the planner plans as jobs of their own",
+                        job.id, need.id, need.id
+                    ),
+                    "use a cigen `matrix:` for the job it downloads from".to_string(),
+                )
+            } else {
+                (
+                    format!(
+                        "job `{}` downloads artifacts (`actions/download-artifact`), but `{}`, which it needs, checks its own pass in the job and uploads nothing when it skips its steps; let the planner plan `{}` (`skip: planner`, and see `cigen plan` for why it leaves a job out), so it runs `{}` whenever `{}` runs",
+                        job.id, need.id, need.id, need.id, job.id
+                    ),
+                    "let the planner plan the job it downloads from".to_string(),
+                )
+            };
             // A download that may pass on nothing records only when the job it downloads from
             // ran its steps, which a job checking its own pass reads only of its direct needs.
             let direct = job
