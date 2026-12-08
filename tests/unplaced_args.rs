@@ -150,3 +150,82 @@ fn a_number_never_hides_a_directory_option() {
         assert!(never_skips(step).is_some(), "{step} was read");
     }
 }
+
+#[test]
+fn a_number_after_an_option_that_takes_no_count_stays_refused() {
+    // #458's review: each of these runs or reads a file named by the number (`4`).
+    for step in [
+        "sh -x $(nproc)",
+        "sh -x $((2+2))",
+        "sh -e $((1))",
+        "python -u $((2+2))",
+        "perl -n $((2+2))",
+        "make -f $(nproc) test",
+        "make -f$(nproc) test",
+        "make --file=$(nproc) test",
+        "bash --rcfile $(nproc) -c true",
+        "bash --init-file $(nproc) -c true",
+        "bundle exec --gemfile $(nproc) rake",
+        "bundle install --gemfile=$(nproc)",
+        "cargo build --manifest-path $(nproc)",
+        "pytest --rootdir $(nproc)",
+        // A typed `$?` or `$#` isn't a number cigen made: `set --` can set `$#`'s words.
+        "python -u $?",
+        "sh -e $#",
+        "make -j $?",
+    ] {
+        assert!(never_skips(step).is_some(), "{step} was read");
+    }
+}
+
+#[test]
+fn a_number_file_run_by_a_flag_moves_the_hash_when_written_literally() {
+    // The control: written as `4`, the file is hashed, so editing it moves the hash.
+    let config = config("python -u 4");
+    let hash = |text: &str| {
+        job_hash(&[
+            ("cigen.yml", config.as_str()),
+            ("src/lib.rs", "v1\n"),
+            ("tools/check.sh", "echo check\n"),
+            ("4", text),
+        ])
+    };
+    assert_ne!(hash("print(1)\n"), hash("print(2)\n"));
+}
+
+#[test]
+fn whether_a_tracked_file_matches_a_compgen_glob_moves_the_hash() {
+    // #458's review: the file's presence decides whether the next step runs.
+    for step in [
+        "if compgen -G 'tools/skip*' > /dev/null; then exit 0; fi",
+        "compgen -G 'tools/skip*' > /dev/null || echo none",
+    ] {
+        assert_eq!(never_skips(step), None, "{step}");
+        let config = config(step);
+        let base = [
+            ("cigen.yml", config.as_str()),
+            ("src/lib.rs", "v1\n"),
+            ("tools/check.sh", "echo check\n"),
+        ];
+        let mut with = base.to_vec();
+        with.push(("tools/skip-tests", "\n"));
+        assert_ne!(job_hash(&base), job_hash(&with), "{step}");
+    }
+}
+
+#[test]
+fn compgen_other_than_a_written_out_project_glob_stays_refused() {
+    for step in [
+        "compgen -G \"$PATTERN\" > /dev/null",
+        "compgen -G \"$(cat tools/p)\" > /dev/null",
+        "compgen -G $P > /dev/null",
+        "compgen -V CDPATH -G tools",
+        "compgen -G '/tmp/x/*' > /dev/null",
+        "compgen -G '../x/*' > /dev/null",
+        "compgen -G 'tmp/*' -W x",
+        // Unquoted, bash matches it first, and a file name may read as an option.
+        "compgen -G tools/skip* > /dev/null || echo none",
+    ] {
+        assert!(never_skips(step).is_some(), "{step} was read");
+    }
+}

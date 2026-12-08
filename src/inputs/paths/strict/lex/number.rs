@@ -1,12 +1,15 @@
-//! Expansions that are a number, which the grammar reads as `$#` (a number too): the processor
+//! Expansions that are a number, which the grammar reads as `${#}` ([`NUMBER`]): the processor
 //! count (`$(nproc)`) and arithmetic on it and literal numbers (`$(($(nproc) - 1))`). Arithmetic
 //! on anything else is refused: bash evaluates a variable's value in it as an expression, and an
 //! array subscript there runs its command substitutions (`x='a[$(sh run.sh)]'; $((x))`).
-//! A number can't name a script, so it may stand as an option's value (`--jobs N`,
-//! `expansions::number_value`) and in a `$GITHUB_ENV` line (`env_files`).
+//! It may stand as the value of an option that takes a count (`--jobs N`, `-jN`:
+//! `expansions::number_value`) and in a `$GITHUB_ENV` line (`env_files`); anywhere else it may
+//! name a file (`python -u $((2+2))` runs `4`).
 
 /// What a number expansion is read as.
-pub(super) const NUMBER: &str = "$#";
+/// No typed text is read as it (`${#}` is refused as a parameter operator), so a typed `$#` or
+/// `$?` (which `set --` or a status sets) stays apart.
+pub(in crate::inputs::paths::strict) const NUMBER: &str = "${#}";
 
 /// The processor count's spellings.
 const COUNTS: &[&str] = &[

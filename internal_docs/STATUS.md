@@ -1648,9 +1648,12 @@ What the code does today, checked against the code in December 2026. Where cigen
    carry a script's name or text (`echo $S | xargs sh`, so `curl … | sh` always runs: a remote script is an input cigen
    can't hash), an expression or template in single quotes (GitHub and CircleCI put its value in before the shell runs),
    a `~` other than `~/` (`~+`, `~-`, `~name`), a here-string, arithmetic but a number (`strict/lex/number.rs`: arithmetic on literal numbers and `$(nproc)`, read
-   as `$#` and accepted as an option's value, `expansions::number_value`, or in a `$GITHUB_ENV` line; `guard` reads it
-   as `1`), a move in a pipeline, a command word that
-   expands, an expression other than the workspace (a `${{ matrix.<key> }}` whose values cigen knows from
+   as `${#}` and accepted only as the value of an option that takes a count, `-jN`, `-nN`, `-ON` or `--jobs` and the
+   like, never after a shell or interpreter, `expansions::number_value`, or in a `$GITHUB_ENV` line; a typed `$?` or
+   `$#` isn't one; `guard` reads it as `1`), `compgen` but exactly `compgen -G '<glob>'` with the glob quoted and
+   relative to the project (`expansions::lists_files`), whose glob the step walk adds to the job's patterns, so
+   whether a tracked file matches moves the hash (`steps/text.rs`, `compgen_globs`), a move in a pipeline, a command
+   word that expands, an expression other than the workspace (a `${{ matrix.<key> }}` whose values cigen knows from
    `strategy.matrix` is put in first, and the step read once per combination, at most 64: `src/inputs/steps/matrix.rs`;
    one from `fromJSON`, an expression or a key only `include` sets stays), a backslash escape, commands that change how
    later ones run or run other code (`strict/checks.rs`: `eval`, `source`, `alias`, `trap`, `shopt`, `mapfile`, `exec`,

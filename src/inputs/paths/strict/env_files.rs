@@ -105,7 +105,12 @@ fn plain_value(value: &str) -> bool {
     while let Some(c) = rest.chars().next() {
         if c == '$' {
             let after = &rest[1..];
-            // A number (`$#`, `$?`): what the grammar reads arithmetic as (`lex/number.rs`).
+            // A number (`lex/number.rs`), or a typed `$#` or `$?`: a line of `$GITHUB_ENV`
+            // only sets a variable to it.
+            if let Some(after) = after.strip_prefix("{#}") {
+                rest = after;
+                continue;
+            }
             if after.starts_with(['#', '?']) {
                 rest = &after[1..];
                 continue;

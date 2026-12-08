@@ -37,6 +37,7 @@ use super::moves::{
 };
 use lex::{Kind, Token};
 
+pub(in crate::inputs) use expansions::project_glob;
 pub(crate) use hints::refusal_hint;
 pub(in crate::inputs) use lex::numbers_replaced;
 pub(in crate::inputs) use wrappers::exported_safe as wrapper_safe;

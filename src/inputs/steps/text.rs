@@ -4,7 +4,7 @@ use super::parameters::Filled;
 use super::{BACKSLASH, BASH_WITHOUT_ERREXIT, MAX_CDS, Starts, Walk};
 use crate::inputs::paths::{
     Move, Place, Shell, cd_moves, lines_joined, may_change_directory, normalize, pops_a_link,
-    resolve_each, shell_tokens, strict_moves_after, templates_restored, words,
+    project_glob, resolve_each, shell_tokens, strict_moves_after, templates_restored, words,
 };
 use crate::templates;
 use std::collections::BTreeSet;
@@ -166,6 +166,16 @@ impl Walk<'_> {
                 .collect();
             dirs.extend(reached);
         }
+        // A glob `compgen -G` matches: whether a tracked file matches it decides the step.
+        for glob in compgen_globs(&tokens) {
+            for dir in &dirs {
+                let glob = glob.trim_start_matches("./");
+                self.patterns.insert(match dir.as_str() {
+                    "" => glob.to_string(),
+                    dir => format!("{dir}/{glob}"),
+                });
+            }
+        }
         let raw = words(text);
         let shell = tokens.iter().flat_map(|token| words(token));
         // A whole shell word too: a quoted name may hold a space (`"tools/a b.sh"`).
@@ -197,7 +207,7 @@ impl Walk<'_> {
             else {
                 continue;
             };
-            let Some(line) = text.lines().find(|line| line.contains(word)) else {
+            let Some(line) = text.lines().find(|line| holds_word(line, word)) else {
                 continue;
             };
             let line: String = line.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -209,4 +219,22 @@ impl Walk<'_> {
             self.unplaced.insert(format!("{entry} in `{line}`"));
         }
     }
+}
+
+/// Whether `line` holds `word` whole: not as part of a longer name (`$D` in `$DIR`).
+fn holds_word(line: &str, word: &str) -> bool {
+    let name = |c: char| c.is_ascii_alphanumeric() || c == '_';
+    line.match_indices(word).any(|(at, _)| {
+        let after = line[at + word.len()..].chars().next();
+        !(word.ends_with(name) && after.is_some_and(name))
+            && !(word.starts_with(name) && line[..at].chars().next_back().is_some_and(name))
+    })
+}
+
+/// The globs `compgen -G` matches among a script's `tokens`, where they stay in the project.
+fn compgen_globs(tokens: &[String]) -> impl Iterator<Item = &str> {
+    tokens
+        .windows(3)
+        .filter(|three| three[0] == "compgen" && three[1] == "-G" && project_glob(&three[2]))
+        .map(|three| three[2].as_str())
 }

@@ -171,6 +171,7 @@ pub fn derive(config: &CigenConfig, job_id: &str, project_root: &Path) -> Result
         .extend(named.images.into_iter().map(FloatingPin::image));
     let mut files = named.files;
     files.extend(walk.files);
+    derived.patterns.extend(walk.patterns);
     let mut steps: Vec<&crate::schema::Step> = job.steps.iter().collect();
     steps.extend(
         commands

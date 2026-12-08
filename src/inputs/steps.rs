@@ -51,6 +51,9 @@ pub(super) struct Walk<'a> {
     parameters: BTreeMap<String, BTreeSet<String>>,
     /// Project files the steps name.
     pub files: BTreeSet<String>,
+    /// Globs whose matching tracked files decide what a step does (`compgen -G`), relative to
+    /// the root: the job's inputs hash what they match.
+    pub patterns: BTreeSet<String>,
     /// What the steps name that cigen can't place: each word quoted in backticks as written,
     /// or a description.
     pub unplaced: BTreeSet<String>,
@@ -78,6 +81,7 @@ impl<'a> Walk<'a> {
             matrix: BTreeMap::new(),
             parameters: BTreeMap::new(),
             files: BTreeSet::new(),
+            patterns: BTreeSet::new(),
             unplaced: BTreeSet::new(),
             outside_written: Default::default(),
         }
