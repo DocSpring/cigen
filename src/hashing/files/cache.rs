@@ -6,7 +6,6 @@ use std::collections::BTreeMap;
 use std::fs::{self, File};
 use std::io::{BufReader, BufWriter, Write};
 use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 /// File digests kept between runs, keyed by path and checked against the file's
 /// [`Signature`]. A key is the file's absolute path under the checkout's root, not its path
@@ -16,8 +15,9 @@ use std::time::{SystemTime, UNIX_EPOCH};
 ///
 /// A file changed in the same clock tick as it was hashed keeps its mtime, ctime and size, so
 /// its signature can't show the change (#394). So the cache never keeps an entry whose file's
-/// mtime or ctime is within [`RACY_WINDOW_NS`] of the run's start, read from the filesystem's
-/// clock (the mtime of a file made when the cache is loaded): such a file is hashed again next
+/// mtime or ctime is within [`RACY_WINDOW_NS`] of the run's start, read from the filesystems'
+/// own clocks (the mtime of a file made when the cache is loaded, in the cache's directory and
+/// in the checkout's git directory, the earlier of the two): such a file is hashed again next
 /// time, and kept once it has settled. At load, an entry not older than the cache file itself,
 /// by the same window, is dropped too, so one written another way can't be carried forward by
 /// a later save and then trusted.
@@ -26,7 +26,8 @@ pub struct HashCache {
     /// The checkout's root, as `std::fs::canonicalize` gives it.
     root: PathBuf,
     entries: BTreeMap<String, CacheEntry>,
-    /// When this run started, in nanoseconds, by the filesystem's clock.
+    /// When this run started, in nanoseconds: the earlier of the cache's and the checkout's
+    /// filesystem clocks (`clock::run_start`).
     started: u128,
     /// How close to `started` (or, at load, to the cache file's mtime) a file's time may be and
     /// still count as racy.
@@ -88,6 +89,12 @@ impl HashCache {
 
     /// As [`Self::load`], with `window` as the racy window (the tests' is shorter).
     pub(super) fn load_with_window(path: &Path, root: &Path, window: u128) -> Result<Self> {
+        Self::load_skewed(path, root, window, 0)
+    }
+
+    /// As [`Self::load_with_window`], with `skew` nanoseconds added to every time read on the
+    /// cache's filesystem: the tests' way to put its clock ahead of the checkout's.
+    pub(super) fn load_skewed(path: &Path, root: &Path, window: u128, skew: u128) -> Result<Self> {
         let root = fs::canonicalize(root)
             .with_context(|| format!("Failed to resolve {}", root.display()))?;
         let parent = match path.parent() {
@@ -96,16 +103,30 @@ impl HashCache {
         };
         fs::create_dir_all(parent)
             .with_context(|| format!("Failed to create cache directory {}", parent.display()))?;
-        let started = filesystem_now(parent);
+        // The run's start by the filesystems' own clocks: the files' times come from the
+        // checkout's, and the cache file's from the cache's.
+        let cache_now = clock::filesystem_now(parent).map(|now| now + skew);
+        let started = clock::run_start(
+            cache_now,
+            clock::filesystem_now(&clock::checkout_clock_dir(&root)),
+        );
 
         // A cache that can't be read (missing, from an older cigen, of another version, or cut
         // short) is an empty one: every file is hashed again, the safe direction.
-        let mut entries =
-            File::open(path).map_or_else(|_| BTreeMap::new(), |file| read(path, file));
-        let written = fs::metadata(path)
-            .and_then(|metadata| metadata.modified())
-            .map_or(0, nanos);
-        entries.retain(|_, entry| entry.signature.settled(written, window));
+        let (mut entries, written) = match File::open(path) {
+            Ok(file) => {
+                let written = file
+                    .metadata()
+                    .and_then(|metadata| metadata.modified())
+                    .map_or(0, |time| clock::nanos(time) + skew);
+                (read(path, file), written)
+            }
+            Err(_) => (BTreeMap::new(), 0),
+        };
+        // Compared with the earlier of the cache file's mtime and the run's start, so a cache
+        // clock ahead of the checkout's can't make an entry look settled either.
+        let against = written.min(started);
+        entries.retain(|_, entry| entry.signature.settled(against, window));
 
         Ok(Self {
             path: path.to_path_buf(),
@@ -206,26 +227,9 @@ fn read(path: &Path, file: File) -> BTreeMap<String, CacheEntry> {
     }
 }
 
-/// Now by the filesystem's clock in `dir`: the mtime of a file made there, or the wall clock
-/// when that fails.
-fn filesystem_now(dir: &Path) -> u128 {
-    let probe = dir.join(format!(".cigen-clock.{}", std::process::id()));
-    let now = File::create(&probe)
-        .and_then(|file| file.metadata())
-        .and_then(|metadata| metadata.modified())
-        .map_or_else(|_| nanos(SystemTime::now()), nanos);
-    let _ = fs::remove_file(&probe);
-    now
-}
-
-fn nanos(time: SystemTime) -> u128 {
-    time.duration_since(UNIX_EPOCH)
-        .map_or(0, |duration| duration.as_nanos())
-}
-
 /// The file's mtime, and its ctime where the platform has one, in nanoseconds.
 fn times(metadata: &fs::Metadata) -> (u128, Option<u128>) {
-    let modified = metadata.modified().map_or(0, nanos);
+    let modified = metadata.modified().map_or(0, clock::nanos);
     #[cfg(unix)]
     let changed = {
         use std::os::unix::fs::MetadataExt;
@@ -252,5 +256,6 @@ fn signature(metadata: &fs::Metadata) -> Signature {
     }
 }
 
+mod clock;
 #[cfg(test)]
 mod tests;

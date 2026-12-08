@@ -208,3 +208,63 @@ fn a_failed_save_leaves_no_temporary_file() {
         .collect();
     assert_eq!(names, ["cache.json"]);
 }
+
+/// Review of #396, round 2: a writer that puts the mtime back (`rsync -t`, `tar`, `cp -p`,
+/// `touch -d`) leaves an old mtime and a new ctime. The ctime keeps it racy, so it isn't kept.
+#[cfg(unix)]
+#[test]
+fn an_old_mtime_with_a_new_ctime_is_not_kept() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = Path::new("a.txt");
+    let path = dir.path().join(file);
+    fs::write(&path, "aaaa").unwrap();
+    set_modified(&path, SystemTime::now() - Duration::from_secs(60));
+    cached_with(dir.path(), file, RACY_WINDOW_NS);
+    assert_eq!(lookup(dir.path(), file), None);
+}
+
+/// Review of #396, round 2: the cache's filesystem may run ahead of the checkout's (an NFS
+/// home, a 9p or virtiofs checkout). The run's start is the earlier of the two clocks, so a
+/// file the run's checkout just wrote still counts as racy.
+#[test]
+fn a_cache_clock_ahead_of_the_checkouts_doesnt_make_a_new_file_settled() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = Path::new("a.txt");
+    fs::write(dir.path().join(file), "aaaa").unwrap();
+    let mut cache = HashCache::load_skewed(
+        &dir.path().join("cache.json"),
+        dir.path(),
+        RACY_WINDOW_NS,
+        2 * RACY_WINDOW_NS,
+    )
+    .unwrap();
+    let metadata = fs::metadata(dir.path().join(file)).unwrap();
+    cache.store(file, &metadata, &[1, 2, 3]);
+    next_tick();
+    cache.save().unwrap();
+    assert_eq!(lookup(dir.path(), file), None);
+}
+
+/// A checkout's clock is read in its git directory, a worktree's through its `.git` file, so no
+/// probe file appears among the checkout's own.
+#[test]
+fn the_checkouts_clock_is_read_in_its_git_directory() {
+    let dir = tempfile::tempdir().unwrap();
+    assert_eq!(super::clock::checkout_clock_dir(dir.path()), dir.path());
+    let worktree_git = dir.path().join("main/.git/worktrees/w");
+    fs::create_dir_all(&worktree_git).unwrap();
+    fs::create_dir_all(dir.path().join("w")).unwrap();
+    fs::write(
+        dir.path().join("w/.git"),
+        "gitdir: ../main/.git/worktrees/w\n",
+    )
+    .unwrap();
+    assert_eq!(
+        super::clock::checkout_clock_dir(&dir.path().join("w")),
+        dir.path().join("w/../main/.git/worktrees/w")
+    );
+    assert_eq!(
+        super::clock::checkout_clock_dir(&dir.path().join("main")),
+        dir.path().join("main/.git")
+    );
+}

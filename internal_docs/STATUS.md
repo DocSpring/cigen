@@ -699,8 +699,11 @@ What the code does today, checked against the code in December 2026. Where cigen
       checkout's digest to the other's file of the same path, size and mtime (`tests/hash_cache_shared.rs`). An entry
       holds the file's size, nanosecond mtime and, on Unix, ctime and inode. A file changed in the tick it was hashed in
       keeps all of those, so the cache never keeps an entry whose file's mtime or ctime is within a second
-      (`RACY_WINDOW_NS`) of the run's start, read from the filesystem's clock (the mtime of a file made at load), and at
-      load drops an entry not older than the cache file by the same window, so a later save can't carry such an entry
+      (`RACY_WINDOW_NS`) of the run's start, read from the filesystems' own clocks (the mtime of a file made at load in the
+      cache's directory and in the checkout's git directory, the earlier of the two, `cache/clock.rs`: a cache on an
+      NFS or SMB home, or a checkout on 9p or virtiofs, can run seconds apart; neither writable means the wall clock,
+      with a debug note), and at
+      load drops an entry not older than the earlier of the cache file's mtime and the run's start by the same window, so a later save can't carry such an entry
       forward (#394, and the review of #396: a same-size change checked out in the same second kept the old digest 19 of
       20 times; a change in the tick of hashing, 13 of 20; carried forward by another job's save, 18 of 20). The second
       covers a checkout on a filesystem with coarser timestamps than the cache's (whole seconds); one coarser still
