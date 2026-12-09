@@ -4,13 +4,13 @@
 
 use super::super::lex::Word;
 
-/// Whether `name` with `args` downloads, checks out or installs files it names itself.
+/// Whether `name` with `args` downloads, checks out or installs files it names itself. A
+/// subcommand counts wherever it stands, after global options and their values too
+/// (`svn --username u checkout`, `hg -R r pull`, `go -C d mod vendor`, `cargo +nightly vendor`),
+/// so a value spelled like one refuses more than it must, never less.
 pub(in crate::inputs::paths::strict) fn fetches(name: &str, args: &[Word]) -> bool {
     let texts: Vec<&str> = args.iter().map(|word| word.text.as_str()).collect();
-    let plain: Vec<&str> = (texts.iter().copied())
-        .filter(|text| !text.starts_with('-') && !text.contains('='))
-        .take(2)
-        .collect();
+    let has = |words: &[&str]| texts.iter().any(|text| words.contains(text));
     let option = |names: &[&str]| {
         texts.iter().any(|text| {
             names.iter().any(|name| {
@@ -22,24 +22,35 @@ pub(in crate::inputs::paths::strict) fn fetches(name: &str, args: &[Word]) -> bo
             })
         })
     };
-    match (name, plain.as_slice()) {
-        ("gh", ["release" | "run", "download"])
-        | ("gh", ["repo" | "gist", "clone"])
-        | ("gh", ["pr", "checkout"]) => true,
-        ("pip" | "pip3", ["download", ..]) => true,
-        ("pip" | "pip3", ["install", ..]) => option(&["-t", "--target", "--prefix", "--root"]),
-        ("aria2c", _) => true,
-        ("http" | "https" | "xh" | "xhs", _) => option(&["--download", "-d"]),
-        ("curl", _) => option(&["-K", "--config"]),
-        ("svn", ["checkout" | "co" | "export" | "update" | "up", ..]) => true,
-        ("hg", ["clone" | "pull" | "update" | "up", ..]) => true,
-        ("cargo", ["vendor", ..]) => true,
-        ("cargo", ["install", ..]) => option(&["--root"]),
-        ("go", ["get", ..]) | ("go", ["mod", "vendor" | "download" | "tidy"]) => true,
-        ("apt-get" | "apt", ["download" | "source", ..]) => true,
-        ("cmake", _) => option(&["--install"]) && option(&["--prefix"]),
-        ("make" | "gmake", _) => {
-            texts.contains(&"install")
+    // A short option in a cluster (`-qt`, `-sK`).
+    let short = |letter: char| {
+        texts.iter().any(|text| {
+            text.starts_with('-') && !text.starts_with("--") && text[1..].contains(letter)
+        })
+    };
+    match name {
+        "gh" => {
+            (has(&["release", "run"]) && has(&["download"]))
+                || (has(&["repo", "gist"]) && has(&["clone"]))
+                || (has(&["pr"]) && has(&["checkout"]))
+                || (has(&["repo"]) && has(&["fork"]) && option(&["--clone"]))
+        }
+        "pip" | "pip3" => {
+            has(&["download"])
+                || (has(&["install"])
+                    && (short('t') || option(&["--target", "--prefix", "--root"])))
+        }
+        "aria2c" => true,
+        "http" | "https" | "xh" | "xhs" => option(&["--download"]) || short('d'),
+        "curl" => option(&["--config"]) || short('K'),
+        "svn" => has(&["checkout", "co", "export", "update", "up", "switch", "sw"]),
+        "hg" => has(&["clone", "pull", "update", "up"]),
+        "cargo" => has(&["vendor"]) || (has(&["install"]) && option(&["--root"])),
+        "go" => has(&["get"]) || has(&["vendor"]),
+        "apt-get" | "apt" => has(&["download", "source"]),
+        "cmake" => option(&["--install"]) && option(&["--prefix"]),
+        "make" | "gmake" => {
+            texts.iter().any(|text| text.starts_with("install"))
                 && (texts.iter()).any(|text| {
                     ["DESTDIR=", "PREFIX=", "prefix="]
                         .iter()

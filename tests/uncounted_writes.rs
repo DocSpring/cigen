@@ -1,7 +1,7 @@
 //! #512: writes cigen didn't count. A download by release, run or package (`gh release download`,
 //! `pip download`) is a write, a build tool reads a build file an earlier step wrote, and an
 //! artifact from another run or repository is a write cigen can't list. A cache, and an artifact
-//! from this run (a job this one needs, whose hash is in this one's), leave the job skipping.
+//! a job this one needs uploads (whose hash is in this one's), leave the job skipping.
 
 mod support;
 
@@ -18,7 +18,8 @@ fn warning_with(needs: &str, steps: &str) -> Option<String> {
         &format!(
             "provider: github\nworkflows:\n  ci:\n    jobs:\n      build:\n        image: rust:latest\n        \
              inputs: ['src/**']\n        steps:\n          - run:\n              name: Build\n              \
-             command: echo built\n      test:\n        image: rust:latest\n        inputs: ['src/**']\n\
+             command: echo built\n          - uses: actions/upload-artifact@v4\n            with:\n              \
+             name: tools\n              path: dist/tools\n      test:\n        image: rust:latest\n        inputs: ['src/**']\n\
              {needs}        steps:\n{steps}"
         ),
     )
@@ -113,6 +114,19 @@ fn a_download_by_release_run_or_package_is_a_write() {
         "apt-get download jq",
         "cmake --install build --prefix tools",
         "make install DESTDIR=tools",
+        // Clusters, and subcommands after global options (#579's review).
+        "pip install -qt tools example",
+        "pip --cache-dir c download example",
+        "curl -sK tools.curlrc",
+        "svn --username u checkout https://example.com/svn/tools tools",
+        "svn switch https://example.com/svn/tools",
+        "hg --cwd tools pull",
+        "hg -R tools pull",
+        "cargo +nightly vendor tools",
+        "go -C tools mod vendor",
+        "go work vendor",
+        "make install-strip DESTDIR=tools",
+        "gh repo fork o/tools --clone",
     ] {
         let command = format!("                {download}\n                sh tools/check.sh\n");
         assert!(one_step(&command).is_some(), "{download}: no warning");
@@ -132,6 +146,10 @@ fn a_download_by_release_run_or_package_is_a_write() {
         "make install",
         "curl -s https://example.com/x",
         "svn info",
+        // Module downloads go to the module cache, outside the project.
+        "go mod download",
+        "go mod tidy",
+        "gh repo fork o/tools",
     ] {
         let command = format!("                {other}\n                sh tools/check.sh\n");
         assert_eq!(one_step(&command), None, "{other}");
@@ -174,6 +192,19 @@ fn a_fetch_in_an_earlier_step_is_an_unnamed_write() {
         "aria2c -d tools https://example.com/check.sh",
         "svn export https://example.com/svn/t tools",
         "make install DESTDIR=tools",
+        // Clusters, and subcommands after global options (#579's review).
+        "pip install -qt tools example",
+        "pip --cache-dir c download example",
+        "curl -sK tools.curlrc",
+        "svn --username u checkout https://example.com/svn/tools tools",
+        "svn switch https://example.com/svn/tools",
+        "hg --cwd tools pull",
+        "hg -R tools pull",
+        "cargo +nightly vendor tools",
+        "go -C tools mod vendor",
+        "go work vendor",
+        "make install-strip DESTDIR=tools",
+        "gh repo fork o/tools --clone",
     ] {
         let said =
             two_steps(first, "sh tools/check.sh").unwrap_or_else(|| panic!("{first}: no warning"));

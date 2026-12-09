@@ -1,14 +1,17 @@
 ### Skipping
 
 - More writes count before a later step runs something (#512): `gh release download`, `gh run download` and
-  `pip download` write files cigen can't list, and so does `actions/download-artifact` with `run-id`, `repository` or
-  `github-token`, in a job that needs no other, or a third-party downloader (`dawidd6/action-download-artifact`). A
+  `pip download` write files cigen can't list, and so does `actions/download-artifact` with `run-id`, `repository`,
+  `github-token` or `pattern`, with no `name`, by a name no job this one needs uploads, or a third-party downloader
+  (`dawidd6/action-download-artifact`). A
   build tool after an earlier step wrote a file it reads unasked (`make` after a `Makefile`, `go` after a `.go` file,
   `cargo` after a `.rs` file) makes the job always run. A cache restored into the project, and an artifact from a job
   this one needs, leave the job skipping: the docs now say a cache's key is taken as given.
 - More downloads, checkouts and installs count as writes cigen can't list (#512): `gh repo clone`, `gh pr checkout`,
-  `gh gist clone`, `pip install -t`, `aria2c`, `http --download`, `curl -K`, `svn checkout` and `export`, `hg clone`,
-  `cargo vendor`, `cargo install --root`, `go get`, `go mod vendor`, `apt-get download`, `cmake --install --prefix`
-  and `make install DESTDIR=`.
-- Extracting an archive from an artifact this run's needed job uploaded (`path: ./`, then `tar xzf artifacts.tar.gz`)
-  no longer makes the job always run (#512): its files come from a job whose hash is in this one's.
+  `gh gist clone`, `gh repo fork --clone`, `pip install -t`, `aria2c`, `http --download`, `curl -K`, `svn checkout`,
+  `export` and `switch`, `hg clone` and `pull`, `cargo vendor`, `cargo install --root`, `go get`, `go mod vendor`,
+  `go work vendor`, `apt-get download`, `cmake --install --prefix` and `make install DESTDIR=`, after global options
+  too (`hg -R r pull`) and with a short option in a cluster (`pip install -qt`, `curl -sK`).
+- Extracting the archive a needed job uploaded as its artifact (`path: dist/app.tar.gz`, downloaded by that `name:`,
+  then `tar xzf app.tar.gz` from the root) no longer makes the job always run (#512): its files come from a job whose
+  hash is in this one's.

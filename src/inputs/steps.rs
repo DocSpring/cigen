@@ -31,6 +31,7 @@ const BASH_WITHOUT_ERREXIT: Shell = Shell {
 };
 
 mod actions;
+mod artifacts;
 mod conditional;
 mod docker;
 mod env_files;
@@ -45,6 +46,7 @@ mod text;
 mod unvouchable;
 mod value;
 mod vouch;
+pub use artifacts::needed_uploads;
 pub(crate) use matrix::values as github_matrix_values;
 use shells::runner_shell;
 pub use vouch::Vouched;
@@ -70,8 +72,8 @@ pub(super) struct Walk<'a> {
     /// What the steps read so far left for later ones (`Carried`, `strict_moves_after`): files
     /// they wrote, by name, and directories a cache or an artifact restored into.
     outside_written: std::cell::RefCell<super::paths::Carried>,
-    /// Whether the job needs another, so a same-run artifact comes from a job it waits for.
-    needs: bool,
+    /// What the job's needed jobs upload, so a same-run artifact comes from a job it waits for.
+    pub uploads: artifacts::Uploads,
     /// The steps the config vouches for (`vouch`), in the order read.
     pub vouched: Vec<Vouched>,
     /// The entry in `vouched` of the step being read, if it's vouched for.
@@ -116,7 +118,7 @@ impl<'a> Walk<'a> {
             patterns: BTreeSet::new(),
             unplaced: BTreeSet::new(),
             outside_written: Default::default(),
-            needs: false,
+            uploads: artifacts::Uploads::new(),
             vouched: Vec::new(),
             vouch: None,
             command: None,
@@ -160,7 +162,6 @@ impl<'a> Walk<'a> {
             self.rules = Rules::new(Some(working_directory));
         }
         self.matrix = matrix::values(job.github.as_ref());
-        self.needs = !job.needs.is_empty();
         self.resolved_env = (crate::modules::resolved_env(config, job).into_iter())
             .map(|(name, value)| (name.to_string(), value.trim().to_string()))
             .collect();

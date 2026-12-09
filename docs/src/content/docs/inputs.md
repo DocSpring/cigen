@@ -651,20 +651,24 @@ file an inline `python -c` or `awk` program opens), list it.
   in a local composite action, makes the job always run. So does any later command that may run something after a step
   that writes files cigen can't list: a download named by its URL (`wget URL`, `curl -O`), `git clone`, `checkout` or
   `pull`, an extraction, a directory copy, or a name it can't see (`curl -o "$OUT"`), a download, checkout or install
-  whose files its source names (`gh release download`, `gh run download`, `gh repo clone`, `gh pr checkout`,
-  `pip download`, `pip install -t`, `aria2c`, `http --download`, `curl -K`, `svn checkout`, `hg clone`, `cargo vendor`,
-  `cargo install --root`, `go get`, `go mod vendor`, `apt-get download`, `cmake --install --prefix`,
-  `make install DESTDIR=`), or an artifact from another run or repository (below) (unreleased, on main). A build tool
-  after an earlier step wrote a file it reads without being told (`make` after a `Makefile`, `go` after a `.go` file,
-  `cargo` after a `.rs` file) makes the job always run too (unreleased, on main). A file a later step's program reads
-  without naming it isn't seen.
+  whose files its source names (`gh release download`, `gh run download`, `gh repo clone`, `gh repo fork --clone`,
+  `gh pr checkout`, `pip download`, `pip install -t`, `aria2c`, `http --download`, `curl -K`, `svn checkout`,
+  `svn switch`, `hg clone`, `hg pull`, `cargo vendor`, `cargo install --root`, `go get`, `go mod vendor`,
+  `go work vendor`, `apt-get download`, `cmake --install --prefix`, `make install DESTDIR=`; a subcommand counts after
+  global options too, `svn --username u checkout`, and a short option in a cluster, `pip install -qt`), or an artifact
+  no needed job uploads (below) (unreleased, on main). A build tool after an earlier step wrote a file it reads without
+  being told (`make` after a `Makefile`, `go` after a `.go` file, `cargo` after a `.rs` file) makes the job always run
+  too (unreleased, on main). A file a later step's program reads without naming it isn't seen.
 - A cache is taken as given: cigen doesn't check what `actions/cache` restores into the project (`node_modules`,
   `.venv`, `target`), because its key is yours to build from what the job reads, as cigen's own modules build theirs. A
-  key that leaves out a file the cached files depend on can restore stale files into a job that skips. An artifact from
-  this run (`actions/download-artifact` with none of `run-id`, `repository` or `github-token`) comes from a job this one
-  needs, whose hash is in this one's, and so does an archive in it a later step extracts (`path: ./`, then
-  `tar xzf artifacts.tar.gz`); one from elsewhere, or in a job that needs none, is a write cigen can't list, and so is
-  one a third-party action downloads (`dawidd6/action-download-artifact`).
+  key that leaves out a file the cached files depend on can restore stale files into a job that skips. An artifact
+  `actions/download-artifact` downloads by a `name:` that a job this one needs (directly or through other jobs)
+  uploads with `actions/upload-artifact`, with none of `run-id`, `repository`, `github-token` or `pattern`, comes from a
+  job whose hash is in this one's (unreleased, on main). When that upload's `path:` is one archive
+  (`dist/app.tar.gz`), a later `tar` or `unzip` from the project's root that reads only that archive where the download
+  put it (`tar xzf app.tar.gz` after `path: ./`) stays readable. Any other artifact (from another run or repository, by
+  a pattern, with no name, or a name no needed job uploads), any other archive, and one a third-party action downloads
+  (`dawidd6/action-download-artifact`) is a write cigen can't list.
 - A program can still run a script through a variable cigen doesn't list whose value names it without a script's
   extension (`TOOL=tools/check`), or a source file the step writes and then builds. A configuration file one step
   writes and a later step's program reads without naming it isn't seen either (above). A `PATH` directory

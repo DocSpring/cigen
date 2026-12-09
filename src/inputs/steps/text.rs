@@ -113,6 +113,14 @@ impl Walk<'_> {
                 .collect();
             let moves = if script {
                 let mut outside = self.outside_written.borrow_mut();
+                // A same-run artifact's archives are trusted only from the root (#579).
+                let away =
+                    !starts.start.is_empty() || starts.dirs.iter().any(|dir| !dir.is_empty());
+                let artifacts = if away {
+                    std::mem::take(&mut outside.artifacts)
+                } else {
+                    Vec::new()
+                };
                 let moves =
                     strict_moves_after(&normalized, shell.windows, &self.rules, &mut outside)
                         .into_iter()
@@ -123,6 +131,9 @@ impl Walk<'_> {
                             step => step,
                         })
                         .collect::<Vec<_>>();
+                if away {
+                    outside.artifacts = artifacts;
+                }
                 listed.borrow_mut().append(&mut outside.listed);
                 let reads_a_move = moves
                     .iter()

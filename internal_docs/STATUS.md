@@ -2140,15 +2140,20 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
    by its URL, a git work-tree command, an extraction, a directory copy, a name it can't see or a token, a copy found
    inside another command) carries `Carried::unnamed`, after which a later step may run nothing
    (`Why::AfterUnnamedStep`); a local composite action whose `run:` steps name a carried file, or any after an unnamed
-   write, makes the job unhashable (`steps/actions.rs`; `tests/written_across_steps*.rs`). a download, checkout or
-   install whose files its source names (`strict/writers/downloads.rs`: `gh release|run download`, `gh repo|gist
-clone`, `gh pr checkout`, `pip download`, `pip install -t`, aria2c, httpie `--download`, `curl -K`, svn, hg,
-   `cargo vendor|install --root`, `go get|mod vendor`, `apt-get download`, `cmake --install --prefix`, `make install
-DESTDIR=`), a cross-run artifact (`steps/restored.rs`: `run-id`, `repository`, `github-token`, a job with no
-   `needs`, a third-party downloader) and a build tool reading a carried build file (`carried::across::reads_carried`)
-   count too (#512, `tests/uncounted_writes.rs`); a cache restore is taken as given (inputs.md); an extraction of
-   an archive under a same-run artifact's project directory (`Carried::artifacts`) stays named
-   (`carried::across::extracts_artifact`, `tests/artifact_extraction.rs`).
+   write, makes the job unhashable (`steps/actions.rs`; `tests/written_across_steps*.rs`). A download, checkout or
+   install whose files its source names (`strict/writers/downloads.rs`: `gh release|run download`, `gh repo|gist clone`,
+   `gh pr checkout`, `gh repo fork --clone`, `pip download`, `pip install -t`, aria2c, httpie `--download`, `curl -K`,
+   svn, hg, `cargo vendor|install --root`, `go get|mod vendor|work vendor`, `apt-get download`,
+   `cmake --install --prefix`, `make install DESTDIR=`), an artifact no needed job uploads (`steps/restored.rs`:
+   `run-id`, `repository`, `github-token`, `pattern`, no `name`, a name no `actions/upload-artifact` of a job it needs,
+   directly or not, uploads, matching `${{ }}` in the upload's name as any text: `steps/artifacts.rs`; a third-party
+   downloader) and a build tool reading a carried build file (`carried::across::reads_carried`) count too (#512,
+   `tests/uncounted_writes.rs`); a cache restore is taken as given (inputs.md). When the needed upload's `path:` is one
+   archive file, it lands as that file name in the download's directory (`Carried::artifacts`), and a `tar` or `unzip`
+   from the root, before any change of directory, that reads only such archives stays named
+   (`carried::across::extracts_artifact`; every `-f`/`--file`, a cluster that takes another value first refuses, unzip's
+   `-d`/`-P` values skipped: `carried/archives.rs`; `tests/artifact_extraction.rs`, which also checks a change to the
+   needed job's input runs the dependent).
    Outside the project, a copy's or extraction's every argument name is carried (the directory's, the sources'; a
    directory inside an option word too, `--target-directory=/tmp/d`, `-rt/tmp/d`, `-C/tmp/u`), matched as whole path
    components: a command there that names one other than to read or print it (`sh /tmp/x.log`, `cd /tmp && sh x`,

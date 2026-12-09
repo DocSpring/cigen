@@ -7,37 +7,23 @@ use super::super::Parser;
 use super::super::lex::Word;
 
 impl Parser<'_> {
-    /// Whether `name` with `args` extracts an archive under a directory a same-run artifact
-    /// downloaded into (`tar xzf artifacts.tar.gz` after `path: ./`): its files are a needed
-    /// job's, whose hash is in this one's (#512). One a step of this job wrote is refused
-    /// already, as a written file a command reads.
+    /// Whether `name` with `args` extracts only archives a same-run artifact put in the project
+    /// (`tar xzf app.tar.gz` after `actions/download-artifact` of `name: app`, which a needed job
+    /// uploads as `path: dist/app.tar.gz`): their files are a needed job's, whose hash is in this
+    /// one's (#512, #579). Only from the root: the step starts there (`text.rs` hands no
+    /// artifacts to a step that doesn't) and hasn't changed directory. One a step of this job
+    /// wrote is refused already, as a written file a command reads.
     fn extracts_artifact(&self, name: &str, args: &[Word]) -> bool {
-        let archive = match name {
-            "tar" | "bsdtar" | "gtar" => (args.iter().enumerate()).find_map(|(index, word)| {
-                let text = word.text.as_str();
-                if let Some(value) = text.strip_prefix("--file=") {
-                    return Some(value);
-                }
-                let takes = text == "--file"
-                    || (index == 0 && !text.starts_with('-') && text.ends_with('f'))
-                    || (text.starts_with('-') && !text.starts_with("--") && text.ends_with('f'));
-                takes
-                    .then(|| args.get(index + 1).map(|next| next.text.as_str()))
-                    .flatten()
-            }),
-            "unzip" => {
-                (args.iter().map(|word| word.text.as_str())).find(|text| !text.starts_with('-'))
-            }
-            _ => None,
-        };
-        let Some(archive) = archive.map(|text| text.trim_start_matches("./")) else {
+        let texts: Vec<&str> = args.iter().map(|word| word.text.as_str()).collect();
+        let Some(archives) = super::archives::archives(name, &texts) else {
             return false;
         };
-        // A path out of the project, by a value cigen can't see or a glob, is refused
-        // by the rules for those already.
-        !archive.starts_with('/')
-            && (self.artifacts.iter())
-                .any(|dir| dir.is_empty() || archive.starts_with(&format!("{dir}/")))
+        !self.moves.iter().any(|step| step.changes_directory())
+            && (archives.iter()).all(|archive| {
+                self.artifacts
+                    .iter()
+                    .any(|known| known == archive.trim_start_matches("./"))
+            })
     }
 
     /// Notes what the writer `name` with `args` leaves later steps: the names it writes, and
