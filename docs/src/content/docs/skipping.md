@@ -828,7 +828,7 @@ prints, so a new output reruns the job, and the same output skips it.
 - `CIGEN_COMMAND_OUTPUTS_FILE` points at a `file://` JSON object of command text to output (`"*"` for any other
   command) that stands in for running the commands. Tests use it. It's honoured in real runs too, as is
   `CIGEN_COMMAND_OUTPUTS` (the plan's hand-off): a workflow `env:` that sets either freezes every command's output, and
-  those jobs keep skipping when the real output moves. Don't set them outside tests.
+  those jobs go on skipping when the real output moves. Don't set them outside tests.
 
 ## The actions cigen writes
 

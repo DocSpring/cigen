@@ -24,6 +24,8 @@ fn is_used_once(resolved: &Resolved) -> bool {
     resolved.value.starts_with("unresolved ")
 }
 
+// It runs the command with bash, which a Windows job never does: command inputs are refused there.
+#[cfg(unix)]
 #[test]
 fn a_command_that_prints_gives_its_exact_bytes() {
     let ran = run("printf 'a\\n\\n'", Duration::from_secs(5), ".".as_ref()).unwrap();
@@ -38,6 +40,8 @@ fn a_command_that_prints_gives_its_exact_bytes() {
     );
 }
 
+// It runs the command with bash, which a Windows job never does: command inputs are refused there.
+#[cfg(unix)]
 #[test]
 fn each_failure_gives_no_value() {
     let failed = |command: &str| run(command, Duration::from_secs(2), ".".as_ref()).unwrap_err();
@@ -64,6 +68,8 @@ fn each_failure_gives_no_value() {
 
 /// A timeout kills the whole process group: a background child that holds stdout open would
 /// otherwise keep the run waiting.
+// It runs the command with bash, which a Windows job never does: command inputs are refused there.
+#[cfg(unix)]
 #[test]
 fn a_timeout_kills_the_process_group() {
     let dir = tempfile::tempdir().unwrap();
@@ -78,23 +84,33 @@ fn a_timeout_kills_the_process_group() {
     );
     assert!(started.elapsed() < Duration::from_secs(10));
     let pid = std::fs::read_to_string(&pid_file).unwrap();
-    std::thread::sleep(Duration::from_millis(200));
-    let alive = std::process::Command::new("kill")
-        .args(["-0", pid.trim()])
-        .stderr(std::process::Stdio::null())
-        .status()
-        .unwrap()
-        .success();
-    assert!(!alive, "the background sleep survived the timeout");
+    // Killed means gone or a zombie: where the runner's first process doesn't reap orphans, a
+    // killed child stays a zombie, which `kill -0` still finds.
+    let running = || {
+        let stat = std::process::Command::new("ps")
+            .args(["-o", "stat=", "-p", pid.trim()])
+            .output()
+            .unwrap();
+        let state = String::from_utf8_lossy(&stat.stdout);
+        let state = state.trim();
+        !state.is_empty() && !state.starts_with('Z')
+    };
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while running() && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert!(!running(), "the background sleep survived the timeout");
 }
 
+// It runs the command with bash, which a Windows job never does: command inputs are refused there.
+#[cfg(unix)]
 #[test]
 fn a_named_input_gets_its_output_less_one_newline() {
     let resolved = live("printf 'v1\\n\\n'", Some("VALUE"));
     assert_eq!(
         resolved.value,
         digest(b"v1\n\n"),
-        "the hash keeps every byte"
+        "the hash covers every byte"
     );
     assert_eq!(resolved.env.as_deref(), Some("v1\n"));
     assert!(resolved.described.contains(&digest(b"v1\n\n")));
@@ -102,6 +118,8 @@ fn a_named_input_gets_its_output_less_one_newline() {
     assert_eq!(live("printf 'v1\\n'", None).env, None);
 }
 
+// It runs the command with bash, which a Windows job never does: command inputs are refused there.
+#[cfg(unix)]
 #[test]
 fn a_failed_command_is_used_once_and_empties_its_variable() {
     let resolved = live("echo out; exit 4", Some("VALUE"));
@@ -188,6 +206,8 @@ fn replay_never_runs_a_command() {
 
 /// A named output travels through GitHub's job outputs, so it's capped at 64 KiB; an unnamed one
 /// hands on only its digest, and keeps the 1 MiB cap.
+// It runs the command with bash, which a Windows job never does: command inputs are refused there.
+#[cfg(unix)]
 #[test]
 fn a_named_output_over_64_kib_runs_the_job() {
     let print = |bytes: usize| format!("head -c {bytes} /dev/zero | tr '\\0' a");
@@ -206,6 +226,8 @@ fn a_named_output_over_64_kib_runs_the_job() {
 
 /// The same text with two timeouts runs twice, in either order: the one that times out gives a
 /// value used once, and the other its output.
+// It runs the command with bash, which a Windows job never does: command inputs are refused there.
+#[cfg(unix)]
 #[test]
 fn each_timeout_runs_the_command_on_its_own() {
     let with = |command: &str, timeout: u64| CommandInput {

@@ -260,7 +260,7 @@ workflows:
 - `name` (optional) gives the job's steps the hashed output as that environment variable, so the build uses the value
   its hash covers rather than running the command again (a `date` that crosses midnight between the two would otherwise
   build one day under the other's hash). The variable holds the output less one trailing newline: `date -u +%F` gives
-  `2026-12-09`. The hash keeps every byte. It's set by the job's hash step, so a job that never skips (no skip flow)
+  `2026-12-09`. The hash covers every byte. It's set by the job's hash step, so a job that never skips (no skip flow)
   doesn't get it, and an output an environment variable can't hold (not UTF-8, or a NUL byte) counts as a failure. A
   named output may be at most 64 KiB, since it travels to the job through the plan's job outputs, which GitHub caps
   (1 MB each, and in total per job); an unnamed one hands on only its digest, so it may print up to 1 MiB.
@@ -606,8 +606,8 @@ file an inline `python -c` or `awk` program opens), list it.
   `.`, `..` and repeated `/` resolved. The exceptions are anything but a dotfile in or under `/tmp` or `$RUNNER_TEMP`
   (`/tmp/junit.xml`, `cp coverage.xml /tmp/artifacts/`, `tar -C /tmp -x`) and a log or report (the extensions above)
   directly in the home directory (`~/test.log`). On CircleCI, a `persist_to_workspace` root in the home directory
-  (`mkdir -p ~/ws && echo x > ~/ws/target`) makes the job always run; a root under `/tmp` (`root: /tmp/ws`) keeps
-  it skipping. A later step of the job that names such a file, or a copy's or extraction's source or directory (written
+  (`mkdir -p ~/ws && echo x > ~/ws/target`) makes the job always run; a root under `/tmp` (`root: /tmp/ws`) lets
+  it skip. A later step of the job that names such a file, or a copy's or extraction's source or directory (written
   alone or in an option, `--target-directory=/tmp/d`), other than to read or print it (`sh /tmp/x.log`,
   `apt-get -c /tmp/x.log`, `echo APT_CONFIG=/tmp/x.log >> "$GITHUB_ENV"`), makes the job always run. That includes a
   write into a directory a copy filled: after `cp coverage.xml /tmp/artifacts/`,
