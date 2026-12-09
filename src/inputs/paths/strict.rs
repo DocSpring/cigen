@@ -21,6 +21,7 @@ mod path_var;
 mod patterns;
 mod programs;
 mod restored;
+mod subshell;
 mod system;
 mod targets;
 mod unwrap;
@@ -39,6 +40,7 @@ use super::moves::{
 use lex::{Kind, Token};
 
 pub(crate) use hints::refusal_hint;
+pub(in crate::inputs) use lex::numbers_replaced;
 pub(in crate::inputs) use restored::restored_prefix;
 pub(in crate::inputs) use wrappers::exported_safe as wrapper_safe;
 
@@ -49,6 +51,9 @@ pub(in crate::inputs) use wrappers::exported_safe as wrapper_safe;
 pub(in crate::inputs) struct Carried {
     pub names: Vec<String>,
     pub restored: Vec<String>,
+    /// The globs a `compgen -G` in the step lists, top-level or in a substitution: the step
+    /// walk takes them as the step's inputs (`steps::text`).
+    pub listed: Vec<String>,
 }
 
 /// Whether setting the variable `name` may change what a later command runs or where it looks:
@@ -168,6 +173,7 @@ fn read(
         carried: outside.names.clone(),
         restored: &outside.restored,
         outside: Vec::new(),
+        listed: Vec::new(),
         unseen_write: None,
         functions: Vec::new(),
         path_values: Vec::new(),
@@ -180,6 +186,7 @@ fn read(
     if parser.index < parser.tokens.len() {
         return Err((Why::OutOfPlace, parser.at()));
     }
+    outside.listed.extend(parser.listed);
     for name in parser.outside {
         if !outside.names.contains(&name) {
             outside.names.push(name);
@@ -203,6 +210,8 @@ struct Parser<'a> {
     restored: &'a [String],
     /// Files this step writes outside the project, by name, for the steps after it (`carried`)
     outside: Vec<String>,
+    /// The globs each `compgen -G` lists (`Carried::listed`)
+    listed: Vec<String>,
     /// A write cigen can't follow (`written`): to a target it can't see, or to a file a program
     /// reads without being told. After one, only a command that runs nothing may follow.
     unseen_write: Option<Why>,

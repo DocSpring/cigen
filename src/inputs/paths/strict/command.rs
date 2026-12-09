@@ -4,12 +4,11 @@ use super::checks::{REFUSED, check_set, check_words};
 use super::env_files;
 use super::expansions;
 use super::lex::Word;
-use super::patterns;
 use super::programs;
 use super::unwrap;
 use super::{
-    CHANGES_DIRECTORY, Frame, Kind, Move, Parser, Refusal, changes_directory_otherwise,
-    directory_move, sets_errexit,
+    CHANGES_DIRECTORY, Kind, Move, Parser, Refusal, changes_directory_otherwise, directory_move,
+    sets_errexit,
 };
 use crate::inputs::paths::ROOT;
 use crate::inputs::paths::strict::why::Why;
@@ -37,20 +36,7 @@ impl Parser<'_> {
         let restricted = context != Context::Free;
         let at = self.at();
         if self.peek() == Some(&Kind::Op("(")) {
-            if restricted {
-                return Err((Why::SubshellInPipe, at));
-            }
-            self.index += 1;
-            self.moves.push(Move::Open);
-            self.frames.push(Frame::Subshell);
-            self.list()?;
-            if self.peek() != Some(&Kind::Op(")")) {
-                return Err((Why::SubshellNeverEnds, self.at()));
-            }
-            self.index += 1;
-            self.frames.pop();
-            self.moves.push(Move::Close);
-            return self.redirections();
+            return self.subshell(context, at);
         }
         if self.keyword() == Some("if") {
             if restricted {
@@ -96,13 +82,10 @@ impl Parser<'_> {
             return self.function(&words[0], at);
         }
         check_words(&words, &targets, at, &|text| self.rules.rooted(text))?;
+        // A command substitution's commands are read as commands of the step (`record_substituted`,
+        // on every path below), so a value cigen can't see in one is refused there, where it may
+        // name a script, and stands where it can't (`$(basename "$dir")`).
         let rooted = |text: &str| self.rules.rooted(text);
-        let substitutes = (words.iter())
-            .chain(redirects.iter().map(|r| &r.target))
-            .any(|word| expansions::substitutes_unseen(word, &rooted));
-        if substitutes {
-            return Err((Why::SubstitutionUnseen, at));
-        }
         // A path built from a variable (`sh ./$D/build.sh`, `< "$D/f"`) names a file cigen can't
         // tell. An assignment only stores it, a command that runs nothing (`echo`, `test`, `rm`;
         // not a move, whose directory must be placed) only prints, tests or changes it, and an
@@ -142,7 +125,14 @@ impl Parser<'_> {
             if moves_elsewhere(None) {
                 return Err((Why::QuotedMove, at));
             }
-            // Only assignments or redirections
+            // Only assignments or redirections. What one reads is a command's output in
+            // `$(< "$F")`, so a file cigen can't see may be a script it runs (`sh -c "$(<$F)"`).
+            if redirects
+                .iter()
+                .any(|r| r.reads && expansions::unseen(&r.target, &rooted))
+            {
+                return Err((Why::Unseen, at));
+            }
             self.check_exports(&words, at)?;
             self.check_substitutions(&words, &redirects, at)?;
             self.check_background_write(None, &[], &redirects, at)?;
@@ -173,6 +163,12 @@ impl Parser<'_> {
                 first += 1;
             }
             if first == words.len() {
+                // `time -$(sh $S)`: its options are words with substitutions too.
+                self.check_substitutions(&words, &redirects, at)?;
+                self.record_substituted(
+                    words.iter().chain(redirects.iter().map(|r| &r.target)),
+                    at,
+                )?;
                 self.moves.push(Move::Command);
                 return Ok(());
             }
@@ -212,7 +208,9 @@ impl Parser<'_> {
         // What a pipe carries is text cigen doesn't see, and a command may run it (`| sh`,
         // `| xargs sh`): only one that reads without running anything may take it, run itself
         // or through a wrapper (`| sudo tee /etc/apt/apt-mirrors.txt`).
-        let reads = programs::reads_piped(&name, rest)
+        let filter = super::inline::proven_filter(&name, rest, &rooted);
+        let reads = filter
+            || programs::reads_piped(&name, rest)
             || unwrap::unwrapped(&name, rest)
                 .is_some_and(|(program, _)| expansions::reads_without_running(program));
         if matches!(context, Context::Piped { .. }) && !reads {
@@ -254,9 +252,12 @@ impl Parser<'_> {
             .map(|word| self.rules.rooted(&word.text))
             .collect();
         // The workspace root before a path (`"$GITHUB_WORKSPACE"`) is no option.
-        let expanding_arg = words[first + 1..]
-            .iter()
-            .any(|word| word.expands && !self.rules.rooted(&word.text).starts_with(ROOT));
+        // A number as an option's value (`make -j$(nproc)`) is no directory.
+        let expanding_arg = (words[first + 1..].iter().enumerate()).any(|(index, word)| {
+            word.expands
+                && !self.rules.rooted(&word.text).starts_with(ROOT)
+                && !expansions::number_value(&name, &words[first + 1..], index)
+        });
         let is_move =
             matches!(name.as_str(), "cd" | "pushd" | "popd") || (self.windows && name == "chdir");
         let step = if matches!(name.as_str(), "exit" | "return") {
@@ -274,16 +275,16 @@ impl Parser<'_> {
             Move::Command
         };
         // A value cigen doesn't see may name a script wherever it stands, except in a command
-        // that runs nothing (`expansions`).
-        let unseen = expansions::unseen(&words[first], &rooted)
-            || (rest.iter().enumerate()).any(|(index, word)| {
-                expansions::unseen(word, &rooted) && !patterns::names_no_script(&name, rest, index)
-            })
-            || redirects
-                .iter()
-                .any(|r| r.reads && expansions::unseen(&r.target, &rooted));
-        if unseen && !allowed && !expansions::runs_nothing(&name) {
+        // that runs nothing (`expansions`); a proven filter's own arguments are its program text.
+        if !allowed
+            && expansions::names_unseen(&name, &words[first], rest, &redirects, filter, &rooted)
+        {
             return Err((Why::Unseen, at));
+        }
+        // Whether a file matches decides what the step does next, wherever it stands (a
+        // substitution's commands are read here too): the walk hashes the glob.
+        if expansions::lists_files(&name, rest) {
+            self.listed.push(rest[1].text.clone());
         }
         if restricted && step != Move::Command {
             return Err((Why::MoveInPipe, at));

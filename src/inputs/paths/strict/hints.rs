@@ -220,15 +220,12 @@ impl Why {
                 "Write the command without quotes, backslashes, globs or braces inside `-c`, or move it into a \
                  script file the step names, as in `sh -c 'cargo test'`."
             }
-            Why::SubstitutionUnseen => {
-                "Move the command into a script file the step names: a `$( )` that expands a value runs whatever \
-                 that value names, as in `bash ci/step.sh`."
-            }
             Why::Eval
             | Why::Enable
             | Why::Exec
             | Why::Fc
             | Why::FindRuns
+            | Why::FindDeletesUnconfined
             | Why::History
             | Why::Kill
             | Why::Let

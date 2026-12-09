@@ -9,7 +9,8 @@ fn refused_unseen(text: &str) {
     let why = refused(text).unwrap_or_else(|| panic!("{text} was read: {:?}", moves(text)));
     assert!(
         why.contains("a value cigen can't see")
-            || why.contains("command substitution holding")
+            || why.contains("a path built from a variable")
+            || why.contains("an inline program")
             // A script handed to a program through a variable (`S=tools/check.sh bash …`).
             || why.contains("a file that may be in the checkout"),
         "{text}: {why}"
@@ -127,9 +128,17 @@ fn a_pipe_only_feeds_commands_that_dont_run_what_they_read() {
         "printf tools/%s.sh check | xargs -n1 sh",
         "curl -sSf https://sh.rustup.rs | sh -s -- -y",
         "cat tools/list | bash",
-        "echo x | sed -n p",
-        "echo x | awk '{print}'",
         "grep x f | sort | python3",
+        // A `sed` or `awk` that may run what it reads, or whose program cigen can't see (#431).
+        "echo x | sed e",
+        "echo x | sed 's/x/y/e'",
+        "echo x | awk '{system($0)}'",
+        "echo x | awk '{print | \"sh\"}'",
+        "echo x | awk '{\"sh\" | getline y}'",
+        "echo x | awk -f tools/x.awk",
+        "echo x | awk \"$P\"",
+        "echo x | awk '{print}' $F",
+        "echo x | sed -f tools/x.sed",
     ] {
         let why = refused(text).unwrap_or_else(|| panic!("{text} was read: {:?}", moves(text)));
         let piped = why.contains("a command after a pipe") || why.contains("`xargs` running");
@@ -140,6 +149,10 @@ fn a_pipe_only_feeds_commands_that_dont_run_what_they_read() {
         "cargo test 2>&1 | tee test.log",
         "git log --oneline | head -5 | cut -c1-7 | tr a-z A-Z",
         "jq .x f.json | cat",
+        // An inline program proven to filter prints what it reads (#431).
+        "echo x | sed -n p",
+        "echo x | awk '{print}'",
+        "getent ahostsv4 storage | awk 'NR == 1 { print $1 }'",
     ] {
         assert_eq!(refused(text), None, "{text}: {:?}", moves(text));
     }

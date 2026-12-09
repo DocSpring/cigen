@@ -1,4 +1,4 @@
-//! [`FileHasher::prepare`]: digesting a pattern's files by git object ID, a few git processes
+//! [`FileHasher::prepare_objects`]: digesting a pattern's files by git object ID, a few git processes
 //! for them all.
 
 use super::{FileHasher, objects};
@@ -10,7 +10,7 @@ impl FileHasher {
     /// Digests the regular files among `relatives` (under `base`) by their git object IDs, a
     /// few git processes for them all (`objects.rs`). Links, submodules, directories and files
     /// outside a git work tree are left to [`Self::hash_file`].
-    pub fn prepare(&mut self, base: &Path, relatives: &[PathBuf]) -> Result<()> {
+    pub(super) fn prepare_objects(&mut self, base: &Path, relatives: &[PathBuf]) -> Result<()> {
         if !self.repositories.contains_key(base) {
             self.repositories
                 .insert(base.to_path_buf(), objects::Repository::read(base)?);

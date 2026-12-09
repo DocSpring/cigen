@@ -95,7 +95,8 @@ pub(super) fn xargs_removes(args: &[Word]) -> bool {
     let mut nul = false;
     loop {
         match texts.next() {
-            Some("-0" | "-0r" | "-r0") => nul = true,
+            // A second `-0` is an `xargs` cigen doesn't read.
+            Some("-0" | "-0r" | "-r0") if !nul => nul = true,
             Some("-r") => {}
             Some("rm") => return nul && texts.all(|text| RM_OPTIONS.contains(&text)),
             _ => return false,
@@ -117,9 +118,16 @@ pub(super) fn quoted_pattern(args: &[Word], index: usize) -> bool {
         && !word.glob
 }
 
-/// Whether a confined `find` with `args` prints NUL-separated paths, for `xargs -0`.
+/// Whether a confined `find` with `args` prints NUL-separated paths, for `xargs -0`: `-print0`
+/// as an action, not a primary's value (`-name -print0`).
 pub(super) fn prints_nul(args: &[Word]) -> bool {
-    args.iter().any(|word| word.text == "-print0")
+    args.iter().enumerate().any(|(index, word)| {
+        word.text == "-print0"
+            && (index == 0
+                || !PRIMARIES
+                    .iter()
+                    .any(|(name, value)| *value && *name == args[index - 1].text))
+    })
 }
 
 /// The words `rm [options] {} +` takes after `-exec`, its terminator included. None for any

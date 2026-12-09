@@ -90,6 +90,8 @@ pub struct Derived {
     /// Patterns, relative to the project root, of tracked files: those the job's modules
     /// contribute, and every `package.json`.
     pub patterns: Vec<String>,
+    /// Those of `patterns` only a step adds: the globs a `compgen -G` lists.
+    pub step_patterns: Vec<String>,
     /// The digest of the job's module expansions (see `crate::modules::for_job`).
     pub modules_digest: String,
     /// Pins whose toolchain the hash resolves (see `crate::hashing::floating`).
@@ -175,6 +177,11 @@ pub fn derive(config: &CigenConfig, job_id: &str, project_root: &Path) -> Result
         .extend(named.images.into_iter().map(FloatingPin::image));
     let mut files = named.files;
     files.extend(walk.files);
+    derived.step_patterns = (walk.patterns.iter())
+        .filter(|pattern| !derived.patterns.contains(pattern))
+        .cloned()
+        .collect();
+    derived.patterns.extend(walk.patterns);
     let mut steps: Vec<&crate::schema::Step> = job.steps.iter().collect();
     steps.extend(
         commands
