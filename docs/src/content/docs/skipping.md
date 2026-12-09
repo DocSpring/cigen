@@ -527,12 +527,12 @@ checkout gives, except in the cases below, and each job's own checkout stays who
 `filter` of their own (below), the planner uses theirs. A workflow's own `planner:` replaces the top-level one whole:
 with only `checkout: sparse` there, its `runs_on` is `ubuntu-latest` again, not the top level's.
 
-A sparse planner can't yet read three things from git, and a job that reads them always runs (its hash is a value used
-once, with a warning), never skips wrongly:
-
-- a local action (`uses: ./…`) whose steps use `$GITHUB_ACTION_PATH`: cigen looks for the action's folder on disk;
-- a step's script reached through a link to a folder the checkout left out (`bin -> scripts`, `run: sh bin/run.sh`);
-- a `.cigen` that is itself a link to a folder outside the checkout: the config doesn't load, so every job runs.
+A local action the checkout left out, whose steps use `$GITHUB_ACTION_PATH`, and a step's script reached through a link
+to a folder the checkout left out (`bin -> scripts`, `run: sh bin/run.sh`) are read from git, as a full checkout
+would have them. A script named through a link inside the project counts as the file it leads to (`scripts/run.sh`),
+in a full checkout too. Anything else a step names through such a link that cigen can't follow yet makes its job
+always run (its hash is a value used once, with a warning), never skip wrongly. One case remains: a `.cigen` that is
+itself a link to a folder outside the checkout doesn't load, so every job runs.
 
 ```yaml
 # fragment

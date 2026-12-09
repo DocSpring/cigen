@@ -21,4 +21,5 @@ pub use job::{
     DeclaredInput, DerivedFile, DerivedInputs, DerivedPattern, JobHash, NeededJob, PatternFiles,
     Submodule, hash_job,
 };
+pub(crate) use links::resolve_path;
 pub use pipeline::PipelineValues;

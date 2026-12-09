@@ -31,7 +31,8 @@ pub(super) fn reached(
         return Some(Vec::new());
     }
     let root = std::fs::canonicalize(root).ok()?; // tree: the project root itself
-    let dir = &std::fs::canonicalize(dir).ok()?; // tree: the action directory itself
+    // The action directory, resolved: from git when a sparse checkout left it out.
+    let dir = &inside(dir, &root)?;
     let mut files = Vec::new();
     let mut rest = String::new();
     for (text, run) in runs
@@ -81,29 +82,15 @@ fn place(
 }
 
 /// `path` as the kernel reaches it (links followed, `..` from where they lead), if it's inside
-/// `root`; a path that doesn't exist resolves as far as it does. None when it leaves `root`.
+/// `root`: from disk, or where it isn't on disk (a sparse checkout left it out, or it doesn't
+/// exist) by walking it, each link read from disk or git (`hashing::resolve_path`), as CI's full
+/// checkout would have it. None when it leaves `root` or loops.
 fn inside(path: &Path, root: &Path) -> Option<PathBuf> {
-    let mut existing = path.to_path_buf();
-    let mut missing = Vec::new();
-    let resolved = loop {
-        // tree: where a path the kernel reaches leads, links followed
-        match std::fs::canonicalize(&existing) {
-            Ok(real) => break real,
-            Err(_) => {
-                missing.push(existing.file_name()?.to_os_string());
-                existing = existing.parent()?.to_path_buf();
-            }
-        }
+    // tree: where a path the kernel reaches leads, links followed
+    let resolved = match std::fs::canonicalize(path) {
+        Ok(real) => real,
+        Err(_) => crate::hashing::resolve_path(root, path).ok()??,
     };
-    // What's missing is read by name: a `..` in it climbs from the real directory.
-    let mut resolved = resolved;
-    for part in missing.iter().rev() {
-        if part == ".." {
-            resolved.pop();
-        } else if part != "." {
-            resolved.push(part);
-        }
-    }
     resolved.starts_with(root).then_some(resolved)
 }
 

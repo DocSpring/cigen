@@ -607,10 +607,13 @@ What the code does today, checked against the code in December 2026. Where cigen
   full one follows it; the planner refuses a runner whose workspace folds case, so CI never hashes this way. Blobs a partial clone
   lacks are fetched in one `git fetch --filter=blob:none <promisor> <oid>...` (`src/tree/fetch.rs`, 1000 IDs a
   fetch): `tree::prefetch` takes every manifest a node workspace reads (and nested `.yarnrc.yml` files) in one batch,
-  and a single read fetches its own. The promisor is the one remote with `remote.<name>.promisor` or
-  `partialclonefilter` (none or several is an error); the fetch runs with `-c http.followRedirects=false` and
-  `GIT_TERMINAL_PROMPT=0`, first with git's own credentials, then, if `CIGEN_CHECKOUT_TOKEN` is set and the remote is
-  `https://`, with it as `http.<the remote's normalised URL>.extraheader` through `GIT_CONFIG_COUNT` and the next
+  hashing takes the left-out links among a pattern's files in one batch, and the links under each wave of directories
+  that directory links reach in one more (`tree::prefetch_links` in `tree/prefetch.rs`, from `prepare_objects` and
+  `links/reached.rs`; `tests/sparse_links_hash.rs` counts the fetches: 3, from 9 one per link; Vite's lint job 2, from
+  7); the IDs go to `git fetch --stdin`, and a single read fetches its own. The promisor is the one remote with
+  `remote.<name>.promisor` or `partialclonefilter` (none or several is an error); the fetch runs with
+  `-c http.followRedirects=false` and `GIT_TERMINAL_PROMPT=0`, first with git's own credentials, then, if `CIGEN_CHECKOUT_TOKEN` is set and the remote
+  is `https://`, with it as `http.<the remote's normalised URL>.extraheader` through `GIT_CONFIG_COUNT` and the next
   `GIT_CONFIG_KEY_<n>`/`VALUE_<n>` only (never argv, never `.git/config`, keeping entries the environment has).
   Every other git cigen runs sets `GIT_NO_LAZY_FETCH=1` and drops `CIGEN_CHECKOUT_TOKEN` (`crate::git::command`);
   replay's checkouts drop `GIT_NO_LAZY_FETCH`, as checking an old commit out in a partial clone needs blobs.
@@ -2510,12 +2513,11 @@ What the code does today, checked against the code in December 2026. Where cigen
     system libraries. A hosted runner label (`ubuntu-latest`) isn't resolved to an image version (known problem 1),
     so a new runner image that changes them doesn't rerun the job. Set `CGO_ENABLED: "0"` where the project doesn't
     need cgo, or run the job in a container `image`, whose digest the hash covers.
-61. **A sparse planner reads three things from disk only.** With `planner: { checkout: sparse }`, a local action
-    whose steps use `$GITHUB_ACTION_PATH` (`inputs/reach.rs` canonicalizes its folder on disk), a step's script
-    through a link to a folder the checkout left out (`link_out_of` in `inputs/steps/text.rs`), and a `.cigen` that
-    links outside the checkout hash as a value used once (with a warning) rather than as a full checkout does: the
-    job always runs, never a false skip. Fix: add the planned jobs' `uses: ./…` folders to the sparse set, and resolve
-    those links from git as `hashing/links` does.
+61. **A sparse planner can't load a linked `.cigen`.** With `planner: { checkout: sparse }`, a `.cigen` that links
+    outside the checkout doesn't load, so every job runs. A local action's folder and a step's script through a link
+    to a left-out folder are read from git (`hashing::resolve_path`, from `inputs/named/action/reach.rs` and
+    `inputs/real_path.rs`), and a path through such a link that a reader names as written is `Unreadable`
+    (`tree/through.rs`), so the job runs rather than skip without the file.
 
 ## Next
 

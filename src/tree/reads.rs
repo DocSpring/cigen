@@ -50,15 +50,20 @@ fn left_out(
 pub fn is_file(base: &Path, rel: &Path) -> Result<bool> {
     let path = full(base, rel);
     match super::entry(base, rel)? {
-        Entry::Disk | Entry::Untracked => Ok(path.is_file()),
+        // tree: whether the path is a file on disk
+        Entry::Disk | Entry::Untracked if path.is_file() => Ok(true),
+        Entry::Disk | Entry::Untracked => super::through::through_left_out(base, rel),
         Entry::File { skip_worktree } => match left_out(base, rel, skip_worktree)? {
             None => Ok(path.is_file()),
             Some((_, blobs::Absent::File(_))) => Ok(true),
             Some((_, blobs::Absent::NotFile)) => Ok(false),
             Some((top, blobs::Absent::OnDisk(target))) => is_file(&top, &target),
         },
+        // Nothing git tracks, nor a file on disk; but through a link to what a sparse checkout
+        // left out, a full checkout has one.
+        Entry::Ignored => super::through::through_left_out(base, rel),
         // A tracked link to a directory is a directory.
-        Entry::Dir | Entry::Ignored => Ok(false),
+        Entry::Dir => Ok(false),
     }
 }
 
@@ -133,43 +138,6 @@ pub fn read_at_most(base: &Path, rel: &Path, limit: u64) -> Result<Option<Vec<u8
         return Ok(None);
     }
     Ok(read(base, rel)?.filter(|bytes| bytes.len() as u64 <= limit))
-}
-
-/// Gets ready to read `rels` (relative to `base`): every blob a sparse checkout left out among
-/// them, read in one `git cat-file --batch`, and the ones a partial clone lacks fetched in one
-/// fetch. A read of each afterwards runs no git. Nothing to do outside git, or with nothing left
-/// out; a blob the fetch can't get fails only the read that needs it.
-pub fn prefetch(base: &Path, rels: &[PathBuf]) -> Result<()> {
-    // tree: the directory git is asked from, to name the paths from the top level
-    let Ok(dir) = std::fs::canonicalize(base) else {
-        return Ok(());
-    };
-    let Some(top) = listed::repository_top(&dir)? else {
-        return Ok(());
-    };
-    let records = index::records(&top)?;
-    let mut oids = BTreeSet::new();
-    for rel in rels {
-        let Some(name) =
-            entry::output_name(&top, &dir.join(rel)).and_then(|name| String::from_utf8(name).ok())
-        else {
-            continue;
-        };
-        let Some(record) = records.get(&name) else {
-            continue;
-        };
-        // tree: whether a skip-worktree file is on disk
-        if !record.skip_worktree || top.join(&name).symlink_metadata().is_ok() {
-            continue;
-        }
-        if record.mode.starts_with("100") || record.mode == "120000" {
-            oids.insert(record.oid.clone());
-        }
-    }
-    if !oids.is_empty() {
-        objects::load(&top, &oids)?;
-    }
-    Ok(())
 }
 
 /// Makes sure the object store has every blob in `oids` (in the repository at `top`), fetching
