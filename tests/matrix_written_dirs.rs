@@ -118,10 +118,7 @@ fn explain_agrees_with_each_instance() {
     // One instance can't be placed, so the job as a whole can't skip every time.
     for job in ["mixed", "elsewhere"] {
         let text = explain(job);
-        assert!(
-            text.contains("a step uses a directory cigen can't place"),
-            "{job}: {text}"
-        );
+        assert!(text.contains("which cigen can't place"), "{job}: {text}");
     }
 }
 

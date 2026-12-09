@@ -1,6 +1,7 @@
 //! A file one step writes and a later step of the job runs (#500): the later step runs what
-//! cigen didn't see, as within one step, so the job always runs. A write to a file cigen can't
-//! name (`> "$OUT"`) is already refused in its own step.
+//! cigen didn't see, as within one step, so the job always runs. After a step that wrote a file
+//! cigen can't name (`curl -o "$OUT"`), any later step may run it. (`> "$OUT"` is refused in its
+//! own step.)
 
 mod support;
 
@@ -37,6 +38,22 @@ fn running_a_file_an_earlier_step_wrote_always_runs() {
     }
 }
 
+/// A download to a file cigen can't name may be any file, a committed script too, so every
+/// later step reads as one after a write it can't follow.
+#[test]
+fn a_download_cigen_cant_name_leaves_later_steps_unfollowed() {
+    for first in [
+        "curl -sSf https://example.com/x -o \"$OUT\"",
+        "curl -sSf --output=\"$OUT\" https://example.com/x",
+    ] {
+        always_runs_because(
+            first,
+            "sh tools/check.sh",
+            "an earlier step wrote a file cigen can't name",
+        );
+    }
+}
+
 /// A log an earlier step wrote, read or printed later, and a committed script run after it,
 /// still skip, and the job reruns when the script changes.
 #[test]
@@ -49,15 +66,15 @@ fn reading_what_an_earlier_step_wrote_still_skips() {
     }
 }
 
-/// A URL names no file: `curl https://example.com/tools -o report.json` writes `report.json`, so
-/// a later `sh tools/check.sh` is read.
+/// A URL names no file, and nor does a header: `curl -H "…: $TOKEN" https://example.com/tools -o
+/// report.json` writes `report.json`, so a later `sh tools/check.sh` is read.
 #[test]
 fn a_download_carries_its_output_not_its_url() {
     let repo = fixture(
         "",
         "",
         &steps(
-            "curl -sSf https://example.com/tools -o report.json",
+            "curl -sSf -H \"Authorization:$TOKEN\" https://example.com/tools -o report.json",
             "sh tools/check.sh",
         ),
     );

@@ -454,9 +454,20 @@ file an inline `python -c` or `awk` program opens), list it.
   `Dir::Bin::*`), and `deb` lines and mirrors with an `http` or `https` URL whose host is a domain name (no `[…]`
   options, `file:`, `localhost` or address). In daemon.json it's `registry-mirrors`, `log-driver`, `log-opts`, `dns` and
   a few more (never `runtimes`).
+  A number is read (unreleased, on main): the processor count (`$(nproc)`, `$(getconf _NPROCESSORS_ONLN)`) and
+  arithmetic on it and literal numbers (`$(($(nproc) - 1))`), as the value of an option that takes a count
+  (`--jobs $(($(nproc) - 1))`, `make -j$(nproc)`, `--parallel`, `--workers`, and `-n` or `-P` only for `xargs`, `pytest`
+  and the parallel_tests commands, since elsewhere they're flags) or in a `$GITHUB_ENV` line. After any other option
+  (`python -u $((2+2))`, `make -f $(nproc)`, `sort -n $(nproc)`), after a shell or interpreter, a versioned name
+  included (`python3.12`, `pypy3`), or alone (`sh $((1))`) it could name a file, and arithmetic on a variable evaluates
+  its value, whose array subscripts can run commands, so these stay refused, as do a typed `$?` and `$#`.
+  `compgen -G 'tmp/*.json'`, with the glob quoted and inside the project, runs nothing, and the glob becomes an input,
+  inside a command substitution too (`[ -n "$(compgen -G 'tools/skip*')" ]`): adding or removing a tracked file it
+  matches reruns the job, and `explain` lists it as "listed by a step's `compgen -G`". Any other compgen (`-C`, `-F`,
+  `-W`, `-V`, a glob from a variable) makes the job always run.
   Anything outside the allow-list makes the job always run: a here-doc or a
   here-string (their text isn't read), a carriage return or any whitespace but spaces, tabs and newlines, an arithmetic
-  command or expansion (`$[ ]` too), a value cigen can't see where it may name a script (below), a command substitution
+  command or expansion (`$[ ]` too) but one on literal numbers and the processor count, a value cigen can't see where it may name a script (below), a command substitution
   holding one, wherever it stands, a template whose value cigen doesn't know (on CircleCI it's pasted in as text, so
   even `echo << pipeline.parameters.x >>` could hold `; cd tools`), an expression in single quotes (GitHub puts it in
   before the shell runs, quotes or not), `~+`, `~-` or `~name`, a move in a pipeline, a command word that expands
@@ -581,8 +592,9 @@ file an inline `python -c` or `awk` program opens), list it.
 - Inline interpreter code that builds a script's path (`python3 -c "import os; os.system('sh tools/' + 'x.sh')"`,
   `node -e`, `perl -e`) isn't seen. Put such logic in a script file the step names. A file one step writes in the
   project (a redirection, `tee`, a download, a copy or an extraction) and a later step of the job runs makes the job
-  always run, as within one step (unreleased, on main); one a later step's program reads without naming it isn't
-  seen.
+  always run, as within one step (unreleased, on main), and so does any later command after a step that downloads,
+  copies or extracts to a file cigen can't name (`curl -o "$OUT"`); a file a later step's program reads without
+  naming it isn't seen.
 - A program can still run a script through a variable cigen doesn't list whose value names it without a script's
   extension (`TOOL=tools/check`), or a source file the step writes and then builds. A configuration file one step
   writes and a later step's program reads without naming it isn't seen either (above). A `PATH` directory

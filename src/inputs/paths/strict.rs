@@ -17,6 +17,7 @@ mod git;
 mod hints;
 mod inline;
 mod lex;
+mod nested;
 mod path_var;
 mod patterns;
 mod programs;
@@ -39,6 +40,7 @@ use super::moves::{
 use lex::{Kind, Token};
 
 pub(crate) use hints::refusal_hint;
+pub(in crate::inputs) use lex::numbers_replaced;
 pub(in crate::inputs) use restored::restored_prefix;
 pub(in crate::inputs) use wrappers::exported_safe as wrapper_safe;
 
@@ -49,6 +51,12 @@ pub(in crate::inputs) use wrappers::exported_safe as wrapper_safe;
 pub(in crate::inputs) struct Carried {
     pub names: Vec<String>,
     pub restored: Vec<String>,
+    /// An earlier step wrote a file cigen can't name (`curl -o "$OUT"`): every later step reads
+    /// as one after a write it can't follow, as within one step (#500).
+    pub unnamed: bool,
+    /// The globs a `compgen -G` in the step lists, top-level or in a substitution: the step
+    /// walk takes them as the step's inputs (`steps::text`).
+    pub listed: Vec<String>,
 }
 
 /// Whether setting the variable `name` may change what a later command runs or where it looks:
@@ -168,7 +176,9 @@ fn read(
         carried: outside.names.clone(),
         restored: &outside.restored,
         outside: Vec::new(),
-        unseen_write: None,
+        listed: Vec::new(),
+        unseen_write: outside.unnamed.then_some(Why::AfterUnnamedStep),
+        unnamed_write: false,
         functions: Vec::new(),
         path_values: Vec::new(),
         background: false,
@@ -180,6 +190,8 @@ fn read(
     if parser.index < parser.tokens.len() {
         return Err((Why::OutOfPlace, parser.at()));
     }
+    outside.listed.extend(parser.listed);
+    outside.unnamed |= parser.unnamed_write;
     // A file written in the project is carried too: a later step that runs it (`sh out.sh`
     // after `curl … > out.sh`) runs what cigen didn't see (#500).
     for name in parser.outside.into_iter().chain(parser.written) {
@@ -205,9 +217,13 @@ struct Parser<'a> {
     restored: &'a [String],
     /// Files this step writes outside the project, by name, for the steps after it (`carried`)
     outside: Vec<String>,
+    /// The globs each `compgen -G` lists (`Carried::listed`)
+    listed: Vec<String>,
     /// A write cigen can't follow (`written`): to a target it can't see, or to a file a program
     /// reads without being told. After one, only a command that runs nothing may follow.
     unseen_write: Option<Why>,
+    /// The step wrote a file cigen can't name, for the steps after it (`Carried::unnamed`).
+    unnamed_write: bool,
     /// Functions the step defines, with how much it had written by then (`written`'s length,
     /// `unseen_write`): one called after a later write may run what it wrote.
     functions: Vec<(String, usize, Option<Why>)>,

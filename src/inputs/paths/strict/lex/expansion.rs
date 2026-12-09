@@ -45,10 +45,20 @@ impl Lexer<'_> {
                 .count()
         };
         let after = &rest[1..];
+        if let Some(length) = super::number::count(rest) {
+            text.push_str(super::number::NUMBER);
+            self.index += rest[..length].chars().count();
+            return Ok(true);
+        }
         let length =
             if rest.starts_with('`') || (after.starts_with('(') && !after.starts_with("((")) {
                 // Its commands run in a subshell, where a move doesn't last; only its end matters.
                 substitution_length(rest).ok_or((Why::Substitution, here))?
+            } else if let Some(length) = super::number::length(rest) {
+                // A number: arithmetic on literal numbers and the processor count.
+                text.push_str(super::number::NUMBER);
+                self.index += rest[..length].chars().count();
+                return Ok(true);
             } else if after.starts_with('(') {
                 return Err((Why::Arithmetic, here));
             } else if let Some(inner) = after.strip_prefix('{') {

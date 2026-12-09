@@ -167,6 +167,9 @@ impl Parser<'_> {
         for (word, path, _) in &targets {
             self.note_outside(word, path.as_deref());
         }
+        // A target cigen can't name leaves later steps unfollowed (#500).
+        self.unnamed_write |=
+            (targets.iter()).any(|(word, path, _)| path.is_none() && !runner_target(word));
         if self.unseen_write.is_none() {
             self.unseen_write = targets.iter().find_map(|(word, path, content)| match path {
                 _ if runner_target(word) => None,

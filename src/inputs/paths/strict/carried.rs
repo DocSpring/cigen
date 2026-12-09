@@ -14,6 +14,7 @@
 use super::Parser;
 use super::lex::Word;
 
+pub(super) mod across;
 pub(super) mod targets;
 
 impl Parser<'_> {

@@ -282,14 +282,9 @@ fn skip_flow(
     match skip_flows.of(id, provider) {
         Ok(()) => true,
         Err(crate::skip_flow::AlwaysRuns::UnplacedDirectory) => {
-            // Each entry is a word in backticks, as written, or a description.
-            let unplaced: Vec<String> = match crate::inputs::unplaced_directories(config, id) {
-                Ok(unplaced) => unplaced.into_iter().collect(),
-                Err(error) => vec![format!("a step cigen couldn't read ({error:#})")],
-            };
             crate::report::line(format!(
                 "warning: job `{id}` always runs: {}",
-                always_runs::why(&unplaced, provider)
+                always_runs::unplaced_why(config, id, provider)
             ));
             false
         }
@@ -298,5 +293,6 @@ fn skip_flow(
 }
 
 mod always_runs;
+pub use always_runs::unplaced_why;
 #[cfg(test)]
 mod tests;
