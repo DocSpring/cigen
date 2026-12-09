@@ -505,9 +505,11 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
   `include_bytes!` and `include!` with a literal path (from the source's directory) or
   `concat!(env!("CARGO_MANIFEST_DIR"), "/…")` (from the nearest `Cargo.toml` above it); each target the job doesn't hash
   already, and that's a file the checkout has, is hashed as `\0compiled-in\0` and listed with its source (`by`), so a
-  job whose includes stay inside its inputs hashes as before. A target outside the project makes the hash a value used
-  once; a macro in a comment or a string literal (`compiled_in/code.rs`, so a test holding source text adds nothing),
-  another macro's argument (`OUT_DIR`) and an untracked target add nothing (`tests/rust_compiled_in.rs`).
+  job whose includes stay inside its inputs hashes as before. A `.rs` target is scanned too, from its own directory and
+  with the including crate's manifest, until nothing new turns up (#562 review). A target outside the project makes the
+  hash a value used once; a macro in a comment or a string literal (`compiled_in/code.rs`, so a test holding source
+  text adds nothing), another macro's argument (`OUT_DIR`) and an untracked target add nothing
+  (`tests/rust_compiled_in.rs`).
   A job with `toolchains: [..]` hashes only the root pins and lockfiles of its toolchain families
   (`src/inputs/families.rs`, `src/inputs/narrow.rs`): the listed ones, its modules', and every family whose command
   stands as a word in its steps, the scripts and local actions they name and the root `package.json` scripts it runs

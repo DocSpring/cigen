@@ -126,6 +126,50 @@ fn explain_names_the_source_that_compiles_a_file_in() {
     );
 }
 
+/// A `.rs` file compiled in with `include!` compiles in files of its own, from its own directory
+/// (rustc reads `include_str!("data.md")` in `shared/common.rs` as `shared/data.md`): an edit to
+/// one reruns the job, however deep (#562 review).
+#[test]
+fn an_included_source_compiles_in_files_of_its_own() {
+    let origin = origin("include!(\"../../shared/common.rs\");\n");
+    edit(
+        &origin,
+        "shared/common.rs",
+        "pub const D: &str = include_str!(\"data.md\");\ninclude!(\"deeper/more.rs\");\n",
+    );
+    edit(&origin, "shared/data.md", "data 1\n");
+    edit(
+        &origin,
+        "shared/deeper/more.rs",
+        "pub const M: &[u8] = include_bytes!(\"../../data/x.json\");\n",
+    );
+    let before = both(&origin);
+    edit(&origin, "shared/data.md", "data 2\n");
+    let after_data = both(&origin);
+    assert_ne!(before, after_data, "shared/data.md");
+    edit(&origin, "data/x.json", "{\"b\": 2}\n");
+    assert_ne!(after_data, both(&origin), "data/x.json, two includes deep");
+    let files = &explain(&origin)["derived"]["files"];
+    let by = |path: &str| {
+        files
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|file| file["path"] == path)
+            .map(|file| file["by"].clone())
+    };
+    assert_eq!(
+        by("shared/data.md"),
+        Some("shared/common.rs".into()),
+        "{files}"
+    );
+    assert_eq!(
+        by("data/x.json"),
+        Some("shared/deeper/more.rs".into()),
+        "{files}"
+    );
+}
+
 /// A file outside the project can't be hashed: the hash is a value used once, so the job runs.
 #[test]
 fn a_file_compiled_in_from_outside_the_project_makes_the_job_run() {

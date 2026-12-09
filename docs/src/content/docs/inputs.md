@@ -325,11 +325,23 @@ On top of the job's `inputs`, a job's hash covers:
   cigen reads each such source and adds the files it compiles in that the job doesn't hash already, so a job whose
   inputs are the crate's folder reruns when one of them changes, and no `inputs` list goes stale as code starts or stops
   including a file. It reads a literal path (a plain or raw string) from the source file's directory, and
-  `concat!(env!("CARGO_MANIFEST_DIR"), "/…")` from the nearest `Cargo.toml` above it. A path that leaves the project
-  makes the job always run; a file git doesn't track adds nothing (the build would fail on it), and any other argument
-  (`concat!(env!("OUT_DIR"), …)`, a macro of your own) isn't read, nor is a macro in a comment or a string. A file a
-  source compiles in that the job's excludes cover still counts, as every derived input does. `cigen explain` names each
-  one as "compiled in by" its source.
+  `concat!(env!("CARGO_MANIFEST_DIR"), "/…")` from the nearest `Cargo.toml` above it. A `.rs` file compiled in with
+  `include!` is read the same way, from its own directory, however deep. A path that leaves the project makes the job
+  always run, and a file git doesn't track adds nothing (the build would fail on it). A file a source compiles in that
+  the job's excludes cover still counts, as every derived input does. `cigen explain` names each one as "compiled in
+  by" its source.
+
+  cigen reads only those three macros, written as a name, `!` and a bracket. List anything else your build reads in the
+  job's `inputs`:
+  - another argument: `concat!` of literals, `concat!(env!("OUT_DIR"), …)`, a constant, or a macro of your own that
+    wraps one of them (`macro_rules! asset { ($p:literal) => { include_str!($p) } }`);
+  - spacing inside the call's name (`include_str ! ("x")`), or a macro in a comment or a string;
+  - a macro in a `macro_rules!` body: rustc reads its path from the file that invokes the macro, and cigen from the
+    file that defines it;
+  - other crates' macros that read files: `sqlx::query_file!`, askama's templates, rust-embed's `#[folder]`;
+  - files a `build.rs` reads (`std::fs::read`, a `cargo:rerun-if-changed` path), and a module outside the inputs
+    named by `#[path]`.
+
 - **Toolchain pins** in the project root: `rust-toolchain.toml`, `rust-toolchain`, `.ruby-version`, `.node-version`,
   `.nvmrc`, `.python-version`, `.go-version`, `.java-version`, `.terraform-version`, `.tool-versions`, `mise.toml`,
   `.mise.toml`, and `package.json`'s `packageManager`.

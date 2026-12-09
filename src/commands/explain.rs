@@ -9,6 +9,7 @@ use cigen::modules::lockfile_note::MissingLockfile;
 use clap::Args;
 use std::path::PathBuf;
 
+mod derived;
 mod vouched;
 
 #[derive(Debug, Args)]
@@ -102,82 +103,8 @@ fn render(job: &JobHash, missing: &[MissingLockfile]) -> String {
         }
     }
 
-    out.push_str("\nDerived inputs:\n");
+    derived::push(&mut out, job, missing);
     let derived = &job.derived;
-    if derived.config.is_empty() && derived.files.is_empty() && derived.patterns.is_empty() {
-        out.push_str("  (none)\n");
-    }
-    for label in &job.derived.config {
-        out.push_str(&format!("  {label}\n"));
-    }
-    // A file an exclude covers stays an input when the job derives it (#346).
-    let excluded: std::collections::BTreeSet<&str> = job
-        .inputs
-        .iter()
-        .flat_map(|input| &input.patterns)
-        .flat_map(|pattern| &pattern.excluded)
-        .flat_map(|exclude| exclude.files.iter().map(String::as_str))
-        .collect();
-    let kept = |path: &str| -> &'static str {
-        if excluded.contains(path) {
-            "; inside an exclude, kept: derived inputs can't be excluded"
-        } else {
-            ""
-        }
-    };
-    for file in &job.derived.files {
-        let by = file
-            .by
-            .as_ref()
-            .map(|source| format!(" by {source}"))
-            .unwrap_or_default();
-        out.push_str(&format!(
-            "  {} ({}{by}{})\n",
-            file.path,
-            file.reason,
-            kept(&file.path)
-        ));
-    }
-    let mut noted = vec![false; missing.len()];
-    for derived in &job.derived.patterns {
-        let pattern = PatternFiles {
-            pattern: derived.pattern.clone(),
-            files: derived.files.clone(),
-            submodules: derived.submodules.clone(),
-            excluded: Vec::new(),
-            links: Vec::new(),
-        };
-        push_pattern(
-            &mut out,
-            "  ",
-            &pattern,
-            &format!("{}, ", derived.reason),
-            &|path| {
-                if kept(path).is_empty() {
-                    String::new()
-                } else if derived.modules.is_empty() {
-                    " (inside an exclude, kept)".to_string()
-                } else {
-                    format!(
-                        " (inside an exclude, kept: module {} adds it)",
-                        derived.modules.join(", ")
-                    )
-                }
-            },
-        );
-        // Each missing lockfile's note, beside its pattern in the module's `path`.
-        if derived.files.is_empty() {
-            for (index, note) in missing.iter().enumerate() {
-                if !noted[index] && derived.pattern == note.pattern() {
-                    out.push_str(&format!("    note: {}\n", note.note()));
-                    noted[index] = true;
-                }
-            }
-        }
-    }
-    for (note, _) in missing.iter().zip(&noted).filter(|(_, noted)| !**noted) {
-        out.push_str(&format!("  note: {}\n", note.note()));
-    }
 
     if !derived.toolchains.is_empty() {
         out.push_str("\nToolchains (root lockfiles and pins added to the hash; a file `inputs` or a step names is hashed anyway):\n");

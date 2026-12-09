@@ -21,11 +21,13 @@ pub(super) struct CompiledIn {
     pub outside: Vec<String>,
 }
 
-/// What each source compiles in, and where each directory's nearest `Cargo.toml` is: kept for
-/// the run, since the jobs of one workflow share their sources.
+/// What each source compiles in (in the crate that compiles it), and where each directory's
+/// nearest `Cargo.toml` is: kept for the run, since the jobs of one workflow share their sources.
 #[derive(Default)]
 pub(super) struct Scans {
-    sources: BTreeMap<String, Vec<Include>>,
+    sources: BTreeMap<(String, Option<String>), Vec<Include>>,
+    /// The sources read so far, in any crate
+    read: BTreeSet<String>,
     manifests: BTreeMap<String, Option<String>>,
 }
 
@@ -55,19 +57,33 @@ impl JobHasher<'_, '_> {
             .collect();
         let unread: Vec<PathBuf> = sources
             .iter()
-            .filter(|source| !self.scans.sources.contains_key(**source))
+            .filter(|source| !self.scans.read.contains(**source))
             .map(PathBuf::from)
             .collect();
         crate::tree::prefetch(base_dir, &unread)?;
         let mut found: BTreeMap<String, String> = BTreeMap::new();
         let mut out = CompiledIn::default();
+        // Each source with its crate's directory (`CARGO_MANIFEST_DIR`). A `.rs` file compiled
+        // in with `include!` is scanned too, from its own directory but in the crate that
+        // includes it, until nothing new turns up.
+        let mut queue: Vec<(String, Option<String>)> = Vec::new();
         for source in sources {
-            for include in self.scan(source)? {
+            let dir = source.rsplit_once('/').map_or("", |(dir, _)| dir);
+            queue.push((source.to_string(), self.manifest_dir(dir)?));
+        }
+        while let Some((source, crate_dir)) = queue.pop() {
+            for include in self.scan(&source, crate_dir.as_deref())? {
                 match include {
                     Include::Inside(path) if !hashed.contains(path.as_str()) => {
-                        if crate::tree::is_file(base_dir, Path::new(&path))? {
-                            found.entry(path).or_insert_with(|| source.to_string());
+                        if found.contains_key(&path)
+                            || !crate::tree::is_file(base_dir, Path::new(&path))?
+                        {
+                            continue;
                         }
+                        if path.ends_with(".rs") {
+                            queue.push((path.clone(), crate_dir.clone()));
+                        }
+                        found.insert(path, source.clone());
                     }
                     Include::Inside(_) => {}
                     Include::Outside(path) => out.outside.push(format!(
@@ -95,22 +111,22 @@ impl JobHasher<'_, '_> {
         Ok(out)
     }
 
-    /// What `source` compiles in, read once per run.
-    fn scan(&mut self, source: &str) -> Result<Vec<Include>> {
-        if let Some(known) = self.scans.sources.get(source) {
+    /// What `source`, compiled in the crate at `crate_dir`, compiles in: read once per run.
+    fn scan(&mut self, source: &str, crate_dir: Option<&str>) -> Result<Vec<Include>> {
+        let key = (source.to_string(), crate_dir.map(str::to_string));
+        if let Some(known) = self.scans.sources.get(&key) {
             return Ok(known.clone());
         }
         let text = crate::tree::read(self.base_dir, Path::new(source))?
             .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
             .unwrap_or_default();
         let found = if text.contains("include") {
-            let dir = source.rsplit_once('/').map_or("", |(dir, _)| dir);
-            let manifest = self.manifest_dir(dir)?;
-            includes(source, &text, manifest.as_deref())
+            includes(source, &text, crate_dir)
         } else {
             Vec::new()
         };
-        self.scans.sources.insert(source.to_string(), found.clone());
+        self.scans.read.insert(source.to_string());
+        self.scans.sources.insert(key, found.clone());
         Ok(found)
     }
 
