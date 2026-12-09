@@ -77,13 +77,28 @@ impl Parser<'_> {
             return Err((Why::FunctionBody, at));
         }
         let start = self.moves.len();
+        let climbs = self.climbs.get_mut().len();
         // A function may run more than once, and after any write the step makes later: it's
         // read twice like a loop, and a call after a later write is refused (`after_write`).
         self.repeated(Self::group)?;
+        // It runs where it's called, which may be anywhere: a write in it that climbs (#551) can't
+        // be placed.
+        if self.climbs.get_mut().len() > climbs {
+            return Err((Why::SystemSettings, at));
+        }
         self.functions
             .push((name.text.clone(), self.written.len(), self.unseen_write));
         self.collapse(start, at)?;
         self.redirections()
+    }
+
+    /// Moves the climbs (`Carried::climbs`) of the moves from `from` on to the command at `to`.
+    pub(super) fn climbs_to(&mut self, from: usize, to: usize) {
+        for (index, _) in self.climbs.get_mut() {
+            if *index >= from {
+                *index = to;
+            }
+        }
     }
 
     /// Replaces the moves read since `start` with one command, or refuses if any of them moves
@@ -109,6 +124,7 @@ impl Parser<'_> {
         if moves_or_sets {
             return Err((Why::MoveInLoop, at));
         }
+        self.climbs_to(start, start);
         self.moves.truncate(start);
         self.moves.push(Move::Command);
         Ok(())

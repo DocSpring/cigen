@@ -5,6 +5,10 @@ use super::shells::quoted;
 use crate::inputs::paths::{Move, Place};
 use std::collections::BTreeSet;
 
+mod list;
+
+use list::List;
+
 /// More places than this a script may be in, and cigen stops following it: the job always runs.
 const MAX_PLACES: usize = 16;
 
@@ -17,65 +21,6 @@ struct Where {
 }
 
 type Places = BTreeSet<Where>;
-
-/// The places a list may have reached, by how its last command went: `succeeded`, `failed`
-/// where it was skipped after an earlier failure (`carried`), and `failed` where it ran and
-/// failed (`fresh`): under errexit, the script stops there at the end of the list.
-#[derive(Debug, Clone, Default)]
-struct List {
-    succeeded: Places,
-    carried: Places,
-    fresh: Places,
-    /// `&&` or `||` before the next command
-    operator: Option<Move>,
-}
-
-impl List {
-    fn starting(places: Places) -> Self {
-        Self {
-            succeeded: places,
-            ..Self::default()
-        }
-    }
-
-    fn all(&self) -> Places {
-        let mut all = self.succeeded.clone();
-        all.extend(self.carried.iter().cloned());
-        all.extend(self.fresh.iter().cloned());
-        all
-    }
-
-    fn failed(&self) -> Places {
-        self.carried.union(&self.fresh).cloned().collect()
-    }
-
-    /// Where the next command runs, and the places it's skipped at, by how they last went.
-    fn next_command(&mut self) -> (Places, Places, Places) {
-        match self.operator.take() {
-            Some(Move::And) => (self.succeeded.clone(), Places::new(), self.failed()),
-            Some(Move::Or) => (self.failed(), self.succeeded.clone(), Places::new()),
-            _ => (self.all(), Places::new(), Places::new()),
-        }
-    }
-
-    /// Records a command that ran at `ran` and was skipped elsewhere: it succeeded at
-    /// `succeeded` and failed at `failed`.
-    fn ran(&mut self, skipped: (Places, Places), succeeded: Places, failed: Places) {
-        let (skipped_succeeded, skipped_failed) = skipped;
-        self.succeeded = skipped_succeeded.union(&succeeded).cloned().collect();
-        self.carried = skipped_failed;
-        self.fresh = failed;
-    }
-
-    /// The end of a list: under errexit, the script stopped where its last command failed.
-    /// The list's status stays, for an `if` or a `||` after it.
-    fn end(&mut self, errexit: bool) {
-        let fresh = std::mem::take(&mut self.fresh);
-        if !errexit {
-            self.carried.extend(fresh);
-        }
-    }
-}
 
 /// An `if` or a subshell the script is in.
 enum Frame {
@@ -95,6 +40,29 @@ enum Frame {
 }
 
 impl Walk<'_> {
+    /// Notes the job as unplaced when a write target of the command at `index` climbs out of
+    /// the project from a place it runs in (`Carried::climbs`, #551), and takes that command's
+    /// climbs out of `climbs`.
+    fn climbs_out(
+        &mut self,
+        climbs: &mut Vec<(usize, String)>,
+        index: usize,
+        ran: &Places,
+    ) -> bool {
+        let (here, rest): (Vec<_>, Vec<_>) = std::mem::take(climbs)
+            .into_iter()
+            .partition(|(at, _)| *at == index);
+        *climbs = rest;
+        let out = (here.iter()).find_map(|(_, path)| {
+            ran.iter()
+                .find_map(|place| crate::inputs::paths::climbs_out(&place.at, path))
+        });
+        if let Some(why) = &out {
+            self.unplaced.insert(why.clone());
+        }
+        out.is_some()
+    }
+
     /// Follows `moves` in order from `start`, as the shell would, and returns every directory
     /// the script may reach: each `&&` and `||` runs its command only where the one before it
     /// succeeded or failed, each `if` branch starts where its condition went, and with
@@ -106,6 +74,7 @@ impl Walk<'_> {
         moves: &[Move],
         start: &str,
         mut errexit: bool,
+        climbs: &mut Vec<(usize, String)>,
     ) -> BTreeSet<String> {
         let mut reached = BTreeSet::new();
         let mut list = List::starting(BTreeSet::from([Where {
@@ -114,7 +83,7 @@ impl Walk<'_> {
             stack: Vec::new(),
         }]));
         let mut frames: Vec<Frame> = Vec::new();
-        for step in moves {
+        for (index, step) in moves.iter().enumerate() {
             match step {
                 Move::Cd(_) | Move::Push(_) | Move::Pop | Move::Back => {
                     let (ran, skipped_succeeded, skipped_failed) = list.next_command();
@@ -129,6 +98,9 @@ impl Walk<'_> {
                 }
                 Move::Command | Move::Errexit(_) => {
                     let (ran, skipped_succeeded, skipped_failed) = list.next_command();
+                    if self.climbs_out(climbs, index, &ran) {
+                        return reached;
+                    }
                     let failed = if matches!(step, Move::Errexit(_)) {
                         Places::new()
                     } else {

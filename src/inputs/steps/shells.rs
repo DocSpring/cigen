@@ -88,10 +88,10 @@ impl Walk<'_> {
                 .insert("a `working-directory` with a quote that never closes".to_string());
             return None;
         };
-        if self
-            .root
-            .is_some_and(|root| crate::inputs::paths::pops_a_link(root, "", &own))
-        {
+        if self.root.is_some_and(|root| {
+            let made = &self.outside_written.borrow().made_links;
+            crate::inputs::paths::pops_a_link(root, "", &own, made)
+        }) {
             self.unplaced
                 .insert(format!("`{own}`, a `..` after a symbolic link"));
             return None;
