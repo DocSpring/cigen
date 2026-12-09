@@ -64,9 +64,10 @@ impl PatternHasher {
     }
 
     /// [`hash`](Self::hash) for a pattern the user wrote, less what `excludes` match (#346).
-    /// An exclude matches as `list_files` does, so it drops a submodule only when it matches
-    /// the submodule's own path or a directory above it, never by reaching inside. With no
-    /// excludes it is `hash`, digest and all.
+    /// An exclude matches as `list_files` does, by each file's own path: not through links to
+    /// directories, where it could drop a file the include names by its own path (#524's
+    /// review), and a submodule only by its own path or a directory above it, never by reaching
+    /// inside. With no excludes it is `hash`, digest and all.
     pub(super) fn hash_excluding(
         &mut self,
         pattern: &str,
