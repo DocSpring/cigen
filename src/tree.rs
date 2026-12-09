@@ -25,6 +25,7 @@ mod index;
 mod listed;
 mod objects;
 mod reads;
+mod through;
 mod under;
 
 use entry::{read_entry, submodule};
