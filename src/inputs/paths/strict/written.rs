@@ -164,6 +164,11 @@ impl Parser<'_> {
         {
             return Err((Why::SystemSettings, at));
         }
+        // A write into a directory that configures a program (`> .git/hooks/pre-commit`) changes
+        // what a later command runs, as a copy there does (#499).
+        if (targets.iter()).any(|(word, ..)| in_config_directory(&self.rules.rooted(&word.text))) {
+            return Err((Why::ConfigDirectory, at));
+        }
         for (word, path, _) in &targets {
             self.note_outside(word, path.as_deref());
         }
