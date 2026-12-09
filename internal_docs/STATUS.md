@@ -326,7 +326,12 @@ What the code does today, checked against the code in December 2026. Where cigen
   checkout and dropped before the next), which reuses git's listings (`git ls-files` for a pattern, the submodule pins)
   and holds the one `CaseCheck` that loading the config (`CaseCheck::relist`) and hashing (`CaseCheck::current`) both
   use, so every job and matrix instance at a commit reads them once; the next snapshot lists afresh, and outside one
-  every listing reads git and each load lists afresh. Its memo is thread-local, so `Snapshot` isn't `Send`. Each
+  every listing reads git and each load lists afresh. Its memo is thread-local, so `Snapshot` isn't `Send`.
+  `cigen hash --job` (`commands::hash::job_hash`), the batch behind `cigen hash --jobs` (`job_hashes`) and the GitHub
+  planner's `--github-hashes` each hold one too, from before the config loads until the hashes are done, so the config
+  check, the modules and every job share one listing per repository (and its top level) rather than asking git again
+  per path: a second job reading the same files starts no more git, and the planner's hash step on cigen's own repo, in
+  a sparse checkout, went from 476 git processes to about 125 (`tests/hash_git_processes.rs`). Each
   commit's JSON lists the hash of every run it hashed (`hashes`), and `tests/replay_snapshot.rs` checks each against a
   fresh `cigen hash` at that commit, through files added, renamed, removed and changed in case. A run with an image by
   tag, an action by tag or branch, or a floating toolchain hashes those as replay models them, so its hash differs from
