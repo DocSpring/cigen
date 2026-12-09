@@ -5,7 +5,7 @@
 //!   reading through the link saw new files and still skipped).
 //! - The text of a link out of the repository when the glob's fixed folders reach inside it
 //!   (`ext/**`), so a retarget reruns the job, though cigen can't see behind it.
-//! - Nothing for a loop of links (biome's `node_modules` fixtures), which the walk stops at.
+//! - Nothing for the links of a loop (biome's `node_modules` fixtures); a glob still matches round it.
 #![cfg(unix)]
 
 mod support;
@@ -102,8 +102,8 @@ fn a_link_out_of_the_repository_counts_its_text_when_the_glob_names_it() {
     }
 }
 
-/// A loop of links to folders (`a/loop -> ../b`, `b/loop -> ../a`): the walk stops when a target
-/// is already on its path, listing nothing, so the loop changes no glob's hash.
+/// A loop of links to folders (`a/loop -> ../b`, `b/loop -> ../a`) with nothing the glob matches:
+/// the walk goes round it to the limit and lists nothing, so the loop changes no glob's hash.
 #[test]
 fn a_loop_of_links_lists_nothing() {
     let origin = origin("**/*.rs");
@@ -132,4 +132,41 @@ fn explain_names_the_link() {
         .unwrap();
     let text = String::from_utf8_lossy(&output.stdout);
     assert!(text.contains("link dang -> shared/real"), "{text}");
+}
+
+/// #548's review: a glob that reaches a file only by going round a loop more than once
+/// (`d/self/self/*.yml`, with `d/self -> .`) still matches it, so an edit there moves the hash.
+#[test]
+fn a_glob_round_a_loop_twice_matches_and_moves() {
+    for inputs in ["d/self/self/*.yml", "**/self/self/f.yml"] {
+        let origin = origin(inputs);
+        change(&origin, |dir| {
+            std::fs::create_dir_all(dir.join("d")).unwrap();
+            std::fs::write(dir.join("d/f.yml"), "f: 1\n").unwrap();
+            relink(dir, "d/self", ".");
+        });
+        let before = both(&origin);
+        change(&origin, |dir| {
+            std::fs::write(dir.join("d/f.yml"), "f: 2\n").unwrap()
+        });
+        assert_ne!(before, both(&origin), "{inputs}");
+    }
+}
+
+/// A folder with two links to itself under a `**` glob would build 2^16 names of each file: the
+/// walk stops at its budget, and an edit inside still moves the hash.
+#[test]
+fn two_links_to_one_folder_dont_blow_up_the_walk() {
+    let origin = origin("**/*.yml");
+    change(&origin, |dir| {
+        std::fs::create_dir_all(dir.join("d")).unwrap();
+        std::fs::write(dir.join("d/f.yml"), "f: 1\n").unwrap();
+        relink(dir, "d/a", ".");
+        relink(dir, "d/b", ".");
+    });
+    let before = both(&origin);
+    change(&origin, |dir| {
+        std::fs::write(dir.join("d/f.yml"), "f: 2\n").unwrap()
+    });
+    assert_ne!(before, both(&origin));
 }

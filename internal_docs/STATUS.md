@@ -673,9 +673,12 @@ What the code does today, checked against the code in December 2026. Where cigen
   through a link dropping nothing named directly, file and dangling links not counted, a retarget, full and sparse).
   Each link a glob matched a file through counts by its text too (`Through::links`, hashed after the files): adding or
   retargeting a link onto files the glob already lists by their real paths reruns the job (#539). So does a link out of
-  the repository that the glob's leading folders name (`ext/**`), though cigen can't see behind it. The walk stops at a
-  link whose target it's already inside, so a loop of links lists nothing (biome's `node_modules` fixtures).
-  `cigen explain` lists each counted link as `link <path> -> <text>` (`tests/glob_link_texts.rs`).
+  the repository that the glob's leading folders name (`ext/**`), though cigen can't see behind it. Round a loop of
+  links (a link whose target the walk is already inside) it walks on while the glob could match inside
+  (`d/self/self/*.yml`), up to 16 links deep, and lists nothing at the limit, since everything in the loop has been
+  walked; so biome's `node_modules` fixture loop counts nothing. Past 10,000 names built inside loops (`MOST_IN_LOOPS`,
+  a folder with two links to itself under a `**` glob) it lists the link instead. `cigen explain` lists each counted
+  link as `link <path> -> <text>` (`tests/glob_link_texts.rs`).
   Outside git, where no pin can be read, any hash of a project whose `.gitmodules` lists a submodule fails
   (`gitlinks::refuse_outside_git`, from `pathspec::list`, `pathspec::files_under` and `gitlinks::pins`), whichever way
   an input reaches it; `gitlinks::pins` swallows only "not a git repository" and fails on any other git error. A file a

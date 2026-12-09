@@ -17,12 +17,19 @@
 use super::gitlinks::{Entries, Reaches};
 use anyhow::Result;
 use globset::GlobSet;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
-/// How many directory links one walk follows inside another before it stops and lists the
-/// link itself. A loop stops sooner, listing nothing: its target is already on the walk.
+/// How many directory links one walk follows inside another before it stops. Outside a loop it
+/// lists the link itself there. Inside a loop it lists nothing: every real file in the loop has
+/// been walked by then, and a glob reaches one by going round up to 16 times
+/// (`d/self/self/*.yml`, with `d/self -> .`).
 const MOST_NESTED: usize = 16;
+
+/// How many names a walk may build inside loops before it stops and lists the link it's in
+/// instead. A glob led by `**` matches at any depth, so pruning can't stop it, and a folder
+/// with two links to itself would otherwise build 2^16 names of each file.
+const MOST_IN_LOOPS: usize = 10_000;
 
 /// What a glob reaches through links to directories.
 #[derive(Debug, Default)]
@@ -65,6 +72,10 @@ pub(super) fn reached(
     let mut through = Through::default();
     let mut walk = Walk {
         base_dir,
+        globs,
+        reaches,
+        in_loops: 0,
+        directories: BTreeMap::new(),
         matcher,
         entries,
         tracked: &tracked,
@@ -108,11 +119,18 @@ fn tracked(base_dir: &Path) -> Result<Option<Vec<String>>> {
 
 struct Walk<'a> {
     base_dir: &'a Path,
+    globs: &'a [String; 2],
+    /// Whether the glob could match a path inside a name, to stop going round a loop
+    reaches: Reaches,
+    /// How many names the walk has built inside loops ([`MOST_IN_LOOPS`])
+    in_loops: usize,
+    /// Each link's [`Walk::directory`], worked out once: a loop visits the same links many times
+    directories: BTreeMap<PathBuf, Option<String>>,
     matcher: &'a GlobSet,
     entries: &'a Entries,
     tracked: &'a [String],
     out: &'a mut Through,
-    /// The targets of the links the walk is inside, to stop at a loop
+    /// The targets of the links the walk is inside, to know when it goes round a loop
     on_walk: Vec<String>,
 }
 
@@ -120,7 +138,7 @@ impl Walk<'_> {
     /// The link `link` (a tracked path), reached by the name `through` (its own path, or a path
     /// through other links): the files under its target whose name through it matches.
     fn link(&mut self, link: &Path, through: &str, depth: usize) -> Result<()> {
-        let Some(target) = self.directory(link) else {
+        let Some(target) = self.directory_of(link) else {
             // A file, or nothing to walk: only a submodule counts, by its pin.
             if self
                 .target(link)
@@ -130,12 +148,20 @@ impl Walk<'_> {
             }
             return Ok(());
         };
-        // A loop of links (biome's `node_modules` fixtures): what's there is walked already.
-        if self.on_walk.contains(&target) {
+        // Going round a loop of links (biome's `node_modules` fixtures): each trip builds longer
+        // names for files already walked, which a glob may match only after several trips. Walk
+        // on while the glob could match inside, and list nothing at the limit.
+        let in_loop = self.on_walk.contains(&target);
+        if in_loop && !(self.reaches)(self.globs, through) {
             return Ok(());
         }
-        if depth >= MOST_NESTED {
-            self.out.files.push(link.to_path_buf());
+        let spent = in_loop && self.in_loops >= MOST_IN_LOOPS;
+        if spent || depth >= MOST_NESTED {
+            // Past the budget, the link stands for what's behind it; at the limit outside a loop,
+            // too. At the limit inside one, everything behind it has been walked already.
+            if spent || !in_loop {
+                self.out.files.push(link.to_path_buf());
+            }
             return Ok(());
         }
         let found = self.out.files.len();
@@ -153,10 +179,13 @@ impl Walk<'_> {
             .take_while(|file| file.starts_with(&prefix))
             .cloned()
             .collect();
+        if in_loop {
+            self.in_loops += under.len();
+        }
         for file in under {
             let name = format!("{through}/{}", &file[prefix.len()..]);
             let path = PathBuf::from(&file);
-            if self.entries.links.contains(&path) && self.directory(&path).is_some() {
+            if self.entries.links.contains(&path) && self.directory_of(&path).is_some() {
                 self.link(&path, &name, depth + 1)?;
             } else if self.matcher.is_match(&name) {
                 self.out.files.push(path);
@@ -199,6 +228,15 @@ impl Walk<'_> {
             }
         }
         false
+    }
+
+    fn directory_of(&mut self, link: &Path) -> Option<String> {
+        if let Some(known) = self.directories.get(link) {
+            return known.clone();
+        }
+        let found = self.directory(link);
+        self.directories.insert(link.to_path_buf(), found.clone());
+        found
     }
 
     /// The directory `link` leads to, relative to the project and `/`-separated ("" for the
