@@ -114,3 +114,60 @@ fn a_copy_of_a_folder_holding_a_checked_out_link_always_runs() {
         assert!(explained.contains(RUNS), "{copy}: {explained}");
     }
 }
+
+/// A folder named through a committed folder link holds the links the folder it leads to holds
+/// (#587 review): `ln -s tools lt`, then `cp -a lt/sub x` copies `tools/sub/up`.
+#[test]
+fn a_copy_of_a_folder_named_through_a_link_always_runs() {
+    for (copy, write) in [
+        ("cp -a lt/sub x", "echo hi > x/up/q.log"),
+        ("cp -a Tools/Sub x", "echo hi > x/up/q.log"),
+    ] {
+        let steps = format!(
+            "{}{}",
+            step(&format!("'{copy}'")),
+            step(&format!("'{write}'"))
+        );
+        let repo = fixture("", "", &steps);
+        std::os::unix::fs::symlink("../..", repo.path().join("tools/sub/up")).unwrap();
+        std::os::unix::fs::symlink("tools", repo.path().join("lt")).unwrap();
+        repo.commit("links");
+        let explained = explained(&repo);
+        assert!(explained.contains(RUNS), "{copy}: {explained}");
+    }
+}
+
+/// The outer index doesn't list a submodule's files, so a copy of one, or of a folder in one,
+/// may copy a link (#587 review).
+#[test]
+fn a_copy_of_a_submodule_always_runs() {
+    let source = support::fixture_repo::FixtureRepo::new();
+    source.write("s/f.txt", "1\n");
+    source.commit("source");
+    for (copy, write) in [
+        ("cp -a vendor/sub x", "echo hi > x/up/q.log"),
+        ("rsync -a vendor/sub/s/ x/", "echo hi > x/up/q.log"),
+        ("cp -a vendor x", "echo hi > x/sub/up/q.log"),
+    ] {
+        let steps = format!(
+            "{}{}",
+            step(&format!("'{copy}'")),
+            step(&format!("'{write}'"))
+        );
+        let repo = fixture("", "", &steps);
+        let url = source.path().to_str().unwrap();
+        let add = [
+            "-c",
+            "protocol.file.allow=always",
+            "submodule",
+            "add",
+            "-q",
+            url,
+            "vendor/sub",
+        ];
+        repo.git_output(&add);
+        repo.commit("a submodule");
+        let explained = explained(&repo);
+        assert!(explained.contains(RUNS), "{copy}: {explained}");
+    }
+}

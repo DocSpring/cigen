@@ -2171,7 +2171,8 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
    checkout's by `tree::is_link`; a failed question counts), and each link under a source folder, the job's or the
    checkout's (`tree::links_under`, from the index, so sparse-safe), lands under the destination, under both readings of
    a destination that may be a folder. Made links are stored and matched lowercased, as a disk that ignores case reads
-   them (`tests/copied_links.rs`).
+   them. A source under a tracked link or a submodule, or one holding a submodule, counts as holding links, since the
+   index can't list them by its name (`tests/copied_links.rs`).
    Each name written there is carried into the job's later steps (`strict/carried.rs`, `strict_moves_after`), and so is
    each file the step wrote in the project, a download's output and a copy's destination included (#500,
    `strict/carried/across.rs`). A writer whose files cigen can't list (a download named by its URL, a git work-tree
