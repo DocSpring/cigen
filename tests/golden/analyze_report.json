@@ -11,7 +11,8 @@
     "pr-concurrency-cancel",
     "service-health-interval",
     "setup-cache",
-    "short-jobs"
+    "short-jobs",
+    "single-core-tests"
   ],
   "workflows": [
     ".github/workflows/ci.yml"

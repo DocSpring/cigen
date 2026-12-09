@@ -39,6 +39,7 @@ that must stay quiet. The rules today:
 | `job-timeout`             | a job without `timeout-minutes` (the default is six hours)                                    | low        |                                                                          |
 | `service-health-interval` | a service container whose health check runs more than once a second, all job long             | low        |                                                                          |
 | `short-jobs`              | two jobs on one runner, each one short command billed a whole minute (unreleased, on main)    | low        | [Daniel Lockyer](https://x.com/DanielLockyer/status/2117279086875701528) |
+| `single-core-tests`       | a test or build command told to use one worker on a multi-core runner (unreleased, on main)   | low        | [Daniel Lockyer](https://x.com/DanielLockyer/status/2122715245927973261) |
 
 `pr-concurrency-cancel` reads `pull_request` and `pull_request_target` alike (unreleased, on main). A group with
 `cancel-in-progress` absent or `false` fires; one set by an expression stays quiet. A group written as a plain string
@@ -48,7 +49,9 @@ when cigen can't read its `action.yml` (unreleased, on main). `short-jobs` reads
 only work is one single-line `run:` after a checkout and a setup action, with no matrix, services or reusable
 workflow, and a command that names no test, build, install or deploy, fires when another such job shares its runner and
 `if:` and neither needs the other. It can't see run times, so it gives a prompt to check them first (unreleased, on
-main).
+main). `single-core-tests` fires only on a flag that forces one worker (`--runInBand`, `--maxWorkers=1`,
+`--workers=1`, `-j1`, `--test-threads=1`, pytest's `-n 0`, go test's `-p 1`), never on a default, and gives a prompt:
+some suites run one at a time on purpose, so the agent checks why before removing it (unreleased, on main).
 
 Every finding says whether cigen does the practice out of the box (`"cigen": "generates"`, in the CI it generates) or
 can only recommend it (`"recommends"`).
