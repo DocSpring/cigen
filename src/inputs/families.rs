@@ -78,7 +78,7 @@ pub const FAMILIES: &[Family] = &[
     Family {
         name: "terraform",
         files: &[".terraform-version"],
-        commands: &["terraform", "tofu"],
+        commands: &["terraform", "terragrunt", "tofu"],
         tasks: &[],
     },
 ];

@@ -17,13 +17,31 @@ pub struct Service {
     pub ports: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub options: Option<String>,
-    /// The image's command, which CircleCI runs it with (GitHub's services take none).
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub command: Vec<String>,
+    /// The image's command, in the form its provider takes.
+    #[serde(skip_serializing_if = "ServiceCommand::is_none")]
+    pub command: ServiceCommand,
     /// The registry login that pulls the image, as references to secrets. Never serialized: a
     /// module's expansions go into the job's hash, and credentials don't change what runs.
     #[serde(skip)]
     pub credentials: Option<Credentials>,
+}
+
+/// A service's command: a list of arguments on CircleCI, one string on GitHub, which the runner
+/// splits at spaces (`""` is an empty argument there; `''` reaches the server as two quotes).
+#[derive(Debug, Clone, PartialEq, Serialize, Default)]
+#[serde(untagged)]
+pub enum ServiceCommand {
+    /// The image's own command.
+    #[default]
+    None,
+    Args(Vec<String>),
+    Line(String),
+}
+
+impl ServiceCommand {
+    pub fn is_none(&self) -> bool {
+        matches!(self, ServiceCommand::None)
+    }
 }
 
 /// A registry's `docker login` username and password, in the provider's syntax for a secret.
@@ -53,9 +71,15 @@ impl Service {
         if let Some(options) = &self.options {
             map.insert("options".into(), options.clone().into());
         }
-        if !self.command.is_empty() {
-            let command = self.command.iter().cloned().map(Value::from).collect();
-            map.insert("command".into(), Value::Sequence(command));
+        match &self.command {
+            ServiceCommand::None => {}
+            ServiceCommand::Args(args) => {
+                let command = args.iter().cloned().map(Value::from).collect();
+                map.insert("command".into(), Value::Sequence(command));
+            }
+            ServiceCommand::Line(line) => {
+                map.insert("command".into(), line.clone().into());
+            }
         }
         if let Some(credentials) = &self.credentials {
             let login = Mapping::from_iter([
@@ -145,7 +169,7 @@ mod tests {
                 environment: BTreeMap::new(),
                 ports: vec!["5432".into()],
                 options: None,
-                command: Vec::new(),
+                command: ServiceCommand::None,
                 credentials: None,
             },
         )])

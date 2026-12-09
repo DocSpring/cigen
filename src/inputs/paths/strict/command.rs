@@ -237,9 +237,7 @@ impl Parser<'_> {
         {
             return Err((self.written_why(&name, &words, &redirects), at));
         }
-        if self.builds_after_write(&name) {
-            return Err((Why::BuildAfterWrite, at));
-        }
+        self.check_programs_after_writes(&name, rest, at)?;
         if self.windows
             && [".ps1", ".bat", ".cmd"]
                 .iter()

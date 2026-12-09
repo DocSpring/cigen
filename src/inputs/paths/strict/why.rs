@@ -75,6 +75,7 @@ reasons! {
     Character => "a character cigen doesn't read in a word",
     GitCluster => "a cluster of git options cigen doesn't read",
     AfterCopy => "a command after a copy, link, move, download or extracted archive",
+    AfterHooksInstalled => "a git command after a command that may install git hooks (`pre-commit install`, `npm ci`)",
     AfterScriptEnv => "a command after an earlier step ran a file that writes `$GITHUB_PATH`, `$GITHUB_ENV` or `$BASH_ENV`",
     PipeRuns => "a command after a pipe that may run what it reads",
     AfterVouchedWrite => "a command that may run something after a vouched step cigen couldn't read, which may have written project files (a vouch covers its own step, not what it leaves behind)",

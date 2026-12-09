@@ -59,9 +59,10 @@ What the code does today, checked against the code in December 2026. Where cigen
   prints `{fresh, stale: [{path, kind, diff?}], fix, warnings}`. Tested by `tests/generate_check.rs`.
   `cigen explain <job> [--config <path>] [--base-dir <dir>] [--format text|json] [--matrix <json>]` shows what the job's
   hash covers: its `inputs` with `@groups` expanded and the files each pattern matched, the derived inputs (config parts
-  by label, files with their reason: toolchain pin, lockfile or named in a step, and patterns with theirs: from a module
-  or every `package.json`, with the files they match), the jobs it `needs` with their hashes, what else is hashed, and
-  the hash. Job hashing lives in `src/hashing/`, and `hash --job` and `explain` both call `hashing::hash_job`, so the
+  by label, files with their reason: toolchain pin, lockfile, named in a step or compiled in by a source, and patterns
+  with theirs: from a module or every `package.json`, with the files they match), the jobs it `needs` with their hashes,
+  what else is hashed, and the hash. Job hashing lives in `src/hashing/`, and `hash --job` and `explain` both call
+  `hashing::hash_job`, so the
   two always agree. `cigen unclaimed [--config <path>] [--base-dir <dir>] [--format text|json] [--check]`
   (`src/unclaimed.rs`) hashes every job (each instance of a cigen `matrix:` job) through `hash_job` with floating
   toolchains unresolved (replay's `Source::Fixed`, so no network) and lists the tracked files none read, the config's
@@ -514,14 +515,29 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
   toolchain pins, lockfiles and `package.json` `packageManager`, every tracked `package.json` (its
   scripts are what `npm run` runs; `src/inputs/packages.rs`), plus each module's resolved parameters, its steps for
   every provider the config names, and the files it contributes. Each rule includes too much rather than too little.
+  Files Rust compiles in (#554, `inputs/compiled_in.rs`, `hashing/hasher/compiled_in.rs`): after the declared inputs,
+  each tracked `.rs` file among the job's hashed files is read once per run and scanned for `include_str!`,
+  `include_bytes!` and `include!` with a literal path (from the source's directory) or
+  `concat!(env!("CARGO_MANIFEST_DIR"), "/…")` (from the nearest `Cargo.toml` above it); each target the job doesn't hash
+  already, and that's a file the checkout has, is hashed as `\0compiled-in\0` and listed with its source (`by`), so a
+  job whose includes stay inside its inputs hashes as before. An `include!` target of any name (`Include::Source`) is
+  scanned too, from its own directory and with each including crate's manifest (keyed on the file and the crate),
+  until nothing new turns up; an `include_str!` or `include_bytes!` target is never scanned (#562 review). A target
+  outside the project makes the hash a value used once; a macro in a comment or a string literal
+  (`compiled_in/code.rs`, so a test holding source text adds nothing), another macro's argument (`OUT_DIR`) and an
+  untracked target add nothing (`tests/rust_compiled_in.rs`).
   A job with `toolchains: [..]` hashes only the root pins and lockfiles of its toolchain families
   (`src/inputs/families.rs`, `src/inputs/narrow.rs`): the listed ones, its modules', and every family whose command
   stands as a word in its steps, the scripts and local actions they name and the root `package.json` scripts it runs
-  (a word match that only adds); `.tool-versions` and mise files stay in every job, and every `package.json` and
-  `packageManager` follow the node family. The list is the user's statement and cigen doesn't check it: a script,
-  hook, alias or tool that starts another toolchain's tool unseen makes the job skip when that lockfile changes, which
-  the docs say first. Without the key a job hashes every family's files and its hash is unchanged; the list is sorted
-  before hashing, so reordering it doesn't rerun the job, and a template can't hold it. There is no
+  (a word match that only adds); `.tool-versions` and mise files count in every job, a narrowed one hashing each
+  as a derived config entry without the pins of other families' core toolchains (#555, `src/inputs/shared_pins.rs`:
+  `node`, `nodejs`, `golang` and the like in any backend's spelling, `asdf:`, `vfox:` and `aqua:` included; packages,
+  other tools and the rest of a mise file stay, a file that isn't TOML whole, a package's runtime stays while any shared
+  pin holds a package of its backend (`npm:` for `node`), and a job whose texts name `mise` keeps every pin), and every
+  `package.json` and `packageManager` follow the node family. The list is the user's statement and cigen doesn't check
+  it: a script, hook, alias or tool that starts another toolchain's tool unseen makes the job skip when that lockfile
+  changes, which the docs say first. Without the key a job hashes every family's files and its hash is unchanged; the
+  list is sorted before hashing, so reordering it doesn't rerun the job, and a template can't hold it. There is no
   top-level default: one that inferred the families from the job's commands was tried in #348 and dropped (see
   DIRECTION.md). `cigen explain` lists each family with its reason (`tests/narrow_inputs.rs`,
   `tests/narrow_inputs_reports.rs`).
@@ -882,21 +898,17 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
     `mysqladmin`, so a MariaDB `image` gets healthy too (checked by hand against mysql 8.0, 8.4 and latest, mariadb
     10.6, 10.11, 11.4 and latest). Unless `durable: true` (#494, `services/durability.rs`), each server's flush on
     every commit is off: Postgres `fsync`, `synchronous_commit` and `full_page_writes`, MySQL
-    `innodb_flush_log_at_trx_commit = 0` and `sync_binlog = 0`, Redis `save ''` and `appendonly no`. CircleCI gets
-    them as the image's `command` (flags alone for Postgres and MySQL, which their entrypoints, official and `cimg`,
-    pass to the server; MySQL also gets `--innodb-doublewrite=OFF`; Redis's starts with `redis-server`, since
-    `cimg/redis` has no entrypoint and would run `--save` as a program). GitHub's services take no command and none of
-    the servers reads these from its environment (`POSTGRES_INITDB_ARGS` reaches only `initdb`, whose `--set` is
-    Postgres 16+), so the health check runs them once the server is ready (`ALTER SYSTEM` + `pg_reload_conf()` over the
-    socket as `POSTGRES_USER` with `PGPASSWORD=$POSTGRES_PASSWORD`; `SET GLOBAL` as root with
-    `MYSQL_PWD=${MARIADB_ROOT_PASSWORD:-$MYSQL_ROOT_PASSWORD}`, read in the container, so any root password works and a
-    random or hashed one is an error; `CONFIG SET`, each reply checked, which a Redis image that asks for a password
-    refuses unless its `env` sets `REDISCLI_AUTH`) and touches `/tmp/cigen-durability-off`, so later checks only check
-    readiness; a failed statement fails the check. Doublewrite stays on there (not dynamic in MySQL or MariaDB before
-    11.0.6). Checked by hand against postgres 13, 17 and latest, mysql 8.0, 8.4 and latest, mariadb 10.6, 11.4 and
-    latest, redis 7.4 and latest, both routes; the GitHub route also on a hosted runner
-    (cigen-dev/services-durability-probe: postgres 17, mysql 8.4 and latest with an empty root password, mariadb 11.4
-    with symbols in `MARIADB_ROOT_PASSWORD`, redis 7.4, valkey 9). No tmpfs data directory: Postgres 18 moved `PGDATA`,
+    `innodb_flush_log_at_trx_commit = 0` and `sync_binlog = 0`, Redis `save ''` and `appendonly no`. Both providers
+    start each server with them as the service's `command` (#541; a list on CircleCI, one string on GitHub, whose runner
+    splits it at spaces and reads `""` as an empty argument and `''` as two quote characters): flags alone for Postgres
+    and MySQL, which their entrypoints, official and `cimg`, pass to the server; MySQL also gets
+    `--innodb-doublewrite=OFF`; Redis's starts with `redis-server`, since `cimg/redis` has no entrypoint and would run
+    `--save` as a program, and the official Redis and Valkey images run it too. Start flags need no login, so any root
+    password works, and GitHub's health check only checks readiness. Checked on a hosted runner with a hand-written
+    workflow (cigen-dev/services-durability-probe, branch `command-541`: postgres 17; mysql 8.4 with a random root
+    password and mysql latest; mariadb 11.4 with a hashed root password; redis 7.4 and valkey 9, with and without the
+    server's name), each reading its settings back. Until #541 the GitHub health check changed them at run time, which
+    left doublewrite on and refused a random or hashed root password. No tmpfs data directory: Postgres 18 moved `PGDATA`,
     and with no flushes writes stay in the page cache. The speedup isn't measured on a real project yet. A module's
     service belongs to its job: one that another job (another entry of a `matrix:`, with a matrix value as the version)
     or the top-level `services` defines differently is kept under `<name>@<job>` in the config's `services` and rendered
@@ -2107,8 +2119,16 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
    (`env --split-string=`, `sudo -s`, `-i`, `-D`), a git subcommand outside a list (`strict/git/subcommands.rs`:
    `difftool`, `filter-branch`, an alias) or an option of one that runs a program (`rebase -x`, `bisect run`, `grep -O`,
    `archive --exec`, `push --receive-pack`, `submodule foreach`, a long option git would take for one, abbreviated:
-   `--templ=`), a `git config` option outside its own table (each resolved, abbreviations and the value it takes
-   included, so `--comm get` is `--comment get`), a `git config` or `git -c` key outside a short list that runs nothing
+   `--templ=`), any git command (or `hub`, `gh pr checkout`) after a command that may install
+   hooks, in the step or an earlier one, both unwrapped, and through any program not known to run none of its
+   arguments (`flock`, `taskset`; `strict/hooks.rs`, `Carried::hooks`, `wrapped.rs`, #533: `pre-commit install`,
+   `husky`, `lefthook install`, `simple-git-hooks`, through `npx`, `uvx`, `poetry run` and others, any package manager
+   command but `--ignore-scripts` installs; the node module's install, a local action's steps, `pnpm/action-setup`
+   `run_install`; `npm version` and `yarn version` count as git; not a script or Makefile that installs, a third-party
+   action that commits, a release tool that runs git itself, or `cargo-husky`; `tests/git_hooks_installed.rs`),
+   a `git config` option outside its own table (each resolved, abbreviations and the
+   value it takes included, so `--comm get` is `--comment get`), a `git config` or `git -c` key outside a short list
+   that runs nothing
    (`core.hooksPath`, aliases, pagers), and the same keys in `git clone -c`/`--config`, a `--template` for clone or
    init, and `--upload-pack` (`-u` for clone, `--exec` for `ls-remote`), a git option before the subcommand outside a
    short list (`--git-dir`, `--exec-path`, `--namespace`: `strict/git.rs`), a build tool (`make`, `cmake`, `ninja`,

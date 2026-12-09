@@ -50,7 +50,7 @@ A module's steps go after the checkout and the skip check, before the job's own 
 after the job (CircleCI's `save_cache`) adds that step after the job's steps. Modules run in the order listed.
 
 On GitHub Actions, the modules that cache (`rust`, `node`, `ruby`, `python`, `playwright` and `kache`) restore on every
-ref and save only on a `push`, `workflow_dispatch` or `schedule` run of `save_branch` (unreleased, on main), and on the
+ref and save only on a `push`, `workflow_dispatch` or `schedule` run of `save_branch`, and on the
 `closed` run of a pull request merged into it, in a workflow whose `pull_request` trigger lists `types: [closed]`:
 GitHub runs a merged pull request's `closed` event on its base branch's ref, `refs/heads/<base>`, at the merge commit
 ([observed](https://github.com/cigen-dev/pr-closed-ref-probe/actions/runs/48235727658)), so it saves what the base
@@ -64,7 +64,7 @@ ref is `refs/pull/<n>/merge` and a merge queue's `refs/heads/gh-readonly-queue/<
 default branch's ref but can build a pull request's code. Set `save_branch` if your pull requests merge into another
 branch; `save_branch: "*"` (quoted, since `*` alone is YAML syntax) lets every branch save, pull requests and merge
 groups included, except in `kache`, whose store must come from one branch. CircleCI has no value for the default branch,
-so there an unset `save_branch` is `main` (unreleased, on main): in a repository whose default branch is another, set
+so there an unset `save_branch` is `main`: in a repository whose default branch is another, set
 it, or the `ruby`, `playwright` and `kache` modules never restore another branch's cache. The `node` and `rust` modules
 don't use it on CircleCI, where every branch saves under a key the lockfile names, and refuse `"*"` there.
 
@@ -99,7 +99,7 @@ a module the job doesn't list, places a module twice, is in a job with no module
 a module before one it needs (`playwright` before `node`, including a `playwright` left unplaced, so first, while `node`
 is placed later). A `- modules:` step has no other keys, so a CircleCI command named `modules` needs another name.
 
-A command can hold the marker too (unreleased, on main), so a setup that several jobs share is one step:
+A command can hold the marker too, so a setup that several jobs share is one step:
 
 ```yaml
 # cigen.yml
@@ -200,12 +200,12 @@ Installs the Rust toolchain your project pins, adds components and targets, and 
 | `path`        | `.`                                                                 | the workspace root, where `Cargo.toml` and `Cargo.lock` are                                                            |
 | `save_branch` | the repository's default branch                                     | GitHub: the only branch that saves the cargo cache; other branches restore it. `"*"`: every branch saves (GitHub only) |
 
-A job's `toolchain:` beside a toolchain file wins for that job (unreleased, on main): the install step sets
+A job's `toolchain:` beside a toolchain file wins for that job: the install step sets
 `RUSTUP_TOOLCHAIN`, which rustup reads before the file, so a nightly `cargo fmt` job can sit beside a pinned stable.
 
 It installs with `rustup`, which GitHub's runners and the Rust images ship. On GitHub Actions it caches with
-`Swatinem/rust-cache`, pinned to a commit, whose `save-if` is true only on `save_branch`'s own runs
-(unreleased, on main); on CircleCI with `restore_cache` and `save_cache`, keyed by the
+`Swatinem/rust-cache`, pinned to a commit, whose `save-if` is true only on `save_branch`'s own runs; on CircleCI with
+`restore_cache` and `save_cache`, keyed by the
 architecture, the toolchain and `Cargo.lock`. Its full reference is
 [`src/modules/rust/README.md`](https://github.com/DocSpring/cigen/blob/main/src/modules/rust/README.md).
 
@@ -259,7 +259,7 @@ workflows:
 On GitHub Actions it uses `pnpm/action-setup` for pnpm, Corepack for Yarn, and `actions/setup-node` (pinned to commits).
 setup-node's own cache saves on every ref, so it's off, and the module caches the same folder with
 `actions/cache/restore` and `actions/cache/save`, keyed as setup-node keyed it (the OS, the architecture, the package
-manager and the lockfile), saving only on `save_branch` (unreleased, on main). On CircleCI, Node comes from the job's
+manager and the lockfile), saving only on `save_branch`. On CircleCI, Node comes from the job's
 image: a `cimg/node` or `node` image tagged with an exact version the pin takes in (`cimg/node:22.12.0`), or any image
 with `version: preinstalled`; pnpm and Yarn come through Corepack, and the cache through `restore_cache` and
 `save_cache`. It adds every tracked `package.json` under `path`, and in `path` and each folder above it the lockfiles,
@@ -269,8 +269,8 @@ to the job's inputs, along with files the config names elsewhere (a `pnpmfile`, 
 (pnpm's `patchedDependencies`, Yarn's `patch:`), local `file:` tarballs and directories, a `link:` or `portal:`
 package's `package.json`, and Yarn's `exec:` scripts. A path through a symbolic link git tracks
 (`link:packages/client-ts`, with `packages/client-ts` a link to `../../packages/client-ts`) is read where the link
-leads, and the link counts too, with everything it reaches; a link that leaves the project makes the job run every time
-(unreleased, on main). One of those that git doesn't track makes the job run every time. On GitHub a loose version
+leads, and the link counts too, with everything it reaches; a link that leaves the project makes the job run every time.
+One of those that git doesn't track makes the job run every time. On GitHub a loose version
 (`22`, `lts/*`, an `engines.node` range) is hashed as the newest Node release it takes in, so a new release reruns the
 job (see [floating toolchains](/docs/skipping/#floating-toolchains)). Its full reference is
 [`src/modules/node/README.md`](https://github.com/DocSpring/cigen/blob/main/src/modules/node/README.md).
@@ -318,7 +318,7 @@ workflows:
 | `path`        | `.`                                                           | the directory whose `package.json` depends on Playwright                                                                                                                                                     |
 
 It reads the installed Playwright's version and caches `~/.cache/ms-playwright` under it and the OS release, saved on
-GitHub only from `save_branch` (unreleased, on main). On macOS, where Playwright keeps its browsers in
+GitHub only from `save_branch`. On macOS, where Playwright keeps its browsers in
 `~/Library/Caches/ms-playwright`, it links that directory to the cached one first, and the OS release is macOS's major
 and minor version. On Linux, it tells apt to keep the `.deb` files it downloads for `playwright install-deps` in a
 cached directory, prunes that directory to the packages installed, and on GitHub saves it only from `save_branch`, under
@@ -366,27 +366,27 @@ The job gets `DATABASE_URL` (when there's one database; `database_url: false` se
 for Postgres, `REDIS_URL` for Redis, and `MYSQL_HOST` and `MYSQL_TCP_PORT` for MySQL, whose `mysql` client logs in from
 the `~/.my.cnf` the module writes (it takes no user from the environment). A Postgres password may hold symbols: it's
 percent-encoded in `DATABASE_URL` and set as written in `PGPASSWORD`, though not `${{`, `<<` or whitespace beyond
-ASCII's (unreleased, on main). On GitHub Actions each service gets a health check that GitHub waits for, and the host
+ASCII's. On GitHub Actions each service gets a health check that GitHub waits for, and the host
 and port are chosen when the job runs: a service's name in a container job, `127.0.0.1` and the published port on the
 runner. On CircleCI each service is a secondary image beside the job's
 container `image` (which it needs), and a step waits for its port. For MariaDB, give the `mysql` service its image
 (`mysql: { image: 'mariadb:12.3' }`): the health check tries `mariadb-admin` before `mysqladmin`, so MariaDB 11.0 and
-later, which have no `mysqladmin`, get healthy (unreleased, on main). Every job that uses a service lists the module: a job
+later, which have no `mysqladmin`, get healthy. Every job that uses a service lists the module: a job
 that names another job's module service in its `services:` fails validation, since its hash wouldn't cover that service.
 A module's service belongs to its job, so two jobs, or the entries of a `matrix:` with
 `postgres: '${{ matrix.postgres }}'`, each run their own version under the same name. A top-level service's name may not
 hold an `@`, which cigen keeps for those.
 
-Each server's flush to disk on every commit is off unless `durable: true` (unreleased, on main): Postgres runs with
+Each server's flush to disk on every commit is off unless `durable: true`: Postgres runs with
 `fsync`, `synchronous_commit` and `full_page_writes` off, MySQL with `innodb_flush_log_at_trx_commit = 0` and
 `sync_binlog = 0`, and Redis with no snapshots or append-only file. A CI container is thrown away after the job, so only
 a crash would lose anything, and every query sees the same data. It drops unused work rather than speeding tests up: on
-two measured suites, step time didn't change ([#508](https://github.com/DocSpring/cigen/issues/508)). CircleCI starts
-each image with the settings as its `command`. On GitHub the module was built before cigen passed a service's `command`
-through (#534), so the health check changes them inside the container once the server is ready, before the job's first
-step (MySQL's as root, with the root password read inside the container, so a random or hashed one is an error); moving
-GitHub to `command` as well is [#541](https://github.com/DocSpring/cigen/issues/541). A job that tests crash recovery,
-or a non-official `image` without the official entrypoint and clients, wants `durable: true`.
+two measured suites, step time didn't change ([#508](https://github.com/DocSpring/cigen/issues/508)). Both
+providers start each server with the settings as its `command`, so InnoDB's doublewrite buffer is off too, and any MySQL
+root password works (unreleased, on main). In 0.4.0, on GitHub, the health check changed the settings at run time once
+the server was ready, which left doublewrite on and made a random or hashed root password an error. A job
+that tests crash recovery, or a non-official `image` whose entrypoint doesn't pass flags to the server, wants
+`durable: true`.
 
 A service given as a mapping also takes `port: default`, which puts it at its own port on a GitHub
 runner (`6379:6379`) where Docker would pick a free one, and `variables: false`, which sets none of that service's
@@ -442,7 +442,7 @@ workflows:
 | `manifest_key`      | none                                                          | GitHub, with `remote`: kache-action's `manifest-key`, which also turns on its sharded prefetch and upload                                                                                                                                                          |
 
 On GitHub Actions it uses `kunobi-ninja/kache-action`, pinned to a commit, with the store in the Actions cache. It saves
-only on a `push`, `workflow_dispatch` or `schedule` run of `save_branch` (unreleased, on main), or the `closed` run of a
+only on a `push`, `workflow_dispatch` or `schedule` run of `save_branch`, or the `closed` run of a
 pull request merged into it, never on an open pull request, a merge group, `pull_request_target`, `issue_comment` or
 `workflow_run`. On CircleCI it restores `save_branch`'s store with `restore_cache`, installs the release after checking
 it against a checksum the module pins, and saves the store after the job's steps; other branches save an empty one, so
@@ -551,7 +551,7 @@ reads before the environment. `only` can't be combined with `with` or `without`.
 after the install, before the job's own steps run.
 
 On GitHub Actions it uses `ruby/setup-ruby`, pinned to a commit, and caches with `actions/cache`, saving only on
-`save_branch` (unreleased, on main), and only on a `push`, `workflow_dispatch` or `schedule` run, or a merged pull
+`save_branch`, and only on a `push`, `workflow_dispatch` or `schedule` run, or a merged pull
 request's `closed` run: `pull_request_target`, `issue_comment` and `workflow_run` can build a pull request's code in the
 default branch's cache scope. A version without a patch (`3.4`) resolves from the version list in the commit the module
 pins, which is in the job's hash, so it resolves the same way on every run on GitHub-hosted runners. When the version
@@ -563,7 +563,7 @@ On CircleCI, Ruby comes from the job's image: a `cimg/ruby` or `ruby` image whos
 patch release under the same text, and cigen would skip the job on a Ruby it never ran on. With `version: preinstalled`
 only the image's name is hashed, so pin that image by an exact tag or a digest too. CircleCI's cache is shared by
 every branch, so each branch saves its gems under its own name, and `save_branch` never restores another branch's.
-The file the cache key reads is under `/tmp/cigen/ruby`, out of the checkout (unreleased, on main), so a step that
+The file the cache key reads is under `/tmp/cigen/ruby`, out of the checkout, so a step that
 checks for untracked files doesn't find it.
 
 A nightly build (`head`, `ruby-head`) and `system` are refused, since they change under the same name. `Gemfile`, the
@@ -572,8 +572,6 @@ the installed gems never are. Its full reference is
 [`src/modules/ruby/README.md`](https://github.com/DocSpring/cigen/blob/main/src/modules/ruby/README.md).
 
 ## The `python` module
-
-> Unreleased, on main.
 
 Installs Python at the version the project pins, installs its dependencies with uv (`uv sync --locked`) or pip
 (`pip install -r`), and caches the package manager's downloads. GitHub Actions only, for now. For a project with these
@@ -651,8 +649,6 @@ Its full reference is
 [`src/modules/python/README.md`](https://github.com/DocSpring/cigen/blob/main/src/modules/python/README.md).
 
 ## The `go` module
-
-> Unreleased, on main.
 
 Installs Go at the version the project pins, downloads its modules (`go mod download`), and caches the module and build
 caches. GitHub Actions only, for now. For a module with this `go.mod`:

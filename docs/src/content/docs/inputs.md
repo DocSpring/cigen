@@ -33,7 +33,7 @@ match the files git tracks (`git ls-files`), so build output and untracked files
 same rules apply to the files on disk. A checkout owned by another user, as in a container job, works too. If git fails
 for any other reason, `cigen hash` stops with git's message rather than guess at the files.
 
-Files cigen finds by itself (unreleased, on main), such as a module's lockfile and version files or a script a step
+Files cigen finds by itself, such as a module's lockfile and version files or a script a step
 names, are read as CI's checkout would have them. A file git ignores never counts, so a local `Cargo.lock`, a
 `.node-version` only you have, or build output changes neither what a module picks nor the hash. A tracked file counts
 with its content from disk. An untracked file git doesn't ignore counts as the disk has it, since it's about to be
@@ -46,10 +46,10 @@ a token that can read the repository. cigen sends it only to an `https://` remot
 remote's URL with redirects off, through the environment of that one `git fetch`, and never writes it to
 `.git/config`. A file git can't give (a blob the fetch couldn't get, a link loop) makes the hash a value used once, so
 the job runs. So does a job with a local action outside the sparse set whose steps use `$GITHUB_ACTION_PATH`: cigen
-can't hash it there. A link the sparse checkout left out is read from git (unreleased, on main): its text, where it
+can't hash it there. A link the sparse checkout left out is read from git: its text, where it
 leads and what it reaches hash as in a full checkout. Outside a git repository the disk answers.
 
-In a git repository each file is hashed the way git stores it (unreleased, on main): by its git object ID (the blob
+In a git repository each file is hashed the way git stores it: by its git object ID (the blob
 `git add` would store), its mode, and what decides the bytes a checkout writes for it. Those are its `text`, `eol`,
 `filter`, `working-tree-encoding`, `ident` and legacy `crlf` attributes, a filter's own config, and `core.autocrlf`
 and `core.eol`.
@@ -62,22 +62,21 @@ changes only the hash on your machine. A filter counts by its config, not by the
 command runs a script in your repository, add that script to the job's `inputs`. A tracked file a sparse checkout
 left off the disk hashes by the index's ID. When the sparse checkout also left out a `.gitattributes`, an untracked
 `.gitattributes` on disk makes the hash a value used once, so the job runs: commit it or remove it. Outside
-a git repository, files hash by their bytes. Earlier releases hash every file by its bytes, so every recorded pass
-misses once after upgrading.
+a git repository, files hash by their bytes.
 
 A symlink counts as a file, as in git, and the hash covers both where it points and what it points at: re-pointing it,
 changing the file it points at, or adding a file under a directory it points at reruns the job, even when the target is
 outside the job's inputs, and outside the project when the project is a directory inside a larger repository. A link
 that leaves the repository, or points at nothing, counts by where it points. A link to a file git doesn't track (an
 ignored file, say) reads it from disk, which errs towards rerunning; a link to a directory counts the files git tracks
-under it. A glob also matches through a link to a directory (unreleased, on main), as a shell would:
+under it. A glob also matches through a link to a directory, as a shell would:
 `linkdir/**` matches every file behind `linkdir`, `linkdir/*.yml` the YAML files directly in it, and `**/*.md` the
 Markdown files behind any link. Each link a glob matches a file through counts by where it points as well, so adding a
 link, or pointing one elsewhere, reruns the job even when the glob already matched those files by their own paths. A
 link out of the repository counts by where it points when the glob starts with its name (`ext/**`), since cigen can't
 see behind it. A glob matches round a loop of links, up to 16 links deep (`d/self/self/*.yml`, with `d/self -> .`),
 and the links in the loop don't count. An exclude matches each file by its own path only, not through a link. A link to
-a submodule counts by the submodule's pin. Before, a glob matched nothing behind a link.
+a submodule counts by the submodule's pin.
 
 A git submodule under an input glob counts by the commit it's pinned to, as git tracks it: pinning another commit
 reruns the job, and nothing inside the submodule counts, so editing its files without committing a new pin doesn't. It
@@ -124,7 +123,7 @@ of its own that matches nothing. Use an [exclude](#excludes) instead. A `!` late
 ### Inputs that match nothing
 
 A misspelled input leaves the file the job reads out of its hash, so the job skips when only that file changes.
-`cigen validate` warns about an include that matches no file git tracks (unreleased, on main), code
+`cigen validate` warns about an include that matches no file git tracks, code
 `input_matches_nothing`: a path, naming a tracked file of the same name when there is one (`/lit-localize.json` when git
 has `web/lit-localize.json`), and a glob only when its fixed folder doesn't exist (`web/src/locales/**` with no
 `web/src/locales/`). A file git doesn't track yet but doesn't ignore is about to be added, so it isn't warned about. An
@@ -132,7 +131,7 @@ ignored file, a stale local copy or build output, doesn't count: CI's checkout n
 `cigen validate --strict` fails on any warning but a [vouch](#vouching-for-a-step), for CI.
 
 A glob whose folder exists but that matches no file git tracks, such as `**/*.snap` before the first snapshot, may be
-meant for files added later. It gets a note instead (unreleased, on main), code `input_glob_matches_nothing`, which
+meant for files added later. It gets a note instead, code `input_glob_matches_nothing`, which
 `cigen validate` lists and `cigen generate` prints. It names the job and the input, and asks you to check the path and
 any symbolic link on the way if the glob should match. `--strict` doesn't fail on it, and a glob that matches files git
 doesn't track yet but doesn't ignore gets none.
@@ -253,7 +252,7 @@ On top of the job's `inputs`, a job's hash covers:
   `$HOME/` or `/home/circleci/`. A path inside a submodule (`sh tools/check.sh`, with `tools` a submodule) counts the
   submodule's pin, whether it's checked out or not, and so does a local action that is a submodule (`uses: ./tools`) or
   sits inside one.
-- **Docker builds** (unreleased, on main). A build reads every file in its context and its Dockerfile, so both are in
+- **Docker builds.** A build reads every file in its context and its Dockerfile, so both are in
   the hash. cigen reads `docker build`, `docker buildx build`, `docker image build` and `docker builder build` (or
   `podman`) wherever `docker` stands in a script's command (`sudo docker build`, `timeout 600 docker build`), and the
   `docker/build-push-action` action. A script's context and `-f` file are looked up from each directory the step may be
@@ -279,7 +278,7 @@ On top of the job's `inputs`, a job's hash covers:
   or Docker action whose `main`, `pre`, `post` or Dockerfile `image` lies outside its directory, a form cigen doesn't
   know, any use of the action path cigen can't place, and a file in the action that computes a path. The runner sets the
   action path to the action's own directory (a nested action's to its own, not its caller's), and cigen reads it there
-  too (unreleased, on main). Every mention of it, in its `action.yml` or any text file in its directory, must be
+  too. Every mention of it, in its `action.yml` or any text file in its directory, must be
   `${{ github.action_path }}` (in any case), `$GITHUB_ACTION_PATH` or `${GITHUB_ACTION_PATH}` at the start of a word (or
   just inside a quote), followed by `/` and a literal relative path that ends the word and names a file
   (`sh "${{ github.action_path }}/scripts/run.sh"`), never a directory, and a shell must run that file: as the command
@@ -320,6 +319,29 @@ On top of the job's `inputs`, a job's hash covers:
   branch](/docs/skipping/#actions-by-tag-or-branch)). The actions a remote composite action uses in turn, and the image
   a local Docker action names (a Dockerfile `FROM`, or `image: docker://` in its `action.yml`), are hashed by name only:
   one that moves to new code doesn't rerun the job.
+- **Files Rust compiles in** (unreleased, on main). A `.rs` file the job hashes may compile in another file with
+  `include_str!`, `include_bytes!` or `include!`, often from outside its crate (`include_str!("../../docs/schema.md")`).
+  cigen reads each such source and adds the files it compiles in that the job doesn't hash already, so a job whose
+  inputs are the crate's folder reruns when one of them changes, and no `inputs` list goes stale as code starts or stops
+  including a file. It reads a literal path (a plain or raw string) from the source file's directory, and
+  `concat!(env!("CARGO_MANIFEST_DIR"), "/…")` from the nearest `Cargo.toml` above it. A file compiled in with
+  `include!`, whatever its name (`gen.in`), is Rust to rustc, so it's read the same way, from its own directory and in
+  each crate that includes it, however deep; a file compiled in with `include_str!` or `include_bytes!` is data, never
+  read. A path that leaves the project makes the job always run, and a file git doesn't track adds nothing (the build
+  would fail on it). A file a source compiles in that the job's excludes cover still counts, as every derived input
+  does. `cigen explain` names each one as "compiled in by" its source.
+
+  cigen reads only those three macros, written as a name, `!` and a bracket. List anything else your build reads in the
+  job's `inputs`:
+  - another argument: `concat!` of literals, `concat!(env!("OUT_DIR"), …)`, or a macro of your own that wraps one of
+    them (`macro_rules! asset { ($p:literal) => { include_str!($p) } }`);
+  - spacing inside the call's name (`include_str ! ("x")`), or a macro in a comment or a string;
+  - a macro in a `macro_rules!` body: rustc reads its path from the file that invokes the macro, and cigen from the
+    file that defines it;
+  - other crates' macros that read files: `sqlx::query_file!`, askama's templates, rust-embed's `#[folder]`;
+  - files a `build.rs` reads (`std::fs::read`, a `cargo:rerun-if-changed` path), and a module outside the inputs
+    named by `#[path]`.
+
 - **Toolchain pins** in the project root: `rust-toolchain.toml`, `rust-toolchain`, `.ruby-version`, `.node-version`,
   `.nvmrc`, `.python-version`, `.go-version`, `.java-version`, `.terraform-version`, `.tool-versions`, `mise.toml`,
   `.mise.toml`, and `package.json`'s `packageManager`.
@@ -345,11 +367,11 @@ contract. If a job depends on a file that no step names (one a script reads, a c
 file an inline `python -c` or `awk` program opens), list it.
 
 - Files that a named script mentions aren't followed.
-- A program written in a step's arguments is read only to tell what it may do (unreleased, on main): the files it opens
+- A program written in a step's arguments is read only to tell what it may do: the files it opens
   aren't inputs unless you declare them. A `sed` script of filter commands, an `awk` program with no `system`, pipe or
   `@`, and a `python -c`, `ruby -e` or `node -p`/`-e` that only prints literals and names, with no option after the
   code, leave the job alone. A `ruby -e` print may also put a constant or one of its predicates in a string
-  (`"YJIT: #{RubyVM::YJIT.enabled?}"`) and come after `--disable=…` or `--disable-…` options (unreleased, on main), and
+  (`"YJIT: #{RubyVM::YJIT.enabled?}"`) and come after `--disable=…` or `--disable-…` options, and
   the `$` and glob characters in such a program are its own text, not values cigen can't see
   (`awk 'NR == 1 { print $1 }'`). `sed -i` and an `awk` program with a `>` may write a file, so a command after one
   makes the job always run. Any other (`python -c 'import os; …'`, `perl -e`, `php8.3 -r`, `sed 's/a/b/e'`,
@@ -359,7 +381,7 @@ file an inline `python -c` or `awk` program opens), list it.
   a program reads, and cigen takes the write for a log.
 - A job whose steps may change directory in a way cigen can't follow exactly always runs, and `cigen generate` warns
   about it: a script there could be any file. The warning names what the grammar refused, the line, and a spelling it
-  reads instead (unreleased, on main), most often a script file the step runs by name (`bash ci/step.sh`). cigen hashes
+  reads instead, most often a script file the step runs by name (`bash ci/step.sh`). cigen hashes
   that script's text, not the files it runs or reads, so add those to the job's `inputs`. A step is placed only if a
   small strict grammar reads all of its script, as the shell will (continued lines joined; on CircleCI, `\<<` as `<<`; a
   template such as `<< pipeline.parameters.x >>` as a variable). The grammar is an allow-list: plain commands and
@@ -367,9 +389,9 @@ file an inline `python -c` or `awk` program opens), list it.
   defaults that only read
   (`${NAME:-word}`) in arguments, `;`, `&&`, `||`, comments, pipes, `if`, `!` before a command that doesn't move (where
   a command starts, or after `time` and its options) or as an argument (`test ! -f x`), subshells (after `!` too when
-  nothing in it changes directory: `if ! (bin/rails runner x); then …`) (unreleased, on main), output redirections,
+  nothing in it changes directory: `if ! (bin/rails runner x); then …`), output redirections,
   `set` with `-e`, `-u`, `-x`, `-v` or `-o pipefail` and with positional parameters after `--` that don't expand
-  (`set -- tests/*.rs`; `$1` is then a value cigen can't see, as any variable is) (unreleased, on main), `exit`, and
+  (`set -- tests/*.rs`; `$1` is then a value cigen can't see, as any variable is), `exit`, and
   `cd`, `pushd` and `popd` with literal arguments. Loops, `case`, `{ }` groups, functions and a list sent to the
   background are read too, but only when nothing inside them changes directory or sets an option. A write to
   `$GITHUB_ENV` or `$BASH_ENV` is read only as
@@ -383,18 +405,18 @@ file an inline `python -c` or `awk` program opens), list it.
   and a self-hosted runner's `_work` (or `/root/work`) are refused however they're written (`$HOME/work/…`,
   `/home/runner//work/…`), as are the old `::add-path::` and `::set-env::` workflow commands in any letter case
   (`::SET-ENV name=PATH::…`), and `ACTIONS_ALLOW_UNSECURE_COMMANDS` set in an `env:` (to anything but `false`) or
-  written to `$GITHUB_ENV`, since any step may then print one cigen can't see (unreleased, on main). A runner set up
+  written to `$GITHUB_ENV`, since any step may then print one cigen can't see. A runner set up
   to allow them on its own (its own environment) isn't seen. cigen doesn't read a script a step runs, so it searches the
   text of each file a step names for `GITHUB_PATH`, `GITHUB_ENV` and `BASH_ENV`: one that holds any of them (a script
   that writes one, `sh tools/setup_path.sh`), or that isn't text, makes the job always run if a later step runs a
-  command (unreleased, on main). Write such lines in the step instead. The search misses a name the script builds
+  command. Write such lines in the step instead. The search misses a name the script builds
   (`"GITHUB_""PATH"`), a script that the named one runs, a task runner's file the step doesn't name (`package.json` for
   `npm run`, a `Makefile`, a `Rakefile`), and a local action's steps (#529). A variable that makes a
   program run another one or load files (`RUSTC_WRAPPER`, `RUSTC`, `CC`, `CC_<target>`, `TARGET_CC`,
   `CARGO_TARGET_<triple>_RUNNER` or `_LINKER`, `RUSTUP_TOOLCHAIN`, `GOCACHEPROG`, `GIT_SSH`; directories and files such
   as `CARGO_HOME`, `RUSTUP_HOME`, `GOROOT`, `GOENV`, `GOWORK` (but a value the `go` module resolved in an
-  `env:`) (unreleased, on main), `MAKEFILES`, `LD_PRELOAD`, `PYTHONPATH` and apt's `APT_CONFIG`
-  (unreleased, on main); flags such as `RUSTFLAGS`, `CFLAGS`, `GOFLAGS=-toolexec=…`, `NODE_OPTIONS` and `MAKEFLAGS`;
+  `env:`), `MAKEFILES`, `LD_PRELOAD`, `PYTHONPATH` and apt's `APT_CONFIG`; flags such as `RUSTFLAGS`, `CFLAGS`,
+  `GOFLAGS=-toolexec=…`, `NODE_OPTIONS` and `MAKEFLAGS`;
   and `GIT_CONFIG_*`) may name only a
   program by name or a path outside the checkout, wherever it's set (in the step, in `$GITHUB_ENV`, in `env:`):
   `RUSTC_WRAPPER=sccache` is read, `RUSTC_WRAPPER=$W/check.sh`, `CARGO_HOME=ch` and `RUSTFLAGS=@args` aren't. Any other
@@ -415,8 +437,8 @@ file an inline `python -c` or `awk` program opens), list it.
   `apply`, `pull`) or an inline program that writes (`sed -i`, `awk` with a `>`), and one that names `.git` or another
   of those directories is refused outright. These rules read the program a command runs, whatever its spelling: by its
   path (`/bin/cp`), behind `env`, `sudo`, `nice`, `timeout`, `nohup`, `stdbuf` and their kin (an option of theirs that
-  cigen doesn't read is refused). From here to "`git config`", this is new (unreleased, on main). A command cigen
-  doesn't know to run none of its arguments counts as running each program named after it (`flock lock cp …`,
+  cigen doesn't read is refused). A command cigen doesn't know to run none of its arguments counts as running each
+  program named after it (`flock lock cp …`,
   `taskset -c 0 git config …`, `bundle exec cp …`, a quoted name too: `flock lock "cp" …`; a package manager's first
   word that isn't an option must be a subcommand on its own list, spelled in full, with no `exec`, `run`, `x` or `dlx`
   among its words, so `npm ci` and `bundle install` stay subcommands while `npm exe`, `bundle e` and
@@ -453,13 +475,23 @@ file an inline `python -c` or `awk` program opens), list it.
   The same keys are checked in `git clone -c` and `--config`, and a `--template` (clone, init) or `--upload-pack` is
   refused. Only git subcommands that run nothing they're given are read: `difftool`, `filter-branch`, an alias and any
   subcommand not on cigen's list make the job always run, as do `rebase -x`, `bisect run`, `grep -O`,
-  `archive --exec`, `push --receive-pack` and `submodule foreach`. git takes a long option abbreviated, so `--templ=`
+  `archive --exec`, `push --receive-pack` and `submodule foreach`. After a command that may install git hooks
+  (`pre-commit install`, `husky`, `lefthook install`, `simple-git-hooks`, each also through `npx`, `uvx`, `poetry run`
+  and the like, and any `npm`, `pnpm`, `yarn` or `bun` command but an install with `--ignore-scripts`, since a script it
+  runs may run husky), any git command, `hub`, or `gh pr checkout` makes the job always run, in that step or a later
+  one, since nearly every git command runs some hook (unreleased, on main). So does the node module's install, a local
+  action whose steps install, and `pnpm/action-setup` with `run_install`. A script or Makefile that installs hooks
+  (`sh tools/setup.sh`, `make setup`) isn't seen, as cigen doesn't read the commands in it (#529), nor is a
+  third-party action that commits after an install (`git-auto-commit-action`), nor a tool that runs git itself
+  (`semantic-release`, `standard-version`, `git-cz`, `gh repo sync`, `cargo release`), nor `cargo-husky`, which installs
+  hooks from a build script during `cargo test`: list the hook files in the job's `inputs` there. `npm version` and
+  `yarn version` commit with hooks, so they count as git commands. git takes a long option abbreviated, so `--templ=`
   counts as `--template`, `ls-remote --exec` as `--upload-pack`, and each `git config` option is read against git's own
-  list with the value it takes (`--comm get` is `--comment get`): one not on it is refused (unreleased, on main). A
+  list with the value it takes (`--comm get` is `--comment get`): one not on it is refused. A
   write while a command sent to the background may still run is refused (add `wait` first) unless it's to a log or
   report. A loop or a function that writes a file is read again with that write known, as its next pass runs after it,
-  and a function defined before a write can't be called after it. These forms run nothing, and are read (unreleased, on
-  main). A backslash in double quotes before any character but `"`, `\`, `$`, a backtick or a newline stands for itself,
+  and a function defined before a write can't be called after it. These forms run nothing, and are read. A backslash in
+  double quotes before any character but `"`, `\`, `$`, a backtick or a newline stands for itself,
   as in bash (`printf "a\tb\n"`). A word that may name a file and holds one is hashed both ways: as the name with
   the backslash, the file bash uses (`sh "tools\run.sh"`), and with it read as a separator. A brace group of
   literal alternatives expands to its words
@@ -478,7 +510,7 @@ file an inline `python -c` or `awk` program opens), list it.
   directories, `cat f | sudo tee`, content off the allow-list, any other file in `/etc`, `/usr/local/bin` or another
   directory, a dotfile or folder in the home directory, a target built from a variable or a relative path that climbs
   out of the checkout) makes the job always run, even
-  as a step's last command, since a later step may run what it wrote (unreleased, on main). Such a path is read with
+  as a step's last command, since a later step may run what it wrote. Such a path is read with
   `.`, `..` and repeated `/` resolved. The exceptions are anything but a dotfile in or under `/tmp` or `$RUNNER_TEMP`
   (`/tmp/junit.xml`, `cp coverage.xml /tmp/artifacts/`, `tar -C /tmp -x`) and a log or report (the extensions above)
   directly in the home directory (`~/test.log`). On CircleCI, a `persist_to_workspace` root in the home directory
@@ -491,17 +523,17 @@ file an inline `python -c` or `awk` program opens), list it.
   A path through a symbolic link in the checkout that leads out of it makes the job always run, and so does an
   extraction that keeps its members' absolute or `..` paths (`tar -P`, `--absolute-names`, `unzip -:`), wherever it
   points. Only an option that names a directory counts as where a copy or extraction writes (`-C./build`,
-  `--target-directory=/tmp/d`), so `rsync --exclude=/node_modules` and `cp --suffix=/x` don't (unreleased, on main).
+  `--target-directory=/tmp/d`), so `rsync --exclude=/node_modules` and `cp --suffix=/x` don't.
   Running a script from a temporary directory as the command or by a shell or interpreter (`sh /tmp/d/x.sh`,
   `python3 $RUNNER_TEMP/x.py`) makes the job always run in any step. After an `actions/cache` or
   `actions/download-artifact` step restores into a temporary directory (`path: /tmp/d`), so does any later word naming
-  a path under it, however it runs (`nohup /tmp/d/x`); a restore elsewhere (`~/.cache/d`) isn't checked
-  (unreleased, on main). Run scripts from the project.
+  a path under it, however it runs (`nohup /tmp/d/x`); a restore elsewhere (`~/.cache/d`) isn't checked. Run scripts
+  from the project.
   In apt's files that's a few settings such as `Acquire::Retries` (never `DPkg::Post-Invoke` or
   `Dir::Bin::*`), and `deb` lines and mirrors with an `http` or `https` URL whose host is a domain name (no `[…]`
   options, `file:`, `localhost` or address). In daemon.json it's `registry-mirrors`, `log-driver`, `log-opts`, `dns` and
   a few more (never `runtimes`).
-  A number is read (unreleased, on main): the processor count (`$(nproc)`, `$(getconf _NPROCESSORS_ONLN)`) and
+  A number is read: the processor count (`$(nproc)`, `$(getconf _NPROCESSORS_ONLN)`) and
   arithmetic on it and literal numbers (`$(($(nproc) - 1))`), as the value of an option that takes a count
   (`--jobs $(($(nproc) - 1))`, `make -j$(nproc)`, `--parallel`, `--workers`, and `-n` or `-P` only for `xargs`, `pytest`
   and the parallel_tests commands, since elsewhere they're flags) or in a `$GITHUB_ENV` line. After any other option
@@ -539,14 +571,14 @@ file an inline `python -c` or `awk` program opens), list it.
   `cargo +${{ matrix.toolchain }} test` is a literal argument, and only an instance whose own directory can't be placed
   always runs; a GitHub `strategy.matrix` is read once per value when every value is a plain word. An expression that
   picks between string literals, `${{ matrix.project == 'webkit' && '--workers=1' || '' }}` (or a chain,
-  `a && 'x' || b && 'y' || 'z'`), is read once with each literal when each is a plain word or empty (unreleased, on
-  main): GitHub puts the expression's value in before the shell runs, so its `&&` and `||` never reach the shell, and
+  `a && 'x' || b && 'y' || 'z'`), is read once with each literal when each is a plain word or empty: GitHub puts the
+  expression's value in before the shell runs, so its `&&` and `||` never reach the shell, and
   its value is always one of them. Matrix instances and literals share one limit: a step is read at most 64 times in
   all. Only on GitHub: CircleCI's shell sees `${{ }}` as it's written. An expression whose value is always a plain
   token, `github.run_id`, `github.run_number`, `github.run_attempt`, `github.sha`, `github.job`, `github.event_name`,
   `job.check_run_id`, `runner.os` or `runner.arch`, is read as a value cigen can't see, like a variable, and may also
   stand in the file name `cp`, `mv` or `install` writes (`cp tmp/report.json tmp/report-${{ job.check_run_id }}.json`)
-  or a redirection writes in the project, since it holds no `/` and is never `..` (unreleased, on main); no later
+  or a redirection writes in the project, since it holds no `/` and is never `..`; no later
   command of the step may run what was written there, since cigen can't match its name. Any other expression still
   always runs the job, including some that would be safe: parentheses around a term (`(c && 'a') || 'b'`), a literal
   holding a space or other shell syntax, an empty literal after `&&`, and a conditional in `working-directory:`. This
@@ -558,7 +590,7 @@ file an inline `python -c` or `awk` program opens), list it.
   program reads (`awk -f $S`). So such a value stands only where it can't name a script: an assignment (`S=$D`), an
   output redirection (`> "$OUT"`), the workspace before a literal path (`"$GITHUB_WORKSPACE/tools/check.sh"`), and the
   arguments of commands that run nothing (`echo`, `printf`, `test`, `[`, `[[`, `true`, `false`, `:`, `exit`, `return`,
-  `set`, `rm`, `mkdir`, `touch`, `basename` and `dirname` (unreleased, on main), `tee` but not for its target (only
+  `set`, `rm`, `mkdir`, `touch`, `basename` and `dirname`, `tee` but not for its target (only
   GitHub's own `"$GITHUB_STEP_SUMMARY"` and `"$GITHUB_OUTPUT"`), and `cd`, `pushd` and `popd`, whose directory is placed
   or not on its own). A few programs whose arguments never name a script take one too, quoted and only as the value of a
   harmless option, written `--opt "$X"` or `--opt="$X"`: `cargo build`, `test`, `check`, `clippy`, `fmt` and `doc` with
@@ -570,11 +602,10 @@ file an inline `python -c` or `awk` program opens), list it.
   `cargo build --target $TARGET` always runs, as do a value standing as an option (`F=--config; cargo build $F …`) or a
   positional argument, `cargo run`, `go run`, and options such as `--manifest-path`, `--config`, `-exec`, `-toolexec`
   and `-ldflags`. Anywhere else the job always runs. Name the script literally, or move the logic into a script file the
-  step names. A command substitution's commands are read as the step's own (unreleased, on main), so a value inside one
+  step names. A command substitution's commands are read as the step's own, so a value inside one
   stands where it would stand in the step: `name=$(basename "$(dirname "$dir")")` and
-  `MODEL_DIR="$(echo "$dirs" | tr '\n' ',')" bin/rake annotate:clean` are read, `X=$(sh $S)` isn't. Before, any
-  substitution holding a value cigen can't see made the job always run.
-- A step that runs `go` with `-modfile` (unreleased, on main) always runs: cigen sees the file it names, but not the
+  `MODEL_DIR="$(echo "$dirs" | tr '\n' ',')" bin/rake annotate:clean` are read, `X=$(sh $S)` isn't.
+- A step that runs `go` with `-modfile` always runs: cigen sees the file it names, but not the
   `.sum` beside it, which the go command reads too.
 - Some commands run what they're handed, so a step that uses them always runs: `sort --compress-program` (and GNU's
   abbreviations, any `sort` option starting `--co`), `find -exec`, `-execdir`, `-ok` and `-okdir` but a delete (below),
@@ -587,7 +618,7 @@ file an inline `python -c` or `awk` program opens), list it.
   (`echo "sh tools/$S.sh" > gen.sh; sh gen.sh`); and text a shell runs with `-c` (`bash -c '…'`, `sh -c -- '…'`,
   `bash -c -x '…'`) that holds quotes, a backslash, a glob or braces, which can build a path cigen doesn't see
   (`sh -c "sh tools/run_''me.sh"`).
-- Deleting what `find` finds is read (unreleased, on main): `find … -exec rm -rf -- {} +` (or `-execdir`, `'{}'`,
+- Deleting what `find` finds is read: `find … -exec rm -rf -- {} +` (or `-execdir`, `'{}'`,
   `';'`, `\;`), `find … -delete`, and `find … -print0 | xargs -0 rm -rf --` straight after the `find`. Neither `rm` nor
   `find` runs anything it's given, so these can't start a script, the same as a plain `rm`, which was read already. So
   a step that prunes the checkout before an install still lets the job skip:
@@ -618,7 +649,7 @@ file an inline `python -c` or `awk` program opens), list it.
   command that runs nothing, a filter that runs nothing it reads (`cat`, `grep`, `head`, `tail`, `sort`, `uniq`, `wc`,
   `cut`, `tr`, `jq`), `xargs rustfmt` (`git ls-files -z '*.rs' | xargs -0 rustfmt --check`), `xargs rm` after a `find`
   (above), or `docker login --password-stdin`, is read, and so is an inline program proven only to filter or print,
-  above (`getent hosts db | awk 'NR == 1 { print $1 }'`) (unreleased, on main); a `sed` or `awk` that may run a command
+  above (`getent hosts db | awk 'NR == 1 { print $1 }'`); a `sed` or `awk` that may run a command
   (`sed e`, `system()`, a pipe in its program) or reads its program from a file isn't. Anything else after a pipe
   makes the job always run, a `curl … | sh` installer included: a remote script is an input cigen can't hash. Download a
   pinned file, check its checksum and run it, or run a script from the repository, to let the job skip.
@@ -650,7 +681,7 @@ file an inline `python -c` or `awk` program opens), list it.
 - Inline interpreter code that builds a script's path (`python3 -c "import os; os.system('sh tools/' + 'x.sh')"`,
   `node -e`, `perl -e`) isn't seen. Put such logic in a script file the step names. A file one step writes in the
   project (a redirection, `tee`, a download's output, a copy to a named file) and a later step of the job runs, there
-  or in a local composite action, makes the job always run (unreleased, on main). So does any later command that may
+  or in a local composite action, makes the job always run. So does any later command that may
   run something after a step that writes files cigen can't list: a download named by its URL (`wget URL`,
   `curl -O`), `git clone`, `checkout` or `pull`, an extraction, a directory copy, or a name it can't see
   (`curl -o "$OUT"`). Some writes go uncounted even within one step (`gh release download`, `pip download`, a cache
@@ -731,10 +762,20 @@ A job with a `toolchains` list hashes the root lockfiles and pins of:
   root `package.json` scripts it runs. This is a plain text match, so a word in a comment counts too: it can only add a
   toolchain, never drop one, and it doesn't make up for a short list.
 
-`.tool-versions`, `mise.toml` and `.mise.toml` can pin any tool, so every job hashes them. Every `package.json` and
-`package.json`'s `packageManager` belong to `node`: a job whose list leaves `node` out doesn't hash them. The list
-changes only the root files listed under [derived inputs](#derived-inputs): a module still hashes its own lockfile at
-its `path`, and what a job `needs` is hashed as before.
+`.tool-versions`, `mise.toml` and `.mise.toml` can pin any tool, so a job without the list hashes all of each. A job
+with it leaves out the pins of other families' toolchains (unreleased, on main): a Rust job no longer reruns when
+`mise.toml` pins a newer Node, whether it's spelled `node`, `nodejs`, `asdf:mise-plugins/asdf-nodejs` or
+`aqua:nodejs/node`, unless its steps run a Node command. Every other pin still counts, since cigen can't tell what runs
+it: a package (`npm:prettier`, `cargo:ripgrep`), a tool run under another name (`ripgrep` as `rg`) or by a Makefile or a
+pre-commit hook. So does the rest of a mise file (`[env]`, `[tasks]`, `[settings]`), and a mise file that isn't valid
+TOML counts whole. A package keeps its runtime's pin: with `npm:prettier` pinned, so is Node's (`pipx:` and `pip:`
+keep Python's, `gem:` Ruby's, `cargo:` Rust's, `go:` Go's). A job whose steps name `mise` (`mise run lint`,
+`mise install`, `jdx/mise-action`) keeps every pin: mise installs all of them and runs tasks cigen doesn't read. A job
+that reaches another family's toolchain where cigen doesn't read (a Makefile that runs `node`, or `mise run` in a
+Makefile or a script cigen can't see) should name that family in its list; otherwise a broken Node pin can leave it
+skipping. Every `package.json` and `package.json`'s `packageManager` belong to `node`: a job whose list leaves `node`
+out doesn't hash them. The list changes only the root files listed under [derived inputs](#derived-inputs): a module
+still hashes its own lockfile at its `path`, and what a job `needs` is hashed as before.
 
 The commands and actions that count for each toolchain:
 
@@ -747,7 +788,7 @@ The commands and actions that count for each toolchain:
 | `python`    | `python`, `python2`, `python3`, `pip`, `pip3`, `pipenv`, `poetry`, `uv`, `uvx`, `pytest`, `tox`, `nox`, `actions/setup-python`, `astral-sh/setup-uv` |
 | `ruby`      | `ruby`, `gem`, `bundle`, `bundler`, `rake`, `rails`, `rspec`, `rubocop`, `ruby/setup-ruby`                                                           |
 | `rust`      | `cargo`, `cargo-*`, `rustc`, `rustfmt`, `rustup`, `dtolnay/rust-toolchain`, `Swatinem/rust-cache`, `actions-rust-lang/setup-rust-toolchain`          |
-| `terraform` | `terraform`, `tofu`, `hashicorp/setup-terraform`                                                                                                     |
+| `terraform` | `terraform`, `terragrunt`, `tofu`, `hashicorp/setup-terraform`                                                                                       |
 
 A tool run by its own name (`eslint .`, `tsc`, `napi`) matches none of these: list its toolchain. A script is followed
 one level: the scan reads `tools/a.sh` when a step names it, but not `tools/b.sh` that `a.sh` runs. A package script's
@@ -768,7 +809,7 @@ Toolchains (root lockfiles and pins added to the hash; a file `inputs` or a step
 
 A `run:` step cigen can't read all of makes its job run every time (see [known gaps](#known-gaps)): the warning names
 the line and what to write instead. When the step runs no project file cigen doesn't hash and you'd rather not rewrite
-it, you can vouch for it (unreleased, on main): give the step `vouch:` with the reason, and what cigen refused becomes a
+it, you can vouch for it: give the step `vouch:` with the reason, and what cigen refused becomes a
 note, so the job can skip.
 
 ```yaml
@@ -800,7 +841,7 @@ every command you know, and list any project file it reaches without naming it i
 - A vouch never removes an input. Every file the step names is hashed as before (`sh tools/setup.sh` beside the refused
   part), from where the step runs when written from it (`"$PWD/tools/setup.sh"`, `${PWD}/…`, `$(pwd)/…`); each word of
   it that is a glob of project paths (`tools/*.sh`) hashes the files it matches, and each that names a directory in the
-  project (`cp -r tools /opt/tools`, `.`) hashes every file under it (unreleased, on main).
+  project (`cp -r tools /opt/tools`, `.`) hashes every file under it.
 - A vouch covers only its own step's refusal. A step that may change directory (a `cd`, `pushd`, `eval`, `source` or a
   command word built from a variable) still makes the job run: use `working-directory:` instead.
 - A vouched step that may write settings a later step reads without naming them still makes the job run: one whose text
@@ -808,7 +849,7 @@ every command you know, and list any project file it reaches without naming it i
   `pip config`, `.npmrc`, `.yarnrc`, `.bundle/`, `.cargo/`, `.config/`, `.docker/`, `.ssh/`, `.netrc` or the like.
   `git config core.hooksPath tools/hooks` makes a later `git commit` run a project script. cigen matches the text
   itself, so it may refuse a step that only mentions one: put the setting in a step of its own that cigen reads.
-- A vouch covers that step only, not what it leaves behind (unreleased, on main). cigen didn't see what the rest of a
+- A vouch covers that step only, not what it leaves behind. cigen didn't see what the rest of a
   vouched step it couldn't read wrote: a project file, a program put on `PATH`
   (`ln -sf "$PWD/tools/m.sh" /usr/local/bin/make`), a `.pth` file or `/etc/ld.so.preload`. So every later step that runs
   anything makes the job run, unless you vouch for it too or move it before the vouched step; a later command that only
@@ -825,11 +866,11 @@ every command you know, and list any project file it reaches without naming it i
   `env | grep`, a workflow command built by `printf`, Python's `os.environ`) gets past it, and the vouch is your word
   that it doesn't. A vouched step in a [command](/docs/steps-and-commands/) counts before every step of the job that
   uses it, its own and every command's, whatever their order: each of them that runs anything needs a vouch too. A later
-  `uses:` step (an action, local `./…` or `docker://`) or `- modules:` step makes the job run too (unreleased, on main):
+  `uses:` step (an action, local `./…` or `docker://`) or `- modules:` step makes the job run too:
   it may run a program the vouched step replaced, as an action running `go` does, and it can't hold a vouch, so move it
   before the vouched step. The steps modules add without a `- modules:` step run before the job's own, so before any
   vouched step. A step a module adds at the end of the job that runs in its shell (kache's `Stop kache` on CircleCI)
-  makes the job run after any vouched step cigen couldn't read (unreleased, on main): it can't move, so rewrite the
+  makes the job run after any vouched step cigen couldn't read: it can't move, so rewrite the
   vouched step so cigen reads all of it. A `save_cache` step runs nothing in the shell, so it may follow.
 - Only a `run:` step may hold `vouch`, next to `run:` (not inside its mapping). On a `uses:` step, a step that calls a
   command, a cache step or a `- modules:` step it's an error, as is a `vouch` anywhere inside a step (a `uses:` step's

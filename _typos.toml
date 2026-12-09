@@ -21,3 +21,5 @@ biuld = "biuld"
 rsut = "rsut"
 concurency = "concurency"
 enviroment = "enviroment"
+# npm's own alias for `npm version`, which commits with hooks.
+verison = "verison"
