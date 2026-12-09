@@ -83,6 +83,14 @@ pub struct JobHash {
     /// (`actions/setup-node@v4` → commit), which the planner hands the job (`CIGEN_ACTION_REFS`).
     #[serde(skip)]
     pub action_refs: std::collections::BTreeMap<String, String>,
+    /// What each command input printed while hashing the job, its needed jobs' included, which
+    /// the planner hands the job (`CIGEN_COMMAND_OUTPUTS`).
+    #[serde(skip)]
+    pub command_outputs: std::collections::BTreeMap<String, super::command::Handed>,
+    /// What the job's own command inputs with `name:` give its steps, by name: the output
+    /// without one trailing newline, or nothing when the command failed.
+    #[serde(skip)]
+    pub command_env: std::collections::BTreeMap<String, String>,
 }
 
 /// A job that the job `needs`. Its hash is part of the job's hash.
@@ -135,12 +143,14 @@ pub fn hash_job(
     // Forget what an earlier job resolved, so the record is this job's and its needs' alone.
     let _ = super::floating::take_resolved_rust_channels();
     let _ = super::floating::take_resolved_action_refs();
+    let _ = super::command::take_resolved_command_outputs();
     let (digest, mut explained) = JobHasher::new(config, base_dir, files)
         .with_pipeline_values(pipeline)
         .with_github_matrix_entry(github_entry)
         .explain(job_id, modules_digest)?;
     explained.rust_channels = super::floating::take_resolved_rust_channels();
     explained.action_refs = super::floating::take_resolved_action_refs();
+    explained.command_outputs = super::command::take_resolved_command_outputs();
     explained.runs_matrix |= cigen_matrix;
     // A job of GitHub's own matrix: without an entry, it's hashed as one unit (what the planner
     // looks up and the gate records); an entry also writes that hash (`--unit-output`).

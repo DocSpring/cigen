@@ -46,6 +46,9 @@ pub struct Model {
     /// Image tags (`rust:latest`) count as never changing (`--assume-fixed-images`). By default
     /// a job with one runs on every commit.
     pub assume_fixed_images: bool,
+    /// Command inputs' outputs count as never changing (`--assume-fixed-commands`). By default
+    /// a job with one runs on every commit.
+    pub assume_fixed_commands: bool,
     /// The floating toolchains met, as `<toolchain> <channel>` (`rust stable`).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub floating_channels: Vec<String>,

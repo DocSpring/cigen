@@ -4,6 +4,7 @@
 mod always_run;
 mod artifacts;
 mod code;
+pub mod command_inputs;
 mod error;
 pub mod flags;
 mod inline_commands;

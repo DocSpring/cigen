@@ -54,6 +54,9 @@ pub struct Options {
     /// Count image tags (`rust:latest`) as never changing (`--assume-fixed-images`). By default
     /// a job with one runs on every commit: no registry keeps a tag's past digests.
     pub assume_fixed_images: bool,
+    /// Count command inputs' outputs as never changing (`--assume-fixed-commands`). By default
+    /// a job with one runs on every commit: replay can't know what a command printed then.
+    pub assume_fixed_commands: bool,
     /// A file to write each commit's result to, as a JSON line, as soon as it's replayed
     pub records: Option<PathBuf>,
 }
@@ -93,10 +96,15 @@ pub fn replay(options: &Options) -> Result<Report> {
         planner_unread: None,
     };
     let mut results = Vec::with_capacity(commits.len());
-    let floating = std::rc::Rc::new(if options.assume_fixed_images {
+    let floating = if options.assume_fixed_images {
         crate::hashing::floating::ReplayChannels::assuming_fixed_images()
     } else {
         crate::hashing::floating::ReplayChannels::default()
+    };
+    let floating = std::rc::Rc::new(if options.assume_fixed_commands {
+        floating.assuming_fixed_commands()
+    } else {
+        floating
     });
 
     let mut progress = progress::Progress::new(commits.len(), options.records.as_deref())?;
@@ -221,6 +229,7 @@ pub fn replay(options: &Options) -> Result<Report> {
             ),
             resolve_channels: options.resolve_channels,
             assume_fixed_images: options.assume_fixed_images,
+            assume_fixed_commands: options.assume_fixed_commands,
             floating_channels: floating.seen(),
         },
         // The commits replayed: all of them, unless it was stopped.

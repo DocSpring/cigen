@@ -484,50 +484,74 @@ What the code does today, checked against the code in December 2026. Where cigen
   top level allows `$schema`. `tests/json_schema.rs`
   fails when they're stale (refresh with `CIGEN_UPDATE_GOLDEN=1 cargo test --test json_schema`) and checks every
   config in the repository against them.
-- **Derived inputs** (`src/inputs.rs`, `src/hashing/needs.rs`): `cigen hash --job` adds, on top of a job's
-  `inputs`, the hashes of the jobs it `needs` as generated (transitively, so a changed build reruns the tests that need
-  it; a stage's `needs` included, from the job graph, `src/orchestrator/needs.rs`), the
-  commands it uses (through other commands too), the services it names (one it can't find is an error), the top-level provider blocks, every project
-  file its steps name (`sh scripts/check.sh`, `require('./x.js')`, every file and link of a local `uses: ./action` or `uses: $/action` (both from the repository root) and what its action.yml names in turn, nested local actions included, `src/inputs/named.rs`; an action with a link out of the repository or a dangling one, a JavaScript or Docker action's file outside its directory, or a path built from the action path in any way but a literal one (another spelling, `..`, `dirname`/`realpath`/`readlink`, a `%`/`#` expansion, an input, a variable in the same word; `src/inputs/named/action.rs`) is unhashable, while paths computed at run time without the action path aren't followed (known problem 41); a `uses:` cigen can't place, such as a missing directory, a path out of the project or an unknown form, makes the job unhashable: `src/inputs/named.rs`), and the root
-  every file of a Docker build's context and its Dockerfile (`docker build`, `docker buildx build`, `docker image
-build`, `docker builder build` or `podman` anywhere in a script's command, from each directory the step may be in,
-  and `docker/build-push-action`'s `context` and `file` from the workspace, none meaning the whole project;
-  `.dockerignore` isn't read, a Dockerfile's own `<Dockerfile>.dockerignore` is hashed; `docker buildx bake`, compose
-  builds, `--build-context` and `build-contexts`, a context or Dockerfile cigen can't place or that isn't in the
-  project, and a build it can't parse make the job unhashable: `src/inputs/steps/docker.rs`, #546; a quoted variable
-  in a tag, build argument and the like is allowed by the strict reader, `strict/programs.rs`, #552),
-  toolchain pins, lockfiles and `package.json` `packageManager`, every tracked `package.json` (its
-  scripts are what `npm run` runs; `src/inputs/packages.rs`), plus each module's resolved parameters, its steps for
-  every provider the config names, and the files it contributes. Each rule includes too much rather than too little.
-  A job with `toolchains: [..]` hashes only the root pins and lockfiles of its toolchain families
-  (`src/inputs/families.rs`, `src/inputs/narrow.rs`): the listed ones, its modules', and every family whose command
-  stands as a word in its steps, the scripts and local actions they name and the root `package.json` scripts it runs
-  (a word match that only adds); `.tool-versions` and mise files stay in every job, and every `package.json` and
-  `packageManager` follow the node family. The list is the user's statement and cigen doesn't check it: a script,
-  hook, alias or tool that starts another toolchain's tool unseen makes the job skip when that lockfile changes, which
-  the docs say first. Without the key a job hashes every family's files and its hash is unchanged; the list is sorted
-  before hashing, so reordering it doesn't rerun the job, and a template can't hold it. There is no
-  top-level default: one that inferred the families from the job's commands was tried in #348 and dropped (see
-  DIRECTION.md). `cigen explain` lists each family with its reason (`tests/narrow_inputs.rs`,
-  `tests/narrow_inputs_reports.rs`).
-  A module's floating pins (`Module::floating`) are resolved at hash time (`src/hashing/floating/`), so a new release
-  reruns the job. The `rust` module's `stable`, `beta`, `nightly` or `X.Y` (from `toolchain:` or the toolchain file):
-  `cigen hash` and `cigen explain` fetch the channel's current `channel-rust-<channel>.toml.sha256` from
-  `CIGEN_RUST_DIST_URL` (default `https://static.rust-lang.org`; 5s timeout, once per channel per process) and hash it.
-  The `node` module's loose version on GitHub (`22`, `22.11`, `lts/*`, `lts/jod`, `node`, an npm range such as
-  `engines.node`'s `>=20 <23`; `src/hashing/floating/node/mod.rs`): they fetch `index.json` from `CIGEN_NODE_DIST_URL`
-  (default `https://nodejs.org/dist`; 5s timeout, once per process) and hash the newest release, prereleases left out,
-  that the version takes in (`v22.12.0`); a version no release satisfies warns and runs, as a failed fetch does. On
-  GitHub an exact version is a pin too, resolving to itself, and the hash step writes each module's release as
+- **Derived inputs** (`src/inputs.rs`, `src/hashing/needs.rs`): `cigen hash --job` adds, on top of a job's `inputs`, the
+  hashes of the jobs it `needs` as generated (transitively, so a changed build reruns the tests that need it; a stage's
+  `needs` included, from the job graph, `src/orchestrator/needs.rs`), the commands it uses (through other commands too),
+  the services it names (one it can't find is an error), the top-level provider blocks, every project file its steps
+  name (`sh scripts/check.sh`, `require('./x.js')`, every file and link of a local `uses: ./action` or `uses: $/action`
+  (both from the repository root) and what its action.yml names in turn, nested local actions included,
+  `src/inputs/named.rs`; an action with a link out of the repository or a dangling one, a JavaScript or Docker action's
+  file outside its directory, or a path built from the action path in any way but a literal one (another spelling, `..`,
+  `dirname`/`realpath`/`readlink`, a `%`/`#` expansion, an input, a variable in the same word;
+  `src/inputs/named/action.rs`) is unhashable, while paths computed at run time without the action path aren't followed
+  (known problem 41); a `uses:` cigen can't place, such as a missing directory, a path out of the project or an unknown
+  form, makes the job unhashable: `src/inputs/named.rs`), and the root every file of a Docker build's context and its
+  Dockerfile (`docker build`, `docker buildx build`, `docker image build`, `docker builder build` or `podman` anywhere
+  in a script's command, from each directory the step may be in, and `docker/build-push-action`'s `context` and `file`
+  from the workspace, none meaning the whole project; `.dockerignore` isn't read, a Dockerfile's own
+  `<Dockerfile>.dockerignore` is hashed; `docker buildx bake`, compose builds, `--build-context` and `build-contexts`, a
+  context or Dockerfile cigen can't place or that isn't in the project, and a build it can't parse make the job
+  unhashable: `src/inputs/steps/docker.rs`, #546; a quoted variable in a tag, build argument and the like is allowed by
+  the strict reader, `strict/programs.rs`, #552), toolchain pins, lockfiles and `package.json` `packageManager`, every
+  tracked `package.json` (its scripts are what `npm run` runs; `src/inputs/packages.rs`), plus each module's resolved
+  parameters, its steps for every provider the config names, and the files it contributes. Each rule includes too much
+  rather than too little. A job with `toolchains: [..]` hashes only the root pins and lockfiles of its toolchain
+  families (`src/inputs/families.rs`, `src/inputs/narrow.rs`): the listed ones, its modules', and every family whose
+  command stands as a word in its steps, the scripts and local actions they name and the root `package.json` scripts it
+  runs (a word match that only adds); `.tool-versions` and mise files stay in every job, and every `package.json` and
+  `packageManager` follow the node family. The list is the user's statement and cigen doesn't check it: a script, hook,
+  alias or tool that starts another toolchain's tool unseen makes the job skip when that lockfile changes, which the
+  docs say first. Without the key a job hashes every family's files and its hash is unchanged; the list is sorted before
+  hashing, so reordering it doesn't rerun the job, and a template can't hold it. There is no top-level default: one that
+  inferred the families from the job's commands was tried in #348 and dropped (see DIRECTION.md). `cigen explain` lists
+  each family with its reason (`tests/narrow_inputs.rs`, `tests/narrow_inputs_reports.rs`). A module's floating pins
+  (`Module::floating`) are resolved at hash time (`src/hashing/floating/`), so a new release reruns the job. The `rust`
+  module's `stable`, `beta`, `nightly` or `X.Y` (from `toolchain:` or the toolchain file): `cigen hash` and
+  `cigen explain` fetch the channel's current `channel-rust-<channel>.toml.sha256` from `CIGEN_RUST_DIST_URL` (default
+  `https://static.rust-lang.org`; 5s timeout, once per channel per process) and hash it. The `node` module's loose
+  version on GitHub (`22`, `22.11`, `lts/*`, `lts/jod`, `node`, an npm range such as `engines.node`'s `>=20 <23`;
+  `src/hashing/floating/node/mod.rs`): they fetch `index.json` from `CIGEN_NODE_DIST_URL` (default
+  `https://nodejs.org/dist`; 5s timeout, once per process) and hash the newest release, prereleases left out, that the
+  version takes in (`v22.12.0`); a version no release satisfies warns and runs, as a failed fetch does. On GitHub an
+  exact version is a pin too, resolving to itself, and the hash step writes each module's release as
   `node_release_<digest of the module's path>`. setup-node's `node-version` reads it (the version as written, with
-  `check-latest: true` for a loose one, when it's empty or the job has no hash step; `node-version-file` only when
-  it's empty, and a version file always gets `check-latest`), so a version changed without regenerating still installs
-  the release the hash names. The planner writes each planned job's releases as
-  `node_releases_<job>`, and the job's hash step takes them (`cigen hash --node-releases`), so a planned job hashes and
-  installs the release its plan hashed. A version cigen can't read (`lts/-1`, `stable`) fails generation and the hash. A
-  failed fetch warns and hashes a value used once, so the job runs. Exact versions (`1.80.1`, `nightly-2026-12-01`,
-  `22.11.0`) aren't fetched. On CircleCI Node comes from the image, whose exact tag is hashed already, so Node isn't
-  resolved there.
+  `check-latest: true` for a loose one, when it's empty or the job has no hash step; `node-version-file` only when it's
+  empty, and a version file always gets `check-latest`), so a version changed without regenerating still installs the
+  release the hash names. The planner writes each planned job's releases as `node_releases_<job>`, and the job's hash
+  step takes them (`cigen hash --node-releases`), so a planned job hashes and installs the release its plan hashed. A
+  version cigen can't read (`lts/-1`, `stable`) fails generation and the hash. A failed fetch warns and hashes a value
+  used once, so the job runs. Exact versions (`1.80.1`, `nightly-2026-12-01`, `22.11.0`) aren't fetched. On CircleCI
+  Node comes from the image, whose exact tag is hashed already, so Node isn't resolved there. Command inputs (#242,
+  unreleased, on main; `src/schema/inputs/command.rs`, `src/hashing/command/`): an `inputs` or input group entry
+  `{ command, name?, timeout? }` (1 to 60 s, default 5) runs as `bash --noprofile --norc -eo pipefail -c` from the
+  project root, stdin closed, once per process per command text and timeout (`command::key`, also the hand-off's key),
+  and the hash covers the text, `name`, timeout and the SHA-256 of stdout's exact bytes (`hasher/commands.rs`). A
+  non-zero exit, empty output, a timeout (the process group is killed, `kill -s KILL -- -<pgid>`), more than 1 MiB (64
+  KiB for a named one, which travels through GitHub's job outputs), a command that can't start, or a named output that
+  isn't UTF-8 without NUL hashes a value used once, with a warning. `config/command_inputs.rs` refuses a duplicate
+  `name`, a `name` the job's `env:` sets, and a job on a Windows runner (GitHub's platforms or a CircleCI Windows
+  executor); the entry refuses an empty command, `${{`, a CircleCI `<< pipeline.*|parameters.*|matrix.* >>`, a bad or
+  `CIGEN_`/`GITHUB_` name and unknown keys. The plan hands each job what its closure's commands printed
+  (`command_outputs_<job>` on GitHub, `.command-outputs/<job>.json` to `CIGEN_COMMAND_OUTPUTS` in the CircleCI
+  continuation), as digest, length, the output only for a named input, or the plan's failure; the job hashes that
+  without running the command (`JobDefinition.command_inputs`, `Planning::hashes_commands`).
+  `cigen hash --export-env github|bash` (`JobDefinition.command_env`) writes each named output less one trailing
+  newline, empty on failure, to `$GITHUB_ENV` or `$BASH_ENV`; a job with no skip flow gets no variable. `explain` and
+  the plan's step summary show the exit, digest, length and time, never the output. Replay never runs one:
+  `Source::AsOf` gives a value used once unless `--assume-fixed-commands`; `Source::Fixed` (and `--no-resolve`,
+  validate, unclaimed) a fixed value. `CIGEN_COMMAND_OUTPUTS_FILE` stands in for running them. `cigen validate` warns
+  (`command_reads_job_env`, `config/command_inputs/env.rs`, textual `$NAME`/`${NAME}`) when a planned job's command
+  names a variable only its `env:`, `github:` `env:` or `circleci:` `environment:` sets.
 - **Pinned actions** (#32 part 1, `src/actions/`): every action cigen writes (the checkout, the skip cache's restore and
   save, the planner's lookup and the gate's save, the `cigen-bin` download, and the modules' setup-node, pnpm,
   setup-ruby, rust-cache, kache and `actions/cache` steps) comes from one table, `src/actions/action.yml`, a composite
@@ -1928,6 +1952,16 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
   `127.0.0.1` and the published ports on the runner, and for the services' names and own ports in a container job, and
   reruns in mockci when a version, an image (a digest), a name, the environment or the list of services changes.
   `tests/mockci_services.rs`: mockci's `job` context for service containers.
+- `tests/command_inputs.rs`, `tests/command_inputs_planned.rs`, `tests/command_inputs_circleci.rs`: in mockci, a new
+  command output reruns the job and the same one skips; the steps get the output less one newline; a non-zero exit, no
+  output, a timeout and over 1 MiB each run the job every time with an empty variable; under the GitHub planner and
+  CircleCI's setup job the job hashes and uses the plan's output though its own run would differ, and a failure in the
+  plan runs the job. `tests/command_inputs_hash.rs`: output, `name` and timeout edits move the hash, `explain` shows the
+  digest not the output, and replay runs such a job on every commit unless `--assume-fixed-commands`. Unit tests in
+  `src/hashing/command/tests.rs` (process-group kill, hand-off), `src/schema/inputs/command/tests.rs` (each refused
+  form) and `src/config/command_inputs/tests.rs` (names, Windows). The same command with two timeouts runs apart
+  (`each_timeout_is_its_own_run` in mockci, `each_timeout_runs_the_command_on_its_own`); a named output over 64 KiB runs
+  the job; `cigen validate` lists `command_reads_job_env` (`command_inputs_hash.rs`, `command_inputs/env.rs`).
 - `tests/floating_toolchains.rs`: with a `file://` dist server, a new release of a job's floating Rust channel (the
   default `stable`, `toolchain:` or the toolchain file's `1.80`) changes its hash and reruns it in mockci; a failed
   fetch gives a hash used once; an exact version isn't fetched; `explain` and `hash` agree; replay reruns after a

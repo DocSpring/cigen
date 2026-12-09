@@ -198,6 +198,9 @@ Everything the estimate assumes, and which way each assumption moves the number:
   [actions by tag](/docs/skipping/#actions-by-tag-or-branch)), and no server keeps where a ref pointed in the past, so
   by default the job runs on every commit, and `--assume-fixed-images` treats the ref as never changing. An action
   pinned to a full commit SHA skips as usual.
+- **A job with a [command input](/docs/inputs/#command-inputs) counts as running on every commit** (unreleased, on
+  main). Replay never runs a command, and can't know what one printed at a past commit. `--assume-fixed-commands`
+  treats the output as never changing instead, for the upper bound, as does `--no-resolve`.
 - **The first commit runs everything**: there are no passes yet, as when a project starts using cigen.
 - **The hash comes from the cigen you run.** Its version is part of every hash, so it's the same for the whole replay.
 
@@ -249,20 +252,21 @@ A commit whose config has no GitHub provider is listed with `no_github` and left
 
 ## Options
 
-| Option                  | What it does                                                                                                        |
-| ----------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| `<from>..<to>`          | The commits to replay, as git reads a range. Only first-parent commits are replayed.                                |
-| `--last <N>`            | The last N first-parent commits of HEAD, in place of a range.                                                       |
-| `-c`, `--config`        | A `cigen.yml` or `.cigen/` to apply to every commit, in place of each commit's own.                                 |
-| `--repo <dir>`          | The repository to replay. Default: the current directory.                                                           |
-| `--workflow <name>`     | Replay only this workflow, whatever its triggers. Repeat it for several.                                            |
-| `--no-expiry`           | Never expire a pass.                                                                                                |
-| `--no-resolve`          | Don't resolve floating Rust channels or Node versions: treat `stable` or `22` as never changing (overstates skips). |
-| `--assume-fixed-images` | Treat image tags (`rust:latest`) and action refs (`@v4`) as never changing, for the upper bound (overstates skips). |
-| `--durations <file>`    | Average minutes per run, by job (`{"test": 12, "docs": 3}`), to estimate CI minutes saved.                          |
-| `--records <file>`      | Write each commit's result to the file as a JSON line as soon as it's replayed.                                     |
-| `--commits`             | List every commit with the jobs it ran and skipped (text output).                                                   |
-| `--format text\|json`   | Text (the default) or JSON.                                                                                         |
+| Option                    | What it does                                                                                                        |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `<from>..<to>`            | The commits to replay, as git reads a range. Only first-parent commits are replayed.                                |
+| `--last <N>`              | The last N first-parent commits of HEAD, in place of a range.                                                       |
+| `-c`, `--config`          | A `cigen.yml` or `.cigen/` to apply to every commit, in place of each commit's own.                                 |
+| `--repo <dir>`            | The repository to replay. Default: the current directory.                                                           |
+| `--workflow <name>`       | Replay only this workflow, whatever its triggers. Repeat it for several.                                            |
+| `--no-expiry`             | Never expire a pass.                                                                                                |
+| `--no-resolve`            | Don't resolve floating Rust channels or Node versions: treat `stable` or `22` as never changing (overstates skips). |
+| `--assume-fixed-images`   | Treat image tags (`rust:latest`) and action refs (`@v4`) as never changing, for the upper bound (overstates skips). |
+| `--assume-fixed-commands` | Treat command inputs' output as never changing, for the upper bound (unreleased, on main).                          |
+| `--durations <file>`      | Average minutes per run, by job (`{"test": 12, "docs": 3}`), to estimate CI minutes saved.                          |
+| `--records <file>`        | Write each commit's result to the file as a JSON line as soon as it's replayed.                                     |
+| `--commits`               | List every commit with the jobs it ran and skipped (text output).                                                   |
+| `--format text\|json`     | Text (the default) or JSON.                                                                                         |
 
 With `--durations`, minutes are counted only for the jobs in the file; the others are named in the output
 (`minutes_unknown` in JSON) rather than guessed.
@@ -284,6 +288,7 @@ assumptions:
     "config": "per-commit",
     "resolve_channels": true,
     "assume_fixed_images": false,
+    "assume_fixed_commands": false,
     "floating_channels": ["rust stable"],
     "notes": [
       "every commit counts as a push of its own; CI runs only on the last commit of each push, so a branch pushed several commits at a time skips less than this says.",
@@ -323,14 +328,14 @@ assumptions:
 `expiry_days` is `null` with `--no-expiry`, `workflows` is `null` when every workflow that runs on each push is
 replayed, `replayed_branch` is `null` when git can't name the branch, and `config` is `per-commit` or the path given
 with `--config`. `resolve_channels` is `false` with `--no-resolve`, `assume_fixed_images` is `true` with
-`--assume-fixed-images`, and `floating_channels` lists the floating channels the replay met, as `<toolchain> <channel>`
-(left out when there are none). A commit can also carry `no_config: true`, a `config_error`, a `module_error` (counted,
-every job as ran), `no_github: true` or `hash_errors` (each with its `job` and `error`), and `hashes` maps each run
-replay hashed to its hash at that commit. That's the hash `cigen hash` prints for it there (`--matrix` with its entry
-for a matrix instance) unless the run has an image by tag (its own, a container's or a service's), an action by tag or
-branch, or a floating Rust channel or loose Node version: those go in as replay models them (above), not as a live
-`cigen hash` resolves them today, so such a run's hash differs from it. A job that can't always skip has
-`always_runs_because`, the reasons, and `always_runs: true` when it could skip at no commit, a job whose hash holds a
-value used once included, in every mode; under the planner, `ran_for` and `skipped_while` name the jobs it ran with or
-skipped beside; and a matrix job has `entries`, its runs per push. `left_out`, when present, maps each workflow left out
-to why.
+`--assume-fixed-images`, `assume_fixed_commands` is `true` with `--assume-fixed-commands`, and `floating_channels` lists
+the floating channels the replay met, as `<toolchain> <channel>` (left out when there are none). A commit can also carry
+`no_config: true`, a `config_error`, a `module_error` (counted, every job as ran), `no_github: true` or `hash_errors`
+(each with its `job` and `error`), and `hashes` maps each run replay hashed to its hash at that commit. That's the hash
+`cigen hash` prints for it there (`--matrix` with its entry for a matrix instance) unless the run has an image by tag
+(its own, a container's or a service's), an action by tag or branch, or a floating Rust channel or loose Node version:
+those go in as replay models them (above), not as a live `cigen hash` resolves them today, so such a run's hash differs
+from it. A job that can't always skip has `always_runs_because`, the reasons, and `always_runs: true` when it could skip
+at no commit, a job whose hash holds a value used once included, in every mode; under the planner, `ran_for` and
+`skipped_while` name the jobs it ran with or skipped beside; and a matrix job has `entries`, its runs per push.
+`left_out`, when present, maps each workflow left out to why.
