@@ -19,7 +19,7 @@ jobs:
           POSTGRES_PASSWORD: postgres
         ports:
         - '5432'
-        options: --health-cmd "pg_isready -h 127.0.0.1 -p 5432" --health-interval 2s --health-timeout 5s --health-retries 30
+        options: --health-cmd "pg_isready -h 127.0.0.1 -p 5432 && { [ -f /tmp/cigen-durability-off ] || { PGPASSWORD=$POSTGRES_PASSWORD psql -q -v ON_ERROR_STOP=1 -U postgres -d postgres -c 'ALTER SYSTEM SET fsync = off' -c 'ALTER SYSTEM SET synchronous_commit = off' -c 'ALTER SYSTEM SET full_page_writes = off' -c 'SELECT pg_reload_conf()' >/dev/null && touch /tmp/cigen-durability-off; }; }" --health-interval 2s --health-timeout 5s --health-retries 30
     steps:
     - name: Checkout repository
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -36,7 +36,7 @@ jobs:
         cigen hash \
           --job migrate \
           --base-dir . \
-          --modules-digest 9ee444611e19eb41 \
+          --modules-digest 126c50eb0548d746 \
           --matrix "$CIGEN_MATRIX" \
           --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json" \
           --output job_hash \
@@ -94,7 +94,7 @@ jobs:
           POSTGRES_PASSWORD: postgres
         ports:
         - '5432'
-        options: --health-cmd "pg_isready -h 127.0.0.1 -p 5432" --health-interval 2s --health-timeout 5s --health-retries 30
+        options: --health-cmd "pg_isready -h 127.0.0.1 -p 5432 && { [ -f /tmp/cigen-durability-off ] || { PGPASSWORD=$POSTGRES_PASSWORD psql -q -v ON_ERROR_STOP=1 -U postgres -d postgres -c 'ALTER SYSTEM SET fsync = off' -c 'ALTER SYSTEM SET synchronous_commit = off' -c 'ALTER SYSTEM SET full_page_writes = off' -c 'SELECT pg_reload_conf()' >/dev/null && touch /tmp/cigen-durability-off; }; }" --health-interval 2s --health-timeout 5s --health-retries 30
     steps:
     - name: Checkout repository
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -111,7 +111,7 @@ jobs:
         cigen hash \
           --job migrate \
           --base-dir . \
-          --modules-digest ab2d5789375181e6 \
+          --modules-digest 7276cc4edc5a40b6 \
           --matrix "$CIGEN_MATRIX" \
           --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json" \
           --output job_hash \
@@ -170,7 +170,7 @@ jobs:
           MYSQL_ROOT_PASSWORD: mysql
         ports:
         - '3306'
-        options: --health-cmd "mariadb-admin ping -h 127.0.0.1 -P 3306 --silent || mysqladmin ping -h 127.0.0.1 -P 3306 --silent" --health-interval 2s --health-timeout 5s --health-retries 30
+        options: --health-cmd "{ mariadb-admin ping -h 127.0.0.1 -P 3306 --silent || mysqladmin ping -h 127.0.0.1 -P 3306 --silent; } && { [ -f /tmp/cigen-durability-off ] || { client=$(command -v mariadb || command -v mysql) && $client -uroot --password=mysql -e 'SET GLOBAL innodb_flush_log_at_trx_commit = 0, GLOBAL sync_binlog = 0' && touch /tmp/cigen-durability-off; }; }" --health-interval 2s --health-timeout 5s --health-retries 30
     steps:
     - name: Checkout repository
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -187,7 +187,7 @@ jobs:
         cigen hash \
           --job mysql \
           --base-dir . \
-          --modules-digest cec6a5fe13a9d747 \
+          --modules-digest 4c81eea2c3c44178 \
           --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json" \
           --output job_hash \
           --cache "${RUNNER_TEMP:-/tmp}/cigen/file-hashes.json"
@@ -240,12 +240,12 @@ jobs:
           POSTGRES_PASSWORD: postgres
         ports:
         - '5432'
-        options: --health-cmd "pg_isready -h 127.0.0.1 -p 5432" --health-interval 2s --health-timeout 5s --health-retries 30
+        options: --health-cmd "pg_isready -h 127.0.0.1 -p 5432 && { [ -f /tmp/cigen-durability-off ] || { PGPASSWORD=$POSTGRES_PASSWORD psql -q -v ON_ERROR_STOP=1 -U postgres -d postgres -c 'ALTER SYSTEM SET fsync = off' -c 'ALTER SYSTEM SET synchronous_commit = off' -c 'ALTER SYSTEM SET full_page_writes = off' -c 'SELECT pg_reload_conf()' >/dev/null && touch /tmp/cigen-durability-off; }; }" --health-interval 2s --health-timeout 5s --health-retries 30
       redis:
         image: redis:7.4
         ports:
         - '6379'
-        options: --health-cmd "redis-cli -h 127.0.0.1 -p 6379 ping" --health-interval 2s --health-timeout 5s --health-retries 30
+        options: --health-cmd "redis-cli -h 127.0.0.1 -p 6379 ping && { [ -f /tmp/cigen-durability-off ] || { redis-cli -h 127.0.0.1 -p 6379 config set save '' | grep -qx OK && redis-cli -h 127.0.0.1 -p 6379 config set appendonly no | grep -qx OK && touch /tmp/cigen-durability-off; }; }" --health-interval 2s --health-timeout 5s --health-retries 30
     steps:
     - name: Checkout repository
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -262,7 +262,7 @@ jobs:
         cigen hash \
           --job test \
           --base-dir . \
-          --modules-digest f403c1ff4204d9d9 \
+          --modules-digest ac749861fba32170 \
           --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json" \
           --output job_hash \
           --cache "${RUNNER_TEMP:-/tmp}/cigen/file-hashes.json"

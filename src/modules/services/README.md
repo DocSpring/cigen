@@ -22,6 +22,7 @@ jobs:
 | `redis`        | none           | a version (the official image's tag), or `{ version \| image, name, env, credentials, port, variables }` |
 | `mysql`        | none           | a version (the official image's tag), or `{ version \| image, name, env, credentials, port, variables }` |
 | `database_url` | `DATABASE_URL` | the variable the database's URL goes in, or `false` for none                                             |
+| `durable`      | `false`        | `true` keeps the servers' crash safety (a disk flush on every commit)                                    |
 
 List at least one. Each takes a version, such as `'17'`, or a mapping:
 
@@ -85,6 +86,45 @@ with a warning. Between the hash and the pull the tag can still move, and replay
 a digest (`image: postgres:17@sha256:<digest>`) to close both. See
 [moving image tags](https://cigen.dev/docs/skipping/#moving-image-tags).
 
+## Durability
+
+A CI container is thrown away after the job, so a server that flushes every commit to disk pays for crash safety that
+nothing ever uses, and test suites commit constantly. The module turns that off unless `durable: true`:
+
+| Service    | Settings                                                                                            |
+| ---------- | --------------------------------------------------------------------------------------------------- |
+| `postgres` | `fsync = off`, `synchronous_commit = off`, `full_page_writes = off`                                 |
+| `mysql`    | `innodb_flush_log_at_trx_commit = 0`, `sync_binlog = 0`, and on CircleCI `innodb_doublewrite = OFF` |
+| `redis`    | `save ''` (no snapshots) and `appendonly no`                                                        |
+
+They change only what a crash of the server or the machine would lose. Every query sees the same data: a commit is
+visible to other connections at once, as before. A job that tests crash recovery itself, or that keeps a service's
+data after the job, wants `durable: true`.
+
+- **CircleCI** starts each image with the settings as its `command` (`-c fsync=off ...`, `--sync-binlog=0 ...`,
+  `--save '' --appendonly no`), which the official images' entrypoints pass to the server.
+- **GitHub Actions** service containers take no command, only `docker create` options, and none of the three servers
+  reads these settings from its environment. So the health check, which runs inside the container and which GitHub
+  waits for before the job's first step, changes them once the server is ready (`ALTER SYSTEM` and
+  `pg_reload_conf()`, `SET GLOBAL`, `CONFIG SET`), then leaves a file, `/tmp/cigen-durability-off`, so later checks
+  only check readiness. If a statement fails, the check fails, so the service never passes as ready with its defaults
+  left on. MySQL's change logs in as root over the container's socket with `MARIADB_ROOT_PASSWORD` or
+  `MYSQL_ROOT_PASSWORD`, so that password must be letters, digits, `.`, `_` or `-`, and `MYSQL_RANDOM_ROOT_PASSWORD`
+  or `MARIADB_ROOT_PASSWORD_HASH` is an error; set `durable: true` to keep either. InnoDB's doublewrite buffer can't
+  be turned off while the server runs (MySQL refuses, and so does MariaDB before 11.0.6), so on GitHub it stays on;
+  commits don't wait for it.
+
+An `image` that isn't the official one (or built on it) may not take the flags or have the clients (`psql`,
+`mysql` or `mariadb`, `redis-cli`) these use: give it `durable: true`. The data directory stays on disk rather than a
+`tmpfs`: with no flushes, writes stay in the page cache anyway, and its path differs between Postgres images (18 moved
+it).
+
+```yaml
+# fragment
+modules:
+  - services: { postgres: '17', durable: true }
+```
+
 ## Connecting
 
 | Service    | Container environment the module sets              | Variables the job gets                                                   |
@@ -136,7 +176,9 @@ services:
     options: --health-cmd "pg_isready -h 127.0.0.1 -p 5432" --health-interval 2s --health-timeout 5s --health-retries 30
 ```
 
-The checks connect over TCP (`pg_isready -h 127.0.0.1`, `redis-cli ping`, `mysqladmin ping -h 127.0.0.1`). MySQL's tries
+Unless `durable: true`, the check also turns each server's flush on every commit off, once, when it's first ready
+(see [Durability](#durability)). The checks connect over TCP (`pg_isready -h 127.0.0.1`, `redis-cli ping`, `mysqladmin
+ping -h 127.0.0.1`). MySQL's tries
 `mariadb-admin ping` first, since MariaDB images from 11.0 on have no `mysqladmin`, so `mysql: { image: 'mariadb:12.3' }`
 runs MariaDB (which reads the same `MYSQL_*` variables). The official
 Postgres and MySQL images run their init scripts on a server with only its socket open, so a check over the socket would
@@ -145,7 +187,8 @@ pass during init, before the real server starts. Then a step, `Connect to the jo
 and its own port; on the runner it's at `127.0.0.1` and the host port Docker picked. A `github:` block that changes
 `runs-on` or `container` doesn't confuse it.
 
-**CircleCI**: each service is a secondary image after the job's own, sharing its network, so it's at `127.0.0.1` and
+**CircleCI**: each service is a secondary image after the job's own (with the durability settings as its
+`command`), sharing its network, so it's at `127.0.0.1` and
 its own port. The job needs a container `image`; with none, or a runner label such as the default `ubuntu-latest`,
 generation fails and says to set one. CircleCI has no health checks, so a step, `Wait for the job's services`, waits up
 to 60 seconds for each port to accept connections (with bash's `/dev/tcp`, so the job's image needs bash), then writes
@@ -177,5 +220,6 @@ with the job.
 
 ## Inputs
 
-The module adds no files. Its resolved parameters (each service's name, image and environment) and what it adds for
+The module adds no files. Its resolved parameters (each service's name, image and environment, and `durable`) and what
+it adds for
 each provider go into the hash, so changing a version, an image, a name or the environment reruns the job.

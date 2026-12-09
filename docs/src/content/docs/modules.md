@@ -334,6 +334,7 @@ workflows:
 | `redis`        | none           | a version (the official image's tag), or `{ version \| image, name, env, credentials, port, variables }` |
 | `mysql`        | none           | a version (the official image's tag), or `{ version \| image, name, env, credentials, port, variables }` |
 | `database_url` | `DATABASE_URL` | the variable the database's URL goes in, or `false` for none                                             |
+| `durable`      | `false`        | `true` keeps the servers' crash safety (a disk flush on every commit)                                    |
 
 The job gets `DATABASE_URL` (when there's one database; `database_url: false` sets none, for Rails' parallel tests, and
 `database_url: TEST_DATABASE_URL` names another variable), `PGHOST`, `PGPORT`, `PGUSER`, `PGPASSWORD` and `PGDATABASE`
@@ -350,6 +351,15 @@ that names another job's module service in its `services:` fails validation, sin
 A module's service belongs to its job, so two jobs, or the entries of a `matrix:` with
 `postgres: '${{ matrix.postgres }}'`, each run their own version under the same name. A top-level service's name may not
 hold an `@`, which cigen keeps for those.
+
+Each server's flush to disk on every commit is off unless `durable: true` (unreleased, on main): Postgres runs with
+`fsync`, `synchronous_commit` and `full_page_writes` off, MySQL with `innodb_flush_log_at_trx_commit = 0` and
+`sync_binlog = 0`, and Redis with no snapshots or append-only file. A CI container is thrown away after the job, so
+only a crash would lose anything, and every query sees the same data. CircleCI starts each image with the settings as
+its `command`. GitHub's service containers take no command, so the health check changes them inside the container once
+the server is ready, before the job's first step; MySQL's root password must then be letters, digits, `.`, `_` or
+`-`. A job that tests crash recovery, or a non-official `image` without the official entrypoint and clients, wants
+`durable: true`.
 
 A service given as a mapping also takes `port: default`, which puts it at its own port on a GitHub
 runner (`6379:6379`) where Docker would pick a free one, and `variables: false`, which sets none of that service's

@@ -35,6 +35,10 @@ jobs:
 - Set a database name or user with `env`, such as `postgres: { version: '17', env: { POSTGRES_DB: app_test } }`.
   A Postgres password may hold symbols (percent-encoded in `DATABASE_URL`); other credentials must be letters,
   digits, `.`, `_` or `-`.
+- Each server's flush on every commit is off by default (Postgres `fsync`, MySQL
+  `innodb_flush_log_at_trx_commit`, Redis snapshots): faster, and only a crash would lose data, which a CI container
+  never survives. Set `durable: true` for a job that tests crash recovery, or a non-official `image` without the
+  official entrypoint or clients. On GitHub, MySQL's root password must be letters, digits, `.`, `_` or `-`.
 - On CircleCI, the job needs a container `image` with bash in it (the module waits for the services' ports with bash).
 - Every job that uses a database lists the module itself: naming another job's module service in `services:` is an
   error. Don't also list the service in the same job's `services:`. Two jobs, or the entries of a `matrix:`
@@ -43,5 +47,6 @@ jobs:
 - Without `POSTGRES_DB`, `DATABASE_URL` names the `postgres` database, which `db:drop` can't drop: set
   `env: { POSTGRES_DB: app_test }`. An app config with its own `password:` overrides `PGPASSWORD`.
 
-Parameters: `postgres`, `redis`, `mysql`, each a version or `{ version | image, name, env, credentials, port, variables }`. An unknown parameter is
-an error that names the closest one.
+Parameters: `postgres`, `redis`, `mysql`, each a version or
+`{ version | image, name, env, credentials, port, variables }`;
+`database_url`; `durable`. An unknown parameter is an error that names the closest one.

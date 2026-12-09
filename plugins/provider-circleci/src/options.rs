@@ -11,6 +11,9 @@ pub(crate) struct ServiceDefinition {
     /// The registry login (`credentials: { username, password }`), rendered as the image's
     /// `auth`.
     pub(crate) credentials: Option<Mapping>,
+    /// The image's `entrypoint` and `command`, as written (a list, or a string).
+    pub(crate) entrypoint: Option<Value>,
+    pub(crate) command: Option<Value>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -129,6 +132,8 @@ pub(crate) fn extract_services(raw_config: &Value) -> BTreeMap<String, ServiceDe
                 image: image.to_string(),
                 environment,
                 credentials,
+                entrypoint: definition.get(&Value::String("entrypoint".into())).cloned(),
+                command: definition.get(&Value::String("command".into())).cloned(),
             },
         );
     }
