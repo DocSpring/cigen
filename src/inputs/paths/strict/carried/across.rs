@@ -7,26 +7,43 @@ use super::super::Parser;
 use super::super::lex::Word;
 
 impl Parser<'_> {
-    /// Notes what the writer `name` with `args` leaves later steps: the names it may write, and
-    /// whether one is a file cigen can't name (`curl -o "$OUT"`), after which they may run nothing.
-    pub(in crate::inputs::paths::strict) fn carry_writer(&mut self, name: &str, args: &[Word]) {
-        self.note_written_args(args);
-        self.unnamed_write |= writes_to(name, args).into_iter().any(|(word, text)| {
-            !super::super::written::runner_target(word) && self.named(word, text).is_none()
-        });
+    /// Notes what the writer `name` with `args` leaves later steps: the names it writes, and
+    /// whether it may write a file cigen can't name, after which they may run nothing. A writer
+    /// found among another command's words (`flock l cp …`, `aws s3 cp …`) isn't `direct`: what
+    /// it writes is unnamed, except `install`, which there is a package tool's subcommand
+    /// (`npx playwright install chromium`), not the program that copies files.
+    pub(in crate::inputs::paths::strict) fn carry_writer(
+        &mut self,
+        name: &str,
+        args: &[Word],
+        direct: bool,
+    ) {
+        if !direct {
+            self.unnamed_write |= name != "install";
+            return;
+        }
+        let named = writes_to(name, args);
+        self.unnamed_write |= writes_unnamed(name, args)
+            || named.iter().any(|(word, text)| {
+                !super::super::written::runner_target(word)
+                    && (self.named(word, text).is_none()
+                        || super::super::expansions::token_only(word))
+            });
+        // A copy, move or link to a file (`cp a.sh b.sh`) writes only that file; to a directory,
+        // a file named like each source in it.
+        let to_file = matches!(name, "cp" | "mv" | "ln" | "link" | "install" | "scp")
+            && named.last().is_some_and(|(_, text)| {
+                !text.ends_with('/') && text.rsplit('/').next().unwrap_or("").contains('.')
+            });
+        let skip = if to_file { named.len() - 1 } else { 0 };
+        self.note_written_args(named.into_iter().skip(skip).map(|(_, text)| text));
     }
 
-    /// Notes the name each argument of a copy, download or extraction may write (`curl -o
-    /// gen.sh`, `cp x.sh tools/`, `--output=gen.sh`): a later step that runs one runs what cigen
-    /// didn't see. A URL names no file here.
-    fn note_written_args(&mut self, args: &[Word]) {
-        for word in args {
-            let text = word.text.trim_matches(['"', '\'']);
-            let text = match text.split_once('=') {
-                Some((option, value)) if option.starts_with("--") => value,
-                _ if text.starts_with('-') => continue,
-                _ => text,
-            };
+    /// Notes the name of each file a copy or download writes (`curl -o gen.sh`, `cp x.sh
+    /// tools/`): a later step that runs one runs what cigen didn't see. A URL names no file.
+    fn note_written_args<'a>(&mut self, texts: impl Iterator<Item = &'a str>) {
+        for text in texts {
+            let text = text.trim_matches(['"', '\'']);
             if text.contains("://") {
                 continue;
             }
@@ -69,4 +86,57 @@ fn writes_to<'a>(name: &str, args: &'a [Word]) -> Vec<(&'a Word, &'a str)> {
         }
     }
     found
+}
+
+/// Whether the writer `name` with `args` may write files cigen can't list from its words: git's
+/// work-tree commands, a download named by its URL (`curl -O`, `wget URL`), an extraction or
+/// decompression, `split` and `patch`, and a copy of a directory (`cp -r`, `rsync -a`, a `mv`
+/// or `ln` of a source with no extension or ending in `/`).
+fn writes_unnamed(name: &str, args: &[Word]) -> bool {
+    let cluster = |letters: &str| {
+        args.iter().any(|word| {
+            (word.text.strip_prefix('-')).is_some_and(|rest| {
+                !rest.starts_with('-') && rest.contains(|c| letters.contains(c))
+            })
+        })
+    };
+    let long = |options: &[&str]| {
+        args.iter()
+            .any(|word| options.iter().any(|option| word.text.starts_with(option)))
+    };
+    match name {
+        "curl" => cluster("O") || long(&["--remote-name"]),
+        "wget" => writes_to(name, args).is_empty() || cluster("P") || long(&["--directory-prefix"]),
+        "cp" | "scp" | "install" => cluster("rRa") || long(&["--recursive", "--archive"]),
+        "rsync" => cluster("ra") || long(&["--recursive", "--archive"]),
+        "mv" | "ln" | "link" => {
+            let paths = super::targets::paths(name, args);
+            let sources = &paths[..paths.len().saturating_sub(1)];
+            sources.iter().any(|(_, text)| {
+                text.ends_with('/') || !text.rsplit('/').next().unwrap_or("").contains('.')
+            })
+        }
+        "gzip" | "xz" | "bzip2" | "zstd" | "lz4" | "lzma" | "brotli" | "compress" => {
+            cluster("d") || long(&["--decompress", "--uncompress"])
+        }
+        name if name.starts_with("python") => true,
+        _ => matches!(
+            name,
+            "git"
+                | "tar"
+                | "bsdtar"
+                | "gtar"
+                | "unzip"
+                | "7z"
+                | "unrar"
+                | "unar"
+                | "cpio"
+                | "split"
+                | "patch"
+                | "gunzip"
+                | "bunzip2"
+                | "unxz"
+                | "unzstd"
+        ),
+    }
 }

@@ -606,10 +606,12 @@ file an inline `python -c` or `awk` program opens), list it.
 - A `cd` in a script the step runs isn't seen.
 - Inline interpreter code that builds a script's path (`python3 -c "import os; os.system('sh tools/' + 'x.sh')"`,
   `node -e`, `perl -e`) isn't seen. Put such logic in a script file the step names. A file one step writes in the
-  project (a redirection, `tee`, a download, a copy or an extraction) and a later step of the job runs makes the job
-  always run, as within one step (unreleased, on main), and so does any later command after a step that downloads,
-  copies or extracts to a file cigen can't name (`curl -o "$OUT"`); a file a later step's program reads without
-  naming it isn't seen.
+  project (a redirection, `tee`, a download's output, a copy to a named file) and a later step of the job runs, there
+  or in a local composite action, makes the job always run (unreleased, on main). So does any later command that may
+  run something after a step that writes files cigen can't list: a download named by its URL (`wget URL`,
+  `curl -O`), `git clone`, `checkout` or `pull`, an extraction, a directory copy, or a name it can't see
+  (`curl -o "$OUT"`). Some writes go uncounted even within one step (`gh release download`, `pip download`, a cache
+  restored into the project, #512), and a file a later step's program reads without naming it isn't seen.
 - A program can still run a script through a variable cigen doesn't list whose value names it without a script's
   extension (`TOOL=tools/check`), or a source file the step writes and then builds. A configuration file one step
   writes and a later step's program reads without naming it isn't seen either (above). A `PATH` directory

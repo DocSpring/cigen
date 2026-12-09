@@ -46,6 +46,7 @@ impl Parser<'_> {
         name: &str,
         args: &[Word],
         at: usize,
+        direct: bool,
     ) -> Result<(), Refusal> {
         options::check(name, args, at)?;
         let writes = match name {
@@ -122,7 +123,7 @@ impl Parser<'_> {
             self.unseen_write = Some(why);
         }
         // Within the step nothing may follow; a later step may not run what it wrote (#500).
-        self.carry_writer(name, args);
+        self.carry_writer(name, args, direct);
         Ok(())
     }
 
@@ -140,7 +141,7 @@ impl Parser<'_> {
         // A function named like a writer (`install() { … }`) may not exist where it's called: it
         // may have been defined in a branch not taken or a subshell, or unset. Its body is read
         // already, and the program's rules apply as well.
-        self.record_writer(program, given, at)?;
+        self.record_writer(program, given, at, true)?;
         self.record_wrapped(program, given, at)?;
         if program != name {
             self.check_after_write(program, at)?;

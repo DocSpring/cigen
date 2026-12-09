@@ -1948,10 +1948,13 @@ What the code does today, checked against the code in December 2026. Where cigen
    (`~/.bashrc`, `~/.config/**`, `~/.local/bin`, `~/bin`, `~/ws/target`); every other target, one cigen can't name
    included (built from a variable, or a relative path that climbs out of the checkout, `../../../.gitconfig`), is
    refused. Each name written there is carried into the job's later steps (`strict/carried.rs`,
-   `strict_moves_after`), and so is each file name the step wrote in the project and each argument's name of a copy,
-   download or extraction, a URL's excepted (#500, `strict/carried/across.rs`; after one to a file cigen can't name, a
-   later step may run nothing, `Why::AfterUnnamedStep`; `tests/written_across_steps.rs`), and a copy's or extraction's
-   every argument name with it (the directory's, the sources'; a directory inside an option
+   `strict_moves_after`), and so is each file the step wrote in the project, a download's output and a copy's
+   destination included (#500, `strict/carried/across.rs`). A writer whose files cigen can't list (a download named
+   by its URL, a git work-tree command, an extraction, a directory copy, a name it can't see or a token, a copy found
+   inside another command) carries `Carried::unnamed`, after which a later step may run nothing
+   (`Why::AfterUnnamedStep`); a local composite action whose `run:` steps name a carried file, or any after an unnamed
+   write, makes the job unhashable (`steps/actions.rs`; `tests/written_across_steps*.rs`). Outside the project, a copy's
+   or extraction's every argument name is carried (the directory's, the sources'; a directory inside an option
    word too, `--target-directory=/tmp/d`, `-rt/tmp/d`, `-C/tmp/u`), matched as whole path
    components: a command there that names one other than to read or print it (`sh /tmp/x.log`, `cd /tmp && sh x`,
    `apt-get -c /tmp/x.log`, `APT_CONFIG=/tmp/x.log apt-get`), or a line naming

@@ -186,7 +186,7 @@ impl Parser<'_> {
             if self.builds_after_write(name) {
                 return Err((Why::BuildAfterWrite, at));
             }
-            self.record_writer(name, &args[index..], at)?;
+            self.record_writer(name, &args[index..], at, false)?;
         }
         Ok(())
     }
