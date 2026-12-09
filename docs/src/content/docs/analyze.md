@@ -38,12 +38,17 @@ that must stay quiet. The rules today:
 | `pin-reusable-workflows`  | a job calling another repository's reusable workflow by a tag or branch (unreleased, on main) | high       |
 | `job-timeout`             | a job without `timeout-minutes` (the default is six hours)                                    | low        |
 | `service-health-interval` | a service container whose health check runs more than once a second, all job long             | low        |
+| `short-jobs`              | two jobs on one runner, each one short command billed a whole minute (unreleased, on main)    | low        |
 
 `pr-concurrency-cancel` reads `pull_request` and `pull_request_target` alike (unreleased, on main). A group with
 `cancel-in-progress` absent or `false` fires; one set by an expression stays quiet. A group written as a plain string
 gets a prompt only, since turning it into a block takes more than one edit. `setup-cache` reads the steps of a local
 composite action the job uses (`uses: ./.github/actions/setup`), one level deep, and stays quiet when one caches, or
-when cigen can't read its `action.yml` (unreleased, on main).
+when cigen can't read its `action.yml` (unreleased, on main). `short-jobs` reads each job's files only: a job whose
+only work is one single-line `run:` after a checkout and a setup action, with no matrix, services or reusable
+workflow, and a command that names no test, build, install or deploy, fires when another such job shares its runner and
+`if:` and neither needs the other. It can't see run times, so it gives a prompt to check them first (unreleased, on
+main).
 
 Every finding says whether cigen does the practice out of the box (`"cigen": "generates"`, in the CI it generates) or
 can only recommend it (`"recommends"`).
