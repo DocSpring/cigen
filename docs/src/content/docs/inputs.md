@@ -72,8 +72,12 @@ that leaves the repository, or points at nothing, counts by where it points. A l
 ignored file, say) reads it from disk, which errs towards rerunning; a link to a directory counts the files git tracks
 under it. A glob also matches through a link to a directory (unreleased, on main), as a shell would:
 `linkdir/**` matches every file behind `linkdir`, `linkdir/*.yml` the YAML files directly in it, and `**/*.md` the
-Markdown files behind any link. An exclude matches each file by its own path only, not through a link. A link to a
-submodule counts by the submodule's pin. Before, a glob matched nothing behind a link.
+Markdown files behind any link. Each link a glob matches a file through counts by where it points as well, so adding a
+link, or pointing one elsewhere, reruns the job even when the glob already matched those files by their own paths. A
+link out of the repository counts by where it points when the glob starts with its name (`ext/**`), since cigen can't
+see behind it. A glob matches round a loop of links, up to 16 links deep (`d/self/self/*.yml`, with `d/self -> .`),
+and the links in the loop don't count. An exclude matches each file by its own path only, not through a link. A link to
+a submodule counts by the submodule's pin. Before, a glob matched nothing behind a link.
 
 A git submodule under an input glob counts by the commit it's pinned to, as git tracks it: pinning another commit
 reruns the job, and nothing inside the submodule counts, so editing its files without committing a new pin doesn't. It
@@ -125,7 +129,7 @@ A misspelled input leaves the file the job reads out of its hash, so the job ski
 has `web/lit-localize.json`), and a glob only when its fixed folder doesn't exist (`web/src/locales/**` with no
 `web/src/locales/`). A file git doesn't track yet but doesn't ignore is about to be added, so it isn't warned about. An
 ignored file, a stale local copy or build output, doesn't count: CI's checkout never has it.
-`cigen validate --strict` fails on any warning, for CI.
+`cigen validate --strict` fails on any warning but a [vouch](#vouching-for-a-step), for CI.
 
 A glob whose folder exists but that matches no file git tracks, such as `**/*.snap` before the first snapshot, may be
 meant for files added later. It gets a note instead (unreleased, on main), code `input_glob_matches_nothing`, which
@@ -249,6 +253,23 @@ On top of the job's `inputs`, a job's hash covers:
   `$HOME/` or `/home/circleci/`. A path inside a submodule (`sh tools/check.sh`, with `tools` a submodule) counts the
   submodule's pin, whether it's checked out or not, and so does a local action that is a submodule (`uses: ./tools`) or
   sits inside one.
+- **Docker builds** (unreleased, on main). A build reads every file in its context and its Dockerfile, so both are in
+  the hash. cigen reads `docker build`, `docker buildx build`, `docker image build` and `docker builder build` (or
+  `podman`) wherever `docker` stands in a script's command (`sudo docker build`, `timeout 600 docker build`), and the
+  `docker/build-push-action` action. A script's context and `-f` file are looked up from each directory the step may be
+  in, as other paths are, the step's start included: `cd img && docker build .` hashes the whole project, while
+  `docker build img` hashes only `img`. The action's are looked up from
+  the workspace: no `context` (the commit's tree) or `.` is the whole project, and `{{defaultContext}}:img` is `img`.
+  cigen doesn't read `.dockerignore`: every file under the context counts, so editing one the build ignores still
+  reruns the job, and a given Dockerfile's own ignore file (`docker/App.Dockerfile.dockerignore`, which BuildKit reads
+  in its place) is hashed too. The job always runs when cigen can't read the build: a context or Dockerfile that is a variable, an
+  expression, a glob, a URL or Git remote (`github.com/…`, `git@…`, a `#ref`), out of the project, or a context that
+  isn't in the project from any directory the step may be in (one an earlier step makes), `docker buildx bake` and
+  compose builds (their contexts are in a file cigen doesn't read), `--build-context` and the action's
+  `build-contexts`, a build with no context or more than one, and short options run together (`-qt`). A base image is
+  hashed by the name its `FROM` gives: pin a digest. Remote content a Dockerfile fetches (`ADD` with a URL or a Git address)
+  isn't hashed either. A build cigen doesn't see isn't followed: one in a local action (beyond the action's directory),
+  in a script a step runs (beyond the script itself), inside `sh -c '…'` or `bash -c "…"`, and `buildah bud`.
 - **Actions from the repository.** A local action, `uses: ./path` (from the workspace) or `uses: $/path` (the workflow's
   own repository at the running commit), both resolved from the repository's root, brings every file in its directory,
   symbolic links included (hashed by where they point and what they reach, a file or a whole directory), and what its
@@ -347,9 +368,11 @@ file an inline `python -c` or `awk` program opens), list it.
   (`${NAME:-word}`) in arguments, `;`, `&&`, `||`, comments, pipes, `if`, `!` before a command that doesn't move (where
   a command starts, or after `time` and its options) or as an argument (`test ! -f x`), subshells (after `!` too when
   nothing in it changes directory: `if ! (bin/rails runner x); then …`) (unreleased, on main), output redirections,
-  `set` with `-e`, `-u`, `-x`, `-v` or `-o pipefail`, `exit`, and `cd`, `pushd` and `popd` with literal arguments.
-  Loops, `case`, `{ }` groups, functions and a list sent to the background are read too, but only when nothing inside
-  them changes directory or sets an option. A write to `$GITHUB_ENV` or `$BASH_ENV` is read only as
+  `set` with `-e`, `-u`, `-x`, `-v` or `-o pipefail` and with positional parameters after `--` that don't expand
+  (`set -- tests/*.rs`; `$1` is then a value cigen can't see, as any variable is) (unreleased, on main), `exit`, and
+  `cd`, `pushd` and `popd` with literal arguments. Loops, `case`, `{ }` groups, functions and a list sent to the
+  background are read too, but only when nothing inside them changes directory or sets an option. A write to
+  `$GITHUB_ENV` or `$BASH_ENV` is read only as
   `echo NAME=value >> "$GITHUB_ENV"` (on `$BASH_ENV`, `export NAME=value` too), where the value's only expansions are
   `$PWD`, `$GITHUB_WORKSPACE`, `$HOME` and `$RUNNER_TEMP`, and NAME isn't one that changes how a later script starts or
   where it goes (`BASH_ENV`, `ENV`, `PROMPT_COMMAND`, `SHELLOPTS`, `CDPATH`, `HOME` and the like). `PATH` may gain only
@@ -753,6 +776,84 @@ Toolchains (root lockfiles and pins added to the hash; a file `inputs` or a step
   ruby: added, `bundle` in a step
   rust: not added, narrowed away: no module, `toolchains` entry or command of the job names it
 ```
+
+## Vouching for a step
+
+A `run:` step cigen can't read all of makes its job run every time (see [known gaps](#known-gaps)): the warning names
+the line and what to write instead. When the step runs no project file cigen doesn't hash and you'd rather not rewrite
+it, you can vouch for it (unreleased, on main): give the step `vouch:` with the reason, and what cigen refused becomes a
+note, so the job can skip.
+
+```yaml
+# cigen.yml
+provider: github
+
+workflows:
+  ci:
+    jobs:
+      test:
+        image: ubuntu-latest
+        inputs: ['app/**', 'spec/**']
+        steps:
+          - name: Link plugin gems
+            run: |
+              for dir in /opt/app/plugins/*/gems; do
+                ln -s "$dir" "plugins/$(basename "$(dirname "$dir")")/gems"
+              done
+            vouch: links gems from the image; runs no project file
+          - run: bin/rspec
+            vouch: the gem links write no project file the specs run
+```
+
+**You vouch for the step.** cigen can't check it. If the part it couldn't read runs or reads a project file it doesn't
+hash, the job skips when that file changes, and its pass no longer says the build works. Only vouch for a step whose
+every command you know, and list any project file it reaches without naming it in the job's `inputs`. What still holds:
+
+- The reason and the step's text are in the job's hash, so editing either reruns the job.
+- A vouch never removes an input. Every file the step names is hashed as before (`sh tools/setup.sh` beside the refused
+  part), from where the step runs when written from it (`"$PWD/tools/setup.sh"`, `${PWD}/…`, `$(pwd)/…`); each word of
+  it that is a glob of project paths (`tools/*.sh`) hashes the files it matches, and each that names a directory in the
+  project (`cp -r tools /opt/tools`, `.`) hashes every file under it (unreleased, on main).
+- A vouch covers only its own step's refusal. A step that may change directory (a `cd`, `pushd`, `eval`, `source` or a
+  command word built from a variable) still makes the job run: use `working-directory:` instead.
+- A vouched step that may write settings a later step reads without naming them still makes the job run: one whose text
+  has `git config`, `.git/`, `core.hooksPath`, `GIT_CONFIG`, `.gitconfig`, `npm config`, `yarn config`, `bundle config`,
+  `pip config`, `.npmrc`, `.yarnrc`, `.bundle/`, `.cargo/`, `.config/`, `.docker/`, `.ssh/`, `.netrc` or the like.
+  `git config core.hooksPath tools/hooks` makes a later `git commit` run a project script. cigen matches the text
+  itself, so it may refuse a step that only mentions one: put the setting in a step of its own that cigen reads.
+- A vouch covers that step only, not what it leaves behind (unreleased, on main). cigen didn't see what the rest of a
+  vouched step it couldn't read wrote: a project file, a program put on `PATH`
+  (`ln -sf "$PWD/tools/m.sh" /usr/local/bin/make`), a `.pth` file or `/etc/ld.so.preload`. So every later step that runs
+  anything makes the job run, unless you vouch for it too or move it before the vouched step; a later command that only
+  reads or prints (`cat`, `grep`, `echo`, `test`, `mkdir` and the like) may follow. Those run by bare name, so a vouch
+  also promises the step puts no program on `PATH` that a later step runs by name (a project `cat` linked into
+  `/usr/local/bin`): if it does, list that program's file in the job's `inputs`, or vouch for the later step too. A
+  vouched step last in the job, or followed only by such commands, changes nothing for the steps before it.
+  `cigen generate`, `cigen validate` and `cigen explain` name each later step a vouch makes run. A later command that
+  runs or reads a path outside the project, other than to print it (`make -f /tmp/rules.mk`,
+  `LD_PRELOAD=/usr/lib/libjemalloc.so bin/rake`), makes the job run too. A vouched step that names `$GITHUB_ENV`,
+  `$GITHUB_PATH`, `$BASH_ENV` or a workflow command (`::add-path::`, `::set-env::`) may change what every later step
+  runs, so every later step makes the job run, even one that only prints. Vouch for those steps too if you know they're
+  safe. This fires only on those names written in the step's own text: a step that reaches them indirectly (`${!name}`,
+  `env | grep`, a workflow command built by `printf`, Python's `os.environ`) gets past it, and the vouch is your word
+  that it doesn't. A vouched step in a [command](/docs/steps-and-commands/) counts before every step of the job that
+  uses it, its own and every command's, whatever their order: each of them that runs anything needs a vouch too. A later
+  `uses:` step (an action, local `./…` or `docker://`) or `- modules:` step makes the job run too (unreleased, on main):
+  it may run a program the vouched step replaced, as an action running `go` does, and it can't hold a vouch, so move it
+  before the vouched step. The steps modules add without a `- modules:` step run before the job's own, so before any
+  vouched step. A step a module adds at the end of the job that runs in its shell (kache's `Stop kache` on CircleCI)
+  makes the job run after any vouched step cigen couldn't read (unreleased, on main): it can't move, so rewrite the
+  vouched step so cigen reads all of it. A `save_cache` step runs nothing in the shell, so it may follow.
+- Only a `run:` step may hold `vouch`, next to `run:` (not inside its mapping). On a `uses:` step, a step that calls a
+  command, a cache step or a `- modules:` step it's an error, as is a `vouch` anywhere inside a step (a `uses:` step's
+  `with:`, an `env:`), a misspelt key such as `vouches:`, and a reason that's empty or isn't text. The key never
+  reaches the generated workflow.
+
+`cigen validate` warns about each vouched step (code `vouched_step`), with its reason and what the vouch overrode, or
+that it overrides nothing, and the later steps it makes run; `--strict` doesn't fail on this warning alone.
+`cigen generate` names the jobs that skip only on a vouch, and each later step a vouch makes run.
+[`cigen explain <job>`](/docs/cli/#cigen-explain) lists the job's vouched steps, and
+[`cigen replay`](/docs/cli/#cigen-replay) counts them in its summary.
 
 ## Unclaimed files
 

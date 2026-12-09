@@ -102,7 +102,8 @@ fn job_warnings(job_id: &str, job: &JobHash) -> Vec<String> {
         out.push(match other_case.as_slice() {
             [] => format!(
                 "job `{job_id}`: exclude `{pattern}` (in {from}) removes nothing from what the \
-                 inputs match: a typo or a stale path?"
+                 inputs match: a typo or a stale path? An exclude matches each file by its own \
+                 path, not by a path through a symbolic link"
             ),
             [first, ..] => format!(
                 "job `{job_id}`: exclude `{pattern}` (in {from}) removes nothing, but ignoring \

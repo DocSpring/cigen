@@ -207,6 +207,14 @@ impl Report {
             totals.job_runs,
             percent(totals.skip_rate)
         );
+        if totals.vouched_steps > 0 {
+            let _ = writeln!(
+                out,
+                "Vouched steps: {} in {} job(s), whose skips rest on the config's word that each \
+                 step needs nothing cigen can't hash (`cigen validate` lists them).",
+                totals.vouched_steps, totals.vouched_jobs
+            );
+        }
         if let (Some(saved), Some(total)) = (totals.minutes_saved, totals.minutes_total) {
             let _ = write!(out, "Estimated CI minutes saved: {saved:.0} of {total:.0}");
             if totals.minutes_unknown.is_empty() {

@@ -150,7 +150,20 @@ impl Walk<'_> {
                 self.unplaced.insert(BACKSLASH.to_string());
                 return;
             }
+            // Each reading's commands stay apart (`docker_builds`).
+            tokens.push(";".to_string());
             tokens.extend(windows_tokens);
+        }
+        // A vouched step's refusal is a note (`vouch`), its unread words' globs patterns.
+        let (moves, unread) = match script {
+            true => self.vouched_moves(moves, text, &normalized),
+            false => (moves, false),
+        };
+        if unread {
+            listed.borrow_mut().extend(super::vouch::globs(&tokens));
+            // `$PWD/tools/m.sh`: from where the step runs, which it never left.
+            let from_here = super::vouch::from_working_directory(&tokens);
+            tokens.extend(from_here);
         }
         let changes = moves.iter().filter(|step| step.changes_directory()).count();
         if changes > MAX_CDS {
@@ -170,14 +183,17 @@ impl Walk<'_> {
         let before = self.unplaced.clone();
         let followed = self.follow(&moves, &starts.start, errexit);
         self.name_lines(&before, text);
-        let Some(root) = self.root else {
-            return;
-        };
         // Every directory the script might be in: those the first pass reached, existing or
         // not, then each `cd` from any of them, existing ones only.
         let mut dirs = starts.dirs.clone();
         dirs.insert(starts.start.clone());
         dirs.extend(followed);
+        let Some(root) = self.root else {
+            if script {
+                self.docker_builds(&tokens, &dirs);
+            }
+            return;
+        };
         // A `..` after a symbolic link goes back from where the link leads, not from its name.
         let through_a_link = (targets.iter().map(|target| target.as_str()))
             .chain(words(text))
@@ -205,6 +221,9 @@ impl Walk<'_> {
             }
             dirs.extend(reached);
         }
+        if script {
+            self.docker_builds(&tokens, &dirs);
+        }
         // A glob `compgen -G` matches: whether a tracked file matches it decides the step.
         for glob in listed.borrow().iter() {
             for dir in &dirs {
@@ -220,6 +239,9 @@ impl Walk<'_> {
         // A whole shell word too: a quoted name may hold a space (`"tools/a b.sh"`).
         let whole = tokens.iter().map(String::as_str);
         let named: BTreeSet<&str> = raw.chain(shell).chain(whole).collect();
+        if unread {
+            self.vouched_directories(root, &named, &dirs);
+        }
         for word in named {
             for relative in dirs.iter().flat_map(|dir| resolve_each(dir, word)) {
                 // A symbolic link out of the project (`tools/x.log -> /etc/apt/apt.conf.d/x`)

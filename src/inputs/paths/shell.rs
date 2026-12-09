@@ -5,11 +5,11 @@
 
 /// Separator words [`shell_tokens`] gives: `;` for `;` and a newline, `&&`, `||`, `|` for a
 /// pipe, `&` for a list sent to the background, and a subshell's `(` and `)`.
-pub(super) const SEPARATORS: &[&str] = &[";", "&&", "||", "|", "&", "(", ")"];
+pub(in crate::inputs) const SEPARATORS: &[&str] = &[";", "&&", "||", "|", "&", "(", ")"];
 
 /// Starts a token that says why the rest of the script can't be read (a quote or substitution
 /// that never closes, a here-doc with no end): what follows it is unknown.
-pub(super) const UNREADABLE: char = '\u{1}';
+pub(in crate::inputs) const UNREADABLE: char = '\u{1}';
 
 /// Starts a token that holds a here-doc's body, which the shell feeds to a command rather than
 /// running. It comes after the newline that ends the here-doc's command.

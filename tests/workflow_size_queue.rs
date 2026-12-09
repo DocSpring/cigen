@@ -1,7 +1,8 @@
-//! Under a merge queue a `skip: planner` workflow costs about 750 bytes more a planned job
-//! (`main` after the queue: the gate's passes list and its records on `main`). The default `on:`
-//! includes `merge_group`, so a config near GitHub's limit can go over it on upgrade: `cigen
-//! generate` then refuses loudly and writes nothing, never a truncated or partial workflow.
+//! Under a merge queue (`main` after the queue) a `skip: planner` workflow's planned job costs no
+//! more than without one (#490): the gate's record steps write the passes list, each save reads its
+//! record step, and the plan reads the hashes from a file rather than a `--hash` line a job. The
+//! default `on:` includes `merge_group`, so every user pays what it costs. A workflow over
+//! GitHub's limit is refused loudly, and nothing is written, never a truncated or partial one.
 
 mod support;
 
@@ -36,20 +37,35 @@ fn generate(jobs: usize, on: &str) -> (std::process::Output, Option<usize>) {
 
 const WITHOUT_QUEUE: &str = "    github:\n      on:\n        push: {}\n        pull_request: {}\n";
 
-/// About 3,299 bytes a planned job without a queue (153 fit, 154 don't) and 4,049 with one (124
-/// fit, 125 don't): 153 jobs that generate without a queue are refused with the default `on:`.
+/// The bytes one more planned job adds to the workflow, with `on` as in [`generate`].
+fn per_job(on: &str) -> usize {
+    let size = |jobs| generate(jobs, on).1.expect("written");
+    size(3) - size(2)
+}
+
+/// About 3,295 bytes a planned job without a queue and 3,241 with one (#490), where `main` after
+/// the queue first cost 4,049.
 #[test]
-fn a_planner_workflow_the_queue_takes_over_the_limit_is_refused_and_not_written() {
-    let (output, written) = generate(153, WITHOUT_QUEUE);
-    assert!(output.status.success(), "{output:?}");
-    assert!(written.is_some_and(|bytes| bytes <= cigen::workflow_size::LIMIT));
+fn a_planned_job_costs_no_more_under_a_merge_queue() {
+    let with_queue = per_job("");
+    assert!(with_queue <= 3_400, "{with_queue} bytes a job with a queue");
+    assert!(
+        with_queue <= per_job(WITHOUT_QUEUE),
+        "{with_queue} bytes a job with a queue"
+    );
+}
 
-    let (output, written) = generate(124, "");
-    assert!(output.status.success(), "{output:?}");
-    assert!(written.is_some_and(|bytes| bytes <= cigen::workflow_size::LIMIT));
-
-    for jobs in [125, 153] {
-        let (output, written) = generate(jobs, "");
+/// 153 planned jobs fit without a queue and 155 with one; one more is refused and nothing is
+/// written.
+#[test]
+fn a_planner_workflow_over_the_limit_is_refused_and_not_written() {
+    for (jobs, on) in [(153, WITHOUT_QUEUE), (155, "")] {
+        let (output, written) = generate(jobs, on);
+        assert!(output.status.success(), "{jobs}: {output:?}");
+        assert!(written.is_some_and(|bytes| bytes <= cigen::workflow_size::LIMIT));
+    }
+    for (jobs, on) in [(154, WITHOUT_QUEUE), (156, "")] {
+        let (output, written) = generate(jobs, on);
         assert!(!output.status.success(), "{output:?}");
         assert_eq!(written, None, "nothing written");
         let stderr = String::from_utf8_lossy(&output.stderr);

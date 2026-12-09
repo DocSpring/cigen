@@ -12,6 +12,14 @@ const ADVICE: &[(&str, &str)] = &[
         "Pass the value in through the step's `env:` and use the variable where it can't name a script.",
     ),
     (
+        "which a module adds at the end of the job",
+        "A module adds that step at the end of the job, so it can't move: rewrite the vouched step so cigen reads all of it, and drop the vouch.",
+    ),
+    (
+        "which may have replaced programs it runs",
+        "Move the `uses:` or `- modules:` step before the vouched step, or rewrite the vouched step so cigen reads it.",
+    ),
+    (
         "a `..` after a symbolic link",
         "Write the path without `..` past the link, to the directory it means.",
     ),
@@ -19,6 +27,10 @@ const ADVICE: &[(&str, &str)] = &[
 
 /// What to change for any other refused step.
 const GENERAL: &str = "Name each script literally (`sh tools/check.sh`), or move the logic into a script file the step names.";
+
+/// The way out for a `run:` step the grammar refuses that the config knows is safe.
+const VOUCH: &str = "Or, for a `run:` step that runs no project file cigen doesn't hash, vouch for it: add \
+                     `vouch: \"<why>\"` beside its `run:`, and the refusal becomes a note.";
 
 /// Why a job always runs, with what to change: a directory written as a word (`` `$APP` ``) can
 /// be written as a path, and each step cigen won't read gets the advice for its reason.
@@ -53,11 +65,18 @@ pub(super) fn why(unplaced: &[String], provider: &str) -> String {
             None => groups.push((advice, vec![entry])),
         }
     }
+    // A step after a vouched one has its own hint to vouch for it.
+    let grammar = groups.iter().flat_map(|(_, entries)| entries).any(|entry| {
+        crate::inputs::refusal_hint(entry).is_some() && !crate::inputs::after_vouched(entry)
+    });
     for (advice, entries) in groups {
         why.push(format!(
             "its steps hold {}, so cigen can't tell which scripts they run. {advice}",
             join(&entries)
         ));
+    }
+    if grammar {
+        why.push(VOUCH.to_string());
     }
     why.join(" ")
 }

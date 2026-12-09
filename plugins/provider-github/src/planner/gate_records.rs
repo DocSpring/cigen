@@ -90,14 +90,20 @@ const GATE_RECORD_SH: &str = "\"${RUNNER_TEMP:-/tmp}/cigen/record.sh\"";
 
 /// The step that writes [`GATE_RECORD_SH`]: the same script as `.github/cigen/record.sh`, which
 /// the gate can't run, as it has no checkout.
-fn write_record_script() -> Value {
+fn write_record_script(queue: bool) -> Value {
+    use super::super::queue::{RECORD_PASSES, RECORD_PASSES_INIT};
+    let (init, passes) = if queue {
+        (RECORD_PASSES_INIT, RECORD_PASSES)
+    } else {
+        ("", "")
+    };
     let mut step = Mapping::new();
     step.insert("name".into(), "Write the record script".into());
     step.insert("if".into(), Value::String(recording_event()));
     step.insert(
         "run".into(),
         Value::String(format!(
-            "mkdir -p {}\ncat > {GATE_RECORD_SH} <<'CIGEN_RECORD'\n{}CIGEN_RECORD\n",
+            "{init}mkdir -p {}\ncat > {GATE_RECORD_SH} <<'CIGEN_RECORD'\n{}{passes}CIGEN_RECORD\n",
             crate::state_paths::STATE_DIR_SH,
             crate::scripts::record_script("$1"),
         )),
@@ -109,14 +115,16 @@ fn write_record_script() -> Value {
 /// record script.
 pub(super) fn cache_steps(planning: &Planning, context: &Context) -> Vec<Value> {
     let mut steps = Vec::new();
+    // Under a merge queue, each save reads its record step's outcome and hash rather than
+    // repeating them, which keeps a planned job's bytes down (#490).
+    let queue = context.merge_queue;
     // A job the gate can never record (`Planning::records`) gets no steps, nor does one that
     // saves its own record with its outputs (`restore.rs`).
-    for name in planning
-        .planned
-        .keys()
-        .filter(|name| planning.records(name) && !planning.saves_own_record(name))
-    {
+    let recorded = (planning.planned.keys())
+        .filter(|name| planning.records(name) && !planning.saves_own_record(name));
+    for (index, name) in recorded.enumerate() {
         let hash = super::super::queue::record_hash(context, name);
+        let id = format!("record_{index}");
         // Only a job that passed (every step succeeded, so not a failure hidden by job-level
         // `continue-on-error`), and only under a trigger that runs its own ref's code.
         let records = format!(
@@ -130,24 +138,37 @@ pub(super) fn cache_steps(planning: &Planning, context: &Context) -> Vec<Value> 
             "JOB_HASH".into(),
             Value::String(format!("${{{{ {hash} }}}}")),
         );
+        let handed = super::super::queue::hands_on(planning, context, name);
         let mut record = Mapping::new();
         record.insert("name".into(), Value::String(format!("Record {name}")));
+        if queue {
+            record.insert("id".into(), Value::String(id.clone()));
+        }
         record.insert("if".into(), Value::String(records.clone()));
         record.insert("env".into(), Value::Mapping(env));
+        let queued = if handed { " queue" } else { "" };
         record.insert(
             "run".into(),
-            Value::String(format!("sh {GATE_RECORD_SH} {name}\n")),
+            Value::String(format!("sh {GATE_RECORD_SH} {name}{queued}\n")),
         );
         steps.push(Value::Mapping(record));
 
+        let (saves, key) = if queue {
+            (
+                format!("steps.{id}.outcome == 'success'"),
+                format!("steps.{id}.outputs.hash"),
+            )
+        } else {
+            (records, hash)
+        };
         let mut with = Mapping::new();
         with.insert("path".into(), Value::String(marker_path(name)));
-        with.insert("key".into(), Value::String(pass_key(name, &hash)));
+        with.insert("key".into(), Value::String(pass_key(name, &key)));
         let mut save = Mapping::new();
         save.insert("name".into(), Value::String(format!("Save {name}")));
         save.insert(
             "if".into(),
-            Value::String(format!("env.ACT != 'true' && {records}")),
+            Value::String(format!("env.ACT != 'true' && {saves}")),
         );
         // A record that can't be saved costs a rerun later, never the check.
         save.insert("continue-on-error".into(), Value::Bool(true));
@@ -156,7 +177,7 @@ pub(super) fn cache_steps(planning: &Planning, context: &Context) -> Vec<Value> 
         steps.push(Value::Mapping(save));
     }
     if !steps.is_empty() {
-        steps.insert(0, write_record_script());
+        steps.insert(0, write_record_script(queue));
     }
     steps
 }
