@@ -59,9 +59,10 @@ What the code does today, checked against the code in December 2026. Where cigen
   prints `{fresh, stale: [{path, kind, diff?}], fix, warnings}`. Tested by `tests/generate_check.rs`.
   `cigen explain <job> [--config <path>] [--base-dir <dir>] [--format text|json] [--matrix <json>]` shows what the job's
   hash covers: its `inputs` with `@groups` expanded and the files each pattern matched, the derived inputs (config parts
-  by label, files with their reason: toolchain pin, lockfile or named in a step, and patterns with theirs: from a module
-  or every `package.json`, with the files they match), the jobs it `needs` with their hashes, what else is hashed, and
-  the hash. Job hashing lives in `src/hashing/`, and `hash --job` and `explain` both call `hashing::hash_job`, so the
+  by label, files with their reason: toolchain pin, lockfile, named in a step or compiled in by a source, and patterns
+  with theirs: from a module or every `package.json`, with the files they match), the jobs it `needs` with their hashes,
+  what else is hashed, and the hash. Job hashing lives in `src/hashing/`, and `hash --job` and `explain` both call
+  `hashing::hash_job`, so the
   two always agree. `cigen unclaimed [--config <path>] [--base-dir <dir>] [--format text|json] [--check]`
   (`src/unclaimed.rs`) hashes every job (each instance of a cigen `matrix:` job) through `hash_job` with floating
   toolchains unresolved (replay's `Source::Fixed`, so no network) and lists the tracked files none read, the config's
@@ -499,6 +500,17 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
   toolchain pins, lockfiles and `package.json` `packageManager`, every tracked `package.json` (its
   scripts are what `npm run` runs; `src/inputs/packages.rs`), plus each module's resolved parameters, its steps for
   every provider the config names, and the files it contributes. Each rule includes too much rather than too little.
+  Files Rust compiles in (#554, `inputs/compiled_in.rs`, `hashing/hasher/compiled_in.rs`): after the declared inputs,
+  each tracked `.rs` file among the job's hashed files is read once per run and scanned for `include_str!`,
+  `include_bytes!` and `include!` with a literal path (from the source's directory) or
+  `concat!(env!("CARGO_MANIFEST_DIR"), "/…")` (from the nearest `Cargo.toml` above it); each target the job doesn't hash
+  already, and that's a file the checkout has, is hashed as `\0compiled-in\0` and listed with its source (`by`), so a
+  job whose includes stay inside its inputs hashes as before. An `include!` target of any name (`Include::Source`) is
+  scanned too, from its own directory and with each including crate's manifest (keyed on the file and the crate),
+  until nothing new turns up; an `include_str!` or `include_bytes!` target is never scanned (#562 review). A target
+  outside the project makes the hash a value used once; a macro in a comment or a string literal
+  (`compiled_in/code.rs`, so a test holding source text adds nothing), another macro's argument (`OUT_DIR`) and an
+  untracked target add nothing (`tests/rust_compiled_in.rs`).
   A job with `toolchains: [..]` hashes only the root pins and lockfiles of its toolchain families
   (`src/inputs/families.rs`, `src/inputs/narrow.rs`): the listed ones, its modules', and every family whose command
   stands as a word in its steps, the scripts and local actions they name and the root `package.json` scripts it runs
