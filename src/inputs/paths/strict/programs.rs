@@ -20,7 +20,9 @@ pub(super) fn is_shell(name: &str) -> bool {
 
 /// Programs on the allow-list (`takes_unseen`), and `xargs`: a function by one of these names
 /// would run in its place, as one named like a command that runs nothing would.
-const ALLOWED: &[&str] = &["xargs", "cargo", "go", "rustup", "curl", "docker", "git"];
+const ALLOWED: &[&str] = &[
+    "xargs", "cargo", "go", "rustup", "curl", "docker", "podman", "git",
+];
 
 /// Programs that run what they're handed, checked wherever they stand in a command, so a wrapper
 /// (`env`, `timeout 9`, `nohup`, `stdbuf -oL`) doesn't hide them.
@@ -49,6 +51,22 @@ const CARGO_VALUES: &[&str] = &[
     "--target-dir",
     "--message-format",
     "--color",
+];
+
+/// A Docker build's options whose value may be one cigen can't see (a tag with the commit,
+/// `--build-arg A="$X"`): none names a file, a directory or a program. Not `-f`, `--file`, the
+/// context, `--build-context`, `--secret`, `--ssh`, `--iidfile`, `--metadata-file` or `-o`,
+/// which name what the build reads or writes (#552).
+const DOCKER_BUILD_VALUES: &[&str] = &[
+    "-t",
+    "--tag",
+    "--build-arg",
+    "--label",
+    "--platform",
+    "--target",
+    "--cache-from",
+    "--cache-to",
+    "--progress",
 ];
 
 /// `go test` and `go build` options whose value may be one cigen can't see. Not `-exec`,
@@ -203,6 +221,12 @@ pub(super) fn takes_unseen(name: &str, args: &[Word], unseen: &dyn Fn(&Word) -> 
     let texts: Vec<&str> = args.iter().map(|word| word.text.as_str()).collect();
     let rustup_add = matches!(texts.as_slice(), ["target" | "component", "add", ..]);
     let login = texts.first() == Some(&"login") && texts.contains(&"--password-stdin");
+    // `docker build`, or `docker buildx|image|builder build` (`podman` the same).
+    let build_lead = match texts.as_slice() {
+        ["build", ..] => Some(1),
+        ["buildx" | "image" | "builder", "build", ..] => Some(2),
+        _ => None,
+    };
     // The leading words the program is matched on, the options that may take an unseen value,
     // and whether a quoted unseen argument may stand alone.
     let (lead, options, alone): (usize, &[&str], bool) = match (name, texts.first().copied()) {
@@ -211,6 +235,9 @@ pub(super) fn takes_unseen(name: &str, args: &[Word], unseen: &dyn Fn(&Word) -> 
         ("rustup", _) if rustup_add => (2, &[], true),
         ("curl", _) => (0, &["-H", "--header", "-o", "--output"], false),
         ("docker", _) if login => (1, &["-u", "--username"], false),
+        ("docker" | "podman", _) if build_lead.is_some() => {
+            (build_lead.unwrap_or(1), DOCKER_BUILD_VALUES, false)
+        }
         ("git", Some("ls-files")) => (1, &[], true),
         _ => return false,
     };

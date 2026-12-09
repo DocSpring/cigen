@@ -12,6 +12,13 @@ pub(super) fn lookups(args: &GithubPlanArgs) -> Result<Lookups> {
     if !hashes.is_empty() && args.store_url.is_none() && args.queue_passes.is_none() {
         bail!("`--hash` is for `--store-url` or `--queue-passes`");
     }
+    // With no `--hash` (the Actions cache), the merge group's passes are matched against the
+    // hashes `--github-hashes` left in this job.
+    let hashes = if hashes.is_empty() && args.queue_passes.is_some() {
+        super::queue::read_hashes()
+    } else {
+        hashes
+    };
     let hits: BTreeMap<String, String> = match &args.store_url {
         // A local `act` run never reads the shared store, as it skips the cache lookups: every
         // job runs.

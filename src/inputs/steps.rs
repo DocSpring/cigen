@@ -32,6 +32,7 @@ const BASH_WITHOUT_ERREXIT: Shell = Shell {
 
 mod actions;
 mod conditional;
+mod docker;
 mod env_files;
 mod follow;
 mod lines;
@@ -129,18 +130,6 @@ impl<'a> Walk<'a> {
     pub fn with_submodules(mut self, submodules: Vec<String>) -> Self {
         self.submodules = submodules;
         self
-    }
-
-    /// The submodule `relative` is, or is inside, if any.
-    fn submodule_holding(&self, relative: &str) -> Option<String> {
-        self.submodules
-            .iter()
-            .find(|submodule| {
-                relative
-                    .strip_prefix(submodule.as_str())
-                    .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
-            })
-            .cloned()
     }
 
     /// The job's steps and those of the `commands` it uses, each starting at the root or a

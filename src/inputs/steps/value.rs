@@ -41,6 +41,7 @@ impl Walk<'_> {
     /// Every file the step (or the mapping in one) `map` names, from where it may be.
     fn object(&mut self, map: &serde_json::Map<String, Value>, starts: &Starts) -> Result<()> {
         self.local_action(map)?;
+        self.docker_action(map);
         self.restored(map);
         // A step's own working directory is relative to the workspace (on CircleCI, to
         // the job's working directory), so it starts from the root.

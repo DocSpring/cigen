@@ -249,6 +249,50 @@ pub(super) fn queued(
         .collect()
 }
 
+/// Where `--github-hashes` leaves each job's hash for `--github-decide` in the same job, which
+/// reads it for the merge group's passes when no `--hash` is given: one `<job> <hash>` line each,
+/// rather than a `--hash` line a job in the generated workflow (#490).
+fn hashes_file(runner_temp: &str) -> std::path::PathBuf {
+    Path::new(runner_temp).join("cigen").join("plan-hashes")
+}
+
+/// Writes `hash_<job>` outputs to [`hashes_file`] under `$RUNNER_TEMP`. Only a warning when it
+/// can't: the plan then counts no job's merge group pass, and every job runs as usual.
+pub(super) fn write_hashes(outputs: &[(String, String)]) {
+    if let Ok(temp) = std::env::var("RUNNER_TEMP")
+        && let Err(error) = write_hashes_in(&temp, outputs)
+    {
+        println!(
+            "::warning title=cigen plan::couldn't leave the jobs' hashes for the plan step, so no job counts a merge group's pass: {error:#}"
+        );
+    }
+}
+
+fn write_hashes_in(runner_temp: &str, outputs: &[(String, String)]) -> Result<()> {
+    let lines: String = outputs
+        .iter()
+        .filter_map(|(name, hash)| Some(format!("{} {hash}\n", name.strip_prefix("hash_")?)))
+        .collect();
+    let path = hashes_file(runner_temp);
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)
+            .with_context(|| format!("creating {}", parent.display()))?;
+    }
+    std::fs::write(&path, lines).with_context(|| format!("writing {}", path.display()))
+}
+
+/// The hashes [`write_hashes`] left, or none: a missing or malformed file counts no job.
+pub(super) fn read_hashes() -> BTreeMap<String, String> {
+    std::env::var("RUNNER_TEMP")
+        .map(|temp| read_hashes_in(&temp))
+        .unwrap_or_default()
+}
+
+fn read_hashes_in(runner_temp: &str) -> BTreeMap<String, String> {
+    // The same `<job> <hash>` lines as a passes file.
+    read_passes(&hashes_file(runner_temp)).unwrap_or_default()
+}
+
 #[cfg(test)]
 #[path = "queue_tests.rs"]
 mod tests;
