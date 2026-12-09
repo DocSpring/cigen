@@ -2368,6 +2368,13 @@ What the code does today, checked against the code in December 2026. Where cigen
     job), a committed archive holding `/etc/apt/apt.conf.d/99x` sets what the next `apt-get` runs, and editing the
     script it names doesn't move the hash.
 
+60. **`main` after the queue can't see an event or ref read inside an action or a script file.** A job is left out of
+    the merge group's passes when its config reads the event or the ref (PR #482), but a composite or JavaScript action
+    that checks `github.event_name` itself, or a script the job runs that tests `$GITHUB_REF`, isn't in that text. Such
+    a job, if it does work only on `push`, skips on `main` on its merge group's pass, and that work never runs for the
+    hash. A step-level `if:` in the config, or any mention of the variable in the job's config, puts the job back on
+    `main` (skipping.md, "`main` after the queue").
+
 ## Next
 
 More modules: a Redis pass store. See "Modules" in DIRECTION.md.
