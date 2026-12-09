@@ -432,8 +432,10 @@ file an inline `python -c` or `awk` program opens), list it.
   one, since nearly every git command runs some hook (unreleased, on main). So does the node module's install, a local
   action whose steps install, and `pnpm/action-setup` with `run_install`. A script or Makefile that installs hooks
   (`sh tools/setup.sh`, `make setup`) isn't seen, as cigen doesn't read the commands in it (#529), nor is a
-  third-party action that commits after an install (`git-auto-commit-action`): list the hook files in the job's
-  `inputs` there. git takes a long option abbreviated, so `--templ=`
+  third-party action that commits after an install (`git-auto-commit-action`), nor a tool that runs git itself
+  (`semantic-release`, `standard-version`, `git-cz`, `gh repo sync`, `cargo release`), nor `cargo-husky`, which installs
+  hooks from a build script during `cargo test`: list the hook files in the job's `inputs` there. `npm version` and
+  `yarn version` commit with hooks, so they count as git commands. git takes a long option abbreviated, so `--templ=`
   counts as `--template`, `ls-remote --exec` as `--upload-pack`, and each `git config` option is read against git's own
   list with the value it takes (`--comm get` is `--comment get`): one not on it is refused (unreleased, on main). A
   write while a command sent to the background may still run is refused (add `wait` first) unless it's to a log or

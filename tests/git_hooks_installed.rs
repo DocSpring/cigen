@@ -73,6 +73,8 @@ fn an_installer_then_a_git_command_makes_the_job_unhashable() {
         "poetry run pre-commit install",
         "python -m pre_commit install",
         "npx lefthook install",
+        "flock /tmp/l npm ci",
+        "taskset -c 0 npx husky",
     ] {
         for git in [
             "git commit -m release",
@@ -80,6 +82,10 @@ fn an_installer_then_a_git_command_makes_the_job_unhashable() {
             "/usr/bin/git fetch",
             "gh pr checkout 1",
             "hub commit -m release",
+            "flock /tmp/l git commit -m release",
+            "taskset -c 0 git commit -m release",
+            "npm version patch",
+            "yarn version --patch",
         ] {
             assert!(
                 unhashable("", &runs(&[install, git]), &[]),
@@ -127,6 +133,8 @@ fn without_an_installer_the_job_keeps_a_stable_hash() {
     for steps in [
         ["npm ci --ignore-scripts", "git commit -m release"],
         ["npm view husky version", "git commit -m release"],
+        ["npm ci", "npm version patch --no-git-tag-version"],
+        ["npm ci", "npm view husky version"],
         ["npm --prefix . view husky version", "git commit -m release"],
         ["pre-commit install-hooks", "git log -1"],
         ["cargo test", "git commit -m release"],

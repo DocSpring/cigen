@@ -68,8 +68,20 @@ impl Parser<'_> {
             return Err((Why::BuildAfterWrite, at));
         }
         let (program, given) = unwrap::unwrapped(name, args).unwrap_or((name, args));
+        self.check_hooks(program, given, at)
+    }
+
+    /// Refuses `program` with `args` if it runs git after a command that may have installed
+    /// hooks, and notes it if it may install them. `wrapped.rs` calls it for each program an
+    /// unknown one may run (`flock /tmp/l npm ci`, `taskset -c 0 git commit`).
+    pub(super) fn check_hooks(
+        &mut self,
+        program: &str,
+        args: &[Word],
+        at: usize,
+    ) -> Result<(), Refusal> {
         let mut words = vec![program];
-        words.extend(given.iter().map(|word| word.text.as_str()));
+        words.extend(args.iter().map(|word| word.text.as_str()));
         if self.hooks && runs_hooks(&words) {
             return Err((Why::AfterHooksInstalled, at));
         }
@@ -84,6 +96,12 @@ fn runs_hooks(command: &[&str]) -> bool {
         [program, rest @ ..] => match unwrap::base(program) {
             "git" | "hub" => true,
             "gh" => rest.first() == Some(&"pr") && rest.get(1) == Some(&"checkout"),
+            // `npm version` commits and tags, running the hooks (npm's `commit-hooks`).
+            "npm" | "pnpm" | "yarn" | "bun" => {
+                rest.iter().find(|word| !word.starts_with('-')) == Some(&"version")
+                    && !(rest.iter())
+                        .any(|word| ["--no-git-tag-version", "--no-commit-hooks"].contains(word))
+            }
             _ => false,
         },
         [] => false,
