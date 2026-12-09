@@ -124,6 +124,8 @@ impl Parser<'_> {
             if self.moves.len() != before + 1 || self.moves.pop() != Some(Move::Command) {
                 return Err((Why::PipeBesideMove, at));
             }
+            // A piped command runs where the pipeline's first one does.
+            self.climbs_to(before, before - 1);
         }
         Ok(())
     }

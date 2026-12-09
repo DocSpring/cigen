@@ -177,3 +177,48 @@ pub(super) fn container_image_conflict(job_id: &str, job: &Job) -> Option<Config
         .suggest("Keep one: drop the container's `image` to run in `image:` with the container's other options, or make them the same image."),
     )
 }
+
+/// A `needs` in a job's `github:` block that names a job cigen adds (`cigen_gate_<workflow>`,
+/// `cigen_plan`, `cigen_install`): every job name starting with `cigen_` is cigen's own. The
+/// block is passed through, so `generate` would write it, and the gate needs every job, so
+/// GitHub refuses the whole workflow for the cycle (#578). The job-level `needs` refuses such
+/// a name as no job; this is the same refusal for the form that went around it.
+pub(super) fn generated_needs(job_id: &str, job: &Job) -> Vec<ConfigError> {
+    let Some(needs) = job.github.as_ref().and_then(|block| block.get("needs")) else {
+        return Vec::new();
+    };
+    let names: Vec<&str> = match needs {
+        serde_yaml::Value::String(name) => vec![name.as_str()],
+        serde_yaml::Value::Sequence(items) => {
+            items.iter().filter_map(|item| item.as_str()).collect()
+        }
+        _ => Vec::new(),
+    };
+    let workflow = job.workflow.as_deref().unwrap_or_default();
+    (names.into_iter())
+        .filter(|name| name.starts_with("cigen_"))
+        .map(|name| {
+            let suggestion = if name.starts_with("cigen_gate") {
+                format!(
+                    "The gate needs every job, `{job_id}` included, so this is a cycle GitHub refuses. To run \
+                     something after the whole workflow passes, require `{name}` in branch protection, or give \
+                     the job that follows it `after:` or `needs:` on the jobs it waits for."
+                )
+            } else {
+                format!(
+                    "Names starting with `cigen_` are the jobs cigen adds, which wait for or run around \
+                     `{job_id}` themselves. Take `{name}` out of `github: {{ needs }}`, and put the jobs \
+                     `{job_id}` waits for in its own `needs:` or `after:`."
+                )
+            };
+            ConfigError::new(
+                ErrorCode::UnknownNeed,
+                format!(
+                    "job `{job_id}` has `{name}` in its `github: {{ needs }}`, a job cigen adds, which isn't a job of the config"
+                ),
+            )
+            .at(&["workflows", workflow, "jobs", job_id, "github", "needs"])
+            .suggest(suggestion)
+        })
+        .collect()
+}

@@ -20,6 +20,29 @@ fn normalised(path: &str) -> Option<String> {
     Some(parts.join("/"))
 }
 
+/// A relative `path` whose `..` climbs above where it starts (`../build/app`), with `.` and
+/// empty parts dropped and each other `..` taking the part before it. Only the step walk knows
+/// the directories the step runs in, so it decides whether the path stays in the project
+/// (#551, `Carried::climbs`).
+fn climbing(path: &str) -> Option<String> {
+    let mut parts: Vec<&str> = Vec::new();
+    for part in path.split('/') {
+        match part {
+            "" | "." => {}
+            ".." if parts.last().is_some_and(|last| *last != "..") => {
+                parts.pop();
+            }
+            part => parts.push(part),
+        }
+    }
+    Some(parts.join("/")).filter(|path| path.starts_with(".."))
+}
+
+/// Whether `path`, as [`Parser::named`] gives it, climbs above the directory it's read from.
+pub(super) fn climbs(path: &str) -> bool {
+    path == ".." || path.starts_with("../")
+}
+
 /// Whether `text` has nothing left to expand or match.
 /// `text` with each `${{ … }}` in it a placeholder token.
 fn tokens_replaced(text: &str) -> String {
@@ -122,7 +145,7 @@ impl Parser<'_> {
         if expands || text.starts_with('/') || !plain(text) {
             return None;
         }
-        normalised(text)
+        normalised(text).or_else(|| climbing(text))
     }
 
     /// Whether a write to `word` (named `path`) outside the project may change what a program
@@ -146,6 +169,12 @@ impl Parser<'_> {
         let Some(path) = path else {
             return true;
         };
+        // Outside the project only if it climbs out of every directory the step may be in,
+        // which the step walk checks.
+        if climbs(path) {
+            (self.climbs.borrow_mut()).push((self.moves.len(), path.to_string()));
+            return false;
+        }
         let temporary = ["/tmp/", "$RUNNER_TEMP/", "${RUNNER_TEMP}/"]
             .iter()
             .find_map(|temp| path.strip_prefix(temp));
