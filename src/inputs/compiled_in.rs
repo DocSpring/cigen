@@ -15,8 +15,12 @@ mod code;
 /// Where one include leads.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Include {
-    /// A path relative to the project root, `/`-separated
+    /// A path relative to the project root, `/`-separated, compiled in as data
+    /// (`include_str!`, `include_bytes!`)
     Inside(String),
+    /// A path relative to the project root compiled in as Rust (`include!`), whatever its name
+    /// (`gen.in`): rustc parses it, so what it includes counts too (#562 review)
+    Source(String),
     /// An absolute path, or one whose `..` climbs above the project: cigen can't hash it
     Outside(String),
 }
@@ -27,7 +31,7 @@ pub fn includes(source: &str, text: &str, manifest_dir: Option<&str>) -> Vec<Inc
     let source_dir = source.rsplit_once('/').map_or("", |(dir, _)| dir);
     let mut found = Vec::new();
     for at in code::positions(text, "include") {
-        let Some(argument) = macro_argument(text, at) else {
+        let Some((rust, argument)) = macro_argument(text, at) else {
             continue;
         };
         let (base, path) = match argument {
@@ -39,7 +43,10 @@ pub fn includes(source: &str, text: &str, manifest_dir: Option<&str>) -> Vec<Inc
                 _ => continue,
             },
         };
-        found.push(resolve(base, &path));
+        found.push(match resolve(base, &path) {
+            Include::Inside(path) if rust => Include::Source(path),
+            include => include,
+        });
     }
     found.sort();
     found.dedup();
@@ -51,18 +58,20 @@ enum Argument {
     FromManifest(String),
 }
 
-/// The argument of the include macro whose name starts at `at`, when it's a form cigen reads.
-fn macro_argument(text: &str, at: usize) -> Option<Argument> {
+/// Whether the include macro whose name starts at `at` is `include!` (Rust, not data), and its
+/// argument, when it's a form cigen reads.
+fn macro_argument(text: &str, at: usize) -> Option<(bool, Argument)> {
     let rest = &text[at..];
-    let rest = ["include_str!", "include_bytes!", "include!"]
+    let (name, rest) = ["include_str!", "include_bytes!", "include!"]
         .iter()
-        .find_map(|name| rest.strip_prefix(name))?;
+        .find_map(|name| Some((*name, rest.strip_prefix(name)?)))?;
+    let rust = name == "include!";
     let rest = rest
         .trim_start()
         .strip_prefix(['(', '[', '{'])?
         .trim_start();
     if let Some((path, after)) = string_literal(rest) {
-        return closes(after).then_some(Argument::Literal(path));
+        return closes(after).then_some((rust, Argument::Literal(path)));
     }
     // concat!(env!("CARGO_MANIFEST_DIR"), "/path")
     let rest = rest.strip_prefix("concat!")?.trim_start();
@@ -82,7 +91,7 @@ fn macro_argument(text: &str, at: usize) -> Option<Argument> {
     let rest = rest.trim_start();
     let rest = rest.strip_prefix(',').unwrap_or(rest).trim_start();
     let rest = rest.strip_prefix([')', ']', '}'])?;
-    closes(rest).then_some(Argument::FromManifest(path))
+    closes(rest).then_some((rust, Argument::FromManifest(path)))
 }
 
 /// Whether the macro's argument list ends here (a trailing comma allowed).
@@ -163,13 +172,23 @@ mod tests {
             static LOGO: &[u8] = include_bytes!( "logo.png" );
             include!("generated/table.rs");
         "#;
+        let mut expected = inside(&["docs/schema.md", "server/src/catalog/logo.png"]);
+        // `include!` compiles Rust in, whatever its target is named.
+        expected.push(Include::Source(
+            "server/src/catalog/generated/table.rs".into(),
+        ));
         assert_eq!(
             includes("server/src/catalog/fields.rs", text, Some("server")),
-            inside(&[
-                "docs/schema.md",
-                "server/src/catalog/generated/table.rs",
-                "server/src/catalog/logo.png"
-            ])
+            expected
+        );
+        let text = r#"include!("gen.in"); include!("table"); include_str!("tmpl.rs");"#;
+        assert_eq!(
+            includes("src/lib.rs", text, None),
+            vec![
+                Include::Inside("src/tmpl.rs".into()),
+                Include::Source("src/gen.in".into()),
+                Include::Source("src/table".into()),
+            ]
         );
     }
 

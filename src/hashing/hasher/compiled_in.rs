@@ -63,32 +63,37 @@ impl JobHasher<'_, '_> {
         crate::tree::prefetch(base_dir, &unread)?;
         let mut found: BTreeMap<String, String> = BTreeMap::new();
         let mut out = CompiledIn::default();
-        // Each source with its crate's directory (`CARGO_MANIFEST_DIR`). A `.rs` file compiled
-        // in with `include!` is scanned too, from its own directory but in the crate that
-        // includes it, until nothing new turns up.
+        // Each source with its crate's directory (`CARGO_MANIFEST_DIR`). A file compiled in with
+        // `include!`, whatever its name, is scanned too, from its own directory but in the crate
+        // that includes it (once per crate: a file two crates include may name a file in each),
+        // until nothing new turns up. A data include (`include_str!`) is never scanned.
         let mut queue: Vec<(String, Option<String>)> = Vec::new();
         for source in sources {
             let dir = source.rsplit_once('/').map_or("", |(dir, _)| dir);
             queue.push((source.to_string(), self.manifest_dir(dir)?));
         }
+        let mut scanned: BTreeSet<(String, Option<String>)> = queue.iter().cloned().collect();
         while let Some((source, crate_dir)) = queue.pop() {
             for include in self.scan(&source, crate_dir.as_deref())? {
-                match include {
-                    Include::Inside(path) if !hashed.contains(path.as_str()) => {
-                        if found.contains_key(&path)
-                            || !crate::tree::is_file(base_dir, Path::new(&path))?
-                        {
-                            continue;
-                        }
-                        if path.ends_with(".rs") {
-                            queue.push((path.clone(), crate_dir.clone()));
-                        }
-                        found.insert(path, source.clone());
+                let (path, rust) = match include {
+                    Include::Inside(path) => (path, false),
+                    Include::Source(path) => (path, true),
+                    Include::Outside(path) => {
+                        out.outside.push(format!(
+                            "`{source}` compiles in `{path}`, outside the project, which cigen can't hash"
+                        ));
+                        continue;
                     }
-                    Include::Inside(_) => {}
-                    Include::Outside(path) => out.outside.push(format!(
-                        "`{source}` compiles in `{path}`, outside the project, which cigen can't hash"
-                    )),
+                };
+                let known = hashed.contains(path.as_str()) || found.contains_key(&path);
+                if !known && !crate::tree::is_file(base_dir, Path::new(&path))? {
+                    continue;
+                }
+                if rust && scanned.insert((path.clone(), crate_dir.clone())) {
+                    queue.push((path.clone(), crate_dir.clone()));
+                }
+                if !known {
+                    found.insert(path, source.clone());
                 }
             }
         }

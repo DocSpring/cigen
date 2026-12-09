@@ -325,16 +325,17 @@ On top of the job's `inputs`, a job's hash covers:
   cigen reads each such source and adds the files it compiles in that the job doesn't hash already, so a job whose
   inputs are the crate's folder reruns when one of them changes, and no `inputs` list goes stale as code starts or stops
   including a file. It reads a literal path (a plain or raw string) from the source file's directory, and
-  `concat!(env!("CARGO_MANIFEST_DIR"), "/…")` from the nearest `Cargo.toml` above it. A `.rs` file compiled in with
-  `include!` is read the same way, from its own directory, however deep. A path that leaves the project makes the job
-  always run, and a file git doesn't track adds nothing (the build would fail on it). A file a source compiles in that
-  the job's excludes cover still counts, as every derived input does. `cigen explain` names each one as "compiled in
-  by" its source.
+  `concat!(env!("CARGO_MANIFEST_DIR"), "/…")` from the nearest `Cargo.toml` above it. A file compiled in with
+  `include!`, whatever its name (`gen.in`), is Rust to rustc, so it's read the same way, from its own directory and in
+  each crate that includes it, however deep; a file compiled in with `include_str!` or `include_bytes!` is data, never
+  read. A path that leaves the project makes the job always run, and a file git doesn't track adds nothing (the build
+  would fail on it). A file a source compiles in that the job's excludes cover still counts, as every derived input
+  does. `cigen explain` names each one as "compiled in by" its source.
 
   cigen reads only those three macros, written as a name, `!` and a bracket. List anything else your build reads in the
   job's `inputs`:
-  - another argument: `concat!` of literals, `concat!(env!("OUT_DIR"), …)`, a constant, or a macro of your own that
-    wraps one of them (`macro_rules! asset { ($p:literal) => { include_str!($p) } }`);
+  - another argument: `concat!` of literals, `concat!(env!("OUT_DIR"), …)`, or a macro of your own that wraps one of
+    them (`macro_rules! asset { ($p:literal) => { include_str!($p) } }`);
   - spacing inside the call's name (`include_str ! ("x")`), or a macro in a comment or a string;
   - a macro in a `macro_rules!` body: rustc reads its path from the file that invokes the macro, and cigen from the
     file that defines it;

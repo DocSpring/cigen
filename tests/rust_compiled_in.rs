@@ -170,6 +170,85 @@ fn an_included_source_compiles_in_files_of_its_own() {
     );
 }
 
+/// rustc parses an `include!` target as Rust whatever its name, so what it includes counts; an
+/// `include_bytes!` or `include_str!` target is data, even a `.rs` file (#562 review, round 2).
+#[test]
+fn what_an_include_target_compiles_in_depends_on_the_macro() {
+    let origin = origin(
+        "include!(\"../../shared/gen.in\");\ninclude!(\"../../shared/table\");\n\
+         pub const T: &[u8] = include_bytes!(\"../../shared/tmpl.rs\");\n",
+    );
+    edit(
+        &origin,
+        "shared/gen.in",
+        "pub const D: &str = include_str!(\"data.md\");\n",
+    );
+    edit(
+        &origin,
+        "shared/table",
+        "pub const E: &str = include_str!(\"t.md\");\n",
+    );
+    edit(
+        &origin,
+        "shared/tmpl.rs",
+        "const H: &str = include_str!(\"/etc/hostname\");\n",
+    );
+    edit(&origin, "shared/data.md", "data 1\n");
+    edit(&origin, "shared/t.md", "t 1\n");
+    // tmpl.rs is data: its include of a file outside the project doesn't make the job run.
+    let before = both(&origin);
+    assert_eq!(before, both(&origin), "a stable hash");
+    edit(&origin, "shared/data.md", "data 2\n");
+    let after_data = both(&origin);
+    assert_ne!(before, after_data, "include! of gen.in");
+    edit(&origin, "shared/t.md", "t 2\n");
+    assert_ne!(
+        after_data,
+        both(&origin),
+        "include! of an extensionless file"
+    );
+}
+
+/// A file two crates include is read in each: `CARGO_MANIFEST_DIR` in it names each crate's
+/// directory in turn, so each crate's file counts (#562 review, round 2).
+#[test]
+fn a_file_two_crates_include_is_read_in_each() {
+    let origin = origin("include!(\"../../shared/common.rs\");\n");
+    edit(
+        &origin,
+        "cigen.yml",
+        &CONFIG.replace(
+            "['app/**']",
+            "['app/src/**', 'app/Cargo.toml', 'other/src/**', 'other/Cargo.toml']",
+        ),
+    );
+    edit(&origin, "other/Cargo.toml", "[package]\nname = \"other\"\n");
+    edit(
+        &origin,
+        "other/src/lib.rs",
+        "include!(\"../../shared/common.rs\");\n",
+    );
+    edit(
+        &origin,
+        "shared/common.rs",
+        "pub const X: &str = include_str!(concat!(env!(\"CARGO_MANIFEST_DIR\"), \"/assets/x.md\"));\n",
+    );
+    edit(&origin, "app/assets/x.md", "app 1\n");
+    edit(&origin, "other/assets/x.md", "other 1\n");
+    let full = PartialClone::new(&origin, &["/*"], false);
+    let mut before = cigen(&full.path(), &["hash", "--job", "build"]);
+    for (path, text) in [
+        ("app/assets/x.md", "app 2\n"),
+        ("other/assets/x.md", "other 2\n"),
+    ] {
+        edit(&origin, path, text);
+        let full = PartialClone::new(&origin, &["/*"], false);
+        let after = cigen(&full.path(), &["hash", "--job", "build"]);
+        assert_ne!(before, after, "{path}");
+        before = after;
+    }
+}
+
 /// A file outside the project can't be hashed: the hash is a value used once, so the job runs.
 #[test]
 fn a_file_compiled_in_from_outside_the_project_makes_the_job_run() {
