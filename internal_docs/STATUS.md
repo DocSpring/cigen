@@ -1291,8 +1291,9 @@ What the code does today, checked against the code in December 2026. Where cigen
   lines. Another repository's run, or one whose head is a fork's, never counts. A job that reads the event or the ref
   (a step only on `push`, by `if:`, ref, `$GITHUB_EVENT_NAME` or `$GITHUB_WORKFLOW_REF`), or needs a job that does,
   runs on `main` and its push-only step with it, while the jobs beside it skip; an event read in the workflow's `env`
-  runs every job. A module's own cache-save condition doesn't leave its job out (a `node` job skips on `main`), the
-  same test in a user's step does.
+  runs every job. A module's own cache-save condition, including kache's write environment and the default-branch
+  `format()` form, doesn't leave its job out (a `node` job skips on `main`); the same test in a user's step or the
+  job's own `github:` does.
 - `tests/circleci_run_when.rs`: a CircleCI workflow's `run_when` decides whether it runs in mockci, which evaluates a
   workflow's `when` with CircleCI's logic statements.
 - `tests/circleci_skip_scenarios.rs`: end-to-end skip tests on CircleCI, through mockci's CircleCI mode: an unchanged

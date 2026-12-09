@@ -169,7 +169,7 @@ fn a_node_module_job_its_merge_group_passed_skips_on_main() {
         return;
     }
     let jobs = format!(
-        "{PUBLISH}        modules: [node]\n        steps:\n          - run: {{ name: Build it, command: sh src/build.sh }}\n"
+        "{PUBLISH}        modules: [{{ node: {{ install: false }} }}]\n        steps:\n          - run: {{ name: Build it, command: sh src/build.sh }}\n"
     );
     let repo = FixtureRepo::new();
     write_config(&repo, "", "", "", &jobs);

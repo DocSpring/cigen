@@ -99,7 +99,11 @@ pub fn reads_only_what_every_event_shares(text: &str) -> bool {
 /// whether a dependency cache is saved, which never changes a job's result. Only for those
 /// conditions of the steps a module added: a user's read of the event or the ref still counts.
 pub fn without_cache_save_tests(text: &str) -> String {
-    let mut text = text.to_string();
+    // The default branch's ref, as a module writes it when its `save_branch` is unset.
+    let mut text = text.replace(
+        "github.ref == format('refs/heads/{0}', github.event.repository.default_branch)",
+        "true",
+    );
     for start in ["github.ref == 'refs/heads/", "github.event_name == '"] {
         while let Some(at) = text.find(start) {
             let value = at + start.len();
@@ -126,6 +130,23 @@ mod tests {
                 .to_string(),
         ] {
             assert!(shared(&without_cache_save_tests(&gate)), "{gate}");
+        }
+        // As #504's modules write them (module_kache's golden): the unset default, the remote
+        // writer's `save-cache`, and the write environment's name.
+        for gate in [
+            "${{ (github.event_name == 'schedule' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch)) && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') }}",
+            "${{ github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && github.event_name == 'push' }}",
+            "${{ github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && github.event_name == 'push' && 'kache-write' || '' }}",
+        ] {
+            assert!(shared(&without_cache_save_tests(gate)), "{gate}");
+        }
+        // Anything else of the event still counts, inside a module's condition too.
+        for other in [
+            "github.ref == format('refs/heads/{0}', github.event.repository.name)",
+            "github.event.repository.default_branch == 'main'",
+            "github.event_name == 'push' && github.event.head_commit.message != ''",
+        ] {
+            assert!(!shared(&without_cache_save_tests(other)), "{other}");
         }
         // Anything else of the context still counts.
         let other = "github.ref == 'refs/heads/main' && github.actor == 'me'";

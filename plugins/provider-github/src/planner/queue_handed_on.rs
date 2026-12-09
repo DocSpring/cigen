@@ -48,7 +48,7 @@ fn shares_every_event<'a>(
         "{:?} {:?} {:?} {:?} {:?} {:?}",
         steps_as_read(job),
         values(&job.env),
-        values(&job.extra),
+        extra_as_read(job),
         values(&job.checkout),
         job.matrix,
         job.matrix_rows
@@ -85,4 +85,20 @@ fn steps_as_read(job: &JobDefinition) -> Vec<Step> {
         }
     }
     steps
+}
+
+/// Job `job`'s GitHub keys as [`shares_every_event`] reads them: one its modules set (kache's
+/// write `environment`, named only on a push to the save branch) without its tests of the branch
+/// and the event, as it only decides whether a cache is written; the job's own as they are.
+fn extra_as_read(job: &JobDefinition) -> Vec<String> {
+    job.extra
+        .iter()
+        .map(|(key, value)| {
+            if job.module_job_keys.contains(key) {
+                without_cache_save_tests(value)
+            } else {
+                value.clone()
+            }
+        })
+        .collect()
 }

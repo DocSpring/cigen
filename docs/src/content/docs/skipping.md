@@ -854,7 +854,8 @@ the ref, `workflow_ref`, the actor, the whole context as `github`, `github.*` or
 `main`. cigen reads the job's config (its steps, `env`, `if:` and the rest, modules' steps included, in any case) and
 fails closed: a mention in a comment counts. One exception: the condition with which a module's own step decides
 whether to save a dependency cache (`node`, `rust`, `kache`, `playwright` and the rest test the branch and the event
-there) is read without those tests, since it never changes the job's result. So when `main` skips such a job on its
+there, and `kache` in the name of the environment that holds its write keys) is read without those tests, since it
+never changes the job's result. So when `main` skips such a job on its
 merge group's pass, its dependency cache isn't refreshed that time; the next run of it on `main` refreshes it. The same
 test in a step you write still leaves the job out. cigen can't see inside an action or a script file: a job whose
 action or script does something only on one event should say so in its config, such as with an `if:` on that step.

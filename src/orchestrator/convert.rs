@@ -150,6 +150,7 @@ fn job_to_proto(
             .iter()
             .map(|index| u32::try_from(*index).expect("a job has fewer than 2^32 steps"))
             .collect(),
+        module_job_keys: job.module_github_keys.iter().cloned().collect(),
         skip_if: None,
         runner: String::new(),
         env: job.env.clone().into_iter().collect(),
