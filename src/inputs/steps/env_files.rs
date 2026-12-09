@@ -4,6 +4,8 @@
 //! `rakelib`), and a local action's steps, read in order. cigen searches their text
 //! (`scan.rs`).
 
+mod bytes;
+mod cache;
 mod scan;
 
 use super::Walk;
@@ -23,7 +25,8 @@ impl Walk<'_> {
             root,
             seen: BTreeSet::new(),
         };
-        if scan.file(relative) {
+        let found = scan.file(relative);
+        if scan.finish(found) {
             self.outside_written.borrow_mut().env_file = true;
         }
     }
@@ -41,7 +44,8 @@ impl Walk<'_> {
             root,
             seen: BTreeSet::new(),
         };
-        if scan.text(start, script, false) {
+        let found = scan.text(start, script, false);
+        if scan.finish(found) {
             self.outside_written.borrow_mut().env_file = true;
         }
     }

@@ -13,7 +13,7 @@ use super::wrappers;
 use crate::inputs::paths::strict::why::Why;
 
 /// The files, by the variable that names them.
-pub(super) const ENV_FILES: &[&str] = &["GITHUB_ENV", "GITHUB_PATH", "BASH_ENV"];
+pub(in crate::inputs) const ENV_FILES: &[&str] = &["GITHUB_ENV", "GITHUB_PATH", "BASH_ENV"];
 
 /// Variables a value may expand: directories the runner sets before the step starts.
 const RUNNER_DIRECTORIES: &[&str] = &["PWD", "GITHUB_WORKSPACE", "HOME", "RUNNER_TEMP"];

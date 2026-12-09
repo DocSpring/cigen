@@ -1,7 +1,8 @@
 //! #529, round 2 of #556's review: a file a step reaches that isn't UTF-8 (a Latin-1 script, a
-//! UTF-16 PowerShell one, a compiled helper, a `.jar` or `.pyc`) has its bytes searched for the
-//! environment files, as Latin-1 and as UTF-16, and the names it holds followed. A binary
-//! that holds none (an image a script copies) leaves the job skipping.
+//! UTF-16 PowerShell one, a compiled helper or a `.pyc`) is read: text (Latin-1, UTF-16) is
+//! decoded, then searched and its names followed; a binary is only searched for the environment
+//! files, as ASCII and as UTF-16 at any offset. One that holds none (an image a script copies)
+//! leaves the job skipping.
 
 mod support;
 
@@ -11,6 +12,11 @@ const WRITES: &str = "echo \"$PWD/bin\" >> \"$GITHUB_PATH\"\n";
 
 /// `cigen hash --job test` with `steps` (run lines, then `make`), text `files` and byte `blobs`.
 fn hash(steps: &[&str], files: &[(&str, &str)], blobs: &[(&str, Vec<u8>)]) -> String {
+    hash_of(&committed(steps, files, blobs))
+}
+
+/// A committed job whose steps are `steps`, then `make`, with `files` and `blobs`.
+fn committed(steps: &[&str], files: &[(&str, &str)], blobs: &[(&str, Vec<u8>)]) -> FixtureRepo {
     let steps: String = (steps.iter().chain(["make"].iter()))
         .map(|command| format!("          - run: {command}\n"))
         .collect();
@@ -32,6 +38,11 @@ fn hash(steps: &[&str], files: &[(&str, &str)], blobs: &[(&str, Vec<u8>)]) -> St
         std::fs::write(repo.path().join(path), bytes).unwrap();
     }
     repo.commit("a job");
+    repo
+}
+
+/// `cigen hash --job test` in `repo`.
+fn hash_of(repo: &FixtureRepo) -> String {
     let output = support::cigen()
         .current_dir(repo.path())
         .args(["hash", "--job", "test"])
@@ -138,6 +149,82 @@ fn a_latin1_script_s_names_are_followed() {
         ("tools/c.sh", "echo hi\n"),
     ];
     assert!(!always_runs(&["sh tools/a.sh"], &files, &[blob]));
+}
+
+#[test]
+fn a_binary_holding_a_utf16_name_at_an_odd_offset_is_found() {
+    let files = [("Makefile", "setup:\n\t./tools/setup-path\n")];
+    for big in [false, true] {
+        let blob = [b"\x7fELF\x02".as_slice(), &utf16(WRITES, big), b"\x00\xff"].concat();
+        assert!(
+            always_runs(&["make setup"], &files, &[("tools/setup-path", blob)]),
+            "big: {big}"
+        );
+    }
+    // A workflow command, in any letter case.
+    let blob = [
+        b"\x7fELF\x02".as_slice(),
+        b"echo ::ADD-PATH::/x",
+        b"\x00\xff",
+    ]
+    .concat();
+    assert!(always_runs(
+        &["make setup"],
+        &files,
+        &[("tools/setup-path", blob)]
+    ));
+}
+
+#[test]
+fn a_utf16_script_s_names_are_followed() {
+    let files = [("tools/a.sh", "pwsh tools/a.ps1\n"), ("tools/b.sh", WRITES)];
+    for (bom, big) in [(false, false), (false, true), (true, false), (true, true)] {
+        let mut text = utf16("& ./tools/b.sh\n", big);
+        if bom {
+            let mark = if big { [0xfe, 0xff] } else { [0xff, 0xfe] };
+            text.splice(0..0, mark);
+        }
+        let blob = ("tools/a.ps1", text);
+        assert!(
+            always_runs(&["sh tools/a.sh"], &files, std::slice::from_ref(&blob)),
+            "{bom} {big}"
+        );
+        let quiet = [
+            ("tools/a.sh", "pwsh tools/a.ps1\n"),
+            ("tools/b.sh", "echo hi\n"),
+        ];
+        assert!(
+            !always_runs(&["sh tools/a.sh"], &quiet, &[blob]),
+            "{bom} {big}: without the write"
+        );
+    }
+}
+
+/// A large binary is only searched, never split into names to follow: hashing a job that copies
+/// a 4 MB random file stays fast (it took 53 s when every word was followed).
+#[test]
+fn a_large_binary_is_searched_quickly() {
+    let mut state: u64 = 0x2545_f491_4f6c_dd1d;
+    let blob: Vec<u8> = (0..4 << 20)
+        .map(|_| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            (state >> 24) as u8
+        })
+        .collect();
+    let files = [("tools/a.sh", "cp tools/blob.gz /tmp/x\n")];
+    let repo = committed(&["sh tools/a.sh"], &files, &[("tools/blob.gz", blob)]);
+    // The command first: building it starts the test's local servers.
+    let mut command = support::cigen();
+    command
+        .current_dir(repo.path())
+        .args(["hash", "--job", "test"]);
+    let started = std::time::Instant::now();
+    let output = command.output().unwrap();
+    let took = started.elapsed();
+    assert!(output.status.success(), "{output:?}");
+    assert!(took < std::time::Duration::from_secs(3), "took {took:?}");
 }
 
 #[test]

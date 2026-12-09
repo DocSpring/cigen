@@ -2044,12 +2044,15 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
    seen set bounds it), a script's own directory resolved, a nested script by an unseen directory refused, the files of
    a task runner the text runs in each directory it names, and a local action's steps read in order, nested ones
    included (#529, `steps/env_files/scan.rs`, `tests/env_file_reach*.rs`); a local action after such a write, or its own
-   step after one, is unhashable; a file that isn't UTF-8 is searched as Latin-1 and UTF-16, its names followed, and
-   counts when named (`tests/env_file_bytes.rs`); it misses a built name, a glob, an interpreter's import by name, the
-   runners the docs list and their own reach: `$(MAKE) -C`, make's glob `include`, a Rakefile's `Dir[]`, just's `mod`,
-   workspace runs, #570), a change to `PATH` or a `$GITHUB_PATH` line that may name a project directory (only runner
-   directories and absolute paths under a system or home directory may join it, read with `.` and `//` dropped, never a
-   `work` under a home directory or a `_work`, `strict/path_var.rs`; `PATH=tools:$PATH`, `printf -v PATH`),
+   step after one, is unhashable; Latin-1 and UTF-16 text is decoded and followed, a binary (a NUL in its first 8000
+   bytes) only searched for the names as ASCII and UTF-16 at any offset, never followed, and either counts when named
+   (`tests/env_file_bytes.rs`; each file's facts kept per snapshot, `env_files/cache.rs`); compressed files and UTF-32
+   aren't searched, names match case-sensitively (#570); it misses a built name, a glob, an interpreter's import by
+   name, the runners the docs list and their own reach: `$(MAKE) -C`, make's glob `include`, a Rakefile's `Dir[]`,
+   just's `mod`, workspace runs, #570), a change to `PATH` or a `$GITHUB_PATH` line that may name a project directory
+   (only runner directories and absolute paths under a system or home directory may join it, read with `.` and `//`
+   dropped, never a `work` under a home directory or a `_work`, `strict/path_var.rs`; `PATH=tools:$PATH`,
+   `printf -v PATH`),
    `::add-path::` and `::set-env::` in any letter case
    and `ACTIONS_ALLOW_UNSECURE_COMMANDS` in an `env:` or `$GITHUB_ENV` (#532, `steps/shells.rs`), a change to a
    variable the runner sets (`GITHUB_WORKSPACE`, `RUNNER_TEMP`, GitHub's output files), a variable that makes a program

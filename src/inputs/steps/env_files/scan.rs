@@ -3,6 +3,8 @@
 //! or runs a task runner whose files do, or a script by a path cigen can't build. The set of
 //! files seen bounds the walk, however deep.
 
+use super::bytes::{binary_writes, decoded};
+use super::cache::{self, Facts};
 use crate::inputs::paths::{mentions_env_file, resolve};
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -46,19 +48,6 @@ pub(super) fn writes(text: &str) -> bool {
     mentions_env_file(text) || lower.contains("::add-path::") || lower.contains("::set-env ")
 }
 
-/// `bytes` read as UTF-16, little-endian, then big-endian.
-fn utf16(bytes: &[u8]) -> String {
-    let units = |big: bool| -> Vec<u16> {
-        (bytes.as_chunks::<2>().0.iter())
-            .map(|pair| match big {
-                true => u16::from_be_bytes([pair[0], pair[1]]),
-                false => u16::from_le_bytes([pair[0], pair[1]]),
-            })
-            .collect()
-    };
-    String::from_utf16_lossy(&units(false)) + &String::from_utf16_lossy(&units(true))
-}
-
 pub(super) struct Scan<'r> {
     pub root: &'r Path,
     pub seen: BTreeSet<String>,
@@ -79,27 +68,76 @@ impl Scan<'_> {
         if !self.seen.insert(relative.to_string()) {
             return false;
         }
-        let bytes = match crate::tree::read(self.root, Path::new(relative)) {
-            Ok(Some(bytes)) => bytes,
-            Ok(None) => return false,
-            Err(_) => return true,
-        };
-        let dir = relative.rsplit_once('/').map_or("", |(dir, _)| dir);
-        // Not UTF-8, or holding NULs: a Latin-1 script, a UTF-16 PowerShell one (whose ASCII is
-        // UTF-8 with a NUL after each letter), a compiled helper, a `.jar` or `.pyc`. Its bytes
-        // are searched as Latin-1 and as UTF-16, and the names it holds followed.
-        let text = String::from_utf8_lossy(&bytes);
-        let utf8 = matches!(text, std::borrow::Cow::Borrowed(_));
-        (named && !utf8)
-            || writes(&text)
-            || ((!utf8 || text.contains('\0')) && writes(&utf16(&bytes)))
-            || self.text(dir, &text, true)
+        let facts = self.facts(relative);
+        if named && facts.not_utf8 {
+            return true;
+        }
+        if let Some(found) = cache::known(self.root, relative) {
+            return found;
+        }
+        let found = facts.writes || facts.next.iter().any(|file| self.reached(file, false));
+        if found {
+            cache::remember(self.root, [&relative.to_string()], true);
+        }
+        found
+    }
+
+    /// What `relative` says itself (read once per run): a Latin-1 or UTF-16 script decoded,
+    /// searched and its names gathered; a binary (a compiled helper, a `.pyc`) only searched
+    /// for the names (`binary_writes`), never followed.
+    fn facts(&self, relative: &str) -> std::sync::Arc<Facts> {
+        cache::facts(self.root, relative, || {
+            let bytes = match crate::tree::read(self.root, Path::new(relative)) {
+                Ok(Some(bytes)) => bytes,
+                Ok(None) => return Facts::default(),
+                Err(_) => {
+                    return Facts {
+                        writes: true,
+                        ..Facts::default()
+                    };
+                }
+            };
+            let dir = relative.rsplit_once('/').map_or("", |(dir, _)| dir);
+            let not_utf8 = std::str::from_utf8(&bytes).is_err();
+            let (writes, next) = match decoded(&bytes) {
+                Some(text) if writes(&text) => (true, Vec::new()),
+                Some(text) => match self.links(dir, &text, true) {
+                    Some(next) => (false, next),
+                    None => (true, Vec::new()),
+                },
+                None => (binary_writes(&bytes), Vec::new()),
+            };
+            Facts {
+                not_utf8,
+                writes,
+                next,
+            }
+        })
+    }
+
+    /// Records, when a search from here found no write, that none of the files it went
+    /// through reaches one, and returns `found`.
+    pub fn finish(&self, found: bool) -> bool {
+        if !found {
+            cache::remember(self.root, &self.seen, false);
+        }
+        found
     }
 
     /// Whether `text`, run from `dir`, names a file that writes one, runs a task runner whose
     /// files do, or (when `nested`, a file cigen doesn't read with the shell grammar) runs a
     /// script by a path built from a value cigen can't see (`. "$D/setup.sh"`).
     pub fn text(&mut self, dir: &str, text: &str, nested: bool) -> bool {
+        match self.links(dir, text, nested) {
+            None => true,
+            Some(next) => next.iter().any(|file| self.reached(file, false)),
+        }
+    }
+
+    /// The project files `text`, run from `dir`, leads to: those it names, and the files of each
+    /// task runner it runs, here, at the root and in each directory it names. `None` when it
+    /// may write one cigen can't follow (when `nested`, a script by an unseen directory).
+    fn links(&self, dir: &str, text: &str, nested: bool) -> Option<Vec<String>> {
         let text = own_dirs_replaced(dir, text);
         let words: Vec<&str> = (text
             .split(|c: char| c.is_whitespace() || "\"'`;&|<>(),[]{}".contains(c)))
@@ -115,7 +153,7 @@ impl Scan<'_> {
                 .iter()
                 .any(|word| word.contains('$') && SCRIPTS.iter().any(|ext| word.ends_with(ext)))
         {
-            return true;
+            return None;
         }
         let named: BTreeSet<String> = (words.iter())
             .filter(|word| !word.contains('$'))
@@ -123,32 +161,29 @@ impl Scan<'_> {
             .flatten()
             .filter(|path| !path.starts_with('/') && !path.starts_with(".."))
             .collect();
-        if named.iter().any(|file| self.reached(file, false)) {
-            return true;
-        }
         let runners: BTreeSet<&str> = (words.iter())
             .map(|word| word.rsplit('/').next().unwrap_or(word))
             .filter(|word| RUNNERS.contains(word))
             .collect();
+        let mut next: Vec<String> = (named.iter())
+            .filter(|path| crate::tree::is_file(self.root, Path::new(path)).unwrap_or(true))
+            .cloned()
+            .collect();
         if runners.is_empty() {
-            return false;
+            return Some(next);
         }
-        // Where a runner may run: here, the root, and any directory the text names (`cd sub`,
-        // `npm --prefix sub`, `make -C sub`, `npm -w packages/a`).
         let mut dirs = BTreeSet::from([dir.to_string(), String::new()]);
         dirs.extend(
             named
                 .into_iter()
                 .filter(|path| crate::tree::is_dir(self.root, Path::new(path)).unwrap_or(false)),
         );
-        let files: Vec<String> = (dirs.iter())
-            .flat_map(|dir| {
-                runners
-                    .iter()
-                    .flat_map(|runner| self.runner_files(dir, runner))
-            })
-            .collect();
-        files.iter().any(|file| self.reached(file, false))
+        for dir in &dirs {
+            for runner in &runners {
+                next.extend(self.runner_files(dir, runner));
+            }
+        }
+        Some(next)
     }
 
     /// The files `runner` reads in `dir` without being told.
