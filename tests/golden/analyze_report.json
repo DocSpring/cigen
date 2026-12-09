@@ -10,7 +10,8 @@
     "pin-reusable-workflows",
     "pr-concurrency-cancel",
     "service-health-interval",
-    "setup-cache"
+    "setup-cache",
+    "short-jobs"
   ],
   "workflows": [
     ".github/workflows/ci.yml"

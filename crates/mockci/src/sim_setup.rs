@@ -194,6 +194,15 @@ impl Simulator {
         self
     }
 
+    /// The repository's default branch (`main` unless a test says otherwise): every event's
+    /// `github.event.repository.default_branch`, the cache scope every ref falls back to, and the
+    /// branch the API looks for workflows on.
+    pub fn default_branch(&mut self, branch: &str) -> &mut Self {
+        self.default_branch = branch.to_string();
+        self.api.set_default_branch(branch);
+        self
+    }
+
     /// Cancels the next run (or re-run) when job `job` reaches the step named `step`, as
     /// someone pressing "Cancel workflow" would. That step stops, the job's later steps run only
     /// if their `if` holds with `cancelled()` true, and the job ends `cancelled`. Jobs that

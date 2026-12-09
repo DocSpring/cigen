@@ -38,6 +38,7 @@ fn a_windows_job_is_planned_like_an_in_job_one() {
         pass_store: None,
         workflow_working_directory: false,
         act_node: true,
+        planner_sparse: Default::default(),
         planner_runners: Default::default(),
     };
     let mapping = build_jobs_mapping(&jobs, &context, "cigen_gate".into()).unwrap();
@@ -140,6 +141,7 @@ fn the_planner_leaves_out_a_job_whose_runner_it_cant_resolve() {
         pass_store: None,
         workflow_working_directory: false,
         act_node: false,
+        planner_sparse: Default::default(),
         planner_runners: Default::default(),
     };
     let mapping = build_jobs_mapping(&jobs, &context, "cigen_gate".into()).unwrap();
@@ -190,6 +192,7 @@ fn the_planner_and_the_gate_share_the_workflows_planner_runner() {
             workflow_working_directory: false,
             pass_store: None,
             act_node: false,
+            planner_sparse: Default::default(),
             planner_runners: [(
                 "ci".to_string(),
                 labels.iter().map(|label| label.to_string()).collect(),

@@ -74,6 +74,18 @@ pub(super) fn job_facts(
         "actions": steps.iter().filter_map(|step| step["action"].as_str()).filter(|a| !a.is_empty()).collect::<Vec<_>>(),
         // Every step's `uses:`, local actions (`./…`) included.
         "step_uses": steps.iter().filter_map(|step| step["uses"].as_str()).filter(|u| !u.is_empty()).collect::<Vec<_>>(),
+        // Each `run:` step's text, in order, for rules about a job's size.
+        "run_steps": steps.iter().filter_map(|step| step["run"].as_str()).filter(|r| !r.is_empty()).collect::<Vec<_>>(),
+        "if": get("if"),
+        "needs": match job.get("needs") {
+            Some(Value::Sequence(needs)) => needs.iter().map(scalar).collect(),
+            Some(Value::Null) | None => Vec::new(),
+            Some(need) => vec![scalar(need)],
+        },
+        "services": match job.get("services") {
+            Some(Value::Mapping(services)) => services.keys().map(scalar).collect(),
+            _ => Vec::new(),
+        },
     });
     Job {
         id: id.to_string(),

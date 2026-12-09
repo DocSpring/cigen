@@ -198,6 +198,13 @@ jobs:
     docker:
     - image: cimg/base:current
     - image: postgres:16
+      command:
+      - -c
+      - fsync=off
+      - -c
+      - synchronous_commit=off
+      - -c
+      - full_page_writes=off
       environment:
         POSTGRES_PASSWORD: postgres
     steps:
@@ -265,7 +272,7 @@ jobs:
         command: |
           set -eu
           mkdir -p "${MOCKCI_TMP:-/tmp}/cigen/hashes"
-          hash=$(cigen hash --job migrate --modules-digest 9ee444611e19eb41 --matrix '{"postgres":"16"}' --toolchains "${MOCKCI_TMP:-/tmp}/cigen/toolchains/migrate-16.json")
+          hash=$(cigen hash --job migrate --modules-digest 126c50eb0548d746 --matrix '{"postgres":"16"}' --toolchains "${MOCKCI_TMP:-/tmp}/cigen/toolchains/migrate-16.json")
           printf '%s' "$hash" > "${MOCKCI_TMP:-/tmp}/cigen/hashes/migrate-16"
           echo "Hash: $hash"
     - run:
@@ -325,6 +332,13 @@ jobs:
     docker:
     - image: cimg/base:current
     - image: postgres:17
+      command:
+      - -c
+      - fsync=off
+      - -c
+      - synchronous_commit=off
+      - -c
+      - full_page_writes=off
       environment:
         POSTGRES_PASSWORD: postgres
     steps:
@@ -392,7 +406,7 @@ jobs:
         command: |
           set -eu
           mkdir -p "${MOCKCI_TMP:-/tmp}/cigen/hashes"
-          hash=$(cigen hash --job migrate --modules-digest ab2d5789375181e6 --matrix '{"postgres":"17"}' --toolchains "${MOCKCI_TMP:-/tmp}/cigen/toolchains/migrate-17.json")
+          hash=$(cigen hash --job migrate --modules-digest 7276cc4edc5a40b6 --matrix '{"postgres":"17"}' --toolchains "${MOCKCI_TMP:-/tmp}/cigen/toolchains/migrate-17.json")
           printf '%s' "$hash" > "${MOCKCI_TMP:-/tmp}/cigen/hashes/migrate-17"
           echo "Hash: $hash"
     - run:
@@ -452,6 +466,10 @@ jobs:
     docker:
     - image: cimg/base:current
     - image: mysql:8.4@sha256:0000000000000000000000000000000000000000000000000000000000000000
+      command:
+      - --innodb-flush-log-at-trx-commit=0
+      - --sync-binlog=0
+      - --innodb-doublewrite=OFF
       environment:
         MYSQL_DATABASE: app_test
         MYSQL_ROOT_PASSWORD: mysql
@@ -520,7 +538,7 @@ jobs:
         command: |
           set -eu
           mkdir -p "${MOCKCI_TMP:-/tmp}/cigen/hashes"
-          hash=$(cigen hash --job mysql --modules-digest cec6a5fe13a9d747 --toolchains "${MOCKCI_TMP:-/tmp}/cigen/toolchains/mysql.json")
+          hash=$(cigen hash --job mysql --modules-digest 6adfa4d97c9422e0 --toolchains "${MOCKCI_TMP:-/tmp}/cigen/toolchains/mysql.json")
           printf '%s' "$hash" > "${MOCKCI_TMP:-/tmp}/cigen/hashes/mysql"
           echo "Hash: $hash"
     - run:
@@ -578,9 +596,22 @@ jobs:
     docker:
     - image: cimg/base:current
     - image: postgres:17
+      command:
+      - -c
+      - fsync=off
+      - -c
+      - synchronous_commit=off
+      - -c
+      - full_page_writes=off
       environment:
         POSTGRES_PASSWORD: postgres
     - image: redis:7.4
+      command:
+      - redis-server
+      - --save
+      - ''
+      - --appendonly
+      - 'no'
     steps:
     - checkout
     - run:
@@ -646,7 +677,7 @@ jobs:
         command: |
           set -eu
           mkdir -p "${MOCKCI_TMP:-/tmp}/cigen/hashes"
-          hash=$(cigen hash --job test --modules-digest f403c1ff4204d9d9 --toolchains "${MOCKCI_TMP:-/tmp}/cigen/toolchains/test.json")
+          hash=$(cigen hash --job test --modules-digest 9e28002e0df57657 --toolchains "${MOCKCI_TMP:-/tmp}/cigen/toolchains/test.json")
           printf '%s' "$hash" > "${MOCKCI_TMP:-/tmp}/cigen/hashes/test"
           echo "Hash: $hash"
     - run:

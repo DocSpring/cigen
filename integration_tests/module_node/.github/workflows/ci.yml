@@ -89,7 +89,7 @@ jobs:
         cigen hash \
           --job lint \
           --base-dir . \
-          --modules-digest 7d0441b4bce10084 \
+          --modules-digest 30e10450129af7a1 \
           --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json" \
           --output job_hash \
           --cache "${RUNNER_TEMP:-/tmp}/cigen/file-hashes.json"
@@ -109,15 +109,38 @@ jobs:
     - name: Set up Node
       uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
       with:
-        cache: pnpm
-        cache-dependency-path: pnpm-lock.yaml
         check-latest: true
         node-version: ${{ steps.compute_hash.outputs.node_release_cdb4ee2aea69 }}
         node-version-file: ${{ steps.compute_hash.outputs.node_release_cdb4ee2aea69 == '' && '.nvmrc' || '' }}
+        package-manager-cache: false
+      if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
+    - name: Find the pnpm cache
+      run: |
+        dir=$(pnpm store path --silent)
+        if [ -z "$dir" ]; then
+          echo "pnpm didn't say where its cache is" >&2
+          exit 1
+        fi
+        echo "dir=$dir" >> "$GITHUB_OUTPUT"
+      id: node_cache_dir
+      if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
+    - name: Restore the pnpm cache
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        key: node-v1-${{ runner.os }}-${{ runner.arch }}-pnpm-${{ hashFiles('pnpm-lock.yaml') }}
+        path: ${{ steps.node_cache_dir.outputs.dir }}
+        restore-keys: node-v1-${{ runner.os }}-${{ runner.arch }}-pnpm-
+      id: node_cache
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
     - name: Install dependencies
       run: pnpm install --frozen-lockfile
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
+    - name: Save the pnpm cache
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        key: node-v1-${{ runner.os }}-${{ runner.arch }}-pnpm-${{ hashFiles('pnpm-lock.yaml') }}
+        path: ${{ steps.node_cache_dir.outputs.dir }}
+      if: ((github.event_name == 'schedule' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch)) && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && steps.node_cache.outputs.cache-hit != 'true') && (steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule')
     - run: pnpm lint
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
     - name: Record job completion

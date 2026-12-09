@@ -282,6 +282,10 @@ jobs:
         POSTGRES_DB: app_test
     - image: cimg/redis:{{ redis_version }}
     - image: minio/minio:{{ minio_version }}
+      entrypoint: bash
+      command: |-
+        -c 'mkdir -p /minio/app-test /minio/app-dev \
+        && minio server /minio --console-address :9001'
     environment:
       MODE: '007'
       RELEASED: '2026-12-04'

@@ -16,13 +16,13 @@ jobs:
 
 ## Parameters
 
-| Parameter           | Default                                            | Meaning                                                                                                                                                                                                                             |
-| ------------------- | -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `version`           | the release the module pins (`2.5.0`)              | a kache release, such as `2.5.0`                                                                                                                                                                                                    |
-| `save_branch`       | `main`                                             | the only branch that saves the kache store; other branches read it                                                                                                                                                                  |
-| `remote`            | none: the store is kept in the CI provider's cache | an S3-compatible bucket kache shares compiles through: `bucket`, and optionally `region` (`us-east-1`), `endpoint` (`https://` only), `prefix` (`artifacts`) and the key secrets' names; see [the remote](#an-s3-compatible-remote) |
-| `write_environment` | `kache-write`, when `remote` is set                | GitHub: the environment holding the remote's write keys, named only on a push to `save_branch`; `null` names none                                                                                                                   |
-| `manifest_key`      | none: kache-action's own                           | GitHub, with `remote`: kache-action's `manifest-key`, the name of the list of what the job compiled, which the next run prefetches; it also turns on sharded prefetch and upload                                                    |
+| Parameter           | Default                                                       | Meaning                                                                                                                                                                                                                             |
+| ------------------- | ------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `version`           | the release the module pins (`2.5.0`)                         | a kache release, such as `2.5.0`                                                                                                                                                                                                    |
+| `save_branch`       | the repository's default branch on GitHub, `main` on CircleCI | the only branch that saves the kache store; other branches read it                                                                                                                                                                  |
+| `remote`            | none: the store is kept in the CI provider's cache            | an S3-compatible bucket kache shares compiles through: `bucket`, and optionally `region` (`us-east-1`), `endpoint` (`https://` only), `prefix` (`artifacts`) and the key secrets' names; see [the remote](#an-s3-compatible-remote) |
+| `write_environment` | `kache-write`, when `remote` is set                           | GitHub: the environment holding the remote's write keys, named only on a push to `save_branch`; `null` names none                                                                                                                   |
+| `manifest_key`      | none: kache-action's own                                      | GitHub, with `remote`: kache-action's `manifest-key`, the name of the list of what the job compiled, which the next run prefetches; it also turns on sharded prefetch and upload                                                    |
 
 The module installs the release it pins, never "latest", so a job runs the same kache on every commit. A new cigen
 version may pin a newer release, and `version:` picks another one.
@@ -34,11 +34,13 @@ neither stores nor uploads crates it compiles incrementally.
 
 - **GitHub Actions**: `kunobi-ninja/kache-action` with `version` set, the store in the Actions cache (`github-cache`)
   under the job's own key prefix (`cache-key-prefix: kache-<job>`), and `pr-comment: false` (so the job needs no
-  `pull-requests: write`). `save-cache` is true only on `save_branch` and under a trigger that runs its own ref's code
-  (`push`, `pull_request`, `merge_group`, `workflow_dispatch`, `schedule`): `pull_request_target`, `issue_comment` and
-  `workflow_run` run on the default branch's ref but can build a pull request's code, so they never save. The step has
-  `continue-on-error: true`. When it fails, the next step clears `RUSTC_WRAPPER`, which the action exports as soon as
-  kache is unpacked, so the job compiles without kache instead of failing to find it.
+  `pull-requests: write`). `save-cache` is true only on a `push`, `workflow_dispatch` or `schedule` run of `save_branch`
+  (unset, the repository's default branch, `github.event.repository.default_branch`), or the `closed` run of a pull
+  request merged into it. Open pull requests and merge groups never save, since their refs aren't
+  `refs/heads/<save_branch>`, and `pull_request_target`, `issue_comment` and `workflow_run` run on the default branch's
+  ref but can build a pull request's code, so they never save either. The step has `continue-on-error: true`. When it
+  fails, the next step clears `RUSTC_WRAPPER`, which the action exports as soon as kache is unpacked, so the job
+  compiles without kache instead of failing to find it.
 - **CircleCI**: `restore_cache` of `~/.cache/kache` from `save_branch`'s newest save, then a run step that downloads the
   release archive for the runner (Linux or macOS, x86_64 or arm64), checks it, puts `kache` and
   `kache-engine` in `~/.local/bin` and only then sets `RUSTC_WRAPPER`. If any of that fails, the step warns and Cargo
@@ -47,7 +49,8 @@ neither stores nor uploads crates it compiles incrementally.
   `save_branch`'s keys are restored, so nothing another branch's generated config compiled reaches its builds. That holds
   only for configs cigen generated: CircleCI's cache is shared by every branch, and a branch whose config saves under
   `save_branch`'s key isn't stopped (STATUS known problem 28). The branch comes from `$CIRCLE_BRANCH` in the shell, not a
-  pipeline value.
+  pipeline value. CircleCI has no value for the default branch, so unset, `save_branch` is `main` there: in a
+  repository whose default branch is another, set it, or no branch saves a store that's restored.
 
 Each job keeps its own store (its name is in the key), because a cache key is written once: jobs sharing one would keep
 only the first job's store.

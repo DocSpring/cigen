@@ -2,8 +2,8 @@
 //! `1.80`; Node's `22`, `lts/*`, an `engines.node` range; an image tag; an action's tag or branch). Hashing the name would keep a job's
 //! hash when a new release ships, so a job that only fails with the new release would keep
 //! skipping. Instead the hash covers what the name resolves to: for Rust, the channel's current
-//! manifest from the Rust dist server; for Node, the newest release it takes in from Node's
-//! release index.
+//! manifest from the Rust dist server; for Node, Python, uv and Go, the newest release it takes
+//! in from the tool's release list.
 //!
 //! - A failed fetch never skips: the hash gets a value used once, so no pass matches it.
 //! - Each channel, and Node's index, is fetched once per process, so hashing many jobs costs
@@ -15,6 +15,7 @@ mod action;
 mod channel;
 mod context;
 mod fetch;
+mod go;
 mod image;
 mod index;
 mod node;
@@ -24,6 +25,7 @@ mod python;
 mod releases;
 mod replay;
 mod rust;
+mod used_once;
 
 pub use action::{
     commit_now as action_commit_now, is_commit as is_action_commit, key as action_key,
@@ -34,6 +36,7 @@ pub use channel::from_file as rust_channel_from_file;
 pub use channel::from_text as rust_channel_from_text;
 pub use context::{ImageContext, image_context, with_image_context};
 pub(super) use fetch::fetch;
+pub use go::{GO, check as check_go_version, parse as go_spec};
 pub use image::{ImageRef, docker_hub_last_pushed};
 pub use index::{ManifestIndex, utc_date};
 pub use node::{NodeIndex, NodeSpec, parse_spec as node_spec};
@@ -45,6 +48,8 @@ pub use python::{PYTHON, UV, check as check_python_version, planned_key};
 use releases::planned_node_release;
 pub use releases::{node_release_output, release_output, with_planned_node_releases};
 pub use replay::ReplayChannels;
+pub(super) use used_once::unresolved;
+pub use used_once::{hashed_a_value_used_once, used_once_count};
 
 use serde::Serialize;
 use std::cell::RefCell;
@@ -143,6 +148,16 @@ impl FloatingPin {
         }
     }
 
+    /// The Go version of the `go` module in `path`, already checked with `check_go_version`.
+    pub fn go(spec: String, path: &str) -> Self {
+        Self {
+            toolchain: GO.to_string(),
+            channel: spec,
+            output: Some(release_output("go_release", path)),
+            host: None,
+        }
+    }
+
     /// The Python (`toolchain` `python`) or uv (`uv`) version of the `python` module in `path`,
     /// already checked with `check_python_version`.
     pub fn python(toolchain: &str, spec: String, path: &str) -> Self {
@@ -218,6 +233,9 @@ pub fn resolve(pin: &FloatingPin) -> Resolution {
     if toolchain == "node" {
         return node::resolve(channel, &source);
     }
+    if toolchain == GO {
+        return go::resolve(channel, &source);
+    }
     if toolchain == PYTHON || toolchain == UV {
         return python::resolve(toolchain, channel, &source);
     }
@@ -241,42 +259,6 @@ pub(super) fn fixed(name: &str) -> Resolution {
     Resolution {
         value: "not resolved".to_string(),
         described: format!("{name}, by name only (not resolved)"),
-        release: None,
-    }
-}
-
-thread_local! {
-    static USED_ONCE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-    /// How many values used once this thread has resolved, so a hasher can tell which pins
-    /// got one.
-    static USED_ONCE_COUNT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-}
-
-/// How many values used once this thread has resolved so far.
-pub fn used_once_count() -> usize {
-    USED_ONCE_COUNT.with(std::cell::Cell::get)
-}
-
-/// Whether anything hashed on this thread so far, a needed job's pins included, got a value
-/// used once: a hash that holds one matches no other, the planner's included.
-pub fn hashed_a_value_used_once() -> bool {
-    USED_ONCE.with(std::cell::Cell::get)
-}
-
-/// A value no other run hashes, so no pass matches it and the job runs.
-pub(super) fn unresolved(name: &str, error: &str) -> Resolution {
-    USED_ONCE.with(|used| used.set(true));
-    USED_ONCE_COUNT.with(|count| count.set(count.get() + 1));
-    let nanos = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|elapsed| elapsed.as_nanos())
-        .unwrap_or_default();
-    Resolution {
-        value: format!("unresolved {} {nanos}", std::process::id()),
-        described: format!(
-            "{name}, which couldn't be resolved ({error}), so this hash is used once and the job \
-             runs"
-        ),
         release: None,
     }
 }

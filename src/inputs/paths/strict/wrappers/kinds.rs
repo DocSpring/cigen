@@ -93,6 +93,10 @@ const PATHS: &[&str] = &[
 /// Variables any value of which may run a program: options tar and rsync read that their readers
 /// (`writers/options.rs`) never see.
 const REFUSED: &[&str] = &[
+    // The go workspace: a file whose `use` lines name more modules, or `off` or `auto`, each of
+    // which changes the modules a build reads. Only a value the go module resolved from the
+    // `env:` blocks it reads, and hashes what it names, is accepted (`crate::modules::resolved_env`).
+    "GOWORK",
     "TAR_OPTIONS",
     "RSYNC_RSH",
     "RSYNC_CONNECT_PROG",

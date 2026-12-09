@@ -99,4 +99,7 @@ hook runs cargo here as before.
 - Runs from one checkout on the same box take turns, from the copy to the end of the command (a lock in the
   checkout's git directory), so one run's copy never rewrites the files another is building. The commit hook's clippy
   and test may wait on each other there.
+- An agent that commits in the background (`setsid nohup git commit … > log`) should run the commit under a terminal,
+  `script -qfec 'git commit -F msg' /dev/null`: with no terminal and its output in a file, lefthook was twice left
+  waiting on its pseudo-terminal after clippy finished, with no command running, and the commit never ended.
 - A lease that answers "may not" means this session isn't allowed that pool or kind: ask whoever runs the boxes.

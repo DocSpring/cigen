@@ -12,6 +12,7 @@ mod remote_tests;
 #[cfg(test)]
 mod tests;
 
+use super::save_branch::SaveBranch;
 use super::shell::check_token;
 use super::{Context, Expansion, Module, ModuleSpec, Parameter, parse_params};
 use anyhow::{Result, bail};
@@ -35,7 +36,7 @@ pub const SPEC: ModuleSpec = ModuleSpec {
         },
         Parameter {
             name: "save_branch",
-            default: "`main`",
+            default: "the repository's default branch on GitHub, `main` on CircleCI",
             meaning: "the only branch that saves the kache store; other branches read it",
         },
         Parameter {
@@ -64,8 +65,8 @@ pub const SPEC: ModuleSpec = ModuleSpec {
 struct Params {
     #[serde(default)]
     version: Option<String>,
-    #[serde(default = "main")]
-    save_branch: String,
+    #[serde(default)]
+    save_branch: Option<String>,
     #[serde(default)]
     remote: Option<Remote>,
     /// Absent: the default; `null`: no environment.
@@ -166,13 +167,10 @@ fn prefix() -> String {
 /// The environment `write_environment` names unless it's set.
 const WRITE_ENVIRONMENT: &str = "kache-write";
 
-fn main() -> String {
-    "main".to_string()
-}
-
 struct Kache {
     version: String,
-    save_branch: String,
+    /// Never `"*"`.
+    save_branch: SaveBranch,
     /// The job's generated name, in the store's cache key: each job compiles its own crates,
     /// and a cache key is written once, so jobs sharing one would keep only the first store.
     job: String,
@@ -196,18 +194,13 @@ fn load(params: &Mapping, context: &Context) -> Result<Box<dyn Module>> {
             "`version: {version}` isn't a kache release; use one such as `{VERSION}` (https://github.com/kunobi-ninja/kache/releases)"
         );
     }
-    check_token("save_branch", &params.save_branch, "/")?;
-    // It's compared with `refs/heads/<save_branch>`, so a ref there would never match: the
-    // module would never save, and nothing would say so.
-    if params.save_branch.starts_with("refs/")
-        || params.save_branch.starts_with('/')
-        || params.save_branch.ends_with('/')
-    {
-        bail!(
-            "`save_branch: {}` must be a branch name, such as `main` or `release/1`, without `refs/heads/` or a leading or trailing `/`",
-            params.save_branch
-        );
-    }
+    // Every branch saving would let any branch put an artifact in front of `save_branch`'s builds.
+    let save_branch = SaveBranch::parse(
+        params.save_branch.as_deref(),
+        Some(
+            "kache's store must come from one branch, so another can't put an artifact in front of its builds",
+        ),
+    )?;
     if let Some(remote) = &params.remote {
         check_remote(remote)?;
     }
@@ -238,7 +231,7 @@ fn load(params: &Mapping, context: &Context) -> Result<Box<dyn Module>> {
     }
     Ok(Box::new(Kache {
         version,
-        save_branch: params.save_branch,
+        save_branch,
         job: context.job.to_string(),
         remote: params.remote,
         write_environment,
@@ -293,7 +286,7 @@ impl Module for Kache {
     fn resolved(&self) -> serde_json::Value {
         let mut resolved = serde_json::json!({
             "version": self.version,
-            "save_branch": self.save_branch,
+            "save_branch": self.save_branch.resolved(),
         });
         // Only when set, so a job without a remote hashes as before.
         if let Some(remote) = &self.remote {

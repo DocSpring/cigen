@@ -18,7 +18,9 @@ config it came from and the command that regenerates it (`cigen generate`, with 
 - Every job starts with an `actions/checkout` step. Its options come from the job's `checkout:`, with
   `persist-credentials: false` unless `checkout:` sets it: the job's `GITHUB_TOKEN` isn't left in
   `.git/config` for its later steps, which security linters such as zizmor flag (`artipacked`). The planner's checkout
-  drops it too. A job whose own steps run authenticated git against the remote after the checkout (a `git push` of tags
+  drops it too; a [sparse planner](/docs/skipping/#a-sparse-planner-checkout)'s hash step passes the run's token to
+  cigen only for fetching the files its checkout left out (`CIGEN_CHECKOUT_TOKEN`). A job whose own steps run
+  authenticated git against the remote after the checkout (a `git push` of tags
   or commits, fetching private submodules, a `git fetch` of other branches) fails without it, so it keeps the token with
   `persist-credentials: true` in its `checkout:`:
 

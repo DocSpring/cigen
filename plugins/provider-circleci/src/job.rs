@@ -74,6 +74,14 @@ pub(crate) fn job_settings(job: &JobDefinition, context: &CircleciContext) -> Re
                     Value::String("image".into()),
                     Value::String(definition.image.clone()),
                 );
+                for (key, value) in [
+                    ("entrypoint", &definition.entrypoint),
+                    ("command", &definition.command),
+                ] {
+                    if let Some(value) = value {
+                        service_map.insert(Value::String(key.into()), value.clone());
+                    }
+                }
                 if let Some(env) = &definition.environment {
                     service_map.insert(
                         Value::String("environment".into()),

@@ -1,0 +1,23 @@
+provider: github
+workflows:
+  ci:
+    github:
+      on:
+        push:
+          branches: [main]
+    jobs:
+      test:
+        image: ubuntu-latest
+        modules:
+          - go
+        inputs: ["**/*.go"]
+        steps:
+          - run: go test ./...
+      api:
+        image: ubuntu-latest
+        toolchains: [go]
+        modules:
+          - go: { path: api }
+        inputs: ["api/**/*.go"]
+        steps:
+          - run: cd api && go vet ./...

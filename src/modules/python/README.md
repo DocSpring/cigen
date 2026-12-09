@@ -16,17 +16,18 @@ jobs:
 
 ## Parameters
 
-| Parameter         | Default                                                                                                                         | Meaning                                                                                  |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| `version`         | what `.python-version` in `path` or the nearest folder above it says, else `requires-python` in `pyproject.toml`, else an error | a Python version (`3.12`, `3.12.8`) or a PEP 440 specifier (`>=3.12`)                    |
-| `package_manager` | `uv` with a `uv.lock` in `path`, else `pip` with a `requirements.txt`                                                           | `uv` or `pip`                                                                            |
-| `uv_version`      | `required-version` in the nearest `uv.toml` or `[tool.uv]`, else `latest`                                                       | the uv version (`0.13.13`, `0.13.x`, `>=0.13`, `latest`)                                 |
-| `install`         | `true`                                                                                                                          | install the dependencies: `uv sync --locked`, or `pip install -r` each of `requirements` |
-| `groups`          | `[]`                                                                                                                            | with uv, dependency groups to install too (`--group`), such as `[test]`                  |
-| `extras`          | `[]`                                                                                                                            | with uv, optional dependencies to install too (`--extra`)                                |
-| `requirements`    | `[requirements.txt]`                                                                                                            | with pip, the requirements files to install, relative to `path`                          |
-| `cache`           | `true`                                                                                                                          | cache the package manager's downloads                                                    |
-| `path`            | `.`                                                                                                                             | the directory holding `pyproject.toml` or the requirements files                         |
+| Parameter         | Default                                                                                                                         | Meaning                                                                                             |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| `version`         | what `.python-version` in `path` or the nearest folder above it says, else `requires-python` in `pyproject.toml`, else an error | a Python version (`3.12`, `3.12.8`) or a PEP 440 specifier (`>=3.12`)                               |
+| `package_manager` | `uv` with a `uv.lock` in `path`, else `pip` with a `requirements.txt`                                                           | `uv` or `pip`                                                                                       |
+| `uv_version`      | `required-version` in the nearest `uv.toml` or `[tool.uv]`, else `latest`                                                       | the uv version (`0.13.13`, `0.13.x`, `>=0.13`, `latest`)                                            |
+| `install`         | `true`                                                                                                                          | install the dependencies: `uv sync --locked`, or `pip install -r` each of `requirements`            |
+| `groups`          | `[]`                                                                                                                            | with uv, dependency groups to install too (`--group`), such as `[test]`                             |
+| `extras`          | `[]`                                                                                                                            | with uv, optional dependencies to install too (`--extra`)                                           |
+| `requirements`    | `[requirements.txt]`                                                                                                            | with pip, the requirements files to install, relative to `path`                                     |
+| `cache`           | `true`                                                                                                                          | cache the package manager's downloads                                                               |
+| `path`            | `.`                                                                                                                             | the directory holding `pyproject.toml` or the requirements files                                    |
+| `save_branch`     | the repository's default branch                                                                                                 | the only branch that saves the download cache; other branches restore it. `"*"`: every branch saves |
 
 - The version file is `.python-version` (its first line that isn't a comment) in `path`, else in the nearest folder
   above it, up to the root. An empty one is an error. Without one, `requires-python` in `path`'s `pyproject.toml`
@@ -62,10 +63,13 @@ jobs:
    `uv.lock` or the requirements files, falling back to the newest cache for the same Python.
 4. `uv sync --locked` (with `--group` and `--extra` for each of `groups` and `extras`), or
    `python -m pip install -r <file>` for each of `requirements`, after `cd <path> &&` when `path` isn't `.`.
-5. With uv and the cache, `uv cache prune --ci`, then `actions/cache/save`, when the restore missed, and only under a
-   trigger that runs its own ref's code (`push`, `pull_request`, `merge_group`, `workflow_dispatch`, `schedule`), as
-   the `ruby` module's gem cache does. setup-uv's and setup-python's own caches save under other triggers too, so the
-   module doesn't use them.
+5. With uv and the cache, `uv cache prune --ci`, then `actions/cache/save`, when the restore missed, only on a `push`,
+   `workflow_dispatch` or `schedule` run of `save_branch` (unset, the repository's default branch), or the `closed` run
+   of a pull request merged into it, as the `ruby` module's gem cache does. Open pull requests, merge groups and other
+   branches restore `save_branch`'s cache and save nothing, so they don't evict it from the repository's 10 GB cache.
+   `save_branch: "*"` (quoted) lets every branch save, pull requests and merge groups included, still never under
+   `pull_request_target`, `issue_comment` or `workflow_run`. setup-uv's and setup-python's own caches save on every ref
+   and under other triggers too, so the module doesn't use them.
 
 ## Inputs
 

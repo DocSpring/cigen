@@ -34,6 +34,7 @@ pub(super) fn ruby_on(params: &str, dir: &TempDir, image: &str) -> Result<Box<dy
             image,
             job: "test",
             hashed: false,
+            env: Vec::new(),
         },
     )
 }

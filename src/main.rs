@@ -113,6 +113,11 @@ enum Commands {
         #[command(flatten)]
         args: commands::AnalyzeArgs,
     },
+    /// Write a GitHub Actions run's jobs and steps as a Chrome trace, to see where its time went
+    Trace {
+        #[command(flatten)]
+        args: commands::TraceArgs,
+    },
 }
 
 impl Commands {
@@ -135,7 +140,8 @@ impl Commands {
             | Commands::Record { .. }
             | Commands::Flags { .. }
             | Commands::CheckToolchains { .. }
-            | Commands::GateCheck { .. } => OutputFormat::Text,
+            | Commands::GateCheck { .. }
+            | Commands::Trace { .. } => OutputFormat::Text,
         }
     }
 }
@@ -187,6 +193,7 @@ fn run(cli: Cli) -> Result<bool> {
         Some(Commands::Replay { args }) => commands::replay_command(args)?,
         Some(Commands::Validate { args }) => return commands::validate_command(args),
         Some(Commands::Analyze { args }) => return commands::analyze_command(args),
+        Some(Commands::Trace { args }) => commands::trace_command(args)?,
         Some(Commands::Unclaimed { args }) => return commands::unclaimed_command(args),
         Some(Commands::CheckToolchains { args }) => {
             return commands::check_toolchains_command(args);

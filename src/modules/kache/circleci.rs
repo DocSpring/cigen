@@ -51,6 +51,14 @@ pub(super) const CHECKSUMS: &[(&str, &[(&str, &str)])] = &[(
 )];
 
 impl Kache {
+    /// The branch whose store is restored: `main` unless set, since CircleCI has no value for
+    /// the default branch. kache refuses `"*"`.
+    fn branch(&self) -> &str {
+        self.save_branch
+            .circleci_branch()
+            .expect("kache refuses `save_branch: \"*\"`")
+    }
+
     pub(super) fn circleci(&self) -> Expansion {
         let prefix = format!("kache-v1-{{{{ arch }}}}-{}-{}-", self.job, self.version);
         Expansion {
@@ -58,7 +66,7 @@ impl Kache {
                 restore_cache(
                     "Restore the kache store",
                     // `~` can't be in a branch name, so no other branch's key starts with this.
-                    vec![format!("{prefix}{}~", self.save_branch)],
+                    vec![format!("{prefix}{}~", self.branch())],
                 ),
                 run("Set up kache", self.install_script()),
             ],
@@ -166,7 +174,7 @@ fi
   printf '%s\n' {lines} >> "$config"
   echo "export KACHE_CONFIG=\"$config\"" >> "$BASH_ENV"
 "#,
-            branch = self.save_branch,
+            branch = self.branch(),
         )
     }
 
@@ -182,7 +190,7 @@ if [ "${{CIRCLE_BRANCH:-}}" != "{branch}" ]; then
   mkdir -p "$HOME/.cache/kache"
 fi
 "#,
-            branch = self.save_branch
+            branch = self.branch()
         )
     }
 }

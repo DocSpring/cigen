@@ -22,6 +22,7 @@ pub mod schema;
 pub mod skip_flow;
 pub mod store;
 pub mod templates;
+pub mod trace;
 pub mod tree;
 pub mod unclaimed;
 pub mod untrusted_checkout;
