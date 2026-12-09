@@ -124,8 +124,8 @@ fn with_a_pass_store_the_planner_and_gate_use_it() {
     for expected in [
         "--store-url https://store.example/cigen",
         "--generation 3",
-        "--hash \"build=${{ steps.hashes.outputs.hash_build }}\"",
-        "--hash \"test=${{ steps.hashes.outputs.hash_test }}\"",
+        "--hash \"build=$CIGEN_PLANNED_0\"",
+        "--hash \"test=$CIGEN_PLANNED_1\"",
     ] {
         assert!(script.contains(expected), "{expected}: {script}");
     }

@@ -27,7 +27,7 @@ jobs:
         cigen hash \
           --job api \
           --base-dir . \
-          --modules-digest 204fcba998619e5f \
+          --modules-digest 4380e5c109fb9511 \
           --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json" \
           --output job_hash \
           --cache "${RUNNER_TEMP:-/tmp}/cigen/file-hashes.json"
@@ -68,7 +68,7 @@ jobs:
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
     - name: Expire earlier Go test results
       run: |
-        GOFLAGS= GOWORK=off go clean -testcache
+        GOFLAGS='' GOWORK=off go clean -testcache
       shell: bash
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
     - name: Download Go modules
@@ -121,7 +121,7 @@ jobs:
         cigen hash \
           --job test \
           --base-dir . \
-          --modules-digest fd406a823a99be4b \
+          --modules-digest bcc175eae7b21b7a \
           --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json" \
           --output job_hash \
           --cache "${RUNNER_TEMP:-/tmp}/cigen/file-hashes.json"
@@ -162,7 +162,7 @@ jobs:
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
     - name: Expire earlier Go test results
       run: |
-        GOFLAGS= GOWORK=off go clean -testcache
+        GOFLAGS='' GOWORK=off go clean -testcache
       shell: bash
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
     - name: Download Go modules

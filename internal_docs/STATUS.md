@@ -1976,6 +1976,19 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
   purpose), the workflows with actionlint and the scripts in `.github/` with `biome lint` (not `docs/` yet, which has
   lint errors of its own), and the docs build checks every link inside the built site, anchors
   included, with lychee offline; `scripts/tool` pins all three.
+- `tests/generated_workflows_lint.rs` (#584) lints every committed fixture's GitHub workflows with the actionlint,
+  ShellCheck and zizmor that `scripts/tool` pins (`scripts/tool path <tool>` prints a pinned tool's folder, so the
+  test puts ShellCheck on actionlint's `PATH`). actionlint fails on any finding but `unexpected key "command"` or
+  `"entrypoint"` for a services section (released actionlint 1.7.12 doesn't know them; rhysd/actionlint PR 645 is
+  merged, unreleased); zizmor fails on any `template-injection`, and its other findings, which judge a fixture's own
+  config (no `permissions:`, an image by tag), are left alone. Each fixture's workflows are copied into a repository of
+  their own, with a stand-in for any local reusable workflow they call that the fixture lacks. So a generated `run:`
+  takes every `${{ }}` value through its step's `env:`: the planner's queue run (`CIGEN_QUEUE_RUN`, with the passes
+  file under `$RUNNER_TEMP`) and each planned job's lookup or hash (`CIGEN_PLANNED_<n>`, by the job's place in the
+  plan), the services step's host and port (`CIGEN_HOST_<n>`, `CIGEN_PORT_<n>`) and the Playwright prune step's key
+  prefix (`CIGEN_DEBS_PREFIX`). The services and Ruby steps write `$GITHUB_ENV` and `$GITHUB_OUTPUT` once each, in a
+  `{ …; }` group; `shell_quote` uses double quotes, with `` ` ``, `$`, `"` and `\` escaped, for a value holding a
+  backtick or `$` (a plan reason naming a key).
 
 ## Known problems
 

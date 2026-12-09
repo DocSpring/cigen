@@ -149,6 +149,35 @@ pub fn decide_with_every_hit(
     planned: &BTreeMap<String, String>,
 ) -> (String, Vec<(String, String)>) {
     let (script, mut env) = step_script(workflow, "cigen_plan", "decide");
+    // Each planned job's lookup or hash, and the merge group run, reach the script through the
+    // step's `env` (#584): every lookup hits, and no merge group ran.
+    let step = workflow["jobs"]["cigen_plan"]["steps"]
+        .as_sequence()
+        .unwrap()
+        .iter()
+        .find(|step| step["id"].as_str() == Some("decide"))
+        .unwrap();
+    let lookup =
+        regex::Regex::new(r"^\$\{\{ steps\.lookup_[A-Za-z0-9_-]+\.outputs\.cache-hit \}\}$")
+            .unwrap();
+    for (name, value) in step["env"].as_mapping().into_iter().flatten() {
+        let (Some(name), Some(value)) = (name.as_str(), value.as_str()) else {
+            continue;
+        };
+        let filled = if lookup.is_match(value) {
+            Some("true".to_string())
+        } else if value == "${{ steps.cigen_queue.outputs.run_id }}" {
+            Some(String::new())
+        } else {
+            planned
+                .iter()
+                .find(|(id, _)| value == format!("${{{{ steps.hashes.outputs.hash_{id} }}}}"))
+                .map(|(_, hash)| hash.clone())
+        };
+        if let Some(filled) = filled {
+            env.push((name.to_string(), filled));
+        }
+    }
     // GitHub fills these from expressions.
     for (name, value) in [
         ("CIGEN_RUN_ATTEMPT", "1"),
@@ -157,14 +186,9 @@ pub fn decide_with_every_hit(
     ] {
         env.push((name.to_string(), value.to_string()));
     }
-    let lookup =
-        regex::Regex::new(r"\$\{\{ steps\.lookup_[A-Za-z0-9_-]+\.outputs\.cache-hit \}\}").unwrap();
-    let mut script = lookup
-        .replace_all(script, "true")
-        .replace("${{ runner.temp }}", "$RUNNER_TEMP")
-        .replace("${{ steps.cigen_queue.outputs.run_id }}", "");
-    for (id, hash) in planned {
-        script = script.replace(&format!("${{{{ steps.hashes.outputs.hash_{id} }}}}"), hash);
-    }
-    (script, env)
+    assert!(
+        !script.contains("${{"),
+        "the plan step pastes an expression: {script}"
+    );
+    (script.to_string(), env)
 }
