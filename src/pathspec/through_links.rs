@@ -20,9 +20,22 @@ use globset::GlobSet;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
-/// How many directory links one walk follows inside another before it stops: a loop of links
-/// is listed as the link instead.
+/// How many directory links one walk follows inside another before it stops and lists the
+/// link itself. A loop stops sooner, listing nothing: its target is already on the walk.
 const MOST_NESTED: usize = 16;
+
+/// What a glob reaches through links to directories.
+#[derive(Debug, Default)]
+pub struct Through {
+    /// The files it matches there, by their real paths
+    pub files: Vec<PathBuf>,
+    /// Each link whose text counts in the hash (#539), `/`-separated, with its text: one the
+    /// glob matched a file through, nested ones included, so adding, removing or retargeting it
+    /// moves the hash even when the files were listed by their real paths already; and one
+    /// that leaves the repository, when the glob's fixed folders reach inside it (`ext/**`),
+    /// so a retarget reruns the job though cigen can't see behind it
+    pub links: Vec<(String, String)>,
+}
 
 /// What `globs` (with `matcher`, the glob set for them) reach through the directory links among
 /// `entries` that `reaches` says they could reach inside, beside the `listed` files.
@@ -33,7 +46,7 @@ pub(super) fn reached(
     reaches: Reaches,
     entries: &Entries,
     listed: &[PathBuf],
-) -> Result<Vec<PathBuf>> {
+) -> Result<Through> {
     let listed: BTreeSet<&PathBuf> = listed.iter().collect();
     let candidates: Vec<PathBuf> = entries
         .links
@@ -42,25 +55,40 @@ pub(super) fn reached(
         .cloned()
         .collect();
     if candidates.is_empty() {
-        return Ok(Vec::new());
+        return Ok(Through::default());
     }
     // Where they lead: in a sparse checkout, the left-out ones' texts in one fetch.
     crate::tree::prefetch_links(base_dir, &candidates)?;
     let Some(tracked) = tracked(base_dir)? else {
-        return Ok(Vec::new());
+        return Ok(Through::default());
     };
-    let mut out = Vec::new();
+    let mut through = Through::default();
     let mut walk = Walk {
         base_dir,
         matcher,
         entries,
         tracked: &tracked,
-        out: &mut out,
+        out: &mut through,
+        on_walk: Vec::new(),
     };
     for link in &candidates {
         walk.link(link, &super::slash(link), 0)?;
+        if names_inside(globs, link) && walk.leaves_repository(link) {
+            walk.count_text(link)?;
+        }
     }
-    Ok(out)
+    through.files.sort();
+    through.files.dedup();
+    through.links.sort();
+    through.links.dedup();
+    Ok(through)
+}
+
+/// Whether the glob starts with the link's own folders (`ext/**`, `ext/*.yml`), so it names
+/// what's inside the link, not just might reach it (`**/*.yml`).
+fn names_inside(globs: &[String; 2], link: &Path) -> bool {
+    let glob = globs[0].trim_start_matches("./");
+    glob.starts_with(&format!("{}/", super::slash(link)))
 }
 
 /// Every tracked file and link of the project, `/`-separated and sorted, from the listing.
@@ -83,7 +111,9 @@ struct Walk<'a> {
     matcher: &'a GlobSet,
     entries: &'a Entries,
     tracked: &'a [String],
-    out: &'a mut Vec<PathBuf>,
+    out: &'a mut Through,
+    /// The targets of the links the walk is inside, to stop at a loop
+    on_walk: Vec<String>,
 }
 
 impl Walk<'_> {
@@ -96,14 +126,20 @@ impl Walk<'_> {
                 .target(link)
                 .is_some_and(|target| self.in_submodule(&target))
             {
-                self.out.push(link.to_path_buf());
+                self.out.files.push(link.to_path_buf());
             }
             return Ok(());
         };
-        if depth >= MOST_NESTED {
-            self.out.push(link.to_path_buf());
+        // A loop of links (biome's `node_modules` fixtures): what's there is walked already.
+        if self.on_walk.contains(&target) {
             return Ok(());
         }
+        if depth >= MOST_NESTED {
+            self.out.files.push(link.to_path_buf());
+            return Ok(());
+        }
+        let found = self.out.files.len();
+        self.on_walk.push(target.clone());
         let prefix = if target.is_empty() {
             String::new()
         } else {
@@ -123,10 +159,46 @@ impl Walk<'_> {
             if self.entries.links.contains(&path) && self.directory(&path).is_some() {
                 self.link(&path, &name, depth + 1)?;
             } else if self.matcher.is_match(&name) {
-                self.out.push(path);
+                self.out.files.push(path);
             }
         }
+        self.on_walk.pop();
+        // The glob matched something through this link: its text counts.
+        if self.out.files.len() > found {
+            self.count_text(link)?;
+        }
         Ok(())
+    }
+
+    fn count_text(&mut self, link: &Path) -> Result<()> {
+        if let Some(text) = crate::tree::link_text(self.base_dir, link)? {
+            let text = text.to_string_lossy().replace('\\', "/");
+            self.out.links.push((super::slash(link), text));
+        }
+        Ok(())
+    }
+
+    /// Whether `link` leads out of the repository: an absolute text, or one whose `..` climb
+    /// above the project, read lexically from its text (on disk, or from git).
+    fn leaves_repository(&self, link: &Path) -> bool {
+        let Ok(Some(text)) = crate::tree::link_text(self.base_dir, link) else {
+            return false;
+        };
+        if text.is_absolute() {
+            return true;
+        }
+        let mut depth = link.components().count().saturating_sub(1) as isize;
+        for part in text.components() {
+            match part {
+                std::path::Component::ParentDir => depth -= 1,
+                std::path::Component::Normal(_) => depth += 1,
+                _ => {}
+            }
+            if depth < 0 {
+                return true;
+            }
+        }
+        false
     }
 
     /// The directory `link` leads to, relative to the project and `/`-separated ("" for the

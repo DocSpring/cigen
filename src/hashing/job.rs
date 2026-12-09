@@ -101,6 +101,10 @@ pub struct PatternFiles {
     /// `submodules` (#346)
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub excluded: Vec<ExcludedFiles>,
+    /// The links to directories whose text counts with the files (#539), each as
+    /// `<link> -> <text>`, sorted
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub links: Vec<String>,
 }
 
 /// An exclude and what it removed from a pattern's files.
