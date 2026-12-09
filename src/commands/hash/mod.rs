@@ -193,6 +193,41 @@ pub fn lockfile_notes(
     Ok(cigen::modules::missing_lockfiles(&config, job_id, &root).unwrap_or_default())
 }
 
+/// The jobs that always run and make planned job `job_id` run on every commit, though it takes
+/// nothing from them (`cigen::planning::forced_needs`). Empty when the config's workflows don't
+/// load: hashing has said so already.
+pub fn forced_by(base_dir: &Path, config: Option<&Path>, job_id: &str) -> Result<Vec<String>> {
+    let root = canonicalize_path(base_dir)?;
+    let config_path = match config {
+        Some(path) => resolve_path(&root, path),
+        None => cigen::config::find(base_dir)?,
+    };
+    let config = cigen::config::load_for_hashing(&config_path, &root)?;
+    let file = config_path
+        .strip_prefix(&root)
+        .map(|path| path.to_string_lossy().replace('\\', "/"))
+        .unwrap_or_else(|_| ".cigen".to_string());
+    Ok(cigen::planning::forced_needs::forced_by(&config, &file, &root, job_id).unwrap_or_default())
+}
+
+/// Why a planned job runs on every commit all the same: jobs that always run need it.
+pub fn forced_note(job: &str, forced_by: &[String]) -> String {
+    if forced_by.is_empty() {
+        return String::new();
+    }
+    let (runs, needs) = if forced_by.len() == 1 {
+        ("runs", "needs")
+    } else {
+        ("run", "need")
+    };
+    format!(
+        "\nPlanned, but it runs on every commit: {} always {runs} and {needs} `{job}` without taking \
+         anything from it, and the planner runs every job a running job needs. `cigen validate` says \
+         what to change.\n",
+        cigen::planning::forced_needs::and_list(forced_by),
+    )
+}
+
 pub(super) fn file_hasher(base_dir: &Path, cache: Option<&Path>) -> Result<FileHasher> {
     let cache = cache
         .map(|path| HashCache::load(&resolve_path(base_dir, path), base_dir))

@@ -15,6 +15,11 @@ pub(super) struct NeedsRead {
 }
 
 impl NeedsRead {
+    /// Whether it reads every need (`needs.*`, `needs[expr]`, `toJSON(needs)`), naming none.
+    pub fn reads_every_need(&self) -> bool {
+        self.target.is_none()
+    }
+
     /// Whether it may read the job known by any of `names` (GitHub ids ignore case).
     pub fn reads_any(&self, names: &[&str]) -> bool {
         self.target

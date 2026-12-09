@@ -1072,6 +1072,25 @@ hands nothing on, so a job after it skips when the jobs before the approval can.
 A job with [`always_run: true`](/docs/jobs/#always_run) and `inputs` doesn't count either: it runs on every commit,
 but it still has a hash, and what it makes is assumed to follow from it, as for any job that runs.
 
+## Jobs that make planned jobs run
+
+The other way round, a job that always runs under the planner (no `inputs`, an `if:` of its own such as `always()`, a
+Windows runner: `cigen plan` says why) makes every planned job it `needs` run with it, since it may use what they made.
+A required gate kept from before the conversion, which `needs` every job and checks their results
+(`re-actors/alls-green` over `toJSON(needs)`), turns all skipping off without failing anything. `cigen validate`
+warns about each such job, naming the planned jobs it makes run and taking out those it reads outputs from or downloads
+artifacts of (code `needs_force_runs` in `--format json`) (unreleased, on main):
+
+```text
+warning: job `required` runs on every commit (its `if` calls `failure()`, `always()` or `cancelled()`, so it decides itself when it runs) and `needs` `build` and `test`, so they run on every commit too and never skip: the planner runs every job a running job needs. `required` reads every need's results and outputs (`toJSON(needs)`, `needs.*`), so `after` can't hold `build` and `test`: if it only checks that they passed, as a required gate with `re-actors/alls-green` does, drop `required` and make `cigen_gate` the required check, which fails when a job failed or didn't run when it should have.
+```
+
+A job that takes nothing from them is told to list them in its [`after`](/docs/jobs/#after) instead: GitHub still waits
+for them, and the planner may skip them while it runs. A gate that reads every need's results can't have them in
+`after`, which refuses that read, so drop it and [require `cigen_gate`](#the-planner) in its place. `cigen explain` on
+a planned job names the jobs that make it run on every commit. A job that runs only when something failed (`failure()`)
+makes nothing run on a green run, and gets no warning.
+
 ## Jobs that can never skip
 
 Some jobs have `inputs` but never skip. cigen gives no skip flow to a job with a step in a directory it can't place, or
