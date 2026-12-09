@@ -11,8 +11,9 @@
   too or moved before it, and every step after one whose text names `$GITHUB_ENV`, `$GITHUB_PATH`, `$BASH_ENV` or a
   workflow command is refused unless vouched for too. A later `uses:` step (an action, local or `docker://`) or
   `- modules:` step can't hold a vouch and may run a program the vouched step replaced, so it makes the job run until
-  it moves before the vouched step. A vouched step in a command counts before every step of the job, whatever the
-  order. The key never reaches the generated workflow.
+  it moves before the vouched step, and so does a step a module adds at the end of the job that runs in its shell
+  (kache's `Stop kache` on CircleCI), which can't move. A vouched step in a command counts before every step of the
+  job, whatever the order. The key never reaches the generated workflow.
 
 ### Commands
 

@@ -27,6 +27,7 @@ pub const SPEC: ModuleSpec = ModuleSpec {
     family: "go",
     providers: &["github"],
     requires: &[],
+    ends_with_shell: &[],
     parameters: &[
         Parameter {
             name: "version",

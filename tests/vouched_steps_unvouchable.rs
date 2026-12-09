@@ -187,3 +187,60 @@ fn an_action_after_a_commands_unread_vouched_step_makes_the_job_run() {
     let why = never_skips(&text).unwrap_or_else(|| panic!("false skip: {text}"));
     assert!(why.contains(REPLACED), "{why}");
 }
+
+/// A CircleCI job `test` with the rust and kache modules and `steps`.
+fn kache_config(steps: &[String]) -> String {
+    format!(
+        "provider: circleci\nworkflows:\n  ci:\n    jobs:\n      test:\n        image: cimg/rust:1.85.0\n        \
+         env:\n          TOOLS: tools/bin\n        modules: [rust, kache]\n        inputs: ['src/**']\n        \
+         steps:\n{}",
+        steps.concat()
+    )
+}
+
+#[test]
+fn a_shell_step_a_module_adds_at_the_end_follows_every_vouched_step() {
+    // Coordinator's ruling on round 4: kache's `Stop kache` runs `rm` and `mkdir` by name in the
+    // job's shell at its end, where `PATH` may lead into the project after an unread vouched
+    // step, and it can't move. `save_cache` runs nothing in the shell, so it isn't named.
+    let text = kache_config(&[vouched()]);
+    let repo = repo(&text);
+    repo.write("Cargo.toml", "[package]\nname = \"fixture\"\n")
+        .write("Cargo.lock", "version = 4\n")
+        .write("rust-toolchain.toml", "[toolchain]\nchannel = \"1.85.0\"\n");
+    repo.commit("rust");
+    let named =
+        "step `Stop kache`, which a module adds at the end of the job, runs after vouched step";
+    let validate = run(&repo, &["validate", "--format", "json"]);
+    let report: serde_json::Value = serde_json::from_slice(&validate.stdout).unwrap();
+    let warnings = report["warnings"].to_string();
+    assert!(warnings.contains("job_never_skips"), "{report}");
+    assert!(warnings.contains(named), "{report}");
+    assert!(
+        warnings.contains("rewrite the vouched step so cigen reads all of it"),
+        "{report}"
+    );
+    assert!(!warnings.contains("`Save the kache store`"), "{report}");
+    let generate = run(&repo, &["generate"]);
+    assert!(generate.status.success(), "{generate:?}");
+    let stdout = String::from_utf8_lossy(&generate.stdout);
+    assert!(
+        stdout.contains(&format!("Note: in job `test`, {named}")),
+        "{stdout}"
+    );
+    let stderr = String::from_utf8_lossy(&generate.stderr);
+    assert!(
+        stderr.contains("job `test` always runs: its steps hold step `Stop kache`"),
+        "{stderr}"
+    );
+    // Without the vouched step the job can skip.
+    let plain = text.replace(&vouched(), "          - run: echo done\n");
+    repo.write(".cigen/config.yml", &plain);
+    repo.commit("no vouch");
+    let validate = run(&repo, &["validate", "--format", "json"]);
+    let report: serde_json::Value = serde_json::from_slice(&validate.stdout).unwrap();
+    assert!(
+        !report["warnings"].to_string().contains("job_never_skips"),
+        "{report}"
+    );
+}

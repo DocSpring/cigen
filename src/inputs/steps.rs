@@ -239,7 +239,7 @@ impl<'a> Walk<'a> {
             .map(|(_, step)| step)
             .collect();
         let own = serde_json::to_value(own)?;
-        self.own_steps(job, &starts)?;
+        self.own_steps(config, job, &starts)?;
         // Every step that may call a command: the job's own and the other commands'.
         let mut calls = vec![own];
         for name in commands {
@@ -260,7 +260,7 @@ impl<'a> Walk<'a> {
             };
             self.unread_vouch = Some(index);
             self.rereading = true;
-            self.own_steps(job, &starts)?;
+            self.own_steps(config, job, &starts)?;
             self.commands(config, commands, &calls, &starts)?;
             self.rereading = false;
         }

@@ -126,6 +126,14 @@ pub fn expand_jobs(config: &mut CigenConfig, provider: &str, project_root: &Path
                 services: added,
                 github_job,
             } = expand_for(module.as_ref(), provider, job).with_context(|| context(&id, &name))?;
+            debug_assert_eq!(
+                shell_steps(&steps_after),
+                (super::spec(&name)?.ends_with_shell.iter())
+                    .filter(|(at, _)| *at == provider)
+                    .map(|(_, step)| *step)
+                    .collect::<Vec<_>>(),
+                "module `{name}`'s `ends_with_shell` for {provider}"
+            );
             let place = places.get(name.as_str()).copied();
             placed.entry(place).or_default().extend(steps_before);
             after.splice(0..0, steps_after);
@@ -251,3 +259,13 @@ fn digest(entries: &[(String, String)]) -> String {
 
 #[cfg(test)]
 mod tests;
+
+/// The names of the `run:` steps among `steps`, which run in the job's shell.
+fn shell_steps(steps: &[Step]) -> Vec<&str> {
+    (steps.iter())
+        .filter_map(|step| match step {
+            Step::Run(run) => Some(run.name.as_deref().unwrap_or_default()),
+            _ => None,
+        })
+        .collect()
+}

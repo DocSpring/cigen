@@ -49,6 +49,13 @@ pub fn later(config: &CigenConfig) -> Vec<String> {
 
 /// Why `step` is refused after the vouched step `vouched`.
 pub fn after(step: &str, vouched: &str) -> String {
+    if step.ends_with(AT_END) {
+        return format!(
+            "step {step}, runs after vouched step {vouched}, which may have replaced programs it runs: it \
+             can't move and a vouch can't go on it, so rewrite the vouched step so cigen reads all of it, and \
+             drop the vouch"
+        );
+    }
     if unvouchable(step) {
         return format!(
             "step {step} runs after vouched step {vouched}, {UNVOUCHABLE}: move it before the vouched step"
@@ -64,10 +71,18 @@ pub fn after(step: &str, vouched: &str) -> String {
 const UNVOUCHABLE: &str =
     "which may have replaced programs it runs (a vouch can't go on a `uses:` or `- modules:` step)";
 
+/// How a step a module adds at the end of the job is labelled in `later`.
+const AT_END: &str = ", which a module adds at the end of the job";
+
+/// The label of `name`, a step a module adds at the end of the job, in `later`.
+pub(crate) fn at_end(name: &str) -> String {
+    format!("`{name}`{AT_END}")
+}
+
 /// Whether the later step labelled `step` is a `uses:` or `- modules:` step, which can't hold a
 /// vouch (`steps::unvouchable`).
 fn unvouchable(step: &str) -> bool {
-    step.starts_with("`uses: ") || step.starts_with("`- modules:")
+    step.starts_with("`uses: ") || step.starts_with("`- modules:") || step.ends_with(AT_END)
 }
 
 /// What the vouch for `entry` in `job_id` did.
@@ -100,10 +115,16 @@ pub fn message(job_id: &str, entry: &Vouched) -> String {
             "a vouch covers its own step, not what it leaves behind, so the job always runs for the later \
              steps {} until each is vouched too or moved before it{}",
             steps.join(", "),
-            if steps.iter().any(|step| unvouchable(step)) {
-                " (a `uses:` or `- modules:` step can only move)"
-            } else {
-                ""
+            match (
+                steps.iter().any(|step| step.ends_with(AT_END)),
+                steps.iter().any(|step| unvouchable(step)),
+            ) {
+                (true, _) => {
+                    " (a step a module adds at the end of the job can't move: rewrite the vouched step so cigen \
+                     reads all of it; a `uses:` or `- modules:` step can only move)"
+                }
+                (false, true) => " (a `uses:` or `- modules:` step can only move)",
+                (false, false) => "",
             }
         ));
     }

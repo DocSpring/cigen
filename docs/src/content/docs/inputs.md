@@ -786,7 +786,10 @@ every command you know, and list any project file it reaches without naming it i
   whatever their order: each of them that runs anything needs a vouch too. A later `uses:` step (an action, local
   `./…` or `docker://`) or `- modules:` step makes the job run too (unreleased, on main): it may run a program the
   vouched step replaced, as an action running `go` does, and it can't hold a vouch, so move it before the vouched
-  step. The steps modules add without a `- modules:` step run before the job's own, so before any vouched step.
+  step. The steps modules add without a `- modules:` step run before the job's own, so before any vouched step. A
+  step a module adds at the end of the job that runs in its shell (kache's `Stop kache` on CircleCI) makes the job run
+  after any vouched step cigen couldn't read (unreleased, on main): it can't move, so rewrite the vouched step so cigen
+  reads all of it. A `save_cache` step runs nothing in the shell, so it may follow.
 - Only a `run:` step may hold `vouch`, next to `run:` (not inside its mapping). On a `uses:` step, a step that calls a
   command, a cache step or a `- modules:` step it's an error, as is a `vouch` anywhere inside a step (a `uses:` step's
   `with:`, an `env:`), a misspelt key such as `vouches:`, and a reason that's empty or isn't text. The key never

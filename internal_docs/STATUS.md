@@ -2168,8 +2168,12 @@ What the code does today, checked against the code in December 2026. Where cigen
    noted in `later` as "move it before the vouched step" (`steps/unvouchable.rs`). The walk reads the job's own steps
    one by one in order (`Walk::own_steps`): with modules expanded (generation), a step a `- modules:` step placed
    (`Job::placed_module_steps`) counts the same; the steps modules add before the job's own run before any vouched
-   step, and those they add after it (CircleCI's `save_cache`, kache's `Stop kache`, `|| true` on its program, else
-   `rm`/`mkdir`) are left alone. Only the top-level mapping of a step vouches
+   step. Of those they add at the end, each that runs in the job's shell (kache's `Stop kache` on CircleCI, which runs
+   `rm` and `mkdir` by name) makes the job run after an unread vouched step, named in `later` with "rewrite the vouched
+   step so cigen reads all of it, and drop the vouch", since it can't move (`Walk::module_end_steps`). Before modules
+   expand, they come from each module's `ModuleSpec::ends_with_shell` for the config's providers, which `expand_jobs`
+   checks against the steps the module adds (a `debug_assert`); after, from the job's steps. CircleCI's `save_cache`
+   runs nothing in the shell and is left alone. Only the top-level mapping of a step vouches
    (`Walk::depth`). `config/vouch.rs` refuses `vouch`
    on a `uses:`, command call, cache or `- modules:` step, inside `run:`'s mapping or anywhere else inside a step (a
    `with:`, an `env:`, a call's parameters), a misspelt key beside `run:` (`vouches`, `vouched`), or an empty or
