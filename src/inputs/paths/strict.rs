@@ -28,6 +28,7 @@ mod restored;
 mod subshell;
 mod system;
 mod targets;
+mod unmodelled;
 mod unwrap;
 mod vouched;
 mod why;

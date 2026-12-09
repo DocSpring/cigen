@@ -2162,6 +2162,13 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
    its command pushes (`Carried::climbs`; a piped command's and a compound's are moved to the command that stays,
    `climbs_to`), and `steps/follow.rs` refuses the step when it leaves the project from a place that command runs in.
    A climb in a function, or in nested text (`sh -c`, `$(…)`) whose moves change directory, is refused where it stands.
+   Every program the reader doesn't model as a writer is held to the same rule for each path it names (#564,
+   `strict/unmodelled.rs`): an operand, or the value of `--opt=value` or `KEY=value`, that climbs out goes to the step
+   walk, and an absolute or home one is checked by `outside_write`. Left out are the programs `writers` and `written`
+   read themselves (copies, links, moves, archives, compressors, downloads, `tee`, `dd`, `sed`), those that only read,
+   print, test or move (`unmodelled::READS_ONLY`), shells running a script, a word with `:` (`-v /src:/src`), and a
+   device (`/dev/zero`; `/dev/shm` counts). A path cigen can't name (`"$OUT"`) is left to the rules for values
+   (`tests/unmodelled_writes.rs`).
    A symbolic link's text is placed from the link's directory, or from both readings of a destination that may be a
    directory (`strict/writers/links.rs`); `ln -r` and hard links read theirs from the command's directory. Each placed
    text (`a/b/up/../outdir`) goes to the step walk's "`..` after a symbolic link" check with the step's words

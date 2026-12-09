@@ -110,9 +110,7 @@ impl Parser<'_> {
         // A copy, link, move or extracted archive outside the project writes what cigen didn't
         // see where a program may run or read it in a later step. A download writes no project
         // file, and git, `find` and the rest write in the project.
-        let copies = WRITERS.contains(&name)
-            || COMPRESSORS.contains(&name)
-            || matches!(name, "tar" | "bsdtar" | "gtar");
+        let copies = copies(name);
         let paths = super::carried::targets::paths(name, args);
         // A symbolic link's text is read where the link lives (#551).
         let texts: Vec<String> = args.iter().map(|word| word.text.clone()).collect();
@@ -162,6 +160,9 @@ impl Parser<'_> {
         // may have been defined in a branch not taken or a subshell, or unset. Its body is read
         // already, and the program's rules apply as well.
         self.record_writer(program, given, at, true)?;
+        // Any other program may write what it names (#564).
+        let modelled = copies(program) || matches!(program, "tee" | "dd" | "curl" | "wget" | "sed");
+        self.record_unmodelled(program, given, modelled, at)?;
         self.record_wrapped(program, given, at)?;
         if program != name {
             self.check_after_write(program, at)?;
@@ -187,6 +188,13 @@ impl Parser<'_> {
             None => Ok(()),
         }
     }
+}
+
+/// Whether `name` copies, links, moves or extracts files, whose targets `record_writer` reads.
+fn copies(name: &str) -> bool {
+    WRITERS.contains(&name)
+        || COMPRESSORS.contains(&name)
+        || matches!(name, "tar" | "bsdtar" | "gtar")
 }
 
 /// The letters of a cluster of short options (`-Ei` holds `E` and `i`).
