@@ -1193,7 +1193,10 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
     - A job with steps may have in `github:` only the job keys GitHub's workflow syntax reference lists for one
       (`STEPS_JOB_KEYS` in `src/schema/github_job.rs`); any other is `unknown_github_job_key` (#536), since GitHub
       would refuse the whole file. A cigen key there (`checkout`, `inputs`, `image` and the rest) is told to move out,
-      and `with` or `secrets` that only a reusable-workflow caller takes (`tests/github_job_keys.rs`).
+      and `with` or `secrets` that only a reusable-workflow caller takes (`tests/github_job_keys.rs`). A
+      `github: { needs }` entry starting with `cigen_` (a job cigen adds: the gate, which needs every job, the planner,
+      the install job) is `unknown_need` (`github_job::generated_needs`, #578, `tests/github_needs_generated.rs`), as
+      the job-level `needs` refuses it; a CircleCI job block's `requires` is refused already (`job_keys.rs`).
     - A container job's `github: { container }` keys other than `image` are merged into the container `image:` gives
       (`job/container.rs`), with or without a `runs-on` of the job's own; a different `image` there is a config error.
     - GitHub's step groups (`parallel:`, `wait:`, `wait-all:`, `cancel:`) pass through, and `background` is a step key.
