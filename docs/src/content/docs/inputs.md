@@ -120,10 +120,15 @@ A misspelled input leaves the file the job reads out of its hash, so the job ski
 `cigen validate` warns about an include that matches no file git tracks (unreleased, on main), code
 `input_matches_nothing`: a path, naming a tracked file of the same name when there is one (`/lit-localize.json` when git
 has `web/lit-localize.json`), and a glob only when its fixed folder doesn't exist (`web/src/locales/**` with no
-`web/src/locales/`). A glob such as `**/*.snap` may be meant for files added later, and a file git doesn't track yet but
-doesn't ignore is about to be added, so neither is warned about. An ignored file, a stale local copy or build output,
-doesn't count: CI's checkout never has it.
+`web/src/locales/`). A file git doesn't track yet but doesn't ignore is about to be added, so it isn't warned about. An
+ignored file, a stale local copy or build output, doesn't count: CI's checkout never has it.
 `cigen validate --strict` fails on any warning, for CI.
+
+A glob whose folder exists but that matches no file git tracks, such as `**/*.snap` before the first snapshot, may be
+meant for files added later. It gets a note instead (unreleased, on main), code `input_glob_matches_nothing`, which
+`cigen validate` lists and `cigen generate` prints. It names the job and the input, and asks you to check the path and
+any symbolic link on the way if the glob should match. `--strict` doesn't fail on it, and a glob that matches files git
+doesn't track yet but doesn't ignore gets none.
 
 ## Excludes
 

@@ -24,7 +24,7 @@ pub struct ValidateArgs {
     #[arg(long, value_enum, default_value_t = OutputFormat::Text)]
     pub format: OutputFormat,
 
-    /// Fail when there's a warning, too: an input that matches no file, say
+    /// Fail when there's a warning, too: a misspelled input path, say (not a glob that matches nothing yet)
     #[arg(long)]
     pub strict: bool,
 }
@@ -141,14 +141,7 @@ pub fn validate_command(args: ValidateArgs) -> Result<bool> {
                             message,
                         }),
                 )
-                .chain(
-                    cigen::config::unmatched_inputs::warnings(config, root)
-                        .into_iter()
-                        .map(|message| cigen::report::Warning {
-                            code: cigen::config::unmatched_inputs::CODE.to_string(),
-                            message,
-                        }),
-                )
+                .chain(unmatched_inputs(config, root))
                 .chain(
                     cigen::config::template_excludes::warnings(config, root)
                         .into_iter()
@@ -179,8 +172,13 @@ pub fn validate_command(args: ValidateArgs) -> Result<bool> {
         warnings.push(hint);
     }
     let result = result.map(|(_, config, _)| (config.jobs.len(), config.workflows.len()));
-    // `--strict` fails a config that loads but has a warning.
-    let strict_failure = args.strict && result.is_ok() && !warnings.is_empty();
+    // `--strict` fails a config that loads but has a warning; a glob that matches nothing yet
+    // may be meant for files added later (#519).
+    let failing = warnings
+        .iter()
+        .filter(|warning| warning.code != cigen::config::unmatched_inputs::GLOB_CODE)
+        .count();
+    let strict_failure = args.strict && result.is_ok() && failing > 0;
     match args.format {
         OutputFormat::Json => {
             let none = ConfigErrors(Vec::new());
@@ -205,10 +203,7 @@ pub fn validate_command(args: ValidateArgs) -> Result<bool> {
                 eprintln!("warning: {}", warning.message);
             }
             if strict_failure {
-                eprintln!(
-                    "error: {} warning(s), and --strict fails on any warning",
-                    warnings.len()
-                );
+                eprintln!("error: {failing} warning(s), and --strict fails on any warning");
             }
             Ok(!strict_failure)
         }
@@ -242,3 +237,21 @@ fn base_dir_hint(
 
 /// The hint's code, stable for `--format json`.
 const BASE_DIR_HINT: &str = "validate_base_dir";
+
+/// The includes that match nothing: warnings, then the notes about globs that match nothing yet.
+fn unmatched_inputs(
+    config: &cigen::schema::CigenConfig,
+    root: &Path,
+) -> Vec<cigen::report::Warning> {
+    use cigen::config::unmatched_inputs::{CODE, GLOB_CODE, check};
+    let found = check(config, root);
+    let warnings = found.warnings.into_iter().map(|message| (CODE, message));
+    let notes = found.notes.into_iter().map(|message| (GLOB_CODE, message));
+    warnings
+        .chain(notes)
+        .map(|(code, message)| cigen::report::Warning {
+            code: code.to_string(),
+            message,
+        })
+        .collect()
+}

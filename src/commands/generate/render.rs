@@ -114,6 +114,15 @@ pub(super) fn render(
             format!("warning: {warning}"),
         );
     }
+    // A glob that matches nothing yet (#519): only noted, since it may be meant for files added
+    // later. `validate` lists the misspellings too.
+    for note in cigen::config::unmatched_inputs::check(&config, &root).notes {
+        cigen::report::warn(
+            cigen::config::unmatched_inputs::GLOB_CODE,
+            note.clone(),
+            format!("warning: {note}"),
+        );
+    }
     for warning in config.circleci_runs_on_warnings() {
         cigen::report::warn(
             CIRCLECI_RUNS_ON,

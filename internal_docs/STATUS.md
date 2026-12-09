@@ -31,7 +31,12 @@ What the code does today, checked against the code in December 2026. Where cigen
   `tests/validate_unmatched_inputs.rs`): a path, with a tracked file of the same name (`**/<name>`) as "did you mean",
   and a glob only when its fixed folder doesn't exist; a file or folder git doesn't track yet but doesn't
   ignore isn't warned about (`cigen::tree`), and an ignored one doesn't count; only
-  `validate` lists it; `--strict` fails a config that loads with any warning (`valid: false`); `--format json` prints
+  `validate` lists it. A glob whose folder exists and that matches nothing gets a note instead
+  (`input_glob_matches_nothing`, #519, naming the job and the input; none when it matches untracked, unignored files,
+  `pathspec::matches_untracked`), which `validate` lists and `generate` prints;
+  the patterns that match nothing come from the listing loading the config made, in one pass
+  (`CaseCheck::matches_nothing`, `pathspec/case/empty.rs`), and only those are listed again. `--strict` fails a config
+  that loads with any warning but that note (`valid: false`); `--format json` prints
   `{valid, config, errors: [{code, file, line, path, message, suggestion}]}` on stdout. Every command prints config errors
   the same way (`src/commands/report.rs`); one run with `--format json` (`generate --format json` included) prints a
   failure as `{errors: [...]}` on stdout instead, each with a stable code (`src/config/code.rs`, names pinned by a
