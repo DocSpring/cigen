@@ -64,6 +64,7 @@ fn refused_line(why: Why) -> (bool, &'static str) {
         Why::Character => (false, "echo a#b"),
         Why::GitCluster => (false, "git clone -qc x=y repo"),
         Why::AfterCopy => (false, "cp a b; cargo test"),
+        Why::AfterHooksInstalled => (false, "git commit -m x"),
         Why::AfterWrite => (false, "echo x > a.sh; cargo test"),
         // After a step that wrote `curl -o "$OUT"` (`moves`).
         Why::AfterUnnamedStep => (false, "cargo test"),
@@ -152,6 +153,7 @@ fn moves(why: Why, line: &str, windows: bool) -> Vec<Move> {
         carried.restored.push("/tmp/d".to_string());
     }
     carried.unnamed = matches!(why, Why::AfterUnnamedStep);
+    carried.hooks = matches!(why, Why::AfterHooksInstalled);
     super::super::strict_moves_after(line, windows, &Rules::default(), &mut carried)
 }
 

@@ -62,6 +62,12 @@ impl Why {
                  runs in the job's `inputs` (cigen hashes only the script's text): cigen can't tell what a program \
                  runs from what it brings in, as in `bash ci/step.sh`."
             }
+            Why::AfterHooksInstalled => {
+                "Run the git command before the hooks are installed, or in a step that installs none (`npm ci \
+                 --ignore-scripts`), or skip them with `git commit --no-verify` where the hooks don't matter, or put \
+                 the hook files in the job's `inputs` and move both into a script file the step names, as in \
+                 `bash ci/step.sh`."
+            }
             Why::AfterInline => {
                 "Put the `sed`, `awk` or one-line program in a step of its own after the others, or move it into \
                  a script file the step names, with the files it reads in the job's `inputs`: it can write a file a \

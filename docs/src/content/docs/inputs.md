@@ -414,7 +414,11 @@ file an inline `python -c` or `awk` program opens), list it.
   The same keys are checked in `git clone -c` and `--config`, and a `--template` (clone, init) or `--upload-pack` is
   refused. Only git subcommands that run nothing they're given are read: `difftool`, `filter-branch`, an alias and any
   subcommand not on cigen's list make the job always run, as do `rebase -x`, `bisect run`, `grep -O`,
-  `archive --exec`, `push --receive-pack` and `submodule foreach`. git takes a long option abbreviated, so `--templ=`
+  `archive --exec`, `push --receive-pack` and `submodule foreach`. After a command that may install git hooks
+  (`pre-commit install`, `husky`, `lefthook install`, `simple-git-hooks`, or `npm`, `pnpm`, `yarn` or `bun` installing
+  packages, whose lifecycle scripts may run husky, unless `--ignore-scripts`), a git command that runs hooks (`commit`,
+  `push`, `merge`, `pull`, `checkout`, `switch`, `rebase` and the rest), in that step or a later one, makes the job
+  always run (unreleased, on main). git takes a long option abbreviated, so `--templ=`
   counts as `--template`, `ls-remote --exec` as `--upload-pack`, and each `git config` option is read against git's own
   list with the value it takes (`--comm get` is `--comment get`): one not on it is refused (unreleased, on main). A
   write while a command sent to the background may still run is refused (add `wait` first) unless it's to a log or
