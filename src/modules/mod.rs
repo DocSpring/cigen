@@ -31,7 +31,7 @@ mod versions;
 pub use env::{job_env, resolved_env};
 pub use expand::{JobModules, expand_jobs, for_job, missing_lockfiles};
 pub use problem::Problem;
-pub use service::{Credentials, Service, add_to_job, service_id};
+pub use service::{Credentials, Service, ServiceCommand, add_to_job, service_id};
 
 use crate::schema::{ModuleUse, Step};
 use anyhow::{Context as _, Result, bail};

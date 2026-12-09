@@ -101,7 +101,7 @@ what GitHub would do with it.
   default 360-minute job timeout isn't modelled: a time-out where neither the step nor its job sets `timeout-minutes`
   is an error. Nothing is timed: mockci never stops a slow step.
 - **Service containers** (`src/services.rs`): a job's `services` are parsed strictly (each needs an `image`; `ports`
-  must be ports), and no container starts. Steps get the `job` context GitHub would: `job.container.id` only in a
+  must be ports; `command` and `entrypoint` must be strings), and no container starts. Steps get the `job` context GitHub would: `job.container.id` only in a
   container job, and `job.services.<id>.ports` mapping each published container port to its host port (the one given
   in `5432:5432`, else the next free port from 32768, as Docker picks), so a step that finds a service by them sees
   what it would on a runner.
