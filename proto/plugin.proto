@@ -179,6 +179,8 @@ message JobDefinition {
   repeated string run_if_flag = 28;     // The commit flags the job waits for (`run_if_flag`): it runs only when the commit sets one; empty for an ordinary job
   repeated string artifacts = 29;       // The paths of the job's `artifacts:`, the outputs a job that skips restores for the jobs that need it; empty for none
   repeated string restores = 30;        // The needs whose `artifacts:` the job restores in place of running them, from which it takes nothing else; empty for none
+  repeated uint32 module_steps = 31;    // The indexes in `steps` of the steps the job's modules added (`schema::Job::module_steps`); empty for none
+  repeated string module_job_keys = 32; // The keys of `extra` the job's modules set (`schema::Job::module_github_keys`); empty for none
   reserved 4, 14;                      // packages, package_specs: replaced by modules
 }
 

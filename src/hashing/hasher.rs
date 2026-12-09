@@ -243,6 +243,7 @@ impl<'a, 'f> JobHasher<'a, 'f> {
                 files: derived.files.into_iter().map(DerivedFile::new).collect(),
                 patterns: derived_patterns,
                 toolchains: derived.narrowing.reported(),
+                vouched: derived.vouched,
             },
             needs,
             also_hashed,

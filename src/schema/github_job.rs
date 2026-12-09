@@ -73,6 +73,81 @@ pub(super) fn reusable_caller_errors(job_id: &str, job: &Job) -> Vec<ConfigError
     errors
 }
 
+/// The keys GitHub allows on a job that runs steps: the `jobs.<job_id>.*` keywords in GitHub's
+/// "Workflow syntax for GitHub Actions" reference
+/// (<https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax>),
+/// less `uses`, `with` and `secrets`, which only a job that calls a reusable workflow takes.
+const STEPS_JOB_KEYS: &[&str] = &[
+    "name",
+    "permissions",
+    "needs",
+    "if",
+    "runs-on",
+    "snapshot",
+    "environment",
+    "concurrency",
+    "outputs",
+    "env",
+    "defaults",
+    "steps",
+    "timeout-minutes",
+    "strategy",
+    "continue-on-error",
+    "container",
+    "services",
+    "cache-mode",
+];
+
+/// cigen's own job keys GitHub has no key for: one of these in `github:` is in the wrong block.
+const CIGEN_JOB_KEYS: &[&str] = &[
+    "after",
+    "always_run",
+    "artifacts",
+    "checkout",
+    "extends",
+    "image",
+    "inputs",
+    "matrix",
+    "modules",
+    "run_if_flag",
+    "skip",
+    "toolchains",
+];
+
+/// Each key in a steps job's `github:` block GitHub doesn't allow on a job (#536). cigen passes
+/// the block through as written, but GitHub refuses a workflow file with an unknown job key,
+/// so every job in it fails at once: this is an error with its fix, not configuration to keep.
+pub(super) fn unknown_github_keys(job_id: &str, job: &Job) -> Vec<ConfigError> {
+    let Some(block) = job.github.as_ref().filter(|_| !is_reusable_caller(job)) else {
+        return Vec::new();
+    };
+    let workflow = job.workflow.as_deref().unwrap_or_default();
+    block
+        .keys()
+        .filter_map(|key| key.as_str())
+        .filter(|key| !STEPS_JOB_KEYS.contains(key))
+        .map(|key| {
+            let suggestion = if CIGEN_JOB_KEYS.contains(&key) {
+                format!("`{key}` is a cigen job key: move it out of `github:`, to the job itself.")
+            } else if ["with", "secrets"].contains(&key) {
+                format!("Only a job that calls a reusable workflow (`github: {{ uses }}`) takes `{key}`.")
+            } else {
+                format!(
+                    "A job's `github:` block may have only {}. If GitHub has added `{key}` since, open \
+                     an issue on cigen (https://github.com/DocSpring/cigen/issues).",
+                    STEPS_JOB_KEYS.iter().map(|key| format!("`{key}`")).collect::<Vec<_>>().join(", ")
+                )
+            };
+            ConfigError::new(
+                ErrorCode::UnknownGithubJobKey,
+                format!("job `{job_id}` has `{key}` in its `github:` block, which GitHub doesn't allow on a job, so it would refuse the whole workflow"),
+            )
+            .at(&["workflows", workflow, "jobs", job_id, "github", key])
+            .suggest(suggestion)
+        })
+        .collect()
+}
+
 /// A job whose `image:` is a container image and whose `github: { container }` names another:
 /// GitHub can run it in only one.
 pub(super) fn container_image_conflict(job_id: &str, job: &Job) -> Option<ConfigError> {

@@ -93,6 +93,18 @@ pub(super) fn render(
     say(format!("Loading config from: {}", located.shown.display()));
     let config = cigen::config::load_for(&config_path, &root)?;
     say(format!("Parsed config with {} job(s)", config.jobs.len()));
+    let vouched = cigen::inputs::vouched::skipping(&config);
+    if !vouched.is_empty() {
+        let jobs: Vec<String> = vouched.iter().map(|job| format!("`{job}`")).collect();
+        say(format!(
+            "Note: {} skip only on a vouch (`vouch:` on a step cigen can't read all of); `cigen validate` says \
+             what each vouch overrides",
+            jobs.join(", ")
+        ));
+    }
+    for later in cigen::inputs::vouched::later(&config) {
+        say(format!("Note: {later}"));
+    }
     for warning in cigen::untrusted_checkout::warnings(&config) {
         cigen::report::warn(
             UNTRUSTED_CHECKOUT,
@@ -112,6 +124,15 @@ pub(super) fn render(
             cigen::config::templates::UNUSED_WARNING_CODE,
             warning.clone(),
             format!("warning: {warning}"),
+        );
+    }
+    // A glob that matches nothing yet (#519): only noted, since it may be meant for files added
+    // later. `validate` lists the misspellings too.
+    for note in cigen::config::unmatched_inputs::check(&config, &root).notes {
+        cigen::report::warn(
+            cigen::config::unmatched_inputs::GLOB_CODE,
+            note.clone(),
+            format!("warning: {note}"),
         );
     }
     for warning in config.circleci_runs_on_warnings() {

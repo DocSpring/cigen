@@ -14,7 +14,11 @@ jobs:
     runs-on:
     - self-hosted
     - linux
+    permissions:
+      contents: read
+      actions: read
     outputs:
+      queued_audit: ${{ steps.decide.outputs.queued_audit }}
       plan_audit: ${{ steps.decide.outputs.plan_audit }}
       hash_audit: ${{ steps.hashes.outputs.hash_audit }}
     steps:
@@ -22,9 +26,9 @@ jobs:
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         persist-credentials: false
-    - name: Install cigen 0.3.0
+    - name: Install cigen 0.4.0
       run: |
-        sh "$GITHUB_WORKSPACE/.github/cigen/install.sh" 0.3.0
+        sh "$GITHUB_WORKSPACE/.github/cigen/install.sh" 0.4.0
       shell: bash
     - name: Hash the planned jobs
       id: hashes
@@ -42,6 +46,24 @@ jobs:
         path: ~/.cache/cigen/skip-cache/audit
         key: cigen/1/0/audit/${{ steps.hashes.outputs.hash_audit }}
         lookup-only: true
+    - name: Find the merge group that tested this commit
+      id: cigen_queue
+      if: ${{ env.ACT != 'true' && github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
+      continue-on-error: true
+      env:
+        CIGEN_GITHUB_TOKEN: ${{ github.token }}
+      run: |
+        cigen plan --github-queue-run
+      shell: bash
+    - name: Download the merge group's passes
+      if: ${{ env.ACT != 'true' && github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && steps.cigen_queue.outputs.run_id != '' }}
+      continue-on-error: true
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      with:
+        name: ${{ steps.cigen_queue.outputs.artifact }}
+        path: ${{ runner.temp }}/cigen-queue
+        run-id: ${{ steps.cigen_queue.outputs.run_id }}
+        github-token: ${{ github.token }}
     - name: Plan the jobs
       id: decide
       env:
@@ -54,6 +76,8 @@ jobs:
           --run-attempt "$CIGEN_RUN_ATTEMPT" \
           --force "$CIGEN_FORCE" \
           --event "$CIGEN_EVENT" \
+          --queue-passes "${{ runner.temp }}/cigen-queue/passes" \
+          --queue-run "${{ steps.cigen_queue.outputs.run_id }}" \
           --github-job audit \
           --hit "audit=${{ steps.lookup_audit.outputs.cache-hit }}"
       shell: bash
@@ -66,9 +90,9 @@ jobs:
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         persist-credentials: false
-    - name: Install cigen 0.3.0
+    - name: Install cigen 0.4.0
       run: |
-        sh "$GITHUB_WORKSPACE/.github/cigen/install.sh" 0.3.0
+        sh "$GITHUB_WORKSPACE/.github/cigen/install.sh" 0.4.0
     - name: Compute source hash
       id: compute_hash
       run: |
@@ -112,10 +136,10 @@ jobs:
         echo "## Skipping was off" >> "$GITHUB_STEP_SUMMARY"
         echo "cigen_plan made no plan for this run (it failed, was cancelled, timed out or didn't run), so skipping was off and the plan skipped no job. This check still judges the jobs' own results. Look at the cigen_plan job to get skipping back." >> "$GITHUB_STEP_SUMMARY"
       shell: bash
-    - name: Install cigen 0.3.0
+    - name: Install cigen 0.4.0
       run: |
         set -eu
-        version=0.3.0
+        version=0.4.0
         base="${CIGEN_RELEASE_URL:-https://github.com/DocSpring/cigen/releases/download}"
         system=$(uname -s)
         case "$system" in
@@ -176,6 +200,8 @@ jobs:
     - name: Write the record script
       if: (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
       run: |
+        mkdir -p "${RUNNER_TEMP}/cigen-passes"
+        : > "${RUNNER_TEMP}/cigen-passes/passes"
         mkdir -p "${RUNNER_TEMP:-/tmp}/cigen"
         cat > "${RUNNER_TEMP:-/tmp}/cigen/record.sh" <<'CIGEN_RECORD'
         set -e
@@ -187,22 +213,35 @@ jobs:
         if ! { mkdir -p "$HOME/.cache/cigen/skip-cache/$1" && date > "$HOME/.cache/cigen/skip-cache/$1"/"$JOB_HASH"; } 2>/dev/null; then
           echo "::warning::cigen couldn't write its pass marker under $HOME, so this pass isn't recorded and the job runs next time"
         fi
+        echo "hash=$JOB_HASH" >> "$GITHUB_OUTPUT"
+        if [ "${2:-}" = queue ] && [ "${GITHUB_EVENT_NAME:-}" = merge_group ]; then
+          printf '%s %s\n' "$1" "$JOB_HASH" >> "${RUNNER_TEMP}/cigen-passes/passes"
+        fi
         CIGEN_RECORD
       shell: bash
     - name: Record audit
-      if: needs.audit.result == 'success' && needs.audit.outputs.cigen_passed == 'true' && needs.audit.outputs.cigen_hash != '' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
+      id: record_0
+      if: ((needs.audit.result == 'success' && needs.audit.outputs.cigen_passed == 'true' && needs.audit.outputs.cigen_hash != '') || (needs.cigen_plan.outputs.queued_audit == 'true' && needs.audit.result == 'skipped')) && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
       env:
-        JOB_HASH: ${{ needs.audit.outputs.cigen_hash }}
+        JOB_HASH: ${{ needs.audit.outputs.cigen_hash || needs.cigen_plan.outputs.hash_audit }}
       run: |
-        sh "${RUNNER_TEMP:-/tmp}/cigen/record.sh" audit
+        sh "${RUNNER_TEMP:-/tmp}/cigen/record.sh" audit queue
       shell: bash
     - name: Save audit
-      if: env.ACT != 'true' && needs.audit.result == 'success' && needs.audit.outputs.cigen_passed == 'true' && needs.audit.outputs.cigen_hash != '' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
+      if: env.ACT != 'true' && steps.record_0.outcome == 'success'
       continue-on-error: true
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/.cache/cigen/skip-cache/audit
-        key: cigen/1/0/audit/${{ needs.audit.outputs.cigen_hash }}
+        key: cigen/1/0/audit/${{ steps.record_0.outputs.hash }}
+    - name: Hand the passes to the default branch
+      if: ${{ env.ACT != 'true' && github.event_name == 'merge_group' }}
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: cigen-passes-${{ github.run_attempt }}
+        path: ${{ runner.temp }}/cigen-passes/passes
+        if-no-files-found: error
+        retention-days: 1
     - name: Check the jobs' results
       if: ${{ !cancelled() }}
       env:

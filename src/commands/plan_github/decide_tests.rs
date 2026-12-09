@@ -104,3 +104,40 @@ fn rerun_all_force_and_schedule_run_everything() {
     input.scheduled = true;
     assert!(skipped(&decide(&input)).is_empty());
 }
+
+/// A job the merge group recorded with this hash skips on `main` like a hit, and stays under
+/// every rule a hit is: a running dependent runs it, and a forced, scheduled or re-run run runs
+/// everything.
+#[test]
+fn a_merge_group_pass_skips_like_a_hit() {
+    let queued = |lookups: &mut Lookups| {
+        lookups.queued = [("build", "77"), ("lint", "77")]
+            .into_iter()
+            .map(|(job, run)| (job.to_string(), run.to_string()))
+            .collect();
+    };
+    let mut both = lookups(
+        &[("build", ""), ("test", ""), ("lint", "false")],
+        &[("test", "build")],
+    );
+    queued(&mut both);
+    let plan = decide(&both);
+    assert_eq!(skipped(&plan), ["lint"]);
+    assert_eq!(
+        plan["build"].reason,
+        "passed before, but `test` needs it and runs"
+    );
+    assert_eq!(
+        plan["lint"].reason,
+        "passed with this hash in the merge group that tested this commit (run 77)"
+    );
+
+    for (force, scheduled, run_attempt) in [(true, false, 1), (false, true, 1), (false, false, 2)] {
+        let mut all = lookups(&[("lint", "")], &[]);
+        queued(&mut all);
+        all.force = force;
+        all.scheduled = scheduled;
+        all.run_attempt = run_attempt;
+        assert!(skipped(&decide(&all)).is_empty());
+    }
+}

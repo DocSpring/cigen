@@ -139,3 +139,32 @@ pub fn planned_fixture_workflows() -> Vec<(PathBuf, PathBuf)> {
     }
     found
 }
+
+/// The planner's decide step as GitHub would run it on a first, unforced attempt of a push, with
+/// every cache lookup a hit and each job's hash the one `planned`: its script and environment.
+/// Under a merge queue the push looks for its merge group's passes too: none here (no run, no
+/// file), so the plan is the lookups' alone.
+pub fn decide_with_every_hit(
+    workflow: &Value,
+    planned: &BTreeMap<String, String>,
+) -> (String, Vec<(String, String)>) {
+    let (script, mut env) = step_script(workflow, "cigen_plan", "decide");
+    // GitHub fills these from expressions.
+    for (name, value) in [
+        ("CIGEN_RUN_ATTEMPT", "1"),
+        ("CIGEN_FORCE", ""),
+        ("CIGEN_EVENT", "push"),
+    ] {
+        env.push((name.to_string(), value.to_string()));
+    }
+    let lookup =
+        regex::Regex::new(r"\$\{\{ steps\.lookup_[A-Za-z0-9_-]+\.outputs\.cache-hit \}\}").unwrap();
+    let mut script = lookup
+        .replace_all(script, "true")
+        .replace("${{ runner.temp }}", "$RUNNER_TEMP")
+        .replace("${{ steps.cigen_queue.outputs.run_id }}", "");
+    for (id, hash) in planned {
+        script = script.replace(&format!("${{{{ steps.hashes.outputs.hash_{id} }}}}"), hash);
+    }
+    (script, env)
+}

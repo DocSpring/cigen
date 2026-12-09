@@ -26,7 +26,11 @@ steps:
           echo "protoc archive doesn't match its pinned checksum (got $actual)" >&2
           exit 1
         fi
-        unzip -q "$dir/protoc.zip" -d "$dir"
+        # PowerShell's Expand-Archive, not unzip: windows-2025 image 20261207 has no unzip in
+        # Git Bash (Windows PowerShell's Expand-Archive ships with Windows).
+        # shellcheck disable=SC2016 # PowerShell expands $env:ZIP, not bash
+        ZIP="$dir/protoc.zip" DEST="$dir" powershell -NoProfile -NonInteractive -Command \
+          '$ErrorActionPreference = "Stop"; Expand-Archive -LiteralPath $env:ZIP -DestinationPath $env:DEST -Force'
         echo "$dir/bin" >> "$GITHUB_PATH"
   - run:
       name: Library tests

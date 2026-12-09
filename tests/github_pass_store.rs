@@ -84,7 +84,12 @@ fn a_pass_store_changes_no_jobs_hash_and_no_job() {
 fn without_a_pass_store_the_planner_uses_the_actions_cache() {
     let workflow = workflow(&repo(""));
     let plan = &workflow["jobs"]["cigen_plan"];
-    assert!(plan.get("permissions").is_none());
+    // The default triggers include `merge_group`, so the plan job reads the merge group's run
+    // (`actions: read`) beside checking out (`contents: read`), and nothing more.
+    let mut wanted = serde_yaml::Mapping::new();
+    wanted.insert("contents".into(), "read".into());
+    wanted.insert("actions".into(), "read".into());
+    assert_eq!(plan["permissions"], Value::Mapping(wanted));
     assert!(
         steps(plan)
             .iter()
@@ -109,6 +114,7 @@ fn with_a_pass_store_the_planner_and_gate_use_it() {
     let plan = &workflow["jobs"]["cigen_plan"];
     assert_eq!(plan["permissions"]["id-token"], Value::from("write"));
     assert_eq!(plan["permissions"]["contents"], Value::from("read"));
+    assert_eq!(plan["permissions"]["actions"], Value::from("read"));
     assert!(steps(plan).iter().all(|step| !uses(step).contains("cache")));
     let decide = steps(plan)
         .into_iter()

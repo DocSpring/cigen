@@ -78,6 +78,33 @@ pub fn check(config: &CigenConfig, provider: &str) -> Result<()> {
     }
 }
 
+/// What `dependent_id` consumes from `need_id` in the expanded `config` for `provider`: the
+/// reasons [`check`] would refuse `need_id` in its `after`, none when it could be there (a job
+/// it can't find counts as consumed). With
+/// `every_need_read`, a read of every need (`toJSON(needs)`, `needs.*`) counts; without it, only
+/// what names this need does, so a required gate that checks every need's result shows as one.
+pub fn consumption(
+    config: &CigenConfig,
+    provider: &str,
+    dependent_id: &str,
+    need_id: &str,
+    every_need_read: bool,
+) -> Vec<String> {
+    let (Some(dependent), Some(need)) = (config.jobs.get(dependent_id), config.jobs.get(need_id))
+    else {
+        // Unseen, so it may use anything: never advise `after` over it.
+        return vec![format!(
+            "cigen can't find `{dependent_id}` or `{need_id}` to read"
+        )];
+    };
+    let mut used = Uses::of(dependent, provider);
+    if !every_need_read {
+        used.needs_reads.retain(|read| !read.reads_every_need());
+    }
+    let producers = producers(config, provider, dependent_id, need_id, &[need_id]);
+    reasons(config, provider, &used, &producers, need_id, need)
+}
+
 /// The refusals for each provider `config` generates for, as `cigen validate` reports them: the
 /// config expanded the way generation expands it. A config that doesn't expand reports nothing
 /// here; generation reports why.

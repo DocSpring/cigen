@@ -6,7 +6,15 @@ use cigen::plugin::protocol::JobDefinition;
 use serde_yaml::{Mapping, Value};
 
 /// Keys a GitHub service container can have, besides `image` and cigen's `environment`.
-const SERVICE_KEYS: &[&str] = &["credentials", "env", "options", "ports", "volumes"];
+const SERVICE_KEYS: &[&str] = &[
+    "command",
+    "credentials",
+    "entrypoint",
+    "env",
+    "options",
+    "ports",
+    "volumes",
+];
 
 /// Adds the job's services to `job_map`, beside any its `github:` block already defines.
 pub(crate) fn add_services(
@@ -68,6 +76,10 @@ fn render_service(definition: &Value) -> Result<Mapping> {
             "environment" => {
                 rendered.insert(Value::String("env".into()), value.clone());
             }
+            // GitHub takes each as one string (CircleCI also takes a list).
+            "command" | "entrypoint" if !value.is_string() => bail!(
+                "a GitHub service's `{key}` is a string, such as `{key}: server /data`, not a list"
+            ),
             _ if SERVICE_KEYS.contains(&key) => {
                 rendered.insert(Value::String(key.into()), value.clone());
             }
@@ -96,6 +108,9 @@ mod tests {
             config_flag: String::new(),
             install: crate::context::Install::Job("build_cigen".into()),
             workflow_working_directory: false,
+            merge_queue: false,
+            workflow_permissions: None,
+            workflow_env_text: String::new(),
             pass_store: None,
             act_node: false,
             planner_sparse: Default::default(),
@@ -130,7 +145,7 @@ mod tests {
     fn unknown_services_and_keys_are_errors() {
         let commands = BTreeMap::new();
         let ctx = context(
-            "db:\n  image: postgres:16\n  command: [postgres]\n",
+            "db:\n  image: postgres:16\n  healthcheck: pg_isready\n",
             &commands,
         );
         let error = add_services(&job(&["cache"]), &ctx, &mut Mapping::new()).unwrap_err();
@@ -141,7 +156,33 @@ mod tests {
 
         let error = add_services(&job(&["db"]), &ctx, &mut Mapping::new()).unwrap_err();
         assert!(
-            error.to_string().contains("`command` is not a key"),
+            error.to_string().contains("`healthcheck` is not a key"),
+            "{error}"
+        );
+    }
+
+    /// `command` and `entrypoint` pass through as written: GitHub's service containers take
+    /// both, as strings.
+    #[test]
+    fn a_services_command_and_entrypoint_pass_through() {
+        let commands = BTreeMap::new();
+        let ctx = context(
+            "store:\n  image: minio/minio:latest\n  entrypoint: minio\n  command: server /data\n",
+            &commands,
+        );
+        let mut job_map = Mapping::new();
+        add_services(&job(&["store"]), &ctx, &mut job_map).unwrap();
+        assert_eq!(
+            serde_yaml::to_string(&job_map).unwrap(),
+            "services:\n  store:\n    image: minio/minio:latest\n    entrypoint: minio\n    command: server /data\n"
+        );
+        let ctx = context(
+            "store:\n  image: minio/minio:latest\n  command: [server, /data]\n",
+            &commands,
+        );
+        let error = add_services(&job(&["store"]), &ctx, &mut Mapping::new()).unwrap_err();
+        assert!(
+            error.to_string().contains("`command` is a string"),
             "{error}"
         );
     }

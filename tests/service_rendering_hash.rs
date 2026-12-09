@@ -1,5 +1,5 @@
-//! A top-level service's `entrypoint` and `command`, which CircleCI renders since #494, are in
-//! the hash of every job that names the service: changing one reruns the job.
+//! A top-level service's `entrypoint` and `command`, which CircleCI renders since #494 and GitHub
+//! since #531, are in the hash of every job that names the service: changing one reruns the job.
 
 mod support;
 
@@ -52,4 +52,24 @@ fn a_services_command_and_entrypoint_are_in_the_jobs_hash() {
     );
     let without = CONFIG.replace("    command: [postgres, -c, fsync=off]\n", "");
     assert_ne!(base, hash(&without), "a command removed");
+}
+
+/// The same on GitHub, which takes both as strings.
+#[test]
+fn a_github_services_command_and_entrypoint_are_in_the_jobs_hash() {
+    let github = CONFIG
+        .replace("provider: circleci", "provider: github")
+        .replace("[docker-entrypoint.sh]", "docker-entrypoint.sh")
+        .replace("[postgres, -c, fsync=off]", "postgres -c fsync=off");
+    let base = hash(&github);
+    assert_ne!(
+        base,
+        hash(&github.replace("fsync=off", "fsync=on")),
+        "command"
+    );
+    assert_ne!(
+        base,
+        hash(&github.replace("entrypoint: docker-entrypoint.sh", "entrypoint: sh")),
+        "entrypoint"
+    );
 }

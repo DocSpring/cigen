@@ -163,6 +163,16 @@ pub struct Job {
     #[serde(skip)]
     pub module_steps: BTreeSet<usize>,
 
+    /// The indices among `module_steps` that a `- modules:` step placed, where they may run
+    /// after a vouched step (`crate::inputs::steps`); the others run before or after every step
+    /// of the job's own.
+    #[serde(skip)]
+    pub placed_module_steps: BTreeSet<usize>,
+    /// The keys of the GitHub job its modules set (kache's write `environment`), which the job's
+    /// own `github:` can't set too (`crate::modules::expand`). Set with `module_steps`.
+    #[serde(skip)]
+    pub module_github_keys: BTreeSet<String>,
+
     /// The entry of a cigen `matrix:` instance (empty otherwise), which its generated hash step
     /// passes to `cigen hash --matrix`
     #[serde(skip)]

@@ -1,0 +1,18 @@
+name: CI
+on: [push]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: npx jest --runInBand
+      - run: npx jest --maxWorkers=1
+      - run: npx vitest run --no-file-parallelism
+      - run: npx playwright test --workers=1
+      - run: cargo test -- --test-threads=1
+      - run: make -j1 check
+      - run: cargo build --jobs 1
+      - run: python -m pytest -n 0 tests
+      - run: pytest -p no:xdist
+      - run: go test -p 1 ./...
+      - run: ./gradlew test --max-workers=1

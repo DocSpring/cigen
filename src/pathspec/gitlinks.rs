@@ -41,15 +41,13 @@ pub(super) fn reaches_literally(globs: &[String; 2], link: &str) -> bool {
 }
 
 /// The submodules in the git checkout at `base_dir` (relative to it) that `globs` count.
-pub(super) fn reached(
-    base_dir: &Path,
-    globs: &[String; 2],
-    reaches: Reaches,
-) -> Result<Vec<PathBuf>> {
-    Ok(pins(base_dir)?
-        .into_keys()
-        .filter(|link| reaches(globs, &super::slash(link)))
-        .collect())
+pub(super) fn reached(entries: &Entries, globs: &[String; 2], reaches: Reaches) -> Vec<PathBuf> {
+    entries
+        .pins
+        .keys()
+        .filter(|pin| reaches(globs, &super::slash(pin)))
+        .cloned()
+        .collect()
 }
 
 /// Outside git there's no index to read a submodule's pin from, so a project whose
@@ -76,16 +74,30 @@ fn gitmodules_paths(text: &str) -> impl Iterator<Item = &str> {
     })
 }
 
+/// The index's submodules and symbolic links, from one `git ls-files -s`.
+#[derive(Debug, Clone, Default)]
+pub(super) struct Entries {
+    /// Each submodule (mode 160000) and the commit it's pinned to
+    pub pins: BTreeMap<PathBuf, String>,
+    /// Each symbolic link (mode 120000)
+    pub links: Vec<PathBuf>,
+}
+
 /// Every submodule in the git checkout at `base_dir` (relative to it), with the commit the
 /// index pins it to (`git ls-files -s`, mode 160000). Outside git there are none, unless
 /// `.gitmodules` lists one ([`refuse_outside_git`]); any other failure, git missing included, is
 /// an error, as for any glob. Read once inside a [`super::Snapshot`].
 pub fn pins(base_dir: &Path) -> Result<BTreeMap<PathBuf, String>> {
-    super::snapshot::pins(base_dir, || read_pins(base_dir))
+    Ok(entries(base_dir)?.pins)
 }
 
-/// [`pins`], from git.
-fn read_pins(base_dir: &Path) -> Result<BTreeMap<PathBuf, String>> {
+/// [`Entries`] at `base_dir`, read once inside a [`super::Snapshot`].
+pub(super) fn entries(base_dir: &Path) -> Result<Entries> {
+    super::snapshot::pins(base_dir, || read_entries(base_dir))
+}
+
+/// [`entries`], from git.
+fn read_entries(base_dir: &Path) -> Result<Entries> {
     let output = crate::git::command(base_dir)
         .args(["ls-files", "-s", "-z"])
         // Untranslated, so "not a git repository" can be recognised.
@@ -96,19 +108,26 @@ fn read_pins(base_dir: &Path) -> Result<BTreeMap<PathBuf, String>> {
         let stderr = String::from_utf8_lossy(&output.stderr);
         if stderr.contains("not a git repository") {
             refuse_outside_git(base_dir)?;
-            return Ok(BTreeMap::new());
+            return Ok(Entries::default());
         }
         bail!("git ls-files -s failed: {}", stderr.trim());
     }
     let stdout = String::from_utf8_lossy(&output.stdout);
-    Ok(stdout
-        .split('\0')
-        .filter_map(|entry| {
-            let (fields, name) = entry.split_once('\t')?;
-            let sha = fields.strip_prefix("160000 ")?.split(' ').next()?;
-            Some((PathBuf::from(name), sha.to_string()))
-        })
-        .collect())
+    let mut entries = Entries::default();
+    for entry in stdout.split('\0') {
+        let Some((fields, name)) = entry.split_once('\t') else {
+            continue;
+        };
+        if let Some(sha) = fields
+            .strip_prefix("160000 ")
+            .and_then(|rest| rest.split(' ').next())
+        {
+            entries.pins.insert(PathBuf::from(name), sha.to_string());
+        } else if fields.starts_with("120000 ") {
+            entries.links.push(PathBuf::from(name));
+        }
+    }
+    Ok(entries)
 }
 
 /// The submodule holding `path` (relative to `base_dir`, or the submodule itself) when it isn't

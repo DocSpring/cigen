@@ -335,7 +335,7 @@ with:
   with `triggers:` and no `schedules` never runs in a scheduled pipeline; one without `triggers:` runs in every
   pipeline, as before. cigen doesn't create the schedule: add it in the project's settings, under the same name, and
   its timing there is the one that counts (the `cron` is written only for GitHub Actions).
-- **`tags`** (unreleased, on main) run the workflow in a tag pipeline whose tag the patterns take, read as `pushes`
+- **`tags`** run the workflow in a tag pipeline whose tag the patterns take, read as `pushes`
   are (`*` stops at a `/`, `**` doesn't; the last pattern that matches decides). CircleCI runs no job for a tag
   without a tag filter, so every job of the workflow, its gate included, and the setup job get
   `filters: { tags: { only: /.*/ } }`, and its `pushes` and `pull_requests` then also say the tag is empty. A

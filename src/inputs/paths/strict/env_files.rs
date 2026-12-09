@@ -21,7 +21,7 @@ const RUNNER_DIRECTORIES: &[&str] = &["PWD", "GITHUB_WORKSPACE", "HOME", "RUNNER
 const REFUSED: Why = Why::EnvFile;
 
 /// Whether `text` names one of the files.
-pub(super) fn mentions(text: &str) -> bool {
+pub(in crate::inputs) fn mentions(text: &str) -> bool {
     ENV_FILES.iter().any(|file| text.contains(file))
 }
 
@@ -88,7 +88,11 @@ fn safe_assignment(text: &str, quotes: bool) -> bool {
     let named = !name.is_empty()
         && !name.starts_with(|c: char| c.is_ascii_digit())
         && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
-    if !named || STARTUP_VARIABLES.contains(&name) || DIRECTORY_VARIABLES.contains(&name) {
+    if !named
+        || STARTUP_VARIABLES.contains(&name)
+        || DIRECTORY_VARIABLES.contains(&name)
+        || name == super::UNSECURE_COMMANDS
+    {
         return false;
     }
     let value = match value.strip_prefix('"').and_then(|v| v.strip_suffix('"')) {
