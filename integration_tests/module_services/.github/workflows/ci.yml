@@ -170,7 +170,7 @@ jobs:
           MYSQL_ROOT_PASSWORD: mysql
         ports:
         - '3306'
-        options: --health-cmd "{ mariadb-admin ping -h 127.0.0.1 -P 3306 --silent || mysqladmin ping -h 127.0.0.1 -P 3306 --silent; } && { [ -f /tmp/cigen-durability-off ] || { client=$(command -v mariadb || command -v mysql) && $client -uroot --password=mysql -e 'SET GLOBAL innodb_flush_log_at_trx_commit = 0, GLOBAL sync_binlog = 0' && touch /tmp/cigen-durability-off; }; }" --health-interval 2s --health-timeout 5s --health-retries 30
+        options: --health-cmd "{ mariadb-admin ping -h 127.0.0.1 -P 3306 --silent || mysqladmin ping -h 127.0.0.1 -P 3306 --silent; } && { [ -f /tmp/cigen-durability-off ] || { client=$(command -v mariadb || command -v mysql) && MYSQL_PWD=${MARIADB_ROOT_PASSWORD:-$MYSQL_ROOT_PASSWORD} $client -uroot -e 'SET GLOBAL innodb_flush_log_at_trx_commit = 0, GLOBAL sync_binlog = 0' && touch /tmp/cigen-durability-off; }; }" --health-interval 2s --health-timeout 5s --health-retries 30
     steps:
     - name: Checkout repository
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -187,7 +187,7 @@ jobs:
         cigen hash \
           --job mysql \
           --base-dir . \
-          --modules-digest 4c81eea2c3c44178 \
+          --modules-digest 6adfa4d97c9422e0 \
           --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json" \
           --output job_hash \
           --cache "${RUNNER_TEMP:-/tmp}/cigen/file-hashes.json"
@@ -262,7 +262,7 @@ jobs:
         cigen hash \
           --job test \
           --base-dir . \
-          --modules-digest ac749861fba32170 \
+          --modules-digest 9e28002e0df57657 \
           --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json" \
           --output job_hash \
           --cache "${RUNNER_TEMP:-/tmp}/cigen/file-hashes.json"

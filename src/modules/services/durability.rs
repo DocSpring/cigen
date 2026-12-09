@@ -2,9 +2,9 @@
 //! so a server that flushes every commit to disk pays for crash safety nothing ever uses. The
 //! settings change only what a crash would lose, never what a query sees.
 //!
-//! - **CircleCI** sets a secondary image's `command`. The official images' entrypoints pass a
-//!   command that starts with a flag to the server (`postgres`, `mysqld`, `redis-server`), so the
-//!   command is the flags alone.
+//! - **CircleCI** sets a secondary image's `command`. The Postgres and MySQL images' entrypoints
+//!   (official and `cimg`) pass a command that starts with a flag to the server, so theirs is the
+//!   flags alone. `cimg/redis` has no entrypoint, so Redis's starts with `redis-server`.
 //! - **GitHub Actions** service containers take no command, only `docker create` options, and
 //!   `--entrypoint` can't add arguments. Postgres reads no server settings from its environment
 //!   (`POSTGRES_INITDB_ARGS` reaches `initdb`, whose `--set` only Postgres 16 and later have),
@@ -50,8 +50,7 @@ pub(super) fn durable(value: Option<&Value>) -> Result<bool> {
     }
 }
 
-/// The command of `kind`'s CircleCI image: flags its entrypoint passes to the server. None with
-/// `durable: true`.
+/// The command of `kind`'s CircleCI image. None with `durable: true`.
 pub(super) fn circleci_command(kind: &Kind, durable: bool) -> Vec<String> {
     if durable {
         return Vec::new();
@@ -66,7 +65,9 @@ pub(super) fn circleci_command(kind: &Kind, durable: bool) -> Vec<String> {
             .map(|(name, value)| format!("--{}={value}", name.replace('_', "-")))
             .chain(["--innodb-doublewrite=OFF".to_string()])
             .collect(),
-        "redis" => ["--save", "", "--appendonly", "no"]
+        // The server's name first: `cimg/redis` has no entrypoint, so a command that starts with
+        // a flag runs as a program. The official image's entrypoint takes either.
+        "redis" => ["redis-server", "--save", "", "--appendonly", "no"]
             .map(String::from)
             .to_vec(),
         other => unreachable!("no durability settings for `{other}`"),
@@ -112,15 +113,17 @@ fn relax(kind: &Kind, env: &BTreeMap<String, String>) -> Result<String> {
             )
         }
         // As root over the socket: `SET GLOBAL` needs privileges `MYSQL_USER` doesn't get.
-        // MariaDB from 11.0 has only `mariadb`, MySQL only `mysql`.
+        // MariaDB from 11.0 has only `mariadb`, MySQL only `mysql`. The password comes from the
+        // container's environment, MariaDB's own variable first, as its image reads them; an
+        // assignment's value is never split, so any password works.
         "mysql" => {
-            let password = mysql_root_password(env)?;
+            root_password_known(env)?;
             let settings: Vec<String> = MYSQL
                 .iter()
                 .map(|(name, value)| format!("GLOBAL {name} = {value}"))
                 .collect();
             format!(
-                "client=$(command -v mariadb || command -v mysql) && $client -uroot --password={password} -e 'SET {}'",
+                "client=$(command -v mariadb || command -v mysql) && MYSQL_PWD=${{MARIADB_ROOT_PASSWORD:-$MYSQL_ROOT_PASSWORD}} $client -uroot -e 'SET {}'",
                 settings.join(", ")
             )
         }
@@ -139,35 +142,19 @@ fn relax(kind: &Kind, env: &BTreeMap<String, String>) -> Result<String> {
     })
 }
 
-/// The root password the health check logs in to MySQL or MariaDB with: MariaDB's
-/// `MARIADB_ROOT_PASSWORD` over `MYSQL_ROOT_PASSWORD`, as its image reads them. It's written into
-/// the check, so it's kept to characters that need no quoting.
-fn mysql_root_password(env: &BTreeMap<String, String>) -> Result<&str> {
-    let set = |key: &str| env.get(key).map(String::as_str).filter(|v| !v.is_empty());
+/// Fails when the root password is one the health check can't know: random, or given only as
+/// a hash.
+fn root_password_known(env: &BTreeMap<String, String>) -> Result<()> {
     for key in [
         "MYSQL_RANDOM_ROOT_PASSWORD",
         "MARIADB_RANDOM_ROOT_PASSWORD",
         "MARIADB_ROOT_PASSWORD_HASH",
     ] {
-        if set(key).is_some() {
+        if env.get(key).is_some_and(|value| !value.is_empty()) {
             bail!(
                 "`env` sets `{key}`, so the module can't log in as root to turn off the server's flush on every commit; remove it, or set `durable: true`"
             );
         }
     }
-    let (key, password) = match set("MARIADB_ROOT_PASSWORD") {
-        Some(password) => ("MARIADB_ROOT_PASSWORD", password),
-        None => (
-            "MYSQL_ROOT_PASSWORD",
-            set("MYSQL_ROOT_PASSWORD").unwrap_or(""),
-        ),
-    };
-    if password.is_empty()
-        || !(password.chars()).all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
-    {
-        bail!(
-            "`{key}` must be letters, digits, `.`, `_` or `-`: the health check logs in as root with it to turn off the server's flush on every commit; or set `durable: true`"
-        );
-    }
-    Ok(password)
+    Ok(())
 }

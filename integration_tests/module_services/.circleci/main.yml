@@ -538,7 +538,7 @@ jobs:
         command: |
           set -eu
           mkdir -p "${MOCKCI_TMP:-/tmp}/cigen/hashes"
-          hash=$(cigen hash --job mysql --modules-digest 4c81eea2c3c44178 --toolchains "${MOCKCI_TMP:-/tmp}/cigen/toolchains/mysql.json")
+          hash=$(cigen hash --job mysql --modules-digest 6adfa4d97c9422e0 --toolchains "${MOCKCI_TMP:-/tmp}/cigen/toolchains/mysql.json")
           printf '%s' "$hash" > "${MOCKCI_TMP:-/tmp}/cigen/hashes/mysql"
           echo "Hash: $hash"
     - run:
@@ -607,6 +607,7 @@ jobs:
         POSTGRES_PASSWORD: postgres
     - image: redis:7.4
       command:
+      - redis-server
       - --save
       - ''
       - --appendonly
@@ -676,7 +677,7 @@ jobs:
         command: |
           set -eu
           mkdir -p "${MOCKCI_TMP:-/tmp}/cigen/hashes"
-          hash=$(cigen hash --job test --modules-digest ac749861fba32170 --toolchains "${MOCKCI_TMP:-/tmp}/cigen/toolchains/test.json")
+          hash=$(cigen hash --job test --modules-digest 9e28002e0df57657 --toolchains "${MOCKCI_TMP:-/tmp}/cigen/toolchains/test.json")
           printf '%s' "$hash" > "${MOCKCI_TMP:-/tmp}/cigen/hashes/test"
           echo "Hash: $hash"
     - run:

@@ -38,7 +38,7 @@ jobs:
 - Each server's flush on every commit is off by default (Postgres `fsync`, MySQL
   `innodb_flush_log_at_trx_commit`, Redis snapshots): faster, and only a crash would lose data, which a CI container
   never survives. Set `durable: true` for a job that tests crash recovery, or a non-official `image` without the
-  official entrypoint or clients. On GitHub, MySQL's root password must be letters, digits, `.`, `_` or `-`.
+  official entrypoint or clients. On GitHub, a random or hashed MySQL root password needs `durable: true`.
 - On CircleCI, the job needs a container `image` with bash in it (the module waits for the services' ports with bash).
 - Every job that uses a database lists the module itself: naming another job's module service in `services:` is an
   error. Don't also list the service in the same job's `services:`. Two jobs, or the entries of a `matrix:`

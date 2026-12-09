@@ -3,7 +3,8 @@
 //! missing one turns a real failure into a green check.
 //!
 //! - **Commands** the job uses, and the commands those use.
-//! - **Services** the job names, as defined in the top-level `services`.
+//! - **Services** the job names, as defined in the top-level `services`, with the version of how
+//!   the providers render them ([`SERVICE_RENDERING`]).
 //! - **Top-level provider blocks** (`github:`, `circleci:`), which shape every generated job.
 //! - **Files its steps name**: any word in a step (a run command, an action's inputs) that is a
 //!   path to a file in the project, such as `sh scripts/test.sh` or
@@ -98,6 +99,11 @@ pub struct Derived {
     pub narrowing: narrow::Narrowing,
 }
 
+/// How the providers render a top-level service's definition, hashed with it: bumped when one
+/// starts rendering a key it dropped, so a job that passed without that key reruns once rather
+/// than skipping while it fails. 2: CircleCI renders `entrypoint` and `command` (#494).
+pub(crate) const SERVICE_RENDERING: u32 = 2;
+
 /// The inputs `job_id` depends on beyond its declared `inputs`. `project_root` is the directory
 /// its steps run in, where file paths in steps are looked up.
 pub fn derive(config: &CigenConfig, job_id: &str, project_root: &Path) -> Result<Derived> {
@@ -130,9 +136,10 @@ pub fn derive(config: &CigenConfig, job_id: &str, project_root: &Path) -> Result
         if let serde_yaml::Value::Mapping(map) = &mut definition {
             map.remove("credentials");
         }
+        let entry = serde_json::json!({ "definition": definition, "rendering": SERVICE_RENDERING });
         derived
             .config
-            .push((format!("service:{name}"), canonical_json(&definition)?));
+            .push((format!("service:{name}"), canonical_json(&entry)?));
     }
     for (provider, block) in [("github", &config.github), ("circleci", &config.circleci)] {
         if let Some(block) = block {

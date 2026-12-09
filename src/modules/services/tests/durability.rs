@@ -43,23 +43,21 @@ fn github_turns_postgres_durability_off_once_it_is_ready() {
 #[test]
 fn github_turns_mysql_durability_off_as_root() {
     let set = "-e 'SET GLOBAL innodb_flush_log_at_trx_commit = 0, GLOBAL sync_binlog = 0'";
-    assert_eq!(
-        health("{mysql: \"8.4\"}", "mysql"),
-        format!(
-            "{{ mariadb-admin ping -h 127.0.0.1 -P 3306 --silent || mysqladmin ping -h 127.0.0.1 -P 3306 --silent; }} && {{ [ -f {DONE} ] || {{ client=$(command -v mariadb || command -v mysql) && $client -uroot --password=mysql {set} && touch {DONE}; }}; }}"
-        )
+    // The password is read in the container, so the check never holds it.
+    let login = "MYSQL_PWD=${MARIADB_ROOT_PASSWORD:-$MYSQL_ROOT_PASSWORD} $client -uroot";
+    let expected = format!(
+        "{{ mariadb-admin ping -h 127.0.0.1 -P 3306 --silent || mysqladmin ping -h 127.0.0.1 -P 3306 --silent; }} && {{ [ -f {DONE} ] || {{ client=$(command -v mariadb || command -v mysql) && {login} {set} && touch {DONE}; }}; }}"
     );
-    // Root, even when the job logs in as `MYSQL_USER`, and MariaDB's own variable first.
-    let user = health(
-        "{mysql: { version: \"8.4\", env: { MYSQL_USER: app, MYSQL_PASSWORD: secret, MYSQL_ROOT_PASSWORD: r00t } }}",
-        "mysql",
-    );
-    assert!(user.contains("-uroot --password=r00t "), "{user}");
-    let mariadb = health(
-        "{mysql: { image: \"mariadb:12.3\", env: { MARIADB_ROOT_PASSWORD: maria } }}",
-        "mysql",
-    );
-    assert!(mariadb.contains("-uroot --password=maria "), "{mariadb}");
+    assert_eq!(health("{mysql: \"8.4\"}", "mysql"), expected);
+    // Any root password, MariaDB's own variable included: the check is the same.
+    for env in [
+        "MYSQL_USER: app, MYSQL_PASSWORD: secret, MYSQL_ROOT_PASSWORD: \"p w'$x\\\"`\"",
+        "MARIADB_ROOT_PASSWORD: \"it's\"",
+        "MYSQL_ROOT_PASSWORD: \"\", MYSQL_ALLOW_EMPTY_PASSWORD: \"yes\", MYSQL_USER: a, MYSQL_PASSWORD: b",
+    ] {
+        let params = format!("{{mysql: {{ image: \"mariadb:12.3\", env: {{ {env} }} }}}}");
+        assert_eq!(health(&params, "mysql"), expected, "{env}");
+    }
 }
 
 #[test]
@@ -94,7 +92,11 @@ fn circleci_starts_each_server_with_the_flags() {
             "--innodb-doublewrite=OFF"
         ]
     );
-    assert_eq!(command(all, "redis"), ["--save", "", "--appendonly", "no"]);
+    // `cimg/redis` has no entrypoint: a command that starts with a flag would run as a program.
+    assert_eq!(
+        command(all, "redis"),
+        ["redis-server", "--save", "", "--appendonly", "no"]
+    );
     // GitHub's services take no command.
     let github = services(all, "").unwrap().expand("github").unwrap();
     assert!(github.services.values().all(|s| s.command.is_empty()));
@@ -145,18 +147,6 @@ fn a_root_login_the_check_cannot_use_is_an_error() {
         (
             "MARIADB_ROOT_PASSWORD_HASH: \"*AB\"",
             "sets `MARIADB_ROOT_PASSWORD_HASH`",
-        ),
-        (
-            "MYSQL_ROOT_PASSWORD: \"\", MYSQL_ALLOW_EMPTY_PASSWORD: \"yes\", MYSQL_USER: a, MYSQL_PASSWORD: b",
-            "`MYSQL_ROOT_PASSWORD` must be letters",
-        ),
-        (
-            "MYSQL_ROOT_PASSWORD: \"p w\", MYSQL_USER: a, MYSQL_PASSWORD: b",
-            "`MYSQL_ROOT_PASSWORD` must be letters",
-        ),
-        (
-            "MARIADB_ROOT_PASSWORD: \"it's\"",
-            "`MARIADB_ROOT_PASSWORD` must be letters",
         ),
     ] {
         let params = format!("{{mysql: {{ version: \"8.4\", env: {{ {env} }} }}}}");

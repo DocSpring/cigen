@@ -101,18 +101,22 @@ They change only what a crash of the server or the machine would lose. Every que
 visible to other connections at once, as before. A job that tests crash recovery itself, or that keeps a service's
 data after the job, wants `durable: true`.
 
-- **CircleCI** starts each image with the settings as its `command` (`-c fsync=off ...`, `--sync-binlog=0 ...`,
-  `--save '' --appendonly no`), which the official images' entrypoints pass to the server.
+- **CircleCI** starts each image with the settings as its `command`: `-c fsync=off ...` and `--sync-binlog=0 ...`,
+  which the Postgres and MySQL images' entrypoints (official and `cimg`) pass to the server, and
+  `redis-server --save '' --appendonly no`, since `cimg/redis` has no entrypoint to add the server's name.
 - **GitHub Actions** service containers take no command, only `docker create` options, and none of the three servers
   reads these settings from its environment. So the health check, which runs inside the container and which GitHub
   waits for before the job's first step, changes them once the server is ready (`ALTER SYSTEM` and
   `pg_reload_conf()`, `SET GLOBAL`, `CONFIG SET`), then leaves a file, `/tmp/cigen-durability-off`, so later checks
   only check readiness. If a statement fails, the check fails, so the service never passes as ready with its defaults
-  left on. MySQL's change logs in as root over the container's socket with `MARIADB_ROOT_PASSWORD` or
-  `MYSQL_ROOT_PASSWORD`, so that password must be letters, digits, `.`, `_` or `-`, and `MYSQL_RANDOM_ROOT_PASSWORD`
-  or `MARIADB_ROOT_PASSWORD_HASH` is an error; set `durable: true` to keep either. InnoDB's doublewrite buffer can't
-  be turned off while the server runs (MySQL refuses, and so does MariaDB before 11.0.6), so on GitHub it stays on;
-  commits don't wait for it.
+  left on. MySQL's change logs in as root over the container's socket, with the password the container's
+  `MARIADB_ROOT_PASSWORD` or `MYSQL_ROOT_PASSWORD` holds, read inside the container, so it may be any password.
+  A root password the check can't know (`MYSQL_RANDOM_ROOT_PASSWORD`, `MARIADB_RANDOM_ROOT_PASSWORD` or
+  `MARIADB_ROOT_PASSWORD_HASH`) is an error; set `durable: true` to keep one. InnoDB's doublewrite buffer can't be
+  turned off while the server runs (MySQL refuses, and so does MariaDB before 11.0.6), so on GitHub it stays on;
+  commits don't wait for it. The module sets no Redis password, and the official image takes none from its
+  environment. An `image` that asks for one refuses the check's `CONFIG SET`, so the service never gets healthy: give
+  it `REDISCLI_AUTH` in `env` with the password, which `redis-cli` reads, or `durable: true`.
 
 An `image` that isn't the official one (or built on it) may not take the flags or have the clients (`psql`,
 `mysql` or `mariadb`, `redis-cli`) these use: give it `durable: true`. The data directory stays on disk rather than a
@@ -177,9 +181,8 @@ services:
 ```
 
 Unless `durable: true`, the check also turns each server's flush on every commit off, once, when it's first ready
-(see [Durability](#durability)). The checks connect over TCP (`pg_isready -h 127.0.0.1`, `redis-cli ping`, `mysqladmin
-ping -h 127.0.0.1`). MySQL's tries
-`mariadb-admin ping` first, since MariaDB images from 11.0 on have no `mysqladmin`, so `mysql: { image: 'mariadb:12.3' }`
+(see [Durability](#durability)). The checks connect over TCP (`pg_isready -h 127.0.0.1`, `redis-cli ping`,
+`mysqladmin ping -h 127.0.0.1`). MySQL's tries `mariadb-admin ping` first, since MariaDB images from 11.0 on have no `mysqladmin`, so `mysql: { image: 'mariadb:12.3' }`
 runs MariaDB (which reads the same `MYSQL_*` variables). The official
 Postgres and MySQL images run their init scripts on a server with only its socket open, so a check over the socket would
 pass during init, before the real server starts. Then a step, `Connect to the job's services`, writes the variables to
@@ -188,8 +191,7 @@ and its own port; on the runner it's at `127.0.0.1` and the host port Docker pic
 `runs-on` or `container` doesn't confuse it.
 
 **CircleCI**: each service is a secondary image after the job's own (with the durability settings as its
-`command`), sharing its network, so it's at `127.0.0.1` and
-its own port. The job needs a container `image`; with none, or a runner label such as the default `ubuntu-latest`,
+`command`), sharing its network, so it's at `127.0.0.1` and its own port. The job needs a container `image`; with none, or a runner label such as the default `ubuntu-latest`,
 generation fails and says to set one. CircleCI has no health checks, so a step, `Wait for the job's services`, waits up
 to 60 seconds for each port to accept connections (with bash's `/dev/tcp`, so the job's image needs bash), then writes
 the variables to `$BASH_ENV`. The official images open their TCP port only once init is done.
@@ -221,5 +223,5 @@ with the job.
 ## Inputs
 
 The module adds no files. Its resolved parameters (each service's name, image and environment, and `durable`) and what
-it adds for
-each provider go into the hash, so changing a version, an image, a name or the environment reruns the job.
+it adds for each provider (the services' health checks and commands among them) go into the job's hash, so changing a
+version, an image, a name, the environment or `durable` reruns the job.
