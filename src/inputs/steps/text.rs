@@ -230,6 +230,10 @@ impl Walk<'_> {
                     ));
                     continue;
                 }
+                // A path through a link inside the project (`bin/run.sh`, `bin -> scripts`) is
+                // the file it leads to (`scripts/run.sh`): named the same in a full checkout and
+                // a sparse one, which may have left the link's target out of the disk.
+                let relative = super::super::real_path(root, &relative).unwrap_or(relative);
                 // A file inside a submodule counts by the submodule's pin, as git tracks it,
                 // whether the submodule is checked out or not.
                 if let Some(submodule) = self.submodule_holding(&relative) {
@@ -275,6 +279,14 @@ fn link_out_of(root: &std::path::Path, relative: &str) -> Option<String> {
             // tree: where a tracked link leads
             let inside = match (path.canonicalize(), root.canonicalize()) {
                 (Ok(target), Ok(root)) => target.starts_with(root),
+                // Its target isn't on disk: a sparse checkout left it out, or it doesn't exist.
+                // Walked from git as a full checkout would follow it, it's inside when it leads
+                // to something git tracks there.
+                (Err(_), Ok(root)) => crate::hashing::resolve_path(&root, &root.join(&prefix))
+                    .ok()
+                    .flatten()
+                    .and_then(|target| target.strip_prefix(&root).ok().map(Path::to_path_buf))
+                    .is_some_and(|target| crate::tree::exists(&root, &target).unwrap_or(false)),
                 _ => false,
             };
             if !inside {

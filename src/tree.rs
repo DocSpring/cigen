@@ -26,6 +26,7 @@ mod listed;
 mod objects;
 mod prefetch;
 mod reads;
+mod through;
 mod under;
 
 use entry::{read_entry, submodule};

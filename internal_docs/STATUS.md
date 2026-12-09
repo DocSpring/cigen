@@ -2510,12 +2510,11 @@ What the code does today, checked against the code in December 2026. Where cigen
     system libraries. A hosted runner label (`ubuntu-latest`) isn't resolved to an image version (known problem 1),
     so a new runner image that changes them doesn't rerun the job. Set `CGO_ENABLED: "0"` where the project doesn't
     need cgo, or run the job in a container `image`, whose digest the hash covers.
-61. **A sparse planner reads three things from disk only.** With `planner: { checkout: sparse }`, a local action
-    whose steps use `$GITHUB_ACTION_PATH` (`inputs/reach.rs` canonicalizes its folder on disk), a step's script
-    through a link to a folder the checkout left out (`link_out_of` in `inputs/steps/text.rs`), and a `.cigen` that
-    links outside the checkout hash as a value used once (with a warning) rather than as a full checkout does: the
-    job always runs, never a false skip. Fix: add the planned jobs' `uses: ./…` folders to the sparse set, and resolve
-    those links from git as `hashing/links` does.
+61. **A sparse planner can't load a linked `.cigen`.** With `planner: { checkout: sparse }`, a `.cigen` that links
+    outside the checkout doesn't load, so every job runs. A local action's folder and a step's script through a link
+    to a left-out folder are read from git (`hashing::resolve_path`, from `inputs/named/action/reach.rs` and
+    `inputs/real_path.rs`), and a path through such a link that a reader names as written is `Unreadable`
+    (`tree/through.rs`), so the job runs rather than skip without the file.
 
 ## Next
 

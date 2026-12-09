@@ -50,15 +50,20 @@ fn left_out(
 pub fn is_file(base: &Path, rel: &Path) -> Result<bool> {
     let path = full(base, rel);
     match super::entry(base, rel)? {
-        Entry::Disk | Entry::Untracked => Ok(path.is_file()),
+        // tree: whether the path is a file on disk
+        Entry::Disk | Entry::Untracked if path.is_file() => Ok(true),
+        Entry::Disk | Entry::Untracked => super::through::through_left_out(base, rel),
         Entry::File { skip_worktree } => match left_out(base, rel, skip_worktree)? {
             None => Ok(path.is_file()),
             Some((_, blobs::Absent::File(_))) => Ok(true),
             Some((_, blobs::Absent::NotFile)) => Ok(false),
             Some((top, blobs::Absent::OnDisk(target))) => is_file(&top, &target),
         },
+        // Nothing git tracks, nor a file on disk; but through a link to what a sparse checkout
+        // left out, a full checkout has one.
+        Entry::Ignored => super::through::through_left_out(base, rel),
         // A tracked link to a directory is a directory.
-        Entry::Dir | Entry::Ignored => Ok(false),
+        Entry::Dir => Ok(false),
     }
 }
 
