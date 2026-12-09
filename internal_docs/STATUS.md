@@ -505,12 +505,12 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
   (a word match that only adds); `.tool-versions` and mise files count in every job, a narrowed one hashing each
   as a derived config entry without the pins of other families' core toolchains (#555, `src/inputs/shared_pins.rs`:
   `node`, `nodejs`, `golang` and the like in any backend's spelling, `asdf:`, `vfox:` and `aqua:` included; packages,
-  other tools and the rest of a mise file stay, a file that isn't TOML whole, and a job whose texts name `mise` keeps
-  every pin), and every `package.json` and
-  `packageManager` follow the node family. The list is the user's statement and cigen doesn't check it: a script,
-  hook, alias or tool that starts another toolchain's tool unseen makes the job skip when that lockfile changes, which
-  the docs say first. Without the key a job hashes every family's files and its hash is unchanged; the list is sorted
-  before hashing, so reordering it doesn't rerun the job, and a template can't hold it. There is no
+  other tools and the rest of a mise file stay, a file that isn't TOML whole, a package's runtime stays while any shared
+  pin holds a package of its backend (`npm:` for `node`), and a job whose texts name `mise` keeps every pin), and every
+  `package.json` and `packageManager` follow the node family. The list is the user's statement and cigen doesn't check
+  it: a script, hook, alias or tool that starts another toolchain's tool unseen makes the job skip when that lockfile
+  changes, which the docs say first. Without the key a job hashes every family's files and its hash is unchanged; the
+  list is sorted before hashing, so reordering it doesn't rerun the job, and a template can't hold it. There is no
   top-level default: one that inferred the families from the job's commands was tried in #348 and dropped (see
   DIRECTION.md). `cigen explain` lists each family with its reason (`tests/narrow_inputs.rs`,
   `tests/narrow_inputs_reports.rs`).

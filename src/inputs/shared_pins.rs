@@ -28,6 +28,17 @@ const CORE: &[(&str, &[&str])] = &[
 /// mise backends that install a tool's packages (`npm:prettier`): never a core toolchain.
 const PACKAGE_BACKENDS: &[&str] = &["cargo", "dotnet", "gem", "go", "npm", "pip", "pipx", "spm"];
 
+/// The family whose runtime a backend's packages run on: a job that keeps `npm:prettier` keeps
+/// Node's pin too, since `prettier` runs on whichever Node mise installs (#568 review).
+const PACKAGE_RUNTIMES: &[(&str, &str)] = &[
+    ("cargo", "rust"),
+    ("gem", "ruby"),
+    ("go", "go"),
+    ("npm", "node"),
+    ("pip", "python"),
+    ("pipx", "python"),
+];
+
 /// The label and canonical JSON of the part of `pin` (one of [`super::families::SHARED_PINS`])
 /// a narrowed job hashes, or None when the checkout has no such file. `texts` are the job's
 /// texts that name commands ([`super::narrow::texts::gather`]).
@@ -42,8 +53,12 @@ pub fn part(
     };
     let text = String::from_utf8_lossy(&bytes);
     let runs_mise = texts.iter().any(|(_, text)| holds_word(text, "mise"));
-    let kept =
-        |tool: &str| runs_mise || core_family(tool).is_none_or(|family| narrowing.includes(family));
+    let runtimes = package_runtimes(project_root)?;
+    let kept = |tool: &str| {
+        runs_mise
+            || core_family(tool)
+                .is_none_or(|family| narrowing.includes(family) || runtimes.contains(&family))
+    };
     let value = if pin.ends_with(".toml") {
         mise_part(&text, kept)
     } else {
@@ -51,6 +66,38 @@ pub fn part(
     };
     let label = format!("{pin}: all but other families' toolchains");
     Ok(Some((label, value.to_string())))
+}
+
+/// The families whose packages any shared pin holds (`npm:prettier` in `mise.toml` keeps a
+/// `nodejs` line in `.tool-versions`): every package stays, and so does its runtime.
+fn package_runtimes(project_root: &Path) -> Result<Vec<&'static str>> {
+    let mut found = Vec::new();
+    for pin in super::families::SHARED_PINS {
+        let Some(bytes) = crate::tree::read(project_root, Path::new(pin))? else {
+            continue;
+        };
+        let text = String::from_utf8_lossy(&bytes);
+        let tools: Vec<String> = if pin.ends_with(".toml") {
+            match text.parse::<toml::Table>() {
+                Ok(table) => match table.get("tools") {
+                    Some(toml::Value::Table(tools)) => tools.keys().cloned().collect(),
+                    _ => Vec::new(),
+                },
+                Err(_) => Vec::new(),
+            }
+        } else {
+            (text.lines())
+                .filter_map(|line| line.split_whitespace().next().map(str::to_string))
+                .collect()
+        };
+        for tool in tools {
+            let backend = tool.split_once(':').map_or("", |(backend, _)| backend);
+            if let Some((_, family)) = PACKAGE_RUNTIMES.iter().find(|(b, _)| *b == backend) {
+                found.push(*family);
+            }
+        }
+    }
+    Ok(found)
 }
 
 /// The family whose core toolchain `tool` pins, in any backend's spelling, or None.

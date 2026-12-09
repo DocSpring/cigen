@@ -7,7 +7,7 @@ mod support;
 
 use support::fixture_repo::FixtureRepo;
 
-const MISE: &str = "[tools]\nrust = \"1.80\"\nnode = \"22.11\"\n\"asdf:asdf-community/asdf-python\" = \"3.12\"\nshellcheck = \"0.10\"\nripgrep = \"14.1\"\n\"npm:prettier\" = \"3.3\"\n\n[env]\nRUSTFLAGS = \"-D warnings\"\n";
+const MISE: &str = "[tools]\nrust = \"1.80\"\nnode = \"22.11\"\n\"asdf:asdf-community/asdf-python\" = \"3.12\"\nshellcheck = \"0.10\"\nripgrep = \"14.1\"\n\"cargo:cargo-deny\" = \"3.3\"\n\n[env]\nRUSTFLAGS = \"-D warnings\"\n";
 const TOOL_VERSIONS: &str = "rust 1.80.0\nnodejs 22.11.0\nshellcheck 0.10.0\n";
 
 fn project(toolchains: &str, run: &str) -> FixtureRepo {
@@ -113,6 +113,56 @@ fn a_family_the_steps_run_counts() {
         "nodejs 22.11.0",
         "nodejs 24.0.0"
     ));
+}
+
+/// A package runs on its family's runtime: a Python job that runs `prettier` from `npm:prettier`
+/// keeps Node's pin, and a Node job running `pre-commit` from `pipx:pre-commit` keeps Python's
+/// (#568 review).
+#[test]
+fn a_package_keeps_its_runtimes_pin() {
+    let cases = [
+        (
+            "        toolchains: [python]\n",
+            "prettier --check docs",
+            "\"npm:prettier\" = \"3.3\"",
+            "node",
+            "22.11",
+            "24.0",
+        ),
+        (
+            "        toolchains: [node]\n",
+            "pre-commit run --all-files",
+            "\"pipx:pre-commit\" = \"4.0\"",
+            "python",
+            "3.12",
+            "3.13",
+        ),
+    ];
+    for (toolchains, run, package, family, from, to) in cases {
+        let repo = project(toolchains, run);
+        let mise = format!("[tools]\nnode = \"22.11\"\npython = \"3.12\"\n{package}\n");
+        repo.write("mise.toml", &mise).write(".tool-versions", "");
+        repo.commit("a package");
+        assert!(moves(&repo, "mise.toml", from, to), "{family} for {run}");
+        // Without the package, the other family's pin is dropped.
+        repo.write("mise.toml", &mise.replace(package, ""));
+        repo.commit("no package");
+        assert!(
+            !moves(&repo, "mise.toml", from, to),
+            "{family} without {package}"
+        );
+    }
+}
+
+/// `terragrunt` runs Terraform or OpenTofu (#568 review).
+#[test]
+fn terragrunt_keeps_the_terraform_pins() {
+    let repo = project("        toolchains: [node]\n", "terragrunt plan");
+    repo.write("mise.toml", "[tools]\nopentofu = \"1.8\"\n")
+        .write(".terraform-version", "1.9.0\n");
+    repo.commit("tofu");
+    assert!(moves(&repo, "mise.toml", "1.8", "1.9"));
+    assert!(moves(&repo, ".terraform-version", "1.9.0", "1.10.0"));
 }
 
 /// mise installs every pin and runs tasks cigen doesn't read (`mise run lint`, a task file).
