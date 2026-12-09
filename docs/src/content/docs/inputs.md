@@ -350,7 +350,10 @@ file an inline `python -c` or `awk` program opens), list it.
   (`echo "$HOME/.local/bin" >> "$GITHUB_PATH"`): a project directory there (`PATH="$PWD/tools:$PATH"`, `printf -v PATH`)
   lets a bare command name run a script. A `work` directory under a home directory (where GitHub's runners check out)
   and a self-hosted runner's `_work` (or `/root/work`) are refused however they're written (`$HOME/work/…`,
-  `/home/runner//work/…`), as are the old `::add-path::` and `::set-env::` workflow commands. A variable that makes a
+  `/home/runner//work/…`), as are the old `::add-path::` and `::set-env::` workflow commands. A file a step names
+  that mentions `$GITHUB_PATH`, `$GITHUB_ENV` or `$BASH_ENV` (a script that writes one, `sh tools/setup_path.sh`)
+  makes the job always run if a later step runs a command (unreleased, on main): cigen doesn't read the script, so it
+  can't tell what reaches later steps' `PATH`. Write such lines in the step instead. A variable that makes a
   program run another one or load files (`RUSTC_WRAPPER`, `RUSTC`, `CC`, `CC_<target>`, `TARGET_CC`,
   `CARGO_TARGET_<triple>_RUNNER` or `_LINKER`, `RUSTUP_TOOLCHAIN`, `GOCACHEPROG`, `GIT_SSH`; directories and files such
   as `CARGO_HOME`, `RUSTUP_HOME`, `GOROOT`, `GOENV`, `GOWORK` (but a value the `go` module resolved in an

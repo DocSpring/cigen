@@ -1976,7 +1976,9 @@ What the code does today, checked against the code in December 2026. Where cigen
    later ones run or run other code (`strict/checks.rs`: `eval`, `source`, `alias`, `trap`, `shopt`, `mapfile`, `exec`,
    `command`, `builtin`, `kill` and others), `set` options beyond errexit's kin, a variable `cd` reads (`CDPATH`,
    `HOME`, `OLDPWD`, `PWD`, `DIRSTACK`), a startup or shell-setting variable (`BASH_ENV`, `ENV`, `PROMPT_COMMAND`,
-   `SHELLOPTS` and others), any other mention of `$GITHUB_ENV`, `$GITHUB_PATH` or `$BASH_ENV`, a change to `PATH` or a
+   `SHELLOPTS` and others), any other mention of `$GITHUB_ENV`, `$GITHUB_PATH` or `$BASH_ENV` (and a file a step names
+   that mentions one sets `Carried::env_file`, after which later steps read as after an unseen write,
+   `Why::AfterScriptEnv`, #523, `steps/text.rs`, `tests/script_env_files.rs`), a change to `PATH` or a
    `$GITHUB_PATH` line that may name a project directory (only runner directories and absolute paths under a system or
    home directory may join it, read with `.` and `//` dropped, never a `work` under a home directory or a `_work`,
    `strict/path_var.rs`; `PATH=tools:$PATH`, `printf -v PATH`), `::add-path::` and `::set-env::`, a change to a

@@ -244,6 +244,9 @@ impl Walk<'_> {
                 // (a sparse checkout left it out) makes the job run.
                 match crate::tree::is_file(root, Path::new(&relative)) {
                     Ok(true) => {
+                        if script {
+                            self.notes_env_file(root, &relative);
+                        }
                         self.files.insert(relative);
                     }
                     Ok(false) => {}
@@ -252,6 +255,22 @@ impl Walk<'_> {
                     }
                 }
             }
+        }
+    }
+}
+
+impl Walk<'_> {
+    /// Notes for later steps that the file `relative` a step names mentions an environment
+    /// file (`$GITHUB_PATH`): a script that writes one changes their `PATH` or environment where
+    /// cigen can't read it (#523). One cigen can't read counts as one that does.
+    fn notes_env_file(&self, root: &Path, relative: &str) {
+        let mentions = match crate::tree::read_to_string(root, Path::new(relative)) {
+            Ok(Some(text)) => crate::inputs::paths::mentions_env_file(&text),
+            Ok(None) => false,
+            Err(_) => true,
+        };
+        if mentions {
+            self.outside_written.borrow_mut().env_file = true;
         }
     }
 }
