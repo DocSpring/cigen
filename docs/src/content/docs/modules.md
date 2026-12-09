@@ -379,12 +379,13 @@ hold an `@`, which cigen keeps for those.
 
 Each server's flush to disk on every commit is off unless `durable: true` (unreleased, on main): Postgres runs with
 `fsync`, `synchronous_commit` and `full_page_writes` off, MySQL with `innodb_flush_log_at_trx_commit = 0` and
-`sync_binlog = 0`, and Redis with no snapshots or append-only file. A CI container is thrown away after the job, so
-only a crash would lose anything, and every query sees the same data. CircleCI starts each image with the settings as
-its `command`. GitHub's service containers take no command, so the health check changes them inside the container once
-the server is ready, before the job's first step (MySQL's as root, with the root password read inside the container,
-so a random or hashed one is an error). A job that tests crash recovery, or a non-official `image` without the official
-entrypoint and clients, wants `durable: true`.
+`sync_binlog = 0`, and Redis with no snapshots or append-only file. A CI container is thrown away after the job, so only
+a crash would lose anything, and every query sees the same data. It drops unused work rather than speeding tests up: on
+two measured suites, step time didn't change ([#508](https://github.com/DocSpring/cigen/issues/508)). CircleCI starts
+each image with the settings as its `command`. GitHub's service containers take no command, so the health check changes
+them inside the container once the server is ready, before the job's first step (MySQL's as root, with the root password
+read inside the container, so a random or hashed one is an error). A job that tests crash recovery, or a non-official
+`image` without the official entrypoint and clients, wants `durable: true`.
 
 A service given as a mapping also takes `port: default`, which puts it at its own port on a GitHub
 runner (`6379:6379`) where Docker would pick a free one, and `variables: false`, which sets none of that service's

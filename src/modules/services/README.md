@@ -88,8 +88,12 @@ a digest (`image: postgres:17@sha256:<digest>`) to close both. See
 
 ## Durability
 
-A CI container is thrown away after the job, so a server that flushes every commit to disk pays for crash safety that
-nothing ever uses, and test suites commit constantly. The module turns that off unless `durable: true`:
+A CI container is thrown away after the job, so a server that flushes every commit to disk does work for crash safety
+that nothing ever uses. The module turns that off unless `durable: true`. It's a default that drops unused work, not a
+speedup: on two suites, Vendure's e2e jobs and Manyfold's rspec jobs, step time didn't change measurably
+([#508](https://github.com/DocSpring/cigen/issues/508)).
+
+The settings:
 
 | Service    | Settings                                                                                            |
 | ---------- | --------------------------------------------------------------------------------------------------- |
