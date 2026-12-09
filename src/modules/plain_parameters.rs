@@ -55,6 +55,14 @@ fn baseline(
             "cimg/ruby:3.4.1",
         ),
         "services" => (&[], "{postgres: \"17\"}", "cimg/ruby:3.4.1"),
+        "go" => (
+            &[
+                ("go.mod", "module example.com/app\n\ngo 1.23.0\n"),
+                ("go.sum", ""),
+            ],
+            "{}",
+            "ubuntu-latest",
+        ),
         "python" => (
             &[
                 (
@@ -122,6 +130,7 @@ fn no_module_puts_a_parameter_into_a_step_unchecked() {
             image,
             job: "test",
             hashed: true,
+            env: Vec::new(),
         };
         let base: Mapping = serde_yaml::from_str(params).unwrap();
         let module = (spec.load)(&base, &context)

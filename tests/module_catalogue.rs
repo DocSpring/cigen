@@ -154,6 +154,7 @@ fn modules_pin_actions_to_commits() {
                 image: &image,
                 job: "test",
                 hashed: false,
+                env: Vec::new(),
             },
         )
         .unwrap_or_else(|error| panic!("{}: {error:#}", spec.name));
