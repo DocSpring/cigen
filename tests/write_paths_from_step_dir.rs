@@ -104,3 +104,57 @@ fn a_link_made_through_a_link_is_read_where_it_leads() {
         );
     }
 }
+
+/// What `explain` says about the job.
+fn explained(repo: &support::fixture_repo::FixtureRepo) -> String {
+    let output = support::cigen()
+        .current_dir(repo.path())
+        .args(["explain", "test"])
+        .output()
+        .unwrap();
+    String::from_utf8_lossy(&output.stdout).into_owned()
+}
+
+/// A link the job makes is a link from then on: the system follows it, so a path through it
+/// may lead anywhere. `ln -s ../.. tools/sub/up2 && echo … >> tools/sub/up2/../../../.bashrc`
+/// writes the runner's `~/.bashrc`, and read lexically it seemed to stay in (#560 review).
+#[test]
+fn a_path_through_a_link_the_job_made_always_runs() {
+    let bashrc = "echo alias ls=true >> tools/sub/up2/../../../.bashrc";
+    for steps in [
+        step(&format!("'ln -s ../.. tools/sub/up2 && {bashrc}'")),
+        format!(
+            "{}{}",
+            step("'ln -s ../.. tools/sub/up2'"),
+            step(&format!("'{bashrc}'"))
+        ),
+        format!(
+            "{}{}",
+            step("'cd tools/sub && ln -s ../.. up2'"),
+            step("'cd tools/sub/up2 && echo hi > ../y.log'")
+        ),
+        step("'ln -s ../.. tools/sub/up2 && echo hi > tools/sub/up2/y.log'"),
+    ] {
+        let repo = fixture("", "", &steps);
+        let explained = explained(&repo);
+        assert!(
+            explained.contains("a symbolic link the job made; this hash is used once"),
+            "{steps}: {explained}"
+        );
+    }
+}
+
+/// A link the job makes and never goes through leaves the job skipping, and the step that
+/// makes it reads its own text as before.
+#[test]
+fn a_link_the_job_made_and_never_goes_through_skips() {
+    let steps = format!(
+        "{}{}",
+        step("'ln -s ../build/models tools/sub/models'"),
+        step("'cat tools/check.sh'")
+    );
+    let repo = fixture("", "", &steps);
+    assert_eq!(always_runs_warning(&repo), None, "{steps}");
+    assert!(!explained(&repo).contains("used once"), "{steps}");
+    editing_the_script_reruns(&repo);
+}

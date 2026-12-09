@@ -8,6 +8,7 @@ mod strict;
 
 use once_cell::sync::Lazy;
 use regex::Regex;
+use std::collections::BTreeSet;
 use std::path::{Component, Path};
 
 pub(super) use guard::{lines_joined, may_change_directory, normalize, templates_restored};
@@ -146,9 +147,12 @@ pub(crate) fn project_path(word: &str) -> Option<String> {
 
 /// Whether reading `path` from `dir` (both inside the project under `root`) steps back with `..`
 /// out of a symbolic link: the kernel follows the link first and goes back from where it leads,
-/// so the name cigen resolves isn't where the path goes.
-pub(super) fn pops_a_link(root: &Path, dir: &str, path: &str) -> bool {
-    readings(path).iter().any(|path| pops(root, dir, path))
+/// so the name cigen resolves isn't where the path goes. A path that goes on through a link the
+/// job made (`made`, project paths) counts too, `..` or not: it may lead anywhere (#560 review).
+pub(super) fn pops_a_link(root: &Path, dir: &str, path: &str, made: &BTreeSet<String>) -> bool {
+    readings(path)
+        .iter()
+        .any(|path| pops(root, dir, path, made))
 }
 
 /// A path as each shell may read it: as written, where a backslash is a character of the name
@@ -162,7 +166,7 @@ fn readings(path: &str) -> Vec<String> {
     readings
 }
 
-fn pops(root: &Path, dir: &str, path: &str) -> bool {
+fn pops(root: &Path, dir: &str, path: &str, made: &BTreeSet<String>) -> bool {
     let (dir, path) = match path.strip_prefix(ROOT) {
         Some(rest) => ("", rest.trim_start_matches('/')),
         None => (dir, path),
@@ -171,7 +175,15 @@ fn pops(root: &Path, dir: &str, path: &str) -> bool {
         .filter(|part| !part.is_empty())
         .map(String::from)
         .collect();
+    let made_before =
+        |parts: &[String]| (1..=parts.len()).any(|n| made.contains(&parts[..n].join("/")));
+    if made_before(&parts[..parts.len().saturating_sub(1)]) {
+        return true;
+    }
     for component in Path::new(&path).components() {
+        if made_before(&parts) {
+            return true;
+        }
         match component {
             Component::Normal(part) => parts.push(part.to_string_lossy().into_owned()),
             Component::ParentDir => {

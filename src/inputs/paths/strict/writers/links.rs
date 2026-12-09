@@ -4,13 +4,8 @@
 //! directory, the text seemed to climb out, and the step was refused; `ln -s build/models
 //! data/models` seemed to stay in, and leads to `data/build/models`.
 
-/// The paths `ln`'s operands `texts` lead to, read where each link lives, when `args` (every
-/// argument, options included) make symbolic links whose text isn't read from the step's
-/// directory; None for any other `ln` (a hard link, or `-r`, which reads its text from there),
-/// whose operands are paths as written. Each link text comes with every directory its link may
-/// be in: a destination that may be a directory holds the link, and one that may be a file is
-/// its name. A destination is a path as written.
-pub(super) fn placed(args: &[String]) -> Option<Vec<String>> {
+/// `ln`'s options and operands, or None when an option's value is missing.
+fn parse(args: &[String]) -> Option<Ln> {
     let mut symbolic = false;
     let mut relative = false;
     let mut target_dir: Option<String> = None;
@@ -68,6 +63,35 @@ pub(super) fn placed(args: &[String]) -> Option<Vec<String>> {
             }
         }
     }
+    Some(Ln {
+        symbolic,
+        relative,
+        target_dir,
+        operands,
+    })
+}
+
+/// An `ln` command's options and operands, as [`parse`] reads them.
+struct Ln {
+    symbolic: bool,
+    relative: bool,
+    target_dir: Option<String>,
+    operands: Vec<String>,
+}
+
+/// The paths `ln`'s operands `texts` lead to, read where each link lives, when `args` (every
+/// argument, options included) make symbolic links whose text isn't read from the step's
+/// directory; None for any other `ln` (a hard link, or `-r`, which reads its text from there),
+/// whose operands are paths as written. Each link text comes with every directory its link may
+/// be in: a destination that may be a directory holds the link, and one that may be a file is
+/// its name. A destination is a path as written.
+pub(super) fn placed(args: &[String]) -> Option<Vec<String>> {
+    let Ln {
+        symbolic,
+        relative,
+        target_dir,
+        operands,
+    } = parse(args)?;
     if !symbolic || relative {
         return None;
     }
@@ -103,6 +127,46 @@ pub(super) fn placed(args: &[String]) -> Option<Vec<String>> {
     Some(placed)
 }
 
+/// The names of the symbolic links `args` make (`-r` too), as paths written from the command's
+/// directory: each counts as a link for the rest of the job, since the system follows it where
+/// cigen's lexical `..` doesn't (#560 review). A destination that may be a directory gives both
+/// readings: the link itself, and one inside it named after the text's last part.
+pub(super) fn made(args: &[String]) -> Vec<String> {
+    let Some(Ln {
+        symbolic: true,
+        target_dir,
+        operands,
+        ..
+    }) = parse(args)
+    else {
+        return Vec::new();
+    };
+    let base = |text: &str| -> String {
+        let text = text.trim_end_matches('/');
+        text.rsplit_once('/')
+            .map_or(text, |(_, name)| name)
+            .to_string()
+    };
+    let inside = |dir: &str, text: &str| match dir.trim_end_matches('/') {
+        "" | "." => base(text),
+        dir => format!("{dir}/{}", base(text)),
+    };
+    let names: Vec<String> = match (&target_dir, operands.as_slice()) {
+        (Some(dir), texts) => texts.iter().map(|text| inside(dir, text)).collect(),
+        (None, []) => Vec::new(),
+        (None, [text]) => vec![base(text)],
+        (None, [texts @ .., destination]) => {
+            let mut names = vec![destination.trim_end_matches('/').to_string()];
+            names.extend(texts.iter().map(|text| inside(destination, text)));
+            names
+        }
+    };
+    // `ln` makes no link named `.` or `..` (a text such as `../..` has no name to give one).
+    (names.into_iter())
+        .filter(|name| !matches!(name.rsplit('/').next(), Some("" | "." | "..")))
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::placed;
@@ -131,6 +195,17 @@ mod tests {
             ["data", "data/../a"]
         );
         assert_eq!(of("-s /etc/x data/x").unwrap(), ["data/x", "/etc/x"]);
+    }
+
+    #[test]
+    fn the_links_made_are_named() {
+        let made =
+            |line: &str| super::made(&line.split(' ').map(str::to_string).collect::<Vec<_>>());
+        assert_eq!(made("-s ../.. a/b/up2"), ["a/b/up2"]);
+        assert_eq!(made("-sr ../x data/x"), ["data/x", "data/x/x"]);
+        assert_eq!(made("-s -t a/b ../outdir"), ["a/b/outdir"]);
+        assert_eq!(made("-sf ../q"), ["q"]);
+        assert!(made("../a data/a").is_empty(), "a hard link");
     }
 
     #[test]

@@ -87,6 +87,10 @@ pub(in crate::inputs) struct Carried {
     /// its text (`a/b/up/../outdir`): the step walk refuses a `..` in one after a link, which
     /// leads back from the link's target, not from its name (#551 review).
     pub links: Vec<String>,
+    /// The symbolic links the step makes, as written: links for the rest of the job (#560 review).
+    pub made: Vec<String>,
+    /// Every link the job made so far, as a project path: a path through one is refused.
+    pub made_links: std::collections::BTreeSet<String>,
     /// A file an earlier step named mentions `$GITHUB_PATH`, `$GITHUB_ENV` or `$BASH_ENV`: a
     /// script it ran may have changed later steps' `PATH` or environment where cigen can't read
     /// it, so every later step reads as after an unseen write (#523).
@@ -181,6 +185,7 @@ fn read(
         listed: Vec::new(),
         climbs: Default::default(),
         links: Vec::new(),
+        made: Vec::new(),
         unseen_write: (outside.vouched_write.then_some(Why::AfterVouchedWrite))
             .or(outside.unnamed.then_some(Why::AfterUnnamedStep))
             .or(outside.env_file.then_some(Why::AfterScriptEnv)),
@@ -199,6 +204,7 @@ fn read(
     outside.listed.extend(parser.listed);
     outside.climbs.extend(parser.climbs.into_inner());
     outside.links.extend(parser.links);
+    outside.made.extend(parser.made);
     outside.unnamed |= parser.unnamed_write;
     // A file written in the project is carried too: a later step that runs it (`sh out.sh`
     // after `curl … > out.sh`) runs what cigen didn't see (#500).
@@ -234,6 +240,8 @@ struct Parser<'a> {
     climbs: std::cell::RefCell<Vec<(usize, String)>>,
     /// Where the step's symbolic links lead (`Carried::links`)
     links: Vec<String>,
+    /// The links the step makes (`Carried::made`)
+    made: Vec<String>,
     /// A write cigen can't follow (`written`): to a target it can't see, or to a file a program
     /// reads without being told. After one, only a command that runs nothing may follow.
     unseen_write: Option<Why>,
