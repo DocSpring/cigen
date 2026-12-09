@@ -71,10 +71,49 @@ pub(super) fn checkout(with: &BTreeMap<String, String>, ctx: &JobContext) -> Res
             }
         }
     };
+    // As `actions/checkout`: a branch's run checks out on a local branch of the ref's name
+    // (`main` on a push, `gh-readonly-queue/main/pr-…` in a merge group); a pull request, a tag
+    // or a `ref` the step names is detached.
+    let branch = ctx
+        .event
+        .git_ref()
+        .strip_prefix("refs/heads/")
+        .filter(|_| !with.contains_key("ref"))
+        .map(str::to_string);
     crate::git::run(
         &["checkout", "--quiet", "--force", "--detach", &commit],
         &ctx.workspace,
     )?;
+    if let Some(branch) = &branch {
+        // The action fetches into an empty repository, so the run's branch is its only one:
+        // the clone's own (`main`) would clash with `main/x`.
+        // `branch -D` takes each one's `branch.<name>` config with it, which `git remote show`
+        // would list; the remote-tracking refs go too (`origin/main` clashes with `origin/main/x`).
+        let refs = |prefix: &str| {
+            crate::git::run(
+                &["for-each-ref", "--format=%(refname)", prefix],
+                &ctx.workspace,
+            )
+        };
+        for name in refs("refs/heads")?.lines().filter(|name| !name.is_empty()) {
+            let name = name.trim_start_matches("refs/heads/");
+            crate::git::run(&["branch", "--quiet", "-D", name], &ctx.workspace)?;
+        }
+        for name in refs("refs/remotes/origin")?
+            .lines()
+            .filter(|name| !name.is_empty())
+        {
+            crate::git::run(&["update-ref", "--no-deref", "-d", name], &ctx.workspace)?;
+        }
+        // Its own commit under `origin/<branch>`, which the branch tracks, as the action's
+        // `checkout -B <branch> refs/remotes/origin/<branch>` leaves it.
+        let remote = format!("refs/remotes/origin/{branch}");
+        crate::git::run(&["update-ref", &remote, &commit], &ctx.workspace)?;
+        crate::git::run(
+            &["checkout", "--quiet", "--track", "-b", branch, &remote],
+            &ctx.workspace,
+        )?;
+    }
     sparse(with, ctx)?;
     crate::git::run(&["clean", "--quiet", "-ffdx"], &ctx.workspace)?;
     for (destination, source) in &ctx.sim.files {

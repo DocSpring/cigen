@@ -38,6 +38,15 @@ impl Walk<'_> {
             if SHELL_VARIABLES.contains(&key) {
                 self.unplaced.insert(format!("`{key}` set in an `env:`"));
             }
+            // Any step may then print `::set-env` or `::add-path`, from a script cigen doesn't
+            // read or a format it can't see (#532).
+            let off = value.is_some_and(|value| value.trim().eq_ignore_ascii_case("false"));
+            if key == paths::UNSECURE_COMMANDS && !off {
+                self.unplaced.insert(format!(
+                    "`{key}` set in an `env:`, which lets any step change later steps' `PATH` and \
+                     environment with `::set-env` or `::add-path`"
+                ));
+            }
             // A module resolved it, and hashes what it names (the go module's `GOWORK`).
             let resolved = (self.resolved_env.iter())
                 .any(|(name, set)| name == key && value.map(str::trim) == Some(set.as_str()));

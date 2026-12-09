@@ -208,6 +208,8 @@ fn base_branches_are_a_warning_on_circleci() {
     )
     .unwrap();
     std::fs::create_dir(dir.path().join("src")).unwrap();
+    // A file the job's `src/**` matches: an empty folder would get a note of its own (#519).
+    std::fs::write(dir.path().join("src/main.rs"), "fn main() {}\n").unwrap();
     let output = support::cigen()
         .current_dir(dir.path())
         .args(["validate", "--format", "json"])

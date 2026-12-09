@@ -105,7 +105,10 @@ GitHub documents the limit as 500 KB; measured on 5 Dec 2026, a one-job workflow
 that limit. Over it, generate fails and writes nothing, and says to split the jobs into more than one workflow. At 90%
 of it (460,800 bytes) generate warns (code `workflow_size` in `--format json`), so a workflow that grows is caught
 before it breaks. A simple job with skipping takes about 2,660 bytes, since its actions are pinned to commits, so a
-workflow warns at about 174 such jobs and fails at 193.
+workflow warns at about 174 such jobs and fails at 193. A simple `skip: planner` job takes about 3,300 bytes: a warning at about 138 such jobs and
+a failure at 154. (unreleased, on main) Under a merge queue, which the default `on:` includes, it takes about 750
+bytes more for [`main` after the queue](#main-after-the-queue) (its line in the merge group's passes list, and the gate
+recording it on `main`), so about 4,050: a warning at about 112 jobs and a failure at 125.
 
 A repository that builds cigen itself, as cigen's own does to test the commit under review, names the job that builds
 it:
@@ -854,10 +857,77 @@ on its own temporary branch (`gh-readonly-queue/main/pr-<number>-<sha>`), whose 
 nothing else. So:
 
 - A job the pull request didn't change skips in the queue on `main`'s pass.
-- A job the pull request changed runs three times: on the pull request, again in the queue (it can't see the pull
-  request's pass, even for the same tree), and again on `main` after the merge (`main` can't see the queue's pass).
+- A job the pull request changed runs on the pull request, and again in the queue: the queue can't see the pull
+  request's pass, even for the same tree.
+- With [the planner](#the-planner) (unreleased, on main), it doesn't run a third time on `main` after the merge. When
+  the queue merges a group, `main` moves to the very commit the group tested, and the planner reuses that run's
+  passes. With the in-job flow, `main` can't see the queue's pass, so the job runs again there.
 
-Reusing the merge group's result on `main` is [planned](/docs/roadmap/).
+Replayed over one open-source project's history under a merge queue, the three runs cost 64.8% more job-minutes than
+the project's own CI; reusing the merge group's passes on `main` turned that into 17.6% fewer.
+
+### `main` after the queue
+
+(unreleased, on main) In a `skip: planner` workflow whose `on:` includes `merge_group`:
+
+1. In the merge group, `cigen_gate` writes a `<job> <hash>` line for each job it records, and uploads the list as the
+   artifact `cigen-passes-<run attempt>` (kept for one day). The gate fails if that upload fails, such as when another
+   step in the run already took the name: it never hands on less than it recorded without saying so. `cigen validate`
+   refuses an upload of your own named `cigen-passes-…`.
+2. On a push to the default branch, `cigen_plan` asks the Actions API for runs of the same workflow file with event
+   `merge_group` and the pushed commit as their head (`cigen plan --github-queue-run`). It checks every field itself
+   rather than trusting the API's filters: event, commit, workflow path, this repository's id for the run and for its
+   head (a fork's queue never counts), and a completed run that concluded `success`. The newest such run wins (the
+   highest run id), with its last attempt's artifact, so after "Re-run failed jobs" the file covers the jobs the run
+   kept from its first attempt. When two merge groups tested the same commit, the newest successful one counts even if
+   a newer one failed: each job's line still has to hold exactly the hash `main` planned.
+3. The plan downloads that artifact and skips each job whose line holds exactly the hash it planned for the job. The
+   gate then records `main`'s pass for those jobs, so later pull requests and merge groups skip on it as usual.
+
+A job the merge group skipped on `main`'s earlier pass isn't in the list, and skips on `main` on that same pass. A job
+that saves its own record with its outputs (`artifacts:`) isn't in the list either: its outputs aren't readable from
+`main`, so it runs there.
+
+A job is in the list only when it reads nothing of the `github` context or the `GITHUB_*` variables but what is the
+same in a merge group and in the push of the commit it tested: `sha`, `repository`, `repository_id`,
+`repository_owner`, `repository_owner_id`, `workspace`, `run_id`, `run_number`, `run_attempt`, `server_url`,
+`api_url`, `graphql_url`, `workflow` (its name), `job`, `action` and `token`, the `GITHUB_*` variable of each, and
+`GITHUB_ACTIONS`, `GITHUB_OUTPUT`, `GITHUB_ENV`, `GITHUB_PATH`, `GITHUB_STEP_SUMMARY` and `GITHUB_STATE`. The same
+goes for its workflow's `env` and `defaults` and for every job it needs, however far back. Anything else (the event,
+the ref, `workflow_ref`, the actor, the whole context as `github`, `github.*` or `github['…']`,
+`actions/github-script`, the event file by its path) may mean the job skipped work in the merge group that it does on
+`main`: a step
+`if: github.event_name == 'push'`, a deploy on `main`, a need's output that says which event it was. Such a job runs on
+`main`. cigen reads the job's config (its steps, `env`, `if:` and the rest, modules' steps included, in any case) and
+fails closed: a mention in a comment counts. So does the ref read through git: `actions/checkout` checks a push out on
+a local branch named after it (`main`, and `gh-readonly-queue/main/pr-…` in a merge group), so `git branch`,
+`git symbolic-ref`, `git name-rev`, `git status` (but `--porcelain` or `--short` without `--branch`),
+`git rev-parse --abbrev-ref`, `git describe --all`, `git remote show`, `git config --list`, `.git/HEAD`,
+`.git/config`, `.git/FETCH_HEAD` and `@{upstream}` all count, a command split over lines with `\` too. One exception: the condition with which a module's own step decides
+whether to save a dependency cache (`node`, `rust`, `kache`, `playwright` and the rest test the branch and the event
+there, and `kache` in the name of the environment that holds its write keys) is read without those tests, since it
+never changes the job's result. So when `main` skips such a job on its
+merge group's pass, its dependency cache isn't refreshed that time; the next run of it on `main` refreshes it. The same
+test in a step you write still leaves the job out. Some reads cigen doesn't see, and such a job skips on `main` with the work
+it does only there:
+
+- git run through a shell variable, a function or an alias (`g=git; $g branch`, `git config alias.cb …`);
+- a tool that reads the branch itself (`setuptools-scm`, `gh pr view`, a release tool);
+- an action, a script file or a Makefile the job runs;
+- a git command naming a branch that only one event's checkout fetched (`origin/main`).
+
+A job whose action, script or tool does something only on one event should say so in its config, such as with an `if:`
+on that step.
+
+Every doubt fails open, and then the jobs run as they would without a queue: no run found, a run still in progress or
+not successful, more than one page of runs (over 100 for one commit), an API error or refusal, a download that fails,
+or a file that isn't `<job> <hash>` lines. A warning in the plan job says which.
+
+The plan job needs `actions: read` to list runs and download another run's artifact. cigen gives it its own
+`permissions` block: your workflow's block with `actions` raised to `read` (from `none` or unset; a `read-all` or
+`write-all` block is kept as it is), or `contents: read` and `actions: read` when the workflow has none, which is all
+the plan job's steps use (it checks out, looks up the cache and installs cigen from a public release). Your other jobs
+keep the workflow's block.
 
 ## The rules
 
@@ -875,6 +945,8 @@ These behaviours are covered by end-to-end tests that run generated workflows in
   waits for (and could have succeeded after a failure behind it), it never records its pass in the job.
 - A pull request reuses passes recorded on `main`, but `main` can't reuse a pull request's.
 - A merge group runs, reuses passes recorded on `main`, and records its own where no other run reads them.
+- With the planner, the push to `main` of a commit a merge group tested skips the jobs that group passed with the same
+  hash, and records them; any other commit, hash or doubt runs them.
 - A pass expires after 7 days without use.
 - A scheduled run runs every job, even one that passed with the same hash.
 - A new release of a job's floating Rust channel, or of the Node its loose version takes in, reruns it.
@@ -1060,8 +1132,8 @@ on an image or action tag too, under `--assume-fixed-images` or `--no-resolve`).
   in case. See [letter case](/docs/inputs/#letter-case).
 - **Cache limits.** Markers live in the GitHub Actions cache, so they inherit its rules: scoped by branch, evicted after
   7 days unused or sooner once the repository's cache passes its size limit (10 GB by default, oldest first), one lookup
-  per job. Under a merge queue, a changed job runs on the pull request, in the queue and on `main` (see
-  [merge queues](#merge-queues)).
+  per job. Under a merge queue, a changed job runs on the pull request and in the queue, and with the in-job flow on
+  `main` too (see [merge queues](#merge-queues)).
 - **Untrusted code can write to the cache.** Passes in the GitHub Actions cache are only as safe as every workflow in
   the repository, cigen's or not. A workflow that runs a pull request's code under `pull_request_target`,
   `issue_comment` or `workflow_run` runs it in the default branch's cache scope, and that code can save to the cache

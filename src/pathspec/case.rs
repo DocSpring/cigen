@@ -9,6 +9,7 @@
 //! Case is compared in ASCII only, as git's `icase` pathspecs and globset do: `É.md` and `é.md`
 //! are different names here.
 
+mod empty;
 mod matching;
 
 use super::disk::matcher;

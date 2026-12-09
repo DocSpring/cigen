@@ -179,15 +179,23 @@ fn add_github_keys(job: &mut Job, keys: serde_yaml::Mapping) -> Result<()> {
     if keys.is_empty() {
         return Ok(());
     }
-    let github = job.github.get_or_insert_with(Default::default);
     for (key, value) in keys {
-        if github.contains_key(&key) {
+        if job
+            .github
+            .as_ref()
+            .is_some_and(|github| github.contains_key(&key))
+        {
             bail!(
                 "the module sets the GitHub job's `{}`, and the job already sets it; remove it from the job's `github:`",
                 key.as_str().unwrap_or("?")
             );
         }
-        github.insert(key, value);
+        if let Some(name) = key.as_str() {
+            job.module_github_keys.insert(name.to_string());
+        }
+        job.github
+            .get_or_insert_with(Default::default)
+            .insert(key, value);
     }
     Ok(())
 }

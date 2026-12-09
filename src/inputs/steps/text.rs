@@ -258,6 +258,7 @@ impl Walk<'_> {
                 // (a sparse checkout left it out) makes the job run.
                 match crate::tree::is_file(root, Path::new(&relative)) {
                     Ok(true) => {
+                        self.notes_env_file(script, root, &relative);
                         self.files.insert(relative);
                     }
                     Ok(false) => {}

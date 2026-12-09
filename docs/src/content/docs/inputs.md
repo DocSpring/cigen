@@ -70,7 +70,10 @@ changing the file it points at, or adding a file under a directory it points at 
 outside the job's inputs, and outside the project when the project is a directory inside a larger repository. A link
 that leaves the repository, or points at nothing, counts by where it points. A link to a file git doesn't track (an
 ignored file, say) reads it from disk, which errs towards rerunning; a link to a directory counts the files git tracks
-under it.
+under it. A glob also matches through a link to a directory (unreleased, on main), as a shell would:
+`linkdir/**` matches every file behind `linkdir`, `linkdir/*.yml` the YAML files directly in it, and `**/*.md` the
+Markdown files behind any link. An exclude matches each file by its own path only, not through a link. A link to a
+submodule counts by the submodule's pin. Before, a glob matched nothing behind a link.
 
 A git submodule under an input glob counts by the commit it's pinned to, as git tracks it: pinning another commit
 reruns the job, and nothing inside the submodule counts, so editing its files without committing a new pin doesn't. It
@@ -120,10 +123,15 @@ A misspelled input leaves the file the job reads out of its hash, so the job ski
 `cigen validate` warns about an include that matches no file git tracks (unreleased, on main), code
 `input_matches_nothing`: a path, naming a tracked file of the same name when there is one (`/lit-localize.json` when git
 has `web/lit-localize.json`), and a glob only when its fixed folder doesn't exist (`web/src/locales/**` with no
-`web/src/locales/`). A glob such as `**/*.snap` may be meant for files added later, and a file git doesn't track yet but
-doesn't ignore is about to be added, so neither is warned about. An ignored file, a stale local copy or build output,
-doesn't count: CI's checkout never has it.
+`web/src/locales/`). A file git doesn't track yet but doesn't ignore is about to be added, so it isn't warned about. An
+ignored file, a stale local copy or build output, doesn't count: CI's checkout never has it.
 `cigen validate --strict` fails on any warning but a [vouch](#vouching-for-a-step), for CI.
+
+A glob whose folder exists but that matches no file git tracks, such as `**/*.snap` before the first snapshot, may be
+meant for files added later. It gets a note instead (unreleased, on main), code `input_glob_matches_nothing`, which
+`cigen validate` lists and `cigen generate` prints. It names the job and the input, and asks you to check the path and
+any symbolic link on the way if the glob should match. `--strict` doesn't fail on it, and a glob that matches files git
+doesn't track yet but doesn't ignore gets none.
 
 ## Excludes
 
@@ -350,7 +358,15 @@ file an inline `python -c` or `awk` program opens), list it.
   (`echo "$HOME/.local/bin" >> "$GITHUB_PATH"`): a project directory there (`PATH="$PWD/tools:$PATH"`, `printf -v PATH`)
   lets a bare command name run a script. A `work` directory under a home directory (where GitHub's runners check out)
   and a self-hosted runner's `_work` (or `/root/work`) are refused however they're written (`$HOME/work/…`,
-  `/home/runner//work/…`), as are the old `::add-path::` and `::set-env::` workflow commands. A variable that makes a
+  `/home/runner//work/…`), as are the old `::add-path::` and `::set-env::` workflow commands in any letter case
+  (`::SET-ENV name=PATH::…`), and `ACTIONS_ALLOW_UNSECURE_COMMANDS` set in an `env:` (to anything but `false`) or
+  written to `$GITHUB_ENV`, since any step may then print one cigen can't see (unreleased, on main). A runner set up
+  to allow them on its own (its own environment) isn't seen. cigen doesn't read a script a step runs, so it searches the
+  text of each file a step names for `GITHUB_PATH`, `GITHUB_ENV` and `BASH_ENV`: one that holds any of them (a script
+  that writes one, `sh tools/setup_path.sh`), or that isn't text, makes the job always run if a later step runs a
+  command (unreleased, on main). Write such lines in the step instead. The search misses a name the script builds
+  (`"GITHUB_""PATH"`), a script that the named one runs, a task runner's file the step doesn't name (`package.json` for
+  `npm run`, a `Makefile`, a `Rakefile`), and a local action's steps (#529). A variable that makes a
   program run another one or load files (`RUSTC_WRAPPER`, `RUSTC`, `CC`, `CC_<target>`, `TARGET_CC`,
   `CARGO_TARGET_<triple>_RUNNER` or `_LINKER`, `RUSTUP_TOOLCHAIN`, `GOCACHEPROG`, `GIT_SSH`; directories and files such
   as `CARGO_HOME`, `RUSTUP_HOME`, `GOROOT`, `GOENV`, `GOWORK` (but a value the `go` module resolved in an

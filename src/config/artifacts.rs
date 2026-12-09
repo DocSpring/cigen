@@ -115,8 +115,20 @@ fn outside_checkout(path: &str) -> Option<&'static str> {
     }
 }
 
-/// A step's own upload named like the artifact a producer hands its outputs on in
-/// (`cigen-outputs-<job>`): the two would clash, and a run can upload a name once.
+/// A step's own upload named like an artifact cigen uploads: the one a producer hands its
+/// outputs on in (`cigen-outputs-<job>`), or the passes a merge group's gate hands the default
+/// branch (`cigen-passes-<attempt>`). The two would clash, and a run can upload a name once.
+const RESERVED: [(&str, &str); 2] = [
+    (
+        "cigen-outputs-",
+        "the outputs a job with `artifacts:` hands on",
+    ),
+    (
+        "cigen-passes-",
+        "the passes a merge group's gate hands the default branch",
+    ),
+];
+
 fn reserved_uploads(config: &CigenConfig) -> Vec<ConfigError> {
     let mut errors = Vec::new();
     for (id, job) in &config.jobs {
@@ -126,7 +138,12 @@ fn reserved_uploads(config: &CigenConfig) -> Vec<ConfigError> {
                 continue;
             };
             let name = uses.with.get("name").and_then(|name| name.as_str());
-            let Some(name) = name.filter(|name| name.starts_with("cigen-outputs-")) else {
+            let Some((name, (prefix, what))) = name.and_then(|name| {
+                RESERVED
+                    .iter()
+                    .find(|(prefix, _)| name.starts_with(prefix))
+                    .map(|reserved| (name, *reserved))
+            }) else {
                 continue;
             };
             if !uses.uses.starts_with("actions/upload-artifact@") {
@@ -137,11 +154,11 @@ fn reserved_uploads(config: &CigenConfig) -> Vec<ConfigError> {
                 ConfigError::new(
                     ErrorCode::InvalidArtifacts,
                     format!(
-                        "job `{id}` uploads an artifact named `{name}`, a name cigen keeps for the outputs a job with `artifacts:` hands on"
+                        "job `{id}` uploads an artifact named `{name}`, a name cigen keeps for {what}"
                     ),
                 )
                 .at(&["workflows", workflow, "jobs", id, "steps", &index, "with", "name"])
-                .suggest("Name the artifact something that doesn't start with `cigen-outputs-`."),
+                .suggest(format!("Name the artifact something that doesn't start with `{prefix}`.")),
             );
         }
     }

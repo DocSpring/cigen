@@ -46,9 +46,12 @@ pub(super) fn render(planning: &Planning, context: &Context) -> Result<Mapping> 
         steps.push(Value::Mapping(step));
     }
     steps.extend(match &context.pass_store {
-        Some(store) => records::store_steps(store, planning),
-        None => records::cache_steps(planning),
+        Some(store) => records::store_steps(store, planning, context),
+        None => records::cache_steps(planning, context),
     });
+    steps.extend(super::queue::gate_steps(planning, context, |name| {
+        records::passed(planning, name)
+    }));
     steps.push(Value::Mapping(check_step(planning, &installs)?));
 
     let mut needs: Vec<Value> = planning

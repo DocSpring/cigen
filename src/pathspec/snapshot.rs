@@ -21,7 +21,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 type Names = Option<Vec<Vec<u8>>>;
-type Pins = BTreeMap<PathBuf, String>;
+type Pins = super::gitlinks::Entries;
 
 #[derive(Default)]
 struct Memo {

@@ -23,6 +23,7 @@ pub mod planner;
 pub mod planner_steps;
 pub mod playwright;
 pub mod python;
+pub mod queue;
 pub mod registry;
 pub mod release;
 pub mod replay;

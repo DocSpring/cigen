@@ -15,6 +15,9 @@ pub(super) fn context(pass_store: Option<PassStore>) -> Context<'static> {
             version: "0.2.0".into(),
         },
         workflow_working_directory: false,
+        merge_queue: false,
+        workflow_permissions: None,
+        workflow_env_text: String::new(),
         pass_store,
         act_node: false,
         planner_sparse: Default::default(),
@@ -245,3 +248,32 @@ fn a_buckets_record_step_never_runs_under_act() {
 
 #[path = "gate_own_record_tests.rs"]
 mod own_record;
+
+/// A GitHub job key a module set (kache's write `environment`, named only on a push to the
+/// default branch) doesn't keep its job from being handed on to `main` under a merge queue; the
+/// same value in the job's own `github:` does (`queue_handed_on.rs`).
+#[test]
+fn a_modules_job_key_is_read_without_its_branch_test() {
+    // As #504's kache writes it (module_kache's golden).
+    let environment = "name: ${{ github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && github.event_name == 'push' && 'kache-write' || '' }}\ndeployment: false\n";
+    let handed_on = |module_set: bool| {
+        let mut built = job("build");
+        built.extra.insert("environment".into(), environment.into());
+        if module_set {
+            built.module_job_keys.push("environment".into());
+        }
+        let jobs = [built];
+        let planning = Planning::new(&jobs, None, "cigen_gate".into())
+            .unwrap()
+            .unwrap();
+        let mut queue = context(None);
+        queue.merge_queue = true;
+        let gate = planning.gate_job(&queue).unwrap();
+        named(&gate, "Record build")["if"]
+            .as_str()
+            .unwrap()
+            .contains("queued_build")
+    };
+    assert!(handed_on(true));
+    assert!(!handed_on(false));
+}

@@ -117,6 +117,9 @@ error_codes! {
     ModulePlacement,
     /// A job that calls a reusable workflow and has a key only a job with steps can have
     ReusableCaller,
+    /// A key in a job's `github:` block that GitHub doesn't allow on a job with steps, which
+    /// would make GitHub refuse the whole workflow file
+    UnknownGithubJobKey,
     /// A generated GitHub workflow file over the 512,000 bytes GitHub runs
     WorkflowTooLarge,
     /// `always_run` on a step, or on a job with no `inputs`, where it can't change anything
@@ -200,6 +203,7 @@ mod tests {
         "invalid_module",
         "module_placement",
         "reusable_caller",
+        "unknown_github_job_key",
         "workflow_too_large",
         "misplaced_always_run",
         "invalid_flag",

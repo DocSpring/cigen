@@ -42,11 +42,16 @@ use super::moves::{
 };
 use lex::{Kind, Token};
 
+pub(in crate::inputs) use env_files::mentions as mentions_env_file;
 pub(in crate::inputs) use lex::numbers_replaced;
 pub(in crate::inputs) use refusals::after_vouched_write;
 pub(crate) use refusals::{after_vouched, refusal_hint};
 pub(in crate::inputs) use restored::restored_prefix;
 pub(in crate::inputs) use vouched::{changes_later_steps, writes_settings};
+
+/// The variable that turns GitHub's old workflow commands (`::set-env`, `::add-path`) back on, so
+/// any step's output can change later steps' `PATH` and environment (#532).
+pub(in crate::inputs) const UNSECURE_COMMANDS: &str = "ACTIONS_ALLOW_UNSECURE_COMMANDS";
 pub(in crate::inputs) use wrappers::exported_safe as wrapper_safe;
 
 /// What the steps read so far left for the ones after them: the names of files they wrote,
@@ -71,6 +76,10 @@ pub(in crate::inputs) struct Carried {
     /// That step also named a file that sets later steps' environment (`$GITHUB_ENV`): every
     /// later step is refused, since cigen can't tell what runs in it.
     pub unknown_env: bool,
+    /// A file an earlier step named mentions `$GITHUB_PATH`, `$GITHUB_ENV` or `$BASH_ENV`: a
+    /// script it ran may have changed later steps' `PATH` or environment where cigen can't read
+    /// it, so every later step reads as after an unseen write (#523).
+    pub env_file: bool,
 }
 
 /// Whether setting the variable `name` may change what a later command runs or where it looks:
@@ -196,7 +205,8 @@ fn read(
         outside: Vec::new(),
         listed: Vec::new(),
         unseen_write: (outside.vouched_write.then_some(Why::AfterVouchedWrite))
-            .or(outside.unnamed.then_some(Why::AfterUnnamedStep)),
+            .or(outside.unnamed.then_some(Why::AfterUnnamedStep))
+            .or(outside.env_file.then_some(Why::AfterScriptEnv)),
         unnamed_write: false,
         functions: Vec::new(),
         path_values: Vec::new(),
