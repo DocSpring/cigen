@@ -62,6 +62,16 @@ pub(super) fn why(unplaced: &[String], provider: &str) -> String {
     why.join(" ")
 }
 
+/// Why the job `id` always runs for a step cigen can't place, with what to change: [`why`] for
+/// the steps and words that set it off, as `generate`'s warning says it (#430).
+pub fn unplaced_why(config: &crate::schema::CigenConfig, id: &str, provider: &str) -> String {
+    let unplaced: Vec<String> = match crate::inputs::unplaced_directories(config, id) {
+        Ok(unplaced) => unplaced.into_iter().collect(),
+        Err(error) => vec![format!("a step cigen couldn't read ({error:#})")],
+    };
+    why(&unplaced, provider)
+}
+
 fn join(entries: &[&String]) -> String {
     (entries.iter().map(|entry| entry.as_str()))
         .collect::<Vec<_>>()

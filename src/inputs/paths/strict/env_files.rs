@@ -98,12 +98,23 @@ fn safe_assignment(text: &str, quotes: bool) -> bool {
     plain_value(value)
 }
 
-/// Letters, digits, `_-./:@+,%`, and `$NAME` or `${NAME}` for a runner directory.
+/// Letters, digits, `_-./:@+,%`, a number (`$#`), and `$NAME` or `${NAME}` for a runner
+/// directory.
 fn plain_value(value: &str) -> bool {
     let mut rest = value;
     while let Some(c) = rest.chars().next() {
         if c == '$' {
             let after = &rest[1..];
+            // A number (`lex/number.rs`), or a typed `$#` or `$?`: a line of `$GITHUB_ENV`
+            // only sets a variable to it.
+            if let Some(after) = after.strip_prefix("{#}") {
+                rest = after;
+                continue;
+            }
+            if after.starts_with(['#', '?']) {
+                rest = &after[1..];
+                continue;
+            }
             let (name, length) = match after.strip_prefix('{') {
                 Some(inner) => match inner.find('}') {
                     Some(close) => (&inner[..close], close + 2),

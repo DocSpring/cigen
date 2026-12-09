@@ -190,6 +190,8 @@ impl Lexer<'_> {
 
 mod brace;
 mod expansion;
+pub(super) mod number;
+pub(in crate::inputs) use number::numbers_replaced;
 mod redirect;
 mod word;
 
