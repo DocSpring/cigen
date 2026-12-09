@@ -2140,9 +2140,11 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
    `climbs_to`), and `steps/follow.rs` refuses the step when it leaves the project from a place that command runs in.
    A climb in a function, or in nested text (`sh -c`, `$(…)`) whose moves change directory, is refused where it stands.
    A symbolic link's text is placed from the link's directory, or from both readings of a destination that may be a
-   directory (`strict/writers/links.rs`); `ln -r` and hard links read theirs from the command's directory. Each name
-   written there is carried into the job's later steps (`strict/carried.rs`, `strict_moves_after`), and so is each file
-   the step wrote in the project, a download's output and a copy's destination included (#500,
+   directory (`strict/writers/links.rs`); `ln -r` and hard links read theirs from the command's directory. Each placed
+   text (`a/b/up/../outdir`) goes to the step walk's "`..` after a symbolic link" check with the step's words
+   (`Carried::links`), so a destination or `-t` folder through a link (`a/b/up -> ../..`) is never joined lexically.
+   Each name written there is carried into the job's later steps (`strict/carried.rs`, `strict_moves_after`), and so is
+   each file the step wrote in the project, a download's output and a copy's destination included (#500,
    `strict/carried/across.rs`). A writer whose files cigen can't list (a download named by its URL, a git work-tree
    command, an extraction, a directory copy, a name it can't see or a token, a copy found
    inside another command) carries `Carried::unnamed`, after which a later step may run nothing

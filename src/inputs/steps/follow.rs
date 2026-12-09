@@ -5,6 +5,10 @@ use super::shells::quoted;
 use crate::inputs::paths::{Move, Place};
 use std::collections::BTreeSet;
 
+mod list;
+
+use list::List;
+
 /// More places than this a script may be in, and cigen stops following it: the job always runs.
 const MAX_PLACES: usize = 16;
 
@@ -17,65 +21,6 @@ struct Where {
 }
 
 type Places = BTreeSet<Where>;
-
-/// The places a list may have reached, by how its last command went: `succeeded`, `failed`
-/// where it was skipped after an earlier failure (`carried`), and `failed` where it ran and
-/// failed (`fresh`): under errexit, the script stops there at the end of the list.
-#[derive(Debug, Clone, Default)]
-struct List {
-    succeeded: Places,
-    carried: Places,
-    fresh: Places,
-    /// `&&` or `||` before the next command
-    operator: Option<Move>,
-}
-
-impl List {
-    fn starting(places: Places) -> Self {
-        Self {
-            succeeded: places,
-            ..Self::default()
-        }
-    }
-
-    fn all(&self) -> Places {
-        let mut all = self.succeeded.clone();
-        all.extend(self.carried.iter().cloned());
-        all.extend(self.fresh.iter().cloned());
-        all
-    }
-
-    fn failed(&self) -> Places {
-        self.carried.union(&self.fresh).cloned().collect()
-    }
-
-    /// Where the next command runs, and the places it's skipped at, by how they last went.
-    fn next_command(&mut self) -> (Places, Places, Places) {
-        match self.operator.take() {
-            Some(Move::And) => (self.succeeded.clone(), Places::new(), self.failed()),
-            Some(Move::Or) => (self.failed(), self.succeeded.clone(), Places::new()),
-            _ => (self.all(), Places::new(), Places::new()),
-        }
-    }
-
-    /// Records a command that ran at `ran` and was skipped elsewhere: it succeeded at
-    /// `succeeded` and failed at `failed`.
-    fn ran(&mut self, skipped: (Places, Places), succeeded: Places, failed: Places) {
-        let (skipped_succeeded, skipped_failed) = skipped;
-        self.succeeded = skipped_succeeded.union(&succeeded).cloned().collect();
-        self.carried = skipped_failed;
-        self.fresh = failed;
-    }
-
-    /// The end of a list: under errexit, the script stopped where its last command failed.
-    /// The list's status stays, for an `if` or a `||` after it.
-    fn end(&mut self, errexit: bool) {
-        let fresh = std::mem::take(&mut self.fresh);
-        if !errexit {
-            self.carried.extend(fresh);
-        }
-    }
-}
 
 /// An `if` or a subshell the script is in.
 enum Frame {

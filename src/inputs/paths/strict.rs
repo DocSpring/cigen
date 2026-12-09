@@ -30,6 +30,7 @@ mod unwrap;
 mod vouched;
 mod why;
 mod windows;
+mod wording;
 mod wrapped;
 mod wrappers;
 mod writers;
@@ -46,6 +47,8 @@ pub(in crate::inputs) use env_files::mentions as mentions_env_file;
 pub(in crate::inputs) use lex::numbers_replaced;
 pub(in crate::inputs) use refusals::after_vouched_write;
 pub(crate) use refusals::{after_vouched, refusal_hint};
+pub(in crate::inputs) use wording::climbs_out;
+use wording::numbered;
 pub(in crate::inputs) use restored::restored_prefix;
 pub(in crate::inputs) use vouched::{changes_later_steps, writes_settings};
 
@@ -80,6 +83,10 @@ pub(in crate::inputs) struct Carried {
     /// with the index of the move of the command that writes it: the step walk refuses the step
     /// when one leaves the project from a directory that command may run in (#551).
     pub climbs: Vec<(usize, String)>,
+    /// Where each symbolic link the step makes with `ln -s` leads, as its directory joined to
+    /// its text (`a/b/up/../outdir`): the step walk refuses a `..` in one after a link, which
+    /// leads back from the link's target, not from its name (#551 review).
+    pub links: Vec<String>,
     /// A file an earlier step named mentions `$GITHUB_PATH`, `$GITHUB_ENV` or `$BASH_ENV`: a
     /// script it ran may have changed later steps' `PATH` or environment where cigen can't read
     /// it, so every later step reads as after an unseen write (#523).
@@ -131,56 +138,6 @@ pub(in crate::inputs) fn strict_moves_after(
     }
 }
 
-/// Why a step whose write target `path` climbs out of the project from `dir` is refused, when it
-/// does: a relative `..` is placed from each directory the step may be in (#551).
-pub(in crate::inputs) fn climbs_out(dir: &str, path: &str) -> Option<String> {
-    let parts = dir.split('/').filter(|part| !part.is_empty()).count();
-    let up = path.split('/').take_while(|part| *part == "..").count();
-    (up > parts).then(|| {
-        let from = match dir {
-            "" => "the project root".to_string(),
-            dir => format!("`{dir}`"),
-        };
-        format!("{} (`{path}`, from {from})", Why::SystemSettings)
-    })
-}
-
-/// The line of `text` holding byte `at`, with each template `guard::normalize` read as a
-/// variable numbered in the order the step holds them (`<<#2>>`), for
-/// [`crate::inputs::paths::templates_restored`] to put the original back.
-fn numbered(text: &str, at: usize) -> String {
-    let at = at.min(text.len());
-    let start = text[..at].rfind('\n').map_or(0, |index| index + 1);
-    let mut index = text[..start].matches(TEMPLATE).count();
-    let mut line = line_at(text, at);
-    while let Some(found) = line.find(TEMPLATE) {
-        line.replace_range(found..found + TEMPLATE.len(), &format!("<<#{index}>>"));
-        index += 1;
-    }
-    line
-}
-
-/// What `guard::normalize` puts in for a template.
-const TEMPLATE: &str = "${CIGEN_TEMPLATE}";
-
-/// The line of `text` holding byte `at`, its blanks collapsed, cut short past 60 characters.
-fn line_at(text: &str, at: usize) -> String {
-    const LONGEST: usize = 60;
-    let at = at.min(text.len());
-    let start = text[..at].rfind('\n').map_or(0, |index| index + 1);
-    let end = text[at..].find('\n').map_or(text.len(), |index| at + index);
-    let line = text[start..end]
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ");
-    if line.chars().count() > LONGEST {
-        let cut: String = line.chars().take(LONGEST).collect();
-        format!("{}…", cut.trim_end())
-    } else {
-        line
-    }
-}
-
 /// What an `if` is reading.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Stage {
@@ -223,6 +180,7 @@ fn read(
         outside: Vec::new(),
         listed: Vec::new(),
         climbs: Default::default(),
+        links: Vec::new(),
         unseen_write: (outside.vouched_write.then_some(Why::AfterVouchedWrite))
             .or(outside.unnamed.then_some(Why::AfterUnnamedStep))
             .or(outside.env_file.then_some(Why::AfterScriptEnv)),
@@ -240,6 +198,7 @@ fn read(
     }
     outside.listed.extend(parser.listed);
     outside.climbs.extend(parser.climbs.into_inner());
+    outside.links.extend(parser.links);
     outside.unnamed |= parser.unnamed_write;
     // A file written in the project is carried too: a later step that runs it (`sh out.sh`
     // after `curl … > out.sh`) runs what cigen didn't see (#500).
@@ -273,6 +232,8 @@ struct Parser<'a> {
     listed: Vec<String>,
     /// The write targets that climb above the step's directory (`Carried::climbs`)
     climbs: std::cell::RefCell<Vec<(usize, String)>>,
+    /// Where the step's symbolic links lead (`Carried::links`)
+    links: Vec<String>,
     /// A write cigen can't follow (`written`): to a target it can't see, or to a file a program
     /// reads without being told. After one, only a command that runs nothing may follow.
     unseen_write: Option<Why>,

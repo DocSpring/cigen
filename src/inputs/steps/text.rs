@@ -106,6 +106,8 @@ impl Walk<'_> {
         let listed = std::cell::RefCell::new(Vec::new());
         // The write targets that climb above the step's directory (`Carried::climbs`).
         let climbs = std::cell::RefCell::new(Vec::new());
+        // Where the step's symbolic links lead (`Carried::links`).
+        let links = std::cell::RefCell::new(Vec::new());
         let read = |shell: Shell| {
             // Under `lastpipe` the last command of a pipeline runs in this shell.
             let subshell_pipes = shell.subshell_pipes && !normalized.contains("lastpipe");
@@ -127,6 +129,7 @@ impl Walk<'_> {
                         .collect::<Vec<_>>();
                 listed.borrow_mut().append(&mut outside.listed);
                 climbs.borrow_mut().append(&mut outside.climbs);
+                links.borrow_mut().append(&mut outside.links);
                 let reads_a_move = moves
                     .iter()
                     .any(|step| step.changes_directory() || matches!(step, Move::Unreadable(_)));
@@ -209,7 +212,9 @@ impl Walk<'_> {
             return;
         };
         // A `..` after a symbolic link goes back from where the link leads, not from its name.
+        let links = links.borrow();
         let through_a_link = (targets.iter().map(|target| target.as_str()))
+            .chain(links.iter().map(String::as_str))
             .chain(words(text))
             .find(|path| dirs.iter().any(|dir| pops_a_link(root, dir, path)));
         if let Some(path) = through_a_link {

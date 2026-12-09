@@ -74,3 +74,33 @@ fn a_link_text_is_read_where_the_link_lives() {
         assert!(warning.contains(OUTSIDE), "{step}: {warning}");
     }
 }
+
+/// A link's destination may pass through a link: with `a/b/up -> ../..`, `ln -s -t a/b/up
+/// ../outdir` makes `outdir -> ../outdir` in the project root, and `echo > outdir/f.log` writes
+/// beside the checkout. The `..` after `up` leads back from where `up` leads (#560 review).
+#[test]
+fn a_link_made_through_a_link_is_read_where_it_leads() {
+    for command in [
+        "ln -s -t a/b/up ../outdir && echo hi > outdir/f.log",
+        "ln -sf -t a/b/up ../x && cat x",
+        "ln -s ../../q a/b/up/z",
+        "ln -s ../q a/b/up/",
+        "ln -sf ../q a/b/up",
+    ] {
+        let repo = fixture("", "", &step(&format!("'{command}'")));
+        std::fs::create_dir_all(repo.path().join("a/b")).unwrap();
+        std::os::unix::fs::symlink("../..", repo.path().join("a/b/up")).unwrap();
+        repo.commit("a link up");
+        // Refused when the job is hashed, as `cp x a/b/up/../y` is: the hash is used once.
+        let output = support::cigen()
+            .current_dir(repo.path())
+            .args(["explain", "test"])
+            .output()
+            .unwrap();
+        let explained = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            explained.contains("a `..` after a symbolic link; this hash is used once"),
+            "{command}: {explained}"
+        );
+    }
+}

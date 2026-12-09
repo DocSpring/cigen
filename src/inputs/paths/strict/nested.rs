@@ -54,6 +54,7 @@ impl Parser<'_> {
             outside: std::mem::take(&mut self.outside),
             listed: std::mem::take(&mut self.listed),
             climbs: Default::default(),
+            links: std::mem::take(&mut self.links),
             unseen_write: self.unseen_write,
             unnamed_write: self.unnamed_write,
             functions: self.functions.clone(),
@@ -75,6 +76,7 @@ impl Parser<'_> {
         self.outside = nested.outside;
         self.listed = nested.listed;
         // A climb runs where the command holding the text runs, unless the text moves first.
+        self.links = nested.links;
         let climbs = nested.climbs.into_inner();
         let moves = nested.moves.iter().any(|step| {
             step.changes_directory() || matches!(step, Move::Lost(_) | Move::Unreadable(_))

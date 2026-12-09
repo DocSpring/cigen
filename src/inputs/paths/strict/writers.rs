@@ -117,6 +117,7 @@ impl Parser<'_> {
         // A symbolic link's text is read where the link lives (#551).
         let texts: Vec<String> = args.iter().map(|word| word.text.clone()).collect();
         let links = (name == "ln").then(|| links::placed(&texts)).flatten();
+        self.links.extend(links.iter().flatten().cloned());
         let outside = match &links {
             // Each read with the operand it comes from: one that expands names nothing.
             Some(placed) => placed.iter().any(|text| {
