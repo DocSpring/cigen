@@ -791,25 +791,27 @@ every command you know, and list any project file it reaches without naming it i
   itself, so it may refuse a step that only mentions one: put the setting in a step of its own that cigen reads.
 - A vouch covers that step only, not what it leaves behind (unreleased, on main). cigen didn't see what the rest of a
   vouched step it couldn't read wrote: a project file, a program put on `PATH`
-  (`ln -sf "$PWD/tools/m.sh" /usr/local/bin/make`), a `.pth` file or `/etc/ld.so.preload`. So every later step that
-  runs anything makes the job run, unless you vouch for it too or move it before the vouched step; a later command that
-  only reads or prints (`cat`, `grep`, `echo`, `test`, `mkdir` and the like) may follow. A vouched step last in the
-  job, or followed only by such commands, changes nothing for the steps before it. `cigen generate`, `cigen validate`
-  and `cigen explain` name each later step a vouch makes run. A later command that runs or reads a path outside the
-  project, other than to print it (`make -f /tmp/rules.mk`, `LD_PRELOAD=/usr/lib/libjemalloc.so bin/rake`), makes the
-  job run too. A vouched step that names `$GITHUB_ENV`, `$GITHUB_PATH`, `$BASH_ENV` or a workflow command
-  (`::add-path::`, `::set-env::`) may change what every later step runs, so every later step makes the job run, even
-  one that only prints. Vouch for those steps too if you know they're safe. This fires only on those names written in
-  the step's own text: a step that reaches them indirectly (`${!name}`, `env | grep`, a workflow command built by
-  `printf`, Python's `os.environ`) gets past it, and the vouch is your word that it doesn't. A vouched step in a
-  [command](/docs/steps-and-commands/) counts before every step of the job that uses it, its own and every command's,
-  whatever their order: each of them that runs anything needs a vouch too. A later `uses:` step (an action, local
-  `./…` or `docker://`) or `- modules:` step makes the job run too (unreleased, on main): it may run a program the
-  vouched step replaced, as an action running `go` does, and it can't hold a vouch, so move it before the vouched
-  step. The steps modules add without a `- modules:` step run before the job's own, so before any vouched step. A
-  step a module adds at the end of the job that runs in its shell (kache's `Stop kache` on CircleCI) makes the job run
-  after any vouched step cigen couldn't read (unreleased, on main): it can't move, so rewrite the vouched step so cigen
-  reads all of it. A `save_cache` step runs nothing in the shell, so it may follow.
+  (`ln -sf "$PWD/tools/m.sh" /usr/local/bin/make`), a `.pth` file or `/etc/ld.so.preload`. So every later step that runs
+  anything makes the job run, unless you vouch for it too or move it before the vouched step; a later command that only
+  reads or prints (`cat`, `grep`, `echo`, `test`, `mkdir` and the like) may follow. Those run by bare name, so a vouch
+  also promises the step puts no program on `PATH` that a later step runs by name (a project `cat` linked into
+  `/usr/local/bin`): if it does, list that program's file in the job's `inputs`, or vouch for the later step too. A
+  vouched step last in the job, or followed only by such commands, changes nothing for the steps before it.
+  `cigen generate`, `cigen validate` and `cigen explain` name each later step a vouch makes run. A later command that
+  runs or reads a path outside the project, other than to print it (`make -f /tmp/rules.mk`,
+  `LD_PRELOAD=/usr/lib/libjemalloc.so bin/rake`), makes the job run too. A vouched step that names `$GITHUB_ENV`,
+  `$GITHUB_PATH`, `$BASH_ENV` or a workflow command (`::add-path::`, `::set-env::`) may change what every later step
+  runs, so every later step makes the job run, even one that only prints. Vouch for those steps too if you know they're
+  safe. This fires only on those names written in the step's own text: a step that reaches them indirectly (`${!name}`,
+  `env | grep`, a workflow command built by `printf`, Python's `os.environ`) gets past it, and the vouch is your word
+  that it doesn't. A vouched step in a [command](/docs/steps-and-commands/) counts before every step of the job that
+  uses it, its own and every command's, whatever their order: each of them that runs anything needs a vouch too. A later
+  `uses:` step (an action, local `./…` or `docker://`) or `- modules:` step makes the job run too (unreleased, on main):
+  it may run a program the vouched step replaced, as an action running `go` does, and it can't hold a vouch, so move it
+  before the vouched step. The steps modules add without a `- modules:` step run before the job's own, so before any
+  vouched step. A step a module adds at the end of the job that runs in its shell (kache's `Stop kache` on CircleCI)
+  makes the job run after any vouched step cigen couldn't read (unreleased, on main): it can't move, so rewrite the
+  vouched step so cigen reads all of it. A `save_cache` step runs nothing in the shell, so it may follow.
 - Only a `run:` step may hold `vouch`, next to `run:` (not inside its mapping). On a `uses:` step, a step that calls a
   command, a cache step or a `- modules:` step it's an error, as is a `vouch` anywhere inside a step (a `uses:` step's
   `with:`, an `env:`), a misspelt key such as `vouches:`, and a reason that's empty or isn't text. The key never
