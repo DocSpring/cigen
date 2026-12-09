@@ -5,7 +5,7 @@
 //!
 //! So writes are an allow-list. A write to a file cigen can prove no program reads to decide
 //! what to run leaves the commands after it alone: a log or report in the project
-//! ([`DATA_EXTENSIONS`], outside [`CONFIG_DIRECTORIES`]), a device, and GitHub's own files
+//! ([`harmless`], outside [`CONFIG_DIRECTORIES`]), a device, and GitHub's own files
 //! (`$GITHUB_OUTPUT` and its kin, and the `$GITHUB_ENV` lines `env_files` reads). After any other
 //! write (a script, a config file, anything outside the project, a target cigen can't see), every
 //! later command but one that runs nothing is refused. The grammar also keeps every literal
@@ -18,54 +18,15 @@ use super::programs::runner_file;
 use super::{Parser, Refusal};
 use crate::inputs::paths::strict::why::Why;
 
+mod harmless;
+
+pub(super) use harmless::{CONFIG_DIRECTORIES, data_file, harmless, in_config_directory};
+
 /// Why a command after a write that isn't [`harmless`] is refused.
 pub(super) const WRITE: Why = Why::AfterWrite;
 
 /// Programs that read build files cigen doesn't, which can include any other file.
 const BUILD_TOOLS: &[&str] = &["make", "gmake", "cmake", "ninja", "just", "task", "rake"];
-
-/// Extensions of files no program reads to decide what to run: logs, reports and data.
-const DATA_EXTENSIONS: &[&str] = &[
-    "log", "out", "txt", "csv", "tsv", "html", "htm", "md", "sarif", "lcov",
-];
-
-/// Files with a data extension that a program reads unnamed all the same.
-const NOT_DATA: &[&str] = &["CMakeLists.txt", "requirements.txt", "constraints.txt"];
-
-/// Directories whose files configure a program: git's (`.git/config`, `.git/hooks/*`), cargo's,
-/// bundler's, and the tools that read `.config/`.
-pub(super) const CONFIG_DIRECTORIES: &[&str] = &[".git", ".cargo", ".bundle", ".config", ".husky"];
-
-/// Whether a write to `path` (as [`Parser::named`] gives it) leaves every program alone: a
-/// device, or a log or report in the project, outside the directories that configure programs.
-pub(super) fn harmless(path: &str) -> bool {
-    if super::targets::device(path) {
-        return true;
-    }
-    let outside = path.starts_with("~/") || path.starts_with('$') || path.starts_with('/');
-    let in_config = path
-        .split('/')
-        .rev()
-        .skip(1)
-        .any(|directory| CONFIG_DIRECTORIES.contains(&directory));
-    !outside && !in_config && data_file(path)
-}
-
-/// Whether `path`'s name is a log's, a report's or data's (`build.log`, `junit.xml` isn't).
-pub(super) fn data_file(path: &str) -> bool {
-    let name = file_name(path);
-    let data = name.rsplit_once('.').is_some_and(|(stem, extension)| {
-        !stem.is_empty() && DATA_EXTENSIONS.contains(&extension.to_ascii_lowercase().as_str())
-    });
-    data && !NOT_DATA.contains(&name)
-}
-
-/// Whether `path` is, or is in, one of [`CONFIG_DIRECTORIES`].
-pub(super) fn in_config_directory(path: &str) -> bool {
-    path.trim_start_matches("./")
-        .split('/')
-        .any(|part| CONFIG_DIRECTORIES.contains(&part))
-}
 
 /// GitHub's files for a step's outputs and summary, and the ones `env_files` reads.
 const RUNNER_FILES: &[&str] = &["GITHUB_OUTPUT", "GITHUB_STEP_SUMMARY", "GITHUB_STATE"];
@@ -83,7 +44,7 @@ pub(super) fn runner_target(word: &Word) -> bool {
 }
 
 /// The last part of a path, without a leading `./`.
-fn file_name(text: &str) -> &str {
+pub(super) fn file_name(text: &str) -> &str {
     text.rsplit('/').next().unwrap_or(text)
 }
 

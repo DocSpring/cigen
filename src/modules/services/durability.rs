@@ -2,41 +2,36 @@
 //! so a server that flushes every commit to disk pays for crash safety nothing ever uses. The
 //! settings change only what a crash would lose, never what a query sees.
 //!
-//! - **CircleCI** sets a secondary image's `command`. The Postgres and MySQL images' entrypoints
-//!   (official and `cimg`) pass a command that starts with a flag to the server, so theirs is the
-//!   flags alone. `cimg/redis` has no entrypoint, so Redis's starts with `redis-server`.
-//! - **GitHub Actions**: this was built when GitHub service containers took no command (#534 now
-//!   passes one through; moving to it is #541). Postgres reads no server settings from its environment
-//!   (`POSTGRES_INITDB_ARGS` reaches `initdb`, whose `--set` only Postgres 16 and later have),
-//!   and MySQL and Redis read none at all. All three change these settings at run time, so the
-//!   health check, which runs inside the container and which GitHub waits for before the job's
-//!   first step, changes them once the server is ready and leaves a file saying it has.
-//!   InnoDB's doublewrite buffer can't be turned off at run time (MySQL refuses, MariaDB before
-//!   11.0.6 too), so on GitHub it stays on; commits no longer wait for a flush either way.
-use super::Configured;
+//! Both providers start each server with the settings as the service's `command` (#541): a list
+//! on CircleCI, one string on GitHub. The Postgres and MySQL images' entrypoints (official and
+//! `cimg`) pass a command that starts with a flag to the server, so theirs is the flags alone.
+//! `cimg/redis` has no entrypoint, so Redis's starts with `redis-server`, which the official
+//! Redis and Valkey images' entrypoints run too. GitHub's runner splits the string at spaces and
+//! reads `""` as an empty argument (and `''` as two quote characters), checked on a hosted runner
+//! with Postgres 17, MySQL 8.4 and 26.10, MariaDB 11.4, Redis 7.4 and Valkey 9
+//! (`cigen-dev/services-durability-probe`, branch `command-541`). Start flags also turn off
+//! InnoDB's doublewrite buffer, which a running server can't, and need no login, so any root
+//! password works.
 use super::kinds::Kind;
+use crate::modules::ServiceCommand;
 use anyhow::{Result, bail};
 use serde_yaml::Value;
-use std::collections::BTreeMap;
 
 /// Postgres's settings: no flush on commit or at all, and no whole pages in the log after a
-/// checkpoint, which only a torn write in a crash needs. All three take effect on a reload.
+/// checkpoint, which only a torn write in a crash needs.
 const POSTGRES: &[(&str, &str)] = &[
     ("fsync", "off"),
     ("synchronous_commit", "off"),
     ("full_page_writes", "off"),
 ];
 
-/// InnoDB's log written and flushed once a second rather than at each commit, and the binary
-/// log (on by default in MySQL 8) never flushed by the server. Both are dynamic.
+/// InnoDB's log written and flushed once a second rather than at each commit, the binary log (on
+/// by default in MySQL 8) never flushed by the server, and no doublewrite buffer.
 const MYSQL: &[(&str, &str)] = &[
     ("innodb_flush_log_at_trx_commit", "0"),
     ("sync_binlog", "0"),
+    ("innodb_doublewrite", "OFF"),
 ];
-
-/// The file a GitHub health check leaves once it has turned durability off, so later checks
-/// only check readiness.
-const DONE: &str = "/tmp/cigen-durability-off";
 
 /// The `durable` parameter: `false` when it's left out.
 pub(super) fn durable(value: Option<&Value>) -> Result<bool> {
@@ -50,11 +45,40 @@ pub(super) fn durable(value: Option<&Value>) -> Result<bool> {
     }
 }
 
-/// The command of `kind`'s CircleCI image. None with `durable: true`.
-pub(super) fn circleci_command(kind: &Kind, durable: bool) -> Vec<String> {
+/// `kind`'s CircleCI command: its arguments as a list. None with `durable: true`.
+pub(super) fn circleci_command(kind: &Kind, durable: bool) -> ServiceCommand {
     if durable {
-        return Vec::new();
+        return ServiceCommand::None;
     }
+    ServiceCommand::Args(arguments(kind))
+}
+
+/// `kind`'s GitHub command: the same arguments as one string, an empty one written `""`. None
+/// with `durable: true`.
+pub(super) fn github_command(kind: &Kind, durable: bool) -> ServiceCommand {
+    if durable {
+        return ServiceCommand::None;
+    }
+    let words: Vec<String> = arguments(kind)
+        .into_iter()
+        .map(|argument| {
+            // The runner reads no other quoting: an argument holds no space or quote.
+            assert!(
+                !argument.contains([' ', '"', '\'']),
+                "an argument GitHub would split: {argument}"
+            );
+            if argument.is_empty() {
+                "\"\"".to_string()
+            } else {
+                argument
+            }
+        })
+        .collect();
+    ServiceCommand::Line(words.join(" "))
+}
+
+/// The arguments that start `kind`'s server with durability off.
+fn arguments(kind: &Kind) -> Vec<String> {
     match kind.name {
         "postgres" => POSTGRES
             .iter()
@@ -63,98 +87,12 @@ pub(super) fn circleci_command(kind: &Kind, durable: bool) -> Vec<String> {
         "mysql" => MYSQL
             .iter()
             .map(|(name, value)| format!("--{}={value}", name.replace('_', "-")))
-            .chain(["--innodb-doublewrite=OFF".to_string()])
             .collect(),
         // The server's name first: `cimg/redis` has no entrypoint, so a command that starts with
-        // a flag runs as a program. The official image's entrypoint takes either.
+        // a flag runs as a program. The official images' entrypoints take either.
         "redis" => ["redis-server", "--save", "", "--appendonly", "no"]
             .map(String::from)
             .to_vec(),
         other => unreachable!("no durability settings for `{other}`"),
     }
-}
-
-/// The command GitHub's health check runs in `service`'s container: its readiness check, then,
-/// the first time the server is ready, the statements that turn durability off. A statement that
-/// fails fails the check, so a server whose settings didn't change never passes as ready.
-pub(super) fn github_health(service: &Configured, durable: bool) -> Result<String> {
-    let ready = service.kind.health;
-    if durable {
-        return Ok(ready.to_string());
-    }
-    let ready = if ready.contains("||") {
-        format!("{{ {ready}; }}")
-    } else {
-        ready.to_string()
-    };
-    let relax = relax(service.kind, &service.env)?;
-    Ok(format!(
-        "{ready} && {{ [ -f {DONE} ] || {{ {relax} && touch {DONE}; }}; }}"
-    ))
-}
-
-/// The commands that turn `kind`'s durability off while it runs. Written for the options'
-/// double quotes, so they hold none.
-fn relax(kind: &Kind, env: &BTreeMap<String, String>) -> Result<String> {
-    Ok(match kind.name {
-        // Over the socket as the image's superuser, which `POSTGRES_USER` names. `PGPASSWORD`
-        // comes from the container, for an `initdb` that asks local logins for one; the shell
-        // expands it after parsing, so any password works. `ALTER SYSTEM` can't share a
-        // transaction, so each statement is its own `-c`, and `ON_ERROR_STOP` makes a failed one
-        // fail `psql`.
-        "postgres" => {
-            let user = env.get("POSTGRES_USER").map_or("postgres", String::as_str);
-            let statements: String = POSTGRES
-                .iter()
-                .map(|(name, value)| format!(" -c 'ALTER SYSTEM SET {name} = {value}'"))
-                .collect();
-            format!(
-                "PGPASSWORD=$POSTGRES_PASSWORD psql -q -v ON_ERROR_STOP=1 -U {user} -d postgres{statements} -c 'SELECT pg_reload_conf()' >/dev/null"
-            )
-        }
-        // As root over the socket: `SET GLOBAL` needs privileges `MYSQL_USER` doesn't get.
-        // MariaDB from 11.0 has only `mariadb`, MySQL only `mysql`. The password comes from the
-        // container's environment, MariaDB's own variable first, as its image reads them; an
-        // assignment's value is never split, so any password works.
-        "mysql" => {
-            root_password_known(env)?;
-            let settings: Vec<String> = MYSQL
-                .iter()
-                .map(|(name, value)| format!("GLOBAL {name} = {value}"))
-                .collect();
-            format!(
-                "client=$(command -v mariadb || command -v mysql) && MYSQL_PWD=${{MARIADB_ROOT_PASSWORD:-$MYSQL_ROOT_PASSWORD}} $client -uroot -e 'SET {}'",
-                settings.join(", ")
-            )
-        }
-        // `redis-cli` exits 0 on an error reply, so each reply is checked.
-        "redis" => ["save ''", "appendonly no"]
-            .iter()
-            .map(|setting| {
-                format!(
-                    "redis-cli -h 127.0.0.1 -p {} config set {setting} | grep -qx OK",
-                    kind.port
-                )
-            })
-            .collect::<Vec<_>>()
-            .join(" && "),
-        other => unreachable!("no durability settings for `{other}`"),
-    })
-}
-
-/// Fails when the root password is one the health check can't know: random, or given only as
-/// a hash.
-fn root_password_known(env: &BTreeMap<String, String>) -> Result<()> {
-    for key in [
-        "MYSQL_RANDOM_ROOT_PASSWORD",
-        "MARIADB_RANDOM_ROOT_PASSWORD",
-        "MARIADB_ROOT_PASSWORD_HASH",
-    ] {
-        if env.get(key).is_some_and(|value| !value.is_empty()) {
-            bail!(
-                "`env` sets `{key}`, so the module can't log in as root to turn off the server's flush on every commit; remove it, or set `durable: true`"
-            );
-        }
-    }
-    Ok(())
 }

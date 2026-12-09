@@ -95,37 +95,26 @@ speedup: on two suites, Vendure's e2e jobs and Manyfold's rspec jobs, step time 
 
 The settings:
 
-| Service    | Settings                                                                                            |
-| ---------- | --------------------------------------------------------------------------------------------------- |
-| `postgres` | `fsync = off`, `synchronous_commit = off`, `full_page_writes = off`                                 |
-| `mysql`    | `innodb_flush_log_at_trx_commit = 0`, `sync_binlog = 0`, and on CircleCI `innodb_doublewrite = OFF` |
-| `redis`    | `save ''` (no snapshots) and `appendonly no`                                                        |
+| Service    | Settings                                                                            |
+| ---------- | ----------------------------------------------------------------------------------- |
+| `postgres` | `fsync = off`, `synchronous_commit = off`, `full_page_writes = off`                 |
+| `mysql`    | `innodb_flush_log_at_trx_commit = 0`, `sync_binlog = 0`, `innodb_doublewrite = OFF` |
+| `redis`    | `save ''` (no snapshots) and `appendonly no`                                        |
 
 They change only what a crash of the server or the machine would lose. Every query sees the same data: a commit is
 visible to other connections at once, as before. A job that tests crash recovery itself, or that keeps a service's
 data after the job, wants `durable: true`.
 
-- **CircleCI** starts each image with the settings as its `command`: `-c fsync=off ...` and `--sync-binlog=0 ...`,
-  which the Postgres and MySQL images' entrypoints (official and `cimg`) pass to the server, and
-  `redis-server --save '' --appendonly no`, since `cimg/redis` has no entrypoint to add the server's name.
-- **GitHub Actions**: the module was built before cigen passed a service's `command` through on GitHub (#534; moving to
-  it is [#541](https://github.com/DocSpring/cigen/issues/541)), and none of the three servers reads these settings from
-  its environment. So the health check, which runs inside the container and which GitHub waits for before the job's
-  first step, changes them once the server is ready (`ALTER SYSTEM` and `pg_reload_conf()`, `SET GLOBAL`, `CONFIG SET`),
-  then leaves a file, `/tmp/cigen-durability-off`, so later checks only check readiness. If a statement fails, the check
-  fails, so the service never passes as ready with its defaults left on. MySQL's change logs in as root over the
-  container's socket, with the password the container's `MARIADB_ROOT_PASSWORD` or `MYSQL_ROOT_PASSWORD` holds, read
-  inside the container, so it may be any password. A root password the check can't know (`MYSQL_RANDOM_ROOT_PASSWORD`,
-  `MARIADB_RANDOM_ROOT_PASSWORD` or `MARIADB_ROOT_PASSWORD_HASH`) is an error; set `durable: true` to keep one. InnoDB's
-  doublewrite buffer can't be turned off while the server runs (MySQL refuses, and so does MariaDB before 11.0.6), so on
-  GitHub it stays on; commits don't wait for it. The module sets no Redis password, and the official image takes none
-  from its environment. An `image` that asks for one refuses the check's `CONFIG SET`, so the service never gets
-  healthy: give it `REDISCLI_AUTH` in `env` with the password, which `redis-cli` reads, or `durable: true`.
+Each service starts with the settings as its `command`: `-c fsync=off ...` and `--sync-binlog=0 ...`, which the Postgres
+and MySQL images' entrypoints (official and `cimg`) pass to the server, and `redis-server --save "" --appendonly no`,
+since `cimg/redis` has no entrypoint to add the server's name (the official Redis and Valkey images run it either way).
+CircleCI takes the command as a list. GitHub takes one string, which its runner splits at spaces, and reads `""` as an
+empty argument. Start flags need no login, so any root password works, and they turn off InnoDB's doublewrite buffer,
+which a running server can't.
 
-An `image` that isn't the official one (or built on it) may not take the flags or have the clients (`psql`,
-`mysql` or `mariadb`, `redis-cli`) these use: give it `durable: true`. The data directory stays on disk rather than a
-`tmpfs`: with no flushes, writes stay in the page cache anyway, and its path differs between Postgres images (18 moved
-it).
+An `image` that isn't the official one (or built on it) may not pass flags to the server: give it `durable: true`. The
+data directory stays on disk rather than a `tmpfs`: with no flushes, writes stay in the page cache anyway, and its path
+differs between Postgres images (18 moved it).
 
 ```yaml
 # fragment
@@ -182,14 +171,15 @@ services:
     ports:
       - '5432'
     options: --health-cmd "pg_isready -h 127.0.0.1 -p 5432" --health-interval 2s --health-timeout 5s --health-retries 30
+    command: -c fsync=off -c synchronous_commit=off -c full_page_writes=off
 ```
 
-Unless `durable: true`, the check also turns each server's flush on every commit off, once, when it's first ready
-(see [Durability](#durability)). The checks connect over TCP (`pg_isready -h 127.0.0.1`, `redis-cli ping`,
-`mysqladmin ping -h 127.0.0.1`). MySQL's tries `mariadb-admin ping` first, since MariaDB images from 11.0 on have no `mysqladmin`, so `mysql: { image: 'mariadb:12.3' }`
-runs MariaDB (which reads the same `MYSQL_*` variables). The official
-Postgres and MySQL images run their init scripts on a server with only its socket open, so a check over the socket would
-pass during init, before the real server starts. Then a step, `Connect to the job's services`, writes the variables to
+Unless `durable: true`, each service also gets a `command` that starts its server with durability off (see
+[Durability](#durability)). The checks connect over TCP (`pg_isready -h 127.0.0.1`, `redis-cli ping`, `mysqladmin ping
+-h 127.0.0.1`). MySQL's tries `mariadb-admin ping` first, since MariaDB images from 11.0 on have no `mysqladmin`, so
+`mysql: { image: 'mariadb:12.3' }` runs MariaDB (which reads the same `MYSQL_*` variables). The official Postgres and
+MySQL images run their init scripts on a server with only its socket open, so a check over the socket would pass during
+init, before the real server starts. Then a step, `Connect to the job's services`, writes the variables to
 `$GITHUB_ENV`. It reads the `job` context when it runs: in a container job (`image:` an image) a service is at its name
 and its own port; on the runner it's at `127.0.0.1` and the host port Docker picked. A `github:` block that changes
 `runs-on` or `container` doesn't confuse it.

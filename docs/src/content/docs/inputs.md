@@ -319,6 +319,29 @@ On top of the job's `inputs`, a job's hash covers:
   branch](/docs/skipping/#actions-by-tag-or-branch)). The actions a remote composite action uses in turn, and the image
   a local Docker action names (a Dockerfile `FROM`, or `image: docker://` in its `action.yml`), are hashed by name only:
   one that moves to new code doesn't rerun the job.
+- **Files Rust compiles in** (unreleased, on main). A `.rs` file the job hashes may compile in another file with
+  `include_str!`, `include_bytes!` or `include!`, often from outside its crate (`include_str!("../../docs/schema.md")`).
+  cigen reads each such source and adds the files it compiles in that the job doesn't hash already, so a job whose
+  inputs are the crate's folder reruns when one of them changes, and no `inputs` list goes stale as code starts or stops
+  including a file. It reads a literal path (a plain or raw string) from the source file's directory, and
+  `concat!(env!("CARGO_MANIFEST_DIR"), "/…")` from the nearest `Cargo.toml` above it. A file compiled in with
+  `include!`, whatever its name (`gen.in`), is Rust to rustc, so it's read the same way, from its own directory and in
+  each crate that includes it, however deep; a file compiled in with `include_str!` or `include_bytes!` is data, never
+  read. A path that leaves the project makes the job always run, and a file git doesn't track adds nothing (the build
+  would fail on it). A file a source compiles in that the job's excludes cover still counts, as every derived input
+  does. `cigen explain` names each one as "compiled in by" its source.
+
+  cigen reads only those three macros, written as a name, `!` and a bracket. List anything else your build reads in the
+  job's `inputs`:
+  - another argument: `concat!` of literals, `concat!(env!("OUT_DIR"), …)`, or a macro of your own that wraps one of
+    them (`macro_rules! asset { ($p:literal) => { include_str!($p) } }`);
+  - spacing inside the call's name (`include_str ! ("x")`), or a macro in a comment or a string;
+  - a macro in a `macro_rules!` body: rustc reads its path from the file that invokes the macro, and cigen from the
+    file that defines it;
+  - other crates' macros that read files: `sqlx::query_file!`, askama's templates, rust-embed's `#[folder]`;
+  - files a `build.rs` reads (`std::fs::read`, a `cargo:rerun-if-changed` path), and a module outside the inputs
+    named by `#[path]`.
+
 - **Toolchain pins** in the project root: `rust-toolchain.toml`, `rust-toolchain`, `.ruby-version`, `.node-version`,
   `.nvmrc`, `.python-version`, `.go-version`, `.java-version`, `.terraform-version`, `.tool-versions`, `mise.toml`,
   `.mise.toml`, and `package.json`'s `packageManager`.
@@ -470,7 +493,17 @@ file an inline `python -c` or `awk` program opens), list it.
   The same keys are checked in `git clone -c` and `--config`, and a `--template` (clone, init) or `--upload-pack` is
   refused. Only git subcommands that run nothing they're given are read: `difftool`, `filter-branch`, an alias and any
   subcommand not on cigen's list make the job always run, as do `rebase -x`, `bisect run`, `grep -O`,
-  `archive --exec`, `push --receive-pack` and `submodule foreach`. git takes a long option abbreviated, so `--templ=`
+  `archive --exec`, `push --receive-pack` and `submodule foreach`. After a command that may install git hooks
+  (`pre-commit install`, `husky`, `lefthook install`, `simple-git-hooks`, each also through `npx`, `uvx`, `poetry run`
+  and the like, and any `npm`, `pnpm`, `yarn` or `bun` command but an install with `--ignore-scripts`, since a script it
+  runs may run husky), any git command, `hub`, or `gh pr checkout` makes the job always run, in that step or a later
+  one, since nearly every git command runs some hook (unreleased, on main). So does the node module's install, a local
+  action whose steps install, and `pnpm/action-setup` with `run_install`. A script or Makefile that installs hooks
+  (`sh tools/setup.sh`, `make setup`) isn't seen, as cigen doesn't read the commands in it (#529), nor is a
+  third-party action that commits after an install (`git-auto-commit-action`), nor a tool that runs git itself
+  (`semantic-release`, `standard-version`, `git-cz`, `gh repo sync`, `cargo release`), nor `cargo-husky`, which installs
+  hooks from a build script during `cargo test`: list the hook files in the job's `inputs` there. `npm version` and
+  `yarn version` commit with hooks, so they count as git commands. git takes a long option abbreviated, so `--templ=`
   counts as `--template`, `ls-remote --exec` as `--upload-pack`, and each `git config` option is read against git's own
   list with the value it takes (`--comm get` is `--comment get`): one not on it is refused. A
   write while a command sent to the background may still run is refused (add `wait` first) unless it's to a log or
@@ -496,11 +529,18 @@ file an inline `python -c` or `awk` program opens), list it.
   directory, a dotfile or folder in the home directory, a target built from a variable or a relative path that climbs
   out of the checkout) makes the job always run, even
   as a step's last command, since a later step may run what it wrote. Such a path is read with
-  `.`, `..` and repeated `/` resolved. The exceptions are anything but a dotfile in or under `/tmp` or `$RUNNER_TEMP`
-  (`/tmp/junit.xml`, `cp coverage.xml /tmp/artifacts/`, `tar -C /tmp -x`) and a log or report (the extensions above)
-  directly in the home directory (`~/test.log`). On CircleCI, a `persist_to_workspace` root in the home directory
-  (`mkdir -p ~/ws && echo x > ~/ws/target`) makes the job always run; a root under `/tmp` (`root: /tmp/ws`) keeps
-  it skipping. A later step of the job that names such a file, or a copy's or extraction's source or directory (written
+  `.`, `..` and repeated `/` resolved. A relative target with `..` is read from where the command runs (the step's
+  `working-directory` and any `cd` before it), so `cp app ../build/app` from `server/` writes in the project
+  (unreleased, on main); one in a function is refused, since a function may be called from anywhere. A symbolic link's
+  text is read from the directory the link is in, as the system reads it: `ln -s ../build/models data/models` links to
+  `build/models`, and `ln -sr` reads its text from where it runs. A link the job makes is a link for the rest of the
+  job: a path through it (`ln -s ../.. a/up && echo x >> a/up/../../.bashrc`, in that step or a later one) makes the
+  job always run, since the system follows the link where cigen can't. The exceptions are anything but a dotfile in or
+  under `/tmp` or `$RUNNER_TEMP` (`/tmp/junit.xml`, `cp coverage.xml /tmp/artifacts/`, `tar -C /tmp -x`) and a log or
+  report (the extensions above) directly in the home directory (`~/test.log`). On CircleCI, a `persist_to_workspace`
+  root in the home directory (`mkdir -p ~/ws && echo x > ~/ws/target`) makes the job always run; a root under `/tmp`
+  (`root: /tmp/ws`) keeps it skipping. A later step of the job that names such a file, or a copy's or extraction's
+  source or directory (written
   alone or in an option, `--target-directory=/tmp/d`), other than to read or print it (`sh /tmp/x.log`,
   `apt-get -c /tmp/x.log`, `echo APT_CONFIG=/tmp/x.log >> "$GITHUB_ENV"`), makes the job always run. That includes a
   write into a directory a copy filled: after `cp coverage.xml /tmp/artifacts/`,
@@ -747,10 +787,20 @@ A job with a `toolchains` list hashes the root lockfiles and pins of:
   root `package.json` scripts it runs. This is a plain text match, so a word in a comment counts too: it can only add a
   toolchain, never drop one, and it doesn't make up for a short list.
 
-`.tool-versions`, `mise.toml` and `.mise.toml` can pin any tool, so every job hashes them. Every `package.json` and
-`package.json`'s `packageManager` belong to `node`: a job whose list leaves `node` out doesn't hash them. The list
-changes only the root files listed under [derived inputs](#derived-inputs): a module still hashes its own lockfile at
-its `path`, and what a job `needs` is hashed as before.
+`.tool-versions`, `mise.toml` and `.mise.toml` can pin any tool, so a job without the list hashes all of each. A job
+with it leaves out the pins of other families' toolchains (unreleased, on main): a Rust job no longer reruns when
+`mise.toml` pins a newer Node, whether it's spelled `node`, `nodejs`, `asdf:mise-plugins/asdf-nodejs` or
+`aqua:nodejs/node`, unless its steps run a Node command. Every other pin still counts, since cigen can't tell what runs
+it: a package (`npm:prettier`, `cargo:ripgrep`), a tool run under another name (`ripgrep` as `rg`) or by a Makefile or a
+pre-commit hook. So does the rest of a mise file (`[env]`, `[tasks]`, `[settings]`), and a mise file that isn't valid
+TOML counts whole. A package keeps its runtime's pin: with `npm:prettier` pinned, so is Node's (`pipx:` and `pip:`
+keep Python's, `gem:` Ruby's, `cargo:` Rust's, `go:` Go's). A job whose steps name `mise` (`mise run lint`,
+`mise install`, `jdx/mise-action`) keeps every pin: mise installs all of them and runs tasks cigen doesn't read. A job
+that reaches another family's toolchain where cigen doesn't read (a Makefile that runs `node`, or `mise run` in a
+Makefile or a script cigen can't see) should name that family in its list; otherwise a broken Node pin can leave it
+skipping. Every `package.json` and `package.json`'s `packageManager` belong to `node`: a job whose list leaves `node`
+out doesn't hash them. The list changes only the root files listed under [derived inputs](#derived-inputs): a module
+still hashes its own lockfile at its `path`, and what a job `needs` is hashed as before.
 
 The commands and actions that count for each toolchain:
 
@@ -763,7 +813,7 @@ The commands and actions that count for each toolchain:
 | `python`    | `python`, `python2`, `python3`, `pip`, `pip3`, `pipenv`, `poetry`, `uv`, `uvx`, `pytest`, `tox`, `nox`, `actions/setup-python`, `astral-sh/setup-uv` |
 | `ruby`      | `ruby`, `gem`, `bundle`, `bundler`, `rake`, `rails`, `rspec`, `rubocop`, `ruby/setup-ruby`                                                           |
 | `rust`      | `cargo`, `cargo-*`, `rustc`, `rustfmt`, `rustup`, `dtolnay/rust-toolchain`, `Swatinem/rust-cache`, `actions-rust-lang/setup-rust-toolchain`          |
-| `terraform` | `terraform`, `tofu`, `hashicorp/setup-terraform`                                                                                                     |
+| `terraform` | `terraform`, `terragrunt`, `tofu`, `hashicorp/setup-terraform`                                                                                       |
 
 A tool run by its own name (`eslint .`, `tsc`, `napi`) matches none of these: list its toolchain. A script is followed
 one level: the scan reads `tools/a.sh` when a step names it, but not `tools/b.sh` that `a.sh` runs. A package script's
