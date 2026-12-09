@@ -34,6 +34,9 @@ pub(crate) struct Context<'a> {
     pub(crate) merge_queue: bool,
     /// The workflow's own `permissions:`, if it sets them. Set per workflow.
     pub(crate) workflow_permissions: Option<serde_yaml::Value>,
+    /// The workflow's `env` and `defaults` as text, which every job of it runs with, for what
+    /// `main` after the queue may hand on (`planner/queue.rs`). Set per workflow.
+    pub(crate) workflow_env_text: String,
     /// The pass-record store `skip: planner` workflows use (HTTP, or an S3 bucket), if the
     /// config names one; the GitHub Actions cache otherwise.
     pub(crate) pass_store: Option<PassStore>,
@@ -172,6 +175,7 @@ impl<'a> Context<'a> {
             workflow_working_directory: false,
             merge_queue: false,
             workflow_permissions: None,
+            workflow_env_text: String::new(),
             pass_store: (!schema.pass_store_url.is_empty()).then(|| PassStore {
                 url: schema.pass_store_url.clone(),
                 generation: schema.pass_store_generation,

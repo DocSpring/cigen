@@ -148,6 +148,11 @@ pub(crate) fn render_workflow_file(
     context.workflow_working_directory = crate::working_directory::sets_default(&workflow_map);
     context.merge_queue = crate::planner::triggers_merge_group(workflow_map.get(&on_key));
     context.workflow_permissions = workflow_map.get("permissions").cloned();
+    context.workflow_env_text = ["env", "defaults"]
+        .iter()
+        .filter_map(|key| workflow_map.get(*key))
+        .map(|value| serde_yaml::to_string(value).unwrap_or_default())
+        .collect();
     let jobs_mapping = build_jobs_mapping(jobs, &context, gate)?;
     if jobs_mapping.contains_key(PLAN_JOB)
         && let Some(on) = workflow_map.get_mut(&on_key)

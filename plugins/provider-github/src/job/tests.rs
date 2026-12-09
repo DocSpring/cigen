@@ -23,6 +23,7 @@ fn builder_job_does_not_receive_download_step() {
         workflow_working_directory: false,
         merge_queue: false,
         workflow_permissions: None,
+        workflow_env_text: String::new(),
         pass_store: None,
         act_node: false,
         planner_runners: Default::default(),
@@ -74,6 +75,7 @@ fn job_mode_context(
         workflow_working_directory: false,
         merge_queue: false,
         workflow_permissions: None,
+        workflow_env_text: String::new(),
         act_node: false,
         planner_runners: Default::default(),
     }

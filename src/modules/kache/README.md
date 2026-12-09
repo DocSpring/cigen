@@ -151,6 +151,12 @@ are in the steps the module adds, which are in the hash too, so a new version re
   compile time, never a wrong result. CircleCI saves under the revision, so it refreshes on every `save_branch` build.
 - Remote stores other than S3-compatible ones (GCS, OCI), C and C++ compiles, and Windows runners.
 
+## Under a merge queue
+
+(unreleased, on main) A job that uses `kache` reads `github.ref` in its steps, so with `skip: planner` under a merge
+queue it always runs on `main` after its merge group passed, rather than skipping on the merge group's pass
+([`main` after the queue](https://cigen.dev/docs/skipping/#main-after-the-queue)).
+
 ## Pinned actions
 
 | Action                      | Release | Commit                                     |

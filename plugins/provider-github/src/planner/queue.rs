@@ -20,9 +20,9 @@
 
 use super::{HASH_OUTPUT, PLAN_JOB, Planning, shell_quote};
 use crate::context::Context;
-use cigen::plugin::protocol::JobDefinition;
+use cigen::github_events::reads_only_what_every_event_shares;
 use serde_yaml::{Mapping, Value};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// The plan job's step that finds the merge group run.
 const FIND_STEP: &str = "cigen_queue";
@@ -43,21 +43,41 @@ pub(crate) fn triggers_merge_group(on: Option<&Value>) -> bool {
     }
 }
 
-/// The jobs whose passes a merge group hands on: those the gate records itself.
-fn handed_on<'a>(planning: &'a Planning) -> impl Iterator<Item = &'a str> + 'a {
+/// The jobs whose passes a merge group hands on: those the gate records itself, that read only
+/// what every event shares, as do their workflow's `env` and `defaults` and every job they need,
+/// however far back ([`shares_every_event`]). Any other job may have skipped work in the merge
+/// group that it does on `main` (a step only on `push`, a deploy on `main`, a need's output that
+/// says which), so it isn't handed on and runs there.
+fn handed_on<'a>(planning: &'a Planning, context: &Context) -> Vec<&'a str> {
+    if !reads_only_what_every_event_shares(&context.workflow_env_text) {
+        return Vec::new();
+    }
     planning
         .planned
-        .iter()
-        .filter(|(name, job)| {
-            planning.records(name) && !planning.saves_own_record(name) && !reads_event(job)
+        .keys()
+        .copied()
+        .filter(|name| {
+            planning.records(name)
+                && !planning.saves_own_record(name)
+                && shares_every_event(planning, name, &mut BTreeSet::new())
         })
-        .map(|(name, _)| *name)
+        .collect()
 }
 
-/// Whether job `job` may read the event or ref it runs under (a step only on `push`, a deploy on
-/// `main`): it may have skipped work in the merge group that it does on `main`, so it isn't handed
-/// on and runs there. Its config's values, not cigen's own steps.
-fn reads_event(job: &JobDefinition) -> bool {
+/// Whether job `name` and every job it needs, however far back, read only what every event
+/// shares: their config's values (steps, `env`, `if:` and the rest, modules' steps included), not
+/// cigen's own steps. A need cigen doesn't know fails closed.
+fn shares_every_event<'a>(
+    planning: &'a Planning,
+    name: &'a str,
+    seen: &mut BTreeSet<&'a str>,
+) -> bool {
+    if !seen.insert(name) {
+        return true;
+    }
+    let Some(job) = planning.jobs.iter().find(|job| job.id == name) else {
+        return false;
+    };
     let values = |map: &BTreeMap<String, String>| map.values().cloned().collect::<Vec<_>>();
     let text = format!(
         "{:?} {:?} {:?} {:?} {:?} {:?}",
@@ -68,7 +88,11 @@ fn reads_event(job: &JobDefinition) -> bool {
         job.matrix,
         job.matrix_rows
     );
-    cigen::github_events::reads_event_or_ref(&text)
+    reads_only_what_every_event_shares(&text)
+        && job
+            .needs
+            .iter()
+            .all(|need| shares_every_event(planning, need, seen))
 }
 
 /// The plan job's steps between the lookups and the plan: find the run, download its passes.
@@ -126,7 +150,7 @@ pub(super) fn decide_args(planning: &Planning, context: &Context) -> Vec<String>
         format!("--queue-run \"${{{{ steps.{FIND_STEP}.outputs.run_id }}}}\""),
     ];
     if context.pass_store.is_none() {
-        for name in handed_on(planning) {
+        for name in handed_on(planning, context) {
             args.push(format!(
                 "--hash \"{name}=${{{{ steps.hashes.outputs.hash_{name} }}}}\""
             ));
@@ -140,7 +164,8 @@ pub(super) fn plan_outputs(planning: &Planning, context: &Context) -> Vec<(Strin
     if !context.merge_queue {
         return Vec::new();
     }
-    handed_on(planning)
+    handed_on(planning, context)
+        .into_iter()
         .map(|name| {
             (
                 format!("queued_{name}"),
@@ -177,7 +202,11 @@ pub(super) fn permissions(context: &Context, store: Option<Value>) -> Option<Val
 /// Whether the gate records job `name` on `main` because the plan skipped it on the merge
 /// group's pass, as a condition, and the hash it records then.
 pub(super) fn queued_record(planning: &Planning, context: &Context, name: &str) -> Option<String> {
-    (context.merge_queue && handed_on(planning).any(|handed| handed == name)).then(|| {
+    (context.merge_queue
+        && handed_on(planning, context)
+            .into_iter()
+            .any(|handed| handed == name))
+    .then(|| {
         format!(
             "(needs.{PLAN_JOB}.outputs.queued_{name} == 'true' && needs.{name}.result == 'skipped')"
         )
@@ -206,7 +235,7 @@ pub(super) fn gate_steps(
     let condition = "${{ env.ACT != 'true' && github.event_name == 'merge_group' }}";
     let mut env = Mapping::new();
     let mut script = format!("mkdir -p \"${{RUNNER_TEMP}}/cigen-passes\"\n: > {GATE_FILE}\n");
-    for (index, name) in handed_on(planning).enumerate() {
+    for (index, name) in handed_on(planning, context).into_iter().enumerate() {
         let variable = format!("CIGEN_PASS_{index}");
         env.insert(
             Value::String(variable.clone()),

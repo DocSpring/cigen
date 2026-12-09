@@ -1,20 +1,50 @@
-//! `main` after the queue leaves out a job that reads the event or the ref it runs under: it may
-//! have skipped work in the merge group (a step only on `push`, a deploy on `main`) that it does
-//! on `main`, so `main` runs it. A job that reads neither still skips on the merge group's pass.
+//! `main` after the queue hands on only a job that reads nothing of the `github` context or the
+//! `GITHUB_*` variables but what every event shares (`cigen::github_events`), as do its
+//! workflow's `env` and `defaults` and every job it needs. Any other job may have skipped work in
+//! the merge group (a step only on `push`, a deploy on `main`) that it does on `main`, so `main`
+//! runs it, and its push-only work with it. A job that reads nothing else still skips.
 
 mod support;
 
-use cigen_mockci::Outcome;
-
-use support::planner::{fixture_with_jobs, green, ran, run};
+use cigen_mockci::{Outcome, RunReport};
+use support::fixture_repo::FixtureRepo;
+use support::planner::{green, ran, run, write_config};
 use support::queue::{changed, merge_group, plan_log};
 
-/// A job named `publish` built from `src/` whose second step is `step`.
-fn publish(step: &str) -> String {
-    format!(
-        "      publish:\n        image: rust:latest\n        inputs: ['src/**']\n        steps:\n          \
-         - run: {{ name: Build it, command: sh src/build.sh }}\n          - {step}\n"
-    )
+const PUBLISH: &str = "      publish:\n        image: rust:latest\n        inputs: ['src/**']\n";
+
+/// The merge group of a change to `src/`, then the push of the same commit to `main`, with the
+/// fixture's `build`, `test` and `docs` beside `jobs`; returns `main`'s run.
+fn main_after_its_merge_group(settings: &str, jobs: &str) -> RunReport {
+    let repo = FixtureRepo::new();
+    write_config(&repo, "", settings, "", jobs);
+    repo.write("src/build.sh", "echo building\n")
+        .write("Cargo.toml", "[package]\nname = \"fixture\"\n")
+        .write("tests/test.sh", "echo testing\n")
+        .write("docs/build.sh", "echo docs\n")
+        .generate();
+    let (mut sim, sha) = changed(&repo, |_| {});
+    let group = run(&mut sim, &merge_group(1, &sha));
+    green(&group);
+    assert_eq!(group.job("publish").result, Outcome::Success, "{group}");
+    let main = run(&mut sim, &support::skip::push(&sha));
+    green(&main);
+    main
+}
+
+/// `publish` ran on `main` and did its push-only work (printed `PUSHED`).
+fn pushed(main: &RunReport, why: &str) {
+    let publish = main.job("publish");
+    assert_eq!(
+        publish.result,
+        Outcome::Success,
+        "{why}\n{main}\n{}",
+        plan_log(main)
+    );
+    assert!(
+        publish.steps.iter().any(|step| step.log.contains("PUSHED")),
+        "{why}\n{main}"
+    );
 }
 
 #[test]
@@ -22,23 +52,94 @@ fn a_job_that_reads_the_event_or_ref_runs_on_main_after_its_merge_group() {
     if support::case_folding::planned_skips_refused() {
         return;
     }
-    for step in [
-        "run: { name: Push only, command: 'echo PUSHED', if: \"github.event_name == 'push'\" }",
-        "run: { name: Push only, command: 'echo PUSHED', if: \"GitHub.Ref == 'refs/heads/main'\" }",
-        "run: { name: Push only, command: '[ \"$GITHUB_EVENT_NAME\" != push ] || echo PUSHED' }",
+    for (why, step) in [
+        (
+            "a step's if: on the event",
+            "run: { name: Push only, command: 'echo PUSHED', if: \"github.event_name == 'push'\" }",
+        ),
+        (
+            "a step's if: on the ref, in other case",
+            "run: { name: Push only, command: 'echo PUSHED', if: \"GitHub.Ref == 'refs/heads/main'\" }",
+        ),
+        (
+            "$GITHUB_EVENT_NAME in a script",
+            "run: { name: Push only, command: '[ \"$GITHUB_EVENT_NAME\" != push ] || echo PUSHED' }",
+        ),
+        (
+            "$GITHUB_WORKFLOW_REF, which ends in the ref",
+            "run: { name: Push only, command: 'echo \"$GITHUB_WORKFLOW_REF\" | grep -q @refs/heads/main && echo PUSHED || echo not-main' }",
+        ),
     ] {
-        let repo = fixture_with_jobs("", "", &publish(step));
-        let (mut sim, sha) = changed(&repo, |_| {});
-        let group = run(&mut sim, &merge_group(1, &sha));
-        green(&group);
-        assert_eq!(group.job("publish").result, Outcome::Success, "{group}");
+        let jobs = format!(
+            "{PUBLISH}        steps:\n          - run: {{ name: Build it, command: sh src/build.sh }}\n          - {step}\n"
+        );
+        let main = main_after_its_merge_group("", &jobs);
+        pushed(&main, why);
+        // The control: `build` and `test` read nothing else, and skip on the merge group's pass.
+        assert!(ran(&main).is_empty(), "{why}\n{main}\n{}", plan_log(&main));
+    }
+}
 
-        let main = run(&mut sim, &support::skip::push(&sha));
-        green(&main);
-        // The control: `build` and `test` read neither, and skip on the merge group's pass.
-        assert!(ran(&main).is_empty(), "{step}\n{main}\n{}", plan_log(&main));
-        let publish = main.job("publish");
-        assert_eq!(publish.result, Outcome::Success, "{step}\n{main}");
-        assert!(publish.ran("Push only"), "{step}\n{main}");
+/// The event handed on through a needed job's output: `event` reads it, so it isn't handed on,
+/// and neither is `publish`, which needs it.
+#[test]
+fn a_job_that_needs_one_that_reads_the_event_runs_on_main() {
+    if support::case_folding::planned_skips_refused() {
+        return;
+    }
+    let jobs = format!(
+        "      event:\n        image: rust:latest\n        inputs: ['src/**']\n        github:\n          \
+         outputs:\n            ev: \"${{{{ steps.e.outputs.ev }}}}\"\n        steps:\n          \
+         - run: {{ name: Event, id: e, command: 'echo \"ev=$GITHUB_EVENT_NAME\" >> \"$GITHUB_OUTPUT\"' }}\n\
+         {PUBLISH}        needs: [event]\n        steps:\n          \
+         - run: {{ name: Push only, command: 'echo PUSHED', if: \"needs.event.outputs.ev == 'push'\" }}\n"
+    );
+    let main = main_after_its_merge_group("", &jobs);
+    pushed(&main, "a need's output");
+    assert!(ran(&main).is_empty(), "{main}\n{}", plan_log(&main));
+}
+
+/// The event read in the workflow's `env`, which every job runs with: no job is handed on.
+#[test]
+fn a_workflow_env_that_reads_the_event_runs_every_job_on_main() {
+    if support::case_folding::planned_skips_refused() {
+        return;
+    }
+    let settings = "    github:\n      env:\n        EV: \"${{ github.event_name }}\"\n";
+    let jobs = format!(
+        "{PUBLISH}        steps:\n          - run: {{ name: Push only, command: '[ \"$EV\" != push ] || echo PUSHED' }}\n"
+    );
+    let main = main_after_its_merge_group(settings, &jobs);
+    pushed(&main, "the workflow's env");
+    assert_eq!(ran(&main), ["build", "test"], "{main}\n{}", plan_log(&main));
+}
+
+/// `kache` and `playwright` read `github.ref` in the steps they add, so a job that uses one is
+/// never handed on (their READMEs say so), while a plain job beside it is.
+#[test]
+fn a_job_with_a_module_that_reads_the_ref_is_never_handed_on() {
+    for (job, modules) in [("rusty", "[rust, kache]"), ("e2e", "[node, playwright]")] {
+        let repo = FixtureRepo::new();
+        repo.write(
+            ".cigen/config.yml",
+            &format!(
+                "provider: github\nworkflows:\n  ci:\n    skip: planner\n    jobs:\n      \
+                 plain:\n        image: rust:latest\n        inputs: ['src/**']\n        \
+                 steps:\n          - run: cargo build\n      \
+                 {job}:\n        image: ubuntu-24.04\n        modules: {modules}\n        \
+                 inputs: ['src/**']\n        steps:\n          - run: make test\n"
+            ),
+        )
+        .write("src/lib.rs", "x\n")
+        .write("package.json", "{\"name\": \"x\", \"packageManager\": \"pnpm@10.0.0\", \"devDependencies\": {\"@playwright/test\": \"1.50.0\"}}\n")
+        .write(".nvmrc", "22\n")
+        .write("pnpm-lock.yaml", "lockfileVersion: '9.0'\n")
+        .write("Cargo.toml", "[package]\nname = \"x\"\n")
+        .write("Cargo.lock", "version = 4\n")
+        .generate();
+        let workflow =
+            std::fs::read_to_string(repo.path().join(".github/workflows/ci.yml")).unwrap();
+        assert!(workflow.contains("queued_plain:"), "{workflow}");
+        assert!(!workflow.contains(&format!("queued_{job}:")), "{job}");
     }
 }

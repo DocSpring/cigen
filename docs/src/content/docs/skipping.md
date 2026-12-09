@@ -842,14 +842,19 @@ A job the merge group skipped on `main`'s earlier pass isn't in the list, and sk
 that saves its own record with its outputs (`artifacts:`) isn't in the list either: its outputs aren't readable from
 `main`, so it runs there.
 
-Nor is a job that reads the event or the ref it runs under, since it may have skipped work in the merge group that it
-does on `main` (a step `if: github.event_name == 'push'`, a deploy on `main`, a script that checks `$GITHUB_REF`). Such a
-job runs on `main`. cigen looks for `github.event…`, `github.ref…`, `github.head_ref`, `github.base_ref`, the whole
-`github` context (`github['event_name']`, `toJSON(github)`), `actions/github-script` and the `GITHUB_EVENT…`,
-`GITHUB_REF…`, `GITHUB_HEAD_REF` and `GITHUB_BASE_REF` variables anywhere in the job's config (its steps, `env`, `if:`
-and the rest, in any case), and leaves the job out on any mention, even in a comment. It can't see inside an action or
-a script file: a job whose action or script does something only on one event should say so in its config, such as with
-an `if:` on that step.
+A job is in the list only when it reads nothing of the `github` context or the `GITHUB_*` variables but what is the
+same in a merge group and in the push of the commit it tested: `sha`, `repository`, `repository_id`,
+`repository_owner`, `repository_owner_id`, `workspace`, `run_id`, `run_number`, `run_attempt`, `server_url`,
+`api_url`, `graphql_url`, `workflow` (its name), `job`, `action` and `token`, the `GITHUB_*` variable of each, and
+`GITHUB_ACTIONS`, `GITHUB_OUTPUT`, `GITHUB_ENV`, `GITHUB_PATH`, `GITHUB_STEP_SUMMARY` and `GITHUB_STATE`. The same
+goes for its workflow's `env` and `defaults` and for every job it needs, however far back. Anything else (the event,
+the ref, `workflow_ref`, the actor, the whole context as `github`, `github.*` or `github['…']`,
+`actions/github-script`) may mean the job skipped work in the merge group that it does on `main`: a step
+`if: github.event_name == 'push'`, a deploy on `main`, a need's output that says which event it was. Such a job runs on
+`main`. cigen reads the job's config (its steps, `env`, `if:` and the rest, modules' steps included, in any case) and
+fails closed: a mention in a comment counts. So a job that uses the `kache` or `playwright` module, whose steps read
+`github.ref`, always runs on `main`. cigen can't see inside an action or a script file: a job whose action or script
+does something only on one event should say so in its config, such as with an `if:` on that step.
 
 Every doubt fails open, and then the jobs run as they would without a queue: no run found, a run still in progress or
 not successful, more than one page of runs (over 100 for one commit), an API error or refusal, a download that fails,

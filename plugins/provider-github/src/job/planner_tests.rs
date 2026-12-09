@@ -39,6 +39,7 @@ fn a_windows_job_is_planned_like_an_in_job_one() {
         workflow_working_directory: false,
         merge_queue: false,
         workflow_permissions: None,
+        workflow_env_text: String::new(),
         act_node: true,
         planner_runners: Default::default(),
     };
@@ -143,6 +144,7 @@ fn the_planner_leaves_out_a_job_whose_runner_it_cant_resolve() {
         workflow_working_directory: false,
         merge_queue: false,
         workflow_permissions: None,
+        workflow_env_text: String::new(),
         act_node: false,
         planner_runners: Default::default(),
     };
@@ -194,6 +196,7 @@ fn the_planner_and_the_gate_share_the_workflows_planner_runner() {
             workflow_working_directory: false,
             merge_queue: false,
             workflow_permissions: None,
+            workflow_env_text: String::new(),
             pass_store: None,
             act_node: false,
             planner_runners: [(

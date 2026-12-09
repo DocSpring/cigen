@@ -23,9 +23,7 @@ jobs:
       actions: read
     outputs:
       queued_build: ${{ steps.decide.outputs.queued_build }}
-      queued_package: ${{ steps.decide.outputs.queued_package }}
       queued_platforms: ${{ steps.decide.outputs.queued_platforms }}
-      queued_test: ${{ steps.decide.outputs.queued_test }}
       queued_toolchains-beta: ${{ steps.decide.outputs.queued_toolchains-beta }}
       queued_toolchains-stable: ${{ steps.decide.outputs.queued_toolchains-stable }}
       queued_web: ${{ steps.decide.outputs.queued_web }}
@@ -165,9 +163,7 @@ jobs:
           --queue-passes "${{ runner.temp }}/cigen-queue/passes" \
           --queue-run "${{ steps.cigen_queue.outputs.run_id }}" \
           --hash "build=${{ steps.hashes.outputs.hash_build }}" \
-          --hash "package=${{ steps.hashes.outputs.hash_package }}" \
           --hash "platforms=${{ steps.hashes.outputs.hash_platforms }}" \
-          --hash "test=${{ steps.hashes.outputs.hash_test }}" \
           --hash "toolchains-beta=${{ steps.hashes.outputs.hash_toolchains-beta }}" \
           --hash "toolchains-stable=${{ steps.hashes.outputs.hash_toolchains-stable }}" \
           --hash "web=${{ steps.hashes.outputs.hash_web }}" \
@@ -721,14 +717,14 @@ jobs:
         path: ~/.cache/cigen/skip-cache/build
         key: cigen/1/0/build/${{ needs.build.outputs.cigen_hash || needs.cigen_plan.outputs.hash_build }}
     - name: Record package
-      if: ((needs.package.result == 'success' && needs.package.outputs.cigen_passed == 'true' && needs.package.outputs.cigen_hash != '') || (needs.cigen_plan.outputs.queued_package == 'true' && needs.package.result == 'skipped')) && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
+      if: needs.package.result == 'success' && needs.package.outputs.cigen_passed == 'true' && needs.package.outputs.cigen_hash != '' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
       env:
         JOB_HASH: ${{ needs.package.outputs.cigen_hash || needs.cigen_plan.outputs.hash_package }}
       run: |
         sh "${RUNNER_TEMP:-/tmp}/cigen/record.sh" package
       shell: bash
     - name: Save package
-      if: env.ACT != 'true' && ((needs.package.result == 'success' && needs.package.outputs.cigen_passed == 'true' && needs.package.outputs.cigen_hash != '') || (needs.cigen_plan.outputs.queued_package == 'true' && needs.package.result == 'skipped')) && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
+      if: env.ACT != 'true' && needs.package.result == 'success' && needs.package.outputs.cigen_passed == 'true' && needs.package.outputs.cigen_hash != '' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
       continue-on-error: true
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
@@ -749,14 +745,14 @@ jobs:
         path: ~/.cache/cigen/skip-cache/platforms
         key: cigen/1/0/platforms/${{ needs.platforms.outputs.cigen_hash || needs.cigen_plan.outputs.hash_platforms }}
     - name: Record test
-      if: ((needs.test.result == 'success' && needs.test.outputs.cigen_passed == 'true' && needs.test.outputs.cigen_hash != '') || (needs.cigen_plan.outputs.queued_test == 'true' && needs.test.result == 'skipped')) && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
+      if: needs.test.result == 'success' && needs.test.outputs.cigen_passed == 'true' && needs.test.outputs.cigen_hash != '' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
       env:
         JOB_HASH: ${{ needs.test.outputs.cigen_hash || needs.cigen_plan.outputs.hash_test }}
       run: |
         sh "${RUNNER_TEMP:-/tmp}/cigen/record.sh" test
       shell: bash
     - name: Save test
-      if: env.ACT != 'true' && ((needs.test.result == 'success' && needs.test.outputs.cigen_passed == 'true' && needs.test.outputs.cigen_hash != '') || (needs.cigen_plan.outputs.queued_test == 'true' && needs.test.result == 'skipped')) && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
+      if: env.ACT != 'true' && needs.test.result == 'success' && needs.test.outputs.cigen_passed == 'true' && needs.test.outputs.cigen_hash != '' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
       continue-on-error: true
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
@@ -808,22 +804,18 @@ jobs:
       if: ${{ env.ACT != 'true' && github.event_name == 'merge_group' }}
       env:
         CIGEN_PASS_0: ${{ needs.build.result == 'success' && needs.build.outputs.cigen_passed == 'true' && needs.build.outputs.cigen_hash != '' && needs.build.outputs.cigen_hash || '' }}
-        CIGEN_PASS_1: ${{ needs.package.result == 'success' && needs.package.outputs.cigen_passed == 'true' && needs.package.outputs.cigen_hash != '' && needs.package.outputs.cigen_hash || '' }}
-        CIGEN_PASS_2: ${{ needs.platforms.result == 'success' && needs.platforms.outputs.cigen_passed == 'true' && needs.platforms.outputs.cigen_hash != '' && needs.platforms.outputs.cigen_unchecked != 'true' && needs.platforms.outputs.cigen_hash || '' }}
-        CIGEN_PASS_3: ${{ needs.test.result == 'success' && needs.test.outputs.cigen_passed == 'true' && needs.test.outputs.cigen_hash != '' && needs.test.outputs.cigen_hash || '' }}
-        CIGEN_PASS_4: ${{ needs.toolchains-beta.result == 'success' && needs.toolchains-beta.outputs.cigen_passed == 'true' && needs.toolchains-beta.outputs.cigen_hash != '' && needs.toolchains-beta.outputs.cigen_hash || '' }}
-        CIGEN_PASS_5: ${{ needs.toolchains-stable.result == 'success' && needs.toolchains-stable.outputs.cigen_passed == 'true' && needs.toolchains-stable.outputs.cigen_hash != '' && needs.toolchains-stable.outputs.cigen_hash || '' }}
-        CIGEN_PASS_6: ${{ needs.web.result == 'success' && needs.web.outputs.cigen_passed == 'true' && needs.web.outputs.cigen_hash != '' && needs.web.outputs.cigen_hash || '' }}
+        CIGEN_PASS_1: ${{ needs.platforms.result == 'success' && needs.platforms.outputs.cigen_passed == 'true' && needs.platforms.outputs.cigen_hash != '' && needs.platforms.outputs.cigen_unchecked != 'true' && needs.platforms.outputs.cigen_hash || '' }}
+        CIGEN_PASS_2: ${{ needs.toolchains-beta.result == 'success' && needs.toolchains-beta.outputs.cigen_passed == 'true' && needs.toolchains-beta.outputs.cigen_hash != '' && needs.toolchains-beta.outputs.cigen_hash || '' }}
+        CIGEN_PASS_3: ${{ needs.toolchains-stable.result == 'success' && needs.toolchains-stable.outputs.cigen_passed == 'true' && needs.toolchains-stable.outputs.cigen_hash != '' && needs.toolchains-stable.outputs.cigen_hash || '' }}
+        CIGEN_PASS_4: ${{ needs.web.result == 'success' && needs.web.outputs.cigen_passed == 'true' && needs.web.outputs.cigen_hash != '' && needs.web.outputs.cigen_hash || '' }}
       run: |
         mkdir -p "${RUNNER_TEMP}/cigen-passes"
         : > "${RUNNER_TEMP}/cigen-passes/passes"
         if [ -n "$CIGEN_PASS_0" ]; then printf '%s %s\n' build "$CIGEN_PASS_0" >> "${RUNNER_TEMP}/cigen-passes/passes"; fi
-        if [ -n "$CIGEN_PASS_1" ]; then printf '%s %s\n' package "$CIGEN_PASS_1" >> "${RUNNER_TEMP}/cigen-passes/passes"; fi
-        if [ -n "$CIGEN_PASS_2" ]; then printf '%s %s\n' platforms "$CIGEN_PASS_2" >> "${RUNNER_TEMP}/cigen-passes/passes"; fi
-        if [ -n "$CIGEN_PASS_3" ]; then printf '%s %s\n' test "$CIGEN_PASS_3" >> "${RUNNER_TEMP}/cigen-passes/passes"; fi
-        if [ -n "$CIGEN_PASS_4" ]; then printf '%s %s\n' toolchains-beta "$CIGEN_PASS_4" >> "${RUNNER_TEMP}/cigen-passes/passes"; fi
-        if [ -n "$CIGEN_PASS_5" ]; then printf '%s %s\n' toolchains-stable "$CIGEN_PASS_5" >> "${RUNNER_TEMP}/cigen-passes/passes"; fi
-        if [ -n "$CIGEN_PASS_6" ]; then printf '%s %s\n' web "$CIGEN_PASS_6" >> "${RUNNER_TEMP}/cigen-passes/passes"; fi
+        if [ -n "$CIGEN_PASS_1" ]; then printf '%s %s\n' platforms "$CIGEN_PASS_1" >> "${RUNNER_TEMP}/cigen-passes/passes"; fi
+        if [ -n "$CIGEN_PASS_2" ]; then printf '%s %s\n' toolchains-beta "$CIGEN_PASS_2" >> "${RUNNER_TEMP}/cigen-passes/passes"; fi
+        if [ -n "$CIGEN_PASS_3" ]; then printf '%s %s\n' toolchains-stable "$CIGEN_PASS_3" >> "${RUNNER_TEMP}/cigen-passes/passes"; fi
+        if [ -n "$CIGEN_PASS_4" ]; then printf '%s %s\n' web "$CIGEN_PASS_4" >> "${RUNNER_TEMP}/cigen-passes/passes"; fi
       shell: bash
     - name: Hand the passes to the default branch
       if: ${{ env.ACT != 'true' && github.event_name == 'merge_group' }}

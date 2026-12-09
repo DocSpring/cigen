@@ -3,7 +3,8 @@
 - Under a GitHub merge queue, a `skip: planner` workflow no longer runs a third time on `main` the jobs its merge group
   just passed. The merge group's gate uploads `cigen-passes-<attempt>`, and the push of that commit to the default
   branch finds the run through the Actions API, skips each job listed with exactly its planned hash, and records it.
-  Anything uncertain runs the jobs, and so does a job whose config reads the event or the ref (a step only on `push`).
+  Anything uncertain runs the jobs, and so does a job that reads more of the `github` context than what every event
+  shares (its commit, repository and run), or needs one that does: a step only on `push` still runs on `main`.
   The plan job gets `actions: read` in its own `permissions` block.
 - Under a merge queue (the default `on:` includes `merge_group`), each `skip: planner` job now takes about 750 bytes
   more of the workflow file: a simple planned job about 4,050 bytes rather than 3,300. `cigen generate` warns from about

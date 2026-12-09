@@ -101,6 +101,12 @@ Playwright, and so the browsers and packages it installs; at the workspace root 
 every job that uses it.
 Its parameters and the steps it adds go into the hash too, so a job reruns when either changes.
 
+## Under a merge queue
+
+(unreleased, on main) A job that uses `playwright` reads `github.ref` in its steps, so with `skip: planner` under a merge
+queue it always runs on `main` after its merge group passed, rather than skipping on the merge group's pass
+([`main` after the queue](https://cigen.dev/docs/skipping/#main-after-the-queue)).
+
 ## Pinned actions
 
 The module writes `actions/cache`, `actions/cache/restore` and `actions/cache/save`, each pinned to a full commit SHA with its release in a comment. The pins come

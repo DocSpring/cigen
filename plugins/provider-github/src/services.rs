@@ -98,6 +98,7 @@ mod tests {
             workflow_working_directory: false,
             merge_queue: false,
             workflow_permissions: None,
+            workflow_env_text: String::new(),
             pass_store: None,
             act_node: false,
             planner_runners: Default::default(),
