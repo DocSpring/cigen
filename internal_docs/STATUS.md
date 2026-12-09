@@ -490,7 +490,10 @@ What the code does today, checked against the code in December 2026. Where cigen
   commands it uses (through other commands too), the services it names (one it can't find is an error), the top-level provider blocks, every project
   file its steps name (`sh scripts/check.sh`, `require('./x.js')`, every file and link of a local `uses: ./action` or `uses: $/action` (both from the repository root) and what its action.yml names in turn, nested local actions included, `src/inputs/named.rs`; an action with a link out of the repository or a dangling one, a JavaScript or Docker action's file outside its directory, or a path built from the action path in any way but a literal one (another spelling, `..`, `dirname`/`realpath`/`readlink`, a `%`/`#` expansion, an input, a variable in the same word; `src/inputs/named/action.rs`) is unhashable, while paths computed at run time without the action path aren't followed (known problem 41); a `uses:` cigen can't place, such as a missing directory, a path out of the project or an unknown form, makes the job unhashable: `src/inputs/named.rs`), and the root
   toolchain pins, lockfiles and `package.json` `packageManager`, every tracked `package.json` (its
-  scripts are what `npm run` runs; `src/inputs/packages.rs`), plus each module's resolved parameters, its steps for
+  scripts are what `npm run` runs; `src/inputs/packages.rs`), the config of a git hook runner a step names
+  (`pre-commit`, `prek`, `lefthook`), the project files it names and lefthook's `.lefthook/` scripts
+  (`src/inputs/steps/hook_runners.rs`, #544, `tests/hook_runner_configs.rs`), plus each module's resolved
+  parameters, its steps for
   every provider the config names, and the files it contributes. Each rule includes too much rather than too little.
   A job with `toolchains: [..]` hashes only the root pins and lockfiles of its toolchain families
   (`src/inputs/families.rs`, `src/inputs/narrow.rs`): the listed ones, its modules', and every family whose command

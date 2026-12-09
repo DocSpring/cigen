@@ -321,7 +321,10 @@ aren't, hashing fails, naming the submodule and saying to check it out.
 Reading a step's script is best-effort: cigen finds the files a script names and makes a job always run when it sees
 something it can't follow, but no reader of shell finds every route to a file. The `inputs:` you declare are the
 contract. If a job depends on a file that no step names (one a script reads, a config file a tool finds by itself, a
-file an inline `python -c` or `awk` program opens), list it.
+file an inline `python -c` or `awk` program opens), list it. A git hook runner's config is the exception: a step that
+runs `pre-commit`, `prek` or `lefthook` counts `.pre-commit-config.yaml` or `lefthook.yml` (and their other names), each
+project file the config names (a local hook's `entry: tools/lint.sh`), and lefthook's `.lefthook/` scripts (unreleased,
+on main).
 
 - Files that a named script mentions aren't followed.
 - A program written in a step's arguments is read only to tell what it may do (unreleased, on main): the files it opens
