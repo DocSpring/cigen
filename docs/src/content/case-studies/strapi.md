@@ -1,6 +1,6 @@
 ---
 title: Strapi
-description: Strapi's hand-kept CI filter closed six gaps in five weeks. Replaying 691 commits, cigen ran the tests on all three gaps we found, from inputs less than half the filter's size.
+description: Strapi's hand-maintained CI filter closed six gaps in five weeks. Replaying 691 commits, cigen ran the tests on all three gaps we found, from inputs less than half the filter's size.
 project: strapi/strapi
 repository: https://github.com/strapi/strapi
 commit: 58c1cf7ef906c22edd4870009549a2cbbd2e4b73
@@ -9,7 +9,7 @@ draft: false
 ---
 
 Strapi is a headless CMS written in TypeScript, with a large monorepo and a busy `develop` branch. Its test workflow
-decides which jobs to run from a hand-kept list of path patterns, and the list is careful work: its entries carry
+decides which jobs to run from a hand-maintained list of path patterns, and the list is careful work: its entries carry
 comments that explain their choices. Even so, between 28 October and 2 December 2026 strapi closed six gaps in it, and
 the commit messages name each one.
 
@@ -27,7 +27,7 @@ cigen's main branch, after 0.3.0.[^1] What we found:
   that comes from one design choice, explained below, and it isn't a saving: on raw job runs, strapi's tight filters
   run less.
 
-Strapi's filter is well kept, and that's the point: a filter can't tell you what it misses. `explain` and `unclaimed`
+Strapi's filter is well maintained, and that's the point: a filter can't tell you what it misses. `explain` and `unclaimed`
 can.
 
 ## How strapi decides what runs
@@ -58,7 +58,7 @@ unit_back:
 ```
 
 On top of that, eight jobs narrow their work again inside the job with `nx affected`. That makes two layers of change
-detection to keep in step: `filters.yaml` decides whether a job runs, and `nx.json` declares target inputs that decide
+detection to maintain together: `filters.yaml` decides whether a job runs, and `nx.json` declares target inputs that decide
 what runs inside it.
 
 A single required check that sums up every job is a good design. cigen's [`cigen_gate`](/docs/skipping/) is the same
@@ -80,7 +80,7 @@ job. Six close a gap, judged from each diff:
 
 Dates are author dates in UTC. The `global` list still carries a comment: `# TODO: this needs a lot more in it`.
 
-Each patch came after a commit the filter didn't catch. That's how a hand-kept list learns: nobody knows every
+Each patch came after a commit the filter didn't catch. That's how a hand-maintained list learns: nobody knows every
 dependency ahead of time, so the list grows after each miss. The replay puts a number on it. On 280 of the 550 commits
 we compared, strapi's final filters would run a job that the filters of the day skipped. Not every one of those is a
 bug that shipped, but each one is a job that would now run and then didn't.
@@ -231,18 +231,18 @@ because strapi widened its filters during the window. The extra runs come from t
 
 - **cigen doesn't know your imports either.** It can't tell that admin code imports `shared/`. The coarse default,
   the whole package, is what catches it, and an input that's too narrow would miss it exactly as the filter did. The
-  admin paths on `unit_back` are a hand-kept list like strapi's, and a safer form is the whole `admin/src` of those
+  admin paths on `unit_back` are a hand-maintained list like strapi's, and a safer form is the whole `admin/src` of those
   three packages. `explain` and `unclaimed` make the inputs visible; they don't choose them for you.
 - **Two steps still go through a small script.** Strapi's API and e2e jobs use its local composite actions as they
   are: cigen now reads the script such an action's step runs (unreleased, on main), and on 0.3.0 those jobs never skip
   ([#390](https://github.com/DocSpring/cigen/issues/390)). Two inline steps still need a script of their own: one
   passes a `${{ cond && '--workers=1' || '' }}` expression as an argument
   ([#467](https://github.com/DocSpring/cigen/issues/467)), and one a variable and a `$RUNNER_TEMP` path
-  ([#430](https://github.com/DocSpring/cigen/issues/430)). Left as they are, they'd keep 14 of 145 job instances from
+  ([#430](https://github.com/DocSpring/cigen/issues/430)). Left as they are, they'd stop 14 of 145 job instances from
   ever skipping. `cigen validate` warns about jobs that can never skip, so a first-time user sees this before running
   anything.
 - **`nx affected` became `nx run-many`.** A job that may skip has no reliable base commit to compare with, so the trial
-  config runs each job's targets in full when it runs. You could keep `nx affected` inside the job; we didn't measure
+  config runs each job's targets in full when it runs. You could still use `nx affected` inside the job; we didn't measure
   that.
 - **It's a replay, not live CI.** `cigen replay` decides each job's run or skip from git history, assuming every run
   passed, on the first-parent history of one branch. Its per-commit hashes aren't exactly what CI would compute
