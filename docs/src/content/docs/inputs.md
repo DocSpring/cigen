@@ -72,8 +72,8 @@ that leaves the repository, or points at nothing, counts by where it points. A l
 ignored file, say) reads it from disk, which errs towards rerunning; a link to a directory counts the files git tracks
 under it. A glob also matches through a link to a directory (unreleased, on main), as a shell would:
 `linkdir/**` matches every file behind `linkdir`, `linkdir/*.yml` the YAML files directly in it, and `**/*.md` the
-Markdown files behind any link. An exclude applies behind a link the same way. A link to a submodule counts by the
-submodule's pin, and one cigen can't follow counts by where it points. Before, a glob matched nothing behind a link.
+Markdown files behind any link. An exclude matches each file by its own path only, not through a link. A link to a
+submodule counts by the submodule's pin. Before, a glob matched nothing behind a link.
 
 A git submodule under an input glob counts by the commit it's pinned to, as git tracks it: pinning another commit
 reruns the job, and nothing inside the submodule counts, so editing its files without committing a new pin doesn't. It

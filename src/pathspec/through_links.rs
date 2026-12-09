@@ -6,12 +6,13 @@
 //! its real path (`shared/config/deep/db.yml`), which hashes by its object ID in a full checkout
 //! or a sparse one. Only matching files count (#524's review: `*.go` reaching a link to a folder
 //! of TypeScript counted nothing before and must count nothing now), so a retarget, or a new or
-//! changed matching file behind the link, changes the list or a digest. An exclude goes through
-//! the same walk, so it drops files behind a link as it does elsewhere.
+//! changed matching file behind the link, changes the list or a digest. Excludes don't walk
+//! links: one matched through a link could drop a file the include names by its own path, so
+//! an exclude matches each file by its real path only, which over-matches, safely.
 //!
-//! A link to a file has nothing inside: `ls-files` matches its own name. A link to a submodule
-//! or inside one, or one cigen can't follow (dangling, a loop, out of the repository), is listed
-//! itself, as before: it hashes by its text and what it reaches, erring towards running.
+//! A link to a file has nothing inside: `ls-files` matches its own name. Nor has one cigen
+//! can't follow (dangling, a loop, out of the repository): a glob that names it is matched by
+//! `ls-files` too. A link to a submodule or inside one is listed itself: it hashes by the pin.
 
 use super::gitlinks::{Entries, Reaches};
 use anyhow::Result;
@@ -90,9 +91,11 @@ impl Walk<'_> {
     /// through other links): the files under its target whose name through it matches.
     fn link(&mut self, link: &Path, through: &str, depth: usize) -> Result<()> {
         let Some(target) = self.directory(link) else {
-            // A file, or nothing inside a directory to walk: a file link's name is matched
-            // where it's listed; anything else is the link itself.
-            if self.unfollowable(link) {
+            // A file, or nothing to walk: only a submodule counts, by its pin.
+            if self
+                .target(link)
+                .is_some_and(|target| self.in_submodule(&target))
+            {
                 self.out.push(link.to_path_buf());
             }
             return Ok(());
@@ -136,18 +139,6 @@ impl Walk<'_> {
         crate::tree::is_dir(self.base_dir, &target)
             .unwrap_or(false)
             .then(|| super::slash(&target))
-    }
-
-    /// Whether `link` can't be walked yet isn't a file link: a submodule, a path inside one,
-    /// or a target cigen can't follow. Listed itself, it hashes by its text and what it reaches.
-    fn unfollowable(&self, link: &Path) -> bool {
-        match self.target(link) {
-            Some(target) => {
-                self.in_submodule(&target)
-                    || !crate::tree::is_file(self.base_dir, &target).unwrap_or(false)
-            }
-            None => true,
-        }
     }
 
     fn in_submodule(&self, target: &Path) -> bool {

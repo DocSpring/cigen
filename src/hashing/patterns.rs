@@ -2,7 +2,7 @@
 
 use super::files::FileHasher;
 use super::job::{ExcludedFiles, PatternFiles, Submodule};
-use crate::pathspec::{list_derived, list_excluded, list_inputs, submodule_pins};
+use crate::pathspec::{list_derived, list_files, list_inputs, submodule_pins};
 use crate::schema::Excluding;
 use anyhow::Result;
 use sha2::{Digest, Sha256};
@@ -64,9 +64,10 @@ impl PatternHasher {
     }
 
     /// [`hash`](Self::hash) for a pattern the user wrote, less what `excludes` match (#346).
-    /// An exclude matches as `list_excluded` does, through links to directories too, so it
-    /// drops a submodule only when it matches the submodule's own path or a directory above it,
-    /// never by reaching inside. With no excludes it is `hash`, digest and all.
+    /// An exclude matches as `list_files` does, by each file's own path: not through links to
+    /// directories, where it could drop a file the include names by its own path (#524's
+    /// review), and a submodule only by its own path or a directory above it, never by reaching
+    /// inside. With no excludes it is `hash`, digest and all.
     pub(super) fn hash_excluding(
         &mut self,
         pattern: &str,
@@ -81,7 +82,7 @@ impl PatternHasher {
         let mut matched = listed.clone();
         let mut removed = Vec::new();
         for exclude in excludes {
-            let out: BTreeSet<PathBuf> = list_excluded(base_dir, &exclude.pattern)?
+            let out: BTreeSet<PathBuf> = list_files(base_dir, &exclude.pattern)?
                 .into_iter()
                 .collect();
             // Every file the exclude covers, even one another exclude took first: a job's

@@ -58,13 +58,6 @@ pub fn list_inputs(base_dir: &Path, pattern: &str) -> Result<Vec<PathBuf>> {
     list(base_dir, pattern, reaches, reaches)
 }
 
-/// What an exclude drops: [`list_files`] and the files it matches through tracked links to
-/// directories, as [`list_inputs`] lists them, so an exclude behind a link applies. Not
-/// submodules: an exclude drops one only by its own path or a directory above it (#346).
-pub fn list_excluded(base_dir: &Path, pattern: &str) -> Result<Vec<PathBuf>> {
-    list(base_dir, pattern, None, Some(gitlinks::reaches_inside))
-}
-
 /// What hashing a pattern cigen adds itself reads (`**/package.json`, a module's lockfile):
 /// [`list_files`], and each submodule its literal leading segments reach inside
 /// ([`gitlinks`]), so a pattern that could match anywhere doesn't count every submodule's pin.
