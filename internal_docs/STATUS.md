@@ -2131,11 +2131,11 @@ What the code does today, checked against the code in December 2026. Where cigen
    word), for tar, bsdtar, cp, mv, ln, install, rsync and unzip (`carried/targets.rs`). Other programs keep
    the wider reading (`carried::path_text`): a short option's text from its first `/`, `~` or `$`. A step word that
    reaches a symbolic link in the checkout leading out of it (`tools/x.log -> /etc/apt/apt.conf.d/99x`, or a directory
-   link on the way) makes the job always run (`steps/text.rs`, `link_out_of`). An extraction that keeps its members'
-   absolute or `..` paths (tar's and bsdtar's `-P`, `--absolute-names`, `--insecure`, unzip's `-:`, 7-Zip's `-spf`)
-   writes wherever they say, so it's refused wherever it points (`writers/options/members.rs`). A cluster is read up to
-   its first letter that takes a value, which differs by tar: GNU tar's `-s` takes none (`gtar -xsPf` keeps `-P`),
-   bsdtar's takes a pattern, and plain `tar` stops only at letters that take one in both. Other extractors aren't
+   link on the way) makes the job always run (`steps/links_out.rs`, `link_out_of`). An extraction that keeps its
+   members' absolute or `..` paths (tar's and bsdtar's `-P`, `--absolute-names`, `--insecure`, unzip's `-:`, 7-Zip's
+   `-spf`) writes wherever they say, so it's refused wherever it points (`writers/options/members.rs`). A cluster is
+   read up to its first letter that takes a value, which differs by tar: GNU tar's `-s` takes none (`gtar -xsPf` keeps
+   `-P`), bsdtar's takes a pattern, and plain `tar` stops only at letters that take one in both. Other extractors aren't
    checked (known problem 59). A script run from a temporary directory as the command, or as the first word after a
    shell or interpreter's options (`sh /tmp/d/x`, `python3 $RUNNER_TEMP/x.py`, `bash --rcfile=/tmp/r`), is refused in
    any step (`RunsTemporary`, `carried::runs_temporary`). After an `actions/cache`, `actions/cache/restore` or
