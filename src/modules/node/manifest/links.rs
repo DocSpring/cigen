@@ -55,22 +55,18 @@ fn first_link(root: &Path, path: &str) -> Result<Step> {
     let parts: Vec<&str> = path.split('/').filter(|part| !part.is_empty()).collect();
     for end in 1..=parts.len() {
         let link = parts[..end].join("/");
-        // tree: whether a path the checkout has is a symbolic link
-        let Ok(meta) = std::fs::symlink_metadata(root.join(&link)) else {
-            return Ok(Step::Plain);
-        };
-        // tree: the metadata just read
-        if !meta.file_type().is_symlink() {
+        // On disk, or a tracked link a sparse checkout left out: read from disk only, a left-out
+        // link looked like no path at all, so a local package through it was never followed and
+        // its dependencies weren't hashed.
+        let Some(text) = crate::tree::link_text(root, Path::new(&link))? else {
             continue;
-        }
+        };
         if !matches!(
             crate::tree::entry(root, Path::new(&link))?,
             crate::tree::Entry::File { .. }
         ) {
             return Ok(Step::Out);
         }
-        // tree: where a tracked link leads
-        let text = std::fs::read_link(root.join(&link))?;
         let Some(text) = text.to_str().filter(|text| !text.starts_with('/')) else {
             return Ok(Step::Out);
         };
