@@ -7,12 +7,16 @@
 //! because something was silently ignored. See `internal_docs/MOCK_CI.md`.
 
 mod actions;
+mod api;
+mod api_query;
+mod api_runs;
 mod artifacts;
 mod attempt;
 mod cache;
 mod checks;
 mod circleci;
 mod db;
+mod db_runs;
 mod environments;
 mod event;
 pub mod expr;
@@ -35,7 +39,9 @@ mod runner;
 pub mod services;
 mod shell;
 mod sim;
+mod sim_api;
 mod sim_cache;
+mod sim_setup;
 mod state;
 pub mod workflow;
 mod yaml;
@@ -47,7 +53,7 @@ pub use db::CacheEvent;
 pub use event::Event;
 pub use oidc::{CircleciOidcClaims, OidcClaims, OidcGrant, OidcProvider};
 pub use report::{JobReport, Outcome, RunReport, StepReport};
-pub use sim::Simulator;
+pub use sim::{Simulator, TokenDefault};
 
 /// Writes `text` to `path` as an executable file, from a child process.
 ///

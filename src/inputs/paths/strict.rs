@@ -253,6 +253,7 @@ impl Parser<'_> {
 }
 
 mod command;
+mod deletes;
 mod lists;
 #[cfg(test)]
 mod tests;

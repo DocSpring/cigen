@@ -10,7 +10,7 @@ impl Parser<'_> {
         // A pipe hands a subshell text any command in it may run. After `!`, errexit is off
         // inside it, so a move that fails leaves the next command elsewhere: only a subshell
         // that never moves may stand there (`if ! (bin/rails runner x); then …`).
-        if context == Context::Piped {
+        if matches!(context, Context::Piped { .. }) {
             return Err((Why::SubshellInPipe, at));
         }
         let start = self.moves.len();

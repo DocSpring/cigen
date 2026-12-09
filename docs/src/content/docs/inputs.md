@@ -60,7 +60,8 @@ else (your machine, CircleCI) it runs `git hash-object` on the files on disk, so
 a clean checkout hashes as CI does. CI reads the attributes from the index too, so an untracked `.gitattributes`
 changes only the hash on your machine. A filter counts by its config, not by the program it runs: if its smudge
 command runs a script in your repository, add that script to the job's `inputs`. A tracked file a sparse checkout
-left off the disk hashes by the index's ID. Outside
+left off the disk hashes by the index's ID. When the sparse checkout also left out a `.gitattributes`, an untracked
+`.gitattributes` on disk makes the hash a value used once, so the job runs: commit it or remove it. Outside
 a git repository, files hash by their bytes. Earlier releases hash every file by its bytes, so every recorded pass
 misses once after upgrading.
 
@@ -520,8 +521,8 @@ file an inline `python -c` or `awk` program opens), list it.
   `MODEL_DIR="$(echo "$dirs" | tr '\n' ',')" bin/rake annotate:clean` are read, `X=$(sh $S)` isn't. Before, any
   substitution holding a value cigen can't see made the job always run.
 - Some commands run what they're handed, so a step that uses them always runs: `sort --compress-program` (and GNU's
-  abbreviations, any `sort` option starting `--co`), `find -exec`, `-execdir`, `-ok` and `-okdir`, `run-parts`,
-  `parallel`, any `xargs` but `xargs [-0] [-r] [-n N] rustfmt …`, each also behind a wrapper (`env`, `timeout 9`,
+  abbreviations, any `sort` option starting `--co`), `find -exec`, `-execdir`, `-ok` and `-okdir` but a delete (below),
+  `run-parts`, `parallel`, any `xargs` but `xargs [-0] [-r] [-n N] rustfmt …` and the delete, each also behind a wrapper (`env`, `timeout 9`,
   `nohup`, `stdbuf -oL`), and a function named like a command cigen trusts (`cat() { xargs sh; }`, `xargs() { sh; }`,
   `cargo() { … }`). So does arithmetic on a value cigen can't see (`[[ $S -eq 0 ]]`, `[[ -v $S ]]`, `test -v "$S"`,
   `printf -v "$S"`), which bash evaluates, subscripts and command substitutions included, and an integer variable
@@ -530,12 +531,38 @@ file an inline `python -c` or `awk` program opens), list it.
   (`echo "sh tools/$S.sh" > gen.sh; sh gen.sh`); and text a shell runs with `-c` (`bash -c '…'`, `sh -c -- '…'`,
   `bash -c -x '…'`) that holds quotes, a backslash, a glob or braces, which can build a path cigen doesn't see
   (`sh -c "sh tools/run_''me.sh"`).
+- Deleting what `find` finds is read (unreleased, on main): `find … -exec rm -rf -- {} +` (or `-execdir`, `'{}'`,
+  `';'`, `\;`), `find … -delete`, and `find … -print0 | xargs -0 rm -rf --` straight after the `find`. Neither `rm` nor
+  `find` runs anything it's given, so these can't start a script, the same as a plain `rm`, which was read already. So
+  a step that prunes the checkout before an install still lets the job skip:
+
+  ```yaml
+  # fragment
+  - run: find examples -mindepth 1 -maxdepth 1 -type d ! -name ${{ matrix.example }} -exec rm -rf -- {} +
+  ```
+
+  Only one shape is read, whose targets stay inside the directory `find` starts from (relative to where the step is,
+  which isn't always the project): plain relative paths without `..`, nothing followed through a symlink (`-L`, `-H`
+  and `-follow` are refused), tests that pick by name, path, type or depth (`-name`, `-iname`, `-path`, `-ipath`,
+  `-type`, `-mindepth`, `-maxdepth`, `-empty`, `-prune`, `-depth`, with `!`, `-o` and quoted parentheses), and `rm`
+  with only its delete options and `{}` as its last word before `+` or `;`. A `find … -delete` keeps to the same shape:
+  `find .. -delete` or `find -L . -delete` makes the job always run. A pattern after `-name`, `-iname`, `-path`
+  or `-ipath` may be a quoted glob (`-name '*.pyc'`); an unquoted one is the shell's to expand, so it's refused.
+  `xargs` must be `xargs -0 [-r] rm` straight after one plain `find … -print0`: not a `{ }` group or a redirection, and
+  a step that defines a function named `find` anywhere always runs. Any other `find -exec` or `xargs rm` still makes the job always run. A lone `{}` is a plain
+  word, as bash reads it; inside a word (`a{}b`) it's still a brace expansion.
+
+  The hash is taken before any of the job's steps run, so a delete can't hide a change from it. A delete can still
+  widen what a later tool reads: removing `.eslintignore`, `.dockerignore` or a `tsconfig.json` with `exclude` makes
+  that tool read files it skipped before. If a step deletes such a file, list what the tool then reads in the job's
+  `inputs`.
+
 - What a pipe carries is text cigen doesn't see, and a command may run it (`echo $S | xargs sh`,
   `printf tools/%s.sh check | xargs -n1 sh`, `curl -sSf https://example.com/install.sh | sh`). So after a `|` only a
   command that runs nothing, a filter that runs nothing it reads (`cat`, `grep`, `head`, `tail`, `sort`, `uniq`, `wc`,
-  `cut`, `tr`, `jq`), `xargs rustfmt` (`git ls-files -z '*.rs' | xargs -0 rustfmt --check`), or
-  `docker login --password-stdin`, is read, and so is an inline program proven only to filter or print, above
-  (`getent hosts db | awk 'NR == 1 { print $1 }'`) (unreleased, on main); a `sed` or `awk` that may run a command
+  `cut`, `tr`, `jq`), `xargs rustfmt` (`git ls-files -z '*.rs' | xargs -0 rustfmt --check`), `xargs rm` after a `find`
+  (above), or `docker login --password-stdin`, is read, and so is an inline program proven only to filter or print,
+  above (`getent hosts db | awk 'NR == 1 { print $1 }'`) (unreleased, on main); a `sed` or `awk` that may run a command
   (`sed e`, `system()`, a pipe in its program) or reads its program from a file isn't. Anything else after a pipe
   makes the job always run, a `curl … | sh` installer included: a remote script is an input cigen can't hash. Download a
   pinned file, check its checksum and run it, or run a script from the repository, to let the job skip.

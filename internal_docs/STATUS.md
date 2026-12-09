@@ -603,17 +603,27 @@ What the code does today, checked against the code in December 2026. Where cigen
   Attributes: before hashing, every `.gitattributes` the checkout left out is fetched
   (`tree::left_out_attributes`), so `check-attr` reads it from the index; one that can't be fetched fails the hash.
   `git hash-object` ignores a left-out one, so it then runs with `--attr-source=HEAD`, after `diff-index` shows every
-  `.gitattributes` is `HEAD`'s (else the hash fails). A step-named script is read through the tree with a size cap
+  `.gitattributes` is `HEAD`'s and `ls-files --others --exclude-standard` lists no untracked one (else the files are
+  unreadable). A failed fetch is split in halves down to the blobs the remote won't serve (`tree/fetch/bisect.rs`,
+  after fetching the batch's first and last blob alone, and when both fail the blobs between them at once, tells a
+  fetch failing for every blob apart; 32 more fetches at most), so one unservable blob costs only its file. Fetches run with `maintenance.auto=false` and `gc.auto=0`. The
+  index's records are cached by the index file's size, time, inode and change time. A step-named script is read through the tree with a size cap
   (`tree::read_at_most`), so a left-out one still adds its toolchains. A file git can't give (a blob still missing, a
   loop, a link out of the repository) is a `tree::Unreadable` error, which the hasher turns into a value used once,
   so the job runs; any other failed read (git failing) fails the hash when a module asks, and makes it a value used
-  once when a step's text asks. Hashing hashes only regular files left out: a left-out link among a job's inputs
-  fails the hash, and a local action outside the sparse set whose steps use `$GITHUB_ACTION_PATH` can't be placed,
-  so the hash is a value used once; either way the job runs. Tests: `tests/tree_blobs.rs` (a blobless clone hashes
+  once when a step's text asks. File hashing raises `Unreadable` too (a left-out link among a job's inputs, which it
+  can't follow off the disk; attributes it can't pin down), and the job hasher, alone, tolerates it while it hashes a
+  job's files (`hashing/files/unreadable.rs`): each such file digests to a placeholder and its reason goes into the
+  job's hash as an unhashable pin, a value used once. It runs each such part through `tolerating`
+  (`hashing/hasher/tolerating.rs`), which puts the file hasher back however the part returns, an error included. Every other caller of file hashing (replay, `cigen hash
+--pattern`) still gets the error. A local action outside the sparse set whose steps use `$GITHUB_ACTION_PATH` can't
+  be placed, so the hash is a value used once; either way the job runs. Tests: `tests/tree_blobs.rs` (a blobless clone hashes
   as a full checkout and fetches only the blob it reads; a full sparse clone reads without the network; a left-out
   file changing between commits moves the hash; a fetch that can't succeed makes the hash a value used once;
   promisor rules; links and a loop), `tests/tree_blobs_review.rs` (a left-out script's toolchains, a left-out
-  `.gitattributes` eol change, kept links to left-out targets, a 200-member workspace in one fetch) and
+  `.gitattributes` eol change, kept links to left-out targets, a 200-member workspace in one fetch),
+  `tests/tree_blobs_followup.rs` (an untracked `.gitattributes` beside a left-out one, a staged or index-only
+  `.gitattributes` change, and a left-out link among the inputs, each make the job run) and
   `tests/tree_blobs_token.rs` (a fake git: the token only in the environment, scoped to the exact URL, after any
   existing `GIT_CONFIG_COUNT` entries, redirects off, git's credentials tried first, never sent to a non-https
   remote, never in `.git/config`; every git call has `GIT_NO_LAZY_FETCH=1` and no token variable).
@@ -831,8 +841,15 @@ What the code does today, checked against the code in December 2026. Where cigen
     recording event (`cigen::github_events`); setup-python's and setup-uv's own caches stay off
     (`integration_tests/module_python`, `tests/module_python.rs`, `tests/module_python_versions.rs`).
 - **Job graph** (`src/orchestrator/dag.rs`): dependency resolution and matrix expansion, with job names both providers
-  accept (`src/orchestrator/job_names.rs`). Each instance of a cigen `matrix:` job gets its entry's values wherever the
-  job says `${{ matrix.<key> }}` (steps, module parameters, `image`, `env`, `inputs`, `services`, provider
+  accept (`src/orchestrator/job_names.rs`). A cigen `matrix:` of keys may have `exclude` entries (#457,
+  `src/schema/job/matrix.rs`, `JobMatrix::Filtered`): a combination whose keys all have an entry's values is no
+  instance, and the rest keep their names and hashes; a job that needs the matrix job hashes its kept instances, so its
+  hash moves when `exclude` changes. Loading refuses an entry naming a key or value the matrix doesn't
+  have, an empty entry, an unquoted number with a fraction, an `exclude` that leaves nothing, a key whose value isn't a
+  list, and `include` (not supported: list the entries instead), each saying which (`tests/matrix_exclude.rs`). An
+  entry matches by each value's text, exactly (GitHub ignores case and compares kinds as numbers). Each instance of a
+  cigen `matrix:` job gets its entry's values wherever the job says `${{ matrix.<key> }}` (steps, module parameters,
+  `image`, `env`, `inputs`, `services`, provider
   blocks; `src/orchestrator/matrix.rs`). Inside an expression (in `${{ }}`, or an `if:` without it, which GitHub
   reads as one) `matrix.<key>` becomes the value as a literal, a string quoted and a boolean or integer bare
   (`src/orchestrator/matrix_expr.rs`). A condition is a step's `if:` or the job's `github: { if: }`; in one, a
@@ -1804,9 +1821,10 @@ What the code does today, checked against the code in December 2026. Where cigen
    a value in one counts where it stands there, #431), a command after a `|` other than one that runs nothing, a filter
    that runs nothing it reads (`cat`, `grep`, `head`, `tail`, `sort`, `uniq`, `wc`, `cut`, `tr`, `jq`), an inline
    program `strict/inline.rs` proves only filters or prints, all of it quoted (`inline::proven_filter`, whose `$` and
-   glob characters don't count as unseen either, #431), `xargs [-0] [-r] [-n N] rustfmt`, or
-   `docker login --password-stdin`, since a pipe may carry a script's name or text (`echo $S | xargs sh`, so
-   `curl … | sh` always runs: a remote script is an input cigen
+   glob characters don't count as unseen either, #431), `xargs [-0] [-r] [-n N] rustfmt`, `xargs -0 [-r] rm` with only
+   delete options straight after one simple, confined `find … -print0` that isn't a function (below), or
+   `docker login --password-stdin`, since a pipe may
+   carry a script's name or text (`echo $S | xargs sh`, so `curl … | sh` always runs: a remote script is an input cigen
    can't hash), an expression or template in single quotes (GitHub and CircleCI put its value in before the shell runs),
    a `~` other than `~/` (`~+`, `~-`, `~name`), a here-string, arithmetic, a move in a pipeline, a command word that
    expands, an expression other than the workspace (a `${{ matrix.<key> }}` whose values cigen knows from
@@ -1882,10 +1900,15 @@ What the code does today, checked against the code in December 2026. Where cigen
    may include it, a write to anything but a log while a background command may still run, a program that runs what it's
    given (`sort --co…`,
    GNU's abbreviations of
-   `--compress-program`, `find -exec`, `-execdir`, `-ok` or `-okdir`,
-   `run-parts`, `parallel`, and any `xargs` but `xargs [-0] [-r] [-n N] rustfmt`, each wherever it stands in a command,
-   so behind a wrapper too), a function named like a command cigen trusts (`cat() { xargs sh; }`, `xargs() { sh; }`, or
-   any program on the allow-list), arithmetic on a value cigen can't see (`[[` with `-eq` and its kin or `-v`,
+   `--compress-program`, `find -exec`, `-execdir`, `-ok` or `-okdir` but a confined delete (#434,
+   `strict/deletes.rs`: start paths relative and literal, no `..`, no `-L`/`-H`/`-follow`, only name, path, type and
+   depth tests (a quoted glob allowed as `-name`, `-iname`, `-path` or `-ipath`'s pattern; an unquoted one, which
+   `Word.glob` marks, still refused; `strict/patterns.rs` reads the pattern), `-delete` (which must be confined too:
+   `Why::FindDeletesUnconfined`), and each `-exec`/`-execdir` exactly `rm [delete options] {} +` or
+   `;`; a lone `{}` lexes as a word, not in PowerShell, and a lone `\;` as the word `;`; tested by `strict/tests/review434.rs` and `tests/find_deletes.rs`),
+   `run-parts`, `parallel`, and any `xargs` but `xargs [-0] [-r] [-n N] rustfmt` and that delete, each wherever it stands in a command,
+   so behind a wrapper too), a function named like a command cigen trusts (`cat() { xargs sh; }`, `xargs() { sh; }`,
+   any program on the allow-list, or `find`, which would feed a `xargs rm`), arithmetic on a value cigen can't see (`[[` with `-eq` and its kin or `-v`,
    `test -v`, `printf -v`: bash evaluates a subscript's command substitution), an integer variable (`declare`, `typeset`
    or `local` with `-i`), a file the step wrote through a redirection, `tee` or `dd of=` and then names in a command
    other than one that runs nothing or a filter (`strict/written.rs`: `echo "sh $S" > gen.sh; sh gen.sh`), and text a

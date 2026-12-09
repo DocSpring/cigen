@@ -22,7 +22,9 @@ pub struct Record {
 
 pub type Records = Arc<BTreeMap<String, Record>>;
 
-type Stamp = (u64, Option<SystemTime>);
+/// An index file's size, time and, on Unix, its inode and change time: git renames `index.lock`
+/// over the index, so a rewritten index has a new inode even within one clock tick.
+type Stamp = (u64, Option<SystemTime>, u64, i64, i64);
 
 /// Each repository's index file, by top level.
 static INDEX_FILES: Mutex<BTreeMap<PathBuf, PathBuf>> = Mutex::new(BTreeMap::new());
@@ -30,13 +32,28 @@ static INDEX_FILES: Mutex<BTreeMap<PathBuf, PathBuf>> = Mutex::new(BTreeMap::new
 /// Each repository's records, by top level, with the index file's stamp they were read at.
 static READ: Mutex<BTreeMap<PathBuf, (Stamp, Records)>> = Mutex::new(BTreeMap::new());
 
+fn stamp(metadata: &std::fs::Metadata) -> Stamp {
+    #[cfg(unix)]
+    let (inode, changed, changed_nanos) = {
+        use std::os::unix::fs::MetadataExt;
+        (metadata.ino(), metadata.ctime(), metadata.ctime_nsec())
+    };
+    #[cfg(not(unix))]
+    let (inode, changed, changed_nanos) = (0, 0, 0);
+    (
+        metadata.len(),
+        metadata.modified().ok(),
+        inode,
+        changed,
+        changed_nanos,
+    )
+}
+
 /// The index of the repository whose top level is `top`, by path from the top level.
 pub fn records(top: &Path) -> Result<Records> {
     let file = index_file(top)?;
     // tree: the index file's size and time, so a changed index is read again
-    let stamp = std::fs::metadata(&file)
-        .map(|metadata| (metadata.len(), metadata.modified().ok()))
-        .unwrap_or((0, None));
+    let stamp = std::fs::metadata(&file).map_or((0, None, 0, 0, 0), |metadata| stamp(&metadata));
     if let Some((at, records)) = READ.lock().ok().and_then(|read| read.get(top).cloned())
         && at == stamp
     {

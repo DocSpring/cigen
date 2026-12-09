@@ -32,6 +32,7 @@ reasons! {
     Exec => "`exec`",
     Fc => "`fc`",
     FindRuns => "`find` running a program on what it finds",
+    FindDeletesUnconfined => "`find -delete` that may reach outside where it starts",
     History => "`history`",
     Kill => "`kill`",
     Let => "`let`",

@@ -87,9 +87,9 @@ const skipped = run.jobs.filter((job) => job.status === 'skipped').length;
           <p class="stage__num">01</p>
           <h3>Less config</h3>
           <p>
-            A <code>cigen.yml</code>, or the same document split into files under <code>.cigen/</code>.
-            <code>cigen generate</code> writes plain GitHub Actions and CircleCI files that you commit, the same bytes
-            every time.
+            Write one <code>cigen.yml</code>, or split the same config into files under a <code>.cigen</code> folder.
+            Then run <code>cigen generate</code>: it writes plain GitHub Actions and CircleCI files for you to commit,
+            the same bytes every time.
           </p>
           <div class="stage__art"><Code code={homeConfig.trim()} lang="yaml" theme={theme} /></div>
         </li>

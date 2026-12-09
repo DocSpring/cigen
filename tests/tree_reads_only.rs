@@ -8,6 +8,13 @@
 //! root itself, following a tracked link, a temp directory) says why with a `// tree: <why>`
 //! comment on the same line or the line above.
 
+#[path = "tree_reads_only/items.rs"]
+mod items;
+#[path = "tree_reads_only/lexer.rs"]
+mod lexer;
+
+use items::{gated_modules, test_lines};
+use lexer::{code_only, is_ident, line_comments_kept};
 use std::path::{Path, PathBuf};
 
 /// Calls that answer from the disk.
@@ -54,10 +61,6 @@ const THROUGH_A_TYPE: &[&str] = &[
     "::read_dir",
 ];
 
-fn is_ident(c: char) -> bool {
-    c.is_alphanumeric() || c == '_'
-}
-
 fn reads_through_a_type(code: &str) -> bool {
     THROUGH_A_TYPE.iter().any(|call| {
         code.match_indices(call).any(|(at, _)| {
@@ -71,113 +74,6 @@ fn reads_through_a_type(code: &str) -> bool {
     })
 }
 
-/// `text` with every comment and the inside of every string and char literal blanked out
-/// (newlines kept), so a brace or a `//` in a literal (`'{'`, `"https://…"`) counts for nothing.
-fn code_only(text: &str) -> String {
-    let chars: Vec<char> = text.chars().collect();
-    let mut out = String::with_capacity(text.len());
-    let blank = |c: char| if c == '\n' { '\n' } else { ' ' };
-    let mut at = 0;
-    while at < chars.len() {
-        let c = chars[at];
-        let next = chars.get(at + 1).copied();
-        if c == '/' && next == Some('/') {
-            while at < chars.len() && chars[at] != '\n' {
-                out.push(' ');
-                at += 1;
-            }
-        } else if c == '/' && next == Some('*') {
-            let mut depth = 0;
-            while at < chars.len() {
-                if chars[at] == '/' && chars.get(at + 1) == Some(&'*') {
-                    depth += 1;
-                    out.push_str("  ");
-                    at += 2;
-                } else if chars[at] == '*' && chars.get(at + 1) == Some(&'/') {
-                    depth -= 1;
-                    out.push_str("  ");
-                    at += 2;
-                    if depth == 0 {
-                        break;
-                    }
-                } else {
-                    out.push(blank(chars[at]));
-                    at += 1;
-                }
-            }
-        } else if c == 'r'
-            && (next == Some('"') || next == Some('#'))
-            && !chars[..at].last().is_some_and(|&p| is_ident(p))
-        {
-            // A raw string: `r"…"`, `r#"…"#`.
-            let mut hashes = 0;
-            let mut look = at + 1;
-            while chars.get(look) == Some(&'#') {
-                hashes += 1;
-                look += 1;
-            }
-            if chars.get(look) != Some(&'"') {
-                out.push(c);
-                at += 1;
-                continue;
-            }
-            out.push(c);
-            out.extend(std::iter::repeat_n(' ', look - at));
-            at = look + 1;
-            while at < chars.len() {
-                if chars[at] == '"' && (1..=hashes).all(|n| chars.get(at + n) == Some(&'#')) {
-                    out.push('"');
-                    out.extend(std::iter::repeat_n(' ', hashes));
-                    at += 1 + hashes;
-                    break;
-                }
-                out.push(blank(chars[at]));
-                at += 1;
-            }
-        } else if c == '"' {
-            out.push('"');
-            at += 1;
-            while at < chars.len() && chars[at] != '"' {
-                if chars[at] == '\\' {
-                    out.push(' ');
-                    at += 1;
-                }
-                if at < chars.len() {
-                    out.push(blank(chars[at]));
-                    at += 1;
-                }
-            }
-            if at < chars.len() {
-                out.push('"');
-                at += 1;
-            }
-        } else if c == '\'' {
-            // A char literal (`'{'`, `'\\''`), never a lifetime (`'a`), which has no closing quote.
-            let end = if next == Some('\\') {
-                (at + 3..chars.len().min(at + 12)).find(|&n| chars[n] == '\'')
-            } else {
-                (chars.get(at + 2) == Some(&'\'')).then_some(at + 2)
-            };
-            match end {
-                Some(end) => {
-                    out.push('\'');
-                    out.extend(std::iter::repeat_n(' ', end - at - 1));
-                    out.push('\'');
-                    at = end + 1;
-                }
-                None => {
-                    out.push(c);
-                    at += 1;
-                }
-            }
-        } else {
-            out.push(c);
-            at += 1;
-        }
-    }
-    out
-}
-
 fn names_fs(code: &str) -> bool {
     code.split(|c: char| !(c.is_alphanumeric() || c == '_'))
         .any(|word| word == "fs")
@@ -185,53 +81,12 @@ fn names_fs(code: &str) -> bool {
 
 const WAIVER: &str = "// tree: ";
 
-/// The items `#[cfg(test)]` gates in `code` (from [`code_only`]), as 0-based line ranges: from
-/// the attribute through a `mod x;` line, or through the line that closes the item's braces.
-/// Each comes with the line the item itself starts on, after any other attributes.
-fn test_items(code: &[&str]) -> Vec<(usize, usize, usize)> {
-    let mut items = Vec::new();
-    let mut index = 0;
-    while index < code.len() {
-        if code[index].trim() != "#[cfg(test)]" {
-            index += 1;
-            continue;
-        }
-        let first = index;
-        index += 1;
-        let mut start = None;
-        let mut depth = 0i32;
-        let mut opened = false;
-        while index < code.len() {
-            let line = code[index];
-            depth += line.matches('{').count() as i32 - line.matches('}').count() as i32;
-            opened |= line.contains('{');
-            let attribute = line.trim_start().starts_with("#[");
-            if !attribute && start.is_none() && !line.trim().is_empty() {
-                start = Some(index);
-            }
-            index += 1;
-            if !attribute && ((opened && depth <= 0) || (!opened && line.trim_end().ends_with(';')))
-            {
-                break;
-            }
-        }
-        items.push((first, start.unwrap_or(index - 1), index - 1));
-    }
-    items
-}
-
-/// The 0-based lines of the items `#[cfg(test)]` gates.
-fn test_lines(code: &[&str]) -> std::collections::BTreeSet<usize> {
-    test_items(code)
-        .into_iter()
-        .flat_map(|(first, _, last)| first..=last)
-        .collect()
-}
-
 /// The 1-based lines of `text` that read the disk without a waiver, outside the items
 /// `#[cfg(test)]` gates.
 fn disk_reads(text: &str) -> Vec<usize> {
-    let lines: Vec<&str> = text.lines().collect();
+    // A waiver counts only in a comment: never in a string (`"// tree: x"`).
+    let commented = line_comments_kept(text);
+    let lines: Vec<&str> = commented.lines().collect();
     let stripped = code_only(text);
     let code_lines: Vec<&str> = stripped.lines().collect();
     let gated = test_lines(&code_lines);
@@ -259,32 +114,6 @@ fn disk_reads(text: &str) -> Vec<usize> {
                 && !(index > 0 && lines[index - 1].contains(WAIVER))
         })
         .map(|index| index + 1)
-        .collect()
-}
-
-/// The files and directories of the modules `path` declares under `#[cfg(test)]` (a
-/// `#[cfg(test)] mod name;` line): `name.rs` and `name/` beside a `mod.rs`, under `path`'s stem
-/// for any other file.
-fn gated_modules(path: &Path, text: &str) -> Vec<PathBuf> {
-    let stripped = code_only(text);
-    let lines: Vec<&str> = stripped.lines().collect();
-    let parent = path.parent().unwrap();
-    let dir = match path.file_stem().and_then(|stem| stem.to_str()) {
-        Some("mod" | "lib" | "main") => parent.to_path_buf(),
-        Some(stem) => parent.join(stem),
-        None => return Vec::new(),
-    };
-    // Only an item that is itself `mod x;`: a `mod` line inside a gated item's braces (or after
-    // one the braces never closed) is never taken for it.
-    test_items(&lines)
-        .into_iter()
-        .filter(|&(_, start, last)| start == last)
-        .filter_map(|(_, start, _)| {
-            let code = lines[start].trim();
-            let code = code.strip_prefix("pub ").unwrap_or(code);
-            code.strip_prefix("mod ")?.strip_suffix(';').map(str::trim)
-        })
-        .flat_map(|name| [dir.join(format!("{name}.rs")), dir.join(name)])
         .collect()
 }
 
@@ -414,4 +243,13 @@ fn literals_never_stretch_a_gate_and_a_method_passed_by_path_is_a_read() {
         fn j(root: &Path, p: &Path) -> bool { tree::is_file(root, p).unwrap_or(false) }\n\
         fn k(p: &Path) -> &str { \"p.exists() in a string\" }\n";
     assert_eq!(disk_reads(text), [3, 4, 5, 6]);
+}
+
+/// Round 2 of #466: a waiver counts only in a comment, never inside a string literal.
+#[test]
+fn a_waiver_inside_a_string_waives_nothing() {
+    let text = "fn a(p: &Path) { let _ = \"// tree: x\"; p.exists(); }\n\
+        fn b(p: &Path) { p.exists(); } // tree: a temp file\n\
+        fn c(p: &Path) {\n    let _ = \"// tree: x\";\n    p.exists();\n}\n";
+    assert_eq!(disk_reads(text), [1, 5]);
 }
