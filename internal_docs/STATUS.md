@@ -2538,7 +2538,8 @@ What the code does today, checked against the code in December 2026. Where cigen
 62. **`main` after the queue can't see every read of the event or ref.** A job is handed on only when its config, its
     workflow's `env` and `defaults` and every job it needs read nothing of the `github` context but what every event
     shares, nor the checked-out branch through the git commands and files that name it (PR #482). It doesn't see:
-    git through a shell variable, function or alias; a tool that reads the branch itself (`setuptools-scm`,
+    git through a shell variable, function or alias; `git log --format=%(decorate)`; the branch file read by a path the
+    shell builds (`"$(git rev-parse --git-dir)/HEAD"`); a tool that reads the branch itself (`setuptools-scm`,
     `gh pr view`); an action, a script file or a Makefile the job runs; a git command naming a branch that only one
     event's checkout fetched (`origin/main`). Such a job, if it does work only on `push`, skips on `main` on its merge
     group's pass, and that work never runs for the hash. A step-level `if:` in the config, or any mention of the

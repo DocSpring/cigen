@@ -69,9 +69,14 @@ fn names_the_branch(words: &[&str]) -> bool {
         "log" | "show" => {
             has("--decorate") || has("--source") || args.iter().any(|arg| arg.contains("%d"))
         }
-        // `git config --list` prints the branch's section, `branch.main.remote` and the rest.
+        // `git config --list` (`git config list` from git 2.46) and `--get-regexp` print the
+        // branch's section, `branch.main.remote` and the rest.
         "config" => {
-            has("--list") || args.contains(&"-l") || args.iter().any(|arg| arg.contains("branch."))
+            has("--list")
+                || has("--get-regexp")
+                || args.first() == Some(&"list")
+                || args.contains(&"-l")
+                || args.iter().any(|arg| arg.contains("branch."))
         }
         // `git remote show origin` says which local branch merges with which remote one.
         "remote" => args.contains(&"show"),
@@ -107,6 +112,8 @@ mod tests {
             "git remote show origin",
             "git config --list",
             "git config -l",
+            "git config list",
+            "git config --get-regexp ^branch",
             "cat .git/config",
             "cat .git/FETCH_HEAD",
             "Run(RunStep { command: \"git branch\", name: \"b\" })",

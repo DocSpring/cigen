@@ -78,6 +78,14 @@ fn a_job_that_reads_the_event_or_ref_runs_on_main_after_its_merge_group() {
             "run: { name: Push only, command: 'if git remote show origin | grep -q \"main merges\"; then echo PUSHED; else echo not-main; fi' }",
         ),
         (
+            "the branch's config, through git config list",
+            "run: { name: Push only, command: 'if git config list | grep -q \"^branch.main\"; then echo PUSHED; else echo not-main; fi' }",
+        ),
+        (
+            "the branch's config, through git config --get-regexp",
+            "run: { name: Push only, command: 'if git config --get-regexp \"^branch\" | grep -q \"^branch.main\"; then echo PUSHED; else echo not-main; fi' }",
+        ),
+        (
             "the branch actions/checkout made, through git",
             "run: { name: Push only, command: 'if [ \"$(git branch --show-current)\" = main ]; then echo PUSHED; else echo not-main; fi' }",
         ),
