@@ -61,6 +61,13 @@ workflows:
 
 Any other key is an error that says what to write instead.
 
+The `github:` block may have only the keys GitHub allows on a job with steps (unreleased, on main): `name`,
+`permissions`, `needs`, `if`, `runs-on`, `snapshot`, `environment`, `concurrency`, `outputs`, `env`, `defaults`,
+`steps`, `timeout-minutes`, `strategy`, `continue-on-error`, `container`, `services` and `cache-mode`. GitHub refuses a
+workflow file with any other job key, failing every job in it, so the config check refuses it first
+(`unknown_github_job_key`). A cigen key in the wrong block, such as `github: { checkout: { fetch-depth: 0 } }`, gets
+told to move out to the job itself.
+
 A condition (the job's `github: { if: }`, or a step's `if:`) is one whole `${{ }}` or has none. GitHub reads one with
 text outside its `${{ }}` (`${{ a }} && ${{ b }}`, `success() || ${{ b }}`) as a non-empty string, which is always
 true, so `cigen generate` refuses it: write `${{ a && b }}`, or `a && b`.
