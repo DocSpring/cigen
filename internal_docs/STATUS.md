@@ -2323,9 +2323,10 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
 9. Resolved (PR #25): generated workflows had no way to install cigen outside cigen's own CI, where a job named
    `build_cigen` was special by name. They now install the release that generated them (`cigen_install`).
 10. Local `act` runs: the CI runner image (`scripts/build-ci-runner.sh`) installs the cigen release its Dockerfile's
-    `CIGEN_VERSION` names (0.2.1) with `install.sh`. With act's default image, jobs in a
-    `rust:latest` container can't run JavaScript actions (no Node), so the artifact download fails. On GitHub this works,
-    because the runner provides Node to container jobs. Used as act's `ubuntu-latest`, the image runs as its `runner`
+    `CIGEN_VERSION` names with `install.sh`, which `tests/ci_runner_version.rs` holds to `Cargo.toml`'s version (#576),
+    so a release can't leave it behind. With act's default image, jobs in a `rust:latest` container can't run JavaScript
+    actions (no Node), so the artifact download fails. On GitHub this works, because the runner provides Node to
+    container jobs. Used as act's `ubuntu-latest`, the image runs as its `runner`
     user, which can't write act's root-owned copy of the workspace, so `cigen_plan`'s artifact download fails too.
 11. Resolved (PR #12): steps kept only the keys cigen models, so `uses:` steps and `run:` strings lost their `name:`,
     and keys such as `if:`, `id:` and `shell:` were dropped (and left out of the job hash).
