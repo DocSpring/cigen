@@ -88,7 +88,11 @@ fn safe_assignment(text: &str, quotes: bool) -> bool {
     let named = !name.is_empty()
         && !name.starts_with(|c: char| c.is_ascii_digit())
         && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
-    if !named || STARTUP_VARIABLES.contains(&name) || DIRECTORY_VARIABLES.contains(&name) {
+    if !named
+        || STARTUP_VARIABLES.contains(&name)
+        || DIRECTORY_VARIABLES.contains(&name)
+        || name == super::UNSECURE_COMMANDS
+    {
         return false;
     }
     let value = match value.strip_prefix('"').and_then(|v| v.strip_suffix('"')) {

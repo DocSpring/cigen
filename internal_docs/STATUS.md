@@ -2009,7 +2009,8 @@ What the code does today, checked against the code in December 2026. Where cigen
    one runs, a task runner's default file and a local action's steps, #529), a change to `PATH` or a
    `$GITHUB_PATH` line that may name a project directory (only runner directories and absolute paths under a system or
    home directory may join it, read with `.` and `//` dropped, never a `work` under a home directory or a `_work`,
-   `strict/path_var.rs`; `PATH=tools:$PATH`, `printf -v PATH`), `::add-path::` and `::set-env::`, a change to a
+   `strict/path_var.rs`; `PATH=tools:$PATH`, `printf -v PATH`), `::add-path::` and `::set-env::` in any letter case
+   and `ACTIONS_ALLOW_UNSECURE_COMMANDS` in an `env:` or `$GITHUB_ENV` (#532, `steps/shells.rs`), a change to a
    variable the runner sets (`GITHUB_WORKSPACE`, `RUNNER_TEMP`, GitHub's output files), a variable that makes a program
    run another one or load files set to anything but a program by name or a path outside the checkout, or named without
    a value (`strict/wrappers.rs`: programs such as `RUSTC_WRAPPER`, `CC_<target>`, `CARGO_TARGET_<triple>_RUNNER`,

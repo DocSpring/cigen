@@ -44,6 +44,10 @@ pub(in crate::inputs) use env_files::mentions as mentions_env_file;
 pub(crate) use hints::refusal_hint;
 pub(in crate::inputs) use lex::numbers_replaced;
 pub(in crate::inputs) use restored::restored_prefix;
+
+/// The variable that turns GitHub's old workflow commands (`::set-env`, `::add-path`) back on, so
+/// any step's output can change later steps' `PATH` and environment (#532).
+pub(in crate::inputs) const UNSECURE_COMMANDS: &str = "ACTIONS_ALLOW_UNSECURE_COMMANDS";
 pub(in crate::inputs) use wrappers::exported_safe as wrapper_safe;
 
 /// What the steps read so far left for the ones after them: the names of files they wrote,

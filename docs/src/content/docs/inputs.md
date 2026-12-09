@@ -358,13 +358,15 @@ file an inline `python -c` or `awk` program opens), list it.
   (`echo "$HOME/.local/bin" >> "$GITHUB_PATH"`): a project directory there (`PATH="$PWD/tools:$PATH"`, `printf -v PATH`)
   lets a bare command name run a script. A `work` directory under a home directory (where GitHub's runners check out)
   and a self-hosted runner's `_work` (or `/root/work`) are refused however they're written (`$HOME/work/…`,
-  `/home/runner//work/…`), as are the old `::add-path::` and `::set-env::` workflow commands. cigen doesn't read a
-  script a step runs, so it searches the text of each file a step names for `GITHUB_PATH`, `GITHUB_ENV` and
-  `BASH_ENV`: one that holds any of them (a script that writes one, `sh tools/setup_path.sh`), or that isn't text,
-  makes the job always run if a later step runs a command (unreleased, on main). Write such lines in the step instead.
-  The search misses a name the script builds (`"GITHUB_""PATH"`), a script that the named one runs, a task runner's
-  file the step doesn't name (`package.json` for `npm run`, a `Makefile`, a `Rakefile`), and a local action's steps
-  (#529). A variable that makes a
+  `/home/runner//work/…`), as are the old `::add-path::` and `::set-env::` workflow commands in any letter case
+  (`::SET-ENV name=PATH::…`), and `ACTIONS_ALLOW_UNSECURE_COMMANDS` set in an `env:` (to anything but `false`) or
+  written to `$GITHUB_ENV`, since any step may then print one cigen can't see (unreleased, on main). A runner set up
+  to allow them on its own (its own environment) isn't seen. cigen doesn't read a script a step runs, so it searches the
+  text of each file a step names for `GITHUB_PATH`, `GITHUB_ENV` and `BASH_ENV`: one that holds any of them (a script
+  that writes one, `sh tools/setup_path.sh`), or that isn't text, makes the job always run if a later step runs a
+  command (unreleased, on main). Write such lines in the step instead. The search misses a name the script builds
+  (`"GITHUB_""PATH"`), a script that the named one runs, a task runner's file the step doesn't name (`package.json` for
+  `npm run`, a `Makefile`, a `Rakefile`), and a local action's steps (#529). A variable that makes a
   program run another one or load files (`RUSTC_WRAPPER`, `RUSTC`, `CC`, `CC_<target>`, `TARGET_CC`,
   `CARGO_TARGET_<triple>_RUNNER` or `_LINKER`, `RUSTUP_TOOLCHAIN`, `GOCACHEPROG`, `GIT_SSH`; directories and files such
   as `CARGO_HOME`, `RUSTUP_HOME`, `GOROOT`, `GOENV`, `GOWORK` (but a value the `go` module resolved in an
