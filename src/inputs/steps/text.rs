@@ -286,7 +286,7 @@ fn link_out_of(root: &std::path::Path, relative: &str) -> Option<String> {
                     .ok()
                     .flatten()
                     .and_then(|target| target.strip_prefix(&root).ok().map(Path::to_path_buf))
-                    .is_some_and(|target| crate::tree::exists(&root, &target).unwrap_or(false)),
+                    .is_some_and(|target| super::super::real_path::tracked(&root, &target)),
                 _ => false,
             };
             if !inside {
