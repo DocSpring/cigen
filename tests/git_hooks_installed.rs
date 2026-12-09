@@ -1,53 +1,144 @@
-//! #533: a command that may install git hooks (`pre-commit install`, `npx husky`, `npm ci`
-//! running husky's `prepare`) writes `.git/hooks/*` or sets `core.hooksPath`, and a later git
-//! command that runs hooks (`git commit`) runs them without naming them. The job always runs,
-//! whether the two are in one step or two (within one, as a command after a write).
+//! #533: a command that may install git hooks (`pre-commit install`, `npx husky`, any package
+//! manager command, whose scripts may run husky) writes `.git/hooks/*` or sets `core.hooksPath`,
+//! and nearly every git command runs some hook without naming it. After one, in the step or a
+//! later one, any git command makes the job unhashable: a new hash on every run of a commit.
+//! Without the installer, editing the hook leaves a stable hash and the job skips as before.
 
 mod support;
 
-use support::working_directory::{always_runs_warning, fixture, step};
+use support::fixture_repo::FixtureRepo;
 
-const WHY: &str = "a git command that runs hooks after a command that may install them";
+const ACTION: &str = ".github/actions/setup/action.yml";
 
-fn warning(steps: &[&str]) -> Option<String> {
-    let steps: String = steps.iter().map(|command| step(command)).collect();
-    always_runs_warning(&fixture("", "", &steps))
+/// Two runs of `cigen hash --job test` over a job with `extra` config and `steps` (YAML list
+/// items), in a repo with a husky hook, a `prepare` script and `files`.
+fn hashes(extra: &str, steps: &str, files: &[(&str, &str)]) -> (String, String) {
+    let repo = FixtureRepo::new();
+    repo.write(
+        ".cigen/config.yml",
+        &format!(
+            "provider: github\nworkflows:\n  ci:\n    jobs:\n      test:\n        image: ubuntu-latest\n        \
+             inputs: ['src/**']\n{extra}        steps:\n{steps}"
+        ),
+    )
+    .write(".husky/pre-commit", "echo hook\n")
+    .write("package.json", "{\"scripts\": {\"prepare\": \"husky\"}}\n")
+    .write("src/lib.rs", "pub fn one() {}\n");
+    for (path, text) in files {
+        repo.write(path, text);
+    }
+    repo.commit("a job");
+    let hash = || {
+        let output = (support::cigen().current_dir(repo.path()))
+            .args(["hash", "--job", "test"])
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        String::from_utf8(output.stdout).unwrap()
+    };
+    (hash(), hash())
+}
+
+/// YAML steps, one `run:` for each of `commands`.
+fn runs(commands: &[&str]) -> String {
+    (commands.iter())
+        .map(|command| format!("          - run: {command}\n"))
+        .collect()
+}
+
+fn unhashable(extra: &str, steps: &str, files: &[(&str, &str)]) -> bool {
+    let (one, two) = hashes(extra, steps, files);
+    one != two
 }
 
 #[test]
-fn installing_hooks_then_committing_makes_the_job_run() {
+fn an_installer_then_a_git_command_makes_the_job_unhashable() {
     for install in [
         "pre-commit install",
-        "npx husky",
-        "npx husky install tools/hooks",
-        "pnpm exec husky",
-        "npm ci",
-        "yarn",
-        "pnpm install --frozen-lockfile",
+        "env npx husky",
+        "sudo npx husky",
+        "env CI=1 npm ci",
+        "nice npm ci",
+        "timeout 300 npm ci",
+        "npm run prepare",
+        "npm test",
+        "yarn prepare",
+        "pnpm husky",
+        "npm rebuild",
+        "npm it",
+        "npm --prefix . ci",
+        "corepack pnpm install",
+        "npm ci --ignore-scripts && npm run prepare",
+        "uvx pre-commit install",
+        "poetry run pre-commit install",
+        "python -m pre_commit install",
         "npx lefthook install",
-        "npx simple-git-hooks",
     ] {
-        for then in [
+        for git in [
             "git commit -m release",
-            "git -c user.name=ci push origin main",
+            "env git add .",
+            "/usr/bin/git fetch",
+            "gh pr checkout 1",
+            "hub commit -m release",
         ] {
-            let said = warning(&[install, then]).unwrap_or_else(|| panic!("{install}: no warning"));
-            assert!(said.contains(WHY), "{install} then {then}: {said}");
-            // Within one step a command after any of them was refused already.
-            let one = format!("{install} && {then}");
-            assert!(warning(&[&one]).is_some(), "{one}: no warning");
+            assert!(
+                unhashable("", &runs(&[install, git]), &[]),
+                "{install}, then {git}"
+            );
+            let one = format!("{install} && {git}");
+            assert!(unhashable("", &runs(&[&one]), &[]), "{one}");
         }
     }
 }
 
 #[test]
-fn hooks_that_run_nothing_or_installs_that_run_no_scripts_leave_the_job_skipping() {
+fn installs_outside_run_steps_count() {
+    let commit = runs(&["git commit -m release"]);
+    // The node module's `npm ci`.
+    let lockfile = [
+        (".nvmrc", "22\n"),
+        (
+            "package-lock.json",
+            "{\"lockfileVersion\":3,\"packages\":{}}\n",
+        ),
+    ];
+    assert!(unhashable("        modules: [node]\n", &commit, &lockfile));
+    // A local composite action that installs, and pnpm/action-setup's `run_install`.
+    let composite = "runs:\n  using: composite\n  steps:\n    - run: CI=1 timeout 300 npm ci\n      shell: bash\n";
+    let action = format!("          - uses: ./.github/actions/setup\n{commit}");
+    assert!(unhashable("", &action, &[(ACTION, composite)]));
+    let pnpm = format!(
+        "          - uses: pnpm/action-setup@a7487c7e89a18df4991f7f222e4898a00d66ddda\n            \
+         with:\n              run_install: true\n{commit}"
+    );
+    assert!(unhashable("", &pnpm, &[]));
+    // An action whose steps commit after an install.
+    let commits =
+        "runs:\n  using: composite\n  steps:\n    - run: git commit -m x\n      shell: bash\n";
+    let after = format!(
+        "{}          - uses: ./.github/actions/setup\n",
+        runs(&["npm ci"])
+    );
+    assert!(unhashable("", &after, &[(ACTION, commits)]));
+}
+
+#[test]
+fn without_an_installer_the_job_keeps_a_stable_hash() {
     for steps in [
         ["npm ci --ignore-scripts", "git commit -m release"],
-        ["pre-commit run --all-files", "git commit -m release"],
-        ["npm ci", "git log -1"],
-        ["npm test", "git commit -m release"],
+        ["npm view husky version", "git commit -m release"],
+        ["npm --prefix . view husky version", "git commit -m release"],
+        ["pre-commit install-hooks", "git log -1"],
+        ["cargo test", "git commit -m release"],
+        ["npm ci", "cargo test"],
     ] {
-        assert_eq!(warning(&steps), None, "{steps:?}");
+        assert!(!unhashable("", &runs(&steps), &[]), "{steps:?}");
     }
+    let quiet = "          - uses: pnpm/action-setup@a7487c7e89a18df4991f7f222e4898a00d66ddda\n            \
+                 with:\n              run_install: false\n";
+    assert!(!unhashable(
+        "",
+        &format!("{quiet}{}", runs(&["git commit -m x"])),
+        &[]
+    ));
 }

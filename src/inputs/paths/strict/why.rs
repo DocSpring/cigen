@@ -75,7 +75,7 @@ reasons! {
     Character => "a character cigen doesn't read in a word",
     GitCluster => "a cluster of git options cigen doesn't read",
     AfterCopy => "a command after a copy, link, move, download or extracted archive",
-    AfterHooksInstalled => "a git command that runs hooks after a command that may install them (`pre-commit install`, `npm ci`)",
+    AfterHooksInstalled => "a git command after a command that may install git hooks (`pre-commit install`, `npm ci`)",
     AfterScriptEnv => "a command after an earlier step ran a file that writes `$GITHUB_PATH`, `$GITHUB_ENV` or `$BASH_ENV`",
     PipeRuns => "a command after a pipe that may run what it reads",
     AfterUnnamedStep => "a command after an earlier step wrote a file cigen can't name (a clone, a download by URL, an extraction or a directory copy)",

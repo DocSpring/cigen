@@ -63,8 +63,8 @@ impl Why {
                  runs from what it brings in, as in `bash ci/step.sh`."
             }
             Why::AfterHooksInstalled => {
-                "Run the git command before the hooks are installed, or in a step that installs none (`npm ci \
-                 --ignore-scripts`), or skip them with `git commit --no-verify` where the hooks don't matter, or put \
+                "Run the git command before the hooks are installed, or after an install that runs no scripts \
+                 (`npm ci --ignore-scripts`), or skip them with `git commit --no-verify` where the hooks don't matter, or put \
                  the hook files in the job's `inputs` and move both into a script file the step names, as in \
                  `bash ci/step.sh`."
             }

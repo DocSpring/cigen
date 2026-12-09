@@ -1,39 +1,63 @@
-//! Git hooks a command installs (#533): `pre-commit install`, `husky`, `lefthook install`,
-//! `simple-git-hooks`, and a package manager's install, whose lifecycle scripts may run any of
-//! them (husky's `prepare`). They write `.git/hooks/*` or set `core.hooksPath`, which a later
-//! git command runs without naming it, so after one, in the step or a later one, a git command
-//! that runs hooks (`commit`, `push`, `merge` and the rest) is refused.
+//! Git hooks a command may install (#533): `pre-commit install`, `husky`, `lefthook install`,
+//! `simple-git-hooks`, and any package manager command, whose lifecycle or named scripts may run
+//! one of them (husky's `prepare`). They write `.git/hooks/*` or set `core.hooksPath`, and nearly
+//! every git command runs some hook (`reference-transaction` on any ref change,
+//! `post-index-change` on `git add` or `status`), so after one, in the step or a later one, any
+//! git command (or `hub`, or `gh pr checkout`) is refused. Wrappers (`env`, `sudo`, `timeout`)
+//! and launchers (`npx`, `uvx`, `poetry run`, `corepack`) are unwrapped on both sides.
 
 use super::lex::Word;
 use super::why::Why;
-use super::{Parser, Refusal};
+use super::{Parser, Refusal, unwrap};
 
-/// Git commands that run hooks: `pre-commit`, `pre-push`, `post-checkout`, `post-merge` and
-/// the rest.
-const RUNS_HOOKS: &[&str] = &[
-    "commit",
-    "merge",
-    "push",
-    "am",
-    "rebase",
-    "checkout",
-    "switch",
-    "pull",
-    "cherry-pick",
-    "revert",
-    "gc",
-    "worktree",
-];
-
-/// Programs that run a package's binary: `npx husky`, `pnpm exec husky`, `yarn dlx lefthook`.
-const RUNNERS: &[&str] = &["npx", "pnpx", "bunx"];
-
-/// Package managers whose install runs lifecycle scripts.
+/// Package managers: any of their commands may run a lifecycle or named script.
 const PACKAGE_MANAGERS: &[&str] = &["npm", "pnpm", "yarn", "bun"];
 
+/// Package manager commands that run no script.
+const SCRIPTLESS: &[&str] = &[
+    "view",
+    "info",
+    "show",
+    "ls",
+    "list",
+    "outdated",
+    "audit",
+    "why",
+    "config",
+    "whoami",
+    "help",
+    "cache",
+    "root",
+    "bin",
+    "prefix",
+    "search",
+    "ping",
+    "-v",
+    "--version",
+    "-h",
+    "--help",
+];
+
+/// Package manager commands that install, which `--ignore-scripts` keeps from running scripts.
+const INSTALLS: &[&str] = &[
+    "install", "i", "ci", "add", "rebuild", "update", "upgrade", "up",
+];
+
+/// Package manager options that take the next word as their value.
+const VALUED: &[&str] = &[
+    "--prefix",
+    "-C",
+    "--cwd",
+    "--dir",
+    "--filter",
+    "-F",
+    "--workspace",
+    "-w",
+];
+
 impl Parser<'_> {
-    /// Refuses a build tool after a write (`written.rs`) and a git command that runs hooks after
-    /// one installed them, and notes an installer.
+    /// Refuses a build tool after a write (`written.rs`) and a git command after a command that
+    /// may have installed hooks, and notes such a command.
     pub(super) fn check_programs_after_writes(
         &mut self,
         name: &str,
@@ -43,60 +67,131 @@ impl Parser<'_> {
         if self.builds_after_write(name) {
             return Err((Why::BuildAfterWrite, at));
         }
-        if self.hooks && name == "git" && runs_hooks(args) {
+        let (program, given) = unwrap::unwrapped(name, args).unwrap_or((name, args));
+        let mut words = vec![program];
+        words.extend(given.iter().map(|word| word.text.as_str()));
+        if self.hooks && runs_hooks(&words) {
             return Err((Why::AfterHooksInstalled, at));
         }
-        self.hooks |= installs_hooks(name, args);
+        self.hooks |= installs_hooks(&words);
         Ok(())
     }
 }
 
-/// The words of `args` that aren't options.
-fn plain(args: &[Word]) -> Vec<&str> {
-    (args.iter().map(|word| word.text.as_str()))
-        .filter(|text| !text.starts_with('-'))
-        .collect()
+/// Whether `command` (a program and its arguments) is git or runs it on this repository.
+fn runs_hooks(command: &[&str]) -> bool {
+    match command {
+        [program, rest @ ..] => match unwrap::base(program) {
+            "git" | "hub" => true,
+            "gh" => rest.first() == Some(&"pr") && rest.get(1) == Some(&"checkout"),
+            _ => false,
+        },
+        [] => false,
+    }
 }
 
-/// Whether `git` with `args` runs hooks: its subcommand, after the options git reads before it.
-fn runs_hooks(args: &[Word]) -> bool {
-    let mut words = args.iter().map(|word| word.text.as_str());
-    while let Some(text) = words.next() {
-        if matches!(
-            text,
-            "-c" | "-C" | "--git-dir" | "--work-tree" | "--namespace"
-        ) {
+/// The program a launcher runs and its arguments: `npx husky`, `pnpm exec husky`, `uvx
+/// pre-commit`, `poetry run pre-commit`, `python -m pre_commit`, `corepack yarn`.
+fn launched<'a>(command: &'a [&'a str]) -> (&'a str, &'a [&'a str]) {
+    let Some((first, rest)) = command.split_first() else {
+        return ("", &[]);
+    };
+    let first = unwrap::base(first);
+    let after_options = |words: &'a [&'a str]| {
+        let start = words.iter().position(|word| !word.starts_with('-'));
+        start.map_or(&[][..], |start| &words[start..])
+    };
+    let next = match (first, rest) {
+        ("npx" | "pnpx" | "bunx" | "uvx" | "corepack", _) => after_options(rest),
+        ("npm" | "pnpm" | "yarn" | "bun", ["exec" | "dlx" | "x", tail @ ..]) => after_options(tail),
+        ("uv", ["tool", "run", tail @ ..]) => after_options(tail),
+        ("uv" | "pipx" | "poetry" | "pdm" | "hatch" | "rye", ["run", tail @ ..]) => {
+            after_options(tail)
+        }
+        (python, ["-m", "pre_commit", tail @ ..]) if python.starts_with("python") => {
+            return ("pre-commit", tail);
+        }
+        _ => return (first, rest),
+    };
+    if next.is_empty() {
+        return (first, rest);
+    }
+    launched(next)
+}
+
+/// Whether `command` (a program and its arguments) may install git hooks.
+pub(super) fn installs_hooks(command: &[&str]) -> bool {
+    let (tool, rest) = launched(command);
+    let mut plain = Vec::new();
+    let mut words = rest.iter();
+    while let Some(word) = words.next() {
+        if VALUED.contains(word) {
             words.next();
-        } else if !text.starts_with('-') {
-            return RUNS_HOOKS.contains(&text);
+        } else if !word.starts_with('-') || SCRIPTLESS.contains(word) {
+            plain.push(*word);
         }
     }
-    false
-}
-
-/// Whether the command `name` with `args` may install git hooks.
-fn installs_hooks(name: &str, args: &[Word]) -> bool {
-    let words = plain(args);
-    // `npx husky`, `pnpm exec husky`, `yarn dlx lefthook install`: the package's binary.
-    let (tool, rest) = match (name, words.as_slice()) {
-        (runner, [tool, rest @ ..]) if RUNNERS.contains(&runner) => (*tool, rest),
-        ("npm" | "pnpm" | "yarn" | "bun", ["exec" | "dlx" | "x", tool, rest @ ..]) => (*tool, rest),
-        _ => (name, words.as_slice()),
-    };
-    let ignores_scripts = args.iter().any(|word| word.text == "--ignore-scripts");
-    match tool.rsplit('/').next().unwrap_or(tool) {
-        "pre-commit" | "prek" => rest.first() == Some(&"install"),
+    match tool {
+        "pre-commit" | "prek" => plain.first() == Some(&"install"),
         "husky" | "simple-git-hooks" => true,
-        "lefthook" => matches!(rest.first(), Some(&"install" | &"add")),
-        // An install runs the packages' and the project's lifecycle scripts (husky's
-        // `prepare`); bare `yarn` and `pnpm i` install too.
-        manager if PACKAGE_MANAGERS.contains(&manager) => {
-            !ignores_scripts
-                && match rest.first() {
-                    None => manager == "yarn",
-                    Some(sub) => matches!(*sub, "install" | "i" | "ci" | "add"),
-                }
-        }
+        "lefthook" => matches!(plain.first(), Some(&"install" | &"add")),
+        manager if PACKAGE_MANAGERS.contains(&manager) => match plain.first() {
+            Some(sub) if SCRIPTLESS.contains(sub) => false,
+            Some(sub) if INSTALLS.contains(sub) => !rest.contains(&"--ignore-scripts"),
+            None if manager == "yarn" || manager == "pnpm" || manager == "bun" => {
+                !rest.contains(&"--ignore-scripts")
+            }
+            None => false,
+            Some(_) => true,
+        },
         _ => false,
     }
+}
+
+/// Whether any command of `text` (a step's script, read word by word without its shell's
+/// grammar) may install git hooks: for steps cigen doesn't read with the parser, a module's
+/// and a local action's.
+pub(in crate::inputs) fn text_installs_hooks(text: &str) -> bool {
+    commands(text).any(|command| installs_hooks(&command))
+}
+
+/// Whether any command of `text`, read as [`text_installs_hooks`] does, runs git.
+pub(in crate::inputs) fn text_runs_git(text: &str) -> bool {
+    commands(text).any(|command| runs_hooks(&command))
+}
+
+/// The commands of `text`, split at line ends and `;`, `&`, `|`, `(`, `)`, each without the
+/// assignments and wrappers before it (`CI=1 npm ci`, `sudo -E git commit`, `timeout 60 npm ci`).
+fn commands(text: &str) -> impl Iterator<Item = Vec<&str>> {
+    text.split(['\n', ';', '&', '|', '(', ')']).map(|command| {
+        let mut words: Vec<&str> = (command.split_whitespace())
+            .map(|word| word.trim_matches(['"', '\'']))
+            .collect();
+        loop {
+            let first = words.first().copied().unwrap_or_default();
+            let skipped = match unwrap::base(first) {
+                _ if first.contains('=') && !first.starts_with('-') => 1,
+                "command" | "exec" | "nohup" | "setsid" => 1,
+                "env" | "sudo" | "doas" | "nice" | "ionice" | "stdbuf" => {
+                    1 + words[1..]
+                        .iter()
+                        .take_while(|word| word.starts_with('-'))
+                        .count()
+                }
+                "timeout" => {
+                    let options = words[1..]
+                        .iter()
+                        .take_while(|word| word.starts_with('-'))
+                        .count();
+                    2 + options
+                }
+                _ => 0,
+            };
+            if skipped == 0 || skipped > words.len() {
+                break;
+            }
+            words.drain(..skipped);
+        }
+        words
+    })
 }

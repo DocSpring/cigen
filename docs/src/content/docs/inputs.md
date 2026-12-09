@@ -426,10 +426,14 @@ file an inline `python -c` or `awk` program opens), list it.
   refused. Only git subcommands that run nothing they're given are read: `difftool`, `filter-branch`, an alias and any
   subcommand not on cigen's list make the job always run, as do `rebase -x`, `bisect run`, `grep -O`,
   `archive --exec`, `push --receive-pack` and `submodule foreach`. After a command that may install git hooks
-  (`pre-commit install`, `husky`, `lefthook install`, `simple-git-hooks`, or `npm`, `pnpm`, `yarn` or `bun` installing
-  packages, whose lifecycle scripts may run husky, unless `--ignore-scripts`), a git command that runs hooks (`commit`,
-  `push`, `merge`, `pull`, `checkout`, `switch`, `rebase` and the rest), in that step or a later one, makes the job
-  always run (unreleased, on main). git takes a long option abbreviated, so `--templ=`
+  (`pre-commit install`, `husky`, `lefthook install`, `simple-git-hooks`, each also through `npx`, `uvx`, `poetry run`
+  and the like, and any `npm`, `pnpm`, `yarn` or `bun` command but an install with `--ignore-scripts`, since a script it
+  runs may run husky), any git command, `hub`, or `gh pr checkout` makes the job always run, in that step or a later
+  one, since nearly every git command runs some hook (unreleased, on main). So does the node module's install, a local
+  action whose steps install, and `pnpm/action-setup` with `run_install`. A script or Makefile that installs hooks
+  (`sh tools/setup.sh`, `make setup`) isn't seen, as cigen doesn't read the commands in it (#529), nor is a
+  third-party action that commits after an install (`git-auto-commit-action`): list the hook files in the job's
+  `inputs` there. git takes a long option abbreviated, so `--templ=`
   counts as `--template`, `ls-remote --exec` as `--upload-pack`, and each `git config` option is read against git's own
   list with the value it takes (`--comm get` is `--comment get`): one not on it is refused (unreleased, on main). A
   write while a command sent to the background may still run is refused (add `wait` first) unless it's to a log or

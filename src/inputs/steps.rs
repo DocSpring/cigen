@@ -246,6 +246,7 @@ impl<'a> Walk<'a> {
             }
             Value::Object(map) => {
                 self.local_action(map)?;
+                self.action_installs_hooks(map);
                 self.restored(map);
                 // A step's own working directory is relative to the workspace (on CircleCI, to
                 // the job's working directory), so it starts from the root.

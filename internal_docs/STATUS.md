@@ -2042,9 +2042,11 @@ What the code does today, checked against the code in December 2026. Where cigen
    (`env --split-string=`, `sudo -s`, `-i`, `-D`), a git subcommand outside a list (`strict/git/subcommands.rs`:
    `difftool`, `filter-branch`, an alias) or an option of one that runs a program (`rebase -x`, `bisect run`, `grep -O`,
    `archive --exec`, `push --receive-pack`, `submodule foreach`, a long option git would take for one, abbreviated:
-   `--templ=`), a git command that runs hooks (`commit`, `push`, `checkout` and others) after a command that may install
-   them, in the step or an earlier one (`strict/hooks.rs`, `Carried::hooks`, #533: `pre-commit install`, `husky`,
-   `lefthook install`, `simple-git-hooks`, a package manager's install without `--ignore-scripts`;
+   `--templ=`), any git command (or `hub`, `gh pr checkout`) after a command that may install
+   hooks, in the step or an earlier one, both unwrapped (`strict/hooks.rs`, `Carried::hooks`, #533: `pre-commit
+install`, `husky`, `lefthook install`, `simple-git-hooks`, through `npx`, `uvx`, `poetry run` and others, any
+   package manager command but `--ignore-scripts` installs; the node module's install, a local action's steps,
+   `pnpm/action-setup` `run_install`; not a script or Makefile that installs, nor a third-party action that commits;
    `tests/git_hooks_installed.rs`), a `git config` option outside its own table (each resolved, abbreviations and the
    value it takes included, so `--comm get` is `--comment get`), a `git config` or `git -c` key outside a short list
    that runs nothing

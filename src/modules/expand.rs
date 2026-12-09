@@ -26,6 +26,8 @@ pub struct JobModules {
     /// Pins the hash resolves (`toolchain: stable`), sorted. Not in `digest`: a generated
     /// config doesn't change when a channel releases, only the hash does.
     pub floating: Vec<crate::hashing::floating::FloatingPin>,
+    /// The commands of the `run:` steps the modules add (the node module's `npm ci`).
+    pub runs: Vec<String>,
 }
 
 /// The hash entries, inputs and digest of `job_id`'s modules. Each entry holds the module's
@@ -45,6 +47,12 @@ pub fn for_job(config: &CigenConfig, job_id: &str, project_root: &Path) -> Resul
         for provider in &config.providers {
             let expansion = expand_for(module.as_ref(), provider, job)
                 .with_context(|| context(job_id, name))?;
+            result.runs.extend(
+                (expansion.before.iter().chain(&expansion.after)).filter_map(|step| match step {
+                    crate::schema::Step::Run(run) => Some(run.run.command().to_string()),
+                    _ => None,
+                }),
+            );
             expansions.insert(provider.clone(), expansion);
         }
         let label = format!("module:{position}:{name}");
