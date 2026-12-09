@@ -354,6 +354,21 @@ What the code does today, checked against the code in December 2026. Where cigen
   planner's rule in `src/replay/planner.rs` (below) lists per job the running jobs it ran for (`ran_for`) and, since
   the plan's `runs_if` leaves `after` edges out, the running jobs with it in their `after` while it skipped
   (`skipped_while`).
+- **Stand-ins** (`when_skipped:`, `src/schema/when_skipped.rs`, #545, GitHub only): steps that run in a job's place
+  when it skips, with `checkout: true` to check out first (off by default). Under the planner the provider adds
+  `cigen_skipped_<job>` (`plugins/provider-github/src/stand_in.rs`) beside each planned job that has one: it needs only
+  `cigen_plan`, runs when `plan_<job> == 'skip'`, and copies the rendered job's `runs-on`, `container`, `env`,
+  `environment`, `permissions`, `defaults`, `timeout-minutes` and `continue-on-error`, not its services, outputs,
+  matrix or concurrency. The gate needs it and judges it under the rule `stand_in` (`src/gate.rs`): a skip is explained
+  only when its job's plan isn't `skip`, so a failed stand-in, or one that skipped with its job, fails the gate. It has
+  no hash, records no pass and saves no cache; its steps are left out of the job's hash (`hasher/job_json.rs`). A job
+  that checks its own pass (`skip: in_job`, or a Windows job under the planner) runs the steps itself, after its own,
+  under its skip step's condition; one with no skip flow there is a generate error. The planner takes `--stand-in
+<job>` and names the stand-in in its summary; `cigen explain` names the job that runs the steps (`stand_in` in
+  `--format json`; it says `cigen_skipped_<job>` for a Windows job under the planner too, where the job runs them).
+  `cigen validate` refuses it (`invalid_when_skipped`, `src/config/when_skipped.rs`) on a job with no `inputs` or with
+  `always_run`, with no steps, with steps whose text holds `needs.`, `needs[` or `toJSON(needs)` or
+  `actions/download-artifact`, and in a config that generates for CircleCI, which has none yet (#573).
 - **Order-only needs** (`after:`, `src/schema/job.rs`): jobs that must succeed first and give the job nothing it uses.
   Loading adds them to `needs` (`src/config/lower.rs` `merge_after`), so generation, the hash, the skip flow and every
   generated condition treat them as needs; validation refuses an id in both lists (`needs_and_after`), the job itself

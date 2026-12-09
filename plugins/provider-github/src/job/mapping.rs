@@ -46,7 +46,20 @@ pub(crate) fn build_jobs_mapping(
             planning.as_ref(),
             &runs_on,
         )?;
+        // A planned job's stand-in runs in its place when the plan skips it (`stand_in.rs`).
+        let stand_in = match &planning {
+            Some(planning) if job.when_skipped && planning.is_planned(&job.id) => {
+                Some(crate::stand_in::planned_job(job, &rendered, context)?)
+            }
+            _ => None,
+        };
         mapping.insert(Value::String(job.id.clone()), Value::Mapping(rendered));
+        if let Some(stand_in) = stand_in {
+            mapping.insert(
+                Value::String(crate::stand_in::name(&job.id)),
+                Value::Mapping(stand_in),
+            );
+        }
     }
     if let Some(planning) = &planning {
         for (name, mut job) in planning.behind_jobs(context)? {

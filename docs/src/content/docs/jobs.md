@@ -52,6 +52,7 @@ workflows:
 | `artifacts`       | Outputs handed to the jobs that need it, under the planner on GitHub (unreleased, on main). See [skipping](/docs/skipping/#handing-outputs-on-with-artifacts). |
 | `toolchains`      | Hash only the lockfiles and pins of the toolchains listed, the job's modules' and those its steps name. See [inputs](/docs/inputs/#toolchains).                |
 | `always_run`      | `true` runs the job on every push, even when nothing it hashes changed. See below.                                                                             |
+| `when_skipped`    | GitHub only: steps that run in the job's place when it skips (unreleased, on main). See below.                                                                 |
 | `run_if_flag`     | CircleCI only: run the job only when the commit sets one of these [flags](/docs/configuration/#commit-flags).                                                  |
 | `skip`            | `in_job` takes the job out of its workflow's [planner](/docs/skipping/#the-planner). From 0.2.1.                                                               |
 | `runner_platform` | GitHub only: the platform of a `runs-on` cigen can't resolve. See [`image`](#image).                                                                           |
@@ -400,6 +401,52 @@ because `smoke` does. If the job takes nothing from a job it waits for, put that
 `needs`: it then skips when it passed before. The planner leaves an `always_run` job out of the plan (`cigen plan`
 gives the reason "it sets `always_run`"), and on CircleCI the setup job never looks it up, so the continued config
 always keeps it.
+
+## `when_skipped`
+
+GitHub Actions only (unreleased, on main). `when_skipped:` gives a job steps that run in its place when it skips. Some
+outside services expect a report from a job on every commit, such as a coverage service or a deployment tracker: when
+cigen skips the job because it passed at the same hash, the report never comes, and the service waits for it or marks
+the commit incomplete. The stand-in sends it.
+
+```yaml
+# cigen.yml
+provider: github
+workflows:
+  ci:
+    skip: planner
+    jobs:
+      test:
+        inputs: ['src/**', 'tests/**']
+        steps:
+          - run: ./test.sh --coverage
+          - run: ./upload-coverage.sh
+        when_skipped:
+          checkout: true
+          steps:
+            - run: ./upload-coverage.sh --carry-forward
+```
+
+Under the [planner](/docs/skipping/#the-planner), the steps run in a job of their own, `cigen_skipped_test`, which
+waits only for `cigen_plan` and runs exactly when the plan skips `test`, on `main` after a merge queue too. It runs on
+the job's runner and container, with its `env`, `environment`, `permissions`, `defaults`, `timeout-minutes` and
+`continue-on-error`, but not its services, outputs or matrix. With `checkout: true` it checks the repository out
+first; by default it has no checkout, as most stand-ins only post a status. The gate needs it: a stand-in that fails
+fails the gate, and so does one that skipped while the plan skipped its job. It never records a pass and saves
+nothing, and its steps aren't in the job's hash, so changing them doesn't run the job.
+
+Under `skip: in_job`, and for a job the planner leaves to check its own pass (a Windows job), the steps run in the job
+itself, after its own steps, only when it skipped on a pass.
+
+**The stand-in has the job's secrets.** It runs with the job's environment and secrets on every commit where the job
+skips, pull requests included, so it needs the same care as the job: whatever the job could do with them, its
+stand-in can.
+
+`cigen validate` refuses a stand-in (`invalid_when_skipped`) on a job that never skips (one with no `inputs`, or with
+`always_run`), one with no steps, one whose steps read the `needs` context or download artifacts (the job didn't run,
+and the stand-in waits for no job but the planner), and any in a config that generates for CircleCI, which has no
+stand-in yet. `cigen explain <job>` names the job that runs the stand-in, and the planner's summary names it beside
+each job the plan skips.
 
 ## Templates
 

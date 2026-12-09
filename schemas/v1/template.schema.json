@@ -112,11 +112,29 @@
     "skip": {
       "description": "`in_job` takes the job out of its workflow's planner",
       "$ref": "#/$defs/SkipMode"
+    },
+    "when_skipped": {
+      "description": "The steps that run when the job skips: set in one place only (the template or the job)",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/WhenSkipped"
+        },
+        {
+          "type": "null"
+        }
+      ]
     }
   },
   "additionalProperties": false,
   "minProperties": 1,
   "$defs": {
+    "AllModules": {
+      "description": "The word `all`.",
+      "type": "string",
+      "enum": [
+        "all"
+      ]
+    },
     "Artifact": {
       "description": "Artifact definition",
       "type": "object",
@@ -150,6 +168,22 @@
         },
         {
           "type": "boolean"
+        }
+      ]
+    },
+    "ModulePlacement": {
+      "description": "The modules a `- modules:` step places: every module the job lists, or the ones named.",
+      "anyOf": [
+        {
+          "description": "`all`: every module the job lists",
+          "$ref": "#/$defs/AllModules"
+        },
+        {
+          "description": "The modules to place here, by name",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
         }
       ]
     },
@@ -429,6 +463,157 @@
         "type": "null"
       }
     },
+    "RestoreCacheDefinition": {
+      "description": "restore_cache step options",
+      "type": "object",
+      "properties": {
+        "key": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "keys": {
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
+        "name": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "restore_keys": {
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": true
+    },
+    "RunCommand": {
+      "description": "The value of `run:`",
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "$ref": "#/$defs/RunStepOptions"
+        }
+      ]
+    },
+    "RunStep": {
+      "description": "A run step: `- name: Test` / `run: cargo test`, or `- run: { name: Test, command: cargo test }`",
+      "type": "object",
+      "properties": {
+        "env": {
+          "description": "Environment variables for this step: text, numbers or booleans, each passed on as text",
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/EnvValue"
+          }
+        },
+        "if": {
+          "description": "Conditional execution",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "name": {
+          "description": "Step name (optional)",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "run": {
+          "description": "The command, or a mapping with the command and its options",
+          "$ref": "#/$defs/RunCommand"
+        },
+        "vouch": {
+          "description": "Why this step is safe to skip although cigen can't read all of it: its refusals become\nnotes, and the job can skip. The reason and the step's text are hashed; the key never\nreaches the generated workflow. `config::vouch` checks it's text (`Value` here, so a\n`vouch:` with no reason or with a number is an error naming the step).",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": true,
+      "required": [
+        "run"
+      ]
+    },
+    "RunStepOptions": {
+      "description": "Run step options (for `run: { name, command }`)",
+      "type": "object",
+      "properties": {
+        "command": {
+          "description": "Command to run",
+          "type": "string"
+        },
+        "env": {
+          "description": "Environment variables for this step: text, numbers or booleans, each passed on as text",
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/EnvValue"
+          }
+        },
+        "if": {
+          "description": "Conditional execution",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "name": {
+          "description": "Step name (optional)",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": true,
+      "required": [
+        "command"
+      ]
+    },
+    "SaveCacheDefinition": {
+      "description": "save_cache step options",
+      "type": "object",
+      "properties": {
+        "key": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "name": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "paths": {
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": true
+    },
     "SkipMode": {
       "description": "How a workflow's jobs skip work that already passed. GitHub Actions only.",
       "oneOf": [
@@ -442,6 +627,114 @@
           "type": "string",
           "const": "planner"
         }
+      ]
+    },
+    "Step": {
+      "description": "Job step. Every key a step is given is kept: keys cigen doesn't model go in `extra` and are\npassed to the provider untouched, never dropped. Read by `step_parse`.",
+      "anyOf": [
+        {
+          "description": "A provider's own reference, such as a GitHub action",
+          "$ref": "#/$defs/UsesStep"
+        },
+        {
+          "description": "Runs a command: `run: <command>` or `run: { name, command }`, with optional keys beside it",
+          "$ref": "#/$defs/RunStep"
+        },
+        {
+          "description": "CircleCI restore_cache step",
+          "type": "object",
+          "properties": {
+            "restore_cache": {
+              "$ref": "#/$defs/RestoreCacheDefinition"
+            }
+          },
+          "required": [
+            "restore_cache"
+          ]
+        },
+        {
+          "description": "CircleCI save_cache step",
+          "type": "object",
+          "properties": {
+            "save_cache": {
+              "$ref": "#/$defs/SaveCacheDefinition"
+            }
+          },
+          "required": [
+            "save_cache"
+          ]
+        },
+        {
+          "description": "Where the job's modules put their steps: `- modules: [ruby]` or `- modules: all`. In a job's\nown `steps:`, or a command's, which is then put into each job that uses it\n(`config::inline_commands`); generation replaces it with the modules' steps.",
+          "type": "object",
+          "properties": {
+            "modules": {
+              "$ref": "#/$defs/ModulePlacement"
+            }
+          },
+          "required": [
+            "modules"
+          ]
+        },
+        {
+          "description": "Any other step type (a command, or a provider-specific step) - preserved as raw YAML value"
+        }
+      ]
+    },
+    "UsesStep": {
+      "description": "A provider's own reference, such as a GitHub action (`uses: actions/checkout@v7`), passed\nthrough. Modules are listed under a job's `modules:`, never here.",
+      "type": "object",
+      "properties": {
+        "if": {
+          "description": "Conditional execution",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "name": {
+          "description": "Step name",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "uses": {
+          "description": "The reference, with its version (`actions/setup-node@v7`)",
+          "type": "string"
+        },
+        "with": {
+          "description": "Inputs",
+          "type": "object",
+          "additionalProperties": true,
+          "default": {}
+        }
+      },
+      "additionalProperties": true,
+      "required": [
+        "uses"
+      ]
+    },
+    "WhenSkipped": {
+      "description": "The stand-in for a job its skip flow skips.",
+      "type": "object",
+      "properties": {
+        "checkout": {
+          "description": "Check the repository out first. Off by default: most stand-ins only post a status.",
+          "type": "boolean"
+        },
+        "steps": {
+          "description": "The steps, as a job's steps are written",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Step"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "steps"
       ]
     }
   }

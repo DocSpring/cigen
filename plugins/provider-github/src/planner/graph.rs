@@ -140,6 +140,13 @@ impl<'a> Planning<'a> {
         self.planned.contains_key(id)
     }
 
+    /// The planned jobs with a stand-in (`when_skipped:`, `stand_in.rs`), in the workflow's order.
+    pub(super) fn stand_ins(&self) -> impl Iterator<Item = &'a JobDefinition> + '_ {
+        self.jobs
+            .iter()
+            .filter(|job| job.when_skipped && self.is_planned(&job.id))
+    }
+
     /// Every job a job waits for: its own `needs`, then the install job if it takes cigen from
     /// it (`cigen_from`).
     pub(super) fn needs(&self, job: &'a JobDefinition) -> Vec<&'a str> {

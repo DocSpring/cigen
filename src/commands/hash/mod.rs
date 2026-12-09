@@ -8,6 +8,8 @@ use warnings::{
     planned_rust_channels,
 };
 
+mod stand_in;
+pub use stand_in::{stand_in, stand_in_note};
 mod args;
 mod batch;
 mod patterns;
@@ -197,6 +199,16 @@ pub fn lockfile_notes(
 /// nothing from them (`cigen::planning::forced_needs`). Empty when the config's workflows don't
 /// load: hashing has said so already.
 pub fn forced_by(base_dir: &Path, config: Option<&Path>, job_id: &str) -> Result<Vec<String>> {
+    let (config, file, root) = load(base_dir, config)?;
+    Ok(cigen::planning::forced_needs::forced_by(&config, &file, &root, job_id).unwrap_or_default())
+}
+
+/// The config at `config` (or found from `base_dir`), its path from the project's root, and
+/// the root.
+pub(super) fn load(
+    base_dir: &Path,
+    config: Option<&Path>,
+) -> Result<(cigen::schema::CigenConfig, String, std::path::PathBuf)> {
     let root = canonicalize_path(base_dir)?;
     let config_path = match config {
         Some(path) => resolve_path(&root, path),
@@ -207,7 +219,7 @@ pub fn forced_by(base_dir: &Path, config: Option<&Path>, job_id: &str) -> Result
         .strip_prefix(&root)
         .map(|path| path.to_string_lossy().replace('\\', "/"))
         .unwrap_or_else(|_| ".cigen".to_string());
-    Ok(cigen::planning::forced_needs::forced_by(&config, &file, &root, job_id).unwrap_or_default())
+    Ok((config, file, root))
 }
 
 /// Why a planned job runs on every commit all the same: jobs that always run need it.

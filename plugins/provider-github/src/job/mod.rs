@@ -236,6 +236,26 @@ pub(crate) fn render_job(
         }
         steps.push(Value::Mapping(rendered));
     }
+    // A stand-in (`when_skipped:`) runs when the job's skip step did: only in a job that checks
+    // its own pass. Under the planner it's a job of its own (`mapping.rs`).
+    if job.when_skipped {
+        match (&skip_flow, planned) {
+            (_, true) => {}
+            (Some(flow), false) => {
+                let skipped = flow
+                    .skip_step
+                    .get("if")
+                    .and_then(Value::as_str)
+                    .expect("the skip step has a condition")
+                    .to_string();
+                for mut step in crate::stand_in::steps(job, context, false)? {
+                    apply_step_condition(&mut step, &skipped);
+                    steps.push(Value::Mapping(step));
+                }
+            }
+            (None, false) => return Err(crate::stand_in::never_skips(job)),
+        }
+    }
     user_range.end = steps.len();
 
     if background && (skip_flow.is_some() || planned) {

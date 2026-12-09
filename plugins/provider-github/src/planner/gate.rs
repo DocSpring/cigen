@@ -59,6 +59,11 @@ pub(super) fn render(planning: &Planning, context: &Context) -> Result<Mapping> 
         .iter()
         .map(|job| job.id.clone().into())
         .collect();
+    needs.extend(
+        planning
+            .stand_ins()
+            .map(|job| crate::stand_in::name(&job.id).into()),
+    );
     needs.push(PLAN_JOB.into());
     let mut job = Mapping::new();
     job.insert("needs".into(), Value::Sequence(needs));
@@ -182,6 +187,27 @@ fn check_step(planning: &Planning, installs: &[String]) -> Result<Mapping> {
         if planning.is_planned(name) {
             script.push_str(&format!(" --planned {}", shell_quote(name)));
         }
+    }
+    // Each stand-in (`when_skipped:`) runs exactly when its job's plan is `skip`, so it may skip
+    // only when the plan ran the job, or made no plan; and it fails the gate when it fails.
+    for (offset, job) in planning.stand_ins().enumerate() {
+        let index = planning.jobs.len() + offset;
+        let stand_in = crate::stand_in::name(&job.id);
+        env.insert(
+            Value::String(format!("CIGEN_GATE_RESULT_{index}")),
+            Value::String(format!("${{{{ needs.{stand_in}.result }}}}")),
+        );
+        env.insert(
+            Value::String(format!("CIGEN_GATE_PLAN_{index}")),
+            Value::String(format!(
+                "${{{{ needs.{PLAN_JOB}.outputs.plan_{} }}}}",
+                job.id
+            )),
+        );
+        script.push_str(&format!(
+            " \\\n  --job {}",
+            shell_quote(&format!("{stand_in}={}", cigen::gate::SkipRule::StandIn))
+        ));
     }
     script.push('\n');
     let mut check = Mapping::new();

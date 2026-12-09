@@ -235,6 +235,9 @@ fn decide_step(planning: &Planning, context: &Context) -> Mapping {
             shell_quote(&format!("{name}={reason}"))
         ));
     }
+    for job in planning.stand_ins() {
+        args.push(format!("--stand-in {}", shell_quote(&job.id)));
+    }
     for job in planning.jobs {
         // A job that runs only when something failed or was cancelled never runs on a green run,
         // so it makes nothing it needs run (`decide::running`): its edges stay out.

@@ -25,6 +25,10 @@ use crate::plugin::protocol::JobDefinition;
 use anyhow::Result;
 use std::collections::BTreeMap;
 
+/// The job that runs in a planned job's place when the plan skips it (`when_skipped:`, #545):
+/// this, then the job's id.
+pub const STAND_IN_PREFIX: &str = "cigen_skipped_";
+
 /// Job `id`'s pass key, `cigen/<scheme>/<generation>/<job>/<hash>`, where the planner looks
 /// its pass up and records it. The hash covers the job's runner, so the key needs no OS part. A
 /// job that runs GitHub's own matrix records one pass for all its entries under its unit hash,

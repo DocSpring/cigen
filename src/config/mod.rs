@@ -23,6 +23,7 @@ pub mod templates;
 pub mod triggers;
 pub mod unmatched_inputs;
 mod vouch;
+mod when_skipped;
 mod workflow_runner;
 
 pub use code::ErrorCode;

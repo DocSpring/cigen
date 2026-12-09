@@ -97,6 +97,10 @@ pub struct GithubPlanArgs {
     #[arg(long = "generation", default_value_t = 0)]
     pub generation: u32,
 
+    /// A planned job with a stand-in (`when_skipped:`), which the plan's summary names
+    #[arg(long = "stand-in", value_name = "NAME", requires = "github_decide")]
+    pub stand_ins: Vec<String>,
+
     /// A job the planner doesn't plan, which always runs: `<name>=<reason>`
     #[arg(long = "always", value_name = "NAME=REASON")]
     pub always: Vec<String>,
@@ -174,7 +178,7 @@ pub fn run(
     } else {
         let lookups = lookups(args)?;
         let plan = decide(&lookups);
-        summarize(&plan);
+        summarize(&plan, &args.stand_ins);
         let mut outputs: Vec<(String, String)> = plan
             .iter()
             .map(|(job, decision)| {

@@ -234,6 +234,8 @@ Options:
           A planned job's hash, `<name>=<hash>`, for `--store-url` or `--queue-passes`
       --generation <GENERATION>
           The key generation (`pass_store.generation`), for `--store-url` [default: 0]
+      --stand-in <NAME>
+          A planned job with a stand-in (`when_skipped:`), which the plan's summary names
       --always <NAME=REASON>
           A job the planner doesn't plan, which always runs: `<name>=<reason>`
       --needs <JOB=NEED>
