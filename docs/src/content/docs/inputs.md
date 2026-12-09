@@ -368,9 +368,11 @@ file an inline `python -c` or `awk` program opens), list it.
   (`${NAME:-word}`) in arguments, `;`, `&&`, `||`, comments, pipes, `if`, `!` before a command that doesn't move (where
   a command starts, or after `time` and its options) or as an argument (`test ! -f x`), subshells (after `!` too when
   nothing in it changes directory: `if ! (bin/rails runner x); then …`) (unreleased, on main), output redirections,
-  `set` with `-e`, `-u`, `-x`, `-v` or `-o pipefail`, `exit`, and `cd`, `pushd` and `popd` with literal arguments.
-  Loops, `case`, `{ }` groups, functions and a list sent to the background are read too, but only when nothing inside
-  them changes directory or sets an option. A write to `$GITHUB_ENV` or `$BASH_ENV` is read only as
+  `set` with `-e`, `-u`, `-x`, `-v` or `-o pipefail` and with positional parameters after `--` that don't expand
+  (`set -- tests/*.rs`; `$1` is then a value cigen can't see, as any variable is) (unreleased, on main), `exit`, and
+  `cd`, `pushd` and `popd` with literal arguments. Loops, `case`, `{ }` groups, functions and a list sent to the
+  background are read too, but only when nothing inside them changes directory or sets an option. A write to
+  `$GITHUB_ENV` or `$BASH_ENV` is read only as
   `echo NAME=value >> "$GITHUB_ENV"` (on `$BASH_ENV`, `export NAME=value` too), where the value's only expansions are
   `$PWD`, `$GITHUB_WORKSPACE`, `$HOME` and `$RUNNER_TEMP`, and NAME isn't one that changes how a later script starts or
   where it goes (`BASH_ENV`, `ENV`, `PROMPT_COMMAND`, `SHELLOPTS`, `CDPATH`, `HOME` and the like). `PATH` may gain only

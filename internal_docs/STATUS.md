@@ -1984,7 +1984,9 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
    arguments, lists, pipes, `!` before a command that doesn't move or set an option (where a command starts, or after
    `time` and its options; anywhere else it's an argument, such as `test ! -f x`, read like any other word), `if`,
    subshells (after `!` only when nothing in one moves, since errexit is off there: `strict/subshell.rs`, #431), output
-   redirections, `set` with errexit and its kin, `exit`, `cd`, `pushd` and `popd`, and
+   redirections, `set` with errexit and its kin, positional parameters after `--` that don't expand
+   (`set -- tests/*.rs`, #553; `$1` and `$@` stay values cigen can't see, and `sets_errexit` stops at `--`), `exit`,
+   `cd`, `pushd` and `popd`, and
    `echo NAME=value` into `$GITHUB_ENV` or `$BASH_ENV` when NAME can't change how a later script starts or moves and the
    value expands only runner directories (`strict/env_files.rs`). Loops, `case`, `{ }` groups, functions and `&` are
    read in full and accepted only when nothing inside moves or sets an option (`strict/compound.rs`). It refuses a
