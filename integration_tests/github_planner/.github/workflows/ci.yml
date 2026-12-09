@@ -48,9 +48,9 @@ jobs:
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         persist-credentials: false
-    - name: Install cigen 0.3.0
+    - name: Install cigen 0.4.0
       run: |
-        sh "$GITHUB_WORKSPACE/.github/cigen/install.sh" 0.3.0
+        sh "$GITHUB_WORKSPACE/.github/cigen/install.sh" 0.4.0
       shell: bash
     - name: Hash the planned jobs
       id: hashes
@@ -196,9 +196,9 @@ jobs:
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         persist-credentials: false
-    - name: Install cigen 0.3.0
+    - name: Install cigen 0.4.0
       run: |
-        sh "$GITHUB_WORKSPACE/.github/cigen/install.sh" 0.3.0
+        sh "$GITHUB_WORKSPACE/.github/cigen/install.sh" 0.4.0
     - name: Compute source hash
       id: compute_hash
       run: |
@@ -234,9 +234,9 @@ jobs:
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         persist-credentials: false
-    - name: Install cigen 0.3.0
+    - name: Install cigen 0.4.0
       run: |
-        sh "$GITHUB_WORKSPACE/.github/cigen/install.sh" 0.3.0
+        sh "$GITHUB_WORKSPACE/.github/cigen/install.sh" 0.4.0
     - name: Compute source hash
       id: compute_hash
       run: |
@@ -300,9 +300,9 @@ jobs:
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         persist-credentials: false
-    - name: Install cigen 0.3.0
+    - name: Install cigen 0.4.0
       run: |
-        sh "$GITHUB_WORKSPACE/.github/cigen/install.sh" 0.3.0
+        sh "$GITHUB_WORKSPACE/.github/cigen/install.sh" 0.4.0
     - name: Compute source hash
       id: compute_hash
       run: |
@@ -342,9 +342,9 @@ jobs:
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         persist-credentials: false
-    - name: Install cigen 0.3.0
+    - name: Install cigen 0.4.0
       run: |
-        sh "$GITHUB_WORKSPACE/.github/cigen/install.sh" 0.3.0
+        sh "$GITHUB_WORKSPACE/.github/cigen/install.sh" 0.4.0
       shell: bash
     - name: Compute source hash
       id: compute_hash
@@ -424,9 +424,9 @@ jobs:
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         persist-credentials: false
-    - name: Install cigen 0.3.0
+    - name: Install cigen 0.4.0
       run: |
-        sh "$GITHUB_WORKSPACE/.github/cigen/install.sh" 0.3.0
+        sh "$GITHUB_WORKSPACE/.github/cigen/install.sh" 0.4.0
     - name: Compute source hash
       id: compute_hash
       run: |
@@ -466,9 +466,9 @@ jobs:
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         persist-credentials: false
-    - name: Install cigen 0.3.0
+    - name: Install cigen 0.4.0
       run: |
-        sh "$GITHUB_WORKSPACE/.github/cigen/install.sh" 0.3.0
+        sh "$GITHUB_WORKSPACE/.github/cigen/install.sh" 0.4.0
     - name: Compute source hash
       id: compute_hash
       run: |
@@ -506,9 +506,9 @@ jobs:
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         persist-credentials: false
-    - name: Install cigen 0.3.0
+    - name: Install cigen 0.4.0
       run: |
-        sh "$GITHUB_WORKSPACE/.github/cigen/install.sh" 0.3.0
+        sh "$GITHUB_WORKSPACE/.github/cigen/install.sh" 0.4.0
     - name: Compute source hash
       id: compute_hash
       run: |
@@ -544,9 +544,9 @@ jobs:
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         persist-credentials: false
-    - name: Install cigen 0.3.0
+    - name: Install cigen 0.4.0
       run: |
-        sh "$GITHUB_WORKSPACE/.github/cigen/install.sh" 0.3.0
+        sh "$GITHUB_WORKSPACE/.github/cigen/install.sh" 0.4.0
       shell: bash
     - name: Compute source hash
       id: compute_hash
@@ -620,10 +620,10 @@ jobs:
         echo "## Skipping was off" >> "$GITHUB_STEP_SUMMARY"
         echo "cigen_plan made no plan for this run (it failed, was cancelled, timed out or didn't run), so skipping was off and the plan skipped no job. This check still judges the jobs' own results. Look at the cigen_plan job to get skipping back." >> "$GITHUB_STEP_SUMMARY"
       shell: bash
-    - name: Install cigen 0.3.0
+    - name: Install cigen 0.4.0
       run: |
         set -eu
-        version=0.3.0
+        version=0.4.0
         base="${CIGEN_RELEASE_URL:-https://github.com/DocSpring/cigen/releases/download}"
         system=$(uname -s)
         case "$system" in

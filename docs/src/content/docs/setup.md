@@ -6,7 +6,7 @@ description:
 ---
 
 These steps are written for a coding agent asked to set up cigen in a repository. A person can follow them too. Each
-step links the page with the details. They describe cigen 0.3.0, where skipping works on GitHub Actions and CircleCI.
+step links the page with the details. They describe cigen 0.4.0, where skipping works on GitHub Actions and CircleCI.
 
 ## 1. Install cigen
 
