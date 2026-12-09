@@ -659,6 +659,18 @@ What the code does today, checked against the code in December 2026. Where cigen
   which. The repository's tracked files are listed once per process and each directory's reach is computed once, so
   hashing is linear in what links reach, and no digest depends on what was hashed before it. Hashing never fails on a
   link.
+- **Run traces** (`cigen trace`, `src/trace/`, `src/commands/trace.rs`, #498): reads a GitHub Actions run through the
+  REST API (`trace/github.rs`: the run, its attempt's jobs 100 a page by `page=` rather than the `Link` header, and
+  the workflow file at `head_sha` through the contents API) and writes a Chrome trace (`trace/mod.rs`): one track
+  per job in start order, named with its runner, holding a `queued` span (created to started), the job, and its steps
+  nested; a job that never started is an instant marker. Track 0, `critical path`, repeats the jobs from the one that
+  finished last back through the need that finished last (`trace/needs.rs` maps a run's job names to the workflow's
+  ids: `name:`, a matrix instance's `name (values)`, a reusable workflow's `caller / job`). Without the workflow file
+  the path is the last job, with a warning. The base is `GITHUB_API_URL`; the token (`GH_TOKEN`, then
+  `GITHUB_TOKEN`) goes only to an HTTPS base or this machine, redirects off. Not yet: a cigen planner's run or skip
+  and hash per job, CircleCI. Tests: `tests/trace_command.rs` (a stand-in API: two pages, the token on every
+  request, the critical path through `needs`, a missing workflow file, an unknown run, the token refused for plain
+  HTTP), unit tests in `src/trace/tests.rs` and `trace/github.rs`.
 - **Running git** (`src/git.rs`): every git command cigen runs carries `-c safe.directory=<repository root>`, so it
   works in a checkout owned by another user, as in CI container jobs.
 - **Modules** (`src/modules/`): a job lists them under `modules:` (`- rust` or `- rust: { components: [clippy] }`).
