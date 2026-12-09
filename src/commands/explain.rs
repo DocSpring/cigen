@@ -1,6 +1,6 @@
 //! `cigen explain <job>`: what a job's hash covers, and the hash itself.
 
-use super::hash::{job_hash, lockfile_notes};
+use super::hash::{forced_note, job_hash, lockfile_notes};
 use super::pipeline_args::PipelineValueArgs;
 use super::report::{OutputFormat, print_json};
 use anyhow::Result;
@@ -46,13 +46,19 @@ pub fn explain_command(args: ExplainArgs) -> Result<()> {
         &args.pipeline.parse()?,
     )?;
     let missing = lockfile_notes(&args.base_dir, args.config.as_deref(), &args.job)?;
+    let forced_by = super::hash::forced_by(&args.base_dir, args.config.as_deref(), &args.job)?;
     match args.format {
         OutputFormat::Json => print_json(&Explained {
             job: &explained,
             lockfile_notes: missing.iter().map(MissingLockfile::note).collect(),
+            forced_by: &forced_by,
         }),
         OutputFormat::Text => {
-            print!("{}", render(&explained, &missing));
+            print!(
+                "{}{}",
+                render(&explained, &missing),
+                forced_note(&explained.job, &forced_by)
+            );
             Ok(())
         }
     }
@@ -66,6 +72,10 @@ struct Explained<'a> {
     /// A lockfile the job's modules would read is missing (`cigen::modules::lockfile_note`)
     #[serde(skip_serializing_if = "Vec::is_empty")]
     lockfile_notes: Vec<String>,
+    /// Jobs that always run and `need` this planned one, taking nothing from it, so it runs on
+    /// every commit (`cigen::planning::forced_needs`)
+    #[serde(skip_serializing_if = "<[String]>::is_empty")]
+    forced_by: &'a [String],
 }
 
 fn render(job: &JobHash, missing: &[MissingLockfile]) -> String {

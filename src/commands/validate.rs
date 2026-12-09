@@ -94,6 +94,14 @@ pub fn validate_command(args: ValidateArgs) -> Result<bool> {
                     message,
                 })
                 .chain(
+                    cigen::planning::forced_needs::warnings(config, &hash.file, root)?
+                        .into_iter()
+                        .map(|message| cigen::report::Warning {
+                            code: cigen::planning::forced_needs::CODE.to_string(),
+                            message,
+                        }),
+                )
+                .chain(
                     cigen::config::triggers::gate_warnings(config)
                         .into_iter()
                         .map(|message| cigen::report::Warning {
