@@ -203,15 +203,15 @@ In a `.cigen/` directory, `skip: planner` goes in the workflow's settings, `.cig
 
 cigen adds two jobs to the workflow, both on `ubuntu-latest`:
 
-- **`cigen_plan`** runs first. It checks out, installs cigen, and hashes every planned job
-  (`cigen plan --github-hashes`, the hash each job's own `cigen hash --job` gives). It looks each hash up with a
-  lookup-only `actions/cache/restore` under `cigen/1/0/<job>/<hash>`, then writes `run` or `skip` for every job at once
-  (`cigen plan --github-decide`), with the reasons in the step summary. A job that a running job needs runs too, since a
-  skipped job leaves no outputs or artifacts behind, unless it's in the running job's [`after`](/docs/jobs/#after),
-  which takes nothing from it. "Re-run all jobs" runs every job, and so does a scheduled run (a schedule exists to run
-  unchanged code again) and a manual run with `cigen_force` ticked. When the workflow's `on:` has `workflow_dispatch`,
-  cigen declares that boolean input on it (off by default), next to any inputs of your own; a
-  `cigen_force` input you declare yourself is kept as you wrote it. cigen never adds the trigger itself.
+- **`cigen_plan`** runs first. It checks out (in full, or [sparse](#a-sparse-planner-checkout) when you ask), installs
+  cigen, and hashes every planned job (`cigen plan --github-hashes`, the hash each job's own `cigen hash --job` gives). It looks each hash up
+  with a lookup-only `actions/cache/restore` under `cigen/1/0/<job>/<hash>`, then writes `run` or `skip` for every job
+  at once (`cigen plan --github-decide`), with the reasons in the step summary. A job that a running job needs runs too,
+  since a skipped job leaves no outputs or artifacts behind, unless it's in the running job's
+  [`after`](/docs/jobs/#after), which takes nothing from it. "Re-run all jobs" runs every job, and so does a scheduled
+  run (a schedule exists to run unchanged code again) and a manual run with `cigen_force` ticked. When the workflow's
+  `on:` has `workflow_dispatch`, cigen declares that boolean input on it (off by default), next to any inputs of your
+  own; a `cigen_force` input you declare yourself is kept as you wrote it. cigen never adds the trigger itself.
 - **`cigen_gate`** runs last, whatever happened (`if: always()`), and needs every job in the workflow and the planner.
   It fails when any job failed or was cancelled, and when one was skipped for no reason a skip may
   have. A job may skip when the plan skipped it, when its own `if` may be false, or when a job it needs skipped for such
@@ -515,10 +515,43 @@ does every job it needs; `cigen generate` warns. A job that downloads artifacts 
 was cancelled (`failure()`, or `cancelled()` without `!`) can't pass on a green run, so it stays out of the plan, and
 `cigen generate` warns if it downloads from a job the plan may skip: let its downloads tolerate a missing artifact.
 
+#### A sparse planner checkout
+
+With `planner: { checkout: sparse }` (unreleased, on main), at the top level or on a workflow, the planner checks out
+only what it reads from disk. In cone mode that's the config's folder, `.cigen/` and `.github/cigen/`, with every file
+at the root (`sparse-checkout`), as a partial clone (`filter: blob:none`), so it downloads no other file's contents.
+cigen reads any other file it hashes (a lockfile, a version file, a script a step names, a symbolic link and what it
+leads to) from git as the commit has it. It fetches that file's blob with the run's token, which the planner's hash
+step passes as `CIGEN_CHECKOUT_TOKEN: ${{ github.token }}` (see [inputs](/docs/inputs/)). The hashes are the ones a full
+checkout gives, and each job's own checkout stays whole. When the planned jobs share a `filter` of their own (below),
+the planner uses theirs.
+
+```yaml
+# fragment
+planner:
+  checkout: sparse
+```
+
+It's off by default because each file cigen reads from git costs a fetch, and on a small repository the fetches cost
+more than the checkout saves. Measured on a Linux build machine, three runs each, with the planned jobs' real
+arguments and identical hashes in both checkouts:
+
+| Repository                          | Full: checkout, hash | Sparse: checkout, hash    |
+| ----------------------------------- | -------------------- | ------------------------- |
+| cigen (3 MB `.git`, five jobs)      | 1.1 s, 1.2 s         | 0.9 s, 3.1 s (5 fetches)  |
+| Vite (14 MB `.git`, its `lint` job) | 1.2 s, 0.3 s         | 1.3 s, 6.0 s (14 fetches) |
+
+Turn it on when the full checkout takes much longer than a few seconds (a large history of big files, a monorepo with
+many packages the planned jobs don't read) and the planned jobs read few files outside the config: the planner then
+saves most of the checkout and spends a fetch round trip, a few tenths of a second each, per batch of files it reads.
+On a repository like the two above, leave it off: their full checkouts take about a second. Vite's `lint` job reads
+six tracked symbolic links, some to directories: their text and what they lead to come from git too, so it skips in a
+sparse checkout as it does in a full one, but each file a linked directory holds is fetched on its own.
+
 #### Checkout options
 
-The planner hashes the files its own checkout gives, at the commit the workflow runs for, so it plans a job only when
-the job's checkout gives the same files and nothing else the job might read:
+The planner hashes the files at the commit the workflow runs for, so it plans a job only when the job's checkout gives
+the same files and nothing else the job might read:
 
 - Options that don't change the files (`persist-credentials`, `show-progress`, `set-safe-directory`, `token` and the
   `ssh-*` options), and the defaults written out (a positive `fetch-depth`, `fetch-tags: false`, `clean: true`), never

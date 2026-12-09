@@ -118,7 +118,11 @@ What the code does today, checked against the code in December 2026. Where cigen
   `planner/force_input.rs`). The GitHub provider generates the planner for a workflow with `skip: planner`
   (`plugins/provider-github/src/planner/`): a `cigen_plan` job (on `ubuntu-latest` unless `planner: { runs_on }` says
   otherwise; its run steps and the gate's say
-  `shell: bash`, so a workflow's `defaults.run.shell` can't change them) hashes the planned jobs, looks each
+  `shell: bash`, so a workflow's `defaults.run.shell` can't change them; with `planner: { checkout: sparse }` its
+  checkout is sparse and blobless, `planner/sparse.rs`: the config's folder, `.cigen/` and `.github/cigen/` in cone
+  mode, `filter: blob:none` unless the planned jobs share a `filter`, and `CIGEN_CHECKOUT_TOKEN: ${{ github.token }}` on
+  the hash step for blob fetches, `tests/planner_sparse_checkout.rs`; off by default, as on cigen's own repo the
+  fetches cost more than the checkout saves) hashes the planned jobs, looks each
   up with a lookup-only `actions/cache/restore` (`continue-on-error`, so a failed lookup runs the job), and decides;
   each planned job runs unless its plan is exactly `skip` (`!cancelled()`, so a failed or missing planner runs
   everything), with its own `if:` ANDed on, checks its hash with `--expect` and outputs it, and ends with a

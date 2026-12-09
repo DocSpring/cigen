@@ -14,9 +14,13 @@ use serde_yaml::{Mapping, Value};
 
 pub(super) fn render(planning: &Planning, context: &Context) -> Result<Mapping> {
     // The checkout options every planned job sets that change its files, so the planner hashes
-    // the files the jobs will. A `filter` there may leave the shared scripts out.
+    // the files the jobs will, on a sparse, blobless checkout (`sparse.rs`). A `filter` the jobs
+    // set may leave the shared scripts out.
     let mut steps = vec![Value::Mapping(build_checkout_step(&JobDefinition {
-        checkout: planning.checkout.clone(),
+        checkout: super::sparse::checkout(
+            &planning.checkout,
+            context.planner_sparse(planning.workflow()),
+        ),
         ..JobDefinition::default()
     }))];
     let scripts = if crate::scripts::checkout_keeps_root(planning.checkout.keys()) {
@@ -168,6 +172,9 @@ fn hashes_step(planning: &Planning, context: &Context) -> Mapping {
     // hash step passes them.
     let mut env = Mapping::new();
     crate::runs_on::RunsOn::of(planning.jobs).pass(&mut args, &mut env);
+    if !context.planner_sparse(planning.workflow()).is_empty() {
+        super::sparse::token_env(&mut env);
+    }
     let mut step = Mapping::new();
     step.insert("name".into(), "Hash the planned jobs".into());
     step.insert("id".into(), "hashes".into());

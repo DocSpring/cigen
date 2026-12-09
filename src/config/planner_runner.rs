@@ -129,4 +129,14 @@ impl CigenConfig {
                 |planner| planner.runs_on.0.clone(),
             )
     }
+
+    /// Whether workflow `name`'s planner checks out sparse (`planner: { checkout: sparse }`): its
+    /// own `planner:`, else the top-level one.
+    pub fn planner_sparse_checkout(&self, name: &str) -> bool {
+        self.workflows
+            .get(name)
+            .and_then(|workflow| workflow.planner.as_ref())
+            .or(self.planner.as_ref())
+            .is_some_and(|planner| planner.checkout == crate::schema::PlannerCheckout::Sparse)
+    }
 }
