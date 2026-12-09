@@ -144,3 +144,92 @@ fn an_ignored_file_with_the_name_is_still_a_warning() {
     assert!(valid, "{report:#}");
     assert_eq!(unmatched(&report).len(), 2, "{report:#}");
 }
+
+fn notes(report: &Value) -> Vec<String> {
+    report["warnings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|warning| warning["code"] == "input_glob_matches_nothing")
+        .map(|warning| warning["message"].as_str().unwrap().to_string())
+        .collect()
+}
+
+/// #519: a glob whose folder exists but that matches nothing gets a note, naming the job and
+/// the input, which `generate` prints too. It may be meant for files added later, so it
+/// doesn't fail `--strict`.
+#[test]
+fn a_glob_that_matches_nothing_yet_gets_a_note_that_strict_allows() {
+    let repo = FixtureRepo::new();
+    repo.write(
+        "cigen.yml",
+        &CONFIG.replace(
+            "['/lit-localize.json', '@locales', 'src/**', '**/*.future', 'app.ts']",
+            "['src/**', '**/*.future', 'src/**/*.yaml']",
+        ),
+    )
+    .write("src/lib.rs", "lib\n");
+    repo.commit("initial");
+    let (valid, report) = validate(&repo, &["--strict"]);
+    assert!(valid, "{report:#}");
+    assert_eq!(report["valid"], true, "{report:#}");
+    assert_eq!(unmatched(&report), Vec::<String>::new(), "{report:#}");
+    assert_eq!(
+        notes(&report),
+        [
+            "`**/*.future` (job `lint_locales`) matches no file git tracks yet; if it should, check \
+             its path and any link on the way",
+            "`src/**/*.yaml` (job `lint_locales`) matches no file git tracks yet; if it should, \
+             check its path and any link on the way",
+        ],
+        "{report:#}"
+    );
+    let output = support::cigen()
+        .current_dir(repo.path())
+        .args(["generate"])
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let said = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        said.contains(
+            "warning: `src/**/*.yaml` (job `lint_locales`) matches no file git tracks yet"
+        ),
+        "{said}"
+    );
+}
+
+/// A glob in an input group names the group; a glob that matches files gets no note.
+#[test]
+fn a_note_names_the_input_group() {
+    let repo = FixtureRepo::new();
+    repo.write(
+        "cigen.yml",
+        &CONFIG.replace("'web/src/locales/**'", "'web/src/**/*.json'"),
+    )
+    .write("web/lit-localize.json", "{}\n")
+    .write("web/src/app.ts", "app\n")
+    .write("src/lib.rs", "lib\n");
+    repo.commit("initial");
+    let (_, report) = validate(&repo, &[]);
+    assert_eq!(
+        notes(&report),
+        [
+            "`web/src/**/*.json` (job `lint_locales`, in @locales) matches no file git tracks yet; if \
+             it should, check its path and any link on the way",
+            "`**/*.future` (job `lint_locales`) matches no file git tracks yet; if it should, check \
+             its path and any link on the way",
+        ],
+        "{report:#}"
+    );
+}
+
+/// Files on disk git doesn't track yet are about to be added: a glob matching them gets no
+/// note, as a path naming one gets no warning.
+#[test]
+fn a_glob_matching_files_not_committed_yet_gets_no_note() {
+    let repo = repo();
+    repo.write("web/data/x.future", "soon\n");
+    let (_, report) = validate(&repo, &[]);
+    assert_eq!(notes(&report), Vec::<String>::new(), "{report:#}");
+}

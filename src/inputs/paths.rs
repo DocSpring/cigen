@@ -15,8 +15,8 @@ pub(super) use moves::{Move, Shell, cd_moves};
 pub(super) use shell::{shell_tokens, unquote};
 pub(crate) use strict::refusal_hint;
 pub(super) use strict::{
-    Carried, UNSECURE_COMMANDS, restored_prefix, strict_moves_after, variable_changes_commands,
-    wrapper_safe,
+    Carried, UNSECURE_COMMANDS, mentions_env_file, restored_prefix, strict_moves_after,
+    variable_changes_commands, wrapper_safe,
 };
 
 /// Stands for the project root at the start of a path: the workspace written as an expression

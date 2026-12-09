@@ -21,7 +21,7 @@ const RUNNER_DIRECTORIES: &[&str] = &["PWD", "GITHUB_WORKSPACE", "HOME", "RUNNER
 const REFUSED: Why = Why::EnvFile;
 
 /// Whether `text` names one of the files.
-pub(super) fn mentions(text: &str) -> bool {
+pub(in crate::inputs) fn mentions(text: &str) -> bool {
     ENV_FILES.iter().any(|file| text.contains(file))
 }
 

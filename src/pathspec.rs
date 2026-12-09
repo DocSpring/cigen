@@ -215,3 +215,21 @@ pub fn slash(path: &Path) -> String {
 
 #[cfg(test)]
 mod tests;
+
+/// Whether `pattern` matches a file on disk that git doesn't track yet and doesn't ignore: one
+/// about to be added (`git ls-files --others --exclude-standard`). False outside git, or when
+/// git fails: the caller only words a note with it.
+pub fn matches_untracked(base_dir: &Path, pattern: &str) -> bool {
+    let Ok(globs) = globs(pattern) else {
+        return false;
+    };
+    crate::git::command(base_dir)
+        .args(["ls-files", "-z", "--others", "--exclude-standard", "--"])
+        .args(
+            globs
+                .iter()
+                .map(|glob| format!(":(glob){}", git_glob(glob))),
+        )
+        .output()
+        .is_ok_and(|output| output.status.success() && !output.stdout.is_empty())
+}

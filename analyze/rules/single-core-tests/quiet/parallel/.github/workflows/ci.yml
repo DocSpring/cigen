@@ -1,0 +1,16 @@
+name: CI
+on: [push]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: npx jest --maxWorkers=4
+      - run: npx playwright test --workers=10
+      - run: make -j"$(nproc)" check
+      - run: make -j 16
+      - run: make -j4 check
+      - run: pytest -n auto
+      - run: head -n 1 results.txt
+      - run: cargo test -- --test-threads=12
+      - run: go test -parallel 10 ./...

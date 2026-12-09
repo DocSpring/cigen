@@ -120,10 +120,15 @@ A misspelled input leaves the file the job reads out of its hash, so the job ski
 `cigen validate` warns about an include that matches no file git tracks (unreleased, on main), code
 `input_matches_nothing`: a path, naming a tracked file of the same name when there is one (`/lit-localize.json` when git
 has `web/lit-localize.json`), and a glob only when its fixed folder doesn't exist (`web/src/locales/**` with no
-`web/src/locales/`). A glob such as `**/*.snap` may be meant for files added later, and a file git doesn't track yet but
-doesn't ignore is about to be added, so neither is warned about. An ignored file, a stale local copy or build output,
-doesn't count: CI's checkout never has it.
+`web/src/locales/`). A file git doesn't track yet but doesn't ignore is about to be added, so it isn't warned about. An
+ignored file, a stale local copy or build output, doesn't count: CI's checkout never has it.
 `cigen validate --strict` fails on any warning, for CI.
+
+A glob whose folder exists but that matches no file git tracks, such as `**/*.snap` before the first snapshot, may be
+meant for files added later. It gets a note instead (unreleased, on main), code `input_glob_matches_nothing`, which
+`cigen validate` lists and `cigen generate` prints. It names the job and the input, and asks you to check the path and
+any symbolic link on the way if the glob should match. `--strict` doesn't fail on it, and a glob that matches files git
+doesn't track yet but doesn't ignore gets none.
 
 ## Excludes
 
@@ -353,7 +358,12 @@ file an inline `python -c` or `awk` program opens), list it.
   `/home/runner//work/…`), as are the old `::add-path::` and `::set-env::` workflow commands in any letter case
   (`::SET-ENV name=PATH::…`), and `ACTIONS_ALLOW_UNSECURE_COMMANDS` set in an `env:` (to anything but `false`) or
   written to `$GITHUB_ENV`, since any step may then print one cigen can't see (unreleased, on main). A runner set up
-  to allow them on its own (its own environment) isn't seen. A variable that makes a
+  to allow them on its own (its own environment) isn't seen. cigen doesn't read a script a step runs, so it searches the
+  text of each file a step names for `GITHUB_PATH`, `GITHUB_ENV` and `BASH_ENV`: one that holds any of them (a script
+  that writes one, `sh tools/setup_path.sh`), or that isn't text, makes the job always run if a later step runs a
+  command (unreleased, on main). Write such lines in the step instead. The search misses a name the script builds
+  (`"GITHUB_""PATH"`), a script that the named one runs, a task runner's file the step doesn't name (`package.json` for
+  `npm run`, a `Makefile`, a `Rakefile`), and a local action's steps (#529). A variable that makes a
   program run another one or load files (`RUSTC_WRAPPER`, `RUSTC`, `CC`, `CC_<target>`, `TARGET_CC`,
   `CARGO_TARGET_<triple>_RUNNER` or `_LINKER`, `RUSTUP_TOOLCHAIN`, `GOCACHEPROG`, `GIT_SSH`; directories and files such
   as `CARGO_HOME`, `RUSTUP_HOME`, `GOROOT`, `GOENV`, `GOWORK` (but a value the `go` module resolved in an
