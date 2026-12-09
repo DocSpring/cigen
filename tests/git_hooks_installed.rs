@@ -86,6 +86,12 @@ fn an_installer_then_a_git_command_makes_the_job_unhashable() {
             "taskset -c 0 git commit -m release",
             "npm version patch",
             "yarn version --patch",
+            "npm --loglevel silent version patch",
+            "npm --prefix . version patch",
+            "yarn --cwd . version --patch",
+            "npm verison patch",
+            "npm version patch --no-commit-hooks",
+            "npm version patch --no-git-tag-version --git-tag-version",
         ] {
             assert!(
                 unhashable("", &runs(&[install, git]), &[]),
@@ -133,8 +139,7 @@ fn without_an_installer_the_job_keeps_a_stable_hash() {
     for steps in [
         ["npm ci --ignore-scripts", "git commit -m release"],
         ["npm view husky version", "git commit -m release"],
-        ["npm ci", "npm version patch --no-git-tag-version"],
-        ["npm ci", "npm view husky version"],
+        ["npm ci", "npm test"],
         ["npm --prefix . view husky version", "git commit -m release"],
         ["pre-commit install-hooks", "git log -1"],
         ["cargo test", "git commit -m release"],

@@ -96,11 +96,11 @@ fn runs_hooks(command: &[&str]) -> bool {
         [program, rest @ ..] => match unwrap::base(program) {
             "git" | "hub" => true,
             "gh" => rest.first() == Some(&"pr") && rest.get(1) == Some(&"checkout"),
-            // `npm version` commits and tags, running the hooks (npm's `commit-hooks`).
+            // `npm version` (or its alias `version`) commits and tags, running hooks even with
+            // `--no-commit-hooks` (only `--no-verify`), and a later flag undoes an earlier one: any
+            // such word counts, wherever it stands (`npm --prefix . version`).
             "npm" | "pnpm" | "yarn" | "bun" => {
-                rest.iter().find(|word| !word.starts_with('-')) == Some(&"version")
-                    && !(rest.iter())
-                        .any(|word| ["--no-git-tag-version", "--no-commit-hooks"].contains(word))
+                (rest.iter()).any(|word| matches!(*word, "version" | "verison"))
             }
             _ => false,
         },
