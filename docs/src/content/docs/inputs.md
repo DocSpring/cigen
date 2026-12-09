@@ -320,6 +320,16 @@ On top of the job's `inputs`, a job's hash covers:
   branch](/docs/skipping/#actions-by-tag-or-branch)). The actions a remote composite action uses in turn, and the image
   a local Docker action names (a Dockerfile `FROM`, or `image: docker://` in its `action.yml`), are hashed by name only:
   one that moves to new code doesn't rerun the job.
+- **Files Rust compiles in** (unreleased, on main). A `.rs` file the job hashes may compile in another file with
+  `include_str!`, `include_bytes!` or `include!`, often from outside its crate (`include_str!("../../docs/schema.md")`).
+  cigen reads each such source and adds the files it compiles in that the job doesn't hash already, so a job whose
+  inputs are the crate's folder reruns when one of them changes, and no `inputs` list goes stale as code starts or stops
+  including a file. It reads a literal path (a plain or raw string) from the source file's directory, and
+  `concat!(env!("CARGO_MANIFEST_DIR"), "/…")` from the nearest `Cargo.toml` above it. A path that leaves the project
+  makes the job always run; a file git doesn't track adds nothing (the build would fail on it), and any other argument
+  (`concat!(env!("OUT_DIR"), …)`, a macro of your own) isn't read, nor is a macro in a comment or a string. A file a
+  source compiles in that the job's excludes cover still counts, as every derived input does. `cigen explain` names each
+  one as "compiled in by" its source.
 - **Toolchain pins** in the project root: `rust-toolchain.toml`, `rust-toolchain`, `.ruby-version`, `.node-version`,
   `.nvmrc`, `.python-version`, `.go-version`, `.java-version`, `.terraform-version`, `.tool-versions`, `mise.toml`,
   `.mise.toml`, and `package.json`'s `packageManager`.

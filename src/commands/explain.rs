@@ -126,8 +126,13 @@ fn render(job: &JobHash, missing: &[MissingLockfile]) -> String {
         }
     };
     for file in &job.derived.files {
+        let by = file
+            .by
+            .as_ref()
+            .map(|source| format!(" by {source}"))
+            .unwrap_or_default();
         out.push_str(&format!(
-            "  {} ({}{})\n",
+            "  {} ({}{by}{})\n",
             file.path,
             file.reason,
             kept(&file.path)

@@ -28,6 +28,7 @@
 
 mod canonical;
 mod commands;
+pub mod compiled_in;
 pub mod families;
 mod images;
 mod named;
