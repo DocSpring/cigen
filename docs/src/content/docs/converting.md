@@ -212,6 +212,11 @@ skipped in the checks list, and the gate passes for it.
 Merge the old workflows' required checks into the gate before you delete them: a required check that no workflow reports
 any more blocks every pull request.
 
+Drop the old gate job as well, if the project has one: a job that `needs` every job and checks their results
+(`re-actors/alls-green` over `toJSON(needs)`) always runs, and the planner runs every job a running job needs, so with it
+nothing skips. `cigen validate` warns about it (`needs_force_runs`) (unreleased, on main)
+([skipping](/docs/skipping/#jobs-that-make-planned-jobs-run)).
+
 ## Pitfalls
 
 These come from converting real projects' CI.

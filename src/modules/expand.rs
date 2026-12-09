@@ -134,6 +134,14 @@ pub fn expand_jobs(config: &mut CigenConfig, provider: &str, project_root: &Path
                 services: added,
                 github_job,
             } = expand_for(module.as_ref(), provider, job).with_context(|| context(&id, &name))?;
+            debug_assert_eq!(
+                shell_steps(&steps_after),
+                (super::spec(&name)?.ends_with_shell.iter())
+                    .filter(|(at, _)| *at == provider)
+                    .map(|(_, step)| *step)
+                    .collect::<Vec<_>>(),
+                "module `{name}`'s `ends_with_shell` for {provider}"
+            );
             let place = places.get(name.as_str()).copied();
             placed.entry(place).or_default().extend(steps_before);
             after.splice(0..0, steps_after);
@@ -148,16 +156,20 @@ pub fn expand_jobs(config: &mut CigenConfig, provider: &str, project_root: &Path
             steps.extend(added);
         };
         add(&mut steps, placed.remove(&None).unwrap_or_default());
+        let mut placed_steps = BTreeSet::new();
         for (index, step) in own.into_iter().enumerate() {
             match step {
                 Step::Modules { .. } => {
-                    add(&mut steps, placed.remove(&Some(index)).unwrap_or_default())
+                    let added = placed.remove(&Some(index)).unwrap_or_default();
+                    placed_steps.extend(steps.len()..steps.len() + added.len());
+                    add(&mut steps, added)
                 }
                 step => steps.push(step),
             }
         }
         add(&mut steps, after);
         job.module_steps = module_steps;
+        job.placed_module_steps = placed_steps;
         job.steps = steps;
         job.modules_digest = Some(digest);
         for (name, added, github_job) in services {
@@ -175,15 +187,23 @@ fn add_github_keys(job: &mut Job, keys: serde_yaml::Mapping) -> Result<()> {
     if keys.is_empty() {
         return Ok(());
     }
-    let github = job.github.get_or_insert_with(Default::default);
     for (key, value) in keys {
-        if github.contains_key(&key) {
+        if job
+            .github
+            .as_ref()
+            .is_some_and(|github| github.contains_key(&key))
+        {
             bail!(
                 "the module sets the GitHub job's `{}`, and the job already sets it; remove it from the job's `github:`",
                 key.as_str().unwrap_or("?")
             );
         }
-        github.insert(key, value);
+        if let Some(name) = key.as_str() {
+            job.module_github_keys.insert(name.to_string());
+        }
+        job.github
+            .get_or_insert_with(Default::default)
+            .insert(key, value);
     }
     Ok(())
 }
@@ -255,3 +275,13 @@ fn digest(entries: &[(String, String)]) -> String {
 
 #[cfg(test)]
 mod tests;
+
+/// The names of the `run:` steps among `steps`, which run in the job's shell.
+fn shell_steps(steps: &[Step]) -> Vec<&str> {
+    (steps.iter())
+        .filter_map(|step| match step {
+            Step::Run(run) => Some(run.name.as_deref().unwrap_or_default()),
+            _ => None,
+        })
+        .collect()
+}

@@ -117,9 +117,11 @@ pub(super) fn check_words(
         if RUNNER_VARIABLES.contains(&name) || RUNNER_VARIABLES.contains(&value) {
             return Err((Why::RunnerVariable, at));
         }
-        // GitHub's old workflow commands (`::add-path::`, `::set-env::`) change later steps the
-        // way `$GITHUB_PATH` and `$GITHUB_ENV` do, where a runner still allows them.
-        if text.contains("::add-path::") || text.contains("::set-env::") {
+        // GitHub's old workflow commands (`::add-path::`, `::set-env name=X::`) change later
+        // steps the way `$GITHUB_PATH` and `$GITHUB_ENV` do, where a runner still allows them;
+        // the runner reads their names in any letter case (#532).
+        let lower = text.to_ascii_lowercase();
+        if lower.contains("::add-path") || lower.contains("::set-env") {
             return Err((Why::WorkflowCommand, at));
         }
         if STARTUP_VARIABLES.contains(&name) || STARTUP_VARIABLES.contains(&value) {
@@ -133,7 +135,9 @@ pub(super) fn check_words(
 }
 
 /// Refuses `set` with an option beyond errexit and its kin (`-T`, `-o functrace`, `-k`):
-/// those change how later commands run.
+/// those change how later commands run. The words after `--` set the positional parameters
+/// (`set -- tests/*.rs`, #553), which are data, as an assignment's value is: `$1` and `$@` are
+/// values cigen doesn't see wherever they stand later. Only one that expands is refused.
 pub(super) fn check_set(args: &[Word], at: usize) -> Result<(), Refusal> {
     let mut words = args.iter();
     while let Some(word) = words.next() {
@@ -141,6 +145,12 @@ pub(super) fn check_set(args: &[Word], at: usize) -> Result<(), Refusal> {
             return Err((Why::SetExpansion, at));
         }
         let text = word.text.as_str();
+        if text == "--" && word.literal {
+            if words.any(|word| word.expands) {
+                return Err((Why::SetExpansion, at));
+            }
+            return Ok(());
+        }
         if text == "-o" || text == "+o" {
             match words.next() {
                 Some(option) if SET_OPTIONS.contains(&option.text.as_str()) => continue,

@@ -9,6 +9,8 @@ extend-ignore-re = ["ANDed", "\\b[0-9a-f]{16,}\\b"]
 [default.extend-words]
 # Node's LTS codename for 22.x.
 Jod = "Jod"
+# `re-actors/alls-green`, the GitHub action a required gate job runs.
+alls = "alls"
 # Possessives in test names (`the_repositorys_hooks_dont_run`), where `'s` can't go.
 repositorys = "repositorys"
 branchs = "branchs"

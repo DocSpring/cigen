@@ -12,6 +12,9 @@
 //! - A glob that matches a directory matches every file under it.
 //!
 //! In a git repository only tracked files count (`git ls-files` with `:(glob)` pathspec magic).
+//! Git lists nothing inside a submodule or through a tracked symbolic link: a glob that could
+//! reach inside a submodule lists its gitlink ([`gitlinks`]), and one that could reach through a
+//! link to a directory lists the files there it matches ([`through_links`]).
 //! Outside one, the same rules are applied to the files on disk. Matching too little is a false
 //! skip, so both paths are tested against each other (`tests/glob_inputs.rs`).
 
@@ -21,6 +24,7 @@ mod checks;
 mod disk;
 mod gitlinks;
 mod snapshot;
+mod through_links;
 
 pub use case::CaseCheck;
 pub use checks::{
@@ -42,34 +46,70 @@ use std::path::{Path, PathBuf};
 
 /// The files under `base_dir` that `pattern` matches, relative to `base_dir` and sorted.
 pub fn list_files(base_dir: &Path, pattern: &str) -> Result<Vec<PathBuf>> {
-    list(base_dir, pattern, None)
+    Ok(list(base_dir, pattern, None, None)?.files)
 }
 
-/// What hashing `pattern` reads: [`list_files`], and every submodule the pattern could match a
-/// path inside, by its gitlink, which hashes by the commit it's pinned to ([`gitlinks`]). A
-/// pattern the user wrote: its case is checked with the job's other patterns ([`CaseCheck`]).
+/// What a pattern lists for hashing: its files (and submodules), and the links to directories
+/// whose text counts with them ([`through_links::Through::links`], #539).
+#[derive(Debug, Default)]
+pub struct Listed {
+    pub files: Vec<PathBuf>,
+    /// Each link's `/`-separated path and its text
+    pub links: Vec<(String, String)>,
+}
+
+/// What hashing `pattern` reads: [`list_files`], the files it matches through tracked links to
+/// directories ([`through_links`]), and every submodule the pattern could match a path inside,
+/// by its gitlink, which hashes by the commit it's pinned to ([`gitlinks`]). A pattern the user
+/// wrote: its case is checked with the job's other patterns ([`CaseCheck`]).
 pub fn list_inputs(base_dir: &Path, pattern: &str) -> Result<Vec<PathBuf>> {
-    list(base_dir, pattern, Some(gitlinks::reaches_inside))
+    Ok(list_inputs_with_links(base_dir, pattern)?.files)
+}
+
+/// [`list_inputs`], with the links whose text hashing counts.
+pub fn list_inputs_with_links(base_dir: &Path, pattern: &str) -> Result<Listed> {
+    let reaches: Option<gitlinks::Reaches> = Some(gitlinks::reaches_inside);
+    list(base_dir, pattern, reaches, reaches)
 }
 
 /// What hashing a pattern cigen adds itself reads (`**/package.json`, a module's lockfile):
 /// [`list_files`], and each submodule its literal leading segments reach inside
 /// ([`gitlinks`]), so a pattern that could match anywhere doesn't count every submodule's pin.
 pub fn list_derived(base_dir: &Path, pattern: &str) -> Result<Vec<PathBuf>> {
-    list(base_dir, pattern, Some(gitlinks::reaches_literally))
+    Ok(list_derived_with_links(base_dir, pattern)?.files)
 }
 
-/// `reaches` says which submodules the pattern counts by their pins: `None` for none.
+/// [`list_derived`], with the links whose text hashing counts.
+pub fn list_derived_with_links(base_dir: &Path, pattern: &str) -> Result<Listed> {
+    let reaches: Option<gitlinks::Reaches> = Some(gitlinks::reaches_literally);
+    list(base_dir, pattern, reaches, reaches)
+}
+
+/// `pins` says which submodules the pattern counts by their pins, and `links` which tracked
+/// links to directories it's matched through: `None` for none.
 fn list(
     base_dir: &Path,
     pattern: &str,
-    reaches: Option<gitlinks::Reaches>,
-) -> Result<Vec<PathBuf>> {
+    pins: Option<gitlinks::Reaches>,
+    links: Option<gitlinks::Reaches>,
+) -> Result<Listed> {
     let globs = globs(pattern)?;
+    let mut texts = Vec::new();
     let mut files = match tracked_files(base_dir, pattern, &globs, false)? {
         Some(mut files) => {
-            if let Some(reaches) = reaches {
-                files.extend(gitlinks::reached(base_dir, &globs, reaches)?);
+            if pins.is_some() || links.is_some() {
+                let entries = gitlinks::entries(base_dir)?;
+                if let Some(reaches) = links {
+                    let matcher = disk::matcher(pattern, &globs, false)?;
+                    let through = through_links::reached(
+                        base_dir, &globs, &matcher, reaches, &entries, &files,
+                    )?;
+                    files.extend(through.files);
+                    texts = through.links;
+                }
+                if let Some(reaches) = pins {
+                    files.extend(gitlinks::reached(&entries, &globs, reaches));
+                }
             }
             files
         }
@@ -81,7 +121,10 @@ fn list(
     files.sort();
     files.dedup();
     check_matched(pattern, &files)?;
-    Ok(files)
+    Ok(Listed {
+        files,
+        links: texts,
+    })
 }
 
 /// A matcher for the `/`-separated paths `pattern` matches when case is ignored, for advice

@@ -35,9 +35,13 @@ pub(super) fn render(planning: &Planning, context: &Context) -> Result<Mapping> 
             steps.push(Value::Mapping(lookup_step(planning, name)));
         }
     }
+    steps.extend(super::queue::plan_steps(context));
     steps.push(Value::Mapping(decide_step(planning, context)));
 
     let mut outputs = Mapping::new();
+    for (name, value) in super::queue::plan_outputs(planning, context) {
+        outputs.insert(Value::String(name), Value::String(value));
+    }
     for name in planning.planned.keys() {
         outputs.insert(
             Value::String(format!("plan_{name}")),
@@ -84,11 +88,12 @@ pub(super) fn render(planning: &Planning, context: &Context) -> Result<Mapping> 
         "runs-on".into(),
         context.planner_runs_on(planning.workflow()),
     );
-    if let Some(store) = &context.pass_store {
-        job.insert(
-            "permissions".into(),
-            store_permissions(planning, true, store.uses_oidc()),
-        );
+    let store = context
+        .pass_store
+        .as_ref()
+        .map(|store| store_permissions(planning, true, store.uses_oidc()));
+    if let Some(permissions) = super::queue::permissions(context, store) {
+        job.insert("permissions".into(), permissions);
     }
     if let Some(install) = planning.install_job {
         job.insert("needs".into(), Value::Sequence(vec![install.into()]));
@@ -200,6 +205,7 @@ fn decide_step(planning: &Planning, context: &Context) -> Mapping {
     if let Some(store) = &context.pass_store {
         args.push(store.args());
     }
+    args.extend(super::queue::decide_args(context));
     for name in planning.planned.keys() {
         args.push(format!("--github-job {name}"));
         if context.pass_store.is_some() {

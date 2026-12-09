@@ -42,13 +42,16 @@ pub struct Lookups {
     pub force: bool,
     /// Whether a `schedule` trigger started the run
     pub scheduled: bool,
+    /// The planned jobs the merge group that tested this commit recorded with the hash the
+    /// planner computed (`queue.rs`), each with that group's run id
+    pub queued: BTreeMap<String, String>,
 }
 
 pub fn decide(lookups: &Lookups) -> BTreeMap<String, Decision> {
     let mut plan: BTreeMap<String, Decision> = lookups
         .planned
         .iter()
-        .map(|(job, hit)| (job.clone(), first_decision(lookups, hit)))
+        .map(|(job, hit)| (job.clone(), first_decision(lookups, job, hit)))
         .collect();
     // A job runs if any job that needs it runs. Repeat until nothing changes: each pass can only
     // turn skips into runs, so it ends.
@@ -164,7 +167,7 @@ fn with_after_reasons(
     plan
 }
 
-fn first_decision(lookups: &Lookups, hit: &str) -> Decision {
+fn first_decision(lookups: &Lookups, job: &str, hit: &str) -> Decision {
     let run = |reason: &str| Decision {
         skip: false,
         reason: reason.to_string(),
@@ -180,6 +183,13 @@ fn first_decision(lookups: &Lookups, hit: &str) -> Decision {
             "true" => Decision {
                 skip: true,
                 reason: "passed before with this hash".into(),
+            },
+            _ if lookups.queued.contains_key(job) => Decision {
+                skip: true,
+                reason: format!(
+                    "passed with this hash in the merge group that tested this commit (run {})",
+                    lookups.queued[job]
+                ),
             },
             "false" => run("no pass for this hash"),
             // A lookup-only restore leaves it unset on a miss, and `continue-on-error` leaves it

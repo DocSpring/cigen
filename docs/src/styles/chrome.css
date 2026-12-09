@@ -137,7 +137,8 @@
     gap: var(--space-md);
   }
 
-  .nav__links a:not(:first-child) {
+  /* Docs and GitHub stay: in-app browsers (X, Instagram) cover the footer with their own toolbar. */
+  .nav__links a:not(:first-child, .nav__github) {
     display: none;
   }
 

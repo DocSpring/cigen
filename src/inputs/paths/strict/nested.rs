@@ -48,6 +48,7 @@ impl Parser<'_> {
             rules: self.rules,
             written: std::mem::take(&mut self.written),
             carried: std::mem::take(&mut self.carried),
+            vouched: self.vouched,
             restored: self.restored,
             outside: std::mem::take(&mut self.outside),
             listed: std::mem::take(&mut self.listed),

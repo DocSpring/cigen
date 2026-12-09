@@ -23,11 +23,13 @@ mod nested;
 mod path_var;
 mod patterns;
 mod programs;
+mod refusals;
 mod restored;
 mod subshell;
 mod system;
 mod targets;
 mod unwrap;
+mod vouched;
 mod why;
 mod windows;
 mod wrapped;
@@ -43,9 +45,15 @@ use super::moves::{
 use lex::{Kind, Token};
 
 pub(in crate::inputs) use env_files::mentions as mentions_env_file;
-pub(crate) use hints::refusal_hint;
 pub(in crate::inputs) use lex::numbers_replaced;
+pub(in crate::inputs) use refusals::after_vouched_write;
+pub(crate) use refusals::{after_vouched, refusal_hint};
 pub(in crate::inputs) use restored::restored_prefix;
+pub(in crate::inputs) use vouched::{changes_later_steps, writes_settings};
+
+/// The variable that turns GitHub's old workflow commands (`::set-env`, `::add-path`) back on, so
+/// any step's output can change later steps' `PATH` and environment (#532).
+pub(in crate::inputs) const UNSECURE_COMMANDS: &str = "ACTIONS_ALLOW_UNSECURE_COMMANDS";
 pub(in crate::inputs) use wrappers::exported_safe as wrapper_safe;
 
 /// What the steps read so far left for the ones after them: the names of files they wrote,
@@ -64,6 +72,15 @@ pub(in crate::inputs) struct Carried {
     /// The globs a `compgen -G` in the step lists, top-level or in a substitution: the step
     /// walk takes them as the step's inputs (`steps::text`).
     pub listed: Vec<String>,
+    /// A vouched step before this one couldn't be read (`vouched`): what it wrote outside the
+    /// project is unknown, so every path outside it counts as one an earlier step wrote.
+    pub unknown: bool,
+    /// That step may have written project files too: later steps are refused as after it
+    /// (`AfterVouchedWrite`), not after an unnamed write.
+    pub vouched_write: bool,
+    /// That step also named a file that sets later steps' environment (`$GITHUB_ENV`): every
+    /// later step is refused, since cigen can't tell what runs in it.
+    pub unknown_env: bool,
     /// A file an earlier step named mentions `$GITHUB_PATH`, `$GITHUB_ENV` or `$BASH_ENV`: a
     /// script it ran may have changed later steps' `PATH` or environment where cigen can't read
     /// it, so every later step reads as after an unseen write (#523).
@@ -172,6 +189,9 @@ fn read(
     rules: &Rules,
     outside: &mut Carried,
 ) -> Result<Vec<Move>, Refusal> {
+    if outside.unknown_env {
+        return Err((Why::AfterVouchedEnv, 0));
+    }
     let tokens = lex::tokens(text, windows)?;
     if windows {
         windows::single_plain_command(&tokens)?;
@@ -185,10 +205,12 @@ fn read(
         rules,
         written: Vec::new(),
         carried: outside.names.clone(),
+        vouched: outside.unknown,
         restored: &outside.restored,
         outside: Vec::new(),
         listed: Vec::new(),
-        unseen_write: (outside.unnamed.then_some(Why::AfterUnnamedStep))
+        unseen_write: (outside.vouched_write.then_some(Why::AfterVouchedWrite))
+            .or(outside.unnamed.then_some(Why::AfterUnnamedStep))
             .or(outside.env_file.then_some(Why::AfterScriptEnv)),
         unnamed_write: false,
         hooks: outside.hooks,
@@ -227,6 +249,9 @@ struct Parser<'a> {
     written: Vec<String>,
     /// Files earlier steps of the job wrote outside the project, by name (`carried`)
     carried: Vec<String>,
+    /// A vouched step before this one couldn't be read: any path outside the project may be one it
+    /// wrote (`vouched`)
+    vouched: bool,
     /// Temporary directories a cache or an artifact restored into (`restored`)
     restored: &'a [String],
     /// Files this step writes outside the project, by name, for the steps after it (`carried`)

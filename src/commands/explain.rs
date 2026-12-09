@@ -1,6 +1,6 @@
 //! `cigen explain <job>`: what a job's hash covers, and the hash itself.
 
-use super::hash::{job_hash, lockfile_notes};
+use super::hash::{forced_note, job_hash, lockfile_notes};
 use super::pipeline_args::PipelineValueArgs;
 use super::report::{OutputFormat, print_json};
 use anyhow::Result;
@@ -8,6 +8,8 @@ use cigen::hashing::{JobHash, PatternFiles};
 use cigen::modules::lockfile_note::MissingLockfile;
 use clap::Args;
 use std::path::PathBuf;
+
+mod vouched;
 
 #[derive(Debug, Args)]
 pub struct ExplainArgs {
@@ -46,13 +48,19 @@ pub fn explain_command(args: ExplainArgs) -> Result<()> {
         &args.pipeline.parse()?,
     )?;
     let missing = lockfile_notes(&args.base_dir, args.config.as_deref(), &args.job)?;
+    let forced_by = super::hash::forced_by(&args.base_dir, args.config.as_deref(), &args.job)?;
     match args.format {
         OutputFormat::Json => print_json(&Explained {
             job: &explained,
             lockfile_notes: missing.iter().map(MissingLockfile::note).collect(),
+            forced_by: &forced_by,
         }),
         OutputFormat::Text => {
-            print!("{}", render(&explained, &missing));
+            print!(
+                "{}{}",
+                render(&explained, &missing),
+                forced_note(&explained.job, &forced_by)
+            );
             Ok(())
         }
     }
@@ -66,6 +74,10 @@ struct Explained<'a> {
     /// A lockfile the job's modules would read is missing (`cigen::modules::lockfile_note`)
     #[serde(skip_serializing_if = "Vec::is_empty")]
     lockfile_notes: Vec<String>,
+    /// Jobs that always run and `need` this planned one, taking nothing from it, so it runs on
+    /// every commit (`cigen::planning::forced_needs`)
+    #[serde(skip_serializing_if = "<[String]>::is_empty")]
+    forced_by: &'a [String],
 }
 
 fn render(job: &JobHash, missing: &[MissingLockfile]) -> String {
@@ -128,6 +140,7 @@ fn render(job: &JobHash, missing: &[MissingLockfile]) -> String {
             files: derived.files.clone(),
             submodules: derived.submodules.clone(),
             excluded: Vec::new(),
+            links: Vec::new(),
         };
         push_pattern(
             &mut out,
@@ -175,6 +188,8 @@ fn render(job: &JobHash, missing: &[MissingLockfile]) -> String {
             ));
         }
     }
+
+    vouched::push(&mut out, &derived.vouched);
 
     if job.needs.iter().any(|need| !need.after) {
         out.push_str("\nNeeds (each job's own hash):\n");
@@ -283,5 +298,10 @@ fn push_pattern(
             "{indent}  submodule {} at {}\n",
             submodule.path, submodule.pin
         ));
+    }
+    // A link to a directory counts by its text too (#539): one the files were found through,
+    // or one that leaves the repository, whose files cigen can't see.
+    for link in &pattern.links {
+        out.push_str(&format!("{indent}  link {link}\n"));
     }
 }

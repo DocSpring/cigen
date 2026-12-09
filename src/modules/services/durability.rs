@@ -5,8 +5,8 @@
 //! - **CircleCI** sets a secondary image's `command`. The Postgres and MySQL images' entrypoints
 //!   (official and `cimg`) pass a command that starts with a flag to the server, so theirs is the
 //!   flags alone. `cimg/redis` has no entrypoint, so Redis's starts with `redis-server`.
-//! - **GitHub Actions** service containers take no command, only `docker create` options, and
-//!   `--entrypoint` can't add arguments. Postgres reads no server settings from its environment
+//! - **GitHub Actions**: this was built when GitHub service containers took no command (#534 now
+//!   passes one through; moving to it is #541). Postgres reads no server settings from its environment
 //!   (`POSTGRES_INITDB_ARGS` reaches `initdb`, whose `--set` only Postgres 16 and later have),
 //!   and MySQL and Redis read none at all. All three change these settings at run time, so the
 //!   health check, which runs inside the container and which GitHub waits for before the job's
