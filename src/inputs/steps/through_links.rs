@@ -51,7 +51,7 @@ impl Walk<'_> {
 /// The links one entry of `Carried::made` leaves, as lowercased project paths, read from each
 /// directory in `dirs`. A copy leaves one where each source lands when that source is a link
 /// (one in `links`, the job's, or one the checkout has; a failed question counts as one), or
-/// one for each of the job's links under a source folder (`cp -a dir out`).
+/// one for each link, the job's or the checkout's, under a source folder (`cp -a dir out`).
 fn made_by(
     root: &Path,
     dirs: &BTreeSet<String>,
@@ -79,7 +79,14 @@ fn made_by(
                             }
                         })
                         .collect();
-                    if crate::tree::is_link(root, Path::new(&source)).unwrap_or(true) {
+                    // The checkout's links, the source or under it (#587 review); a failed
+                    // question counts as the source being one.
+                    let source_path = Path::new(&source);
+                    match crate::tree::links_under(root, source_path) {
+                        Ok(found) => under.extend(found),
+                        Err(_) => under.push(String::new()),
+                    }
+                    if crate::tree::is_link(root, source_path).unwrap_or(true) {
                         under.push(String::new());
                     }
                     if under.is_empty() {

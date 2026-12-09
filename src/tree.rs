@@ -22,6 +22,7 @@ mod blobs;
 mod entry;
 mod fetch;
 mod index;
+mod links;
 mod listed;
 mod objects;
 mod prefetch;
@@ -30,6 +31,7 @@ mod through;
 mod under;
 
 use entry::{read_entry, submodule};
+pub use links::links_under;
 pub use prefetch::{prefetch, prefetch_links};
 pub use reads::{
     exists, is_dir, is_file, is_link, left_out_attributes, link_text, need_blobs, read,

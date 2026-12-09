@@ -519,7 +519,7 @@ file an inline `python -c` or `awk` program opens), list it.
   job: a path through it (`ln -s ../.. a/up && echo x >> a/up/../../.bashrc`, in that step or a later one) makes the
   job always run, since the system follows the link where cigen can't. So does a path through a copy, move or hard link
   of a link (`cp -P`, `cp -a`, `mv`, `rsync -a`, `ln`), the checkout's or the job's, or through a copy of a folder that
-  holds one of the job's (unreleased, on main). Links are matched in any case, as a macOS or Windows disk reads them.
+  holds one (unreleased, on main). Links are matched in any case, as a macOS or Windows disk reads them.
   The exceptions are anything but a dotfile in or under `/tmp` or `$RUNNER_TEMP` (`/tmp/junit.xml`,
   `cp coverage.xml /tmp/artifacts/`, `tar -C /tmp -x`) and a log or
   report (the extensions above) directly in the home directory (`~/test.log`). On CircleCI, a `persist_to_workspace`

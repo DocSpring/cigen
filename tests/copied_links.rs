@@ -88,3 +88,29 @@ fn a_copy_of_a_folder_without_links_adds_none() {
     let explained = explained(&fixture("", "", &steps));
     assert!(!explained.contains("symbolic link"), "{explained}");
 }
+
+/// A folder holding a link the checkout has, copied or moved, holds a copy of the link (#587
+/// review): `tools/sub/up -> ../..`, then `cp -a tools/sub x`, makes `x/up`.
+#[test]
+fn a_copy_of_a_folder_holding_a_checked_out_link_always_runs() {
+    for (copy, write) in [
+        ("cp -a tools/sub x", "echo hi > x/up/q.log"),
+        ("cp -r tools/sub x", "echo hi > x/up/q.log"),
+        ("cp -R tools/sub/. x", "echo hi > x/up/q.log"),
+        ("mv tools/sub x", "echo hi > x/up/q.log"),
+        ("rsync -a tools/sub/ x/", "echo hi > x/up/q.log"),
+        ("rsync -a tools/sub x/", "echo hi > x/sub/up/q.log"),
+        ("cp -a tools x", "echo hi > x/sub/up/q.log"),
+    ] {
+        let steps = format!(
+            "{}{}",
+            step(&format!("'{copy}'")),
+            step(&format!("'{write}'"))
+        );
+        let repo = fixture("", "", &steps);
+        std::os::unix::fs::symlink("../..", repo.path().join("tools/sub/up")).unwrap();
+        repo.commit("a link up");
+        let explained = explained(&repo);
+        assert!(explained.contains(RUNS), "{copy}: {explained}");
+    }
+}
