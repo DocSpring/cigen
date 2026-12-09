@@ -30,7 +30,19 @@ pub fn trace_command(args: TraceArgs) -> Result<()> {
              only the job that finished last"
         );
     }
-    let trace = cigen::trace::chrome_trace(&read.run, &read.jobs, &read.needs);
+    for warning in &read.warnings {
+        eprintln!("warning: {warning}");
+    }
+    if read.run.in_progress {
+        eprintln!(
+            "warning: the run is still in progress: jobs and steps still running end where it was read"
+        );
+    }
+    let path = cigen::trace::critical_path(&read.jobs, &read.needs);
+    for warning in &path.warnings {
+        eprintln!("warning: {warning}");
+    }
+    let trace = cigen::trace::chrome_trace_on(&read.run, &read.jobs, &path.jobs);
     let text = serde_json::to_string(&trace).expect("a trace serializes");
     match &args.output {
         Some(path) => {

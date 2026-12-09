@@ -21,6 +21,8 @@ fn run() -> Run {
     Run {
         title: "CI #7".into(),
         created: 0,
+        in_progress: false,
+        now: 100 * S,
     }
 }
 
@@ -45,14 +47,14 @@ fn the_critical_path_follows_the_need_that_finished_last() {
     let jobs = jobs();
     // deploy waited for lint (45), not the slower test shard (40).
     assert_eq!(
-        names(&jobs, &critical_path(&jobs, &needs)),
+        names(&jobs, &critical_path(&jobs, &needs).jobs),
         ["lint", "deploy"]
     );
     let mut slow_tests = jobs.clone();
     slow_tests[3].completed = Some(44 * S);
     slow_tests[1].completed = Some(20 * S);
     assert_eq!(
-        names(&slow_tests, &critical_path(&slow_tests, &needs)),
+        names(&slow_tests, &critical_path(&slow_tests, &needs).jobs),
         ["build", "Tests (2)", "deploy"]
     );
 }
@@ -61,10 +63,10 @@ fn the_critical_path_follows_the_need_that_finished_last() {
 fn without_the_workflow_the_path_is_the_last_job() {
     let jobs = jobs();
     assert_eq!(
-        names(&jobs, &critical_path(&jobs, &Needs::default())),
+        names(&jobs, &critical_path(&jobs, &Needs::default()).jobs),
         ["deploy"]
     );
-    assert!(critical_path(&[], &Needs::default()).is_empty());
+    assert!(critical_path(&[], &Needs::default()).jobs.is_empty());
 }
 
 #[test]
@@ -78,10 +80,17 @@ fn names_map_to_jobs_by_name_matrix_values_and_reusable_callers() {
     assert_eq!(needs.id_of("b (linux, 1)"), Some("b"));
     assert_eq!(needs.id_of("b / upload"), Some("b"));
     assert_eq!(needs.id_of("c"), Some("c"));
-    assert_eq!(needs.id_of("whatever"), None);
+    // `c`'s name is an expression: any shown name matches it when nothing else does.
+    assert_eq!(needs.id_of("linux"), Some("c"));
     assert_eq!(needs.of("b (x)"), ["a"]);
     assert_eq!(needs.of("c"), ["a", "b"]);
-    assert!(needs.of("nothing").is_empty());
+    assert_eq!(
+        needs.of("nothing"),
+        ["a", "b"],
+        "the expression name matches anything"
+    );
+    let plain = workflow_needs("jobs:\n  a:\n    needs: b\n  b: {}\n").unwrap();
+    assert!(plain.of("nothing").is_empty());
 }
 
 #[test]
@@ -143,4 +152,104 @@ fn each_job_has_a_track_with_its_wait_its_span_and_its_steps() {
         "build isn't on the path"
     );
     assert_eq!(trace["displayTimeUnit"], "ms");
+}
+
+/// #511's review: a job named with an expression (`Test ${{ matrix.os }}`) still joins the path.
+#[test]
+fn a_name_with_an_expression_matches_as_a_pattern() {
+    let needs = workflow_needs(
+        "jobs:\n  build:\n    runs-on: x\n  test:\n    name: Test ${{ matrix.os }} on ${{ matrix.node }}\n    needs: build\n  deploy:\n    needs: test\n",
+    )
+    .unwrap();
+    assert_eq!(needs.id_of("Test linux on 22"), Some("test"));
+    assert_eq!(needs.id_of("Test linux"), None);
+    assert_eq!(needs.id_of("Build linux on 22"), None);
+    let jobs = vec![
+        job("build", 0, Some(1), 10, "success"),
+        job("Test a on 1", 10, Some(11), 20, "success"),
+        job("Test b on 1", 10, Some(11), 30, "success"),
+        job("deploy", 30, Some(31), 40, "success"),
+    ];
+    let path = critical_path(&jobs, &needs);
+    assert_eq!(names(&jobs, &path.jobs), ["build", "Test b on 1", "deploy"]);
+    assert!(path.warnings.is_empty(), "{:?}", path.warnings);
+}
+
+/// Two expression names that could both be the shown one match neither; the path says it stopped.
+#[test]
+fn a_path_that_stops_at_an_unmatched_need_says_so() {
+    let needs = workflow_needs(
+        "jobs:\n  a:\n    name: Test ${{ matrix.os }}\n  b:\n    name: Test ${{ matrix.node }}\n  deploy:\n    needs: [a, b]\n",
+    )
+    .unwrap();
+    assert_eq!(needs.id_of("Test x"), None);
+    let jobs = vec![
+        job("Test x", 0, Some(1), 10, "success"),
+        job("deploy", 10, Some(11), 20, "success"),
+    ];
+    let path = critical_path(&jobs, &needs);
+    assert_eq!(names(&jobs, &path.jobs), ["deploy"]);
+    assert_eq!(path.warnings.len(), 2, "{:?}", path.warnings);
+    assert!(
+        path.warnings[0].contains("`deploy` needs `a`"),
+        "{:?}",
+        path.warnings
+    );
+}
+
+/// Clock skew and steps outside their job: every span has a length of zero or more, and steps
+/// nest inside their job. A job still running ends when the run was read.
+#[test]
+fn spans_never_run_backwards_or_outside_their_job() {
+    let mut skewed = job("skew", 0, Some(10), 9, "success");
+    skewed.steps = vec![Step {
+        name: "outside".into(),
+        started: Some(5 * S),
+        completed: Some(20 * S),
+        conclusion: "success".into(),
+    }];
+    let mut running = job("running", 0, Some(10), 0, "");
+    running.completed = None;
+    running.steps = vec![Step {
+        name: "still going".into(),
+        started: Some(15 * S),
+        completed: None,
+        conclusion: String::new(),
+    }];
+    let mut run = run();
+    run.in_progress = true;
+    let jobs = [skewed, running];
+    let trace = chrome_trace(&run, &jobs, &Needs::default());
+    let events = trace["traceEvents"].as_array().unwrap();
+    let find = |name: &str| {
+        events
+            .iter()
+            .find(|event| event["name"] == name && event["ph"] == "X")
+            .unwrap_or_else(|| panic!("no `{name}`: {trace:#}"))
+    };
+    assert_eq!(find("skew")["dur"].as_i64(), Some(0));
+    let outside = find("outside");
+    assert_eq!(
+        (outside["ts"].as_i64(), outside["dur"].as_i64()),
+        (Some(10 * S), Some(0))
+    );
+    let running = find("running");
+    assert_eq!(
+        (running["ts"].as_i64(), running["dur"].as_i64()),
+        (Some(10 * S), Some(90 * S))
+    );
+    let going = find("still going");
+    assert_eq!(going["dur"].as_i64(), Some(85 * S));
+    assert_eq!(going["args"]["conclusion"], "in progress");
+    assert!(
+        events
+            .iter()
+            .all(|event| event["dur"].as_i64().unwrap_or(0) >= 0),
+        "{trace:#}"
+    );
+    let title = events
+        .iter()
+        .find(|event| event["name"] == "process_name")
+        .unwrap();
+    assert_eq!(title["args"]["name"], "CI #7 (in progress)");
 }

@@ -891,12 +891,16 @@ GH_TOKEN=$(gh auth token) cigen trace <id> --repo <owner>/<repo> > run.json
 | `-o, --output <file>`   | Write the trace there rather than to stdout.                                     |
 
 Each job gets a track, named with its runner: the wait in the queue, then the job, with its steps nested inside it.
-A job that never started (skipped, or cancelled in the queue) is a marker. The first track, `critical path`, repeats
-the jobs the run's end waited for: from the job that finished last, back through the job it `needs` that finished
-last, read from the workflow file at the run's commit. When cigen can't read that file, it says so and the critical
-path is only the last job. It reads public repositories without a token; a private one needs `GH_TOKEN` or
+A job that never started (skipped, or cancelled in the queue) is a marker. Time zero is when the attempt started, and
+a run still going says so in its title, its running jobs and steps ending when it was read. The first track,
+`critical path`, repeats the jobs the run's end waited for: from the job that finished last, back through the job it
+`needs` that finished last, read from the workflow file at the run's commit. A job's `name:` with an expression
+(`Test ${{ matrix.os }}`) matches as a pattern, the expression standing for any text; where two such names could
+both match, or a need matches no job of the run, the path stops there and cigen warns. When cigen can't read that
+file, it says so and the critical path is only the last job. It reads public repositories without a token; a private one needs `GH_TOKEN` or
 `GITHUB_TOKEN`, sent only to `GITHUB_API_URL` (`https://api.github.com` unless set) when that is HTTPS or this machine.
-It doesn't yet show the hashes or plans of a cigen planner's jobs, or read CircleCI.
+When the API lists fewer jobs than it counts, cigen warns, and a redirect (a renamed repository) is an error naming where
+it points. It doesn't yet show the hashes or plans of a cigen planner's jobs, or read CircleCI.
 
 ## Environment
 

@@ -28,6 +28,64 @@ fn job(name: &str, started: i64, completed: i64) -> Value {
     })
 }
 
+/// The answer to `path` with its extra headers: [`answer`]'s, and the review's edge cases (#511).
+fn answer_with_headers(path: &str) -> (u16, String, String) {
+    // Run 44: a rerun still in progress, time zero at its attempt's start (an hour after the run
+    // was created), 150 jobs on two pages with no `total_count`.
+    if path == "/repos/o/r/actions/runs/44" {
+        let run = json!({
+            "name": "CI", "run_number": 8, "run_attempt": 1, "created_at": at(0),
+            "run_started_at": at(3600), "status": "in_progress",
+            "path": ".github/workflows/ci.yml", "head_sha": "abc123",
+        });
+        return (200, run.to_string(), String::new());
+    }
+    if let Some(page) =
+        path.strip_prefix("/repos/o/r/actions/runs/44/attempts/1/jobs?per_page=100&page=")
+    {
+        let range = match page {
+            "1" => 0..100,
+            "2" => 100..150,
+            _ => 0..0,
+        };
+        let listed: Vec<Value> = range.map(|n| job(&format!("j{n}"), 3601, 3700)).collect();
+        return (200, json!({ "jobs": listed }).to_string(), String::new());
+    }
+    // Run 45 counts 5 jobs and lists 2.
+    if path == "/repos/o/r/actions/runs/45" {
+        let run = json!({
+            "name": "CI", "run_number": 9, "run_attempt": 1, "created_at": at(0),
+            "path": ".github/workflows/ci.yml", "head_sha": "abc123",
+        });
+        return (200, run.to_string(), String::new());
+    }
+    if path == "/repos/o/r/actions/runs/45/attempts/1/jobs?per_page=100&page=1" {
+        let listed = vec![job("build", 1, 10), job("test", 12, 30)];
+        return (
+            200,
+            json!({ "total_count": 5, "jobs": listed }).to_string(),
+            String::new(),
+        );
+    }
+    // Run 46 moved: the repository was renamed.
+    if path == "/repos/o/r/actions/runs/46" {
+        let moved = "Location: https://api.example.invalid/repositories/1/actions/runs/46\r\n";
+        return (
+            301,
+            json!({ "message": "Moved Permanently" }).to_string(),
+            moved.to_string(),
+        );
+    }
+    // Run 47: the rate limit for requests without a token is spent.
+    if path == "/repos/o/r/actions/runs/47" {
+        let limit = "x-ratelimit-remaining: 0\r\nx-ratelimit-reset: 1800003600\r\n";
+        let body = json!({ "message": "API rate limit exceeded" }).to_string();
+        return (403, body, limit.to_string());
+    }
+    let (status, body) = answer(path);
+    (status, body, String::new())
+}
+
 /// The answer to `path`: the run, its jobs (101, on two pages), and the workflow file.
 fn answer(path: &str) -> (u16, String) {
     let jobs = "/repos/o/r/actions/runs/42/attempts/2/jobs?per_page=100&page=";
@@ -105,10 +163,10 @@ fn serve() -> (String, Seen) {
                             auth = Some(value.trim().to_string());
                         }
                     }
-                    let (status, body) = answer(&path);
+                    let (status, body, headers) = answer_with_headers(&path);
                     record.lock().unwrap().push((path, auth));
                     let reply = format!(
-                        "HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+                        "HTTP/1.1 {status} X\r\nContent-Type: application/json\r\n{headers}Content-Length: {}\r\n\r\n{body}",
                         body.len()
                     );
                     if stream.write_all(reply.as_bytes()).is_err() {
@@ -231,4 +289,97 @@ fn a_token_is_never_sent_to_plain_http_elsewhere() {
     assert!(!output.status.success());
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(stderr.contains("can't carry the token"), "{stderr}");
+}
+
+fn trace_run(base: &str, run: &str) -> std::process::Output {
+    support::cigen()
+        .args(["trace", run, "--repo", "o/r"])
+        .env("GITHUB_API_URL", base)
+        .env_remove("GH_TOKEN")
+        .env_remove("GITHUB_TOKEN")
+        .output()
+        .unwrap()
+}
+
+/// #511's review: pages are read until a short one, whatever `total_count` says; time zero is
+/// when the attempt started; a run still going says so.
+#[test]
+fn every_page_is_read_from_the_attempts_start_and_a_running_run_says_so() {
+    let (base, _) = serve();
+    let output = trace_run(&base, "44");
+    assert!(output.status.success(), "{output:?}");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("still in progress"), "{stderr}");
+    let trace: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let events = trace["traceEvents"].as_array().unwrap();
+    let jobs: Vec<&Value> = events
+        .iter()
+        .filter(|event| event["cat"] == "job" && event["tid"] != 0)
+        .collect();
+    assert_eq!(jobs.len(), 150);
+    assert!(
+        jobs.iter().all(|job| job["ts"] == 1_000_000),
+        "{:?}",
+        jobs[0]
+    );
+    let process = events
+        .iter()
+        .find(|event| event["name"] == "process_name")
+        .unwrap();
+    assert_eq!(process["args"]["name"], "CI #8 (in progress)");
+}
+
+#[test]
+fn fewer_jobs_than_the_api_counts_is_a_warning() {
+    let (base, _) = serve();
+    let output = trace_run(&base, "45");
+    assert!(output.status.success(), "{output:?}");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("counts 5 jobs") && stderr.contains("listed 2"),
+        "{stderr}"
+    );
+}
+
+#[test]
+fn a_redirect_names_where_it_points_and_isnt_followed() {
+    let (base, seen) = serve();
+    let output = trace_run(&base, "46");
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("301")
+            && stderr.contains("https://api.example.invalid/repositories/1/actions/runs/46")
+            && stderr.contains("doesn't follow redirects"),
+        "{stderr}"
+    );
+    assert_eq!(seen.lock().unwrap().len(), 1);
+}
+
+#[test]
+fn a_spent_rate_limit_without_a_token_says_when_it_resets() {
+    let (base, _) = serve();
+    let output = trace_run(&base, "47");
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("60 an hour")
+            && stderr.contains("2027-01-15T09:00:00Z")
+            && stderr.contains("GH_TOKEN"),
+        "{stderr}"
+    );
+}
+
+#[test]
+fn a_malformed_token_is_refused() {
+    let output = support::cigen()
+        .args(["trace", "42", "--repo", "o/r"])
+        .env("GITHUB_API_URL", "http://127.0.0.1:9")
+        .env("GH_TOKEN", "two words")
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("`GH_TOKEN` is malformed"), "{stderr}");
+    assert!(!stderr.contains("two words"), "{stderr}");
 }

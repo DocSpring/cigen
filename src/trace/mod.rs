@@ -5,17 +5,22 @@
 
 pub mod github;
 mod needs;
+mod run_ref;
 
 pub use needs::{Needs, workflow_needs};
 use serde_json::{Value, json};
 
-/// One run: what the trace's process is called, and when the run was created (time zero).
+/// One run: what the trace's process is called, and its time zero.
 #[derive(Debug, Clone)]
 pub struct Run {
     /// `<workflow> #<number>`, with the attempt when it isn't the first
     pub title: String,
-    /// When the run was created, in microseconds since the Unix epoch
+    /// When the attempt started (time zero), in microseconds since the Unix epoch
     pub created: i64,
+    /// Whether the run was still going when it was read
+    pub in_progress: bool,
+    /// When it was read: where a job or step still running ends
+    pub now: i64,
 }
 
 /// One job of the run, as the provider reports it. Times are microseconds since the Unix epoch.
@@ -52,6 +57,11 @@ const CRITICAL_TRACK: u64 = 0;
 
 /// The trace of `run`'s `jobs`, with the critical path through `needs`.
 pub fn chrome_trace(run: &Run, jobs: &[Job], needs: &Needs) -> Value {
+    chrome_trace_on(run, jobs, &critical_path(jobs, needs).jobs)
+}
+
+/// The trace of `run`'s `jobs`, with `critical` (indexes into `jobs`) as its critical path.
+pub fn chrome_trace_on(run: &Run, jobs: &[Job], critical: &[usize]) -> Value {
     let mut order: Vec<usize> = (0..jobs.len()).collect();
     order.sort_by_key(|&i| {
         (
@@ -59,10 +69,14 @@ pub fn chrome_trace(run: &Run, jobs: &[Job], needs: &Needs) -> Value {
             jobs[i].name.clone(),
         )
     });
-    let critical = critical_path(jobs, needs);
     let at = |time: i64| time - run.created;
+    let title = if run.in_progress {
+        format!("{} (in progress)", run.title)
+    } else {
+        run.title.clone()
+    };
     let mut events = vec![
-        meta("process_name", 0, json!({ "name": run.title })),
+        meta("process_name", 0, json!({ "name": title })),
         meta(
             "thread_name",
             CRITICAL_TRACK,
@@ -86,7 +100,7 @@ pub fn chrome_trace(run: &Run, jobs: &[Job], needs: &Needs) -> Value {
         events.push(meta("thread_sort_index", tid, json!({ "sort_index": tid })));
         let on_path = critical.contains(&i);
         for tid in std::iter::once(tid).chain(on_path.then_some(CRITICAL_TRACK)) {
-            job_events(job, tid, on_path, &at, &mut events);
+            job_events(job, tid, on_path, run.now, &at, &mut events);
         }
     }
     json!({ "traceEvents": events, "displayTimeUnit": "ms" })
@@ -97,6 +111,7 @@ fn job_events(
     job: &Job,
     tid: u64,
     critical: bool,
+    now: i64,
     at: &impl Fn(i64) -> i64,
     events: &mut Vec<Value>,
 ) {
@@ -125,7 +140,8 @@ fn job_events(
             json!({}),
         ));
     }
-    let end = job.completed.unwrap_or(started);
+    // A job still running ends now; clock skew can put its end before its start.
+    let end = job.completed.unwrap_or(now.max(started)).max(started);
     let category = if job.conclusion == "skipped" {
         "skipped"
     } else {
@@ -140,17 +156,24 @@ fn job_events(
         args,
     ));
     for step in &job.steps {
-        let (Some(start), Some(stop)) = (step.started, step.completed) else {
+        let Some(start) = step.started else {
             continue;
         };
-        let args = json!({ "conclusion": step.conclusion });
+        // Inside the job's span, so the steps nest; a step still running ends with the job.
+        let start = start.clamp(started, end);
+        let stop = step.completed.unwrap_or(end).clamp(start, end);
+        let conclusion = if step.completed.is_none() {
+            "in progress"
+        } else {
+            step.conclusion.as_str()
+        };
         events.push(span(
             &step.name,
             "step",
             tid,
             at(start),
-            (stop - start).max(0),
-            args,
+            stop - start,
+            json!({ "conclusion": conclusion }),
         ));
     }
 }
@@ -174,27 +197,56 @@ fn meta(name: &str, tid: u64, args: Value) -> Value {
     json!({ "name": name, "ph": "M", "pid": 0, "tid": tid, "args": args })
 }
 
-/// The jobs (indexes into `jobs`) on the critical path: from the job that finished last, back
-/// through the need that finished last before it, to a job that needs nothing. Without `needs`
-/// it's only the job that finished last.
-pub fn critical_path(jobs: &[Job], needs: &Needs) -> Vec<usize> {
+/// The critical path: its jobs, and why it may stop short.
+#[derive(Debug, Clone, Default)]
+pub struct Path {
+    /// Indexes into the run's jobs, first to last
+    pub jobs: Vec<usize>,
+    /// A job on the path the workflow file doesn't name, or a need no job of the run matches
+    pub warnings: Vec<String>,
+}
+
+/// The critical path: from the job that finished last, back through the need that finished last
+/// before it, to a job that needs nothing. Without `needs` it's only the job that finished last.
+pub fn critical_path(jobs: &[Job], needs: &Needs) -> Path {
     let end = |job: &Job| job.completed.or(job.started).unwrap_or(job.created);
     let Some(mut current) = (0..jobs.len()).max_by_key(|&i| (end(&jobs[i]), jobs[i].name.clone()))
     else {
-        return Vec::new();
+        return Path::default();
     };
-    let mut path = vec![current];
-    while let Some(previous) = needs
-        .of(&jobs[current].name)
-        .iter()
-        .flat_map(|need| (0..jobs.len()).filter(move |&i| needs.is(&jobs[i].name, need)))
-        .filter(|i| !path.contains(i))
-        .max_by_key(|&i| (end(&jobs[i]), jobs[i].name.clone()))
-    {
-        path.push(previous);
+    let mut path = Path {
+        jobs: vec![current],
+        warnings: Vec::new(),
+    };
+    loop {
+        let shown = &jobs[current].name;
+        if !needs.is_empty() && needs.id_of(shown).is_none() {
+            path.warnings.push(format!(
+                "no job in the workflow file matches `{shown}`, so the critical path stops there"
+            ));
+        }
+        let mut previous = None;
+        for need in needs.of(shown) {
+            let matching: Vec<usize> = (0..jobs.len())
+                .filter(|&i| needs.is(&jobs[i].name, need))
+                .collect();
+            if matching.is_empty() {
+                path.warnings.push(format!(
+                    "`{shown}` needs `{need}`, which no job of the run matches, so the critical path may \
+                     stop short"
+                ));
+            }
+            previous = matching
+                .into_iter()
+                .filter(|i| !path.jobs.contains(i))
+                .chain(previous)
+                .max_by_key(|&i| (end(&jobs[i]), jobs[i].name.clone()));
+        }
+        let Some(previous) = previous else { break };
+        path.jobs.push(previous);
         current = previous;
     }
-    path.reverse();
+    path.jobs.reverse();
     path
 }
 
