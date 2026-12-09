@@ -2134,10 +2134,17 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
    (`written::data_file`) directly in the home directory, never a dotfile or a file in a folder of the home directory
    (`~/.bashrc`, `~/.config/**`, `~/.local/bin`, `~/bin`, `~/ws/target`); every other target, one cigen can't name
    included (built from a variable, or a relative path that climbs out of the checkout, `../../../.gitconfig`), is
-   refused. Each name written there is carried into the job's later steps (`strict/carried.rs`,
-   `strict_moves_after`), and so is each file the step wrote in the project, a download's output and a copy's
-   destination included (#500, `strict/carried/across.rs`). A writer whose files cigen can't list (a download named
-   by its URL, a git work-tree command, an extraction, a directory copy, a name it can't see or a token, a copy found
+   refused. A relative target whose `..` climbs above the command's directory (`cp a ../build/app`, `> ../x.log`) is
+   kept by `targets::named` and placed by the step walk (#551): `outside_write` records it with the index of the move
+   its command pushes (`Carried::climbs`; a piped command's and a compound's are moved to the command that stays,
+   `climbs_to`), and `steps/follow.rs` refuses the step when it leaves the project from a place that command runs in.
+   A climb in a function, or in nested text (`sh -c`, `$(…)`) whose moves change directory, is refused where it stands.
+   A symbolic link's text is placed from the link's directory, or from both readings of a destination that may be a
+   directory (`strict/writers/links.rs`); `ln -r` and hard links read theirs from the command's directory. Each name
+   written there is carried into the job's later steps (`strict/carried.rs`, `strict_moves_after`), and so is each file
+   the step wrote in the project, a download's output and a copy's destination included (#500,
+   `strict/carried/across.rs`). A writer whose files cigen can't list (a download named by its URL, a git work-tree
+   command, an extraction, a directory copy, a name it can't see or a token, a copy found
    inside another command) carries `Carried::unnamed`, after which a later step may run nothing
    (`Why::AfterUnnamedStep`); a local composite action whose `run:` steps name a carried file, or any after an unnamed
    write, makes the job unhashable (`steps/actions.rs`; `tests/written_across_steps*.rs`). Outside the project, a copy's

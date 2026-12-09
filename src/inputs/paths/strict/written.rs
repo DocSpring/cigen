@@ -42,7 +42,10 @@ pub(super) fn harmless(path: &str) -> bool {
     if super::targets::device(path) {
         return true;
     }
-    let outside = path.starts_with("~/") || path.starts_with('$') || path.starts_with('/');
+    let outside = path.starts_with("~/")
+        || path.starts_with('$')
+        || path.starts_with('/')
+        || super::targets::climbs(path);
     let in_config = path
         .split('/')
         .rev()

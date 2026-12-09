@@ -76,6 +76,10 @@ pub(in crate::inputs) struct Carried {
     /// That step also named a file that sets later steps' environment (`$GITHUB_ENV`): every
     /// later step is refused, since cigen can't tell what runs in it.
     pub unknown_env: bool,
+    /// The targets the step writes that climb above its directory (`cp a ../build/app`), each
+    /// with the index of the move of the command that writes it: the step walk refuses the step
+    /// when one leaves the project from a directory that command may run in (#551).
+    pub climbs: Vec<(usize, String)>,
     /// A file an earlier step named mentions `$GITHUB_PATH`, `$GITHUB_ENV` or `$BASH_ENV`: a
     /// script it ran may have changed later steps' `PATH` or environment where cigen can't read
     /// it, so every later step reads as after an unseen write (#523).
@@ -125,6 +129,20 @@ pub(in crate::inputs) fn strict_moves_after(
             numbered(text, at)
         ))],
     }
+}
+
+/// Why a step whose write target `path` climbs out of the project from `dir` is refused, when it
+/// does: a relative `..` is placed from each directory the step may be in (#551).
+pub(in crate::inputs) fn climbs_out(dir: &str, path: &str) -> Option<String> {
+    let parts = dir.split('/').filter(|part| !part.is_empty()).count();
+    let up = path.split('/').take_while(|part| *part == "..").count();
+    (up > parts).then(|| {
+        let from = match dir {
+            "" => "the project root".to_string(),
+            dir => format!("`{dir}`"),
+        };
+        format!("{} (`{path}`, from {from})", Why::SystemSettings)
+    })
 }
 
 /// The line of `text` holding byte `at`, with each template `guard::normalize` read as a
@@ -204,6 +222,7 @@ fn read(
         restored: &outside.restored,
         outside: Vec::new(),
         listed: Vec::new(),
+        climbs: Default::default(),
         unseen_write: (outside.vouched_write.then_some(Why::AfterVouchedWrite))
             .or(outside.unnamed.then_some(Why::AfterUnnamedStep))
             .or(outside.env_file.then_some(Why::AfterScriptEnv)),
@@ -220,6 +239,7 @@ fn read(
         return Err((Why::OutOfPlace, parser.at()));
     }
     outside.listed.extend(parser.listed);
+    outside.climbs.extend(parser.climbs.into_inner());
     outside.unnamed |= parser.unnamed_write;
     // A file written in the project is carried too: a later step that runs it (`sh out.sh`
     // after `curl … > out.sh`) runs what cigen didn't see (#500).
@@ -251,6 +271,8 @@ struct Parser<'a> {
     outside: Vec<String>,
     /// The globs each `compgen -G` lists (`Carried::listed`)
     listed: Vec<String>,
+    /// The write targets that climb above the step's directory (`Carried::climbs`)
+    climbs: std::cell::RefCell<Vec<(usize, String)>>,
     /// A write cigen can't follow (`written`): to a target it can't see, or to a file a program
     /// reads without being told. After one, only a command that runs nothing may follow.
     unseen_write: Option<Why>,

@@ -95,6 +95,29 @@ enum Frame {
 }
 
 impl Walk<'_> {
+    /// Notes the job as unplaced when a write target of the command at `index` climbs out of
+    /// the project from a place it runs in (`Carried::climbs`, #551), and takes that command's
+    /// climbs out of `climbs`.
+    fn climbs_out(
+        &mut self,
+        climbs: &mut Vec<(usize, String)>,
+        index: usize,
+        ran: &Places,
+    ) -> bool {
+        let (here, rest): (Vec<_>, Vec<_>) = std::mem::take(climbs)
+            .into_iter()
+            .partition(|(at, _)| *at == index);
+        *climbs = rest;
+        let out = (here.iter()).find_map(|(_, path)| {
+            ran.iter()
+                .find_map(|place| crate::inputs::paths::climbs_out(&place.at, path))
+        });
+        if let Some(why) = &out {
+            self.unplaced.insert(why.clone());
+        }
+        out.is_some()
+    }
+
     /// Follows `moves` in order from `start`, as the shell would, and returns every directory
     /// the script may reach: each `&&` and `||` runs its command only where the one before it
     /// succeeded or failed, each `if` branch starts where its condition went, and with
@@ -106,6 +129,7 @@ impl Walk<'_> {
         moves: &[Move],
         start: &str,
         mut errexit: bool,
+        climbs: &mut Vec<(usize, String)>,
     ) -> BTreeSet<String> {
         let mut reached = BTreeSet::new();
         let mut list = List::starting(BTreeSet::from([Where {
@@ -114,7 +138,7 @@ impl Walk<'_> {
             stack: Vec::new(),
         }]));
         let mut frames: Vec<Frame> = Vec::new();
-        for step in moves {
+        for (index, step) in moves.iter().enumerate() {
             match step {
                 Move::Cd(_) | Move::Push(_) | Move::Pop | Move::Back => {
                     let (ran, skipped_succeeded, skipped_failed) = list.next_command();
@@ -129,6 +153,9 @@ impl Walk<'_> {
                 }
                 Move::Command | Move::Errexit(_) => {
                     let (ran, skipped_succeeded, skipped_failed) = list.next_command();
+                    if self.climbs_out(climbs, index, &ran) {
+                        return reached;
+                    }
                     let failed = if matches!(step, Move::Errexit(_)) {
                         Places::new()
                     } else {

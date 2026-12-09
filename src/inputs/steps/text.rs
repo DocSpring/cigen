@@ -3,8 +3,8 @@
 use super::parameters::Filled;
 use super::{BACKSLASH, BASH_WITHOUT_ERREXIT, MAX_CDS, Starts, Walk};
 use crate::inputs::paths::{
-    Move, Place, Shell, cd_moves, lines_joined, may_change_directory, normalize, pops_a_link,
-    resolve_each, shell_tokens, strict_moves_after, templates_restored, words,
+    Move, Place, Shell, cd_moves, climbs_out, lines_joined, may_change_directory, normalize,
+    pops_a_link, resolve_each, shell_tokens, strict_moves_after, templates_restored, words,
 };
 use crate::templates;
 use std::collections::BTreeSet;
@@ -104,6 +104,8 @@ impl Walk<'_> {
         };
         // The globs each `compgen -G` the grammar read lists (`Carried::listed`).
         let listed = std::cell::RefCell::new(Vec::new());
+        // The write targets that climb above the step's directory (`Carried::climbs`).
+        let climbs = std::cell::RefCell::new(Vec::new());
         let read = |shell: Shell| {
             // Under `lastpipe` the last command of a pipeline runs in this shell.
             let subshell_pipes = shell.subshell_pipes && !normalized.contains("lastpipe");
@@ -124,6 +126,7 @@ impl Walk<'_> {
                         })
                         .collect::<Vec<_>>();
                 listed.borrow_mut().append(&mut outside.listed);
+                climbs.borrow_mut().append(&mut outside.climbs);
                 let reads_a_move = moves
                     .iter()
                     .any(|step| step.changes_directory() || matches!(step, Move::Unreadable(_)));
@@ -139,6 +142,8 @@ impl Walk<'_> {
             (tokens, moves)
         };
         let (mut tokens, moves) = read(starts.shell.unwrap_or(BASH_WITHOUT_ERREXIT));
+        // The other reading's must match moves for moves, so this one's climbs are its too.
+        let mut climbs = climbs.take();
         if starts.shell.is_none() && text.contains('\\') {
             // A runner that may be Windows: the script must move the same either way.
             let (windows_tokens, windows_moves) = read(Shell {
@@ -181,8 +186,17 @@ impl Walk<'_> {
             .collect();
         let errexit = starts.shell.is_some_and(|shell| shell.errexit);
         let before = self.unplaced.clone();
-        let followed = self.follow(&moves, &starts.start, errexit);
+        let followed = self.follow(&moves, &starts.start, errexit, &mut climbs);
         self.name_lines(&before, text);
+        // A climb `follow` didn't reach a command for, from anywhere the step may be.
+        let mut reached: BTreeSet<String> = followed.iter().cloned().collect();
+        reached.insert(starts.start.clone());
+        let out = (climbs.iter())
+            .find_map(|(_, path)| reached.iter().find_map(|dir| climbs_out(dir, path)));
+        if let Some(why) = out {
+            self.unplaced.insert(why);
+            return;
+        }
         // Every directory the script might be in: those the first pass reached, existing or
         // not, then each `cd` from any of them, existing ones only.
         let mut dirs = starts.dirs.clone();
