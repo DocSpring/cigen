@@ -321,6 +321,20 @@ On GitHub's free plan for organizations, hosted jobs wait in a queue the organiz
 planned workflow waits for its planner before any job starts. On a busy organization that adds the queue's wait to
 every run, unless the planner runs elsewhere: a larger, third-party or self-hosted runner.
 
+GitHub's 1-vCPU runner, [`ubuntu-slim`](https://github.blog/changelog/2026-01-22-1-vcpu-linux-runner-now-generally-available-in-github-actions/),
+can run both: `planner: { runs_on: ubuntu-slim }`. It has zstd, as `ubuntu-latest` does, so the gate's cache entries
+match the planner's lookups. It's slower, though, and both jobs sit on every run's path: the planner before any job
+starts, and the gate before the required check reports. Over three runs of a two-job workflow
+([cigen-dev/planner-runner-probe](https://github.com/cigen-dev/planner-runner-probe), cigen 0.3.0), the planner took
+12–15 seconds on `ubuntu-slim` against 7 on `ubuntu-latest`, and the gate 6–13 against 5–8. So cigen keeps
+`ubuntu-latest` as the default. `ubuntu-slim` costs less a minute and has a shorter job time limit, by
+[a third-party report](https://qiita.com/Nozomuts/items/be0a6e1cf2b4f42c2a70); check GitHub's
+[runner pricing](https://docs.github.com/en/billing/reference/actions-runner-pricing) and
+[runner limits](https://docs.github.com/en/actions/reference/runners/github-hosted-runners) before relying on either. A
+gate that records many jobs takes a second or two for each, so a limit matters more there. `planner: { runs_on }` moves
+the planner and the gate together: one can't run on a different runner from the other
+([#561](https://github.com/DocSpring/cigen/issues/561)).
+
 If the planner goes wrong, everything runs. A lookup that fails counts as a miss. A planner that crashes, times out or
 never starts leaves its outputs empty, and every job runs, while the gate still checks them. The gate then warns that
 skipping was off for the run, with a `::warning::` annotation and a note in the run's summary, so a broken planner
