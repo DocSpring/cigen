@@ -166,7 +166,7 @@ fn programs_whose_arguments_never_name_a_script_take_a_value() {
         "docker run \"$IMAGE\"",
         "git -C \"$D\" ls-files",
         "git ls-files --exclude-from=$F",
-        "make -j$(nproc)",
+        "make -j$(nproc --help)",
     ] {
         assert!(
             refused(&format!("cd a; {text}")).is_some(),

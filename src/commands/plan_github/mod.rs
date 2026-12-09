@@ -180,6 +180,9 @@ fn hashes(
     base_dir: &Path,
     config: Option<&Path>,
 ) -> Result<Vec<(String, String)>> {
+    // As `job_hashes` does, from the first question about the files: the checkout check and the
+    // config's own reads come from the same listings as the jobs'.
+    let _snapshot = cigen::pathspec::Snapshot::begin();
     let jobs: Vec<(String, String, Option<String>)> = args
         .github_jobs
         .iter()

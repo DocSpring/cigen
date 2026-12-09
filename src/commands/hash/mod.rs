@@ -133,6 +133,9 @@ pub fn job_hash(
     matrix_entry: Option<&str>,
     pipeline: &PipelineValues,
 ) -> Result<JobHash> {
+    // Nothing writes the files or the index until the hash is done: each repository's listing
+    // is read once for the config and the job, not once per path (`job_hashes` does the same).
+    let _snapshot = cigen::pathspec::Snapshot::begin();
     let root = canonicalize_path(base_dir)?;
     let config_path = match config {
         Some(path) => resolve_path(&root, path),
@@ -159,7 +162,16 @@ pub fn job_hash(
         job_hash.always_runs = cigen::skip_flow::skip_flow(&config, job_id, provider)
             .err()
             .filter(|reason| *reason != cigen::skip_flow::AlwaysRuns::NoInputs)
-            .map(|reason| reason.to_string());
+            .map(|reason| match reason {
+                // The steps and words that set it off, as `generate` says (#430).
+                // `explain` ends the reason with its own period.
+                cigen::skip_flow::AlwaysRuns::UnplacedDirectory => {
+                    cigen::orchestrator::unplaced_why(&config, job_id, provider)
+                        .trim_end_matches('.')
+                        .to_string()
+                }
+                reason => reason.to_string(),
+            });
     }
     Ok(job_hash)
 }

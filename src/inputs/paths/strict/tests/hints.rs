@@ -121,7 +121,7 @@ fn refused_line(why: Why) -> (bool, &'static str) {
         Why::IfInPipe => (false, "echo | if true; then echo; fi"),
         Why::ArithmeticBracket => (false, "echo $[1]"),
         Why::ArithmeticCommand => (false, "((x))"),
-        Why::Arithmetic => (false, "echo $((1))"),
+        Why::Arithmetic => (false, "echo $((x))"),
         Why::ArithmeticUnseen => (false, "[[ $X -eq 1 ]]"),
         Why::ExpressionInSingleQuotes => (false, "echo '${{ github.sha }}'"),
         Why::Expression => (false, "echo ${{ github.ref }}"),
