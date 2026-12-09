@@ -668,15 +668,15 @@ reads) runs again whenever the job does; `test_cache: true` replays them.
 
 `go.mod`, `go.sum` and `vendor/modules.txt` in `path`, and `go.work`, `go.work.sum` and `.go-version` in `path` and each
 folder above it, are inputs, with the `go.mod` and `go.sum` of each module `go.work` uses and each local `replace`
-target, and any symbolic link on the way to one. `GOWORK: ${{ github.workspace }}/<path>` in the job's or a step's
-`env:`, or in the `env:` of a `github:` block (the job's, its workflow's or the top-level one), names the workspace
-file instead, and `GOWORK: off` turns workspace mode off. `GOWORK` set any other way, to `off` or `auto` too (for one
-command, with `export`, through `$GITHUB_ENV`) or in a job without the module, `GOENV` or `-modfile=` in `GOFLAGS`
-naming a file in the checkout, and `-modfile` on the go command line make the job run every time. `path` must be the
-module's folder, not a symbolic link to it. The packages' own files aren't inputs: `**/*.go` covers the Go sources, and
-a project with `testdata/` folders, `//go:embed` files, or assembly (`.s`) and cgo (`.c`, `.h`) sources declares those
-in `inputs` too. A cgo build also uses the runner image's C compiler and libraries, which aren't hashed. Its full
-reference is
+target, and any symbolic link on the way to one. `GOWORK: ${{ github.workspace }}/<path>` in the job's `env:`, or in the
+`env:` of a `github:` block (the job's, its workflow's or the top-level one), names the workspace file instead, and
+`GOWORK: off` turns workspace mode off. `GOWORK` set any other way, to `off` or `auto` too (in one step's `env:` unless
+it repeats that value, for one command, with `export`, through `$GITHUB_ENV`) or in a job without the module, `GOENV` or
+`-modfile=` in `GOFLAGS` naming a file in the checkout, and `-modfile` on the go command line make the job run every
+time. `path` must be the module's folder, not a symbolic link to it. The packages' own files aren't inputs: `**/*.go`
+covers the Go sources, and a project with `testdata/` folders, `//go:embed` files, or assembly (`.s`) and cgo (`.c`,
+`.h`) sources declares those in `inputs` too. A cgo build also uses the runner image's C compiler and libraries, which
+aren't hashed. Its full reference is
 [`src/modules/go/README.md`](https://github.com/DocSpring/cigen/blob/main/src/modules/go/README.md).
 
 ## More modules

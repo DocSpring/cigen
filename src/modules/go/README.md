@@ -47,12 +47,13 @@ jobs:
   blocks opened without a space (`replace(`) included. A folder reached through a symbolic link git tracks counts as
   the folder the link leads to, and the link is an input too. A folder outside the repository, or reached through a
   link that leaves it, is an error.
-- `GOWORK` in an `env:` block the job's steps run with (the job's, a step's, or the `env:` of the job's, its
-  workflow's or the top-level `github:` block) is read as the go command reads it: `off` turns workspace mode off, and
-  `${{ github.workspace }}/<path>` names the workspace file, which counts as a found `go.work` does. Any other value is
-  an error, since cigen can't tell which file it names. `GOWORK` set any other way, to `off` or `auto` too (for one
-  command, with `export`, through `$GITHUB_ENV`), or in a job without the module, makes the job run every time; so do
-  `GOENV` or `-modfile=` in `GOFLAGS` naming a file that may be in the checkout, and `-modfile` on the go command line.
+- `GOWORK` in an `env:` block every step of the job runs with (the job's, or the `env:` of the job's, its workflow's or
+  the top-level `github:` block) is read as the go command reads it: `off` turns workspace mode off, and `${{
+github.workspace }}/<path>` names the workspace file, which counts as a found `go.work` does. Any other value is an
+  error, since cigen can't tell which file it names. `GOWORK` set any other way, to `off` or `auto` too (in one step's
+  `env:` unless it repeats that value, for one command, with `export`, through `$GITHUB_ENV`), or in a job without the
+  module, makes the job run every time; so do `GOENV` or `-modfile=` in `GOFLAGS` naming a file that may be in the
+  checkout, and `-modfile` on the go command line.
 - `path` must be a folder, not a symbolic link or inside one: the error names the folder the link leads to.
 - The build cache holds earlier `go test` results, which the go command replays when the test binary and the files
   and variables it saw the test read are unchanged. A test whose outcome hangs on anything else (a service, a tool on

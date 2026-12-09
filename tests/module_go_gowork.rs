@@ -61,11 +61,29 @@ fn gowork_in_the_workflow_s_github_env_moves_the_hash() {
 /// The module reads a step's `env:` too, and the inputs' rules accept the value it resolved
 /// there rather than running the job every time.
 #[test]
-fn gowork_in_a_step_s_env_moves_the_hash() {
+fn gowork_in_a_step_s_env_the_job_s_also_sets_moves_the_hash() {
     let repo = project(&format!(
-        "steps:\n  - run: go test ./...\n    env:\n      GOWORK: {WORK}\n"
+        "env:\n  GOWORK: {WORK}\nsteps:\n  - run: go test ./...\n    env:\n      GOWORK: {WORK}\n"
     ));
     workspace_moves(&repo);
+}
+
+/// A step's own `GOWORK` holds for that step only: the job's other steps, and the module's
+/// `go mod download`, use the root `go.work` the go command finds (#483's fourth review).
+#[test]
+fn gowork_in_one_step_s_env_only_runs_the_job_every_time() {
+    for value in ["\"off\"", WORK, "auto"] {
+        let repo = project(&format!(
+            "steps:\n  - run: go vet ./...\n    env:\n      GOWORK: {value}\n  - run: go test ./...\n"
+        ));
+        repo.write("go.work", "go 1.23\n\nuse (\n\t.\n\t./tools\n)\n");
+        runs_every_time(&repo, &format!("GOWORK: {value} in one step's env:"));
+    }
+    // A step's value other than the job's.
+    let repo = project(&format!(
+        "env:\n  GOWORK: {WORK}\nsteps:\n  - run: go vet ./...\n    env:\n      GOWORK: \"off\"\n"
+    ));
+    runs_every_time(&repo, "a step's GOWORK other than the job's");
 }
 
 #[test]

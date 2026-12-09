@@ -834,36 +834,36 @@ What the code does today, checked against the code in December 2026. Where cigen
     off; `go mod download` (`install`); and `GOMODCACHE` and `GOCACHE` cached together. Go's version comes from
     `version:`, else `.go-version` in `path` or the nearest folder above it, else the `toolchain` line, else the `go`
     line, of `go.work` when one is in `path` or above it (workspace mode), otherwise of `go.mod`
-    (`src/modules/go/version.rs`, `gomod.rs`). setup-go sets `GOTOOLCHAIN=local`, so a version older than the
-    manifest's `go` line is refused at load. A line (`1.23`, `1.23.x`) floats (`src/hashing/floating/go.rs`): the hash
-    resolves it to the newest stable release in `https://go.dev/dl/?mode=json&include=all` (`CIGEN_GO_RELEASES_URL`, a
-    whole URL, through `fetch::fetch_url`), the planner records it under `go:<spec>`, and setup-go installs it (output
+    (`src/modules/go/version.rs`, `gomod.rs`). setup-go sets `GOTOOLCHAIN=local`, so a version older than the manifest's
+    `go` line is refused at load. A line (`1.23`, `1.23.x`) floats (`src/hashing/floating/go.rs`): the hash resolves it
+    to the newest stable release in `https://go.dev/dl/?mode=json&include=all` (`CIGEN_GO_RELEASES_URL`, a whole URL,
+    through `fetch::fetch_url`), the planner records it under `go:<spec>`, and setup-go installs it (output
     `go_release_<digest>`, with `go-version-file` only when that's empty). Replay hashes it by name (the list has no
     dates); prereleases are refused. setup-go gets a `.go-version` as `go-version-file` only when the file is the
     version alone (it reads the file whole). `go.mod` and `go.work` are split into tokens as the go command's lexer
     splits them (`gomod.rs`, `lex.rs`: `(` and `)` are tokens wherever they are, so `replace(` opens a block; `//`
-    comments; quoted strings). Inputs: `go.mod`, `go.sum` and `vendor/modules.txt` in `path`; `go.work`,
-    `go.work.sum` and `.go-version` in `path` and above; and the `go.mod` and `go.sum` of each `use` folder and local
-    `replace` target of `go.work` and the main modules (one outside the repository is an error); never their `.go`
-    files or the packages under `vendor/`. A folder reached through tracked symbolic links resolves to where they lead,
-    each link an input (`links.rs`, the node module's walk); a link out of the repository is an error, and so is a
-    `path` that is or is inside a link. `GOWORK` in an `env:` the job's steps run with (`Context::env`,
-    `modules::job_env`: the job's, a step's, and the `github:` blocks' of the job, its workflow and the top level;
-    `go/env.rs`): `off` turns workspace mode off, `${{ github.workspace }}/<path>` names the workspace file (with its
-    `.sum` and `vendor/modules.txt`), anything else is an error. `GOWORK` is in the inputs' wrapper `PATHS`
-    (`wrappers/kinds.rs`; `off` and `auto` pass), so any other setting (one command, `export`, `$GITHUB_ENV`, a job
-    without the module) is used once; the values the module resolved are accepted in `env:` blocks
+    comments; quoted strings). Inputs: `go.mod`, `go.sum` and `vendor/modules.txt` in `path`; `go.work`, `go.work.sum`
+    and `.go-version` in `path` and above; and the `go.mod` and `go.sum` of each `use` folder and local `replace` target
+    of `go.work` and the main modules (one outside the repository is an error); never their `.go` files or the packages
+    under `vendor/`. A folder reached through tracked symbolic links resolves to where they lead, each link an input
+    (`links.rs`, the node module's walk); a link out of the repository is an error, and so is a `path` that is or is
+    inside a link. `GOWORK` in an `env:` every step of the job runs with (`Context::env`, `modules::job_env`: the job's,
+    and the `github:` blocks' of the job, its workflow and the top level, not a step's; `go/env.rs`): `off` turns
+    workspace mode off, `${{ github.workspace }}/<path>` names the workspace file (with its `.sum` and
+    `vendor/modules.txt`), anything else is an error. `GOWORK` is in the inputs' wrapper `PATHS` (`wrappers/kinds.rs`
+    `REFUSED`), so any other setting (one step's `env:`, one command, `export`, `$GITHUB_ENV`, a job without the module,
+    `off` and `auto` too) is used once; the values the module resolved are accepted in `env:` blocks
     (`modules::resolved_env`, `Walk::env_vars`). `GOENV` and `GOFLAGS=-modfile=` in the checkout are used once by the
-    same rules, and `go … -modfile` on the command line by the strict grammar (`Why::GoModfile`).
-    The cache key covers the OS, architecture, the Go that runs and the `go.sum` files (`path`'s, `go.work.sum` and
-    the workspace modules'); unlike python's, the save is an `after` step, since `GOCACHE` fills only while the job's
-    own steps build, on a miss, on success and only under a recording event. Before the job's steps (after the restore,
-    or with `cache: false`, against Go's default cache, which a self-hosted runner keeps),
-    `GOFLAGS= GOWORK=off go clean -testcache` expires earlier `go test` results (the go command writes
-    `testexpire.txt` in `GOCACHE`; results saved before it are ignored), unless `test_cache: true`, so a test that
-    depends on what the test cache doesn't track runs again (`integration_tests/module_go`, `tests/module_go.rs`,
-    `tests/module_go_versions.rs`, `tests/module_go_inputs.rs`; mockci can't cache `$RUNNER_TEMP`, so the end-to-end
-    tests run with `cache: false` and the unit tests check the cache steps).
+    same rules, and `go … -modfile` on the command line by the strict grammar (`Why::GoModfile`). The cache key covers
+    the OS, architecture, the Go that runs and the `go.sum` files (`path`'s, `go.work.sum` and the workspace modules');
+    unlike python's, the save is an `after` step, since `GOCACHE` fills only while the job's own steps build, on a miss,
+    on success and only under a recording event. Before the job's steps (after the restore, or with `cache: false`,
+    against Go's default cache, which a self-hosted runner keeps), `GOFLAGS= GOWORK=off go clean -testcache` expires
+    earlier `go test` results (the go command writes `testexpire.txt` in `GOCACHE`; results saved before it are
+    ignored), unless `test_cache: true`, so a test that depends on what the test cache doesn't track runs again
+    (`integration_tests/module_go`, `tests/module_go.rs`, `tests/module_go_versions.rs`, `tests/module_go_inputs.rs`;
+    mockci can't cache `$RUNNER_TEMP`, so the end-to-end tests run with `cache: false` and the unit tests check the
+    cache steps).
 - **Job graph** (`src/orchestrator/dag.rs`): dependency resolution and matrix expansion, with job names both providers
   accept (`src/orchestrator/job_names.rs`). Each instance of a cigen `matrix:` job gets its entry's values wherever the
   job says `${{ matrix.<key> }}` (steps, module parameters, `image`, `env`, `inputs`, `services`, provider

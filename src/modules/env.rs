@@ -1,13 +1,14 @@
 //! The variables a job's steps run with, as its config writes them, for modules that read them
 //! (the `go` module's `GOWORK`), and the values a module resolved that way, which the inputs'
 //! wrapper rules then accept (`crate::inputs`' `env_vars`).
-use crate::schema::{CigenConfig, Job, RunCommand, Step};
+use crate::schema::{CigenConfig, Job};
 use serde_yaml::{Mapping, Value};
 
-/// The variables `job` sets in every `env:` block its steps run with: the top-level, workflow
-/// and job `github:` blocks' (GitHub sets those for every step), the job's own `env:`, then each
-/// of its steps', as written. A value that isn't text (a number in a `github:` block) is left
-/// out. Commands the job calls keep their own steps, which aren't read.
+/// The variables `job` sets for every step it runs: the top-level, workflow and job `github:`
+/// blocks' `env:` and the job's own `env:`, as written. A value that isn't text (a number in a
+/// `github:` block) is left out. A step's own `env:` isn't read: the job's other steps, and a
+/// module's own, run without it (#483's fourth review), so the inputs' wrapper rules judge it,
+/// and accept it only where it sets what this resolves.
 pub fn job_env<'a>(config: &'a CigenConfig, job: &'a Job) -> Vec<(&'a str, &'a str)> {
     let workflow = job
         .workflow
@@ -28,25 +29,6 @@ pub fn job_env<'a>(config: &'a CigenConfig, job: &'a Job) -> Vec<(&'a str, &'a s
             .iter()
             .map(|(name, value)| (name.as_str(), value.as_str())),
     );
-    for step in &job.steps {
-        match step {
-            Step::Run(step) => {
-                let options = match &step.run {
-                    RunCommand::Options(options) => Some(&options.env),
-                    RunCommand::Command(_) => None,
-                };
-                for vars in std::iter::once(&step.env).chain(options) {
-                    env.extend(
-                        vars.iter()
-                            .map(|(name, value)| (name.as_str(), value.as_str())),
-                    );
-                }
-            }
-            Step::Uses(step) => env.extend(mapping_env(step.extra.get("env"))),
-            Step::Custom(step) => env.extend(mapping_env(step.get("env"))),
-            _ => {}
-        }
-    }
     env
 }
 
