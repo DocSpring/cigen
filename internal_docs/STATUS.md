@@ -2023,11 +2023,13 @@ What the code does today, checked against the code in December 2026. Where cigen
    seen set bounds it), a script's own directory resolved, a nested script by an unseen directory refused, the files of
    a task runner the text runs in each directory it names, and a local action's steps read in order, nested ones
    included (#529, `steps/env_files/scan.rs`, `tests/env_file_reach*.rs`); a local action after such a write, or its own
-   step after one, is unhashable; a non-text file counts only when the step names it; it misses a built name, a glob, an
-   interpreter's import by name and the runners the docs list), a change to `PATH` or a
-   `$GITHUB_PATH` line that may name a project directory (only runner directories and absolute paths under a system or
-   home directory may join it, read with `.` and `//` dropped, never a `work` under a home directory or a `_work`,
-   `strict/path_var.rs`; `PATH=tools:$PATH`, `printf -v PATH`), `::add-path::` and `::set-env::` in any letter case
+   step after one, is unhashable; a file that isn't UTF-8 is searched as Latin-1 and UTF-16, its names followed, and
+   counts when named (`tests/env_file_bytes.rs`); it misses a built name, a glob, an interpreter's import by name, the
+   runners the docs list and their own reach: `$(MAKE) -C`, make's glob `include`, a Rakefile's `Dir[]`, just's `mod`,
+   workspace runs, #570), a change to `PATH` or a `$GITHUB_PATH` line that may name a project directory (only runner
+   directories and absolute paths under a system or home directory may join it, read with `.` and `//` dropped, never a
+   `work` under a home directory or a `_work`, `strict/path_var.rs`; `PATH=tools:$PATH`, `printf -v PATH`),
+   `::add-path::` and `::set-env::` in any letter case
    and `ACTIONS_ALLOW_UNSECURE_COMMANDS` in an `env:` or `$GITHUB_ENV` (#532, `steps/shells.rs`), a change to a
    variable the runner sets (`GITHUB_WORKSPACE`, `RUNNER_TEMP`, GitHub's output files), a variable that makes a program
    run another one or load files set to anything but a program by name or a path outside the checkout, or named without

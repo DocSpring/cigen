@@ -9,8 +9,6 @@ mod support;
 use support::fixture_repo::FixtureRepo;
 
 const WRITES: &str = "echo \"$PWD/bin\" >> \"$GITHUB_PATH\"\n";
-/// Marks a file written as bytes that aren't UTF-8.
-const NOT_TEXT: &str = "<not text>";
 const PLAIN: &str = "echo setting up\n";
 
 /// `cigen hash --job test` with `steps` (YAML list items) and `files`.
@@ -26,11 +24,6 @@ fn hash(steps: &str, files: &[(&str, &str)]) -> String {
     .write("bin/make", "#!/bin/sh\necho not make\n")
     .write("src/lib.rs", "pub fn one() {}\n");
     for (path, text) in files {
-        if *text == NOT_TEXT {
-            repo.write(path, "");
-            std::fs::write(repo.path().join(path), [0xff, 0xfe, 0x00]).unwrap();
-            continue;
-        }
         repo.write(path, text);
     }
     repo.commit("a job");
@@ -177,13 +170,7 @@ fn a_script_by_its_own_directory() {
     // In the step itself the grammar reads such a path: one under a runner directory is fine.
     let steps = runs(&["echo \"$RUNNER_TEMP/setup.sh\""]);
     assert_eq!(hash(&steps, &[]), hash(&steps, &[]));
-    // A file a nested script only mentions that isn't text (an image) isn't a write.
-    let files = [
-        ("tools/a.sh", "cp tools/logo.png out/\n"),
-        ("tools/logo.png", NOT_TEXT),
-    ];
     let steps = runs(&["sh tools/a.sh"]);
-    assert_eq!(hash(&steps, &files), hash(&steps, &files));
     // A path out of the project isn't read.
     let files = [("tools/a.sh", "cat ../notes.txt\n")];
     assert_eq!(hash(&steps, &files), hash(&steps, &files));

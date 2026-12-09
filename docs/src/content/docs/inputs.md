@@ -372,10 +372,14 @@ file an inline `python -c` or `awk` program opens), list it.
   and `bin/rails` a `Rakefile`, `rakelib/*.rake` and `lib/tasks/**/*.rake`, `just`, `task`, and `npm`, `pnpm`, `yarn` or
   `bun` a `package.json`. A local action's steps are read in order, nested local actions included: one that writes such
   a line, or prints `::add-path::`, changes the job's later steps, and a step of the action after it makes the job
-  always run (unreleased, on main). It misses a name the script builds (`"GITHUB_""PATH"`), a file named only by a
-  variable or a glob (`for f in setup.d/*.sh`), a module an interpreter imports by name (python's `import helper`,
-  `require('./helper')`, `require_relative 'helper'`), and runners it doesn't read (mise, tox, nox, `deno task`,
-  composer, `cargo make`, invoke, poe, `uv run`, gradlew). A variable that makes a
+  always run (unreleased, on main). A file that isn't UTF-8 (a Latin-1 script, a UTF-16 PowerShell one, a compiled
+  helper, a `.jar`) is searched as Latin-1 and as UTF-16, and the names it holds are followed (unreleased, on main). It
+  misses a name the script builds (`"GITHUB_""PATH"`), a file named only by a variable or a glob
+  (`for f in setup.d/*.sh`), a module an interpreter imports by name (python's `import helper`, `require('./helper')`,
+  `require_relative 'helper'`), runners it doesn't read (mise, tox, nox, `deno task`, composer, `cargo make`, invoke,
+  poe, `uv run`, gradlew, turbo, nx, lerna), and a runner's own ways to more files: make's `$(MAKE) -C sub` and an
+  `include` by a glob, a `Rakefile`'s own `Dir[...]`, just's `mod`, and a run across workspaces (`pnpm -r run`,
+  `npm run --workspaces`, `yarn workspaces foreach`). A variable that makes a
   program run another one or load files (`RUSTC_WRAPPER`, `RUSTC`, `CC`, `CC_<target>`, `TARGET_CC`,
   `CARGO_TARGET_<triple>_RUNNER` or `_LINKER`, `RUSTUP_TOOLCHAIN`, `GOCACHEPROG`, `GIT_SSH`; directories and files such
   as `CARGO_HOME`, `RUSTUP_HOME`, `GOROOT`, `GOENV`, `GOWORK` (but a value the `go` module resolved in an

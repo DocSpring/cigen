@@ -46,6 +46,19 @@ pub(super) fn writes(text: &str) -> bool {
     mentions_env_file(text) || lower.contains("::add-path::") || lower.contains("::set-env ")
 }
 
+/// `bytes` read as UTF-16, little-endian, then big-endian.
+fn utf16(bytes: &[u8]) -> String {
+    let units = |big: bool| -> Vec<u16> {
+        (bytes.as_chunks::<2>().0.iter())
+            .map(|pair| match big {
+                true => u16::from_be_bytes([pair[0], pair[1]]),
+                false => u16::from_le_bytes([pair[0], pair[1]]),
+            })
+            .collect()
+    };
+    String::from_utf16_lossy(&units(false)) + &String::from_utf16_lossy(&units(true))
+}
+
 pub(super) struct Scan<'r> {
     pub root: &'r Path,
     pub seen: BTreeSet<String>,
@@ -59,20 +72,28 @@ impl Scan<'_> {
     }
 
     /// [`Scan::file`] for a file the step names (`named`) or one reached through another. A
-    /// file that isn't text counts as a write only when named: one a script merely mentions is
-    /// more often an image or a fixture (`spec/fixtures/files/a.png`).
+    /// file that isn't UTF-8 counts as a write when named; one a script merely mentions (more
+    /// often an image or a fixture, `spec/fixtures/files/a.png`) only when its bytes hold one
+    /// of the names.
     fn reached(&mut self, relative: &str, named: bool) -> bool {
         if !self.seen.insert(relative.to_string()) {
             return false;
         }
-        match crate::tree::read_to_string(self.root, Path::new(relative)) {
-            Ok(Some(text)) => {
-                let dir = relative.rsplit_once('/').map_or("", |(dir, _)| dir);
-                writes(&text) || self.text(dir, &text, true)
-            }
-            Ok(None) => false,
-            Err(_) => named,
-        }
+        let bytes = match crate::tree::read(self.root, Path::new(relative)) {
+            Ok(Some(bytes)) => bytes,
+            Ok(None) => return false,
+            Err(_) => return true,
+        };
+        let dir = relative.rsplit_once('/').map_or("", |(dir, _)| dir);
+        // Not UTF-8, or holding NULs: a Latin-1 script, a UTF-16 PowerShell one (whose ASCII is
+        // UTF-8 with a NUL after each letter), a compiled helper, a `.jar` or `.pyc`. Its bytes
+        // are searched as Latin-1 and as UTF-16, and the names it holds followed.
+        let text = String::from_utf8_lossy(&bytes);
+        let utf8 = matches!(text, std::borrow::Cow::Borrowed(_));
+        (named && !utf8)
+            || writes(&text)
+            || ((!utf8 || text.contains('\0')) && writes(&utf16(&bytes)))
+            || self.text(dir, &text, true)
     }
 
     /// Whether `text`, run from `dir`, names a file that writes one, runs a task runner whose
