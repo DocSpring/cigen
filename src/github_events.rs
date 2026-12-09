@@ -94,9 +94,46 @@ pub fn reads_only_what_every_event_shares(text: &str) -> bool {
     })
 }
 
+/// `text` without its tests of the branch and the event (`github.ref == 'refs/heads/<branch>'`,
+/// `github.event_name == '<event>'`), as cigen's modules write them in the condition that decides
+/// whether a dependency cache is saved, which never changes a job's result. Only for those
+/// conditions of the steps a module added: a user's read of the event or the ref still counts.
+pub fn without_cache_save_tests(text: &str) -> String {
+    let mut text = text.to_string();
+    for start in ["github.ref == 'refs/heads/", "github.event_name == '"] {
+        while let Some(at) = text.find(start) {
+            let value = at + start.len();
+            let Some(end) = text[value..].find('\'') else {
+                break;
+            };
+            text.replace_range(at..value + end + 1, "true");
+        }
+    }
+    text
+}
+
 #[cfg(test)]
 mod tests {
     use super::reads_only_what_every_event_shares as shared;
+    use super::{recording_event, without_cache_save_tests};
+
+    #[test]
+    fn a_cache_saves_branch_and_event_tests_come_out() {
+        for gate in [
+            format!("github.ref == 'refs/heads/main' && {}", recording_event()),
+            "github.ref == 'refs/heads/release/1.x' && github.event_name == 'push'".to_string(),
+            "runner.os == 'Linux' && github.ref == 'refs/heads/main' && steps.x.outputs.count != '0'"
+                .to_string(),
+        ] {
+            assert!(shared(&without_cache_save_tests(&gate)), "{gate}");
+        }
+        // Anything else of the context still counts.
+        let other = "github.ref == 'refs/heads/main' && github.actor == 'me'";
+        assert!(!shared(&without_cache_save_tests(other)));
+        assert!(!shared(&without_cache_save_tests(
+            "github.ref_name == 'main'"
+        )));
+    }
 
     #[test]
     fn what_every_event_shares_is_allowed() {

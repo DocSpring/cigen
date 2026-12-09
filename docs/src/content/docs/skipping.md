@@ -852,9 +852,12 @@ the ref, `workflow_ref`, the actor, the whole context as `github`, `github.*` or
 `actions/github-script`) may mean the job skipped work in the merge group that it does on `main`: a step
 `if: github.event_name == 'push'`, a deploy on `main`, a need's output that says which event it was. Such a job runs on
 `main`. cigen reads the job's config (its steps, `env`, `if:` and the rest, modules' steps included, in any case) and
-fails closed: a mention in a comment counts. So a job that uses the `kache` or `playwright` module, whose steps read
-`github.ref`, always runs on `main`. cigen can't see inside an action or a script file: a job whose action or script
-does something only on one event should say so in its config, such as with an `if:` on that step.
+fails closed: a mention in a comment counts. One exception: the condition with which a module's own step decides
+whether to save a dependency cache (`node`, `rust`, `kache`, `playwright` and the rest test the branch and the event
+there) is read without those tests, since it never changes the job's result. So when `main` skips such a job on its
+merge group's pass, its dependency cache isn't refreshed that time; the next run of it on `main` refreshes it. The same
+test in a step you write still leaves the job out. cigen can't see inside an action or a script file: a job whose
+action or script does something only on one event should say so in its config, such as with an `if:` on that step.
 
 Every doubt fails open, and then the jobs run as they would without a queue: no run found, a run still in progress or
 not successful, more than one page of runs (over 100 for one commit), an API error or refusal, a download that fails,

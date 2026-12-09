@@ -103,9 +103,10 @@ Its parameters and the steps it adds go into the hash too, so a job reruns when 
 
 ## Under a merge queue
 
-(unreleased, on main) A job that uses `playwright` reads `github.ref` in its steps, so with `skip: planner` under a merge
-queue it always runs on `main` after its merge group passed, rather than skipping on the merge group's pass
-([`main` after the queue](https://cigen.dev/docs/skipping/#main-after-the-queue)).
+(unreleased, on main) `playwright` tests the branch and the event only to decide whether to save its cache, so with
+`skip: planner` under a merge queue a job that uses it still skips on `main` after its merge group passed
+([`main` after the queue](https://cigen.dev/docs/skipping/#main-after-the-queue)). Its cache isn't refreshed on that
+run; the next run of the job on `main` refreshes it.
 
 ## Pinned actions
 

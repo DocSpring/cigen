@@ -114,24 +114,33 @@ fn a_workflow_env_that_reads_the_event_runs_every_job_on_main() {
     assert_eq!(ran(&main), ["build", "test"], "{main}\n{}", plan_log(&main));
 }
 
-/// `kache` and `playwright` read `github.ref` in the steps they add, so a job that uses one is
-/// never handed on (their READMEs say so), while a plain job beside it is.
+/// `kache` and `playwright` test the branch and the event only to decide whether a dependency
+/// cache is saved, so a job that uses one is handed on like a plain job. The same test in a step
+/// the user wrote (a deploy on `main`) still leaves the job out.
 #[test]
-fn a_job_with_a_module_that_reads_the_ref_is_never_handed_on() {
+fn a_modules_cache_save_condition_doesnt_leave_its_job_out() {
+    let user = "      deploy:\n        image: rust:latest\n        inputs: ['src/**']\n        \
+                steps:\n          - run: { name: Deploy, command: make deploy, \
+                if: \"github.ref == 'refs/heads/main' && github.event_name == 'push'\" }\n      \
+                saver:\n        image: rust:latest\n        inputs: ['src/**']\n        \
+                steps:\n          - uses: actions/cache/save@v4\n            \
+                if: \"github.ref == 'refs/heads/main'\"\n            \
+                with: { path: out, key: out }\n";
     for (job, modules) in [("rusty", "[rust, kache]"), ("e2e", "[node, playwright]")] {
         let repo = FixtureRepo::new();
         repo.write(
             ".cigen/config.yml",
             &format!(
                 "provider: github\nworkflows:\n  ci:\n    skip: planner\n    jobs:\n      \
-                 plain:\n        image: rust:latest\n        inputs: ['src/**']\n        \
-                 steps:\n          - run: cargo build\n      \
                  {job}:\n        image: ubuntu-24.04\n        modules: {modules}\n        \
-                 inputs: ['src/**']\n        steps:\n          - run: make test\n"
+                 inputs: ['src/**']\n        steps:\n          - run: make test\n{user}"
             ),
         )
         .write("src/lib.rs", "x\n")
-        .write("package.json", "{\"name\": \"x\", \"packageManager\": \"pnpm@10.0.0\", \"devDependencies\": {\"@playwright/test\": \"1.50.0\"}}\n")
+        .write(
+            "package.json",
+            "{\"name\": \"x\", \"packageManager\": \"pnpm@10.0.0\", \"devDependencies\": {\"@playwright/test\": \"1.50.0\"}}\n",
+        )
         .write(".nvmrc", "22\n")
         .write("pnpm-lock.yaml", "lockfileVersion: '9.0'\n")
         .write("Cargo.toml", "[package]\nname = \"x\"\n")
@@ -139,7 +148,57 @@ fn a_job_with_a_module_that_reads_the_ref_is_never_handed_on() {
         .generate();
         let workflow =
             std::fs::read_to_string(repo.path().join(".github/workflows/ci.yml")).unwrap();
-        assert!(workflow.contains("queued_plain:"), "{workflow}");
-        assert!(!workflow.contains(&format!("queued_{job}:")), "{job}");
+        assert!(
+            workflow.contains("github.ref == 'refs/heads/main'"),
+            "{job}: its module tests the branch"
+        );
+        assert!(
+            workflow.contains(&format!("queued_{job}:")),
+            "{job}\n{workflow}"
+        );
+        assert!(!workflow.contains("queued_deploy:"), "{job}");
+        // Only a module's own cache save is read without its branch test, never the user's.
+        assert!(!workflow.contains("queued_saver:"), "{job}");
     }
+}
+
+/// A job that uses the `node` module, passed in its merge group, skips on `main`.
+#[test]
+fn a_node_module_job_its_merge_group_passed_skips_on_main() {
+    if support::case_folding::planned_skips_refused() {
+        return;
+    }
+    let jobs = format!(
+        "{PUBLISH}        modules: [node]\n        steps:\n          - run: {{ name: Build it, command: sh src/build.sh }}\n"
+    );
+    let repo = FixtureRepo::new();
+    write_config(&repo, "", "", "", &jobs);
+    repo.write("src/build.sh", "echo building\n")
+        .write("Cargo.toml", "[package]\nname = \"fixture\"\n")
+        .write("tests/test.sh", "echo testing\n")
+        .write("docs/build.sh", "echo docs\n")
+        .write("package.json", "{\"name\": \"x\"}\n")
+        .write(".nvmrc", "22\n")
+        .write(
+            "package-lock.json",
+            "{\"name\": \"x\", \"lockfileVersion\": 3}\n",
+        )
+        .generate();
+    let mut sim = support::skip::simulator(&repo);
+    sim.stub_action("actions/setup-node", []);
+    let base = repo.commit("initial");
+    green(&run(&mut sim, &support::skip::push(&base)));
+    repo.switch("feature", true);
+    let sha = support::planner::change(&repo, "src/build.sh", "echo building, changed\n");
+    let group = run(&mut sim, &merge_group(1, &sha));
+    green(&group);
+    assert_eq!(group.job("publish").result, Outcome::Success, "{group}");
+    let main = run(&mut sim, &support::skip::push(&sha));
+    green(&main);
+    assert_eq!(
+        main.job("publish").result,
+        Outcome::Skipped,
+        "{main}\n{}",
+        plan_log(&main)
+    );
 }

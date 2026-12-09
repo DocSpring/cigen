@@ -145,6 +145,11 @@ fn job_to_proto(
         matrix: matrix_dimensions_map,
         matrix_rows: matrix_rows_vec,
         steps: job.steps.iter().map(step_to_proto).collect(),
+        module_steps: job
+            .module_steps
+            .iter()
+            .map(|index| u32::try_from(*index).expect("a job has fewer than 2^32 steps"))
+            .collect(),
         skip_if: None,
         runner: String::new(),
         env: job.env.clone().into_iter().collect(),
