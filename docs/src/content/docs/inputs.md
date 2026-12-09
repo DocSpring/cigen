@@ -45,9 +45,9 @@ leaves its token in `.git/config` unless you set `persist-credentials: false`. I
 a token that can read the repository. cigen sends it only to an `https://` remote, as an HTTP header scoped to that
 remote's URL with redirects off, through the environment of that one `git fetch`, and never writes it to
 `.git/config`. A file git can't give (a blob the fetch couldn't get, a link loop) makes the hash a value used once, so
-the job runs. So does a job with a link among its inputs that the sparse checkout left out, or with a local action
-outside the sparse set whose steps use `$GITHUB_ACTION_PATH`: cigen can't hash either there. Outside a git repository
-the disk answers.
+the job runs. So does a job with a local action outside the sparse set whose steps use `$GITHUB_ACTION_PATH`: cigen
+can't hash it there. A link the sparse checkout left out is read from git (unreleased, on main): its text, where it
+leads and what it reaches hash as in a full checkout. Outside a git repository the disk answers.
 
 In a git repository each file is hashed the way git stores it (unreleased, on main): by its git object ID (the blob
 `git add` would store), its mode, and what decides the bytes a checkout writes for it. Those are its `text`, `eol`,
@@ -316,13 +316,16 @@ contract. If a job depends on a file that no step names (one a script reads, a c
 file an inline `python -c` or `awk` program opens), list it.
 
 - Files that a named script mentions aren't followed.
-- A program written in a step's arguments is read only to tell what it may do (unreleased, on main): the files it
-  opens aren't inputs unless you declare them. A `sed` script of filter commands, an `awk` program with no `system`,
-  pipe or `@`, and a `python -c`, `ruby -e` or `node -p`/`-e` that only prints literals and names, with no option
-  after the code, leave the job alone. `sed -i` and an `awk` program with a `>` may write a file, so a command after
-  one makes the job always run. Any other (`python -c 'import os; …'`, `perl -e`, `php8.3 -r`, `sed 's/a/b/e'`,
-  `node -p 1 -r ./tools`, `osascript -e`, `pwsh -c`) may run a script cigen never sees, so the job always runs: move
-  the program into a script file the step names.
+- A program written in a step's arguments is read only to tell what it may do (unreleased, on main): the files it opens
+  aren't inputs unless you declare them. A `sed` script of filter commands, an `awk` program with no `system`, pipe or
+  `@`, and a `python -c`, `ruby -e` or `node -p`/`-e` that only prints literals and names, with no option after the
+  code, leave the job alone. A `ruby -e` print may also put a constant or one of its predicates in a string
+  (`"YJIT: #{RubyVM::YJIT.enabled?}"`) and come after `--disable=…` or `--disable-…` options (unreleased, on main), and
+  the `$` and glob characters in such a program are its own text, not values cigen can't see
+  (`awk 'NR == 1 { print $1 }'`). `sed -i` and an `awk` program with a `>` may write a file, so a command after one
+  makes the job always run. Any other (`python -c 'import os; …'`, `perl -e`, `php8.3 -r`, `sed 's/a/b/e'`,
+  `node -p 1 -r ./tools`, `osascript -e`, `pwsh -c`) may run a script cigen never sees, so the job always runs: move the
+  program into a script file the step names.
 - A committed symbolic link named like a log (`ci.log` pointing at `Makefile`) lets a step write through it to a file
   a program reads, and cigen takes the write for a log.
 - A job whose steps may change directory in a way cigen can't follow exactly always runs, and `cigen generate` warns
@@ -334,7 +337,8 @@ file an inline `python -c` or `awk` program opens), list it.
   literal words, single quotes, double quotes with the escapes `\"`, `\\`, `\$` and `` \` ``, `$NAME`, `$( )` and
   defaults that only read
   (`${NAME:-word}`) in arguments, `;`, `&&`, `||`, comments, pipes, `if`, `!` before a command that doesn't move (where
-  a command starts, or after `time` and its options) or as an argument (`test ! -f x`), subshells, output redirections,
+  a command starts, or after `time` and its options) or as an argument (`test ! -f x`), subshells (after `!` too when
+  nothing in it changes directory: `if ! (bin/rails runner x); then …`) (unreleased, on main), output redirections,
   `set` with `-e`, `-u`, `-x`, `-v` or `-o pipefail`, `exit`, and `cd`, `pushd` and `popd` with literal arguments.
   Loops, `case`, `{ }` groups, functions and a list sent to the background are read too, but only when nothing inside
   them changes directory or sets an option. A write to `$GITHUB_ENV` or `$BASH_ENV` is read only as
@@ -359,7 +363,8 @@ file an inline `python -c` or `awk` program opens), list it.
   files is refused. Writes are an allow-list too: a write may be to `$GITHUB_OUTPUT` and its kin (quoted or not), a
   device (`/dev/null`, `/dev/stdout`, `/dev/stderr`, `/dev/tty`, `/dev/fd/N`), or a log or report in the project
   (`.log`, `.out`, `.txt`, `.csv`, `.tsv`, `.html`, `.md`,
-  `.sarif`, `.lcov`), outside `.git`, `.cargo`, `.bundle`, `.config` and `.husky`, and not `CMakeLists.txt` or a pip
+  `.sarif`, `.lcov`), outside `.git`, `.cargo`, `.bundle`, `.config` and `.husky` (any write into those, such as
+  `echo x > .git/hooks/pre-commit`, makes the job always run), and not `CMakeLists.txt` or a pip
   requirements file. After any other write (a script, a `Makefile`, any config file, a file in `$RUNNER_TEMP`, `/tmp`
   or the home directory, a target cigen can't see), only a command that runs nothing or a filter may follow, and no
   command substitution: a program may read the file without being told. (After a log or report, a command
@@ -385,8 +390,9 @@ file an inline `python -c` or `awk` program opens), list it.
   writer doesn't hide it, since it may not exist where it's called (defined in a branch not taken or a subshell, or
   unset), and a function defined in a command substitution or
   `sh -c` stays there. Text another shell runs (`sh -c '…'`, `flock -c`, `script -c`, `--command=…`, a command
-  substitution anywhere, in a `for` list or a `case` word too) is read by the same grammar as the step, starting from
-  what the step did so far, so everything the step may not do, it may not do there either. A database client (`psql`,
+  substitution anywhere, in a `for` list, a `case` word or a `case` pattern too) is read by the same grammar as the
+  step, starting from what the step did so far, so everything the step may not do, it may not do there either. A
+  database client (`psql`,
   `mysql`, `sqlite3`) is read from a list: its common connection and output options, spelled in full, and SQL with no
   client command (a backslash, a line starting with `.`) and none of the words that run a program, write a file or
   read another file of commands (`COPY`, `PROGRAM`, `system`, `pager`, `tee`, `source`, `OUTFILE`, `edit`,
@@ -495,30 +501,38 @@ file an inline `python -c` or `awk` program opens), list it.
   `a && 'x' || b && 'y' || 'z'`), is read once with each literal when each is a plain word or empty (unreleased, on
   main): GitHub puts the expression's value in before the shell runs, so its `&&` and `||` never reach the shell, and
   its value is always one of them. Matrix instances and literals share one limit: a step is read at most 64 times in
-  all. Only on GitHub: CircleCI's shell sees `${{ }}` as it's written. Any other expression still always runs the job,
-  including some that would be safe: parentheses around a term (`(c && 'a') || 'b'`), a literal holding a space or other
-  shell syntax, an empty literal after `&&`, and a conditional in `working-directory:`. This errs towards running: a
-  step with no change of directory at all still always runs when the grammar can't read it (`git commit -m "cd fix"`, an
-  arithmetic expansion).
+  all. Only on GitHub: CircleCI's shell sees `${{ }}` as it's written. An expression whose value is always a plain
+  token, `github.run_id`, `github.run_number`, `github.run_attempt`, `github.sha`, `github.job`, `github.event_name`,
+  `job.check_run_id`, `runner.os` or `runner.arch`, is read as a value cigen can't see, like a variable, and may also
+  stand in the file name `cp`, `mv` or `install` writes (`cp tmp/report.json tmp/report-${{ job.check_run_id }}.json`)
+  or a redirection writes in the project, since it holds no `/` and is never `..` (unreleased, on main); no later
+  command of the step may run what was written there, since cigen can't match its name. Any other expression still
+  always runs the job, including some that would be safe: parentheses around a term (`(c && 'a') || 'b'`), a literal
+  holding a space or other shell syntax, an empty literal after `&&`, and a conditional in `working-directory:`. This
+  errs towards running: a step with no change of directory at all still always runs when the grammar can't read it
+  (`git commit -m "cd fix"`, an arithmetic expansion).
 - A value cigen can't see (a variable, a command's output, a glob, or a `$` or backtick in quoted text another program
   may expand, such as `bash -c 'sh $0' tools/check.sh`) may name the script a command runs, by any route: a shell, an
   interpreter, a wrapper (`timeout`, `nice`, `xargs`), a pipe into a shell (`cat $S | sh`), or a script file another
   program reads (`awk -f $S`). So such a value stands only where it can't name a script: an assignment (`S=$D`), an
   output redirection (`> "$OUT"`), the workspace before a literal path (`"$GITHUB_WORKSPACE/tools/check.sh"`), and the
   arguments of commands that run nothing (`echo`, `printf`, `test`, `[`, `[[`, `true`, `false`, `:`, `exit`, `return`,
-  `set`, `rm`, `mkdir`, `touch`, `tee` but not for its target (only GitHub's own `"$GITHUB_STEP_SUMMARY"` and
-  `"$GITHUB_OUTPUT"`), and `cd`, `pushd` and `popd`, whose directory is placed or not on its own). A few programs whose
-  arguments never name a script take one too, quoted and only as the value of a harmless option, written `--opt "$X"` or
-  `--opt="$X"`: `cargo build`, `test`, `check`, `clippy`, `fmt` and `doc` with `--target`, `--features`, `-F`, `-p`,
-  `--package`, `-j`, `--jobs`, `--bin`, `--test`, `--example`, `--bench`, `--profile`, `--target-dir`,
-  `--message-format` or `--color` (`cargo build --target "$TARGET"`), `go test` and `go build` with `-run`, `-skip`,
-  `-tags`, `-o`, `-count`, `-timeout` or `-bench` (or the same with two dashes), `curl` with `-H` or `-o`, and
-  `docker login -u` with `--password-stdin`; `rustup target add`, `rustup component add` and `git ls-files` take a
-  quoted argument too. An unquoted value splits into words, any of which may be an option, so
+  `set`, `rm`, `mkdir`, `touch`, `basename` and `dirname` (unreleased, on main), `tee` but not for its target (only
+  GitHub's own `"$GITHUB_STEP_SUMMARY"` and `"$GITHUB_OUTPUT"`), and `cd`, `pushd` and `popd`, whose directory is placed
+  or not on its own). A few programs whose arguments never name a script take one too, quoted and only as the value of a
+  harmless option, written `--opt "$X"` or `--opt="$X"`: `cargo build`, `test`, `check`, `clippy`, `fmt` and `doc` with
+  `--target`, `--features`, `-F`, `-p`, `--package`, `-j`, `--jobs`, `--bin`, `--test`, `--example`, `--bench`,
+  `--profile`, `--target-dir`, `--message-format` or `--color` (`cargo build --target "$TARGET"`), `go test` and
+  `go build` with `-run`, `-skip`, `-tags`, `-o`, `-count`, `-timeout` or `-bench` (or the same with two dashes), `curl`
+  with `-H` or `-o`, and `docker login -u` with `--password-stdin`; `rustup target add`, `rustup component add` and
+  `git ls-files` take a quoted argument too. An unquoted value splits into words, any of which may be an option, so
   `cargo build --target $TARGET` always runs, as do a value standing as an option (`F=--config; cargo build $F …`) or a
   positional argument, `cargo run`, `go run`, and options such as `--manifest-path`, `--config`, `-exec`, `-toolexec`
   and `-ldflags`. Anywhere else the job always runs. Name the script literally, or move the logic into a script file the
-  step names.
+  step names. A command substitution's commands are read as the step's own (unreleased, on main), so a value inside one
+  stands where it would stand in the step: `name=$(basename "$(dirname "$dir")")` and
+  `MODEL_DIR="$(echo "$dirs" | tr '\n' ',')" bin/rake annotate:clean` are read, `X=$(sh $S)` isn't. Before, any
+  substitution holding a value cigen can't see made the job always run.
 - Some commands run what they're handed, so a step that uses them always runs: `sort --compress-program` (and GNU's
   abbreviations, any `sort` option starting `--co`), `find -exec`, `-execdir`, `-ok` and `-okdir` but a delete (below),
   `run-parts`, `parallel`, any `xargs` but `xargs [-0] [-r] [-n N] rustfmt …` and the delete, each also behind a wrapper (`env`, `timeout 9`,
@@ -560,8 +574,9 @@ file an inline `python -c` or `awk` program opens), list it.
   `printf tools/%s.sh check | xargs -n1 sh`, `curl -sSf https://example.com/install.sh | sh`). So after a `|` only a
   command that runs nothing, a filter that runs nothing it reads (`cat`, `grep`, `head`, `tail`, `sort`, `uniq`, `wc`,
   `cut`, `tr`, `jq`), `xargs rustfmt` (`git ls-files -z '*.rs' | xargs -0 rustfmt --check`), `xargs rm` after a `find`
-  (above), or
-  `docker login --password-stdin`, is read; `sed` and `awk` can run commands, so they aren't. Anything else after a pipe
+  (above), or `docker login --password-stdin`, is read, and so is an inline program proven only to filter or print,
+  above (`getent hosts db | awk 'NR == 1 { print $1 }'`) (unreleased, on main); a `sed` or `awk` that may run a command
+  (`sed e`, `system()`, a pipe in its program) or reads its program from a file isn't. Anything else after a pipe
   makes the job always run, a `curl … | sh` installer included: a remote script is an input cigen can't hash. Download a
   pinned file, check its checksum and run it, or run a script from the repository, to let the job skip.
 - A value cigen knows is put in before the step is read. A `${{ matrix.<key> }}` whose values are all plain words in the

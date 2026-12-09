@@ -71,22 +71,23 @@ fn an_untracked_gitattributes_beside_a_left_out_one_makes_the_job_run() {
     runs(&clone.path(), "src/.gitattributes");
 }
 
-/// P09: a link among the job's inputs that the sparse checkout left out (with what it points
-/// at) can't be hashed there: the job runs, rather than `cigen hash` failing on the missing file.
+/// P09: a link among the job's inputs that the sparse checkout left out, with the chain of
+/// links and the file it leads to, is hashed from git: the hash is a full checkout's, where it
+/// once made `cigen hash` fail on the missing file.
 #[cfg(unix)]
 #[test]
-fn a_left_out_link_among_the_inputs_makes_the_job_run() {
+fn a_left_out_link_among_the_inputs_hashes_as_in_a_full_checkout() {
     let origin = origin();
     origin.write("tc/b.toml", "[toolchain]\nchannel = \"1.80.1\"\n");
     std::os::unix::fs::symlink("b.toml", origin.path().join("tc/a.toml")).unwrap();
     std::os::unix::fs::symlink("tc/a.toml", origin.path().join("rust-toolchain.toml")).unwrap();
     origin.commit("initial");
-    let clone = PartialClone::new(&origin, &["/.cigen/", "/src/", "/Cargo.toml"], false);
-    assert!(!clone.path().join("rust-toolchain.toml").is_symlink());
-    runs(
-        &clone.path(),
-        "`rust-toolchain.toml` is a symbolic link the sparse checkout left out",
-    );
+    let sparse = PartialClone::new(&origin, &["/.cigen/", "/src/", "/Cargo.toml"], false);
+    assert!(!sparse.path().join("rust-toolchain.toml").is_symlink());
+    let full = PartialClone::new(&origin, &["/*"], false);
+    let (hash_sparse, warned) = hash(&sparse.path());
+    assert!(!warned.contains("used once"), "{warned}");
+    assert_eq!(hash_sparse, hash(&full.path()).0);
 }
 
 /// D1 and D2 from #466's round 2: with the root `.gitattributes` left out, a staged change to

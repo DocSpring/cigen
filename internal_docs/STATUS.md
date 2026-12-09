@@ -117,12 +117,11 @@ What the code does today, checked against the code in December 2026. Where cigen
   declares the boolean `cigen_force` input on a planned workflow's `workflow_dispatch` trigger,
   `planner/force_input.rs`). The GitHub provider generates the planner for a workflow with `skip: planner`
   (`plugins/provider-github/src/planner/`): a `cigen_plan` job (on `ubuntu-latest` unless `planner: { runs_on }` says
-  otherwise; its run steps and the gate's say
-  `shell: bash`, so a workflow's `defaults.run.shell` can't change them; with `planner: { checkout: sparse }` its
-  checkout is sparse and blobless, `planner/sparse.rs`: the config's folder, `.cigen/` and `.github/cigen/` in cone
-  mode, `filter: blob:none` unless the planned jobs share a `filter`, and `CIGEN_CHECKOUT_TOKEN: ${{ github.token }}` on
-  the hash step for blob fetches, `tests/planner_sparse_checkout.rs`; off by default, as on cigen's own repo the
-  fetches cost more than the checkout saves) hashes the planned jobs, looks each
+  otherwise; its run steps and the gate's say `shell: bash`, so a workflow's `defaults.run.shell` can't change them;
+  with `planner: { checkout: sparse }` its checkout is sparse and blobless, `planner/sparse.rs`: the config's folder,
+  `.cigen/` and `.github/cigen/` in cone mode, `filter: blob:none` unless the planned jobs share a `filter`, and
+  `CIGEN_CHECKOUT_TOKEN: ${{ github.token }}` on the hash step for blob fetches, `tests/planner_sparse_checkout.rs`; off
+  by default, as on cigen's own repo the fetches cost more than the checkout saves) hashes the planned jobs, looks each
   up with a lookup-only `actions/cache/restore` (`continue-on-error`, so a failed lookup runs the job), and decides;
   each planned job runs unless its plan is exactly `skip` (`!cancelled()`, so a failed or missing planner runs
   everything), with its own `if:` ANDed on, checks its hash with `--expect` and outputs it, and ends with a
@@ -599,7 +598,13 @@ What the code does today, checked against the code in December 2026. Where cigen
   bytes from one `cat-file --batch` and kept by object ID for the process (`src/tree/objects.rs`); a link (120000) is
   read and followed, through other absent entries too, at most 40 links (`MAX_LINKS`); a gitlink isn't a file, and a
   path with a merge conflict is unreadable. A tracked link on disk whose target the checkout left out is followed the
-  same way, for reads and for hashing (`hashing/links.rs` digests the target's bytes from git). Blobs a partial clone
+  same way, for reads; for hashing, a link's target file digests by object ID either way (below). A tracked link the
+  checkout left out is hashed from git as on disk (`tree::link_text` gives its text from its blob; the link walk in
+  `hashing/links/lexical.rs` expands left-out links the same way, as the kernel would, and a target off the disk is
+  a file or directory by the index), so its digest is a full checkout's; one git can't give (a blob it can't fetch, a
+  merge conflict) is `Unreadable`. These lookups match names exactly, so on a case-insensitive filesystem (macOS) a
+  left-out link whose text differs from its target's name only in case is `Unresolved` in a sparse checkout though a
+  full one follows it; the planner refuses a runner whose workspace folds case, so CI never hashes this way. Blobs a partial clone
   lacks are fetched in one `git fetch --filter=blob:none <promisor> <oid>...` (`src/tree/fetch.rs`, 1000 IDs a
   fetch): `tree::prefetch` takes every manifest a node workspace reads (and nested `.yarnrc.yml` files) in one batch,
   and a single read fetches its own. The promisor is the one remote with `remote.<name>.promisor` or
@@ -620,8 +625,8 @@ What the code does today, checked against the code in December 2026. Where cigen
   (`tree::read_at_most`), so a left-out one still adds its toolchains. A file git can't give (a blob still missing, a
   loop, a link out of the repository) is a `tree::Unreadable` error, which the hasher turns into a value used once,
   so the job runs; any other failed read (git failing) fails the hash when a module asks, and makes it a value used
-  once when a step's text asks. File hashing raises `Unreadable` too (a left-out link among a job's inputs, which it
-  can't follow off the disk; attributes it can't pin down), and the job hasher, alone, tolerates it while it hashes a
+  once when a step's text asks. File hashing raises `Unreadable` too (a left-out link git can't give; attributes it
+  can't pin down), and the job hasher, alone, tolerates it while it hashes a
   job's files (`hashing/files/unreadable.rs`): each such file digests to a placeholder and its reason goes into the
   job's hash as an unhashable pin, a value used once. It runs each such part through `tolerating`
   (`hashing/hasher/tolerating.rs`), which puts the file hasher back however the part returns, an error included. Every other caller of file hashing (replay, `cigen hash
@@ -632,7 +637,11 @@ What the code does today, checked against the code in December 2026. Where cigen
   promisor rules; links and a loop), `tests/tree_blobs_review.rs` (a left-out script's toolchains, a left-out
   `.gitattributes` eol change, kept links to left-out targets, a 200-member workspace in one fetch),
   `tests/tree_blobs_followup.rs` (an untracked `.gitattributes` beside a left-out one, a staged or index-only
-  `.gitattributes` change, and a left-out link among the inputs, each make the job run) and
+  `.gitattributes` change each make the job run; a left-out link chain among the inputs hashes as in a full
+  checkout), `tests/sparse_links_hash.rs` (every shape of left-out link, to a file, a directory with a link in it, a
+  chain, through a directory link, out of the repository, dangling, hashes as a full checkout does, before and after
+  changes; retargeting one or editing what it reaches moves the sparse hash; one whose blob can't be fetched makes
+  the job run) and
   `tests/tree_blobs_token.rs` (a fake git: the token only in the environment, scoped to the exact URL, after any
   existing `GIT_CONFIG_COUNT` entries, redirects off, git's credentials tried first, never sent to a non-https
   remote, never in `.git/config`; every git call has `GIT_NO_LAZY_FETCH=1` and no token variable).
@@ -656,8 +665,11 @@ What the code does today, checked against the code in December 2026. Where cigen
   hash step: deinitialised, hashing fails, saying so (`modules::in_unchecked_submodule`). `cigen explain` lists each counted submodule as
   `submodule <path> at <pin>`, apart from a pattern's files.
 - **Symlinks** (`src/hashing/links.rs`): a tracked symlink is a file of its own, as in git, and hashes by its text
-  (`read_link`), where it resolves as a path in the repository, and what it resolves to: a file's content, or every
-  tracked file a directory reaches, following links inside it with each directory visited once. "Inside" is git's top
+  (`read_link`), where it resolves as a path in the repository, and what it resolves to: a file inside git digests as
+  an input file does, by its blob ID, mode and the attributes that decide its checkout bytes (`files/objects.rs`,
+  `FileHasher::object_digests`, a directory's files in one batch), so an eol or filter change moves it, on disk or
+  left out by a sparse checkout alike; outside git, its bytes. A directory digests every
+  tracked file it reaches, following links inside it with each directory visited once. "Inside" is git's top
   level (the project directory outside git), so a project below the repository root follows links into the rest of
   it. A link that leaves the repository or doesn't resolve (dangling, or a loop) hashes by its text with a marker for
   which. The repository's tracked files are listed once per process and each directory's reach is computed once, so
@@ -1808,27 +1820,31 @@ What the code does today, checked against the code in December 2026. Where cigen
    bash and sh), double quotes with POSIX escapes, `$NAME`, `$( )` and read-only defaults (`${NAME:-word}`) in
    arguments, lists, pipes, `!` before a command that doesn't move or set an option (where a command starts, or after
    `time` and its options; anywhere else it's an argument, such as `test ! -f x`, read like any other word), `if`,
-   subshells, output redirections, `set` with errexit and its kin, `exit`, `cd`, `pushd` and `popd`, and
+   subshells (after `!` only when nothing in one moves, since errexit is off there: `strict/subshell.rs`, #431), output
+   redirections, `set` with errexit and its kin, `exit`, `cd`, `pushd` and `popd`, and
    `echo NAME=value` into `$GITHUB_ENV` or `$BASH_ENV` when NAME can't change how a later script starts or moves and the
    value expands only runner directories (`strict/env_files.rs`). Loops, `case`, `{ }` groups, functions and `&` are
    read in full and accepted only when nothing inside moves or sets an option (`strict/compound.rs`). It refuses a
    carriage return, whitespace other than spaces, tabs and newlines and `$[` before it reads anything (`strict/lex.rs`),
    any here-doc (`strict/lex/redirect.rs`: where its body ends is something bash and a reader can disagree on),
-   a value cigen can't see where it may name a script (`strict/expansions.rs`: a
-   variable, command substitution, template or glob other than the workspace root, or a `$` or backtick in quoted text
-   another program may expand, such as `bash -c 'sh $0' x`, anywhere but an assignment, an output target or the
-   arguments of a command that runs nothing: `echo`, `printf`, `test`, `[`, `[[`, `true`, `false`, `:`, `exit`,
-   `return`, `set`, `rm`, `mkdir`, `touch`, `tee` (not its target, but for `"$GITHUB_STEP_SUMMARY"`, `"$GITHUB_OUTPUT"`
-   and `"$GITHUB_STATE"`), `cd`, `pushd` and `popd`, and, quoted and only as the value of a named harmless option, on an
+   a value cigen can't see where it may name a script (`strict/expansions.rs`: a variable, command substitution,
+   template or glob other than the workspace root, or a `$` or backtick in quoted text another program may expand, such
+   as `bash -c 'sh $0' x`, anywhere but an assignment, an output target or the arguments of a command that runs nothing:
+   `echo`, `printf`, `test`, `[`, `[[`, `true`, `false`, `:`, `exit`, `return`, `set`, `rm`, `mkdir`, `touch`,
+   `basename`, `dirname`, `tee` (not its target, but for `"$GITHUB_STEP_SUMMARY"`, `"$GITHUB_OUTPUT"` and
+   `"$GITHUB_STATE"`), `cd`, `pushd` and `popd`, and, quoted and only as the value of a named harmless option, on an
    allow-list of programs whose arguments never name a script, `strict/programs.rs`: `cargo` `build`, `test`, `check`,
    `clippy`, `fmt` and `doc` (`--target`, `--features`, `-p`, `-j` and the like), `go test` and `go build` (`-run`,
    `-tags`, `-o` and the like, with one dash or two), `curl -H` and `-o`, and `docker login -u` with `--password-stdin`,
    plus a quoted argument of `rustup target add`, `rustup component add` and `git ls-files`; an unquoted value, which
-   splits, a value standing as an option or a positional argument, and every other option are refused), a command
-   substitution whose commands hold such a value, wherever it stands, a command after a `|` other than one that runs
-   nothing or a filter that runs nothing it reads (`cat`, `grep`, `head`, `tail`, `sort`, `uniq`, `wc`, `cut`, `tr`,
-   `jq`; not `sed` or `awk`), `xargs [-0] [-r] [-n N] rustfmt`, `xargs -0 [-r] rm` with only delete options straight
-   after one simple, confined `find … -print0` that isn't a function (below), or `docker login --password-stdin`, since a pipe may
+   splits, a value standing as an option or a positional argument, and every other option are refused; a command
+   substitution's commands are read as the step's own by `record_substituted`, on every path a simple command takes, so
+   a value in one counts where it stands there, #431), a command after a `|` other than one that runs nothing, a filter
+   that runs nothing it reads (`cat`, `grep`, `head`, `tail`, `sort`, `uniq`, `wc`, `cut`, `tr`, `jq`), an inline
+   program `strict/inline.rs` proves only filters or prints, all of it quoted (`inline::proven_filter`, whose `$` and
+   glob characters don't count as unseen either, #431), `xargs [-0] [-r] [-n N] rustfmt`, `xargs -0 [-r] rm` with only
+   delete options straight after one simple, confined `find … -print0` that isn't a function (below), or
+   `docker login --password-stdin`, since a pipe may
    carry a script's name or text (`echo $S | xargs sh`, so `curl … | sh` always runs: a remote script is an input cigen
    can't hash), an expression or template in single quotes (GitHub and CircleCI put its value in before the shell runs),
    a `~` other than `~/` (`~+`, `~-`, `~name`), a here-string, arithmetic but a number (`strict/lex/number.rs`:
@@ -1846,7 +1862,12 @@ What the code does today, checked against the code in December 2026. Where cigen
    literals, `c && 'a' || 'b'` or a chain of `&& '<non-empty>'` terms ending in a literal, is read once with each,
    since its value is always one of them, on GitHub only, the matrix instances and literals together at most 64 reads
    of a step, #467, `src/inputs/steps/conditional.rs`, `tests/expression_operators.rs`; still refused though safe:
-   `(c && 'a') || 'b'`, a literal with a space, an empty literal after `&&`, a conditional in `working-directory:`),
+   `(c && 'a') || 'b'`, a literal with a space, an empty literal after `&&`, a conditional in `working-directory:`; an
+   expression whose value is a plain token, `github.run_id`, `run_number`, `run_attempt`, `sha`, `job`, `event_name`,
+   `job.check_run_id`, `runner.os` and `runner.arch`, is lexed as a value cigen can't see, and may also stand in a
+   write's file name, `cp`/`mv`/`install`'s last path (`expansions::token_destination`, never with `-t`) or a
+   redirection in the project, which `targets::named` names with a placeholder token and `written.rs` counts as a write
+   cigen can't follow, so only a command that runs nothing may come after it, #431),
    a backslash escape, commands that change how
    later ones run or run other code (`strict/checks.rs`: `eval`, `source`, `alias`, `trap`, `shopt`, `mapfile`, `exec`,
    `command`, `builtin`, `kill` and others), `set` options beyond errexit's kin, a variable `cd` reads (`CDPATH`,
@@ -1868,9 +1889,10 @@ What the code does today, checked against the code in December 2026. Where cigen
    called after it; after a log or report, a substitution only when it names that file) or after a copy, link, move,
    download, extraction, `sort -o`, `uniq IN OUT`, `shuf -o`, `iconv -o`, `find -fprint`, `openssl -out`, `split`,
    `cpio`, a compressor without `-c`, `python -m zipfile`, work-tree git command or inline program that writes
-   (`sed -i`, `awk` with a `>`: `strict/writers.rs`), any of those naming `.git`, `.cargo`, `.bundle`, `.config` or
-   `.husky`, each read by the program the command runs whatever its spelling (a path, a wrapper such as `env` or `sudo`:
-   `strict/unwrap.rs`; a wrapper's option cigen doesn't read is refused), the same for each program named among the
+   (`sed -i`, `awk` with a `>`: `strict/writers.rs`), any of those or a redirection, `tee`, `dd of=` or other write
+   naming `.git`, `.cargo`, `.bundle`, `.config` or `.husky` (`strict/written.rs`, #499), each read by the program the
+   command runs whatever its spelling (a path, a wrapper such as `env` or `sudo`: `strict/unwrap.rs`; a wrapper's option
+   cigen doesn't read is refused), the same for each program named among the
    arguments of a command not known to run none of them (`flock lock cp …`, `taskset -c 0 git config …`,
    `bundle exec cp …`, a quoted name read unquoted; a package manager is trusted only when its first word that isn't an
    option is a subcommand on its own table, matched exactly, and no word is `exec`, `run`, `x` or `dlx`, so `npm exe`,
@@ -1883,8 +1905,8 @@ What the code does today, checked against the code in December 2026. Where cigen
    after any option's value), helm's `--post-renderer` and pacman's `--hookdir`, while `bun exec` is read as a shell's
    text; a function named like a writer is checked as the writer too, and functions defined in nested text stay there),
    and for text another shell runs (`sh -c`, `flock -c`, `script -c`,
-   `--command=`, a command substitution in any word, a `for` list or a `case` word included), which the same grammar
-   reads as a script of its
+   `--command=`, a command substitution in any word, a `for` list, a `case` word or a `case` pattern included (#499)),
+   which the same grammar reads as a script of its
    own with the step's state (`record_text` in `strict/writers.rs`), so every rule here applies there too; an inline
    program cigen can't read positively (`strict/inline.rs`: a `sed` script of filter commands, an `awk` program with no
    `system`, pipe or `@`, and a `python -c`, `ruby -e` or `node -p`/`-e` that is one print of literals and names are

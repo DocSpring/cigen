@@ -1,5 +1,5 @@
 //! The parts of a job's hash that read its files, run so a file git can't give (a blob a partial
-//! clone couldn't fetch, a link a sparse checkout left out) makes the hash a value used once
+//! clone couldn't fetch, a left-out link git can't give) makes the hash a value used once
 //! rather than failing it (`files/unreadable.rs`).
 
 use super::super::job::DerivedPattern;

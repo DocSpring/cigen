@@ -11,20 +11,39 @@ impl FileHasher {
     /// few git processes for them all (`objects.rs`). Links, submodules, directories and files
     /// outside a git work tree are left to [`Self::hash_file`].
     pub(super) fn prepare_objects(&mut self, base: &Path, relatives: &[PathBuf]) -> Result<()> {
+        let relatives: Vec<PathBuf> = relatives
+            .iter()
+            .filter(|relative| !self.cache.contains_key(*relative))
+            .cloned()
+            .collect();
+        for (relative, digest) in self.object_digests(base, &relatives, true)? {
+            self.cache.insert(relative, digest);
+        }
+        Ok(())
+    }
+
+    /// The object-ID digests of the regular files among `relatives` (under `base`), as
+    /// [`Self::prepare_objects`] gives them, without keeping them: a file it can't digest this
+    /// way (outside git, a link, a submodule, gone) isn't in the answer. `persistent` lets it
+    /// use the on-disk cache, which is keyed by the path relative to the project, so only a
+    /// caller whose `base` is the project may.
+    pub(crate) fn object_digests(
+        &mut self,
+        base: &Path,
+        relatives: &[PathBuf],
+        persistent: bool,
+    ) -> Result<Vec<(PathBuf, Vec<u8>)>> {
         if !self.repositories.contains_key(base) {
             self.repositories
                 .insert(base.to_path_buf(), objects::Repository::read(base)?);
         }
         let repository = &self.repositories[base];
         if !repository.git {
-            return Ok(());
+            return Ok(Vec::new());
         }
         // Each file's slashed path, and its metadata when it's on disk.
         let mut wanted: Vec<(PathBuf, String, Option<fs::Metadata>)> = Vec::new();
         for relative in relatives {
-            if self.cache.contains_key(relative) {
-                continue;
-            }
             // A name that isn't UTF-8 can't be passed to git as written: it hashes by its bytes.
             if relative.to_str().is_none() {
                 continue;
@@ -53,7 +72,7 @@ impl FileHasher {
             }
         }
         if wanted.is_empty() {
-            return Ok(());
+            return Ok(Vec::new());
         }
         let paths: Vec<String> = wanted.iter().map(|(_, path, _)| path.clone()).collect();
         let attributes = repository.attributes(&paths)?;
@@ -77,7 +96,7 @@ impl FileHasher {
             }
             let mode = repository.mode(path, metadata);
             let salt = format!("{mode}\0{}", attributes[at]);
-            if let Some(cache) = &self.persistent
+            if let Some(cache) = self.persistent.as_ref().filter(|_| persistent)
                 && let Some(bytes) = cache.lookup(relative, metadata, &salt)
             {
                 digests[at] = Some(bytes);
@@ -96,18 +115,17 @@ impl FileHasher {
         };
         for ((at, mode, salt), oid) in from_disk.into_iter().zip(ids) {
             let digest = objects::digest(&mode, &oid, &attributes[at]);
-            if let Some(cache) = &mut self.persistent
+            if let Some(cache) = self.persistent.as_mut().filter(|_| persistent)
                 && let Some(metadata) = &wanted[at].2
             {
                 cache.store(&wanted[at].0, metadata, &salt, &digest);
             }
             digests[at] = Some(digest);
         }
-        for ((relative, _, _), digest) in wanted.into_iter().zip(digests) {
-            if let Some(digest) = digest {
-                self.cache.insert(relative, digest);
-            }
-        }
-        Ok(())
+        Ok(wanted
+            .into_iter()
+            .zip(digests)
+            .filter_map(|((relative, _, _), digest)| Some((relative, digest?)))
+            .collect())
     }
 }
