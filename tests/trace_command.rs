@@ -51,6 +51,24 @@ fn answer_with_headers(path: &str) -> (u16, String, String) {
         let listed: Vec<Value> = range.map(|n| job(&format!("j{n}"), 3601, 3700)).collect();
         return (200, json!({ "jobs": listed }).to_string(), String::new());
     }
+    // Run 48's first attempt, named by its URL: it started at 100 s; the latest (attempt 2)
+    // started an hour later, and isn't served, so reading it fails the test.
+    if path == "/repos/o/r/actions/runs/48/attempts/1" {
+        let run = json!({
+            "name": "CI", "run_number": 10, "run_attempt": 1, "created_at": at(0),
+            "run_started_at": at(100), "status": "completed",
+            "path": ".github/workflows/ci.yml", "head_sha": "abc123",
+        });
+        return (200, run.to_string(), String::new());
+    }
+    if path == "/repos/o/r/actions/runs/48/attempts/1/jobs?per_page=100&page=1" {
+        let listed = vec![job("build", 101, 110)];
+        return (
+            200,
+            json!({ "total_count": 1, "jobs": listed }).to_string(),
+            String::new(),
+        );
+    }
     // Run 45 counts 5 jobs and lists 2.
     if path == "/repos/o/r/actions/runs/45" {
         let run = json!({
@@ -382,4 +400,37 @@ fn a_malformed_token_is_refused() {
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(stderr.contains("`GH_TOKEN` is malformed"), "{stderr}");
     assert!(!stderr.contains("two words"), "{stderr}");
+}
+
+/// #511's second review: a URL naming an older attempt reads that attempt's own start.
+#[test]
+fn an_attempt_the_url_names_starts_when_it_started() {
+    let (base, seen) = serve();
+    let output = support::cigen()
+        .args(["trace", "https://github.com/o/r/actions/runs/48/attempts/1"])
+        .env("GITHUB_API_URL", &base)
+        .env_remove("GH_TOKEN")
+        .env_remove("GITHUB_TOKEN")
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let trace: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let build = trace["traceEvents"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|event| event["name"] == "build" && event["tid"] != 0)
+        .unwrap()
+        .clone();
+    assert_eq!(build["ts"], 1_000_000, "{build}");
+    let paths: Vec<String> = seen
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|(path, _)| path.clone())
+        .collect();
+    assert!(
+        !paths.contains(&"/repos/o/r/actions/runs/48".to_string()),
+        "{paths:?}"
+    );
 }
