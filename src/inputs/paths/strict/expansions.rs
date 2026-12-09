@@ -19,8 +19,8 @@ use crate::inputs::paths::ROOT;
 const RUN_NOTHING: &[&str] = &[
     "echo", "printf", "test", "[", "[[", "true", "false", ":", "exit", "return", "cd", "pushd",
     "popd", // They change files, but run none: no option takes a program.
-    "rm", "mkdir", "touch",
-    "tee", // `set` refuses any expansion itself (`checks::check_set`).
+    "rm", "mkdir", "touch", // They print a name made from their arguments, and open nothing.
+    "basename", "dirname", "tee", // `set` refuses any expansion itself (`checks::check_set`).
     "set",
 ];
 
@@ -38,6 +38,15 @@ pub(super) fn reads_without_running(name: &str) -> bool {
 /// Whether the command `name` may hold an expansion among its arguments.
 pub(super) fn runs_nothing(name: &str) -> bool {
     RUN_NOTHING.contains(&name)
+}
+
+/// Whether `word` holds a value cigen doesn't see outside quotes: an expansion other than the
+/// workspace root, a glob, or a word a brace expansion made. A quoted `$` or glob character
+/// counts only where another program may read it (`unseen`).
+pub(super) fn unseen_unquoted(word: &Word, rooted: &dyn Fn(&str) -> String) -> bool {
+    let expansion =
+        (word.expansions.iter()).any(|range| !rooted(&word.text[range.start..]).starts_with(ROOT));
+    expansion || word.glob || word.braced
 }
 
 /// Whether `word` holds a value cigen doesn't see: an expansion other than the workspace root, a
@@ -67,6 +76,40 @@ pub(super) fn substitutes_unseen(word: &Word, rooted: &dyn Fn(&str) -> String) -
             });
         body.is_some_and(|body| !rooted(text).starts_with(ROOT) && body.contains(['$', '`']))
     })
+}
+
+/// Whether the word at `index` of `args`, the arguments of `cp`, `mv` or `install`, is where it
+/// writes, and its only expansions are expressions whose value is a plain token (`tmp/report-${{
+/// job.check_run_id }}.json`): such a value can't climb out with `..` or name a script, and a
+/// write's target may be any file (#431). A `-t` directory is left to the other rules.
+pub(super) fn token_destination(name: &str, args: &[Word], index: usize) -> bool {
+    if !matches!(name, "cp" | "mv" | "install") {
+        return false;
+    }
+    let target_option = args.iter().any(|word| {
+        word.text.starts_with("--t")
+            || (word.text.strip_prefix('-'))
+                .is_some_and(|letters| !letters.starts_with('-') && letters.contains('t'))
+    });
+    let paths = super::carried::targets::paths(name, args);
+    let last = paths
+        .last()
+        .is_some_and(|(word, _)| std::ptr::eq(*word, &args[index]));
+    !target_option && paths.len() >= 2 && last && token_only(&args[index])
+}
+
+/// Whether every expansion in `word` is an expression whose value is a plain token, and nothing
+/// else in it is unseen.
+pub(super) fn token_only(word: &Word) -> bool {
+    let tokens = word.expansions.iter().all(|range| {
+        (word.text[range.clone()].strip_prefix("${{"))
+            .and_then(|rest| rest.strip_suffix("}}"))
+            .is_some_and(|name| super::lex::token_expression(name.trim()))
+    });
+    let quoted = word.text.char_indices().any(|(at, c)| {
+        matches!(c, '$' | '`') && !word.expansions.iter().any(|range| range.contains(&at))
+    });
+    !word.expansions.is_empty() && tokens && !quoted && !word.glob && !word.braced
 }
 
 /// Whether the word at `index` of `args`, the arguments of `name`, is a count as an option's
@@ -191,21 +234,25 @@ pub(super) fn project_glob(glob: &str) -> bool {
 
 /// Whether the command `name` (its word `command`) with `rest` and `redirects` holds a value
 /// cigen doesn't see where it may name a script: anywhere, except an argument a program reads
-/// as no script (`patterns::names_no_script`), a count (`number_value`), and a command that runs
-/// nothing or only lists files.
+/// as no script (`patterns::names_no_script`), a count (`number_value`), a token-named copy's
+/// destination (`token_destination`), the arguments of a proven inline `filter`, and a command
+/// that runs nothing or only lists files.
 pub(super) fn names_unseen(
     name: &str,
     command: &Word,
     rest: &[Word],
     redirects: &[Redirect],
+    filter: bool,
     rooted: &dyn Fn(&str) -> String,
 ) -> bool {
     let unseen = unseen(command, rooted)
-        || (rest.iter().enumerate()).any(|(index, word)| {
-            unseen(word, rooted)
-                && !super::patterns::names_no_script(name, rest, index)
-                && !number_value(name, rest, index)
-        })
+        || (!filter
+            && (rest.iter().enumerate()).any(|(index, word)| {
+                unseen(word, rooted)
+                    && !super::patterns::names_no_script(name, rest, index)
+                    && !number_value(name, rest, index)
+                    && !token_destination(name, rest, index)
+            }))
         || redirects
             .iter()
             .any(|r| r.reads && unseen(&r.target, rooted));

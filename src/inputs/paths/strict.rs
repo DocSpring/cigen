@@ -22,6 +22,7 @@ mod path_var;
 mod patterns;
 mod programs;
 mod restored;
+mod subshell;
 mod system;
 mod targets;
 mod unwrap;
