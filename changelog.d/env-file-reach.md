@@ -1,9 +1,12 @@
 ### Skipping
 
-- The search for `$GITHUB_PATH`, `$GITHUB_ENV` and `$BASH_ENV` writes reaches further (#529): a script that the named
-  one runs (three files deep), a task runner's default file (`make` a `Makefile`, `rake`, `just`, `task`, and
-  `npm run` and its kin a `package.json` script), and a local composite action's `action.yml` and the scripts its steps
-  name. A local action after a step that wrote one makes the job always run too, since its steps may run with a `PATH`
-  cigen didn't see.
-- `PERLLIB`, perl's older name for `PERL5LIB`, is read as a library path: a directory in the project makes the job
-  always run, in a step's environment or written to `$GITHUB_ENV` (#529).
+- The search for `$GITHUB_PATH`, `$GITHUB_ENV` and `$BASH_ENV` writes reaches further (#529). It follows every file a
+  script names, however deep, including one by the script's own directory (`$(dirname "$0")/b.sh`,
+  `$GITHUB_ACTION_PATH`); a nested script by a directory cigen can't see makes the job always run. It reads the files
+  of a task runner the step or a nested script runs, in each directory it may run in (`cd sub; make`,
+  `npm --prefix sub run`, `npm -w`): a `Makefile`, a `Rakefile` with `rakelib/` and Rails' `lib/tasks/` (for `rake`,
+  `bin/rake` and `bin/rails`), a `justfile`, a `Taskfile.yml` and a `package.json`. A local composite action's steps
+  are read in order, nested local actions included: a write there (or `::add-path::`) changes the job's later steps,
+  and a step of the action after it makes the job always run.
+- `PERLLIB`, perl's older name for `PERL5LIB`, is read as a library path, and `PERL_USE_UNSAFE_INC`, which puts `.` in
+  perl's `@INC`, makes the job always run, in a step's environment, inline or written to `$GITHUB_ENV` (#529).

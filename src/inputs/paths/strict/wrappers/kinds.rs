@@ -103,6 +103,8 @@ const REFUSED: &[&str] = &[
     "RSYNC_CONNECT_PROG",
     // It can allow git's `ext::` transport, which runs its URL as a command.
     "GIT_ALLOW_PROTOCOL",
+    // Puts `.` in perl's `@INC`, so `-Mx` loads `./x.pm` from wherever perl runs (#529).
+    "PERL_USE_UNSAFE_INC",
 ];
 
 /// npm's settings from the environment that run nothing (`npm_config_registry`). npm reads every

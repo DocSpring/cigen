@@ -21,6 +21,7 @@ fn an_interpreters_library_directory_in_the_project_is_refused() {
         "RUBYOPT=-Itools",
         "RUBYLIB=tools",
         "NODE_OPTIONS=--require ./tools/hook.js",
+        "PERL_USE_UNSAFE_INC=1",
     ] {
         let text = written(assignment);
         assert!(
@@ -41,4 +42,14 @@ fn a_module_by_name_or_a_system_directory_is_read() {
         let text = written(assignment);
         assert_eq!(refused(&text), None, "{text}: {:?}", moves(&text));
     }
+}
+
+#[test]
+fn perls_unsafe_inc_is_refused_inline_too() {
+    let text = "PERL_USE_UNSAFE_INC=1 perl -Mx -e1";
+    assert!(
+        refused(text).is_some(),
+        "{text} was read: {:?}",
+        moves(text)
+    );
 }

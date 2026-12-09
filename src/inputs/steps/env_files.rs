@@ -1,95 +1,113 @@
 //! Files a step runs that write an environment file (`$GITHUB_PATH`) where cigen can't read the
 //! write (#523, #529): a file the step names, a file that one names in turn, a task runner's
-//! default file (`make` a `Makefile`, `npm run` a `package.json`), and a local action's
-//! `action.yml` and what its steps name. cigen searches their text for the variables' names.
+//! files (`make` a `Makefile`, `npm --prefix sub run` its `package.json`, `rake` its
+//! `rakelib`), and a local action's steps, read in order. cigen searches their text
+//! (`scan.rs`).
+
+mod scan;
 
 use super::Walk;
-use crate::inputs::paths::{mentions_env_file, resolve};
+use scan::Scan;
 use std::collections::BTreeSet;
 use std::path::Path;
 
-/// How many files deep the search follows names: a script, what it names, what that names.
-const DEPTH: usize = 3;
-
-/// The files a task runner reads without being told, in the directory it runs in.
-fn runner_files(program: &str) -> &'static [&'static str] {
-    match program {
-        "make" | "gmake" => &["Makefile", "makefile", "GNUmakefile"],
-        "rake" => &["Rakefile", "rakefile", "Rakefile.rb"],
-        "just" => &["justfile", "Justfile", ".justfile"],
-        "task" => &[
-            "Taskfile.yml",
-            "Taskfile.yaml",
-            "taskfile.yml",
-            "taskfile.yaml",
-        ],
-        "npm" | "pnpm" | "yarn" | "bun" => &["package.json"],
-        _ => &[],
-    }
-}
-
 impl Walk<'_> {
     /// Notes for later steps that `relative`, a word of a step's `script` placed in the project,
-    /// names a file that may write an environment file, or a task runner whose file may (#523,
-    /// #529). One cigen can't read counts as one that does.
+    /// names a file that may write an environment file (#523). One cigen can't read counts as
+    /// one that does.
     pub(super) fn notes_env_file(&self, script: bool, root: &Path, relative: &str) {
         if !script || self.outside_written.borrow().env_file {
             return;
         }
-        let (dir, word) = relative.rsplit_once('/').unwrap_or(("", relative));
-        let mut files = vec![relative.to_string()];
-        files.extend(
-            runner_files(word)
-                .iter()
-                .filter_map(|file| resolve(dir, file)),
-        );
-        let mut seen = BTreeSet::new();
-        if files
-            .iter()
-            .any(|file| writes_env_file(root, file, DEPTH, &mut seen))
-        {
+        let mut scan = Scan {
+            root,
+            seen: BTreeSet::new(),
+        };
+        if scan.file(relative) {
             self.outside_written.borrow_mut().env_file = true;
         }
     }
 
-    /// Notes for later steps that the local action in `relative` may write an environment
-    /// file: its `action.yml` or a file it names does (#529).
-    pub(super) fn notes_action_env_file(&self, root: &Path, relative: &str) {
-        let mut seen = BTreeSet::new();
-        let writes = ["action.yml", "action.yaml"].iter().any(|name| {
-            resolve(relative, name)
-                .is_some_and(|file| writes_env_file(root, &file, DEPTH, &mut seen))
-        });
+    /// Notes for later steps that a task runner the step's `script` runs (from `start`, the root
+    /// or a directory it names) reads a file that may write an environment file (#529).
+    pub(super) fn notes_runner_env_file(&self, start: &str, script: &str) {
+        let Some(root) = self.root else {
+            return;
+        };
+        if self.outside_written.borrow().env_file {
+            return;
+        }
+        let mut scan = Scan {
+            root,
+            seen: BTreeSet::new(),
+        };
+        if scan.text(start, script, false) {
+            self.outside_written.borrow_mut().env_file = true;
+        }
+    }
+
+    /// Reads the local action in `relative` step by step, as a job (#529): a step after one
+    /// that may write an environment file makes the job unhashable, and one that writes it
+    /// changes what the job's later steps run.
+    pub(super) fn notes_action_env_file(&mut self, root: &Path, relative: &str) {
+        let mut scan = Scan {
+            root,
+            seen: BTreeSet::new(),
+        };
+        let mut actions = BTreeSet::new();
+        let (writes, after) = action_writes(&mut scan, &mut actions, relative);
+        if after {
+            self.unplaced.insert(format!(
+                "a local action (`./{relative}`) whose steps run after one that may write \
+                 `$GITHUB_PATH`, `$GITHUB_ENV` or `$BASH_ENV`"
+            ));
+        }
         if writes {
             self.outside_written.borrow_mut().env_file = true;
         }
     }
 }
 
-/// Whether the project file `relative` mentions an environment file, or isn't text, or names
-/// (from its own directory or the root) a file that does, `depth` files deep.
-fn writes_env_file(root: &Path, relative: &str, depth: usize, seen: &mut BTreeSet<String>) -> bool {
-    if !seen.insert(relative.to_string()) {
-        return false;
+/// Whether the action in `relative` may write an environment file, and whether one of its
+/// steps runs after such a write. Each nested local action (`uses: ./x`) is read in its place.
+fn action_writes(scan: &mut Scan, actions: &mut BTreeSet<String>, relative: &str) -> (bool, bool) {
+    if !actions.insert(relative.to_string()) {
+        return (false, false);
     }
-    let text = match crate::tree::read_to_string(root, Path::new(relative)) {
-        Ok(Some(text)) => text,
-        Ok(None) => return false,
-        Err(_) => return true,
+    let mut text = None;
+    for name in ["action.yml", "action.yaml"] {
+        match crate::tree::read_to_string(scan.root, &Path::new(relative).join(name)) {
+            Ok(Some(found)) => {
+                text = Some(found);
+                break;
+            }
+            Ok(None) => {}
+            Err(_) => return (true, false),
+        }
+    }
+    let Some(text) = text else {
+        return (false, false);
     };
-    if mentions_env_file(&text) {
-        return true;
+    let metadata: serde_yaml::Value = serde_yaml::from_str(&text).unwrap_or_default();
+    let steps = (metadata.get("runs").and_then(|runs| runs.get("steps")))
+        .and_then(serde_yaml::Value::as_sequence)
+        .cloned()
+        .unwrap_or_default();
+    let (mut wrote, mut after) = (false, false);
+    for step in steps {
+        after |= wrote;
+        if let Some(run) = step.get("run").and_then(serde_yaml::Value::as_str) {
+            wrote |= scan::writes(run) || scan.text(relative, run, true);
+        }
+        let uses = step.get("uses").and_then(serde_yaml::Value::as_str);
+        if let Some(nested) = uses.and_then(|uses| uses.strip_prefix("./")) {
+            let nested = nested.trim_end_matches('/');
+            let (writes, nested_after) = action_writes(scan, actions, nested);
+            wrote |= writes;
+            after |= nested_after;
+        }
     }
-    if depth == 0 {
-        return false;
-    }
-    let dir = relative.rsplit_once('/').map_or("", |(dir, _)| dir);
-    let words = text.split(|c: char| c.is_whitespace() || "\"'`;&|<>()=,[]{}".contains(c));
-    let named: BTreeSet<String> = words
-        .filter(|word| !word.is_empty() && !word.contains("://") && !word.starts_with('-'))
-        .flat_map(|word| [resolve(dir, word), resolve("", word)])
-        .flatten()
-        .filter(|path| !path.starts_with("..") && !path.starts_with('/'))
-        .collect();
-    (named.iter()).any(|file| writes_env_file(root, file, depth - 1, seen))
+    // What else the file names (an input's default, a `with:` value).
+    wrote |= scan.text(relative, &text, true);
+    (wrote, after)
 }

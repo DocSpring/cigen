@@ -283,7 +283,8 @@ impl<'a> Walk<'a> {
                         ("name", _) => {}
                         // A script: only these run in the step's shell, where a move matters.
                         ("run" | "command", Value::String(script)) => {
-                            self.text(script, &starts, true)
+                            self.text(script, &starts, true);
+                            self.notes_runner_env_file(&starts.start, script);
                         }
                         _ => self.value(item, &starts)?,
                     }

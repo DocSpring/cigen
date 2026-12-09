@@ -2019,9 +2019,12 @@ What the code does today, checked against the code in December 2026. Where cigen
    `SHELLOPTS` and others), any other mention of `$GITHUB_ENV`, `$GITHUB_PATH` or `$BASH_ENV` (and a file a step names
    that mentions one sets `Carried::env_file`, after which later steps read as after an unseen write,
    `Why::AfterScriptEnv`, #523, `steps/env_files.rs`, `tests/script_env_files.rs`: a text search of the files a step
-   names for the three names, a file that isn't text counting as a match, followed three files deep through the names
-   each holds, with a task runner's default file and a local action's `action.yml` (#529, `tests/env_file_reach.rs`);
-   a local action after such a write is unhashable; it misses a built name), a change to `PATH` or a
+   names for the three names, a file that isn't text counting as a match, followed through every name each holds (the
+   seen set bounds it), a script's own directory resolved, a nested script by an unseen directory refused, the files of
+   a task runner the text runs in each directory it names, and a local action's steps read in order, nested ones
+   included (#529, `steps/env_files/scan.rs`, `tests/env_file_reach*.rs`); a local action after such a write, or its own
+   step after one, is unhashable; a non-text file counts only when the step names it; it misses a built name, a glob, an
+   interpreter's import by name and the runners the docs list), a change to `PATH` or a
    `$GITHUB_PATH` line that may name a project directory (only runner directories and absolute paths under a system or
    home directory may join it, read with `.` and `//` dropped, never a `work` under a home directory or a `_work`,
    `strict/path_var.rs`; `PATH=tools:$PATH`, `printf -v PATH`), `::add-path::` and `::set-env::` in any letter case
