@@ -212,3 +212,37 @@ fn a_rerun_counts_with_its_latest_attempts_artifact() {
         })
     );
 }
+
+/// The hashes step leaves each job's hash for the plan step in the same job (#490): only the
+/// `hash_<job>` outputs, read back as the passes file is.
+#[test]
+fn the_hashes_step_leaves_the_jobs_hashes_for_the_plan_step() {
+    let dir = tempfile::tempdir().unwrap();
+    let temp = dir.path().to_str().unwrap();
+    assert!(read_hashes_in(temp).is_empty(), "no file is no hashes");
+    let outputs = [
+        ("hash_build".to_string(), "h1".to_string()),
+        ("node_releases_build".to_string(), "v24".to_string()),
+        ("hash_test".to_string(), "h2".to_string()),
+    ];
+    write_hashes_in(temp, &outputs).unwrap();
+    let read = read_hashes_in(temp);
+    assert_eq!(
+        read,
+        BTreeMap::from([
+            ("build".to_string(), "h1".to_string()),
+            ("test".to_string(), "h2".to_string()),
+        ])
+    );
+    // What the plan counts from the passes: only a job whose line holds that exact hash.
+    let passes = dir.path().join("passes");
+    std::fs::write(&passes, "build h1\ntest other\n").unwrap();
+    let planned = BTreeMap::from([
+        ("build".to_string(), String::new()),
+        ("test".to_string(), String::new()),
+    ]);
+    assert_eq!(
+        queued(&passes, "7", &read, &planned),
+        BTreeMap::from([("build".to_string(), "7".to_string())])
+    );
+}

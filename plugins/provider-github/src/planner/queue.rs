@@ -89,24 +89,16 @@ pub(super) fn plan_steps(context: &Context) -> Vec<Value> {
     vec![Value::Mapping(find), Value::Mapping(download)]
 }
 
-/// The plan step's arguments that read the passes: the file, the run, and each job's hash
-/// (already given with a pass store).
-pub(super) fn decide_args(planning: &Planning, context: &Context) -> Vec<String> {
+/// The plan step's arguments that read the passes: the file and the run. Each job's hash is the
+/// pass store's `--hash`, or, with the Actions cache, the file the hashes step left (#490).
+pub(super) fn decide_args(context: &Context) -> Vec<String> {
     if !context.merge_queue {
         return Vec::new();
     }
-    let mut args = vec![
+    vec![
         format!("--queue-passes \"{DIR}/passes\""),
         format!("--queue-run \"${{{{ steps.{FIND_STEP}.outputs.run_id }}}}\""),
-    ];
-    if context.pass_store.is_none() {
-        for name in handed_on(planning, context) {
-            args.push(format!(
-                "--hash \"{name}=${{{{ steps.hashes.outputs.hash_{name} }}}}\""
-            ));
-        }
-    }
-    args
+    ]
 }
 
 /// The plan job's `queued_<job>` outputs, which the gate reads.
@@ -163,6 +155,23 @@ pub(super) fn queued_record(planning: &Planning, context: &Context, name: &str) 
     })
 }
 
+/// Whether the gate hands job `name`'s pass on to the default branch.
+pub(super) fn hands_on(planning: &Planning, context: &Context, name: &str) -> bool {
+    context.merge_queue && handed_on(planning, context).contains(&name)
+}
+
+/// With the Actions cache, the gate's record script writes the passes file itself (#490): the
+/// step that writes the script starts it empty, and a record step whose job is handed on passes
+/// `queue`, so the script adds its line in a merge group. Each record step also gives its hash
+/// as an output, which its save step's key reads.
+pub(super) const RECORD_PASSES_INIT: &str =
+    "mkdir -p \"${RUNNER_TEMP}/cigen-passes\"\n: > \"${RUNNER_TEMP}/cigen-passes/passes\"\n";
+pub(super) const RECORD_PASSES: &str = "echo \"hash=$JOB_HASH\" >> \"$GITHUB_OUTPUT\"
+if [ \"${2:-}\" = queue ] && [ \"${GITHUB_EVENT_NAME:-}\" = merge_group ]; then
+  printf '%s %s\\n' \"$1\" \"$JOB_HASH\" >> \"${RUNNER_TEMP}/cigen-passes/passes\"
+fi
+";
+
 /// The hash the gate records for job `name`: its own, or the plan's when it skipped on the
 /// merge group's pass.
 pub(super) fn record_hash(context: &Context, name: &str) -> String {
@@ -183,9 +192,13 @@ pub(super) fn gate_steps(
         return Vec::new();
     }
     let condition = "${{ env.ACT != 'true' && github.event_name == 'merge_group' }}";
+    let handed = handed_on(planning, context);
+    // With the Actions cache, the record steps write the file (`RECORD_PASSES`); a list step is
+    // left only to write an empty one when no job is handed on.
+    let listed = context.pass_store.is_some() || handed.is_empty();
     let mut env = Mapping::new();
     let mut script = format!("mkdir -p \"${{RUNNER_TEMP}}/cigen-passes\"\n: > {GATE_FILE}\n");
-    for (index, name) in handed_on(planning, context).into_iter().enumerate() {
+    for (index, name) in handed.into_iter().enumerate() {
         let variable = format!("CIGEN_PASS_{index}");
         env.insert(
             Value::String(variable.clone()),
@@ -225,5 +238,10 @@ pub(super) fn gate_steps(
     // No `continue-on-error`: a name already taken fails the gate, never records in silence.
     upload.insert("uses".into(), cigen::actions::UPLOAD_ARTIFACT.into());
     upload.insert("with".into(), Value::Mapping(with));
-    vec![Value::Mapping(write), Value::Mapping(upload)]
+    let mut steps = Vec::new();
+    if listed {
+        steps.push(Value::Mapping(write));
+    }
+    steps.push(Value::Mapping(upload));
+    steps
 }

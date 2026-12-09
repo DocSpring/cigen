@@ -2306,7 +2306,9 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
 25. Resolved (PR #482) for `skip: planner`: under a GitHub merge queue, a job whose inputs a pull request changed ran
     three times: on the pull request, in the merge group (whose `gh-readonly-queue/...` branch can't read the pull
     request's cache scope), and on `main` after the merge (which can't read the merge group's). The merge group's gate
-    now uploads `cigen-passes-<attempt>`, a `<job> <hash>` line for each job it records, and `main`'s planner finds that
+    now uploads `cigen-passes-<attempt>`, a `<job> <hash>` line for each job it records (written by the job's record
+    step with the Actions cache, so a planned job costs about 3,240 bytes, no more than without a queue: #490; by a list
+    step from the record hashes with a pass store), and `main`'s planner finds that
     run through the Actions API (`cigen plan --github-queue-run`), skips each job whose line holds exactly its planned
     hash, and records it. Every doubt fails open, and only a job that reads nothing of the `github` context or the
     `GITHUB_*` variables but what every event shares (an allow-list), as its workflow's `env` and every job it needs
