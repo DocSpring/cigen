@@ -48,11 +48,13 @@ impl Parser<'_> {
             rules: self.rules,
             written: std::mem::take(&mut self.written),
             carried: std::mem::take(&mut self.carried),
+            vouched: self.vouched,
             restored: self.restored,
             outside: std::mem::take(&mut self.outside),
             listed: std::mem::take(&mut self.listed),
             unseen_write: self.unseen_write,
             unnamed_write: self.unnamed_write,
+            hooks: self.hooks,
             functions: self.functions.clone(),
             path_values: std::mem::take(&mut self.path_values),
             background: self.background,
@@ -68,6 +70,7 @@ impl Parser<'_> {
             }
         });
         self.written = nested.written;
+        self.hooks |= nested.hooks;
         self.carried = nested.carried;
         self.outside = nested.outside;
         self.listed = nested.listed;

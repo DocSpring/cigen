@@ -5,6 +5,7 @@
 pub mod checkout;
 pub mod condition;
 mod downloads;
+pub mod forced_needs;
 mod install;
 pub mod local;
 pub mod matrix;

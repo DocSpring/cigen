@@ -27,6 +27,12 @@ impl<'de> Deserialize<'de> for Step {
         // `- modules: [ruby]` places the job's modules. Its only key is `modules`, so a CircleCI
         // command named `modules` with parameters can't pass for it, or through as a command.
         if let Some(placement) = mapping.get("modules") {
+            if mapping.contains_key("vouch") {
+                return Err(D::Error::custom(
+                    "`vouch` isn't allowed on a `- modules:` step: cigen writes and reads the steps a module \
+                     adds itself; a vouch goes only on a `run:` step",
+                ));
+            }
             if mapping.len() != 1 {
                 return Err(D::Error::custom(
                     "a `- modules:` step has no other keys: `- modules: [ruby]` or `- modules: all`",

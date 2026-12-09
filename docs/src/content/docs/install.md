@@ -23,7 +23,7 @@ On Windows, run the same command in Git Bash (it comes with
 
 Options:
 
-- A version: `curl -fsSL https://cigen.dev/install.sh | sh -s -- 0.3.0` (or set `CIGEN_VERSION`).
+- A version: `curl -fsSL https://cigen.dev/install.sh | sh -s -- 0.4.0` (or set `CIGEN_VERSION`).
 - Another directory: set `CIGEN_INSTALL_DIR`.
 - A mirror of the GitHub releases: set `CIGEN_DOWNLOAD_URL` to the directory that holds the assets.
 

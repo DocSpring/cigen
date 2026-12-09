@@ -20,6 +20,7 @@ mod report;
 mod runs;
 mod text;
 mod triggers;
+mod vouched;
 mod worktree;
 
 pub use history::Range;
@@ -96,6 +97,7 @@ pub fn replay(options: &Options) -> Result<Report> {
         planner_unread: None,
     };
     let mut results = Vec::with_capacity(commits.len());
+    let mut vouched = BTreeMap::new();
     let floating = if options.assume_fixed_images {
         crate::hashing::floating::ReplayChannels::assuming_fixed_images()
     } else {
@@ -181,6 +183,7 @@ pub fn replay(options: &Options) -> Result<Report> {
             )
         });
         channels::check(&floating)?;
+        vouched::note(config, &result, &mut vouched);
         result.module_error = module_error;
         results.push(result);
     }
@@ -209,7 +212,12 @@ pub fn replay(options: &Options) -> Result<Report> {
         );
     }
 
-    let totals = totals(&mut state.jobs, options.durations.as_ref());
+    let mut totals = totals(&mut state.jobs, options.durations.as_ref());
+    totals.vouched_jobs = vouched.len() as u64;
+    totals.vouched_steps = vouched
+        .values()
+        .map(|steps: &BTreeSet<String>| steps.len() as u64)
+        .sum();
     Ok(Report {
         estimate: true,
         model: Model {
@@ -243,6 +251,7 @@ pub fn replay(options: &Options) -> Result<Report> {
         jobs: state.jobs,
         left_out: state.left_out,
         left_out_jobs: state.left_out_jobs,
+        vouched,
         totals,
     })
 }

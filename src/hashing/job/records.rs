@@ -60,6 +60,9 @@ pub struct DerivedInputs {
     /// For a job that lists `toolchains`: each toolchain, whether the job hashes its lockfiles and pins, and why
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub toolchains: Vec<crate::inputs::narrow::Choice>,
+    /// The steps the job vouches for (`vouch:`), each with what cigen refused in it
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub vouched: Vec<crate::inputs::Vouched>,
 }
 
 #[derive(Debug, Serialize)]

@@ -62,6 +62,12 @@ impl Why {
                  runs in the job's `inputs` (cigen hashes only the script's text): cigen can't tell what a program \
                  runs from what it brings in, as in `bash ci/step.sh`."
             }
+            Why::AfterHooksInstalled => {
+                "Run the git command before the hooks are installed, or after an install that runs no scripts \
+                 (`npm ci --ignore-scripts`), or skip them with `git commit --no-verify` where the hooks don't matter, or put \
+                 the hook files in the job's `inputs` and move both into a script file the step names, as in \
+                 `bash ci/step.sh`."
+            }
             Why::AfterScriptEnv => {
                 "Move the `$GITHUB_PATH` or `$GITHUB_ENV` line out of the script into the step, where cigen reads \
                  it, and keep what it adds outside the project, or run the commands that need it from the same \
@@ -140,6 +146,19 @@ impl Why {
                 "Put the PowerShell in a script file the step runs by name, as in `pwsh ci/step.ps1`."
             }
             Why::EnvFile | Why::WorkflowCommand => GITHUB_ENV,
+            Why::AfterVouched => {
+                "Vouch for this step too, if the earlier one leaves it nothing to run there, or name the path only \
+                 to read or print it, as in `cat /tmp/report.log`."
+            }
+            Why::AfterVouchedWrite => {
+                "Vouch for this step too, if what the vouched step before it leaves behind changes nothing it runs, \
+                 or move it before the vouched step; a command that only reads or prints still may follow, as in \
+                 `cat build.log`."
+            }
+            Why::AfterVouchedEnv => {
+                "Vouch for this step too, if what the earlier one sets changes nothing it runs, or move the \
+                 environment write into a step cigen reads, as in `echo \"MODE=ci\" >> \"$GITHUB_ENV\"`."
+            }
             Why::PipeRuns => PIPE,
             Why::PipeBoth => "Write `2>&1 |`, as in `make 2>&1 | tee build.log`.",
             Why::TeeUnseen => "Name the file `tee` writes, as in `make 2>&1 | tee build.log`.",
@@ -270,14 +289,4 @@ impl Why {
             | Why::ArithmeticUnseen => SCRIPT,
         }
     }
-}
-
-/// The hint for an entry `strict_moves` gave (`<reason> (`<line>`)`), when a reason of the
-/// grammar's starts it: the longest, as one reason's text can start another's.
-pub(crate) fn refusal_hint(entry: &str) -> Option<&'static str> {
-    Why::ALL
-        .iter()
-        .filter(|why| entry.starts_with(&format!("{} (`", why.text())))
-        .max_by_key(|why| why.text().len())
-        .map(|why| why.hint())
 }

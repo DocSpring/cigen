@@ -23,6 +23,9 @@ pub struct Report {
     /// `if:`, and the jobs that need it, with why.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub left_out_jobs: BTreeMap<String, String>,
+    /// The steps each job vouches for (`vouch:`) at any commit it was counted at, by job id
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub vouched: BTreeMap<String, BTreeSet<String>>,
     pub totals: Totals,
 }
 
@@ -174,6 +177,15 @@ pub struct Totals {
     /// Jobs with no entry in the durations file, left out of the minutes
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub minutes_unknown: Vec<String>,
+    /// Steps vouched for (`vouch:`) in the jobs counted, and the jobs that hold them
+    #[serde(skip_serializing_if = "is_zero")]
+    pub vouched_steps: u64,
+    #[serde(skip_serializing_if = "is_zero")]
+    pub vouched_jobs: u64,
+}
+
+fn is_zero(count: &u64) -> bool {
+    *count == 0
 }
 
 pub fn rate(skipped: u64, total: u64) -> f64 {

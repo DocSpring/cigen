@@ -64,6 +64,7 @@ fn refused_line(why: Why) -> (bool, &'static str) {
         Why::Character => (false, "echo a#b"),
         Why::GitCluster => (false, "git clone -qc x=y repo"),
         Why::AfterCopy => (false, "cp a b; cargo test"),
+        Why::AfterHooksInstalled => (false, "git commit -m x"),
         Why::AfterScriptEnv => (false, "cargo test"),
         Why::AfterWrite => (false, "echo x > a.sh; cargo test"),
         // After a step that wrote `curl -o "$OUT"` (`moves`).
@@ -80,6 +81,9 @@ fn refused_line(why: Why) -> (bool, &'static str) {
         Why::RunsTemporary => (false, "sh /tmp/d/x.sh"),
         // After a cache restored into `/tmp/d` (`moves`).
         Why::NamesRestored => (false, "nohup /tmp/d/x"),
+        Why::AfterVouched => (false, "make -f /tmp/rules.mk"),
+        Why::AfterVouchedEnv => (false, "make"),
+        Why::AfterVouchedWrite => (false, "make"),
         Why::FunctionAfterWrite => (false, "f() { cat a.txt; }; echo x > a.txt; f"),
         Why::Function => (false, "echo f() { echo; }"),
         Why::FunctionBody => (false, "f() echo x"),
@@ -146,13 +150,21 @@ fn example(hint: &str) -> &str {
 }
 
 /// What the grammar reads in `line`, after a cache restored into `/tmp/d` for
-/// [`Why::NamesRestored`].
+/// [`Why::NamesRestored`], or after a vouched step cigen couldn't read for [`Why::AfterVouched`]
+/// and [`Why::AfterVouchedEnv`].
 fn moves(why: Why, line: &str, windows: bool) -> Vec<Move> {
     let mut carried = super::super::Carried::default();
     if matches!(why, Why::NamesRestored) {
         carried.restored.push("/tmp/d".to_string());
     }
-    carried.unnamed = matches!(why, Why::AfterUnnamedStep);
+    carried.unknown = matches!(
+        why,
+        Why::AfterVouched | Why::AfterVouchedEnv | Why::AfterVouchedWrite
+    );
+    carried.vouched_write = matches!(why, Why::AfterVouchedWrite);
+    carried.unnamed = matches!(why, Why::AfterUnnamedStep | Why::AfterVouchedWrite);
+    carried.unknown_env = matches!(why, Why::AfterVouchedEnv);
+    carried.hooks = matches!(why, Why::AfterHooksInstalled);
     carried.env_file = matches!(why, Why::AfterScriptEnv);
     super::super::strict_moves_after(line, windows, &Rules::default(), &mut carried)
 }

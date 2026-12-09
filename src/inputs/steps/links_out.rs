@@ -1,4 +1,5 @@
-//! Whether a path a step names goes through a symbolic link out of the project.
+//! Whether a path a step names goes through a symbolic link out of the project, or into a
+//! submodule.
 
 use std::path::Path;
 
@@ -41,4 +42,18 @@ pub(super) fn link_out_of(root: &std::path::Path, relative: &str) -> Option<Stri
         }
     }
     None
+}
+
+impl super::Walk<'_> {
+    /// The submodule `relative` is, or is inside, if any.
+    pub(super) fn submodule_holding(&self, relative: &str) -> Option<String> {
+        self.submodules
+            .iter()
+            .find(|submodule| {
+                relative
+                    .strip_prefix(submodule.as_str())
+                    .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+            })
+            .cloned()
+    }
 }
