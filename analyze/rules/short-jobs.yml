@@ -27,11 +27,12 @@ fires: >-
 evidence:
   text: this job runs one short command, as another job in the workflow does, and each bills at least a minute
 why: >
-  GitHub-hosted runners bill each job rounded up to a whole minute, and each job also waits for a runner and repeats
-  its checkout and setup. Two jobs that each run one quick command (a lint, a version check, a small generator) bill two
-  minutes for seconds of work. Run them as steps of one job, or as parallel steps, and they bill one. With cigen, separate
-  jobs also skip on their own inputs, so merge only short jobs whose inputs change together. Public repositories on standard runners aren't billed, but still wait for each runner. cigen can't tell how long a
-  job takes from its files: check its recent runs before merging, since two jobs that each take minutes gain little.
+  GitHub-hosted runners bill each job rounded up to a whole minute, and each job also waits for a runner and repeats its
+  checkout and setup. Two jobs that each run one quick command (a lint, a version check, a small generator) bill two
+  minutes for seconds of work. Run them as steps of one job, or as parallel steps, and they bill one. With cigen,
+  separate jobs also skip on their own inputs, so merge only short jobs whose inputs change together. Public
+  repositories on standard runners aren't billed, but still wait for each runner. cigen can't tell how long a job takes
+  from its files: check its recent runs before merging, since two jobs that each take minutes gain little.
 fix:
   prompt: >
     Check the recent run times of the job named in `evidence` and of the other short jobs in its workflow on the same
