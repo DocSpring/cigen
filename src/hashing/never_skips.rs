@@ -93,10 +93,21 @@ fn used_once_warning(
             "job `{job_id}` never skips: it needs `{need}`, whose hash holds a value used once, \
              so neither ever skips. To fix: fix `{need}` (its own warning says how)"
         ),
-        _ => format!(
-            "job `{job_id}` never skips: {}. To fix: {USED_ONCE_FIX}",
-            own.join("; ")
-        ),
+        _ => {
+            // A refusal the script reader named carries its own hint (#525); anything else, the
+            // generic one.
+            let hints: BTreeSet<&str> = (own.iter())
+                .filter_map(|value| crate::inputs::refusal_hint(value))
+                .collect();
+            let fix = match hints.is_empty() {
+                true => USED_ONCE_FIX.to_string(),
+                false => hints.into_iter().collect::<Vec<_>>().join(" "),
+            };
+            format!(
+                "job `{job_id}` never skips: {}. To fix: {fix}",
+                own.join("; ")
+            )
+        }
     })
 }
 

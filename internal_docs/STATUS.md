@@ -31,7 +31,12 @@ What the code does today, checked against the code in December 2026. Where cigen
   `tests/validate_unmatched_inputs.rs`): a path, with a tracked file of the same name (`**/<name>`) as "did you mean",
   and a glob only when its fixed folder doesn't exist; a file or folder git doesn't track yet but doesn't
   ignore isn't warned about (`cigen::tree`), and an ignored one doesn't count; only
-  `validate` lists it; `--strict` fails a config that loads with any warning (`valid: false`); `--format json` prints
+  `validate` lists it. A glob whose folder exists and that matches nothing gets a note instead
+  (`input_glob_matches_nothing`, #519, naming the job and the input; none when it matches untracked, unignored files,
+  `pathspec::matches_untracked`), which `validate` lists and `generate` prints;
+  the patterns that match nothing come from the listing loading the config made, in one pass
+  (`CaseCheck::matches_nothing`, `pathspec/case/empty.rs`), and only those are listed again. `--strict` fails a config
+  that loads with any warning but that note (`valid: false`); `--format json` prints
   `{valid, config, errors: [{code, file, line, path, message, suggestion}]}` on stdout. Every command prints config errors
   the same way (`src/commands/report.rs`); one run with `--format json` (`generate --format json` included) prints a
   failure as `{errors: [...]}` on stdout instead, each with a stable code (`src/config/code.rs`, names pinned by a
@@ -1983,7 +1988,11 @@ What the code does today, checked against the code in December 2026. Where cigen
    later ones run or run other code (`strict/checks.rs`: `eval`, `source`, `alias`, `trap`, `shopt`, `mapfile`, `exec`,
    `command`, `builtin`, `kill` and others), `set` options beyond errexit's kin, a variable `cd` reads (`CDPATH`,
    `HOME`, `OLDPWD`, `PWD`, `DIRSTACK`), a startup or shell-setting variable (`BASH_ENV`, `ENV`, `PROMPT_COMMAND`,
-   `SHELLOPTS` and others), any other mention of `$GITHUB_ENV`, `$GITHUB_PATH` or `$BASH_ENV`, a change to `PATH` or a
+   `SHELLOPTS` and others), any other mention of `$GITHUB_ENV`, `$GITHUB_PATH` or `$BASH_ENV` (and a file a step names
+   that mentions one sets `Carried::env_file`, after which later steps read as after an unseen write,
+   `Why::AfterScriptEnv`, #523, `steps/env_files.rs`, `tests/script_env_files.rs`: a text search of the files a step
+   names for the three names, a file that isn't text counting as a match; it misses a built name, a script the named
+   one runs, a task runner's default file and a local action's steps, #529), a change to `PATH` or a
    `$GITHUB_PATH` line that may name a project directory (only runner directories and absolute paths under a system or
    home directory may join it, read with `.` and `//` dropped, never a `work` under a home directory or a `_work`,
    `strict/path_var.rs`; `PATH=tools:$PATH`, `printf -v PATH`), `::add-path::` and `::set-env::`, a change to a

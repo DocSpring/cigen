@@ -68,6 +68,11 @@ impl Why {
                  the hook files in the job's `inputs` and move both into a script file the step names, as in \
                  `bash ci/step.sh`."
             }
+            Why::AfterScriptEnv => {
+                "Move the `$GITHUB_PATH` or `$GITHUB_ENV` line out of the script into the step, where cigen reads \
+                 it, and keep what it adds outside the project, or run the commands that need it from the same \
+                 script, with the files they read in the job's `inputs`, as in `bash ci/step.sh`."
+            }
             Why::AfterInline => {
                 "Put the `sed`, `awk` or one-line program in a step of its own after the others, or move it into \
                  a script file the step names, with the files it reads in the job's `inputs`: it can write a file a \

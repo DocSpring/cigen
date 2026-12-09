@@ -481,16 +481,18 @@ workflows:
 ```
 
 - **GitHub Actions:** each service becomes a service container. `environment` becomes `env`, and `ports`, `volumes`,
-  `options` and `credentials` pass through. A container job (like `test` above) reaches the service by its name
+  `options`, `credentials` and (unreleased, on main) `command` and `entrypoint`, each a string
+  (`command: server /data`), pass through. A container job (like `test` above) reaches the service by its name
   (`postgres`); a job that runs on the runner itself needs `ports`, and reaches it on `localhost`.
 - **CircleCI:** each service becomes an extra Docker image in the job's executor, with its `credentials` as the
-  image's `auth`.
+  image's `auth`, and its `command` and `entrypoint` (a string or a list) as the image's.
 
 `credentials` (`{ username, password }`, for an image in a private registry) are checked as the
 [`services` module](/docs/modules/#the-services-module) checks them: only those two keys, and a password that names a
 secret, `${{ secrets.NAME }}` on GitHub Actions or `$NAME` on CircleCI, never the password itself.
 
-A service a job names is part of that job's [hash](/docs/inputs/#derived-inputs), so changing its image reruns the job.
+A service a job names is part of that job's [hash](/docs/inputs/#derived-inputs), so changing its image, `command` or
+`entrypoint` reruns the job.
 
 From 0.2.1, every name in a job's `services` must be defined under the top-level `services`,
 and `cigen validate` reports one that isn't. The [`services` module](/docs/modules/#the-services-module), also new in
