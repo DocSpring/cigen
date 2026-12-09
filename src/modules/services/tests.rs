@@ -11,6 +11,7 @@ fn services(params: &str, image: &str) -> Result<Box<dyn Module>> {
             image,
             job: "test",
             hashed: false,
+            env: Vec::new(),
         },
     )
 }
@@ -28,7 +29,7 @@ fn script(step: &Step) -> &str {
 
 #[test]
 fn github_gets_health_checked_containers_and_their_connection_variables() {
-    let module = services("{postgres: \"17\", redis: \"7.4\"}", "").unwrap();
+    let module = services("{postgres: \"17\", redis: \"7.4\", durable: true}", "").unwrap();
     let github = module.expand("github").unwrap();
     let postgres = &github.services["postgres"];
     assert_eq!(postgres.image, "postgres:17");
@@ -270,6 +271,7 @@ fn a_default_port_and_no_variables() {
 }
 
 mod database_url;
+mod durability;
 mod password;
 
 /// MariaDB from 11.0 ships `mariadb-admin` and no `mysqladmin`, and MySQL ships only
@@ -278,7 +280,10 @@ mod password;
 #[test]
 fn the_mysql_check_works_on_mysql_and_mariadb_images() {
     let check = "--health-cmd \"mariadb-admin ping -h 127.0.0.1 -P 3306 --silent || mysqladmin ping -h 127.0.0.1 -P 3306 --silent\" --health-interval 2s --health-timeout 5s --health-retries 30";
-    for spec in ["{mysql: \"8.4\"}", "{mysql: { image: \"mariadb:12.3\" }}"] {
+    for spec in [
+        "{mysql: \"8.4\", durable: true}",
+        "{mysql: { image: \"mariadb:12.3\" }, durable: true}",
+    ] {
         let module = services(spec, "").unwrap();
         let github = module.expand("github").unwrap();
         assert_eq!(

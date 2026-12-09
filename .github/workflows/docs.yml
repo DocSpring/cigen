@@ -47,13 +47,35 @@ jobs:
     - name: Set up Node
       uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
       with:
-        cache: pnpm
-        cache-dependency-path: docs/pnpm-lock.yaml
         check-latest: true
         node-version: '24'
+        package-manager-cache: false
+    - name: Find the pnpm cache
+      run: |
+        dir=$(cd docs && pnpm store path --silent)
+        if [ -z "$dir" ]; then
+          echo "pnpm didn't say where its cache is" >&2
+          exit 1
+        fi
+        echo "dir=$dir" >> "$GITHUB_OUTPUT"
+      id: node_cache_dir_docs
+      shell: bash
+    - name: Restore the pnpm cache
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        key: node-v1-${{ runner.os }}-${{ runner.arch }}-pnpm-${{ hashFiles('docs/pnpm-lock.yaml') }}
+        path: ${{ steps.node_cache_dir_docs.outputs.dir }}
+        restore-keys: node-v1-${{ runner.os }}-${{ runner.arch }}-pnpm-
+      id: node_cache_docs
     - name: Install dependencies
       run: cd docs && pnpm install --frozen-lockfile
       shell: bash
+    - name: Save the pnpm cache
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        key: node-v1-${{ runner.os }}-${{ runner.arch }}-pnpm-${{ hashFiles('docs/pnpm-lock.yaml') }}
+        path: ${{ steps.node_cache_dir_docs.outputs.dir }}
+      if: (github.event_name == 'schedule' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch)) && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && steps.node_cache_docs.outputs.cache-hit != 'true'
     - name: Type-check the site
       run: pnpm --dir docs check
     - name: Build the site

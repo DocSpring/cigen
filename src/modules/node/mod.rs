@@ -1,5 +1,6 @@
 //! The `node` module: Node, a package manager (npm, pnpm or Yarn), a frozen install and the
 //! package manager's download cache.
+use super::save_branch::SaveBranch;
 use super::{
     Context, Expansion, Module, ModuleSpec, Parameter, in_path, module_path, parse_params,
 };
@@ -9,6 +10,7 @@ use serde_yaml::Mapping;
 use std::path::Path;
 use version::Version;
 
+mod cache;
 mod custom;
 mod expand;
 mod image;
@@ -52,6 +54,11 @@ pub const SPEC: ModuleSpec = ModuleSpec {
             default: "`.`",
             meaning: "the directory holding `package.json` and the lockfile",
         },
+        Parameter {
+            name: "save_branch",
+            default: "the repository's default branch",
+            meaning: "GitHub: the only branch that saves the download cache; other branches restore it. `\"*\"`: every branch saves (GitHub only)",
+        },
     ],
     readme: include_str!("README.md"),
     skill: include_str!("SKILL.md"),
@@ -71,6 +78,8 @@ struct Params {
     cache: bool,
     #[serde(default = "dot")]
     path: String,
+    #[serde(default)]
+    save_branch: Option<String>,
 }
 
 fn yes() -> bool {
@@ -87,6 +96,8 @@ struct Node {
     manager: PackageManager,
     install: bool,
     cache: bool,
+    /// The branches that save the download cache on GitHub.
+    save_branch: SaveBranch,
     /// The lockfile, relative to the project root.
     lockfile: String,
     /// Files at paths the package manager's config names (a pnpmfile, Yarn's `yarnPath`,
@@ -105,6 +116,7 @@ struct Node {
 fn load(params: &Mapping, context: &Context) -> Result<Box<dyn Module>> {
     let root = context.root;
     let params: Params = parse_params(params)?;
+    let save_branch = SaveBranch::parse(params.save_branch.as_deref(), None)?;
     let path = module_path(&params.path, root)?;
     let package_json = in_path(&path, "package.json");
     if !crate::tree::is_file(root, std::path::Path::new(&package_json))? {
@@ -137,6 +149,7 @@ fn load(params: &Mapping, context: &Context) -> Result<Box<dyn Module>> {
         manager,
         install: params.install,
         cache: params.cache,
+        save_branch,
         lockfile,
         circleci_image_error,
         hashed: context.hashed,
@@ -186,6 +199,7 @@ impl Module for Node {
             "package_manager_version": self.manager.version,
             "install": self.install,
             "cache": self.cache,
+            "save_branch": self.save_branch.resolved(),
             "lockfile": self.lockfile,
             "custom_inputs": self.custom_inputs,
         })

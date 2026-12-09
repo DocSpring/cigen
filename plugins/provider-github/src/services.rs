@@ -101,6 +101,7 @@ mod tests {
             workflow_env_text: String::new(),
             pass_store: None,
             act_node: false,
+            planner_sparse: Default::default(),
             planner_runners: Default::default(),
         }
     }

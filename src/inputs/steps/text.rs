@@ -102,6 +102,8 @@ impl Walk<'_> {
         } else {
             normalize(text, self.rules.circleci())
         };
+        // The globs each `compgen -G` the grammar read lists (`Carried::listed`).
+        let listed = std::cell::RefCell::new(Vec::new());
         let read = |shell: Shell| {
             // Under `lastpipe` the last command of a pipeline runs in this shell.
             let subshell_pipes = shell.subshell_pipes && !normalized.contains("lastpipe");
@@ -121,6 +123,7 @@ impl Walk<'_> {
                             step => step,
                         })
                         .collect::<Vec<_>>();
+                listed.borrow_mut().append(&mut outside.listed);
                 let reads_a_move = moves
                     .iter()
                     .any(|step| step.changes_directory() || matches!(step, Move::Unreadable(_)));
@@ -164,7 +167,9 @@ impl Walk<'_> {
             })
             .collect();
         let errexit = starts.shell.is_some_and(|shell| shell.errexit);
+        let before = self.unplaced.clone();
         let followed = self.follow(&moves, &starts.start, errexit);
+        self.name_lines(&before, text);
         let Some(root) = self.root else {
             return;
         };
@@ -200,6 +205,16 @@ impl Walk<'_> {
             }
             dirs.extend(reached);
         }
+        // A glob `compgen -G` matches: whether a tracked file matches it decides the step.
+        for glob in listed.borrow().iter() {
+            for dir in &dirs {
+                let glob = glob.trim_start_matches("./");
+                self.patterns.insert(match dir.as_str() {
+                    "" => glob.to_string(),
+                    dir => format!("{dir}/{glob}"),
+                });
+            }
+        }
         let raw = words(text);
         let shell = tokens.iter().flat_map(|token| words(token));
         // A whole shell word too: a quoted name may hold a space (`"tools/a b.sh"`).
@@ -215,6 +230,10 @@ impl Walk<'_> {
                     ));
                     continue;
                 }
+                // A path through a link inside the project (`bin/run.sh`, `bin -> scripts`) is
+                // the file it leads to (`scripts/run.sh`): named the same in a full checkout and
+                // a sparse one, which may have left the link's target out of the disk.
+                let relative = super::super::real_path(root, &relative).unwrap_or(relative);
                 // A file inside a submodule counts by the submodule's pin, as git tracks it,
                 // whether the submodule is checked out or not.
                 if let Some(submodule) = self.submodule_holding(&relative) {
@@ -260,6 +279,14 @@ fn link_out_of(root: &std::path::Path, relative: &str) -> Option<String> {
             // tree: where a tracked link leads
             let inside = match (path.canonicalize(), root.canonicalize()) {
                 (Ok(target), Ok(root)) => target.starts_with(root),
+                // Its target isn't on disk: a sparse checkout left it out, or it doesn't exist.
+                // Walked from git as a full checkout would follow it, it's inside when it leads
+                // to something git tracks there.
+                (Err(_), Ok(root)) => crate::hashing::resolve_path(&root, &root.join(&prefix))
+                    .ok()
+                    .flatten()
+                    .and_then(|target| target.strip_prefix(&root).ok().map(Path::to_path_buf))
+                    .is_some_and(|target| crate::tree::exists(&root, &target).unwrap_or(false)),
                 _ => false,
             };
             if !inside {

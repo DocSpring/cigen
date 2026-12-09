@@ -1,6 +1,9 @@
 use super::*;
+use crate::schema::Step;
 use std::fs;
 use tempfile::TempDir;
+
+mod cache;
 
 fn project(files: &[&str]) -> TempDir {
     let dir = tempfile::tempdir().unwrap();
@@ -70,8 +73,9 @@ fi
     );
     match &github.before[1] {
         Step::Uses(uses) => {
-            assert_eq!(uses.uses, RUST_CACHE);
-            assert!(uses.with.is_empty());
+            assert_eq!(uses.uses, crate::actions::RUST_CACHE);
+            // Only `save-if`, which `cache.rs` tests.
+            assert_eq!(uses.with.keys().collect::<Vec<_>>(), ["save-if"]);
         }
         other => panic!("expected the cache action, got {other:?}"),
     }
@@ -208,62 +212,6 @@ fn a_workspace_in_a_directory() {
         module.resolved()["toolchain"]["file"],
         "rust-toolchain.toml"
     );
-}
-
-#[test]
-fn circleci_caches_by_toolchain_and_lockfile() {
-    let dir = project(&["Cargo.toml", "Cargo.lock", "rust-toolchain.toml"]);
-    let circleci = rust("{}", &dir).unwrap().expand("circleci").unwrap();
-    let key =
-        r#"cargo-v1-{{ arch }}-{{ checksum "rust-toolchain.toml" }}-{{ checksum "Cargo.lock" }}"#;
-    match &circleci.before[1] {
-        Step::RestoreCache { restore_cache } => {
-            assert_eq!(
-                restore_cache.keys,
-                vec![
-                    key,
-                    r#"cargo-v1-{{ arch }}-{{ checksum "rust-toolchain.toml" }}-"#
-                ]
-            );
-        }
-        other => panic!("expected restore_cache, got {other:?}"),
-    }
-    match &circleci.after[0] {
-        Step::SaveCache { save_cache } => {
-            assert_eq!(save_cache.key.as_deref(), Some(key));
-            assert_eq!(
-                save_cache.paths,
-                ["~/.cargo/registry", "~/.cargo/git", "target"]
-            );
-        }
-        other => panic!("expected save_cache, got {other:?}"),
-    }
-}
-
-#[test]
-fn without_a_lockfile_the_cache_is_keyed_by_cargo_toml() {
-    let dir = project(&["Cargo.toml"]);
-    let circleci = rust("{}", &dir).unwrap().expand("circleci").unwrap();
-    let Step::SaveCache { save_cache } = &circleci.after[0] else {
-        panic!("expected save_cache");
-    };
-    assert_eq!(
-        save_cache.key.as_deref(),
-        Some(r#"cargo-v1-{{ arch }}-stable-{{ checksum "Cargo.toml" }}"#)
-    );
-}
-
-#[test]
-fn cache_false_only_installs() {
-    let dir = project(&["Cargo.toml"]);
-    for provider in ["github", "circleci"] {
-        let expansion = rust("cache: false", &dir)
-            .unwrap()
-            .expand(provider)
-            .unwrap();
-        assert_eq!(expansion.before.len(), 1);
-        assert!(expansion.after.is_empty());
-    }
 }
 
 #[test]

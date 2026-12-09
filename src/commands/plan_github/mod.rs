@@ -213,6 +213,9 @@ fn hashes(
     base_dir: &Path,
     config: Option<&Path>,
 ) -> Result<Vec<(String, String)>> {
+    // As `job_hashes` does, from before the config loads: the config's own reads and every job's
+    // come from the same listings. The checkout check (`checkout_guard`) runs its own git.
+    let _snapshot = cigen::pathspec::Snapshot::begin();
     let jobs: Vec<(String, String, Option<String>)> = args
         .github_jobs
         .iter()

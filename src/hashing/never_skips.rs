@@ -45,6 +45,13 @@ pub fn warnings(config: &CigenConfig, root: &Path) -> Vec<String> {
     for job_id in config.jobs.keys() {
         match flows.of(job_id, provider) {
             Err(reason) if by_design(&reason) => {}
+            // The steps and words that set it off, and what to change for each, as `generate`
+            // says (#430).
+            Err(reason @ AlwaysRuns::UnplacedDirectory) => out.push(format!(
+                "job `{job_id}` never skips{}: {}",
+                instances_note(config, job_id, &reason),
+                crate::orchestrator::unplaced_why(config, job_id, provider)
+            )),
             Err(reason) => out.push(format!(
                 "job `{job_id}` never skips{}: {reason}. To fix: {}",
                 instances_note(config, job_id, &reason),

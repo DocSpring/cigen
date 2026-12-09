@@ -90,6 +90,9 @@ impl<'a> Named<'a> {
                     };
                     // A file inside a submodule counts by the submodule's pin, as git tracks it,
                     // whether the submodule is checked out or not.
+                    // A path through a link inside the project is the file it leads to, named the
+                    // same in a full checkout and a sparse one (`real_path`).
+                    let relative = super::real_path(self.root, &relative).unwrap_or(relative);
                     if let Some(submodule) = self.submodule_holding(&relative) {
                         self.files.insert(submodule.clone());
                     } else if crate::tree::is_file(self.root, Path::new(&relative))? {

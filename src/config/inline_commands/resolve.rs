@@ -129,7 +129,9 @@ fn untagged(parameter: &str, text: &str) -> Result<(), String> {
 fn matrix_values(value: &Value, matrix: Option<&JobMatrix>) -> Option<Vec<Value>> {
     let key = matrix_key(value)?;
     let scalars: Vec<&MatrixScalar> = match matrix? {
-        JobMatrix::Dimensions(dimensions) => dimensions.get(key)?.iter().collect(),
+        JobMatrix::Dimensions(dimensions) | JobMatrix::Filtered { dimensions, .. } => {
+            dimensions.get(key)?.iter().collect()
+        }
         JobMatrix::Explicit(rows) => rows.iter().filter_map(|row| row.get(key)).collect(),
     };
     if scalars.is_empty() {

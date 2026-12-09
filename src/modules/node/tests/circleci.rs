@@ -36,6 +36,21 @@ fn pnpm_on_circleci_uses_corepack_and_a_fixed_store() {
     );
 }
 
+/// On CircleCI every branch saves under a key the lockfile names, so `"*"` means nothing there.
+#[test]
+fn every_branch_is_refused_on_circleci() {
+    let dir = project(PNPM);
+    let every = node_on("{ save_branch: '*' }", &dir, "cimg/node:22.11.0").unwrap();
+    let error = every.expand("circleci").unwrap_err().to_string();
+    assert!(
+        error.contains("`save_branch: \"*\"` is for GitHub Actions"),
+        "{error}"
+    );
+    assert!(every.expand("github").is_ok());
+    let trunk = node_on("{ save_branch: trunk }", &dir, "cimg/node:22.11.0").unwrap();
+    assert!(trunk.expand("circleci").is_ok());
+}
+
 #[test]
 fn circleci_needs_an_image_tag_with_an_exact_node_the_pin_takes_in() {
     let dir = project(PNPM);

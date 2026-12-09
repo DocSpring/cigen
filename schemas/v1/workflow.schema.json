@@ -358,6 +358,30 @@
               "$ref": "#/$defs/MatrixScalar"
             }
           }
+        },
+        {
+          "description": "Dimensions less the combinations an `exclude` entry matches: every key it names has the\nvalue it gives, compared by the value's text exactly (case and kind included)",
+          "type": "object",
+          "properties": {
+            "exclude": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": {
+                  "$ref": "#/$defs/MatrixScalar"
+                }
+              }
+            }
+          },
+          "additionalProperties": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/MatrixScalar"
+            }
+          },
+          "required": [
+            "exclude"
+          ]
         }
       ]
     },
@@ -402,6 +426,7 @@
         {
           "type": "string",
           "enum": [
+            "go",
             "kache",
             "node",
             "playwright",
@@ -414,6 +439,31 @@
         {
           "type": "object",
           "properties": {
+            "go": {
+              "description": "Installs Go, downloads the modules and caches the module and build caches.",
+              "type": [
+                "object",
+                "null"
+              ],
+              "properties": {
+                "cache": {
+                  "description": "cache the module cache (`GOMODCACHE`) and the build cache (`GOCACHE`) (default: `true`)"
+                },
+                "install": {
+                  "description": "download the modules (`go mod download`) (default: `true`)"
+                },
+                "path": {
+                  "description": "the directory holding `go.mod` (default: `.`)"
+                },
+                "test_cache": {
+                  "description": "replay `go test` results the restored build cache holds (`ok (cached)`), rather than running the tests again (default: `false`)"
+                },
+                "version": {
+                  "description": "a Go release (`1.23.4`) or a line (`1.23`, `1.23.x`) (default: what `.go-version` in `path` or the nearest folder above it says, else the `toolchain` line of `go.work` or `go.mod`, else its `go` line)"
+                }
+              },
+              "additionalProperties": false
+            },
             "kache": {
               "description": "Caches the job's Rust compiles with kache, saved only on one branch, so a cold or broken cache only costs time.",
               "type": [
@@ -428,7 +478,7 @@
                   "description": "an S3-compatible bucket kache shares compiles through: `bucket`, and optionally `region` (`us-east-1`), `endpoint` (`https://` only) and `prefix` (`artifacts`); on GitHub each may be `${{ vars.NAME }}` or `${{ secrets.NAME }}`, and `access_key_secret` and `secret_key_secret` name the secrets holding the keys (`KACHE_S3_ACCESS_KEY`, `KACHE_S3_SECRET_KEY`) (default: none: the store is kept in the CI provider's cache)"
                 },
                 "save_branch": {
-                  "description": "the only branch that saves the kache store; other branches read it (default: `main`)"
+                  "description": "the only branch that saves the kache store; other branches read it (default: the repository's default branch on GitHub, `main` on CircleCI)"
                 },
                 "version": {
                   "description": "a kache release, such as `2.5.0` (default: the release the module pins (`2.5.0`))"
@@ -458,6 +508,9 @@
                 "path": {
                   "description": "the directory holding `package.json` and the lockfile (default: `.`)"
                 },
+                "save_branch": {
+                  "description": "GitHub: the only branch that saves the download cache; other branches restore it. `\"*\"`: every branch saves (GitHub only) (default: the repository's default branch)"
+                },
                 "version": {
                   "description": "a Node version, or `preinstalled` for the Node the image or runner already has (default: what `.nvmrc` or `.node-version` in `path` or the root says, else `package.json`'s `engines.node`, else an error)"
                 }
@@ -481,7 +534,7 @@
                   "description": "the directory whose `package.json` depends on Playwright (default: `.`)"
                 },
                 "save_branch": {
-                  "description": "the branch whose caches other branches fall back to; on GitHub the only one that saves the `.deb` cache (default: `main`)"
+                  "description": "on GitHub, the only branch that saves the browser and `.deb` caches, which other branches restore; on CircleCI, the branch whose caches other branches fall back to. `\"*\"`: every branch saves (GitHub only) (default: the repository's default branch on GitHub, `main` on CircleCI)"
                 },
                 "system_deps": {
                   "description": "install the system packages the browsers need (`--with-deps`) (default: `true`)"
@@ -517,6 +570,9 @@
                 "requirements": {
                   "description": "with pip, the requirements files to install, relative to `path` (default: `[requirements.txt]`)"
                 },
+                "save_branch": {
+                  "description": "the only branch that saves the download cache; other branches restore it. `\"*\"`: every branch saves (default: the repository's default branch)"
+                },
                 "uv_version": {
                   "description": "the uv version (`0.13.13`, `0.13.x`, `>=0.13`, `latest`) (default: `required-version` in the nearest `uv.toml` or `[tool.uv]`, else `latest`)"
                 },
@@ -546,7 +602,7 @@
                   "description": "the directory holding the `Gemfile` (default: `.`)"
                 },
                 "save_branch": {
-                  "description": "on CircleCI, the only branch whose saved gems other branches restore (default: `main`)"
+                  "description": "on GitHub, the only branch that saves the gem cache, which other branches restore; on CircleCI, the only branch whose saved gems other branches restore. `\"*\"`: every branch saves (GitHub only) (default: the repository's default branch on GitHub, `main` on CircleCI)"
                 },
                 "version": {
                   "description": "a Ruby version (`3.4.1`, `3.4`, `jruby-9.4`), or `preinstalled` for the Ruby the image or runner already has (default: what `.ruby-version` or `.tool-versions` in `path` or the nearest folder above it says, else an error)"
@@ -576,6 +632,9 @@
                 "path": {
                   "description": "the workspace root, where `Cargo.toml` and `Cargo.lock` are (default: `.`)"
                 },
+                "save_branch": {
+                  "description": "GitHub: the only branch that saves the cargo cache; other branches restore it. `\"*\"`: every branch saves (GitHub only) (default: the repository's default branch)"
+                },
                 "targets": {
                   "description": "targets to add, such as `[x86_64-unknown-linux-musl]` (default: `[]`)"
                 },
@@ -594,6 +653,9 @@
               "properties": {
                 "database_url": {
                   "description": "the variable the database's URL goes in, or `false` for none (Rails' parallel tests name a database per worker) (default: DATABASE_URL)"
+                },
+                "durable": {
+                  "description": "`true` keeps the servers' crash safety (a disk flush on every commit), which a CI container thrown away after the job never uses (default: false)"
                 },
                 "mysql": {
                   "description": "a version (the official image's tag), or `{ version | image, name, env, credentials, port, variables }` (default: none)"
@@ -634,19 +696,36 @@
         "type": "null"
       }
     },
+    "PlannerCheckout": {
+      "description": "How the planner checks the repository out.",
+      "oneOf": [
+        {
+          "description": "Every file, as the jobs check out",
+          "type": "string",
+          "const": "full"
+        },
+        {
+          "description": "Only the config and cigen's scripts, as a blobless partial clone; every other file is read\nfrom git",
+          "type": "string",
+          "const": "sparse"
+        }
+      ]
+    },
     "PlannerConfig": {
       "description": "The planner's and the gate's settings, at the top level (every workflow) or on a workflow.",
       "type": "object",
       "properties": {
+        "checkout": {
+          "description": "How the planner checks the repository out: `full` (the default), or `sparse`, only the\nconfig's folder, `.cigen/` and `.github/cigen/` with the root's files, as a blobless partial\nclone. cigen then reads every other file it hashes from git, fetching its blob, so the\nhashes are a full checkout's. Worth it for a repository whose full checkout takes longer\nthan a few seconds: each fetch costs a round trip.",
+          "$ref": "#/$defs/PlannerCheckout"
+        },
         "runs_on": {
           "description": "The runner both the planner and the gate run on, as GitHub's `runs-on` takes it: one\nlabel (`ubuntu-24.04-arm`, a larger or third-party runner's) or a list of labels a\nself-hosted runner must all have (`[self-hosted, linux]`). A Linux runner; the default is\n`ubuntu-latest`.",
-          "$ref": "#/$defs/RunnerLabels"
+          "$ref": "#/$defs/RunnerLabels",
+          "default": "ubuntu-latest"
         }
       },
-      "additionalProperties": false,
-      "required": [
-        "runs_on"
-      ]
+      "additionalProperties": false
     },
     "PullRequests": {
       "description": "`pull_requests: true`, or the base branches' patterns.",

@@ -154,6 +154,7 @@ impl Why {
                 "Give the function a name of its own, as in `run_checks() { cargo test; }; run_checks`."
             }
             Why::SortRuns => "Sort without a program option, as in `sort -u list.txt`.",
+            Why::GoModfile => "Use the module's own `go.mod`, as in `go test ./...`.",
             Why::Tilde => {
                 "Write the path from the project, or the home directory as `~/`, as in `sh tools/check.sh`."
             }
@@ -219,15 +220,12 @@ impl Why {
                 "Write the command without quotes, backslashes, globs or braces inside `-c`, or move it into a \
                  script file the step names, as in `sh -c 'cargo test'`."
             }
-            Why::SubstitutionUnseen => {
-                "Move the command into a script file the step names: a `$( )` that expands a value runs whatever \
-                 that value names, as in `bash ci/step.sh`."
-            }
             Why::Eval
             | Why::Enable
             | Why::Exec
             | Why::Fc
             | Why::FindRuns
+            | Why::FindDeletesUnconfined
             | Why::History
             | Why::Kill
             | Why::Let

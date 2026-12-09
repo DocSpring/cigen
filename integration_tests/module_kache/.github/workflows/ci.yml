@@ -28,7 +28,7 @@ jobs:
         cigen hash \
           --job release \
           --base-dir . \
-          --modules-digest 3a51ec5a4795bb7a \
+          --modules-digest 9726f6e526a23f8f \
           --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json" \
           --output job_hash \
           --cache "${RUNNER_TEMP:-/tmp}/cigen/file-hashes.json"
@@ -70,6 +70,8 @@ jobs:
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
     - name: Cache cargo
       uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      with:
+        save-if: ${{ (github.event_name == 'schedule' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch)) && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') }}
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
     - name: Configure kache
       run: |
@@ -112,7 +114,7 @@ jobs:
       if: env.ACT != 'true' && success() && steps.job_skip_cache.outputs.cache-hit != 'true' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && steps.cigen_record.outputs.recorded == 'true'
   shared:
     environment:
-      name: ${{ github.ref == 'refs/heads/main' && github.event_name == 'push' && 'kache-write' || '' }}
+      name: ${{ github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && github.event_name == 'push' && 'kache-write' || '' }}
       deployment: false
     runs-on: ubuntu-latest
     container:
@@ -133,7 +135,7 @@ jobs:
         cigen hash \
           --job shared \
           --base-dir . \
-          --modules-digest 39457b1d1ad91be6 \
+          --modules-digest df97127205858161 \
           --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json" \
           --output job_hash \
           --cache "${RUNNER_TEMP:-/tmp}/cigen/file-hashes.json"
@@ -175,6 +177,8 @@ jobs:
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
     - name: Cache cargo
       uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      with:
+        save-if: ${{ (github.event_name == 'schedule' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch)) && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') }}
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
     - name: Configure kache
       run: |
@@ -191,7 +195,7 @@ jobs:
         s3-prefix: artifacts
         s3-region: auto
         s3-secret-access-key: ${{ secrets.KACHE_S3_SECRET_KEY }}
-        save-cache: ${{ github.ref == 'refs/heads/main' && github.event_name == 'push' }}
+        save-cache: ${{ github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && github.event_name == 'push' }}
         version: 2.5.0
       continue-on-error: true
       id: kache
@@ -240,7 +244,7 @@ jobs:
         cigen hash \
           --job test \
           --base-dir . \
-          --modules-digest 3ece6068db9f4c07 \
+          --modules-digest f83b65d822e1651b \
           --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json" \
           --output job_hash \
           --cache "${RUNNER_TEMP:-/tmp}/cigen/file-hashes.json"
@@ -282,6 +286,8 @@ jobs:
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
     - name: Cache cargo
       uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      with:
+        save-if: ${{ (github.event_name == 'schedule' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch)) && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') }}
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
     - name: Configure kache
       run: |
@@ -293,7 +299,7 @@ jobs:
         cache-key-prefix: kache-test
         github-cache: 'true'
         pr-comment: 'false'
-        save-cache: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') }}
+        save-cache: ${{ (github.event_name == 'schedule' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch)) && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') }}
         version: 2.5.0
       continue-on-error: true
       id: kache

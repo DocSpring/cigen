@@ -169,7 +169,7 @@ fn a_node_module_job_its_merge_group_passed_skips_on_main() {
         return;
     }
     let jobs = format!(
-        "{PUBLISH}        modules: [{{ node: {{ install: false }} }}]\n        steps:\n          - run: {{ name: Build it, command: sh src/build.sh }}\n"
+        "{PUBLISH}        modules: [node]\n        steps:\n          - run: {{ name: Build it, command: sh src/build.sh }}\n"
     );
     let repo = FixtureRepo::new();
     write_config(&repo, "", "", "", &jobs);
@@ -185,7 +185,13 @@ fn a_node_module_job_its_merge_group_passed_skips_on_main() {
         )
         .generate();
     let mut sim = support::skip::simulator(&repo);
-    sim.stub_action("actions/setup-node", []);
+    // mockci runs steps on the host: `npm` is a fake, its cache under `~/` as mockci needs.
+    sim.stub_action("actions/setup-node", [])
+        .provide_command(
+            "npm",
+            "if [ \"$1\" = config ]; then echo '~/.npm'; else echo \"npm $*\"; fi\n",
+        )
+        .expect("a fake npm");
     let base = repo.commit("initial");
     green(&run(&mut sim, &support::skip::push(&base)));
     repo.switch("feature", true);

@@ -1,11 +1,7 @@
-//! A planned job's condition and outputs, and the condition of a job left out that waits for a
-//! planned one (`Planning::plan`, `Planning::guard`).
+//! [`Planning`]'s work on each job of the workflow: a planned job's plan, hash check and pass
+//! marker, and a guard on an unplanned job that needs a planned one.
 
-use super::graph::{add_need, need_planner};
-use super::{HASH_OUTPUT, PASSED, PLAN_JOB, Planning, UNCHECKED, UNPLANNED, behind, condition};
-use anyhow::{Result, bail};
-use cigen::plugin::protocol::JobDefinition;
-use serde_yaml::{Mapping, Value};
+use super::*;
 
 impl<'a> Planning<'a> {
     /// Makes a rendered job a planned one: it waits for the planner, runs unless the plan is

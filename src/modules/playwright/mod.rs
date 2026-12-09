@@ -2,7 +2,7 @@
 //! with those packages' `.deb` files kept in a cache (on GitHub, one only `save_branch` writes).
 use super::node::manager::{self, Manager};
 use super::paths::dirs_up;
-use super::shell::check_token;
+use super::save_branch::SaveBranch;
 use super::{
     Context, Expansion, Module, ModuleSpec, Parameter, in_path, module_path, parse_params,
 };
@@ -48,8 +48,8 @@ pub const SPEC: ModuleSpec = ModuleSpec {
         },
         Parameter {
             name: "save_branch",
-            default: "`main`",
-            meaning: "the branch whose caches other branches fall back to; on GitHub the only one that saves the `.deb` cache",
+            default: "the repository's default branch on GitHub, `main` on CircleCI",
+            meaning: "on GitHub, the only branch that saves the browser and `.deb` caches, which other branches restore; on CircleCI, the branch whose caches other branches fall back to. `\"*\"`: every branch saves (GitHub only)",
         },
         Parameter {
             name: "path",
@@ -71,8 +71,8 @@ struct Params {
     system_deps: bool,
     #[serde(default)]
     deb_cache: Option<bool>,
-    #[serde(default = "main")]
-    save_branch: String,
+    #[serde(default)]
+    save_branch: Option<String>,
     #[serde(default = "dot")]
     path: String,
 }
@@ -85,10 +85,6 @@ fn yes() -> bool {
     true
 }
 
-fn main() -> String {
-    "main".to_string()
-}
-
 fn dot() -> String {
     ".".to_string()
 }
@@ -98,7 +94,7 @@ struct Playwright {
     browsers: Vec<String>,
     system_deps: bool,
     deb_cache: bool,
-    save_branch: String,
+    save_branch: SaveBranch,
     /// How the project runs a package's binary: `npx --no --`, `pnpm exec` or `yarn`. None of
     /// them downloads Playwright when it isn't installed.
     exec: &'static str,
@@ -145,7 +141,7 @@ fn load(params: &Mapping, context: &Context) -> Result<Box<dyn Module>> {
             "`deb_cache: true` needs `system_deps: true`; there are no system packages to cache without it"
         );
     }
-    check_token("save_branch", &params.save_branch, "/")?;
+    let save_branch = SaveBranch::parse(params.save_branch.as_deref(), None)?;
     let workspace = workspace_root(root, &path)?;
     let manager = manager::detect(root, &workspace, None)?.manager;
     let exec = match manager {
@@ -158,7 +154,7 @@ fn load(params: &Mapping, context: &Context) -> Result<Box<dyn Module>> {
         browsers: params.browsers,
         system_deps: params.system_deps,
         deb_cache: params.deb_cache.unwrap_or(true) && params.system_deps,
-        save_branch: params.save_branch,
+        save_branch,
         exec,
         lockfile: in_path(&workspace, manager.lockfile()),
     }))
@@ -197,7 +193,7 @@ impl Module for Playwright {
             "browsers": self.browsers,
             "system_deps": self.system_deps,
             "deb_cache": self.deb_cache,
-            "save_branch": self.save_branch,
+            "save_branch": self.save_branch.resolved(),
             "exec": self.exec,
             "lockfile": self.lockfile,
         })
@@ -218,7 +214,12 @@ impl Module for Playwright {
     fn expand(&self, provider: &str) -> Result<Expansion> {
         match provider {
             "github" => Ok(self.github()),
-            "circleci" => Ok(self.circleci()),
+            "circleci" => match self.save_branch.circleci_branch() {
+                Some(branch) => Ok(self.circleci(branch)),
+                None => bail!(
+                    "`save_branch: \"*\"` is for GitHub Actions: on CircleCI every branch already saves under a key of its own, and `save_branch` names the branch the others fall back to; set it to a branch, such as `main`"
+                ),
+            },
             other => bail!(
                 "the playwright module supports GitHub Actions and CircleCI, not `{other}`; install the browsers with a run step there"
             ),

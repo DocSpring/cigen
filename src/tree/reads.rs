@@ -50,15 +50,20 @@ fn left_out(
 pub fn is_file(base: &Path, rel: &Path) -> Result<bool> {
     let path = full(base, rel);
     match super::entry(base, rel)? {
-        Entry::Disk | Entry::Untracked => Ok(path.is_file()),
+        // tree: whether the path is a file on disk
+        Entry::Disk | Entry::Untracked if path.is_file() => Ok(true),
+        Entry::Disk | Entry::Untracked => super::through::through_left_out(base, rel),
         Entry::File { skip_worktree } => match left_out(base, rel, skip_worktree)? {
             None => Ok(path.is_file()),
             Some((_, blobs::Absent::File(_))) => Ok(true),
             Some((_, blobs::Absent::NotFile)) => Ok(false),
             Some((top, blobs::Absent::OnDisk(target))) => is_file(&top, &target),
         },
+        // Nothing git tracks, nor a file on disk; but through a link to what a sparse checkout
+        // left out, a full checkout has one.
+        Entry::Ignored => super::through::through_left_out(base, rel),
         // A tracked link to a directory is a directory.
-        Entry::Dir | Entry::Ignored => Ok(false),
+        Entry::Dir => Ok(false),
     }
 }
 
@@ -135,43 +140,6 @@ pub fn read_at_most(base: &Path, rel: &Path, limit: u64) -> Result<Option<Vec<u8
     Ok(read(base, rel)?.filter(|bytes| bytes.len() as u64 <= limit))
 }
 
-/// Gets ready to read `rels` (relative to `base`): every blob a sparse checkout left out among
-/// them, read in one `git cat-file --batch`, and the ones a partial clone lacks fetched in one
-/// fetch. A read of each afterwards runs no git. Nothing to do outside git, or with nothing left
-/// out; a blob the fetch can't get fails only the read that needs it.
-pub fn prefetch(base: &Path, rels: &[PathBuf]) -> Result<()> {
-    // tree: the directory git is asked from, to name the paths from the top level
-    let Ok(dir) = std::fs::canonicalize(base) else {
-        return Ok(());
-    };
-    let Some(top) = listed::repository_top(&dir)? else {
-        return Ok(());
-    };
-    let records = index::records(&top)?;
-    let mut oids = BTreeSet::new();
-    for rel in rels {
-        let Some(name) =
-            entry::output_name(&top, &dir.join(rel)).and_then(|name| String::from_utf8(name).ok())
-        else {
-            continue;
-        };
-        let Some(record) = records.get(&name) else {
-            continue;
-        };
-        // tree: whether a skip-worktree file is on disk
-        if !record.skip_worktree || top.join(&name).symlink_metadata().is_ok() {
-            continue;
-        }
-        if record.mode.starts_with("100") || record.mode == "120000" {
-            oids.insert(record.oid.clone());
-        }
-    }
-    if !oids.is_empty() {
-        objects::load(&top, &oids)?;
-    }
-    Ok(())
-}
-
 /// Makes sure the object store has every blob in `oids` (in the repository at `top`), fetching
 /// the missing ones in one fetch: an [`super::Unreadable`] error naming `what` when one can't be
 /// had.
@@ -191,27 +159,67 @@ pub fn is_link(base: &Path, rel: &Path) -> Result<bool> {
     if let Ok(metadata) = path.symlink_metadata() {
         return Ok(metadata.file_type().is_symlink());
     }
+    Ok(left_out_link(base, rel)?.is_some())
+}
+
+/// A link's text (where it points) in CI's checkout: `read_link`'s for one on disk, its blob's
+/// for a tracked link a sparse checkout left off the disk. `None` when `rel` is neither. A
+/// left-out link git can't give (its blob can't be fetched, it has a merge conflict, its text
+/// isn't UTF-8) is an [`super::Unreadable`] error.
+pub fn link_text(base: &Path, rel: &Path) -> Result<Option<PathBuf>> {
+    let path = full(base, rel);
+    // tree: a link's text on disk
+    if let Ok(metadata) = path.symlink_metadata() {
+        if !metadata.file_type().is_symlink() {
+            return Ok(None);
+        }
+        // tree: a link's text on disk
+        let text = std::fs::read_link(&path)
+            .with_context(|| format!("reading the link `{}`", path.display()))?;
+        return Ok(Some(text));
+    }
+    let Some((top, record)) = left_out_link(base, rel)? else {
+        return Ok(None);
+    };
+    let shown = rel.display().to_string();
+    if record.conflicted {
+        return Err(blobs::unreadable(
+            &shown,
+            "it has a merge conflict, so no one version of it is the commit's",
+        ));
+    }
+    let text = blobs::read(&top, &record.oid, &shown)?;
+    let text = String::from_utf8(text)
+        .map_err(|_| blobs::unreadable(&shown, "it's a link whose target isn't UTF-8"))?;
+    Ok(Some(PathBuf::from(text)))
+}
+
+/// The top level and index record of `rel`, when it's a tracked link (mode 120000) a sparse
+/// checkout left off the disk.
+fn left_out_link(base: &Path, rel: &Path) -> Result<Option<(PathBuf, index::Record)>> {
     let Entry::File {
         skip_worktree: true,
     } = super::entry(base, rel)?
     else {
-        return Ok(false);
+        return Ok(None);
     };
     // tree: the directory git is asked from, to name the path from the top level
     let Ok(dir) = std::fs::canonicalize(base) else {
-        return Ok(false);
+        return Ok(None);
     };
     let Some(top) = listed::repository_top(&dir)? else {
-        return Ok(false);
+        return Ok(None);
     };
     let Some(name) =
         entry::output_name(&top, &dir.join(rel)).and_then(|name| String::from_utf8(name).ok())
     else {
-        return Ok(false);
+        return Ok(None);
     };
-    Ok(index::records(&top)?
+    let record = index::records(&top)?
         .get(&name)
-        .is_some_and(|record| record.mode == "120000"))
+        .filter(|record| record.mode == "120000")
+        .cloned();
+    Ok(record.map(|record| (top, record)))
 }
 
 /// Whether a sparse checkout left a `.gitattributes` off the disk in the repository `base` is

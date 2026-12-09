@@ -884,6 +884,35 @@ It exits 0 when it ran, and 1 when `--fail-on-new` found something, or a `--fix`
 fixed (the others are still applied, and stderr says why). A wrong flag, rule id, path or finding id is an error, exit
 2 for a flag clap rejects and 1 for the rest, with a message saying what to change.
 
+## `cigen trace`
+
+Writes a GitHub Actions run's jobs and steps as a Chrome trace (unreleased, on main), to open in
+[Perfetto](https://ui.perfetto.dev) or `chrome://tracing` and see where the run's time went: which job the run waited
+for, which ran one after another when they could overlap, and how long each sat in the queue.
+
+```sh
+cigen trace https://github.com/<owner>/<repo>/actions/runs/<id> -o run.json
+GH_TOKEN=$(gh auth token) cigen trace <id> --repo <owner>/<repo> > run.json
+```
+
+| Flag                    | What it does                                                                     |
+| ----------------------- | -------------------------------------------------------------------------------- |
+| `<run>`                 | The run's URL (an attempt's URL picks that attempt; else the latest), or its ID. |
+| `--repo <owner>/<repo>` | The repository a run's ID is in.                                                 |
+| `-o, --output <file>`   | Write the trace there rather than to stdout.                                     |
+
+Each job gets a track, named with its runner: the wait in the queue, then the job, with its steps nested inside it.
+A job that never started (skipped, or cancelled in the queue) is a marker. Time zero is when the attempt started, and
+a run still going says so in its title, its running jobs and steps ending when it was read. The first track,
+`critical path`, repeats the jobs the run's end waited for: from the job that finished last, back through the job it
+`needs` that finished last, read from the workflow file at the run's commit. A job's `name:` with an expression
+(`Test ${{ matrix.os }}`) matches as a pattern, the expression standing for any text; where two such names could
+both match, or a need matches no job of the run, the path stops there and cigen warns. When cigen can't read that
+file, it says so and the critical path is only the last job. It reads public repositories without a token; a private one needs `GH_TOKEN` or
+`GITHUB_TOKEN`, sent only to `GITHUB_API_URL` (`https://api.github.com` unless set) when that is HTTPS or this machine.
+When the API lists fewer jobs than it counts, cigen warns, and a redirect (a renamed repository) is an error naming where
+it points. It doesn't yet show the hashes or plans of a cigen planner's jobs, or read CircleCI.
+
 ## Environment
 
 | Variable              | What it does                                                                                                                                                 |

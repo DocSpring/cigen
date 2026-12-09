@@ -3,7 +3,8 @@
 //! missing one turns a real failure into a green check.
 //!
 //! - **Commands** the job uses, and the commands those use.
-//! - **Services** the job names, as defined in the top-level `services`.
+//! - **Services** the job names, as defined in the top-level `services`, with the version of how
+//!   the providers render them ([`SERVICE_RENDERING`]).
 //! - **Top-level provider blocks** (`github:`, `circleci:`), which shape every generated job.
 //! - **Files its steps name**: any word in a step (a run command, an action's inputs) that is a
 //!   path to a file in the project, such as `sh scripts/test.sh` or
@@ -32,6 +33,8 @@ mod named;
 pub mod narrow;
 mod packages;
 mod paths;
+mod real_path;
+use real_path::real_path;
 mod steps;
 mod unplaced;
 
@@ -90,6 +93,8 @@ pub struct Derived {
     /// Patterns, relative to the project root, of tracked files: those the job's modules
     /// contribute, and every `package.json`.
     pub patterns: Vec<String>,
+    /// Those of `patterns` only a step adds: the globs a `compgen -G` lists.
+    pub step_patterns: Vec<String>,
     /// The digest of the job's module expansions (see `crate::modules::for_job`).
     pub modules_digest: String,
     /// Pins whose toolchain the hash resolves (see `crate::hashing::floating`).
@@ -97,6 +102,11 @@ pub struct Derived {
     /// Which toolchains' lockfiles and pins are among `files`, and why (see [`narrow`]).
     pub narrowing: narrow::Narrowing,
 }
+
+/// How the providers render a top-level service's definition, hashed with it: bumped when one
+/// starts rendering a key it dropped, so a job that passed without that key reruns once rather
+/// than skipping while it fails. 2: CircleCI renders `entrypoint` and `command` (#494).
+pub(crate) const SERVICE_RENDERING: u32 = 2;
 
 /// The inputs `job_id` depends on beyond its declared `inputs`. `project_root` is the directory
 /// its steps run in, where file paths in steps are looked up.
@@ -106,7 +116,8 @@ pub fn derive(config: &CigenConfig, job_id: &str, project_root: &Path) -> Result
         .get(job_id)
         .with_context(|| format!("Job '{job_id}' not found"))?;
     // Nothing may write files or the index while derive runs: each repository's listing is read
-    // once for every path a step names (inside replay's snapshot, that one is reused).
+    // once for every path a step names (inside an outer snapshot, replay's or `cigen hash`'s and
+    // `cigen plan --github-hashes`'s, that one is reused).
     let _snapshot = crate::pathspec::Snapshot::begin();
     let mut derived = Derived::default();
 
@@ -130,9 +141,10 @@ pub fn derive(config: &CigenConfig, job_id: &str, project_root: &Path) -> Result
         if let serde_yaml::Value::Mapping(map) = &mut definition {
             map.remove("credentials");
         }
+        let entry = serde_json::json!({ "definition": definition, "rendering": SERVICE_RENDERING });
         derived
             .config
-            .push((format!("service:{name}"), canonical_json(&definition)?));
+            .push((format!("service:{name}"), canonical_json(&entry)?));
     }
     for (provider, block) in [("github", &config.github), ("circleci", &config.circleci)] {
         if let Some(block) = block {
@@ -175,6 +187,11 @@ pub fn derive(config: &CigenConfig, job_id: &str, project_root: &Path) -> Result
         .extend(named.images.into_iter().map(FloatingPin::image));
     let mut files = named.files;
     files.extend(walk.files);
+    derived.step_patterns = (walk.patterns.iter())
+        .filter(|pattern| !derived.patterns.contains(pattern))
+        .cloned()
+        .collect();
+    derived.patterns.extend(walk.patterns);
     let mut steps: Vec<&crate::schema::Step> = job.steps.iter().collect();
     steps.extend(
         commands

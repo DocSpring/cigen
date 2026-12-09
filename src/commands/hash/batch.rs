@@ -23,6 +23,10 @@ pub fn job_hashes(
     jobs: &[ToHash],
     pipeline: &PipelineValues,
 ) -> Result<Vec<Result<JobHash>>> {
+    // Nothing writes the files or the index while the jobs hash: each repository's listing (what
+    // it tracks, its submodules, its top level) is read once for the config and every job, not
+    // once per path.
+    let _snapshot = cigen::pathspec::Snapshot::begin();
     let root = canonicalize_path(base_dir)?;
     let config_path = match config {
         Some(path) => resolve_path(&root, path),

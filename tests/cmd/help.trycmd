@@ -20,6 +20,7 @@ Commands:
   unclaimed         List the tracked files no job's hash reads, so a missing input shows before it skips a job
   validate          Check the config and list every problem in it
   analyze           Report the CI best practices the repository's CI has and misses, with fixes for agents
+  trace             Write a GitHub Actions run's jobs and steps as a Chrome trace, to see where its time went
   help              Print this message or the help of the given subcommand(s)
 
 Options:
@@ -144,10 +145,10 @@ Options:
           As `--expect`, for the hash `--unit-output` writes: the planner hashes a matrix job without an entry
       --node-releases <NODE_RELEASES>
           The Node releases the planner resolved this job's loose Node versions to, as JSON (`{"22": "v22.12.0"}`). The job hashes and installs those rather than a release published since. Empty means no plan
-  -v, --verbose...
-          Enable verbose output (use -vv for debug output)
       --rust-channels <RUST_CHANNELS>
           The checksums the planner resolved this job's Rust channels to, as JSON (`{"stable": "<sha256>"}`). The job hashes those rather than fetching the channels, so only the plan needs to reach the dist server. Empty means no plan. Without it, `--job` reads `CIGEN_RUST_CHANNELS`
+  -v, --verbose...
+          Enable verbose output (use -vv for debug output)
       --toolchains <FILE>
           Write the checksum each of the job's own Rust channels resolved to here, as JSON, for `cigen check-toolchains` to compare with the toolchains the job installs
   -h, --help
@@ -209,10 +210,10 @@ Options:
           Write `plan_<name>=run|skip` to $GITHUB_OUTPUT for each `--github-job`, from the `--hit`s
       --github-queue-run
           Write `run_id` and `artifact` to $GITHUB_OUTPUT for the merge group run that tested this commit and may stand for it, if there is one (nothing otherwise): its token comes from `CIGEN_GITHUB_TOKEN`
-  -v, --verbose...
-          Enable verbose output (use -vv for debug output)
       --queue-passes <FILE>
           With `--github-decide` on a push: the merge group's passes file (`<job> <hash>` lines). A job whose line holds the hash given with `--hash` skips; a missing file is no passes
+  -v, --verbose...
+          Enable verbose output (use -vv for debug output)
       --queue-run <QUEUE_RUN>
           The run the passes file came from, for the plan's reasons [default: ]
       --github-job <NAME[:ID][=DIGEST]>

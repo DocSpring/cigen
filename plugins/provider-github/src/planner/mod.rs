@@ -15,20 +15,23 @@ mod condition;
 mod force_input;
 mod gate;
 mod graph;
-mod job_conditions;
+mod jobs;
 mod lookup;
 mod plan_job;
 mod queue;
 mod restore;
 mod restore_scripts;
+mod sparse;
 
 use crate::context::Context;
 use anyhow::{Result, bail};
 use cigen::planning::{SELF_DECIDED, workflow_planning};
 use cigen::plugin::protocol::JobDefinition;
 pub(crate) use force_input::declare_force_input;
+use graph::{add_need, need_planner};
 pub(crate) use queue::triggers_merge_group;
-use serde_yaml::Mapping;
+use serde_yaml::{Mapping, Value};
+pub(crate) use sparse::sparse_set;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 

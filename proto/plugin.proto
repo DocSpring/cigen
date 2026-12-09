@@ -121,6 +121,8 @@ message WorkflowDefinition {
   repeated string planner_runs_on = 4;
   // The workflow's `triggers:` as YAML (`schema::Triggers`); empty when it has none
   string triggers_yaml = 5;
+  // `planner: { checkout: sparse }`: the planner checks out sparse and blobless
+  bool planner_sparse_checkout = 6;
 }
 
 message WorkflowCondition {

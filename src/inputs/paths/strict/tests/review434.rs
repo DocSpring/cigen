@@ -68,7 +68,6 @@ fn any_other_find_or_xargs_stays_refused() {
         // `xargs rm` after anything but one simple `find` printing NUL-separated paths.
         "{ find . -print0 ; cat list; } | xargs -0 rm -rf",
         "{ find . -print0 ; sh tools/x.sh; } | xargs -0 rm",
-        "find() { cat list; }; find examples -print0 | xargs -0 rm -rf",
         "find examples -print0 2>&1 | xargs -0 rm -rf",
         "find examples -print | xargs rm -rf",
         "find examples -print0 | xargs rm -rf",
@@ -87,4 +86,36 @@ fn any_other_find_or_xargs_stays_refused() {
     refused_because("find . -name *.pyc -delete", "a value cigen can't see");
     refused_because("echo a\\;b", "a backslash escape");
     refused_because("echo \\;x", "a backslash escape");
+}
+
+/// #478's second review: a function named `find` defined anywhere in the step, `-delete`
+/// reaching past where `find` starts, `-print0` as a pattern, and a repeated `-0`.
+#[test]
+fn round_two_gaps_are_refused() {
+    for text in [
+        "for i in 1 2; do find . -print0 | xargs -0 rm -rf; find() { cat list; }; done",
+        "f() { find . -print0 | xargs -0 rm -rf; }; find() { cat list; }; f",
+        "find() { cat list; }; find examples -print0 | xargs -0 rm -rf",
+    ] {
+        refused_because(text, "a function named like a command cigen trusts");
+    }
+    for text in [
+        "find / -delete",
+        "find .. -delete",
+        "find ~ -delete",
+        "find -L . -delete",
+        "find . -name x -delete -fprint out",
+    ] {
+        refused_because(
+            text,
+            "`find -delete` that may reach outside where it starts",
+        );
+    }
+    read("cd a; find build -name '*.o' -delete");
+    for text in [
+        "find . -name -print0 | xargs -0 rm -rf",
+        "find . -print0 | xargs -0 -0 rm -rf",
+    ] {
+        refused_because(text, "`xargs` running");
+    }
 }

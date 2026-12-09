@@ -1,5 +1,5 @@
 //! The parts of a job's hash that read its files, run so a file git can't give (a blob a partial
-//! clone couldn't fetch, a link a sparse checkout left out) makes the hash a value used once
+//! clone couldn't fetch, a left-out link git can't give) makes the hash a value used once
 //! rather than failing it (`files/unreadable.rs`).
 
 use super::super::job::DerivedPattern;
@@ -54,11 +54,13 @@ impl JobHasher<'_, '_> {
             hasher.update(pattern.as_bytes());
             hasher.update([0u8]);
             hasher.update(&digest);
-            let mut derived = DerivedPattern::new(found);
-            if derived.reason == "from a module" {
-                derived.modules = job.modules.iter().map(|m| m.name.clone()).collect();
+            let mut listed = DerivedPattern::new(found);
+            if derived.step_patterns.contains(pattern) {
+                listed.reason = "listed by a step's `compgen -G`";
+            } else if listed.reason == "from a module" {
+                listed.modules = job.modules.iter().map(|m| m.name.clone()).collect();
             }
-            patterns.push(derived);
+            patterns.push(listed);
         }
         Ok(patterns)
     }

@@ -80,8 +80,8 @@ impl Parser<'_> {
         self.rest_of_pipeline(start)
     }
 
-    /// Whether `tokens[start..self.index]` is one simple command, `find` (the program, not a
-    /// function of that name) keeping inside where it starts (`deletes::confined_find`) and
+    /// Whether `tokens[start..self.index]` is one simple command, `find` (the program: a function
+    /// of that name is refused wherever it's defined) keeping inside where it starts (`deletes::confined_find`) and
     /// printing NUL-separated paths, so a `xargs -0 rm` after it deletes only there. A group,
     /// a redirection (`2>&1` would hand on its messages) or anything else isn't.
     fn confined_find_from(&self, start: usize) -> bool {
@@ -92,11 +92,9 @@ impl Parser<'_> {
                 _ => return false,
             }
         }
-        let function = self.functions.iter().any(|(name, ..)| name == "find");
-        !function
-            && words
-                .first()
-                .is_some_and(|word| word.literal && !word.assignment && word.text == "find")
+        words
+            .first()
+            .is_some_and(|word| word.literal && !word.assignment && word.text == "find")
             && super::deletes::confined_find(&words[1..])
             && super::deletes::prints_nul(&words[1..])
     }

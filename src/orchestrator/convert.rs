@@ -111,7 +111,12 @@ fn job_to_proto(
     provider: &str,
 ) -> JobDefinition {
     let (matrix_dimensions_map, matrix_rows_vec) = match &job.matrix {
-        Some(JobMatrix::Dimensions(dims)) => (
+        Some(
+            JobMatrix::Dimensions(dims)
+            | JobMatrix::Filtered {
+                dimensions: dims, ..
+            },
+        ) => (
             dims.iter()
                 .map(|(key, value)| {
                     (
@@ -238,6 +243,7 @@ fn workflow_to_proto(
             .map(workflow_condition_to_proto)
             .collect(),
         planner_runs_on: config.planner_runs_on(id),
+        planner_sparse_checkout: config.planner_sparse_checkout(id),
         triggers_yaml: workflow
             .triggers
             .as_ref()
@@ -283,14 +289,9 @@ fn skip_flow(
     match skip_flows.of(id, provider) {
         Ok(()) => true,
         Err(crate::skip_flow::AlwaysRuns::UnplacedDirectory) => {
-            // Each entry is a word in backticks, as written, or a description.
-            let unplaced: Vec<String> = match crate::inputs::unplaced_directories(config, id) {
-                Ok(unplaced) => unplaced.into_iter().collect(),
-                Err(error) => vec![format!("a step cigen couldn't read ({error:#})")],
-            };
             crate::report::line(format!(
                 "warning: job `{id}` always runs: {}",
-                always_runs::why(&unplaced, provider)
+                always_runs::unplaced_why(config, id, provider)
             ));
             false
         }
@@ -299,5 +300,6 @@ fn skip_flow(
 }
 
 mod always_runs;
+pub use always_runs::unplaced_why;
 #[cfg(test)]
 mod tests;
