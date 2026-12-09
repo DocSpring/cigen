@@ -47,14 +47,18 @@ jobs:
   blocks opened without a space (`replace(`) included. A folder reached through a symbolic link git tracks counts as
   the folder the link leads to, and the link is an input too. A folder outside the repository, or reached through a
   link that leaves it, is an error.
-- `GOWORK` in the job's `env:` (or a step's) is read as the go command reads it: `off` turns workspace mode off, and
+- `GOWORK` in an `env:` block the job's steps run with (the job's, a step's, or the `env:` of the job's, its
+  workflow's or the top-level `github:` block) is read as the go command reads it: `off` turns workspace mode off, and
   `${{ github.workspace }}/<path>` names the workspace file, which counts as a found `go.work` does. Any other value is
-  an error, since cigen can't tell which file it names. `GOENV` or `-modfile=` in `GOFLAGS` naming a file that may be
-  in the checkout makes the job run every time.
-- The restored build cache holds earlier `go test` results, which the go command replays when the test binary and the
-  files and variables it saw the test read are unchanged. A test whose outcome hangs on anything else (a service, a
-  tool on `PATH`, a file a subprocess reads, the network) would pass from the cache. So right after the restore the
-  module runs `go clean -testcache`, which expires every result saved before it while keeping the compiled packages.
+  an error, since cigen can't tell which file it names. `GOWORK` naming a file set any other way (for one command,
+  with `export`, through `$GITHUB_ENV`), or in a job without the module, makes the job run every time; so do `GOENV`
+  or `-modfile=` in `GOFLAGS` naming a file that may be in the checkout, and `-modfile` on the go command line.
+- `path` must be a folder, not a symbolic link or inside one: the error names the folder the link leads to.
+- The build cache holds earlier `go test` results, which the go command replays when the test binary and the files
+  and variables it saw the test read are unchanged. A test whose outcome hangs on anything else (a service, a tool on
+  `PATH`, a file a subprocess reads, the network) would pass from the cache. So before the job's steps the module runs
+  `go clean -testcache`, which expires every result saved before it while keeping the compiled packages: after the
+  restore, and with `cache: false` too, where Go's default cache on a self-hosted runner lasts from job to job.
   `test_cache: true` keeps them, for tests that read only what the go command tracks.
 
 ## What it adds to a job
@@ -66,8 +70,8 @@ jobs:
 2. With the cache, a step that points `GOMODCACHE` and `GOCACHE` at a folder in the runner's temporary directory, and
    `actions/cache/restore` of it, keyed by the OS, the architecture, the Go that runs and the `go.sum` files (`path`'s,
    and in workspace mode `go.work.sum` and each workspace module's), falling back to the newest cache for the same Go.
-3. With the cache and without `test_cache`, `GOFLAGS= GOWORK=off go clean -testcache`, so no `go test` result
-   restored from the cache is replayed.
+3. Without `test_cache`, `GOFLAGS= GOWORK=off go clean -testcache`, so no earlier `go test` result is replayed, from
+   the restored cache or, with `cache: false`, Go's default one.
 4. With `install`, `go mod download`, after `cd <path> &&` when `path` isn't `.`.
 5. With the cache, after the job's own steps, `actions/cache/save`, when the restore missed and the steps passed, and
    only under a trigger that runs its own ref's code (`push`, `pull_request`, `merge_group`, `workflow_dispatch`,

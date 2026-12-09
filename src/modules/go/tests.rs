@@ -89,7 +89,8 @@ fn without_a_hash_step_setup_go_reads_the_file_or_the_version() {
     let dir = project(&[GOMOD]);
     let go = load_in(&dir, "{cache: false, install: false}", false).unwrap();
     let expansion = go.expand("github").unwrap();
-    assert_eq!(expansion.before.len(), 1);
+    // setup-go, and the step expiring earlier test results.
+    assert_eq!(expansion.before.len(), 2);
     assert!(expansion.after.is_empty());
     let before = yaml(&expansion.before);
     assert!(before.contains("go-version-file: go.mod"), "{before}");
@@ -200,7 +201,8 @@ fn the_go_line_floats_as_a_pin_named_by_path() {
 }
 
 /// A restored `GOCACHE` would replay `go test` results, passing a test whose outcome hangs on
-/// something the go command doesn't track (#483 review): they're expired right after the restore.
+/// something the go command doesn't track (#483 review): they're expired right after the restore,
+/// and with `cache: false` too, where Go's default cache on a self-hosted runner holds them.
 #[test]
 fn restored_test_results_are_expired_unless_test_cache_is_on() {
     let dir = project(&[GOMOD]);
@@ -216,13 +218,14 @@ fn restored_test_results_are_expired_unless_test_cache_is_on() {
     assert!(steps[2].contains("Restore the Go caches"), "{steps:?}");
     assert_eq!(
         steps[3],
-        "- run: |\n    GOFLAGS= GOWORK=off go clean -testcache\n  name: Expire the restored Go test results\n"
+        "- run: |\n    GOFLAGS= GOWORK=off go clean -testcache\n  name: Expire earlier Go test results\n"
     );
     assert!(steps[4].contains("go mod download"), "{steps:?}");
     let steps = names(&load_in(&dir, "{test_cache: true}", true).unwrap());
     assert!(!steps.concat().contains("-testcache"), "{steps:?}");
     let steps = names(&load_in(&dir, "{cache: false}", true).unwrap());
-    assert!(!steps.concat().contains("-testcache"), "{steps:?}");
+    assert!(steps[1].contains("go clean -testcache"), "{steps:?}");
+    assert!(steps[2].contains("go mod download"), "{steps:?}");
     let error = load_in(&dir, "{cache: false, test_cache: true}", true)
         .err()
         .unwrap()

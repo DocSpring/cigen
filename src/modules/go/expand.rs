@@ -55,18 +55,20 @@ impl Go {
                 ),
                 &restore,
             ));
-            if !self.test_cache {
-                // The go command reruns a cached test only when the files and variables it saw
-                // the test read change; a restored result would pass a test whose outcome hangs
-                // on anything else (a service, a tool on PATH, a file a subprocess reads).
-                // `go clean -testcache` expires every result saved before now; the build cache
-                // itself stays. It needs no module, so the job's `GOFLAGS` (`-modfile`) and
-                // `GOWORK`, either of which could fail it, are cleared for it.
-                before.push(run(
-                    "Expire the restored Go test results",
-                    "GOFLAGS= GOWORK=off go clean -testcache\n",
-                ));
-            }
+        }
+        if !self.test_cache {
+            // The go command reruns a cached test only when the files and variables it saw the
+            // test read change; a replayed result would pass a test whose outcome hangs on
+            // anything else (a service, a tool on PATH, a file a subprocess reads). The cache
+            // may be the restored one, or with `cache: false` Go's default, which a self-hosted
+            // runner keeps from job to job. `go clean -testcache` expires every result saved
+            // before now; the build cache itself stays, and a cache that isn't there yet (or
+            // `GOCACHE=off`) is fine. It needs no module, so the job's `GOFLAGS` (`-modfile`)
+            // and `GOWORK`, either of which could fail it, are cleared for it.
+            before.push(run(
+                "Expire earlier Go test results",
+                "GOFLAGS= GOWORK=off go clean -testcache\n",
+            ));
         }
         if self.install {
             before.push(run("Download Go modules", self.in_dir("go mod download")));

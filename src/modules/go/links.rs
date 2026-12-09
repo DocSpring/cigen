@@ -33,6 +33,20 @@ pub(super) fn resolve(root: &Path, file: &str, path: &str) -> Result<(String, Ve
     )
 }
 
+/// Refuses a module `path` that is, or is inside, a symbolic link: the go command follows it,
+/// but cigen would look for the module's files at the link (`svc/go.mod`), where git has none.
+pub(super) fn refuse_in_path(root: &Path, path: &str) -> Result<()> {
+    match first_link(root, path)? {
+        Step::Plain => Ok(()),
+        Step::Link(link, resolved) => bail!(
+            "`path: {path}` is reached through the symbolic link `{link}`, which cigen doesn't follow for `path`; set `path: {resolved}`, the folder it leads to"
+        ),
+        Step::Out(link) => bail!(
+            "`path: {path}` is reached through the symbolic link `{link}`, which leads outside the repository or is one git ignores; set `path:` to the module's folder in the repository"
+        ),
+    }
+}
+
 /// What the first link among a path's folders and itself does.
 enum Step {
     /// There's no link on the way (or the path isn't there at all).

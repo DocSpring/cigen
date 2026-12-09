@@ -17,6 +17,7 @@ mod lex;
 mod links;
 mod version;
 
+pub(crate) use env::resolved as resolved_env;
 use gomod::Manifest;
 use version::Version;
 
@@ -115,6 +116,7 @@ fn load_go(params: &Mapping, context: &Context) -> Result<Go> {
         );
     }
     let path = module_path(&params.path, root)?;
+    links::refuse_in_path(root, &path)?;
     let go_work = env::workspace(&context.env)?;
     let gomod_file = in_path(&path, "go.mod");
     let gomod = gomod::read(root, &gomod_file)?;

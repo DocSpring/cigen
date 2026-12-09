@@ -1,4 +1,5 @@
-//! `GOWORK` in the job's `env:` (or a step's), which points the go command at a workspace file
+//! `GOWORK` in an `env:` block the job's steps run with (`crate::modules::job_env`: the job's,
+//! a step's, or a `github:` block's), which points the go command at a workspace file
 //! other than the `go.work` it would find: that file, the `.sum` beside it and the modules it uses
 //! are inputs, as a found `go.work`'s are, so a change to them reruns the job.
 //!
@@ -7,8 +8,9 @@
 //! path). Any other value (a relative or absolute path, `~`, a variable, another expression) is
 //! an error saying how to write it. `GOWORK=off` turns workspace mode off.
 //!
-//! `GOENV` and `-modfile=` in `GOFLAGS` naming a file that may be in the checkout already make
-//! the hash used once (`crate::inputs`' wrappers), so the job runs.
+//! `GOWORK` set to a file any other way (for one command, exported, through `$GITHUB_ENV`), or
+//! in a job without the module, makes the hash used once (`crate::inputs`' wrappers), so the
+//! job runs (`off` is fine anywhere: the go command then reads less); so do `GOENV` and `-modfile=` in `GOFLAGS` naming a file that may be in the checkout.
 use crate::modules::paths;
 use anyhow::{Result, bail};
 
@@ -67,6 +69,17 @@ pub(super) fn workspace(vars: &[(&str, &str)]) -> Result<Workspace> {
             "`GOWORK` is `{value}`, a file cigen can't find in the repository, so it can't hash it; write a workspace file in the repository as `${{{{ github.workspace }}}}/<path>`, or `off`"
         ),
     }
+}
+
+/// The `GOWORK` settings among `vars` when the module takes them ([`workspace`]): the values
+/// it resolves and hashes what they name, which the inputs' wrapper rules then accept.
+pub fn resolved<'a>(vars: &[(&'a str, &'a str)]) -> Vec<(&'a str, &'a str)> {
+    if workspace(vars).is_err() {
+        return Vec::new();
+    }
+    (vars.iter().copied())
+        .filter(|(name, _)| *name == "GOWORK")
+        .collect()
 }
 
 #[cfg(test)]

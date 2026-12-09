@@ -61,6 +61,9 @@ pub(super) struct Walk<'a> {
     /// not run or point a program at, and the temporary directories a cache or an artifact
     /// restored into, which a later step may not name (`strict_moves_after`).
     outside_written: std::cell::RefCell<super::paths::Carried>,
+    /// Variables in `env:` blocks a module of the job resolved and hashes what they name
+    /// (`crate::modules::resolved_env`), each with its value trimmed: accepted as set there.
+    resolved_env: Vec<(String, String)>,
 }
 
 /// Where a step's script may be: `start`, where it starts, `dirs`, every directory it might
@@ -84,6 +87,7 @@ impl<'a> Walk<'a> {
             files: BTreeSet::new(),
             unplaced: BTreeSet::new(),
             outside_written: Default::default(),
+            resolved_env: Vec::new(),
         }
     }
 
@@ -130,6 +134,9 @@ impl<'a> Walk<'a> {
             self.rules = Rules::new(Some(working_directory));
         }
         self.matrix = matrix::values(job.github.as_ref());
+        self.resolved_env = (crate::modules::resolved_env(config, job).into_iter())
+            .map(|(name, value)| (name.to_string(), value.trim().to_string()))
+            .collect();
         let blocks = [
             job.github.as_ref(),
             workflow.and_then(|workflow| workflow.github.as_ref()),

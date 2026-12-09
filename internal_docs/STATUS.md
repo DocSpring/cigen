@@ -846,14 +846,20 @@ What the code does today, checked against the code in December 2026. Where cigen
     `go.work.sum` and `.go-version` in `path` and above; and the `go.mod` and `go.sum` of each `use` folder and local
     `replace` target of `go.work` and the main modules (one outside the repository is an error); never their `.go`
     files or the packages under `vendor/`. A folder reached through tracked symbolic links resolves to where they lead,
-    each link an input (`links.rs`, the node module's walk); a link out of the repository is an error. `GOWORK` in the
-    job's or a step's `env:` (`Context::env`, `env.rs`): `off` turns workspace mode off,
-    `${{ github.workspace }}/<path>` names the workspace file (with its `.sum` and `vendor/modules.txt`), anything else
-    is an error; `GOENV` and `GOFLAGS=-modfile=` in the checkout are already used-once by the inputs' wrapper rules.
+    each link an input (`links.rs`, the node module's walk); a link out of the repository is an error, and so is a
+    `path` that is or is inside a link. `GOWORK` in an `env:` the job's steps run with (`Context::env`,
+    `modules::job_env`: the job's, a step's, and the `github:` blocks' of the job, its workflow and the top level;
+    `go/env.rs`): `off` turns workspace mode off, `${{ github.workspace }}/<path>` names the workspace file (with its
+    `.sum` and `vendor/modules.txt`), anything else is an error. `GOWORK` is in the inputs' wrapper `PATHS`
+    (`wrappers/kinds.rs`; `off` and `auto` pass), so any other setting (one command, `export`, `$GITHUB_ENV`, a job
+    without the module) is used once; the values the module resolved are accepted in `env:` blocks
+    (`modules::resolved_env`, `Walk::env_vars`). `GOENV` and `GOFLAGS=-modfile=` in the checkout are used once by the
+    same rules, and `go … -modfile` on the command line by the strict grammar (`Why::GoModfile`).
     The cache key covers the OS, architecture, the Go that runs and the `go.sum` files (`path`'s, `go.work.sum` and
     the workspace modules'); unlike python's, the save is an `after` step, since `GOCACHE` fills only while the job's
-    own steps build, on a miss, on success and only under a recording event. After the restore,
-    `GOFLAGS= GOWORK=off go clean -testcache` expires the restored `go test` results (the go command writes
+    own steps build, on a miss, on success and only under a recording event. Before the job's steps (after the restore,
+    or with `cache: false`, against Go's default cache, which a self-hosted runner keeps),
+    `GOFLAGS= GOWORK=off go clean -testcache` expires earlier `go test` results (the go command writes
     `testexpire.txt` in `GOCACHE`; results saved before it are ignored), unless `test_cache: true`, so a test that
     depends on what the test cache doesn't track runs again (`integration_tests/module_go`, `tests/module_go.rs`,
     `tests/module_go_versions.rs`, `tests/module_go_inputs.rs`; mockci can't cache `$RUNNER_TEMP`, so the end-to-end
@@ -1852,7 +1858,8 @@ What the code does today, checked against the code in December 2026. Where cigen
    variable the runner sets (`GITHUB_WORKSPACE`, `RUNNER_TEMP`, GitHub's output files), a variable that makes a program
    run another one or load files set to anything but a program by name or a path outside the checkout, or named without
    a value (`strict/wrappers.rs`: programs such as `RUSTC_WRAPPER`, `CC_<target>`, `CARGO_TARGET_<triple>_RUNNER`,
-   paths such as `CARGO_HOME`, `GOENV`, `LD_PRELOAD`, `APT_CONFIG`, flags such as `RUSTFLAGS` (no `@argfile`), `CFLAGS` (no `-B`),
+   paths such as `CARGO_HOME`, `GOENV`, `GOWORK` (not `off`, `auto` or a value the `go` module resolved),
+   `LD_PRELOAD`, `APT_CONFIG`, flags such as `RUSTFLAGS` (no `@argfile`), `CFLAGS` (no `-B`),
    `NODE_OPTIONS` and `MAKEFLAGS`, and `GIT_CONFIG_*`), any variable a program can read (`env:`, `$GITHUB_ENV`,
    `export`, `env`, one set for a command: `strict/exports.rs`) set to a script, module or library that may be in the
    checkout, any command but one that runs nothing or a filter, and any command substitution, after a write to
@@ -1900,7 +1907,7 @@ What the code does today, checked against the code in December 2026. Where cigen
    short list (`--git-dir`, `--exec-path`, `--namespace`: `strict/git.rs`), a build tool (`make`, `cmake`, `ninja`,
    `just`, `task`, `rake`, behind a wrapper or a path too) after any write, a log included, since a committed build file
    may include it, a write to anything but a log while a background command may still run, a program that runs what it's
-   given (`sort --co…`,
+   given (`sort --co…`, `go … -modfile` (whose `.sum` cigen doesn't see),
    GNU's abbreviations of
    `--compress-program`, `find -exec`, `-execdir`, `-ok` or `-okdir` but a confined delete (#434,
    `strict/deletes.rs`: start paths relative and literal, no `..`, no `-L`/`-H`/`-follow`, only name, path, type and

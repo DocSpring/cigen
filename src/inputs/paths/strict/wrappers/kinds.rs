@@ -59,6 +59,9 @@ const PATHS: &[&str] = &[
     "GOPATH",
     "GOTOOLDIR",
     "GOENV",
+    // A workspace file, whose `use` lines name more modules; `off` and `auto` name none
+    // (`super::safe`). The go module resolves the value from the `env:` blocks it reads.
+    "GOWORK",
     "GIT_DIR",
     "GIT_COMMON_DIR",
     "GIT_WORK_TREE",

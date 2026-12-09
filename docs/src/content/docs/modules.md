@@ -661,15 +661,19 @@ float, and prereleases are refused for now.
 `GOMODCACHE` and `GOCACHE` are cached together, keyed by the OS, the architecture, the Go that runs and the `go.sum`
 files, with setup-go's own cache off. The build cache only fills while the job's own steps build and test, so the
 module saves after them, when the restore missed and the steps passed, and only under a trigger that runs its own ref's
-code. Right after the restore, the module expires the `go test` results the cache holds (`go clean -testcache`), so
-a test whose outcome hangs on something the go command doesn't track (a service, a tool on `PATH`, a file a subprocess
+code. Before the job's steps, the module expires the `go test` results the cache holds (`go clean -testcache`): the
+restored cache's, or with `cache: false` Go's default one, which a self-hosted runner keeps from job to job. So a test
+whose outcome hangs on something the go command doesn't track (a service, a tool on `PATH`, a file a subprocess
 reads) runs again whenever the job does; `test_cache: true` replays them.
 
 `go.mod`, `go.sum` and `vendor/modules.txt` in `path`, and `go.work`, `go.work.sum` and `.go-version` in `path` and each
 folder above it, are inputs, with the `go.mod` and `go.sum` of each module `go.work` uses and each local `replace`
-target, and any symbolic link on the way to one. `GOWORK: ${{ github.workspace }}/<path>` in the job's `env:` names the
-workspace file instead, and `GOWORK: off` turns workspace mode off; `GOENV` or `-modfile=` in `GOFLAGS` naming a file
-in the checkout makes the job run every time. The packages' own files aren't inputs: `**/*.go` covers the Go sources,
+target, and any symbolic link on the way to one. `GOWORK: ${{ github.workspace }}/<path>` in the job's or a step's
+`env:`, or in the `env:` of a `github:` block (the job's, its workflow's or the top-level one), names the workspace
+file instead, and `GOWORK: off` turns workspace mode off. `GOWORK` naming a file set any other way (for one command,
+with `export`, through `$GITHUB_ENV`) or in a job without the module, `GOENV` or `-modfile=` in `GOFLAGS` naming a
+file in the checkout, and `-modfile` on the go command line make the job run every time. `path` must be the module's
+folder, not a symbolic link to it. The packages' own files aren't inputs: `**/*.go` covers the Go sources,
 and a project with `testdata/` folders, `//go:embed` files, or assembly (`.s`) and cgo (`.c`, `.h`) sources declares
 those in `inputs` too. A cgo build also uses the runner image's C compiler and libraries, which aren't hashed. Its full
 reference is
