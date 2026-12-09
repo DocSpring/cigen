@@ -180,7 +180,7 @@ A warning doesn't stop the config generating. Its `code` is stable in the same w
 | `untrusted_checkout`                 | A workflow that keeps passes in the GitHub Actions cache checks out a pull request's code on a trigger that runs untrusted code (`pull_request_target`, `issue_comment`, `workflow_run`), which could save a pass the default branch trusts ([skipping](/docs/skipping/))                                                                                          |
 | `template_exclude_removes_job_input` | A template's input exclude that removes a file the job's own include names, so the job doesn't hash it; the message names the template, the exclude and one file. Only `validate` lists it (unreleased, on main) ([templates](/docs/jobs/#templates))                                                                                                              |
 | `unused_template`                    | A [job template](/docs/jobs/#templates) no job `extends`                                                                                                                                                                                                                                                                                                           |
-| `vouched_step`                       | A `run:` step the config vouches for (`vouch:`), with its reason and what cigen refused in it that the vouch turned into a note, or that it overrides nothing. Only `validate` lists it, and `--strict` doesn't fail on it (unreleased, on main) ([inputs](/docs/inputs/#vouching-for-a-step))                                                                     |
+| `vouched_step`                       | A `run:` step the config vouches for (`vouch:`), with its reason and what cigen refused in it that the vouch turned into a note, or that it overrides nothing, and the later steps it makes run. Only `validate` lists it, and `--strict` doesn't fail on it (unreleased, on main) ([inputs](/docs/inputs/#vouching-for-a-step))                                   |
 | `workflow_size`                      | A GitHub workflow over 90% of the 512,000 bytes GitHub allows a workflow file ([skipping](/docs/skipping/#installing-cigen-on-the-runner))                                                                                                                                                                                                                         |
 
 ## `cigen generate`
@@ -463,7 +463,8 @@ change upstream makes it run too. The hash is the one `cigen hash --job test` pr
 looks up while it's up to date with the config. A job that runs GitHub's own matrix hashes each entry in, so each entry
 has its own hash: explain says so, and `--matrix '{"rust": "nightly"}'` shows one entry's hash. A job with
 [vouched steps](/docs/inputs/#vouching-for-a-step) lists each under `Vouched steps`, with its reason and what cigen
-refused in it (unreleased, on main); in JSON they're `derived.vouched`, each with `step`, `reason` and `refused`.
+refused in it (unreleased, on main), and each later step it makes always run (unreleased, on main); in JSON they're
+`derived.vouched`, each with `step`, `reason`, `refused` and, when there are any, `later`.
 
 With `--format json`, it prints one object with `job`, `workflow`, `inputs` (each `entry` with its `patterns` and their
 `files`), `derived` (`config` paths, and `files` and `patterns`, each with a `reason`), `needs` (each `job` with its

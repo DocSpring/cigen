@@ -23,6 +23,7 @@ workflows:
           - link_gems
           - name: Check the app boots
             run: if ! (SKIP_DB=1 sh tools/boot.sh); then echo "no boot"; exit 1; fi
+            vouch: the gem links write no project file this runs
           - name: Test
             run: sh tools/test.sh plugin:spec['*','--format=progress']
             vouch: the glob is a task argument, not a file the step runs

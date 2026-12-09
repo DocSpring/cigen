@@ -18,6 +18,9 @@ impl Walk<'_> {
                 }
             }
             Value::Object(map) => {
+                if self.depth == 0 {
+                    self.step = map.contains_key("run").then(|| self.label(map));
+                }
                 // Only a step's own mapping vouches for it (`enter_vouched`), never one inside.
                 let outer = self.enter_vouched(map);
                 self.depth += 1;

@@ -81,6 +81,7 @@ fn refused_line(why: Why) -> (bool, &'static str) {
         Why::NamesRestored => (false, "nohup /tmp/d/x"),
         Why::AfterVouched => (false, "make -f /tmp/rules.mk"),
         Why::AfterVouchedEnv => (false, "make"),
+        Why::AfterVouchedWrite => (false, "make"),
         Why::FunctionAfterWrite => (false, "f() { cat a.txt; }; echo x > a.txt; f"),
         Why::Function => (false, "echo f() { echo; }"),
         Why::FunctionBody => (false, "f() echo x"),
@@ -154,9 +155,13 @@ fn moves(why: Why, line: &str, windows: bool) -> Vec<Move> {
     if matches!(why, Why::NamesRestored) {
         carried.restored.push("/tmp/d".to_string());
     }
-    carried.unknown = matches!(why, Why::AfterVouched | Why::AfterVouchedEnv);
+    carried.unknown = matches!(
+        why,
+        Why::AfterVouched | Why::AfterVouchedEnv | Why::AfterVouchedWrite
+    );
+    carried.vouched_write = matches!(why, Why::AfterVouchedWrite);
+    carried.unnamed = matches!(why, Why::AfterUnnamedStep | Why::AfterVouchedWrite);
     carried.unknown_env = matches!(why, Why::AfterVouchedEnv);
-    carried.unnamed = matches!(why, Why::AfterUnnamedStep);
     super::super::strict_moves_after(line, windows, &Rules::default(), &mut carried)
 }
 

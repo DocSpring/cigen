@@ -139,11 +139,20 @@ fn a_vouch_never_covers_another_step() {
         let warning = never_skips(&[vouch.clone(), step(later, "")]);
         assert!(warning.is_some(), "{later} was read");
     }
-    // A later step that names nothing outside the project still skips.
-    assert_eq!(
-        never_skips(&[vouch.clone(), step("sh tools/run_me.sh", "")]),
-        None
+    // A vouch covers its own step, not what it leaves behind: a later step that runs anything
+    // makes the job run, unless vouched for too.
+    let warning = never_skips(&[vouch.clone(), step("sh tools/run_me.sh", "")]).unwrap();
+    assert!(
+        warning.contains("which may have written project files"),
+        "{warning}"
     );
+    let both = [
+        vouch.clone(),
+        vouched("sh tools/run_me.sh", "runs a project script"),
+    ];
+    assert_eq!(never_skips(&both), None);
+    // One that only prints may follow it.
+    assert_eq!(never_skips(&[vouch.clone(), step("echo done", "")]), None);
     // After a vouched step that names `$GITHUB_ENV`, no later step is read.
     let env = vouched(
         "bus=$(dbus-daemon --session --fork --print-address)\n\
@@ -186,7 +195,14 @@ fn validate_warns_for_each_vouched_step() {
         "{}",
         messages[0]
     );
-    assert!(messages[1].contains("overrides nothing"), "{}", messages[1]);
+    assert!(
+        messages[1]
+            .contains("the vouch overrides: a command that may run something after a vouched step"),
+        "{}",
+        messages[1]
+    );
+    let alone = validate(&[vouched("sh tools/run_me.sh", "runs a project script")]);
+    assert!(alone.to_string().contains("overrides nothing"), "{alone}");
     // `--strict` doesn't fail on a vouch alone.
     let repo = repo(&steps[..1], "echo one\n");
     support::cigen()
@@ -266,5 +282,7 @@ fn a_vouched_step_in_a_command_counts_before_every_step_of_the_job() {
             .any(|warning| warning["code"] == "job_never_skips")
     };
     assert!(never_skips("make -f /tmp/rules.mk"));
-    assert!(!never_skips("sh tools/run_me.sh"));
+    // A vouch covers its own step, not what it leaves behind, before or after it here.
+    assert!(never_skips("sh tools/run_me.sh"));
+    assert!(!never_skips("echo done"));
 }

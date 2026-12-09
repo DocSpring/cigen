@@ -14,8 +14,8 @@ pub(super) use guard::{lines_joined, may_change_directory, normalize, templates_
 pub(super) use moves::{Move, Shell, cd_moves};
 pub(super) use shell::{shell_tokens, unquote};
 pub(super) use strict::{
-    Carried, changes_later_steps, restored_prefix, strict_moves_after, variable_changes_commands,
-    wrapper_safe, writes_settings,
+    Carried, after_vouched_write, changes_later_steps, restored_prefix, strict_moves_after,
+    variable_changes_commands, wrapper_safe, writes_settings,
 };
 pub(crate) use strict::{after_vouched, refusal_hint};
 

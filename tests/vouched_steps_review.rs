@@ -111,7 +111,7 @@ fn a_vouched_command_step_reaches_the_steps_of_a_command_read_before_it() {
     let outside = config(&commands("echo linked", "sh /opt/bin/tool"), CALLS);
     let why = always_runs(&outside);
     assert!(
-        why.contains("a path outside the project after a vouched step"),
+        why.contains("after a vouched step cigen couldn't read"),
         "{why}"
     );
 }

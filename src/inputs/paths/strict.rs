@@ -21,6 +21,7 @@ mod nested;
 mod path_var;
 mod patterns;
 mod programs;
+mod refusals;
 mod restored;
 mod subshell;
 mod system;
@@ -41,8 +42,9 @@ use super::moves::{
 };
 use lex::{Kind, Token};
 
-pub(crate) use hints::{after_vouched, refusal_hint};
 pub(in crate::inputs) use lex::numbers_replaced;
+pub(in crate::inputs) use refusals::after_vouched_write;
+pub(crate) use refusals::{after_vouched, refusal_hint};
 pub(in crate::inputs) use restored::restored_prefix;
 pub(in crate::inputs) use vouched::{changes_later_steps, writes_settings};
 pub(in crate::inputs) use wrappers::exported_safe as wrapper_safe;
@@ -63,6 +65,9 @@ pub(in crate::inputs) struct Carried {
     /// A vouched step before this one couldn't be read (`vouched`): what it wrote outside the
     /// project is unknown, so every path outside it counts as one an earlier step wrote.
     pub unknown: bool,
+    /// That step may have written project files too: later steps are refused as after it
+    /// (`AfterVouchedWrite`), not after an unnamed write.
+    pub vouched_write: bool,
     /// That step also named a file that sets later steps' environment (`$GITHUB_ENV`): every
     /// later step is refused, since cigen can't tell what runs in it.
     pub unknown_env: bool,
@@ -190,7 +195,8 @@ fn read(
         restored: &outside.restored,
         outside: Vec::new(),
         listed: Vec::new(),
-        unseen_write: outside.unnamed.then_some(Why::AfterUnnamedStep),
+        unseen_write: (outside.vouched_write.then_some(Why::AfterVouchedWrite))
+            .or(outside.unnamed.then_some(Why::AfterUnnamedStep)),
         unnamed_write: false,
         functions: Vec::new(),
         path_values: Vec::new(),

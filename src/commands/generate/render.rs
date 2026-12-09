@@ -102,6 +102,9 @@ pub(super) fn render(
             jobs.join(", ")
         ));
     }
+    for later in cigen::inputs::vouched::later(&config) {
+        say(format!("Note: {later}"));
+    }
     for warning in cigen::untrusted_checkout::warnings(&config) {
         cigen::report::warn(
             UNTRUSTED_CHECKOUT,

@@ -21,5 +21,9 @@ pub(super) fn push(out: &mut String, vouched: &[Vouched]) {
         for kept in &entry.kept {
             out.push_str(&format!("    refused, still a reason to run: {kept}\n"));
         }
+        for step in &entry.later {
+            let after = cigen::inputs::vouched::after(step, &entry.step);
+            out.push_str(&format!("    makes a later step always run: {after}\n"));
+        }
     }
 }

@@ -2,19 +2,22 @@
 
 - A `run:` step cigen can't read all of can be vouched for with `vouch: "<reason>"` beside its `run:` (#431): what
   cigen refused in it becomes a note, so its job can skip. The reason and the step's text are hashed, and every file the
-  step names, or matches with a glob, still is. A vouch covers only its own step: one that may change directory stays
-  refused, as does one whose text may write settings a later step reads (`git config`, `.git/`, `.npmrc`,
-  `npm config` and the like), the steps after it are read as if it may have written any path outside the project, and
-  every step after one whose text names `$GITHUB_ENV`, `$GITHUB_PATH`, `$BASH_ENV` or a workflow command is refused
-  unless vouched for too. A vouched step in a command counts before every step of the job, whatever the order. The key
-  never reaches the generated workflow.
+  step names still is, from where it runs too (`"$PWD/tools/m.sh"`, `${PWD}/…`, `$(pwd)/…`), as are the files a glob
+  among its words matches and every file under a project directory it names (`cp -r tools /opt/tools`). A step that
+  may change directory stays refused, as does one whose text may write settings a later step reads (`git config`,
+  `.git/`, `.npmrc`, `npm config` and the like).
+- A vouch covers that step only, not what it leaves behind. cigen didn't see what the rest of it wrote (a project file,
+  a program on `PATH`, a `.pth` file), so every later step that runs anything makes the job run unless it's vouched for
+  too or moved before it, and every step after one whose text names `$GITHUB_ENV`, `$GITHUB_PATH`, `$BASH_ENV` or a
+  workflow command is refused unless vouched for too. A vouched step in a command counts before every step of the job,
+  whatever the order. The key never reaches the generated workflow.
 
 ### Commands
 
-- `cigen validate` warns about each vouched step (`vouched_step`), with its reason and what the vouch overrode;
-  `--strict` doesn't fail on it. `cigen generate` names the jobs that skip only on a vouch. `cigen explain` lists a
-  job's vouched steps, `cigen replay` counts them, and the warning for a job that always runs suggests a vouch for a
-  step the strict reader refuses.
+- `cigen validate` warns about each vouched step (`vouched_step`), with its reason, what the vouch overrode and the
+  later steps it makes run; `--strict` doesn't fail on it. `cigen generate` names the jobs that skip only on a vouch,
+  and each later step a vouch makes run, as `cigen explain` does with the job's vouched steps. `cigen replay` counts
+  them, and the warning for a job that always runs suggests a vouch for a step the strict reader refuses.
 
 ### Config
 

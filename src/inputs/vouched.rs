@@ -33,6 +33,28 @@ pub fn skipping(config: &CigenConfig) -> Vec<String> {
         .collect()
 }
 
+/// Each later step a vouched step makes always run, in job order: it runs after the vouched
+/// step, which may have written project files cigen didn't see. `generate` names them.
+pub fn later(config: &CigenConfig) -> Vec<String> {
+    let mut out = Vec::new();
+    for job_id in config.jobs.keys() {
+        for entry in super::vouched_steps(config, job_id).unwrap_or_default() {
+            for step in &entry.later {
+                out.push(format!("in job `{job_id}`, {}", after(step, &entry.step)));
+            }
+        }
+    }
+    out
+}
+
+/// Why `step` is refused after the vouched step `vouched`.
+pub fn after(step: &str, vouched: &str) -> String {
+    format!(
+        "step {step} runs after vouched step {vouched}, which may have written project files: vouch it too, \
+         or move it before"
+    )
+}
+
 /// What the vouch for `entry` in `job_id` did.
 pub fn message(job_id: &str, entry: &Vouched) -> String {
     let head = format!(
@@ -55,6 +77,14 @@ pub fn message(job_id: &str, entry: &Vouched) -> String {
              a `cd`, write settings in a step of their own that cigen reads, or move the commands into a \
              script file the step names",
             kept.join("; ")
+        ));
+    }
+    if !entry.later.is_empty() {
+        let steps: Vec<&str> = entry.later.iter().map(String::as_str).collect();
+        parts.push(format!(
+            "a vouch covers its own step, not what it leaves behind, so the job always runs for the later \
+             steps {} until each is vouched too or moved before it",
+            steps.join(", ")
         ));
     }
     if parts.is_empty() {

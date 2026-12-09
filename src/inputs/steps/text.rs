@@ -159,6 +159,9 @@ impl Walk<'_> {
         };
         if unread {
             listed.borrow_mut().extend(super::vouch::globs(&tokens));
+            // `$PWD/tools/m.sh`: from where the step runs, which it never left.
+            let from_here = super::vouch::from_working_directory(&tokens);
+            tokens.extend(from_here);
         }
         let changes = moves.iter().filter(|step| step.changes_directory()).count();
         if changes > MAX_CDS {
@@ -228,11 +231,14 @@ impl Walk<'_> {
         // A whole shell word too: a quoted name may hold a space (`"tools/a b.sh"`).
         let whole = tokens.iter().map(String::as_str);
         let named: BTreeSet<&str> = raw.chain(shell).chain(whole).collect();
+        if unread {
+            self.vouched_directories(root, &named, &dirs);
+        }
         for word in named {
             for relative in dirs.iter().flat_map(|dir| resolve_each(dir, word)) {
                 // A symbolic link out of the project (`tools/x.log -> /etc/apt/apt.conf.d/x`)
                 // makes a project path name a file outside it, which a write may reach.
-                if let Some(link) = link_out_of(root, &relative) {
+                if let Some(link) = super::links::link_out_of(root, &relative) {
                     self.unplaced.insert(format!(
                         "`{word}`, through `{link}`, a symbolic link out of the project"
                     ));
@@ -262,45 +268,4 @@ impl Walk<'_> {
             }
         }
     }
-}
-
-/// The first symbolic link on the way to `relative` (a path in the project) that leads out of
-/// `root`, or nowhere.
-fn link_out_of(root: &std::path::Path, relative: &str) -> Option<String> {
-    let mut prefix = std::path::PathBuf::new();
-    for part in relative.split('/').filter(|part| !part.is_empty()) {
-        prefix.push(part);
-        let path = root.join(&prefix);
-        // tree: whether a path the checkout has is a symbolic link
-        let Ok(meta) = std::fs::symlink_metadata(&path) else {
-            return None;
-        };
-        // tree: the metadata just read, of a path the checkout has
-        if meta.file_type().is_symlink() {
-            // A link git ignores isn't in CI's checkout; one cigen can't ask about counts as
-            // one out.
-            match crate::tree::entry(root, &prefix) {
-                Ok(crate::tree::Entry::Ignored) => return None,
-                Ok(_) => {}
-                Err(_) => return Some(prefix.to_string_lossy().into_owned()),
-            }
-            // tree: where a tracked link leads
-            let inside = match (path.canonicalize(), root.canonicalize()) {
-                (Ok(target), Ok(root)) => target.starts_with(root),
-                // Its target isn't on disk: a sparse checkout left it out, or it doesn't exist.
-                // Walked from git as a full checkout would follow it, it's inside when it leads
-                // to something git tracks there.
-                (Err(_), Ok(root)) => crate::hashing::resolve_path(&root, &root.join(&prefix))
-                    .ok()
-                    .flatten()
-                    .and_then(|target| target.strip_prefix(&root).ok().map(Path::to_path_buf))
-                    .is_some_and(|target| crate::tree::exists(&root, &target).unwrap_or(false)),
-                _ => false,
-            };
-            if !inside {
-                return Some(prefix.to_string_lossy().into_owned());
-            }
-        }
-    }
-    None
 }

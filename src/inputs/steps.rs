@@ -34,6 +34,7 @@ mod actions;
 mod conditional;
 mod follow;
 mod lines;
+mod links;
 mod matrix;
 mod parameters;
 mod restored;
@@ -63,9 +64,8 @@ pub(super) struct Walk<'a> {
     /// What the steps name that cigen can't place: each word quoted in backticks as written,
     /// or a description.
     pub unplaced: BTreeSet<String>,
-    /// Files the steps read so far wrote outside the project, by name, which a later step may
-    /// not run or point a program at, and the temporary directories a cache or an artifact
-    /// restored into, which a later step may not name (`strict_moves_after`).
+    /// What the steps read so far left for later ones (`Carried`, `strict_moves_after`): files
+    /// they wrote, by name, and directories a cache or an artifact restored into.
     outside_written: std::cell::RefCell<super::paths::Carried>,
     /// The steps the config vouches for (`vouch`), in the order read.
     pub vouched: Vec<Vouched>,
@@ -73,11 +73,13 @@ pub(super) struct Walk<'a> {
     vouch: Option<usize>,
     /// The command whose steps are being read, if any.
     command: Option<String>,
-    /// A vouched step in a command that cigen couldn't read, and whether it named a file that
-    /// sets later steps' environment (`vouch`).
-    command_unread: Option<bool>,
-    /// Whether the steps are being read a second time, after a command's unread vouched step:
-    /// what a vouch turns into notes was noted the first time.
+    /// A command's vouched step cigen couldn't read: whether it set the environment, its entry.
+    command_unread: Option<(bool, usize)>,
+    /// The entry in `vouched` of the last vouched step cigen couldn't read (`Vouched::later`).
+    unread_vouch: Option<usize>,
+    /// The label of the `run:` step being read, if any.
+    step: Option<String>,
+    /// Whether the steps are read again after a command's unread vouched step (`Walk::job`).
     rereading: bool,
     /// How deep in a step's mappings the walk is: 0 between steps. Only a step's own mapping
     /// may vouch for it.
@@ -113,6 +115,8 @@ impl<'a> Walk<'a> {
             vouch: None,
             command: None,
             command_unread: None,
+            unread_vouch: None,
+            step: None,
             rereading: false,
             depth: 0,
             resolved_env: Vec::new(),
@@ -246,12 +250,15 @@ impl<'a> Walk<'a> {
         // runs them, so a command's vouched step cigen couldn't read may run before steps read
         // without knowing it. Read every step again, the job's own and every command's, as
         // steps after it.
-        if let Some(env) = self.command_unread {
+        if let Some((env, index)) = self.command_unread {
             *self.outside_written.borrow_mut() = super::paths::Carried {
                 unknown: true,
+                unnamed: true,
+                vouched_write: true,
                 unknown_env: env,
                 ..Default::default()
             };
+            self.unread_vouch = Some(index);
             self.rereading = true;
             self.value(&calls[0], &starts)?;
             self.commands(config, commands, &calls, &starts)?;

@@ -139,6 +139,11 @@ impl Why {
                 "Vouch for this step too, if the earlier one leaves it nothing to run there, or name the path only \
                  to read or print it, as in `cat /tmp/report.log`."
             }
+            Why::AfterVouchedWrite => {
+                "Vouch for this step too, if what the vouched step before it leaves behind changes nothing it runs, \
+                 or move it before the vouched step; a command that only reads or prints still may follow, as in \
+                 `cat build.log`."
+            }
             Why::AfterVouchedEnv => {
                 "Vouch for this step too, if what the earlier one sets changes nothing it runs, or move the \
                  environment write into a step cigen reads, as in `echo \"MODE=ci\" >> \"$GITHUB_ENV\"`."
@@ -273,25 +278,4 @@ impl Why {
             | Why::ArithmeticUnseen => SCRIPT,
         }
     }
-}
-
-/// The grammar's reason that starts an entry `strict_moves` gave (`<reason> (`<line>`)`), if
-/// any: the longest, as one reason's text can start another's.
-fn refused(entry: &str) -> Option<Why> {
-    Why::ALL
-        .iter()
-        .filter(|why| entry.starts_with(&format!("{} (`", why.text())))
-        .max_by_key(|why| why.text().len())
-        .copied()
-}
-
-/// The hint for an entry `strict_moves` gave, when a reason of the grammar's starts it.
-pub(crate) fn refusal_hint(entry: &str) -> Option<&'static str> {
-    refused(entry).map(Why::hint)
-}
-
-/// Whether an entry `strict_moves` gave is a step after a vouched one, whose hint says to vouch.
-pub(crate) fn after_vouched(entry: &str) -> bool {
-    let after = [Why::AfterVouched, Why::AfterVouchedEnv];
-    refused(entry).is_some_and(|why| after.contains(&why))
 }

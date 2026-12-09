@@ -46,6 +46,7 @@ pub fn vouched_steps(config: &CigenConfig, job_id: &str) -> Result<Vec<super::st
                 Some(known) => {
                     known.refused.extend(entry.refused);
                     known.kept.extend(entry.kept);
+                    known.later.extend(entry.later);
                 }
                 None => vouched.push(entry),
             }
