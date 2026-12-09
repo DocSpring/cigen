@@ -14,7 +14,7 @@ use crate::modules::{Expansion, in_path};
 use crate::schema::Step;
 
 impl Playwright {
-    pub(super) fn circleci(&self) -> Expansion {
+    pub(super) fn circleci(&self, save_branch: &str) -> Expansion {
         let browsers = self.browsers.join(" ");
         let files = Files::new(&self.path, &self.id(VERSION_ID));
         // The browsers follow Playwright's version, the OS release and which browsers; the
@@ -40,10 +40,10 @@ impl Playwright {
         );
         before.push(restore_cache(
             "Restore Playwright's browsers",
-            self.branch_keys(&browsers_prefix),
+            branch_keys(&browsers_prefix, save_branch),
         ));
         if self.deb_cache {
-            before.extend(self.circleci_deb_steps(&browsers, &files));
+            before.extend(self.circleci_deb_steps(&browsers, &files, save_branch));
         }
         let with_deps = if self.system_deps && !self.deb_cache {
             " --with-deps"
@@ -68,17 +68,10 @@ impl Playwright {
         }
     }
 
-    /// The keys a restore tries: this branch's newest cache, then `save_branch`'s.
-    fn branch_keys(&self, prefix: &str) -> Vec<String> {
-        let mut keys = vec![format!("{prefix}{{{{ .Branch }}}}~")];
-        keys.push(format!("{prefix}{}~", self.save_branch));
-        keys
-    }
-
     /// Restore the newest `.deb` cache for this branch (or `save_branch`), install the system
     /// packages through it, prune it to the packages installed, and save it under a key named for
     /// exactly those packages, which CircleCI skips when it's there already.
-    fn circleci_deb_steps(&self, browsers: &str, files: &Files) -> Vec<Step> {
+    fn circleci_deb_steps(&self, browsers: &str, files: &Files, save_branch: &str) -> Vec<Step> {
         let prefix = format!(
             "playwright-debs-v2-{{{{ arch }}}}-{{{{ checksum \"{}\" }}}}-",
             files.os
@@ -95,7 +88,7 @@ impl Playwright {
         vec![
             restore_cache(
                 "Restore Playwright's system packages",
-                self.branch_keys(&prefix),
+                branch_keys(&prefix, save_branch),
             ),
             run(
                 "Install Playwright's system packages",
@@ -156,4 +149,12 @@ fn always(mut step: Step) -> Step {
         run.extra.insert("when".to_string(), "always".into());
     }
     step
+}
+
+/// The keys a restore tries: this branch's newest cache, then `save_branch`'s.
+fn branch_keys(prefix: &str, save_branch: &str) -> Vec<String> {
+    vec![
+        format!("{prefix}{{{{ .Branch }}}}~"),
+        format!("{prefix}{save_branch}~"),
+    ]
 }

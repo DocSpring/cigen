@@ -674,6 +674,24 @@ What the code does today, checked against the code in December 2026. Where cigen
   link.
 - **Running git** (`src/git.rs`): every git command cigen runs carries `-c safe.directory=<repository root>`, so it
   works in a checkout owned by another user, as in CI container jobs.
+- **Module caches save only on `save_branch` on GitHub** (#493, `src/modules/save_branch.rs`): `rust`, `node`,
+  `ruby`, `python`, `playwright` and `kache` restore on every ref and save only when
+  `github.ref == 'refs/heads/<save_branch>' && <recording_event()>`. Unset, `save_branch` is the repository's default
+  branch, and the ref test is `trusted_push`'s,
+  `github.ref == format('refs/heads/{0}', github.event.repository.default_branch)`, or'd with
+  `github.event_name == 'schedule'`: a schedule's payload has no `repository`, but it always runs on the default
+  branch. So only a `push`, `workflow_dispatch` or `schedule` on that branch saves: a pull request's ref is
+  `refs/pull/<n>/merge` and a merge group's `refs/heads/gh-readonly-queue/<base>/…`. kache's remote writer keeps
+  `<ref test> && github.event_name == 'push'`.
+  Pull requests stop evicting the default branch's entries from the repository's 10 GB cache. `save_branch: "*"` drops
+  the ref check but keeps the trusted-trigger one (refused by `kache`, and on CircleCI by `ruby`, `playwright`, `node`
+  and `rust`). The parameter is in each module's resolved parameters (`null` when unset), so the hash covers it.
+  CircleCI is unchanged: a step can't be skipped there without a pipeline value, which would stop the job being
+  planned, and its cache has no 10 GB eviction. CircleCI has no value for the default branch, so an unset
+  `save_branch` is `main` there; in a repository whose default branch is another, `ruby`, `playwright` and `kache`
+  never restore another branch's cache until it's set (`node` and `rust` don't use it on CircleCI). Unit tests per
+  module pin the exact conditions; `tests/module_ruby.rs` runs a pull request in mockci that restores `main`'s gems
+  and saves nothing.
 - **Modules** (`src/modules/`): a job lists them under `modules:` (`- rust` or `- rust: { components: [clippy] }`).
   Before a provider sees the config, each module expands into ordinary steps around the job's own (after the checkout
   and the skip check, and after the job's steps for CircleCI's `save_cache`). A `- modules: [names]` or
@@ -715,7 +733,11 @@ What the code does today, checked against the code in December 2026. Where cigen
     aside: setup-node reads `.nvmrc` and both are hashed, `Version::File::also`; two that disagree fail naming the
     file to change, #368, `tests/node_version_files.rs`) (or `version:`, or the image's with `preinstalled`) and the
     package manager `packageManager` pins (npm, pnpm through `pnpm/action-setup`, Yarn through Corepack), runs a frozen
-    install and caches downloads (`actions/setup-node`'s cache on GitHub, `restore_cache`/`save_cache` on CircleCI).
+    install and caches downloads (`restore_cache`/`save_cache` on CircleCI). On GitHub setup-node's own cache is off
+    (`package-manager-cache: false`, since it saves on every ref) and `node/cache.rs` asks the package manager for
+    its cache folder as setup-node does, restores it with `actions/cache/restore` keyed as setup-node keyed it (OS,
+    architecture, package manager, lockfile hash; a prefix fallback), and saves it right after the install (after the
+    job's steps with `install: false`) only under `save_branch`'s condition (`node/tests/cache.rs`).
     On CircleCI, Node comes from the job's image, which must be a `node` or `cimg/node` image tagged with an exact
     version the pin takes in (`cimg/node:22.12.0` for `22` or `>=20 <23`): a tag outside the pin, a tag that moves
     (`22`, `lts`, `current`, none) or a pin cigen can't check against a tag (`lts/*`) fails generation. A digest pins
@@ -739,21 +761,24 @@ What the code does today, checked against the code in December 2026. Where cigen
     `path` (fixtures) are read leniently. A referenced file git doesn't track, or a form cigen can't read, makes the job
     run every time with a warning (`FloatingPin::unhashable`). A linked package's source is left to `inputs`; remote
     specs, `git+file:` included, are pinned by the lockfile.
-  - `playwright`: reads the installed Playwright's version, caches `~/.cache/ms-playwright` under it and
-    the OS release (macOS's major and minor version on macOS, where the version step links
-    `~/Library/Caches/ms-playwright` to the cached directory unless one is there already), and installs the browsers. On Linux it installs their system packages with apt keeping the `.deb`
-    files in a cached directory, which an always-run step prunes to the packages installed; only `save_branch` saves
-    it, under a key named for those packages, so it follows the mirror, and each set of browsers has its own caches. Root runs apt without `sudo`, step ids carry
-    `path`, and a workspace member takes the package manager from the workspace root. It adds `package.json`,
-    `playwright.config.*` and the lockfile to the job's inputs. `chrome` and `msedge` install the vendor's current
-    stable globally, and apt's package versions aren't pinned: neither is in the hash. On CircleCI
-    (`playwright/circleci.rs`) the version step writes the key parts to files the keys `checksum`, in the job's checkout
-    (`path`'s `node_modules/.cache/cigen-playwright`), and both
-    caches are saved per branch (`<prefix><branch>~`) and restored from the job's branch, then `save_branch`'s;
+  - `playwright`: reads the installed Playwright's version, caches `~/.cache/ms-playwright` under it and the OS release
+    (macOS's major and minor version on macOS, where the version step links `~/Library/Caches/ms-playwright` to the
+    cached directory unless one is there already), and installs the browsers. On Linux it installs their system packages
+    with apt keeping the `.deb` files in a cached directory, which an always-run step prunes to the packages installed;
+    only `save_branch` saves it, under a key named for those packages, so it follows the mirror, and each set of
+    browsers has its own caches. On GitHub the browser cache is `actions/cache/restore` before the install and
+    `actions/cache/save` after it, and both saves take `save_branch`'s condition (`playwright/tests/save.rs`); CircleCI
+    refuses `save_branch: "*"`. Root runs apt without `sudo`, step ids carry `path`, and a workspace member takes the
+    package manager from the workspace root. It adds `package.json`, `playwright.config.*` and the lockfile to the job's
+    inputs. `chrome` and `msedge` install the vendor's current stable globally, and apt's package versions aren't
+    pinned: neither is in the hash. On CircleCI (`playwright/circleci.rs`) the version step writes the key parts to
+    files the keys `checksum`, in the job's checkout (`path`'s `node_modules/.cache/cigen-playwright`), and both caches
+    are saved per branch (`<prefix><branch>~`) and restored from the job's branch, then `save_branch`'s;
     `tests/module_playwright_circleci.rs` runs it in mockci (a new Playwright reruns the job and restores no browsers,
     and feature branches never restore each other's caches).
   - `rust`: installs the toolchain `rust-toolchain.toml` names (or a channel) with `rustup`, adds components and
-    targets, and caches with `Swatinem/rust-cache` (GitHub) or `restore_cache`/`save_cache` (CircleCI). The install
+    targets, and caches with `Swatinem/rust-cache` (GitHub; `save-if` is `save_branch`'s condition, `rust/cache.rs`)
+    or `restore_cache`/`save_cache` (CircleCI). The install
     step then runs `rustc`, `cargo` and the requested components' tools; if the install or one of them fails (a
     partial toolchain on the runner image), it uninstalls the toolchain, installs it once more, and fails clearly if
     that fails too. A job's `toolchain:` beside a toolchain file wins for that job (#447): the step installs that
@@ -792,8 +817,9 @@ What the code does today, checked against the code in December 2026. Where cigen
     too). The CircleCI provider renders a top-level service's `credentials` as `auth`. A top-level service's `credentials` are checked the same way, for every provider the config generates for (`check_top_level`, called from `src/config/services.rs`), and must have no surrounding spaces, as they're written as given; the module's are written trimmed.
   - `kache` (after `rust`): caches Rust compiles with kache, at a pinned release (`version`, default the module's
     pin) that a new cigen may move. GitHub: `kunobi-ninja/kache-action` pinned to a commit, the store in the Actions
-    cache under `kache-<job>`, saved only on `save_branch` (`main`) under a trigger in `cigen::github_events` (the
-    same list as pass records), no PR comment, and `continue-on-error: true` with a next step that
+    cache under `kache-<job>`, saved only on `save_branch` (the default branch unless set) under a trigger in
+    `cigen::github_events` (the same list as pass records),
+    no PR comment, and `continue-on-error: true` with a next step that
     clears `RUSTC_WRAPPER` when it failed, so a failed setup compiles without kache. CircleCI: `restore_cache` of
     `save_branch`'s store, a run step that downloads the release archive, checks it against the checksum pinned for
     the default version (the release's `.sha256` for another) and only then sets `RUSTC_WRAPPER`, and after the steps
@@ -825,8 +851,8 @@ What the code does today, checked against the code in December 2026. Where cigen
     CircleCI).
     GitHub: `ruby/setup-ruby` pinned to a commit, with `ruby-version` unless the version
     file is in `path` (setup-ruby reads it then); a step sets `BUNDLE_PATH`, `BUNDLE_FROZEN` and the groups in
-    `$GITHUB_ENV`; `actions/cache/restore` and `save`, the save only under a trusted trigger (`recording_event()`) and
-    on a miss. A loose version (`3.4`) resolves from the pinned commit's version list, so on GitHub-hosted runners it
+    `$GITHUB_ENV`; `actions/cache/restore` and `save`, the save only under `save_branch`'s condition and on a miss. A
+    loose version (`3.4`) resolves from the pinned commit's version list, so on GitHub-hosted runners it
     changes only with the commit, which is in the hash. CircleCI: Ruby from a `ruby` or `cimg/ruby` image whose tag
     is an exact version within the pin (a moving tag like `3.4` is refused unless the image is pinned by digest; else
     `version: preinstalled`); a step sets the same variables in `$BASH_ENV` and records the Ruby and OS release in
@@ -855,8 +881,8 @@ What the code does today, checked against the code in December 2026. Where cigen
     Build backends float under both managers, a known gap the README lists. uv.lock's path dependencies add their
     `pyproject.toml`, `setup.py` and `setup.cfg` (`uv_lock.rs`). The cache (`UV_CACHE_DIR` or `PIP_CACHE_DIR` under
     `$RUNNER_TEMP`) restores by OS, architecture,
-    package manager, the Python that runs and the lockfile, and saves after `uv cache prune --ci` only under a
-    recording event (`cigen::github_events`); setup-python's and setup-uv's own caches stay off
+    package manager, the Python that runs and the lockfile, and saves after `uv cache prune --ci` only under
+    `save_branch`'s condition; setup-python's and setup-uv's own caches stay off
     (`integration_tests/module_python`, `tests/module_python.rs`, `tests/module_python_versions.rs`).
   - `go` (unreleased, on main; GitHub only; #448): Go from `actions/setup-go` pinned to a commit, with its own cache
     off; `go mod download` (`install`); and `GOMODCACHE` and `GOCACHE` cached together. Go's version comes from
