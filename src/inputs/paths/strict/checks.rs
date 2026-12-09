@@ -117,9 +117,11 @@ pub(super) fn check_words(
         if RUNNER_VARIABLES.contains(&name) || RUNNER_VARIABLES.contains(&value) {
             return Err((Why::RunnerVariable, at));
         }
-        // GitHub's old workflow commands (`::add-path::`, `::set-env::`) change later steps the
-        // way `$GITHUB_PATH` and `$GITHUB_ENV` do, where a runner still allows them.
-        if text.contains("::add-path::") || text.contains("::set-env::") {
+        // GitHub's old workflow commands (`::add-path::`, `::set-env name=X::`) change later
+        // steps the way `$GITHUB_PATH` and `$GITHUB_ENV` do, where a runner still allows them;
+        // the runner reads their names in any letter case (#532).
+        let lower = text.to_ascii_lowercase();
+        if lower.contains("::add-path") || lower.contains("::set-env") {
             return Err((Why::WorkflowCommand, at));
         }
         if STARTUP_VARIABLES.contains(&name) || STARTUP_VARIABLES.contains(&value) {
