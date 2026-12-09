@@ -32,7 +32,7 @@ fn main_skips_the_jobs_its_merge_group_passed_and_records_them() {
         "{main}"
     );
     assert!(!gate.ran("Record docs"), "{main}");
-    assert!(!gate.ran("List the jobs that passed"), "{main}");
+    assert!(!gate.ran("Hand the passes to the default branch"), "{main}");
 
     // main recorded them: the next merge group of that tree skips on main's pass.
     let next = run(&mut sim, &merge_group(2, &sha));
@@ -58,8 +58,8 @@ fn another_commit_or_another_hash_runs() {
     let (mut sim, _) = changed(&repo, |_| {});
     let sha = break_planner(
         &repo,
-        "printf '%s %s\\n' build \"$CIGEN_PASS_0\"",
-        "printf '%s %s0\\n' build \"$CIGEN_PASS_0\"",
+        "printf '%s %s\\n' \"$1\" \"$JOB_HASH\"",
+        "printf '%s %s\\n' \"$1\" \"$JOB_HASH$([ \"$1\" = build ] && echo 0)\"",
     );
     group(&mut sim, 1, &sha);
     let main = main_push(&mut sim, &sha);

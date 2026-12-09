@@ -89,17 +89,21 @@ pub(super) fn store_steps(store: &PassStore, planning: &Planning, context: &Cont
 const GATE_RECORD_SH: &str = "\"${RUNNER_TEMP:-/tmp}/cigen/record.sh\"";
 
 /// The step that writes [`GATE_RECORD_SH`]: the same script as `.github/cigen/record.sh`, which
-/// the gate can't run, as it has no checkout.
-fn write_record_script() -> Value {
+/// the gate can't run, as it has no checkout. Under a merge queue it also starts the merge
+/// group's passes list, and the script adds each job it records there (`queue.rs`).
+fn write_record_script(context: &Context) -> Value {
+    let queue = super::super::queue::passes_list(context);
     let mut step = Mapping::new();
     step.insert("name".into(), "Write the record script".into());
     step.insert("if".into(), Value::String(recording_event()));
     step.insert(
         "run".into(),
         Value::String(format!(
-            "mkdir -p {}\ncat > {GATE_RECORD_SH} <<'CIGEN_RECORD'\n{}CIGEN_RECORD\n",
+            "mkdir -p {}\n{}cat > {GATE_RECORD_SH} <<'CIGEN_RECORD'\n{}{}CIGEN_RECORD\n",
             crate::state_paths::STATE_DIR_SH,
+            queue.as_ref().map_or("", |(start, _)| start.as_str()),
             crate::scripts::record_script("$1"),
+            queue.as_ref().map_or("", |(_, add)| add.as_str()),
         )),
     );
     Value::Mapping(step)
@@ -132,11 +136,24 @@ pub(super) fn cache_steps(planning: &Planning, context: &Context) -> Vec<Value> 
         );
         let mut record = Mapping::new();
         record.insert("name".into(), Value::String(format!("Record {name}")));
-        record.insert("if".into(), Value::String(records.clone()));
+        // Under a merge queue the save asks whether the record step succeeded rather than
+        // repeating its condition (#490): about 300 bytes a job.
+        let saves = if context.merge_queue {
+            let id = format!("cigen_record_{name}");
+            record.insert("id".into(), Value::String(id.clone()));
+            format!("steps.{id}.outcome == 'success'")
+        } else {
+            records.clone()
+        };
+        record.insert("if".into(), Value::String(records));
         record.insert("env".into(), Value::Mapping(env));
         record.insert(
             "run".into(),
-            Value::String(format!("sh {GATE_RECORD_SH} {name}\n")),
+            Value::String(if super::super::queue::hands_on(planning, context, name) {
+                format!("sh {GATE_RECORD_SH} {name} {}\n", super::super::queue::HAND)
+            } else {
+                format!("sh {GATE_RECORD_SH} {name}\n")
+            }),
         );
         steps.push(Value::Mapping(record));
 
@@ -147,7 +164,7 @@ pub(super) fn cache_steps(planning: &Planning, context: &Context) -> Vec<Value> 
         save.insert("name".into(), Value::String(format!("Save {name}")));
         save.insert(
             "if".into(),
-            Value::String(format!("env.ACT != 'true' && {records}")),
+            Value::String(format!("env.ACT != 'true' && {saves}")),
         );
         // A record that can't be saved costs a rerun later, never the check.
         save.insert("continue-on-error".into(), Value::Bool(true));
@@ -156,7 +173,7 @@ pub(super) fn cache_steps(planning: &Planning, context: &Context) -> Vec<Value> 
         steps.push(Value::Mapping(save));
     }
     if !steps.is_empty() {
-        steps.insert(0, write_record_script());
+        steps.insert(0, write_record_script(context));
     }
     steps
 }

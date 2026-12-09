@@ -198,3 +198,7 @@ mod records;
 #[cfg(test)]
 #[path = "gate_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "gate_queue_tests.rs"]
+mod queue_tests;

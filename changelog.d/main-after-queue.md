@@ -5,10 +5,10 @@
   branch finds the run through the Actions API, skips each job listed with exactly its planned hash, and records it.
   Anything uncertain runs the jobs, and so does a job whose config reads the event or the ref (a step only on `push`).
   The plan job gets `actions: read` in its own `permissions` block.
-- Under a merge queue (the default `on:` includes `merge_group`), each `skip: planner` job now takes about 750 bytes
-  more of the workflow file: a simple planned job about 4,050 bytes rather than 3,300. `cigen generate` warns from about
-  112 such jobs (was 138) and refuses from 125 (was 154), against GitHub's 512,000-byte limit, saying to split the jobs
-  into more than one workflow.
+- Under a merge queue (the default `on:` includes `merge_group`), each `skip: planner` job takes about 90 bytes more
+  of the workflow file: a simple planned job about 3,390 bytes rather than 3,300. `cigen generate` warns from about 134
+  such jobs (was 138) and refuses from 149 (was 154), against GitHub's 512,000-byte limit, saying to split the jobs into
+  more than one workflow.
 
 ### Commands
 

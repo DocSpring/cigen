@@ -106,9 +106,9 @@ that limit. Over it, generate fails and writes nothing, and says to split the jo
 of it (460,800 bytes) generate warns (code `workflow_size` in `--format json`), so a workflow that grows is caught
 before it breaks. A simple job with skipping takes about 2,660 bytes, since its actions are pinned to commits, so a
 workflow warns at about 174 such jobs and fails at 193. A simple `skip: planner` job takes about 3,300 bytes: a warning at about 138 such jobs and
-a failure at 154. (unreleased, on main) Under a merge queue, which the default `on:` includes, it takes about 750
-bytes more for [`main` after the queue](#main-after-the-queue) (its line in the merge group's passes list, and the gate
-recording it on `main`), so about 4,050: a warning at about 112 jobs and a failure at 125.
+a failure at 154. (unreleased, on main) Under a merge queue, which the default `on:` includes, it takes about 90
+bytes more for [`main` after the queue](#main-after-the-queue) (the plan's note that it passed in the merge group, and
+the gate recording it on `main`), so about 3,390: a warning at about 134 jobs and a failure at 149.
 
 A repository that builds cigen itself, as cigen's own does to test the commit under review, names the job that builds
 it:

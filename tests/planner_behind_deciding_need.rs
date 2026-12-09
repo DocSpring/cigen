@@ -183,7 +183,7 @@ fn a_wide_deciding_need_keeps_the_conditions_after_it_short() {
         ));
         text
     };
-    // Without `merge_group`: under a merge queue every planned job costs about 750 bytes more
+    // Without `merge_group`: under a merge queue every planned job costs about 90 bytes more
     // (`queue.rs`), and this config sits near the limit without one.
     let mut config = "provider: github\nworkflows:\n  ci:\n    skip: planner\n    github:\n      on:\n        push: {}\n        pull_request: {}\n    jobs:\n".to_string();
     for i in 0..WIDE {

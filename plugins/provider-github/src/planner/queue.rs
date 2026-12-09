@@ -177,7 +177,7 @@ pub(super) fn permissions(context: &Context, store: Option<Value>) -> Option<Val
 /// Whether the gate records job `name` on `main` because the plan skipped it on the merge
 /// group's pass, as a condition, and the hash it records then.
 pub(super) fn queued_record(planning: &Planning, context: &Context, name: &str) -> Option<String> {
-    (context.merge_queue && handed_on(planning).any(|handed| handed == name)).then(|| {
+    hands_on(planning, context, name).then(|| {
         format!(
             "(needs.{PLAN_JOB}.outputs.queued_{name} == 'true' && needs.{name}.result == 'skipped')"
         )
@@ -194,16 +194,52 @@ pub(super) fn record_hash(context: &Context, name: &str) -> String {
     }
 }
 
-/// The gate's steps in a merge group: the passes file, then its upload.
+/// The record script's second argument for a job it lists in the merge group's passes
+/// ([`hands_on`]).
+pub(super) const HAND: &str = "hand";
+
+/// Whether the gate hands job `name` on to `main` in the merge group's passes.
+pub(super) fn hands_on(planning: &Planning, context: &Context, name: &str) -> bool {
+    context.merge_queue && handed_on(planning).any(|handed| handed == name)
+}
+
+/// Under a merge queue, for the gate's record script (`gate_records.rs`): the lines that start
+/// the passes list, and the line the script ends with, which adds `<job> <hash>` to it in a merge
+/// group. Each record step then lists its own job, so the gate repeats no job's condition.
+pub(super) fn passes_list(context: &Context) -> Option<(String, String)> {
+    context.merge_queue.then(|| {
+        (
+            format!("mkdir -p \"${{RUNNER_TEMP}}/cigen-passes\"\n: > {GATE_FILE}\n"),
+            format!(
+                "if [ \"${{2:-}}\" = {HAND} ] && [ \"${{GITHUB_EVENT_NAME:-}}\" = merge_group ]; then printf '%s %s\\n' \"$1\" \"$JOB_HASH\" >> {GATE_FILE}; fi\n"
+            ),
+        )
+    })
+}
+
+/// The gate's steps in a merge group: the passes file (with a pass store; with the Actions cache
+/// each record step lists its job, [`passes_list`]), then its upload. None when no job is handed
+/// on.
 pub(super) fn gate_steps(
     planning: &Planning,
     context: &Context,
     passed: impl Fn(&str) -> String,
 ) -> Vec<Value> {
-    if !context.merge_queue {
+    if !context.merge_queue || handed_on(planning).next().is_none() {
         return Vec::new();
     }
     let condition = "${{ env.ACT != 'true' && github.event_name == 'merge_group' }}";
+    let mut steps = Vec::new();
+    if context.pass_store.is_some() {
+        steps.push(store_list_step(planning, condition, passed));
+    }
+    steps.push(upload_step(condition));
+    steps
+}
+
+/// With a pass store, a step that lists each handed-on job that passed: its record step runs
+/// `cigen record` once for every job (and only on a trusted push with a bucket).
+fn store_list_step(planning: &Planning, condition: &str, passed: impl Fn(&str) -> String) -> Value {
     let mut env = Mapping::new();
     let mut script = format!("mkdir -p \"${{RUNNER_TEMP}}/cigen-passes\"\n: > {GATE_FILE}\n");
     for (index, name) in handed_on(planning).enumerate() {
@@ -225,7 +261,11 @@ pub(super) fn gate_steps(
     write.insert("if".into(), condition.into());
     write.insert("env".into(), Value::Mapping(env));
     write.insert("run".into(), Value::String(script));
+    Value::Mapping(write)
+}
 
+/// The upload of the passes list, for the push of this commit to the default branch.
+fn upload_step(condition: &str) -> Value {
     let mut with = Mapping::new();
     with.insert(
         "name".into(),
@@ -246,5 +286,5 @@ pub(super) fn gate_steps(
     // No `continue-on-error`: a name already taken fails the gate, never records in silence.
     upload.insert("uses".into(), cigen::actions::UPLOAD_ARTIFACT.into());
     upload.insert("with".into(), Value::Mapping(with));
-    vec![Value::Mapping(write), Value::Mapping(upload)]
+    Value::Mapping(upload)
 }
