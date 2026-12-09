@@ -1925,8 +1925,10 @@ What the code does today, checked against the code in December 2026. Where cigen
    (`~/.bashrc`, `~/.config/**`, `~/.local/bin`, `~/bin`, `~/ws/target`); every other target, one cigen can't name
    included (built from a variable, or a relative path that climbs out of the checkout, `../../../.gitconfig`), is
    refused. Each name written there is carried into the job's later steps (`strict/carried.rs`,
-   `strict_moves_after`), and a copy's or extraction's every argument name with it (the directory's, the sources'; a
-   directory inside an option word too, `--target-directory=/tmp/d`, `-rt/tmp/d`, `-C/tmp/u`), matched as whole path
+   `strict_moves_after`), and so is each file name the step wrote in the project and each argument's name of a
+   copy, download or extraction, a URL's excepted (#500, `writers::note_written_args`; `tests/written_across_steps.rs`),
+   and a copy's or extraction's every argument name with it (the directory's, the sources'; a directory inside an option
+   word too, `--target-directory=/tmp/d`, `-rt/tmp/d`, `-C/tmp/u`), matched as whole path
    components: a command there that names one other than to read or print it (`sh /tmp/x.log`, `cd /tmp && sh x`,
    `apt-get -c /tmp/x.log`, `APT_CONFIG=/tmp/x.log apt-get`), or a line naming
    one written to `$GITHUB_ENV` or `$GITHUB_PATH`, is refused (`RunsWritten`). Of a copy's or extraction's options,

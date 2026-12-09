@@ -42,9 +42,9 @@ pub(crate) use hints::refusal_hint;
 pub(in crate::inputs) use restored::restored_prefix;
 pub(in crate::inputs) use wrappers::exported_safe as wrapper_safe;
 
-/// What the steps read so far left for the ones after them: the names of files they wrote
-/// outside the project (`carried`), and the temporary directories a cache or an artifact
-/// restored into (`restored`).
+/// What the steps read so far left for the ones after them: the names of files they wrote,
+/// outside the project or in it (`carried`, #500), and the temporary directories a cache or an
+/// artifact restored into (`restored`).
 #[derive(Default)]
 pub(in crate::inputs) struct Carried {
     pub names: Vec<String>,
@@ -180,7 +180,9 @@ fn read(
     if parser.index < parser.tokens.len() {
         return Err((Why::OutOfPlace, parser.at()));
     }
-    for name in parser.outside {
+    // A file written in the project is carried too: a later step that runs it (`sh out.sh`
+    // after `curl … > out.sh`) runs what cigen didn't see (#500).
+    for name in parser.outside.into_iter().chain(parser.written) {
         if !outside.names.contains(&name) {
             outside.names.push(name);
         }

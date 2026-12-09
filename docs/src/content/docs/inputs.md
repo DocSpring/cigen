@@ -579,11 +579,13 @@ file an inline `python -c` or `awk` program opens), list it.
   holding shell syntax (`; sh tools/x.sh`) can run a script cigen doesn't hash. The value itself is in the hash.
 - A `cd` in a script the step runs isn't seen.
 - Inline interpreter code that builds a script's path (`python3 -c "import os; os.system('sh tools/' + 'x.sh')"`,
-  `node -e`, `perl -e`) isn't seen, nor a file one step writes and a later step runs. Put such logic in a script file
-  the step names.
+  `node -e`, `perl -e`) isn't seen. Put such logic in a script file the step names. A file one step writes in the
+  project (a redirection, `tee`, a download, a copy or an extraction) and a later step of the job runs makes the job
+  always run, as within one step (unreleased, on main); one a later step's program reads without naming it isn't
+  seen.
 - A program can still run a script through a variable cigen doesn't list whose value names it without a script's
   extension (`TOOL=tools/check`), or a source file the step writes and then builds. A configuration file one step
-  writes and a later step's program reads is a file one step writes and a later step runs (above). A `PATH` directory
+  writes and a later step's program reads without naming it isn't seen either (above). A `PATH` directory
   that's a symbolic link into the checkout, and a self-hosted runner's work directory under a name other than `_work`,
   aren't seen.
 - A command that runs something in another directory through its own option (`sudo -D`, PowerShell's

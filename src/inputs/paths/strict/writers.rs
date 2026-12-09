@@ -121,7 +121,33 @@ impl Parser<'_> {
         if self.unseen_write.is_none() {
             self.unseen_write = Some(why);
         }
+        // Within the step nothing may follow; a later step may not run what it wrote (#500).
+        self.note_written_args(args);
         Ok(())
+    }
+
+    /// Notes the name each argument of a copy, download or extraction may write (`curl -o
+    /// gen.sh`, `cp x.sh tools/`, `--output=gen.sh`): a later step that runs one runs what cigen
+    /// didn't see. A URL names no file here.
+    fn note_written_args(&mut self, args: &[Word]) {
+        for word in args {
+            let text = word.text.trim_matches(['"', '\'']);
+            let text = match text.split_once('=') {
+                Some((option, value)) if option.starts_with("--") => value,
+                _ if text.starts_with('-') => continue,
+                _ => text,
+            };
+            if text.contains("://") {
+                continue;
+            }
+            let name = text.rsplit('/').find(|part| !part.is_empty()).unwrap_or("");
+            if !name.is_empty()
+                && !matches!(name, "." | "..")
+                && !self.written.iter().any(|known| known == name)
+            {
+                self.written.push(name.to_string());
+            }
+        }
     }
 
     /// Applies the write rules to the command `name` with `rest` and `redirects`, reading the
