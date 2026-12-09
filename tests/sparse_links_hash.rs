@@ -249,3 +249,32 @@ fn a_link_through_a_left_out_link_git_cant_give_makes_the_job_run() {
     assert!(warned.contains("used once"), "{warned}");
     assert_ne!(first, hash(&dir).0, "a value used once never repeats");
 }
+
+/// The blobs a sparse hash needs come in a fetch per round, not one per link: the left-out
+/// `.gitattributes` when the first file is hashed, then the job's left-out links together, then
+/// the links under the directories those links lead to. Before, each link fetched its own blob
+/// (eight here, seven for Vite's lint job).
+#[test]
+fn left_out_links_and_attributes_come_in_one_fetch_per_round() {
+    let origin = origin();
+    origin.write("data/.gitattributes", "*.txt text\n");
+    origin.commit("attributes");
+    let sparse = checkout(&origin, true);
+    let trace = tempfile::NamedTempFile::new().unwrap();
+    let output = support::cigen()
+        .current_dir(sparse.path())
+        .args(["hash", "--job", "test"])
+        .env("GIT_TRACE", trace.path())
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let text = std::fs::read_to_string(trace.path()).unwrap();
+    let fetches = text
+        .lines()
+        .filter(|line| line.contains("trace: built-in: git fetch"))
+        .count();
+    // The attributes, the job's links, then `data/dir`'s link.
+    assert_eq!(fetches, 3, "{text}");
+    let full = checkout(&origin, false);
+    assert_eq!(hash(&full.path()).0, settled(&sparse.path()));
+}

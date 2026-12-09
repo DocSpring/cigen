@@ -16,6 +16,9 @@ impl FileHasher {
             .filter(|relative| !self.cache.contains_key(*relative))
             .cloned()
             .collect();
+        // The links among them a sparse checkout left out, and its left-out `.gitattributes`,
+        // in one fetch rather than one each.
+        crate::tree::prefetch_links(base, &relatives)?;
         for (relative, digest) in self.object_digests(base, &relatives, true)? {
             self.cache.insert(relative, digest);
         }

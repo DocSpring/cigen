@@ -604,7 +604,10 @@ What the code does today, checked against the code in December 2026. Where cigen
   full one follows it; the planner refuses a runner whose workspace folds case, so CI never hashes this way. Blobs a partial clone
   lacks are fetched in one `git fetch --filter=blob:none <promisor> <oid>...` (`src/tree/fetch.rs`, 1000 IDs a
   fetch): `tree::prefetch` takes every manifest a node workspace reads (and nested `.yarnrc.yml` files) in one batch,
-  and a single read fetches its own. The promisor is the one remote with `remote.<name>.promisor` or
+  hashing takes the left-out links among a pattern's files (with every left-out `.gitattributes` once there are
+  links) in one batch, and the links under each wave of directories that directory links reach in one more
+  (`tree::prefetch_links`, from `prepare_objects` and `links/reached.rs`; `tests/sparse_links_hash.rs` counts the
+  fetches: 3, from 8 one per link; Vite's lint job 2, from 7), and a single read fetches its own. The promisor is the one remote with `remote.<name>.promisor` or
   `partialclonefilter` (none or several is an error); the fetch runs with `-c http.followRedirects=false` and
   `GIT_TERMINAL_PROMPT=0`, first with git's own credentials, then, if `CIGEN_CHECKOUT_TOKEN` is set and the remote is
   `https://`, with it as `http.<the remote's normalised URL>.extraheader` through `GIT_CONFIG_COUNT` and the next
