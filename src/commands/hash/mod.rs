@@ -159,7 +159,16 @@ pub fn job_hash(
         job_hash.always_runs = cigen::skip_flow::skip_flow(&config, job_id, provider)
             .err()
             .filter(|reason| *reason != cigen::skip_flow::AlwaysRuns::NoInputs)
-            .map(|reason| reason.to_string());
+            .map(|reason| match reason {
+                // The steps and words that set it off, as `generate` says (#430).
+                // `explain` ends the reason with its own period.
+                cigen::skip_flow::AlwaysRuns::UnplacedDirectory => {
+                    cigen::orchestrator::unplaced_why(&config, job_id, provider)
+                        .trim_end_matches('.')
+                        .to_string()
+                }
+                reason => reason.to_string(),
+            });
     }
     Ok(job_hash)
 }

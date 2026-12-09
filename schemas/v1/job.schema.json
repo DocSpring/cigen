@@ -256,6 +256,30 @@
               "$ref": "#/$defs/MatrixScalar"
             }
           }
+        },
+        {
+          "description": "Dimensions less the combinations an `exclude` entry matches: every key it names has the\nvalue it gives, compared by the value's text exactly (case and kind included)",
+          "type": "object",
+          "properties": {
+            "exclude": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": {
+                  "$ref": "#/$defs/MatrixScalar"
+                }
+              }
+            }
+          },
+          "additionalProperties": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/MatrixScalar"
+            }
+          },
+          "required": [
+            "exclude"
+          ]
         }
       ]
     },

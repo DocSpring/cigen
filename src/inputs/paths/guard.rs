@@ -127,7 +127,7 @@ pub(in crate::inputs) fn may_change_directory(
     if DIRECTORY_VARIABLE.is_match(text) {
         return Some("a variable that decides where `cd` goes");
     }
-    if command_words(text, subshell_pipes)
+    if command_words(&super::strict::numbers_replaced(text), subshell_pipes)
         .iter()
         .any(|word| may_name_a_move(word))
     {

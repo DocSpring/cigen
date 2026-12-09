@@ -380,14 +380,22 @@ fn expand_matrix_job(
             }
             Ok(instances)
         }
-        Some(JobMatrix::Dimensions(dims)) => {
+        Some(matrix @ (JobMatrix::Dimensions(_) | JobMatrix::Filtered { .. })) => {
+            let (dims, exclude) = matrix.dimensions().expect("a matrix of dimensions");
             let mut dimensions: Vec<(String, Vec<String>)> = Vec::new();
             for (key, values) in dims {
                 dimensions.push((key.clone(), values.iter().map(MatrixScalar::text).collect()));
             }
             dimensions.sort_by(|a, b| a.0.cmp(&b.0));
 
-            let combinations = cartesian_product(&dimensions);
+            let mut combinations = cartesian_product(&dimensions);
+            // An `exclude` entry drops each combination it matches (#457).
+            combinations.retain(|combination| !matrix.excludes(combination));
+            if combinations.is_empty() && !exclude.is_empty() {
+                anyhow::bail!(
+                    "job `{job_id}`: its matrix's `exclude` entries exclude every combination"
+                );
+            }
 
             let mut instances = Vec::new();
             for combination in combinations {

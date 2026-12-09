@@ -454,9 +454,20 @@ file an inline `python -c` or `awk` program opens), list it.
   `Dir::Bin::*`), and `deb` lines and mirrors with an `http` or `https` URL whose host is a domain name (no `[…]`
   options, `file:`, `localhost` or address). In daemon.json it's `registry-mirrors`, `log-driver`, `log-opts`, `dns` and
   a few more (never `runtimes`).
+  A number is read (unreleased, on main): the processor count (`$(nproc)`, `$(getconf _NPROCESSORS_ONLN)`) and
+  arithmetic on it and literal numbers (`$(($(nproc) - 1))`), as the value of an option that takes a count
+  (`--jobs $(($(nproc) - 1))`, `make -j$(nproc)`, `--parallel`, `--workers`, and `-n` or `-P` only for `xargs`, `pytest`
+  and the parallel_tests commands, since elsewhere they're flags) or in a `$GITHUB_ENV` line. After any other option
+  (`python -u $((2+2))`, `make -f $(nproc)`, `sort -n $(nproc)`), after a shell or interpreter, a versioned name
+  included (`python3.12`, `pypy3`), or alone (`sh $((1))`) it could name a file, and arithmetic on a variable evaluates
+  its value, whose array subscripts can run commands, so these stay refused, as do a typed `$?` and `$#`.
+  `compgen -G 'tmp/*.json'`, with the glob quoted and inside the project, runs nothing, and the glob becomes an input,
+  inside a command substitution too (`[ -n "$(compgen -G 'tools/skip*')" ]`): adding or removing a tracked file it
+  matches reruns the job, and `explain` lists it as "listed by a step's `compgen -G`". Any other compgen (`-C`, `-F`,
+  `-W`, `-V`, a glob from a variable) makes the job always run.
   Anything outside the allow-list makes the job always run: a here-doc or a
   here-string (their text isn't read), a carriage return or any whitespace but spaces, tabs and newlines, an arithmetic
-  command or expansion (`$[ ]` too), a value cigen can't see where it may name a script (below), a command substitution
+  command or expansion (`$[ ]` too) but one on literal numbers and the processor count, a value cigen can't see where it may name a script (below), a command substitution
   holding one, wherever it stands, a template whose value cigen doesn't know (on CircleCI it's pasted in as text, so
   even `echo << pipeline.parameters.x >>` could hold `; cd tools`), an expression in single quotes (GitHub puts it in
   before the shell runs, quotes or not), `~+`, `~-` or `~name`, a move in a pipeline, a command word that expands
@@ -533,10 +544,11 @@ file an inline `python -c` or `awk` program opens), list it.
   which isn't always the project): plain relative paths without `..`, nothing followed through a symlink (`-L`, `-H`
   and `-follow` are refused), tests that pick by name, path, type or depth (`-name`, `-iname`, `-path`, `-ipath`,
   `-type`, `-mindepth`, `-maxdepth`, `-empty`, `-prune`, `-depth`, with `!`, `-o` and quoted parentheses), and `rm`
-  with only its delete options and `{}` as its last word before `+` or `;`. A pattern after `-name`, `-iname`, `-path`
+  with only its delete options and `{}` as its last word before `+` or `;`. A `find … -delete` keeps to the same shape:
+  `find .. -delete` or `find -L . -delete` makes the job always run. A pattern after `-name`, `-iname`, `-path`
   or `-ipath` may be a quoted glob (`-name '*.pyc'`); an unquoted one is the shell's to expand, so it's refused.
-  `xargs` must be `xargs -0 [-r] rm` straight after one plain `find … -print0`: not a `{ }` group, a function named
-  `find`, or a redirection. Any other `find -exec` or `xargs rm` still makes the job always run. A lone `{}` is a plain
+  `xargs` must be `xargs -0 [-r] rm` straight after one plain `find … -print0`: not a `{ }` group or a redirection, and
+  a step that defines a function named `find` anywhere always runs. Any other `find -exec` or `xargs rm` still makes the job always run. A lone `{}` is a plain
   word, as bash reads it; inside a word (`a{}b`) it's still a brace expansion.
 
   The hash is taken before any of the job's steps run, so a delete can't hide a change from it. A delete can still

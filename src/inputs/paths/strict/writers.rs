@@ -209,6 +209,7 @@ impl Parser<'_> {
             carried: std::mem::take(&mut self.carried),
             restored: self.restored,
             outside: std::mem::take(&mut self.outside),
+            listed: std::mem::take(&mut self.listed),
             unseen_write: self.unseen_write,
             functions: self.functions.clone(),
             path_values: std::mem::take(&mut self.path_values),
@@ -227,6 +228,7 @@ impl Parser<'_> {
         self.written = nested.written;
         self.carried = nested.carried;
         self.outside = nested.outside;
+        self.listed = nested.listed;
         self.unseen_write = nested.unseen_write;
         self.path_values = nested.path_values;
         self.exported = nested.exported;

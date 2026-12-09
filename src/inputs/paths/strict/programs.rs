@@ -93,6 +93,11 @@ pub(super) fn check(
         {
             Err((Why::FindRuns, at))
         }
+        // `-delete` keeps to the same shape: from `/`, `..` or through a link it reaches past
+        // where `find` starts (#478 review round 2).
+        "find" if texts().any(|text| text == "-delete") && !deletes::confined_find(args) => {
+            Err((Why::FindDeletesUnconfined, at))
+        }
         "run-parts" | "parallel" => Err((Why::ScriptList, at)),
         // `find … -print0 | xargs -0 rm` deletes only what a confined `find` printed (#434).
         "xargs" if !xargs_fixed(args) && !(after_find && deletes::xargs_removes(args)) => {
