@@ -45,7 +45,7 @@ pub struct Vouched {
     #[serde(skip_serializing_if = "BTreeSet::is_empty")]
     pub kept: BTreeSet<String>,
     /// The later steps, by label, refused only because they run after this step, which may have
-    /// written project files cigen didn't see: each needs a vouch of its own, or to move before
+    /// written files cigen didn't see: each needs a vouch, or to move before (`uses:` can only move)
     #[serde(skip_serializing_if = "BTreeSet::is_empty")]
     pub later: BTreeSet<String>,
 }

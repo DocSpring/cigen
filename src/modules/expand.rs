@@ -140,16 +140,20 @@ pub fn expand_jobs(config: &mut CigenConfig, provider: &str, project_root: &Path
             steps.extend(added);
         };
         add(&mut steps, placed.remove(&None).unwrap_or_default());
+        let mut placed_steps = BTreeSet::new();
         for (index, step) in own.into_iter().enumerate() {
             match step {
                 Step::Modules { .. } => {
-                    add(&mut steps, placed.remove(&Some(index)).unwrap_or_default())
+                    let added = placed.remove(&Some(index)).unwrap_or_default();
+                    placed_steps.extend(steps.len()..steps.len() + added.len());
+                    add(&mut steps, added)
                 }
                 step => steps.push(step),
             }
         }
         add(&mut steps, after);
         job.module_steps = module_steps;
+        job.placed_module_steps = placed_steps;
         job.steps = steps;
         job.modules_digest = Some(digest);
         for (name, added, github_job) in services {

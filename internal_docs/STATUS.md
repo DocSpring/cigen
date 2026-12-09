@@ -2162,7 +2162,14 @@ What the code does today, checked against the code in December 2026. Where cigen
    job's own first, then each command's in name order, not in the order they run, so a vouched command step cigen can't
    read makes the walk read every step again, the job's own and every command's, with those flags set (`Walk::job`,
    `Walk::rereading`), so each of them that runs anything needs a vouch too; a reread vouched step's refusal is noted
-   only if its first reading noted none (`vouched_moves`). Only the top-level mapping of a step vouches
+   only if its first reading noted none (`vouched_moves`). A `uses:` step (remote, local `./…`, `docker://`) or a
+   `- modules:` step read after an unread vouched step (`vouched_write`) can't hold a vouch and may run a program the
+   vouched step replaced (`ln -sf "$PWD/tools/go" /usr/local/bin/go`, then an action runs `go`), so it's unplaced and
+   noted in `later` as "move it before the vouched step" (`steps/unvouchable.rs`). The walk reads the job's own steps
+   one by one in order (`Walk::own_steps`): with modules expanded (generation), a step a `- modules:` step placed
+   (`Job::placed_module_steps`) counts the same; the steps modules add before the job's own run before any vouched
+   step, and those they add after it (CircleCI's `save_cache`, kache's `Stop kache`, `|| true` on its program, else
+   `rm`/`mkdir`) are left alone. Only the top-level mapping of a step vouches
    (`Walk::depth`). `config/vouch.rs` refuses `vouch`
    on a `uses:`, command call, cache or `- modules:` step, inside `run:`'s mapping or anywhere else inside a step (a
    `with:`, an `env:`, a call's parameters), a misspelt key beside `run:` (`vouches`, `vouched`), or an empty or
@@ -2170,7 +2177,8 @@ What the code does today, checked against the code in December 2026. Where cigen
    that skip only on a vouch (`inputs::vouched::skipping`). `cigen validate` warns for each
    vouched step (`vouched_step`, `inputs/vouched.rs`; `--strict` ignores it), `explain` lists them
    (`derived.vouched`), and replay counts them (`totals.vouched_steps`, `vouched_jobs`; `replay/vouched.rs`), tested in
-   `tests/vouched_steps.rs`, `tests/vouched_steps_review.rs`, `tests/vouched_steps_after.rs`, `strict/tests/vouched.rs`
+   `tests/vouched_steps.rs`, `tests/vouched_steps_review.rs`, `tests/vouched_steps_after.rs`,
+   `tests/vouched_steps_unvouchable.rs`, `strict/tests/vouched.rs`
    and the `vouched_steps` golden fixture. A vouched step can still
    run or read a project file it doesn't name, or set up a later step to (a system file, `PATH` through `$GITHUB_ENV`
    when every later step is vouched too): the vouch is the config's word for that.

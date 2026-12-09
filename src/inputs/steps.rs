@@ -40,6 +40,7 @@ mod parameters;
 mod restored;
 mod shells;
 mod text;
+mod unvouchable;
 mod value;
 mod vouch;
 pub(crate) use matrix::values as github_matrix_values;
@@ -230,16 +231,15 @@ impl<'a> Walk<'a> {
         if let Some(Place::Inside(dir)) = most_specific {
             starts.start = dir;
         }
-        // Steps a module added are left out: their text is cigen's own, each module checks the
-        // parameters it puts into them as plain values (`crate::modules::plain_parameters`),
-        // and the module's entry and inputs hash them. Each step runs in a shell of its own,
-        // so where they move doesn't carry over.
+        // Steps a module added are left out (`Walk::own_steps`): their text is cigen's own, each
+        // module checks the parameters it puts into them as plain values, and the module's entry
+        // and inputs hash them. Each step runs in a shell of its own, so moves don't carry over.
         let own: Vec<_> = (job.steps.iter().enumerate())
             .filter(|(index, _)| !job.module_steps.contains(index))
             .map(|(_, step)| step)
             .collect();
         let own = serde_json::to_value(own)?;
-        self.value(&own, &starts)?;
+        self.own_steps(job, &starts)?;
         // Every step that may call a command: the job's own and the other commands'.
         let mut calls = vec![own];
         for name in commands {
@@ -260,7 +260,7 @@ impl<'a> Walk<'a> {
             };
             self.unread_vouch = Some(index);
             self.rereading = true;
-            self.value(&calls[0], &starts)?;
+            self.own_steps(job, &starts)?;
             self.commands(config, commands, &calls, &starts)?;
             self.rereading = false;
         }

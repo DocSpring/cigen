@@ -20,6 +20,8 @@ impl Walk<'_> {
             Value::Object(map) => {
                 if self.depth == 0 {
                     self.step = map.contains_key("run").then(|| self.label(map));
+                    // A `uses:` or `- modules:` step after an unread vouched step.
+                    self.unvouchable_after(map, None);
                 }
                 // Only a step's own mapping vouches for it (`enter_vouched`), never one inside.
                 let outer = self.enter_vouched(map);

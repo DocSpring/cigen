@@ -49,10 +49,25 @@ pub fn later(config: &CigenConfig) -> Vec<String> {
 
 /// Why `step` is refused after the vouched step `vouched`.
 pub fn after(step: &str, vouched: &str) -> String {
+    if unvouchable(step) {
+        return format!(
+            "step {step} runs after vouched step {vouched}, {UNVOUCHABLE}: move it before the vouched step"
+        );
+    }
     format!(
         "step {step} runs after vouched step {vouched}, which may have written project files: vouch it too, \
          or move it before"
     )
+}
+
+/// Why a `uses:` or `- modules:` step after an unread vouched step makes the job run.
+const UNVOUCHABLE: &str =
+    "which may have replaced programs it runs (a vouch can't go on a `uses:` or `- modules:` step)";
+
+/// Whether the later step labelled `step` is a `uses:` or `- modules:` step, which can't hold a
+/// vouch (`steps::unvouchable`).
+fn unvouchable(step: &str) -> bool {
+    step.starts_with("`uses: ") || step.starts_with("`- modules:")
 }
 
 /// What the vouch for `entry` in `job_id` did.
@@ -83,8 +98,13 @@ pub fn message(job_id: &str, entry: &Vouched) -> String {
         let steps: Vec<&str> = entry.later.iter().map(String::as_str).collect();
         parts.push(format!(
             "a vouch covers its own step, not what it leaves behind, so the job always runs for the later \
-             steps {} until each is vouched too or moved before it",
-            steps.join(", ")
+             steps {} until each is vouched too or moved before it{}",
+            steps.join(", "),
+            if steps.iter().any(|step| unvouchable(step)) {
+                " (a `uses:` or `- modules:` step can only move)"
+            } else {
+                ""
+            }
         ));
     }
     if parts.is_empty() {

@@ -9,8 +9,10 @@
 - A vouch covers that step only, not what it leaves behind. cigen didn't see what the rest of it wrote (a project file,
   a program on `PATH`, a `.pth` file), so every later step that runs anything makes the job run unless it's vouched for
   too or moved before it, and every step after one whose text names `$GITHUB_ENV`, `$GITHUB_PATH`, `$BASH_ENV` or a
-  workflow command is refused unless vouched for too. A vouched step in a command counts before every step of the job,
-  whatever the order. The key never reaches the generated workflow.
+  workflow command is refused unless vouched for too. A later `uses:` step (an action, local or `docker://`) or
+  `- modules:` step can't hold a vouch and may run a program the vouched step replaced, so it makes the job run until
+  it moves before the vouched step. A vouched step in a command counts before every step of the job, whatever the
+  order. The key never reaches the generated workflow.
 
 ### Commands
 

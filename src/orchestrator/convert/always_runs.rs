@@ -12,6 +12,10 @@ const ADVICE: &[(&str, &str)] = &[
         "Pass the value in through the step's `env:` and use the variable where it can't name a script.",
     ),
     (
+        "which may have replaced programs it runs",
+        "Move the `uses:` or `- modules:` step before the vouched step, or rewrite the vouched step so cigen reads it.",
+    ),
+    (
         "a `..` after a symbolic link",
         "Write the path without `..` past the link, to the directory it means.",
     ),
