@@ -1,8 +1,7 @@
 //! #529, round 2 of #556's review: a file a step reaches that isn't UTF-8 (a Latin-1 script, a
-//! UTF-16 PowerShell one, a compiled helper or a `.pyc`) is read: text (Latin-1, UTF-16) is
-//! decoded, then searched and its names followed; a binary is only searched for the environment
-//! files, as ASCII and as UTF-16 at any offset. One that holds none (an image a script copies)
-//! leaves the job skipping.
+//! UTF-16 PowerShell one, a compiled helper or a `.pyc`) is read: searched for the environment
+//! files, as ASCII and as UTF-16 at any offset, and its names followed. One that holds none (an
+//! image a script copies) leaves the job skipping. `env_file_views.rs` has round 3's cases.
 
 mod support;
 
@@ -200,8 +199,9 @@ fn a_utf16_script_s_names_are_followed() {
     }
 }
 
-/// A large binary is only searched, never split into names to follow: hashing a job that copies
-/// a 4 MB random file stays fast (it took 53 s when every word was followed).
+/// A large binary's words are looked up only when one is a name in the project's paths:
+/// hashing a job that copies a 4 MB random file stays fast (it took 53 s when every word was
+/// followed).
 #[test]
 fn a_large_binary_is_searched_quickly() {
     let mut state: u64 = 0x2545_f491_4f6c_dd1d;
@@ -224,7 +224,8 @@ fn a_large_binary_is_searched_quickly() {
     let output = command.output().unwrap();
     let took = started.elapsed();
     assert!(output.status.success(), "{output:?}");
-    assert!(took < std::time::Duration::from_secs(3), "took {took:?}");
+    // A debug build on a busy machine: 1.5 to 3.3 s here; the regression this guards took 53 s.
+    assert!(took < std::time::Duration::from_secs(6), "took {took:?}");
 }
 
 #[test]

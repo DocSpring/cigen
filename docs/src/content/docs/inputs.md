@@ -420,9 +420,12 @@ file an inline `python -c` or `awk` program opens), list it.
   `rakelib/*.rake` and `lib/tasks/**/*.rake`, `just`, `task`, and `npm`, `pnpm`, `yarn` or `bun` a `package.json`. A
   local action's steps are read in order, nested local actions included: one that writes such a line, or prints
   `::add-path::`, changes the job's later steps, and a step of the action after it makes the job always run (unreleased,
-  on main). A Latin-1 or UTF-16 script is decoded, then searched and followed. A binary (a NUL in its first 8000 bytes:
-  a compiled helper, a `.pyc`) is searched for the three names as ASCII and UTF-16, but the names it holds aren't
-  followed; a compressed file (a `.jar`, `.zip` or `.gz`) and UTF-32 text aren't searched (unreleased, on main). It
+  on main). A nested script's names and task runners are looked up where the step runs it too
+  (`cd sub && sh ../tools/a.sh`, where `a.sh` runs `make` or `./b.sh`, reads `sub/Makefile` and `sub/b.sh`). Every file
+  is read as UTF-8 (or byte for byte as Latin-1) and, when it holds a NUL, also as UTF-16 of either byte order at either
+  alignment, so a script with a NUL, a compiled helper or a `.pyc` is searched and its names followed in each reading; a
+  word is followed only when it names a file in the project. A compressed file (a `.jar`, `.zip` or `.gz`) and UTF-32
+  text aren't searched (unreleased, on main). It
   misses a name the script builds (`"GITHUB_""PATH"`), a file named only by a variable or a glob
   (`for f in setup.d/*.sh`), a module an interpreter imports by name (python's `import helper`, `require('./helper')`,
   `require_relative 'helper'`), a name in another letter case (Windows reads `github_path`), runners it doesn't read

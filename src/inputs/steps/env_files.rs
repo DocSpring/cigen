@@ -6,6 +6,7 @@
 
 mod bytes;
 mod cache;
+mod own_dirs;
 mod scan;
 
 use super::Walk;
@@ -17,14 +18,19 @@ impl Walk<'_> {
     /// Notes for later steps that `relative`, a word of a step's `script` placed in the project,
     /// names a file that may write an environment file (#523). One cigen can't read counts as
     /// one that does.
-    pub(super) fn notes_env_file(&self, script: bool, root: &Path, relative: &str) {
+    /// `dirs` are where the step runs: a script it names finds relative names and its task
+    /// runners' files there.
+    pub(super) fn notes_env_file(
+        &self,
+        script: bool,
+        root: &Path,
+        relative: &str,
+        dirs: &BTreeSet<String>,
+    ) {
         if !script || self.outside_written.borrow().env_file {
             return;
         }
-        let mut scan = Scan {
-            root,
-            seen: BTreeSet::new(),
-        };
+        let mut scan = Scan::new(root, dirs.iter().map(String::as_str));
         let found = scan.file(relative);
         if scan.finish(found) {
             self.outside_written.borrow_mut().env_file = true;
@@ -33,17 +39,15 @@ impl Walk<'_> {
 
     /// Notes for later steps that a task runner the step's `script` runs (from `start`, the root
     /// or a directory it names) reads a file that may write an environment file (#529).
-    pub(super) fn notes_runner_env_file(&self, start: &str, script: &str) {
+    pub(super) fn notes_runner_env_file(&self, start: &str, dirs: &BTreeSet<String>, script: &str) {
         let Some(root) = self.root else {
             return;
         };
         if self.outside_written.borrow().env_file {
             return;
         }
-        let mut scan = Scan {
-            root,
-            seen: BTreeSet::new(),
-        };
+        let dirs = dirs.iter().map(String::as_str).chain([start]);
+        let mut scan = Scan::new(root, dirs);
         let found = scan.text(start, script, false);
         if scan.finish(found) {
             self.outside_written.borrow_mut().env_file = true;
@@ -54,10 +58,7 @@ impl Walk<'_> {
     /// that may write an environment file makes the job unhashable, and one that writes it
     /// changes what the job's later steps run.
     pub(super) fn notes_action_env_file(&mut self, root: &Path, relative: &str) {
-        let mut scan = Scan {
-            root,
-            seen: BTreeSet::new(),
-        };
+        let mut scan = Scan::new(root, [relative]);
         let mut actions = BTreeSet::new();
         let (writes, after) = action_writes(&mut scan, &mut actions, relative);
         if after {

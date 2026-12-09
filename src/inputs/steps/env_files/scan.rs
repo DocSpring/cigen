@@ -3,11 +3,13 @@
 //! or runs a task runner whose files do, or a script by a path cigen can't build. The set of
 //! files seen bounds the walk, however deep.
 
-use super::bytes::{binary_writes, decoded};
+use super::bytes::views;
 use super::cache::{self, Facts};
+use super::own_dirs::own_dirs_replaced;
 use crate::inputs::paths::{mentions_env_file, resolve};
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 use std::path::Path;
+use std::sync::Arc;
 
 /// Programs that read files of their own in the directory they run in.
 const RUNNERS: &[&str] = &[
@@ -20,28 +22,6 @@ const SCRIPTS: &[&str] = &[
     ".ps1",
 ];
 
-/// Spellings of a script's or an action's own directory, and of the workspace.
-const OWN_DIR: &[&str] = &[
-    "$(cd \"$(dirname \"$0\")\" && pwd)",
-    "$(cd \"$(dirname \"${BASH_SOURCE[0]}\")\" && pwd)",
-    "$(dirname \"${BASH_SOURCE[0]}\")",
-    "$(dirname \"$BASH_SOURCE\")",
-    "$(dirname \"$0\")",
-    "$(dirname $0)",
-    "${BASH_SOURCE%/*}",
-    "${0%/*}",
-    "${GITHUB_ACTION_PATH}",
-    "$GITHUB_ACTION_PATH",
-    "${{ github.action_path }}",
-    "${{github.action_path}}",
-];
-const WORKSPACE: &[&str] = &[
-    "${GITHUB_WORKSPACE}",
-    "$GITHUB_WORKSPACE",
-    "${{ github.workspace }}",
-    "${{github.workspace}}",
-];
-
 /// Whether `text` writes an environment file or prints a workflow command that changes one.
 pub(super) fn writes(text: &str) -> bool {
     let lower = text.to_ascii_lowercase();
@@ -50,10 +30,30 @@ pub(super) fn writes(text: &str) -> bool {
 
 pub(super) struct Scan<'r> {
     pub root: &'r Path,
-    pub seen: BTreeSet<String>,
+    seen: BTreeSet<String>,
+    /// The directories the step runs in (its start, and each it moves to), where a script it
+    /// runs finds its task runner's files and relative names.
+    dirs: BTreeSet<String>,
+    /// `dirs` joined, for the cache.
+    context: String,
+    /// Each part of the paths in the project (`cache::names`).
+    names: Arc<Option<HashSet<String>>>,
 }
 
-impl Scan<'_> {
+impl<'r> Scan<'r> {
+    /// A search from a step that runs in `dirs` (the root when empty).
+    pub fn new<'d>(root: &'r Path, dirs: impl IntoIterator<Item = &'d str>) -> Self {
+        let mut dirs: BTreeSet<String> = dirs.into_iter().map(str::to_string).collect();
+        dirs.insert(String::new());
+        Self {
+            root,
+            seen: BTreeSet::new(),
+            context: dirs.iter().cloned().collect::<Vec<_>>().join("\n"),
+            dirs,
+            names: cache::names(root),
+        }
+    }
+
     /// Whether the project file `relative` writes an environment file (`writes`), isn't text,
     /// or reaches one that does.
     pub fn file(&mut self, relative: &str) -> bool {
@@ -72,21 +72,20 @@ impl Scan<'_> {
         if named && facts.not_utf8 {
             return true;
         }
-        if let Some(found) = cache::known(self.root, relative) {
+        if let Some(found) = cache::known(self.root, &self.context, relative) {
             return found;
         }
         let found = facts.writes || facts.next.iter().any(|file| self.reached(file, false));
         if found {
-            cache::remember(self.root, [&relative.to_string()], true);
+            cache::remember(self.root, &self.context, [&relative.to_string()], true);
         }
         found
     }
 
-    /// What `relative` says itself (read once per run): a Latin-1 or UTF-16 script decoded,
-    /// searched and its names gathered; a binary (a compiled helper, a `.pyc`) only searched
-    /// for the names (`binary_writes`), never followed.
-    fn facts(&self, relative: &str) -> std::sync::Arc<Facts> {
-        cache::facts(self.root, relative, || {
+    /// What `relative` says itself (read once per snapshot and set of step directories): each
+    /// way its bytes read as text (`views`) searched and its names gathered.
+    fn facts(&self, relative: &str) -> Arc<Facts> {
+        cache::facts(self.root, &self.context, relative, || {
             let bytes = match crate::tree::read(self.root, Path::new(relative)) {
                 Ok(Some(bytes)) => bytes,
                 Ok(None) => return Facts::default(),
@@ -99,18 +98,31 @@ impl Scan<'_> {
             };
             let dir = relative.rsplit_once('/').map_or("", |(dir, _)| dir);
             let not_utf8 = std::str::from_utf8(&bytes).is_err();
-            let (writes, next) = match decoded(&bytes) {
-                Some(text) if writes(&text) => (true, Vec::new()),
-                Some(text) => match self.links(dir, &text, true) {
-                    Some(next) => (false, next),
-                    None => (true, Vec::new()),
-                },
-                None => (binary_writes(&bytes), Vec::new()),
-            };
+            let views = views(&bytes);
+            if views.iter().any(|text| writes(text)) {
+                return Facts {
+                    not_utf8,
+                    writes: true,
+                    next: Vec::new(),
+                };
+            }
+            let mut next = BTreeSet::new();
+            for text in &views {
+                match self.links(dir, text, true) {
+                    Some(files) => next.extend(files),
+                    None => {
+                        return Facts {
+                            not_utf8,
+                            writes: true,
+                            next: Vec::new(),
+                        };
+                    }
+                }
+            }
             Facts {
                 not_utf8,
-                writes,
-                next,
+                writes: false,
+                next: next.into_iter().collect(),
             }
         })
     }
@@ -119,7 +131,7 @@ impl Scan<'_> {
     /// through reaches one, and returns `found`.
     pub fn finish(&self, found: bool) -> bool {
         if !found {
-            cache::remember(self.root, &self.seen, false);
+            cache::remember(self.root, &self.context, &self.seen, false);
         }
         found
     }
@@ -134,13 +146,16 @@ impl Scan<'_> {
         }
     }
 
-    /// The project files `text`, run from `dir`, leads to: those it names, and the files of each
-    /// task runner it runs, here, at the root and in each directory it names. `None` when it
-    /// may write one cigen can't follow (when `nested`, a script by an unseen directory).
+    /// The project files `text`, in a file in `dir`, leads to: those it names from `dir`, from
+    /// each directory the step runs in or from the root, and the files of each task runner it
+    /// runs in any of those or in a directory it names. `None` when it may write one cigen
+    /// can't follow (when `nested`, a script by an unseen directory). A word is looked up only
+    /// when its last part is a name in the project's paths (`cache::names`).
     fn links(&self, dir: &str, text: &str, nested: bool) -> Option<Vec<String>> {
         let text = own_dirs_replaced(dir, text);
-        let words: Vec<&str> = (text
-            .split(|c: char| c.is_whitespace() || "\"'`;&|<>(),[]{}".contains(c)))
+        let words: HashSet<&str> = (text.split(|c: char| {
+            c.is_whitespace() || "\"'`;&|<>(),[]{}\0\u{feff}\u{fffd}".contains(c)
+        }))
         .flat_map(|word| {
             word.split_once('=')
                 .map_or(word, |(_, value)| value)
@@ -155,9 +170,20 @@ impl Scan<'_> {
         {
             return None;
         }
+        let mut forms: BTreeSet<&str> = self.dirs.iter().map(String::as_str).collect();
+        forms.insert(dir);
+        let listed = |word: &&&str| {
+            let last = word
+                .trim_end_matches('/')
+                .rsplit('/')
+                .next()
+                .unwrap_or_default();
+            (self.names.as_ref().as_ref()).is_none_or(|names| names.contains(last))
+        };
         let named: BTreeSet<String> = (words.iter())
             .filter(|word| !word.contains('$'))
-            .flat_map(|word| [resolve(dir, word), resolve("", word)])
+            .filter(listed)
+            .flat_map(|word| forms.iter().map(|from| resolve(from, word)))
             .flatten()
             .filter(|path| !path.starts_with('/') && !path.starts_with(".."))
             .collect();
@@ -172,7 +198,7 @@ impl Scan<'_> {
         if runners.is_empty() {
             return Some(next);
         }
-        let mut dirs = BTreeSet::from([dir.to_string(), String::new()]);
+        let mut dirs: BTreeSet<String> = forms.iter().map(|from| from.to_string()).collect();
         dirs.extend(
             named
                 .into_iter()
@@ -214,43 +240,4 @@ impl Scan<'_> {
         }
         files
     }
-}
-
-/// `text` with each spelling of the script's own directory (`$(dirname "$0")`, an action's
-/// `$GITHUB_ACTION_PATH`) and of the workspace put as a path, and each variable set to one of
-/// them (`D="$(dirname "$0")"`) too.
-fn own_dirs_replaced(dir: &str, text: &str) -> String {
-    let own = if dir.is_empty() { "." } else { dir };
-    let mut text = text.to_string();
-    for spelling in OWN_DIR {
-        text = text.replace(spelling, own);
-    }
-    for spelling in WORKSPACE {
-        text = text.replace(spelling, ".");
-    }
-    let assigned: Vec<String> = (text.lines())
-        .filter_map(|line| {
-            let line = line
-                .trim()
-                .trim_start_matches("export ")
-                .trim_start_matches("local ");
-            let (name, value) = line.split_once('=')?;
-            let value = value.trim().trim_matches('"');
-            let plain = name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
-            (plain && !name.is_empty() && (value == own || value == ".")).then(|| name.to_string())
-        })
-        .collect();
-    for name in assigned {
-        let path = if text.contains(&format!("{name}={own}"))
-            || text.contains(&format!("{name}=\"{own}\""))
-        {
-            own
-        } else {
-            "."
-        };
-        text = text
-            .replace(&format!("${{{name}}}"), path)
-            .replace(&format!("${name}"), path);
-    }
-    text
 }

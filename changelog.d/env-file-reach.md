@@ -8,10 +8,12 @@
   `bin/rake` and `bin/rails`), a `justfile`, a `Taskfile.yml` and a `package.json`. A local composite action's steps
   are read in order, nested local actions included: a write there (or `::add-path::`) changes the job's later steps,
   and a step of the action after it makes the job always run.
-- A file a step reaches that isn't UTF-8 is read too (#529): a Latin-1 or UTF-16 script is decoded, searched and
-  followed, and a binary (a compiled helper, a `.pyc`) is searched for the three names as ASCII and UTF-16, without
-  following the names it holds. An image or fixture that holds none of the names leaves the job skipping. Compressed
-  files (`.jar`, `.zip`, `.gz`) aren't searched.
+- A file a step reaches that isn't UTF-8 is read too (#529): as Latin-1, and when it holds a NUL as UTF-16 of either
+  byte order at either alignment, each reading searched and its names followed (a script with a NUL, a UTF-16
+  PowerShell script, a compiled helper, a `.pyc`). An image or fixture that holds none of the names leaves the job
+  skipping. Compressed files (`.jar`, `.zip`, `.gz`) aren't searched.
+- A nested script's names and task runners are looked up where the step runs it too: after
+  `cd sub && sh ../tools/a.sh`, `make` in `a.sh` reads `sub/Makefile` (#529).
 - `PERLLIB`, perl's older name for `PERL5LIB`, is read as a library path, and `PERL_USE_UNSAFE_INC`, which puts `.` in
   perl's `@INC`, makes the job always run, in a step's environment, inline or written to `$GITHUB_ENV` (#529).
 

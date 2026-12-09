@@ -6,9 +6,12 @@
 //!
 //! [`facts`] holds what a file says itself: whether it writes an environment file and which
 //! files it leads to. [`known`] holds a finished answer: a file from which a write was found,
-//! and every file a search that found none went through (each was followed to its end).
+//! and every file a search that found none went through (each was followed to its end). Both
+//! depend on the directories the step runs in (`cd sub && sh ../tools/a.sh`, where `a.sh`'s
+//! `make` reads `sub/Makefile`), so they're held per set of them. [`names`] holds every name
+//! in the project's paths, the gate a word passes before cigen looks for its file.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -23,49 +26,85 @@ pub(super) struct Facts {
     pub next: Vec<String>,
 }
 
-type Key = (PathBuf, String);
+/// The project's root, the step's directories (joined by newlines) and the file.
+type Key = (PathBuf, String, String);
 
 #[derive(Default)]
 struct Memo {
     facts: HashMap<Key, Arc<Facts>>,
     known: HashMap<Key, bool>,
+    names: HashMap<PathBuf, Arc<Option<HashSet<String>>>>,
 }
 
 const NAME: &str = "env_files";
 
-fn key(root: &Path, relative: &str) -> Key {
-    (root.to_path_buf(), relative.to_string())
+fn key(root: &Path, dirs: &str, relative: &str) -> Key {
+    (root.to_path_buf(), dirs.to_string(), relative.to_string())
+}
+
+/// Each part of every path git lists in the project (tracked, or untracked and not ignored:
+/// `tools`, `a.sh` for `tools/a.sh`), once per snapshot: a word names a file or directory only
+/// if its last part is one. `None` when git can't list them, so that every word is looked up.
+pub(super) fn names(root: &Path) -> Arc<Option<HashSet<String>>> {
+    let kept =
+        crate::pathspec::snapshot_memo(NAME, |memo: &mut Memo| memo.names.get(root).cloned());
+    if let Some(Some(names)) = kept {
+        return names;
+    }
+    let listed = crate::tree::files_under(root, Path::new(""))
+        .ok()
+        .map(|paths| {
+            (paths.iter())
+                .flat_map(|path| path.components())
+                .map(|part| part.as_os_str().to_string_lossy().into_owned())
+                .collect()
+        });
+    let names = Arc::new(listed);
+    crate::pathspec::snapshot_memo(NAME, |memo: &mut Memo| {
+        memo.names.insert(root.to_path_buf(), names.clone());
+    });
+    names
 }
 
 /// The facts of `relative` under `root`, computed once per snapshot. `compute` reads the tree,
 /// so it runs outside the snapshot's memo.
-pub(super) fn facts(root: &Path, relative: &str, compute: impl FnOnce() -> Facts) -> Arc<Facts> {
+pub(super) fn facts(
+    root: &Path,
+    dirs: &str,
+    relative: &str,
+    compute: impl FnOnce() -> Facts,
+) -> Arc<Facts> {
     let kept = crate::pathspec::snapshot_memo(NAME, |memo: &mut Memo| {
-        memo.facts.get(&key(root, relative)).cloned()
+        memo.facts.get(&key(root, dirs, relative)).cloned()
     });
     if let Some(Some(facts)) = kept {
         return facts;
     }
     let facts = Arc::new(compute());
     crate::pathspec::snapshot_memo(NAME, |memo: &mut Memo| {
-        memo.facts.insert(key(root, relative), facts.clone());
+        memo.facts.insert(key(root, dirs, relative), facts.clone());
     });
     facts
 }
 
 /// Whether a write is reached from `relative`, if a finished search in this snapshot found out.
-pub(super) fn known(root: &Path, relative: &str) -> Option<bool> {
+pub(super) fn known(root: &Path, dirs: &str, relative: &str) -> Option<bool> {
     crate::pathspec::snapshot_memo(NAME, |memo: &mut Memo| {
-        memo.known.get(&key(root, relative)).copied()
+        memo.known.get(&key(root, dirs, relative)).copied()
     })
     .flatten()
 }
 
 /// Records whether a write is reached from each of `files`.
-pub(super) fn remember<'a>(root: &Path, files: impl IntoIterator<Item = &'a String>, found: bool) {
+pub(super) fn remember<'a>(
+    root: &Path,
+    dirs: &str,
+    files: impl IntoIterator<Item = &'a String>,
+    found: bool,
+) {
     crate::pathspec::snapshot_memo(NAME, |memo: &mut Memo| {
         for file in files {
-            memo.known.insert(key(root, file), found);
+            memo.known.insert(key(root, dirs, file), found);
         }
     });
 }

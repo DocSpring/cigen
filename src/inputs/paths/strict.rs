@@ -45,7 +45,7 @@ use super::moves::{
 };
 use lex::{Kind, Token};
 
-pub(in crate::inputs) use env_files::{ENV_FILES, mentions as mentions_env_file};
+pub(in crate::inputs) use env_files::mentions as mentions_env_file;
 pub(in crate::inputs) use lex::numbers_replaced;
 pub(in crate::inputs) use refusals::after_vouched_write;
 pub(crate) use refusals::{after_vouched, refusal_hint};
