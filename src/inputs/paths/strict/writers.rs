@@ -9,6 +9,7 @@
 //! ([`GIT_SAFE_KEYS`]). After any other, every later command but one that runs nothing is
 //! refused, as after a write ([`super::written`]).
 
+pub(super) mod downloads;
 mod options;
 
 use super::inline::{Inline, inline};
@@ -51,6 +52,8 @@ impl Parser<'_> {
         options::check(name, args, at)?;
         let writes = match name {
             "git" => self.git_writes(args, at)?.then_some(WROTE),
+            // Downloads, checkouts and installs whose files the source names (#512).
+            name if downloads::fetches(name, args) => Some(WROTE),
             // To stdout (`curl -s URL | jq`) or a device (`-o /dev/null`) it writes nothing.
             "curl" => downloads(args, "--output", 'o', 'O', "--remote-name").then_some(WROTE),
             "wget" => (!args.iter().any(|word| word.text == "--spider")
@@ -76,8 +79,6 @@ impl Parser<'_> {
             }))
             .then_some(WROTE),
             "shuf" | "iconv" => outputs(args, "--output", 'o').next().map(|_| WROTE),
-            // Downloads by name pattern or run (#512): what they write is the release's or run's.
-            "gh" | "pip" | "pip3" => downloads_by_subcommand(name, args).then_some(WROTE),
             "find" => args
                 .iter()
                 .any(|word| FIND_WRITES.contains(&word.text.as_str()))
@@ -231,18 +232,4 @@ fn outputs<'a>(args: &'a [Word], long: &'a str, short: char) -> impl Iterator<It
 fn harmless_output(target: &str) -> bool {
     let target = target.trim_matches(['"', '\'']);
     target == "-" || super::targets::device(target)
-}
-
-/// Whether `gh release download`, `gh run download` or `pip download` is what `name` with `args`
-/// runs: each writes files named by the release, the run or the package index.
-fn downloads_by_subcommand(name: &str, args: &[Word]) -> bool {
-    let words: Vec<&str> = (args.iter())
-        .map(|word| word.text.as_str())
-        .filter(|text| !text.starts_with('-'))
-        .take(2)
-        .collect();
-    match name {
-        "gh" => matches!(words.as_slice(), ["release" | "run", "download", ..]),
-        _ => words.first() == Some(&"download"),
-    }
 }

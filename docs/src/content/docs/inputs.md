@@ -610,21 +610,24 @@ file an inline `python -c` or `awk` program opens), list it.
 - A `cd` in a script the step runs isn't seen.
 - Inline interpreter code that builds a script's path (`python3 -c "import os; os.system('sh tools/' + 'x.sh')"`,
   `node -e`, `perl -e`) isn't seen. Put such logic in a script file the step names. A file one step writes in the
-  project (a redirection, `tee`, a download's output, a copy to a named file) and a later step of the job runs, there
-  or in a local composite action, makes the job always run (unreleased, on main). So does any later command that may
-  run something after a step that writes files cigen can't list: a download named by its URL (`wget URL`,
-  `curl -O`), `git clone`, `checkout` or `pull`, an extraction, a directory copy, or a name it can't see
-  (`curl -o "$OUT"`), a download by release, run or package (`gh release download`, `gh run download`,
-  `pip download`), or an artifact from another run or repository (below). A build tool after an earlier step wrote a
-  file it reads without being told (`make` after a `Makefile`, `go` after a `.go` file, `cargo` after a `.rs` file)
-  makes the job always run too (unreleased, on main). A file a later step's program reads without naming it isn't
-  seen.
+  project (a redirection, `tee`, a download's output, a copy to a named file) and a later step of the job runs, there or
+  in a local composite action, makes the job always run (unreleased, on main). So does any later command that may run
+  something after a step that writes files cigen can't list: a download named by its URL (`wget URL`, `curl -O`),
+  `git clone`, `checkout` or `pull`, an extraction, a directory copy, or a name it can't see (`curl -o "$OUT"`), a
+  download, checkout or install whose files its source names (`gh release download`, `gh run download`, `gh repo clone`,
+  `gh pr checkout`, `pip download`, `pip install -t`, `aria2c`, `http --download`, `curl -K`, `svn checkout`,
+  `hg clone`, `cargo vendor`, `cargo install --root`, `go get`, `go mod vendor`, `apt-get download`,
+  `cmake --install --prefix`, `make install DESTDIR=`), or an artifact from another run or repository (below). A build
+  tool after an earlier step wrote a file it reads without being told (`make` after a `Makefile`, `go` after a `.go`
+  file, `cargo` after a `.rs` file) makes the job always run too (unreleased, on main). A file a later step's program
+  reads without naming it isn't seen.
 - A cache is taken as given: cigen doesn't check what `actions/cache` restores into the project (`node_modules`,
-  `.venv`, `target`), because its key is yours to build from what the job reads, as cigen's own modules build theirs.
-  A key that leaves out a file the cached files depend on can restore stale files into a job that skips. An artifact
-  from this run (`actions/download-artifact` with none of `run-id`, `repository` or `github-token`) comes from a job
-  this one needs, whose hash is in this one's; one from elsewhere, or in a job that needs none, is a write cigen can't
-  list, and so is one a third-party action downloads (`dawidd6/action-download-artifact`).
+  `.venv`, `target`), because its key is yours to build from what the job reads, as cigen's own modules build theirs. A
+  key that leaves out a file the cached files depend on can restore stale files into a job that skips. An artifact from
+  this run (`actions/download-artifact` with none of `run-id`, `repository` or `github-token`) comes from a job this one
+  needs, whose hash is in this one's, and so does an archive in it a later step extracts (`path: ./`, then
+  `tar xzf artifacts.tar.gz`); one from elsewhere, or in a job that needs none, is a write cigen can't list, and so is
+  one a third-party action downloads (`dawidd6/action-download-artifact`).
 - A program can still run a script through a variable cigen doesn't list whose value names it without a script's
   extension (`TOOL=tools/check`), or a source file the step writes and then builds. A configuration file one step
   writes and a later step's program reads without naming it isn't seen either (above). A `PATH` directory

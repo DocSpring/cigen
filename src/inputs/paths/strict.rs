@@ -52,6 +52,9 @@ pub(in crate::inputs) use wrappers::exported_safe as wrapper_safe;
 pub(in crate::inputs) struct Carried {
     pub names: Vec<String>,
     pub restored: Vec<String>,
+    /// Project directories an artifact from this run downloaded into (`./`, `dist`): extracting
+    /// an archive there writes what a needed job, whose hash is in this one's, put in it (#512).
+    pub artifacts: Vec<String>,
     /// An earlier step wrote a file cigen can't name (`curl -o "$OUT"`): every later step reads
     /// as one after a write it can't follow, as within one step (#500).
     pub unnamed: bool,
@@ -176,6 +179,7 @@ fn read(
         written: Vec::new(),
         carried: outside.names.clone(),
         restored: &outside.restored,
+        artifacts: &outside.artifacts,
         outside: Vec::new(),
         listed: Vec::new(),
         unseen_write: outside.unnamed.then_some(Why::AfterUnnamedStep),
@@ -216,6 +220,8 @@ struct Parser<'a> {
     carried: Vec<String>,
     /// Temporary directories a cache or an artifact restored into (`restored`)
     restored: &'a [String],
+    /// Where artifacts from this run were downloaded (`Carried::artifacts`).
+    artifacts: &'a [String],
     /// Files this step writes outside the project, by name, for the steps after it (`carried`)
     outside: Vec<String>,
     /// The globs each `compgen -G` lists (`Carried::listed`)

@@ -7,6 +7,39 @@ use super::super::Parser;
 use super::super::lex::Word;
 
 impl Parser<'_> {
+    /// Whether `name` with `args` extracts an archive under a directory a same-run artifact
+    /// downloaded into (`tar xzf artifacts.tar.gz` after `path: ./`): its files are a needed
+    /// job's, whose hash is in this one's (#512). One a step of this job wrote is refused
+    /// already, as a written file a command reads.
+    fn extracts_artifact(&self, name: &str, args: &[Word]) -> bool {
+        let archive = match name {
+            "tar" | "bsdtar" | "gtar" => (args.iter().enumerate()).find_map(|(index, word)| {
+                let text = word.text.as_str();
+                if let Some(value) = text.strip_prefix("--file=") {
+                    return Some(value);
+                }
+                let takes = text == "--file"
+                    || (index == 0 && !text.starts_with('-') && text.ends_with('f'))
+                    || (text.starts_with('-') && !text.starts_with("--") && text.ends_with('f'));
+                takes
+                    .then(|| args.get(index + 1).map(|next| next.text.as_str()))
+                    .flatten()
+            }),
+            "unzip" => {
+                (args.iter().map(|word| word.text.as_str())).find(|text| !text.starts_with('-'))
+            }
+            _ => None,
+        };
+        let Some(archive) = archive.map(|text| text.trim_start_matches("./")) else {
+            return false;
+        };
+        // A path out of the project, by a value cigen can't see or a glob, is refused
+        // by the rules for those already.
+        !archive.starts_with('/')
+            && (self.artifacts.iter())
+                .any(|dir| dir.is_empty() || archive.starts_with(&format!("{dir}/")))
+    }
+
     /// Notes what the writer `name` with `args` leaves later steps: the names it writes, and
     /// whether it may write a file cigen can't name, after which they may run nothing. A writer
     /// found among another command's words (`flock l cp …`, `aws s3 cp …`) isn't `direct`: what
@@ -23,7 +56,7 @@ impl Parser<'_> {
             return;
         }
         let named = writes_to(name, args);
-        self.unnamed_write |= writes_unnamed(name, args)
+        self.unnamed_write |= (writes_unnamed(name, args) && !self.extracts_artifact(name, args))
             || named.iter().any(|(word, text)| {
                 !super::super::written::runner_target(word)
                     && (self.named(word, text).is_none()
@@ -95,6 +128,9 @@ fn writes_to<'a>(name: &str, args: &'a [Word]) -> Vec<(&'a Word, &'a str)> {
 /// decompression, `split` and `patch`, and a copy of a directory (`cp -r`, `rsync -a`, a `mv`
 /// or `ln` of a source with no extension or ending in `/`).
 fn writes_unnamed(name: &str, args: &[Word]) -> bool {
+    if super::super::writers::downloads::fetches(name, args) {
+        return true;
+    }
     let cluster = |letters: &str| {
         args.iter().any(|word| {
             (word.text.strip_prefix('-')).is_some_and(|rest| {

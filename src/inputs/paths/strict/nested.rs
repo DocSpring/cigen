@@ -49,6 +49,7 @@ impl Parser<'_> {
             written: std::mem::take(&mut self.written),
             carried: std::mem::take(&mut self.carried),
             restored: self.restored,
+            artifacts: self.artifacts,
             outside: std::mem::take(&mut self.outside),
             listed: std::mem::take(&mut self.listed),
             unseen_write: self.unseen_write,

@@ -34,8 +34,12 @@ impl Walk<'_> {
             .any(|input| with.and_then(|with| with.get(*input)).is_some());
         let third_party =
             action.ends_with("download-artifact") && action != "actions/download-artifact";
-        if third_party || (action == "actions/download-artifact" && (elsewhere || !self.needs)) {
+        let same_run = action == "actions/download-artifact" && !elsewhere && self.needs;
+        if third_party || (action == "actions/download-artifact" && !same_run) {
             self.outside_written.borrow_mut().unnamed = true;
+        }
+        if same_run {
+            self.same_run_artifact(with);
         }
         if !RESTORES.contains(&action) {
             return;
@@ -51,6 +55,31 @@ impl Walk<'_> {
             if !carried.restored.contains(&prefix) {
                 carried.restored.push(prefix);
             }
+        }
+    }
+}
+
+impl Walk<'_> {
+    /// Notes the project directory a same-run artifact downloads into (`path: ./`, `dist`), the
+    /// root when there's none (#512).
+    fn same_run_artifact(&self, with: Option<&Value>) {
+        let path = with
+            .and_then(|with| with.get("path"))
+            .and_then(Value::as_str);
+        let path = path.unwrap_or(".").trim();
+        let Some(dir) = crate::inputs::paths::project_path(path.trim_start_matches("./")) else {
+            if matches!(path, "." | "./" | "") {
+                self.outside_written
+                    .borrow_mut()
+                    .artifacts
+                    .push(String::new());
+            }
+            return;
+        };
+        let dir = dir.trim_end_matches('/').to_string();
+        let mut carried = self.outside_written.borrow_mut();
+        if !carried.artifacts.contains(&dir) {
+            carried.artifacts.push(dir);
         }
     }
 }

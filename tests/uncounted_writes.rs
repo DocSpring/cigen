@@ -96,12 +96,43 @@ fn a_download_by_release_run_or_package_is_a_write() {
         "gh run download 1 -n tools -D tools",
         "pip download -d tools example",
         "pip3 download --dest tools example",
+        "gh repo clone o/tools tools",
+        "gh pr checkout 12",
+        "gh gist clone abc tools",
+        "pip install -t tools example",
+        "aria2c -d tools https://example.com/check.sh",
+        "http --download https://example.com/check.sh",
+        "curl -K tools.curlrc",
+        "svn checkout https://example.com/svn/tools tools",
+        "svn export https://example.com/svn/tools tools",
+        "hg clone https://example.com/hg/tools tools",
+        "cargo vendor tools",
+        "cargo install --root tools example",
+        "go get example.com/tools",
+        "go mod vendor",
+        "apt-get download jq",
+        "cmake --install build --prefix tools",
+        "make install DESTDIR=tools",
     ] {
         let command = format!("                {download}\n                sh tools/check.sh\n");
         assert!(one_step(&command).is_some(), "{download}: no warning");
     }
     // Other subcommands write nothing cigen counts.
-    for other in ["gh release view v1", "pip install example"] {
+    for other in [
+        "gh release view v1",
+        "pip install example",
+        "gh pr view 12",
+        "cargo install example",
+        "go build ./...",
+        "http https://example.com/x",
+        "cmake --build build",
+        "cmake --install build",
+        "cmake -S . -B build --prefix tools",
+        "make all DESTDIR=tools",
+        "make install",
+        "curl -s https://example.com/x",
+        "svn info",
+    ] {
         let command = format!("                {other}\n                sh tools/check.sh\n");
         assert_eq!(one_step(&command), None, "{other}");
     }
@@ -135,4 +166,18 @@ fn a_build_tool_after_an_earlier_step_wrote_its_build_file() {
     ] {
         assert_eq!(two_steps(first, second), None, "{first} then {second}");
     }
+}
+
+#[test]
+fn a_fetch_in_an_earlier_step_is_an_unnamed_write() {
+    for first in [
+        "aria2c -d tools https://example.com/check.sh",
+        "svn export https://example.com/svn/t tools",
+        "make install DESTDIR=tools",
+    ] {
+        let said =
+            two_steps(first, "sh tools/check.sh").unwrap_or_else(|| panic!("{first}: no warning"));
+        assert!(said.contains(UNNAMED), "{first}: {said}");
+    }
+    assert_eq!(two_steps("make install", "sh tools/check.sh"), None);
 }
