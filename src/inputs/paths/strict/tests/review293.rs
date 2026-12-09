@@ -71,11 +71,11 @@ fn writes_cigen_cant_follow_are_refused() {
         ),
         (
             "printf x >> .git/config\ngit log",
-            "a file a program may read",
+            "a directory that configures a program",
         ),
         (
             "printf x > .git/hooks/pre-commit\ngit status",
-            "a file a program may read",
+            "a directory that configures a program",
         ),
         (
             "GITHUB_OUTPUT=Makefile\necho x > $GITHUB_OUTPUT\nmake",

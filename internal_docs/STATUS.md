@@ -1873,9 +1873,10 @@ What the code does today, checked against the code in December 2026. Where cigen
    called after it; after a log or report, a substitution only when it names that file) or after a copy, link, move,
    download, extraction, `sort -o`, `uniq IN OUT`, `shuf -o`, `iconv -o`, `find -fprint`, `openssl -out`, `split`,
    `cpio`, a compressor without `-c`, `python -m zipfile`, work-tree git command or inline program that writes
-   (`sed -i`, `awk` with a `>`: `strict/writers.rs`), any of those naming `.git`, `.cargo`, `.bundle`, `.config` or
-   `.husky`, each read by the program the command runs whatever its spelling (a path, a wrapper such as `env` or `sudo`:
-   `strict/unwrap.rs`; a wrapper's option cigen doesn't read is refused), the same for each program named among the
+   (`sed -i`, `awk` with a `>`: `strict/writers.rs`), any of those or a redirection, `tee`, `dd of=` or other write
+   naming `.git`, `.cargo`, `.bundle`, `.config` or `.husky` (`strict/written.rs`, #499), each read by the program the
+   command runs whatever its spelling (a path, a wrapper such as `env` or `sudo`: `strict/unwrap.rs`; a wrapper's option
+   cigen doesn't read is refused), the same for each program named among the
    arguments of a command not known to run none of them (`flock lock cp …`, `taskset -c 0 git config …`,
    `bundle exec cp …`, a quoted name read unquoted; a package manager is trusted only when its first word that isn't an
    option is a subcommand on its own table, matched exactly, and no word is `exec`, `run`, `x` or `dlx`, so `npm exe`,
@@ -1888,8 +1889,8 @@ What the code does today, checked against the code in December 2026. Where cigen
    after any option's value), helm's `--post-renderer` and pacman's `--hookdir`, while `bun exec` is read as a shell's
    text; a function named like a writer is checked as the writer too, and functions defined in nested text stay there),
    and for text another shell runs (`sh -c`, `flock -c`, `script -c`,
-   `--command=`, a command substitution in any word, a `for` list or a `case` word included), which the same grammar
-   reads as a script of its
+   `--command=`, a command substitution in any word, a `for` list, a `case` word or a `case` pattern included (#499)),
+   which the same grammar reads as a script of its
    own with the step's state (`record_text` in `strict/writers.rs`), so every rule here applies there too; an inline
    program cigen can't read positively (`strict/inline.rs`: a `sed` script of filter commands, an `awk` program with no
    `system`, pipe or `@`, and a `python -c`, `ruby -e` or `node -p`/`-e` that is one print of literals and names are

@@ -166,7 +166,7 @@ fn a_cargo_config_the_step_writes() {
                  cargo --version",
             ),
         ),
-        UNNAMED,
+        "a directory that configures a program",
     );
 }
 

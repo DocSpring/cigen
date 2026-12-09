@@ -84,7 +84,7 @@ reasons! {
     Substitution => "a command substitution cigen can't read",
     CommandWord => "a command word cigen can't read",
     Coprocess => "a coprocess",
-    ConfigDirectory => "a copy, link, move or edit in a directory that configures a program (`.git`, `.cargo`)",
+    ConfigDirectory => "a write, copy, link, move or edit in a directory that configures a program (`.git`, `.cargo`)",
     DatabaseRuns => "a database client's option or command that may run a program or write a file (`\\!`, `.shell`, `COPY`, `-o`)",
     RunsWritten => "a file the step wrote, run or read by a command that may run it",
     RunsTemporary => "a script run from a temporary directory (`sh /tmp/d/x.sh`), which an earlier step, a cache or an artifact may have filled with files cigen never saw",

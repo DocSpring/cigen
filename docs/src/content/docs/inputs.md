@@ -363,7 +363,8 @@ file an inline `python -c` or `awk` program opens), list it.
   files is refused. Writes are an allow-list too: a write may be to `$GITHUB_OUTPUT` and its kin (quoted or not), a
   device (`/dev/null`, `/dev/stdout`, `/dev/stderr`, `/dev/tty`, `/dev/fd/N`), or a log or report in the project
   (`.log`, `.out`, `.txt`, `.csv`, `.tsv`, `.html`, `.md`,
-  `.sarif`, `.lcov`), outside `.git`, `.cargo`, `.bundle`, `.config` and `.husky`, and not `CMakeLists.txt` or a pip
+  `.sarif`, `.lcov`), outside `.git`, `.cargo`, `.bundle`, `.config` and `.husky` (any write into those, such as
+  `echo x > .git/hooks/pre-commit`, makes the job always run), and not `CMakeLists.txt` or a pip
   requirements file. After any other write (a script, a `Makefile`, any config file, a file in `$RUNNER_TEMP`, `/tmp`
   or the home directory, a target cigen can't see), only a command that runs nothing or a filter may follow, and no
   command substitution: a program may read the file without being told. (After a log or report, a command
@@ -389,8 +390,9 @@ file an inline `python -c` or `awk` program opens), list it.
   writer doesn't hide it, since it may not exist where it's called (defined in a branch not taken or a subshell, or
   unset), and a function defined in a command substitution or
   `sh -c` stays there. Text another shell runs (`sh -c '…'`, `flock -c`, `script -c`, `--command=…`, a command
-  substitution anywhere, in a `for` list or a `case` word too) is read by the same grammar as the step, starting from
-  what the step did so far, so everything the step may not do, it may not do there either. A database client (`psql`,
+  substitution anywhere, in a `for` list, a `case` word or a `case` pattern too) is read by the same grammar as the
+  step, starting from what the step did so far, so everything the step may not do, it may not do there either. A
+  database client (`psql`,
   `mysql`, `sqlite3`) is read from a list: its common connection and output options, spelled in full, and SQL with no
   client command (a backslash, a line starting with `.`) and none of the words that run a program, write a file or
   read another file of commands (`COPY`, `PROGRAM`, `system`, `pager`, `tee`, `source`, `OUTFILE`, `edit`,
