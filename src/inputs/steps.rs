@@ -33,6 +33,7 @@ const BASH_WITHOUT_ERREXIT: Shell = Shell {
 
 mod actions;
 mod conditional;
+mod docker;
 mod env_files;
 mod follow;
 mod lines;
@@ -247,6 +248,7 @@ impl<'a> Walk<'a> {
             }
             Value::Object(map) => {
                 self.local_action(map)?;
+                self.docker_action(map);
                 self.restored(map);
                 // A step's own working directory is relative to the workspace (on CircleCI, to
                 // the job's working directory), so it starts from the root.

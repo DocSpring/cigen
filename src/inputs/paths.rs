@@ -12,7 +12,7 @@ use std::path::{Component, Path};
 
 pub(super) use guard::{lines_joined, may_change_directory, normalize, templates_restored};
 pub(super) use moves::{Move, Shell, cd_moves};
-pub(super) use shell::{shell_tokens, unquote};
+pub(super) use shell::{SEPARATORS, UNREADABLE, shell_tokens, unquote};
 pub(crate) use strict::refusal_hint;
 pub(super) use strict::{
     Carried, UNSECURE_COMMANDS, mentions_env_file, restored_prefix, strict_moves_after,
@@ -202,6 +202,14 @@ pub(super) fn resolve_each(dir: &str, word: &str) -> Vec<String> {
     readings(word)
         .iter()
         .filter_map(|path| join(dir, path).filter(|path| !path.is_empty()))
+        .collect()
+}
+
+/// [`resolve_each`] for a directory, such as a Docker build's context: `""` for the root itself.
+pub(super) fn resolve_dir_each(dir: &str, word: &str) -> Vec<String> {
+    readings(word)
+        .iter()
+        .filter_map(|path| join(dir, path))
         .collect()
 }
 

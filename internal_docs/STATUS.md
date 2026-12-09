@@ -489,6 +489,13 @@ What the code does today, checked against the code in December 2026. Where cigen
   it; a stage's `needs` included, from the job graph, `src/orchestrator/needs.rs`), the
   commands it uses (through other commands too), the services it names (one it can't find is an error), the top-level provider blocks, every project
   file its steps name (`sh scripts/check.sh`, `require('./x.js')`, every file and link of a local `uses: ./action` or `uses: $/action` (both from the repository root) and what its action.yml names in turn, nested local actions included, `src/inputs/named.rs`; an action with a link out of the repository or a dangling one, a JavaScript or Docker action's file outside its directory, or a path built from the action path in any way but a literal one (another spelling, `..`, `dirname`/`realpath`/`readlink`, a `%`/`#` expansion, an input, a variable in the same word; `src/inputs/named/action.rs`) is unhashable, while paths computed at run time without the action path aren't followed (known problem 41); a `uses:` cigen can't place, such as a missing directory, a path out of the project or an unknown form, makes the job unhashable: `src/inputs/named.rs`), and the root
+  every file of a Docker build's context and its Dockerfile (`docker build`, `docker buildx build`, `docker image
+build`, `docker builder build` or `podman` anywhere in a script's command, from each directory the step may be in,
+  and `docker/build-push-action`'s `context` and `file` from the workspace, none meaning the whole project;
+  `.dockerignore` isn't read, a Dockerfile's own `<Dockerfile>.dockerignore` is hashed; `docker buildx bake`, compose
+  builds, `--build-context` and `build-contexts`, a context or Dockerfile cigen can't place or that isn't in the
+  project, and a build it can't parse make the job unhashable: `src/inputs/steps/docker.rs`, #546; a quoted variable
+  in a tag, build argument and the like is allowed by the strict reader, `strict/programs.rs`, #552),
   toolchain pins, lockfiles and `package.json` `packageManager`, every tracked `package.json` (its
   scripts are what `npm run` runs; `src/inputs/packages.rs`), plus each module's resolved parameters, its steps for
   every provider the config names, and the files it contributes. Each rule includes too much rather than too little.
@@ -1793,6 +1800,10 @@ What the code does today, checked against the code in December 2026. Where cigen
 - `tests/derived_inputs.rs`: changing a script a step runs, a command the job uses, a toolchain pin or the
   `package.json` script that `npm run test` runs (the root's or a sub-package's) makes the job run in mockci, and changing a used command, a named service, a top-level provider block, a local action, a lockfile or the
   `packageManager` pin changes the job's hash; an unused command or service doesn't.
+- `tests/docker_build_inputs.rs`: editing the Dockerfile or a file in the context of a `docker build` after a `cd`,
+  a `docker buildx build .` (the whole project), a `--file=` Dockerfile, or `docker/build-push-action`'s `context`
+  (given, missing, or `{{defaultContext}}:img`) makes the job run in mockci, and a file outside the context doesn't;
+  `docker buildx bake` and the action's `build-contexts` run every time.
 - `tests/working_directory_inputs.rs`: editing a script a step runs from its `working-directory` (with `..` too, and
   written from `${{ github.workspace }}` or `$GITHUB_WORKSPACE`), a job's, workflow's or the top-level
   `defaults.run.working-directory`, or after a `cd` (several in a row, on one line or several, with a flag) makes the

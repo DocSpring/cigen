@@ -249,6 +249,23 @@ On top of the job's `inputs`, a job's hash covers:
   `$HOME/` or `/home/circleci/`. A path inside a submodule (`sh tools/check.sh`, with `tools` a submodule) counts the
   submodule's pin, whether it's checked out or not, and so does a local action that is a submodule (`uses: ./tools`) or
   sits inside one.
+- **Docker builds** (unreleased, on main). A build reads every file in its context and its Dockerfile, so both are in
+  the hash. cigen reads `docker build`, `docker buildx build`, `docker image build` and `docker builder build` (or
+  `podman`) wherever `docker` stands in a script's command (`sudo docker build`, `timeout 600 docker build`), and the
+  `docker/build-push-action` action. A script's context and `-f` file are looked up from each directory the step may be
+  in, as other paths are, the step's start included: `cd img && docker build .` hashes the whole project, while
+  `docker build img` hashes only `img`. The action's are looked up from
+  the workspace: no `context` (the commit's tree) or `.` is the whole project, and `{{defaultContext}}:img` is `img`.
+  cigen doesn't read `.dockerignore`: every file under the context counts, so editing one the build ignores still
+  reruns the job, and a given Dockerfile's own ignore file (`docker/App.Dockerfile.dockerignore`, which BuildKit reads
+  in its place) is hashed too. The job always runs when cigen can't read the build: a context or Dockerfile that is a variable, an
+  expression, a glob, a URL or Git remote (`github.com/…`, `git@…`, a `#ref`), out of the project, or a context that
+  isn't in the project from any directory the step may be in (one an earlier step makes), `docker buildx bake` and
+  compose builds (their contexts are in a file cigen doesn't read), `--build-context` and the action's
+  `build-contexts`, a build with no context or more than one, and short options run together (`-qt`). A base image is
+  hashed by the name its `FROM` gives: pin a digest. Remote content a Dockerfile fetches (`ADD https://…`, `ADD git@…`)
+  isn't hashed either. A build cigen doesn't see isn't followed: one in a local action (beyond the action's directory),
+  in a script a step runs (beyond the script itself), inside `sh -c '…'` or `bash -c "…"`, and `buildah bud`.
 - **Actions from the repository.** A local action, `uses: ./path` (from the workspace) or `uses: $/path` (the workflow's
   own repository at the running commit), both resolved from the repository's root, brings every file in its directory,
   symbolic links included (hashed by where they point and what they reach, a file or a whole directory), and what its

@@ -1,0 +1,107 @@
+use super::{Build, builds};
+use crate::inputs::paths::shell_tokens;
+
+fn read(script: &str) -> Vec<Build> {
+    builds(&shell_tokens(script, false))
+}
+
+fn context(context: &str, file: Option<&str>) -> Build {
+    Build::Context {
+        context: context.to_string(),
+        file: file.map(str::to_string),
+    }
+}
+
+fn unreadable(script: &str) -> bool {
+    matches!(read(script).as_slice(), [Build::Unreadable(_)])
+}
+
+#[test]
+fn each_way_to_build_gives_its_context() {
+    for script in [
+        "docker build .",
+        "docker build -t app:latest .",
+        "docker buildx build --platform linux/amd64 --push -t app .",
+        "docker buildx b --load .",
+        "docker image build .",
+        "docker builder build .",
+        "podman build -t app .",
+        "sudo -E docker build .",
+        "timeout 600 /usr/bin/docker build .",
+        "docker --context remote build .",
+        "docker buildx --builder ci build .",
+        "docker build --build-arg A=1 --label x=y . > build.log 2>&1",
+        "docker build --progress=plain --no-cache .",
+        "docker build -- .",
+    ] {
+        assert_eq!(read(script), [context(".", None)], "{script}");
+    }
+}
+
+#[test]
+fn the_dockerfile_is_read_in_every_spelling() {
+    for script in [
+        "docker build -f img/App.Dockerfile ctx",
+        "docker build --file img/App.Dockerfile ctx",
+        "docker build --file=img/App.Dockerfile ctx",
+        "docker build -fimg/App.Dockerfile ctx",
+        "docker build ctx -f img/App.Dockerfile",
+    ] {
+        assert_eq!(
+            read(script),
+            [context("ctx", Some("img/App.Dockerfile"))],
+            "{script}"
+        );
+    }
+}
+
+#[test]
+fn several_commands_give_each_build() {
+    assert_eq!(
+        read("cd img && docker build -t a . ; docker build -t b other || true"),
+        [context(".", None), context("other", None)]
+    );
+}
+
+#[test]
+fn other_docker_commands_are_no_build() {
+    for script in [
+        "docker run --rm app",
+        "docker push app",
+        "docker login -u me --password-stdin",
+        "docker compose up -d",
+        "echo build .",
+        "docker --unknown ps",
+    ] {
+        assert_eq!(read(script), [], "{script}");
+    }
+}
+
+#[test]
+fn builds_cigen_cannot_read_say_so() {
+    for script in [
+        "docker buildx bake",
+        "docker bake app",
+        "docker compose build",
+        "docker compose up --build",
+        "docker-compose build web",
+        "docker build",
+        "docker build . other",
+        "docker build -t app",
+        "docker build -qt app .",
+        "docker build -f",
+        "docker --unknown build .",
+        "docker buildx build --build-context assets=assets -t x img",
+        "docker buildx build --build-context=assets=assets img",
+    ] {
+        assert!(unreadable(script), "{script}: {:?}", read(script));
+    }
+}
+
+#[test]
+fn an_option_cigen_reads_as_taking_a_value_never_hides_the_context() {
+    // `--provenance` may stand alone: then it eats the context and the build has none.
+    assert!(unreadable("docker buildx build --provenance ."));
+    // A flag cigen counts as taking no value, given one, leaves two words.
+    assert!(unreadable("docker build --pull always ."));
+}
