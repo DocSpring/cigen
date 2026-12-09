@@ -383,8 +383,8 @@ Each server's flush to disk on every commit is off unless `durable: true`: Postg
 a crash would lose anything, and every query sees the same data. It drops unused work rather than speeding tests up: on
 two measured suites, step time didn't change ([#508](https://github.com/DocSpring/cigen/issues/508)). Both
 providers start each server with the settings as its `command`, so InnoDB's doublewrite buffer is off too, and any MySQL
-root password works (unreleased, on main). In 0.3.0 and earlier, on GitHub, the health check changes the settings at run
-time once the server is ready, which leaves doublewrite on and makes a random or hashed root password an error. A job
+root password works (unreleased, on main). In 0.4.0, on GitHub, the health check changed the settings at run time once
+the server was ready, which left doublewrite on and made a random or hashed root password an error. A job
 that tests crash recovery, or a non-official `image` whose entrypoint doesn't pass flags to the server, wants
 `durable: true`.
 
