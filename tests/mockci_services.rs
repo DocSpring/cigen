@@ -77,8 +77,13 @@ fn a_service_needs_an_image_and_ports_must_be_ports() {
             "`postgres` isn't a port",
         ),
         (
-            "db: { image: postgres:16, command: run }",
-            "service `db`: unknown service key `command`",
+            "db: { image: postgres:16, network: host }",
+            "service `db`: unknown service key `network`",
+        ),
+        // GitHub takes a service's `command` as one string (#541).
+        (
+            "db: { image: postgres:16, command: [run] }",
+            "service `db`: `command` must be one string",
         ),
     ] {
         let workflow = format!(

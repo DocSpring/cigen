@@ -187,6 +187,7 @@ impl Parser<'_> {
                 return Err((Why::BuildAfterWrite, at));
             }
             self.record_writer(name, &args[index..], at, false)?;
+            self.check_hooks(name, &args[index..], at)?;
         }
         Ok(())
     }
