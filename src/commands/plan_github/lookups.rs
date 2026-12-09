@@ -9,6 +9,9 @@ use std::collections::BTreeMap;
 pub(super) fn lookups(args: &GithubPlanArgs) -> Result<Lookups> {
     // Checked first, so a malformed `--hash` is refused under `act` too.
     let hashes: BTreeMap<String, String> = pairs(&args.store_hashes, "hash")?.into_iter().collect();
+    if !hashes.is_empty() && args.store_url.is_none() && args.queue_passes.is_none() {
+        bail!("`--hash` is for `--store-url` or `--queue-passes`");
+    }
     let hits: BTreeMap<String, String> = match &args.store_url {
         // A local `act` run never reads the shared store, as it skips the cache lookups: every
         // job runs.
@@ -31,6 +34,12 @@ pub(super) fn lookups(args: &GithubPlanArgs) -> Result<Lookups> {
         let (name, _, _) = parse_job(job)?;
         let hit = hits.get(&name).cloned().unwrap_or_default();
         lookups.planned.insert(name, hit);
+    }
+    // Only a push reads the merge group's passes (the plan job downloads them only then).
+    if let Some(path) = args.queue_passes.as_deref()
+        && args.event.trim() == "push"
+    {
+        lookups.queued = super::queue::queued(path, &args.queue_run, &hashes, &lookups.planned);
     }
     for (job, need) in edges(&args.needs, "needs")? {
         lookups.needs.entry(job).or_default().insert(need);

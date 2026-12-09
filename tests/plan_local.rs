@@ -16,7 +16,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use support::fixture_repo::FixtureRepo;
 use support::planner::fixture_with_jobs;
-use support::planner_steps::{planned_fixture_workflows, repository, run_step, step_script};
+use support::planner_steps::{
+    decide_with_every_hit, planned_fixture_workflows, repository, run_step, step_script,
+};
 
 /// `cigen plan --format json --workflow <workflow>`'s jobs, by id.
 fn local_plan(repo: &FixtureRepo, workflow: &str) -> BTreeMap<String, Json> {
@@ -68,18 +70,10 @@ fn agrees_with_the_planner(repo: &FixtureRepo, workflow_path: &Path) -> BTreeMap
         assert_eq!(local[id]["hash"], Json::from(hash.as_str()), "{at}: `{id}`");
     }
 
-    let (script, mut env) = step_script(&workflow, "cigen_plan", "decide");
-    // A first attempt of a push, not forced: GitHub fills these from expressions.
-    for (name, value) in [
-        ("CIGEN_RUN_ATTEMPT", "1"),
-        ("CIGEN_FORCE", ""),
-        ("CIGEN_EVENT", "push"),
-    ] {
-        env.push((name.to_string(), value.to_string()));
-    }
+    let (every_hit, env) = decide_with_every_hit(&workflow, &planned);
     let always = Regex::new(r"--always '?([A-Za-z0-9_-]+)=").unwrap();
     let ci_always: BTreeSet<String> = always
-        .captures_iter(script)
+        .captures_iter(&every_hit)
         .map(|captures| captures[1].to_string())
         .collect();
     let local_always = ids(local
@@ -87,9 +81,6 @@ fn agrees_with_the_planner(repo: &FixtureRepo, workflow_path: &Path) -> BTreeMap
         .filter(|(_, job)| job["planned"] == false && job["verdict"] == "runs"));
     assert_eq!(local_always, ci_always, "{at}");
 
-    let lookup =
-        Regex::new(r"\$\{\{ steps\.lookup_[A-Za-z0-9_-]+\.outputs\.cache-hit \}\}").unwrap();
-    let every_hit = lookup.replace_all(script, "true").into_owned();
     let decided = run_step(repo.path(), (&every_hit, env));
     for id in planned.keys() {
         let ci = decided[&format!("plan_{id}")].as_str();

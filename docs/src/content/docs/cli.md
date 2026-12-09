@@ -151,6 +151,7 @@ option, a missing argument) isn't JSON: it exits 2 with the usage error on stder
 | `invalid_module`             | A module whose parameters, project files or place in `modules:` are wrong                                                                                                                |
 | `module_placement`           | A `- modules:` step that can't place its modules                                                                                                                                         |
 | `reusable_caller`            | A job that calls a reusable workflow and has a key only a job with steps can have                                                                                                        |
+| `unknown_github_job_key`     | A key in a job's `github:` block that GitHub doesn't allow on a job with steps, so GitHub would refuse the workflow                                                                      |
 | `workflow_too_large`         | A generated GitHub workflow file over the 512,000 bytes GitHub runs                                                                                                                      |
 | `misplaced_always_run`       | `always_run` on a step, or on a job with no `inputs`, where it can't change anything                                                                                                     |
 | `invalid_flag`               | A commit flag or `run_if_flag` that isn't valid (two flags with one `subject`, `run_if_flag: []`), or flags on GitHub Actions                                                            |
@@ -743,7 +744,9 @@ all jobs"), `--force true` and `--event schedule` run every job.
 | `--force <value>`                       | `true` runs every job.                                                                                                  |
 | `--event <name>`                        | `github.event_name`: `schedule` runs every job.                                                                         |
 | `--store-url <url>`                     | Look the jobs up in a pass-record store, in place of `--hit`: an HTTP store's base URL, or `s3://<bucket>/<prefix>`.    |
-| `--hash <name>=<hash>`                  | A job's hash (its `hash_<name>` output), for `--store-url`.                                                             |
+| `--hash <name>=<hash>`                  | A job's hash (its `hash_<name>` output), for `--store-url` or `--queue-passes`.                                         |
+| `--queue-passes <file>`                 | The passes a merge group handed on (unreleased, on main): see below.                                                    |
+| `--queue-run <id>`                      | The merge group run the `--queue-passes` file came from, named in the reasons.                                          |
 | `--generation <n>`                      | The key generation, for `--store-url`. Default `0`.                                                                     |
 | `--s3-region <region>`                  | The bucket's region (`auto` for Cloudflare R2), for an `s3://` store. Required there.                                   |
 | `--s3-endpoint <url>`                   | The S3 API's base URL, for an `s3://` store; AWS's regional endpoint when left out.                                     |
@@ -756,6 +759,15 @@ repository by `GITHUB_REPOSITORY_ID`, and the store answers with the repository'
 job skips only on a pass the store found for its exact key. Everything else runs every job, with a warning: no token and
 no repository id, a failed token request, a store that's down, slow or answers with anything but the protocol's 2xx JSON
 for the keys asked about. Naming a job twice in `--hash` or `--hit` is an error.
+
+With `--queue-passes` (unreleased, on main), on a `push` the plan also skips a job whose line in the file, `<job>
+<hash>`, holds exactly its `--hash`, and writes `queued_<name>=true` for it so the gate records `main`'s pass. A missing
+file counts nothing; a file that isn't such lines counts nothing, with a warning. Any other event ignores the file. The
+generated planner gives it the file the merge group that tested the pushed commit uploaded, found with
+`cigen plan --github-queue-run`: that mode reads `GITHUB_API_URL`, `GITHUB_REPOSITORY`, `GITHUB_REPOSITORY_ID`,
+`GITHUB_SHA`, `GITHUB_WORKFLOW_REF` and a token in `CIGEN_GITHUB_TOKEN`, and writes `run_id` and `artifact` to
+`$GITHUB_OUTPUT` for the newest successful merge group run of that commit, workflow file and repository, or nothing
+(with a warning when it couldn't tell). See [`main` after the queue](/docs/skipping/#main-after-the-queue).
 
 With an `s3://` store it asks the bucket for each job's object, 8 at a time, under the same deadlines, signed with the
 key in `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` (no token). A pass is the object at

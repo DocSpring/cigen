@@ -1163,6 +1163,10 @@ What the code does today, checked against the code in December 2026. Where cigen
       so does every job that needs one, directly or through other jobs (`NeedAlwaysRuns`); the planner never plans
       them, and names the caller in the reason. A caller whose `if` decides itself (`failure()`, `always()`) keeps it
       as written, and its needs keep their skip.
+    - A job with steps may have in `github:` only the job keys GitHub's workflow syntax reference lists for one
+      (`STEPS_JOB_KEYS` in `src/schema/github_job.rs`); any other is `unknown_github_job_key` (#536), since GitHub
+      would refuse the whole file. A cigen key there (`checkout`, `inputs`, `image` and the rest) is told to move out,
+      and `with` or `secrets` that only a reusable-workflow caller takes (`tests/github_job_keys.rs`).
     - A container job's `github: { container }` keys other than `image` are merged into the container `image:` gives
       (`job/container.rs`), with or without a `runs-on` of the job's own; a different `image` there is a config error.
     - GitHub's step groups (`parallel:`, `wait:`, `wait-all:`, `cancel:`) pass through, and `background` is a step key.
@@ -1433,7 +1437,21 @@ What the code does today, checked against the code in December 2026. Where cigen
   scheduled run runs every job; a manual run skips unless `cigen_force` is set; a changed input runs its jobs under
   changed triggers; bad triggers are `invalid_triggers` errors; the gate warning.
 - `tests/merge_queue.rs`: the same under a merge queue: the default `on:` runs on `merge_group`, a merge group skips on
-  `main`'s passes, and a job the pull request changed runs on the pull request, in the queue and on `main`.
+  `main`'s passes, and with the in-job flow a job the pull request changed runs on the pull request, in the queue and
+  on `main`.
+- `tests/main_after_queue.rs`, `tests/main_after_queue_fails_open.rs` and `tests/main_after_queue_events.rs`: "main
+  after the queue" with the planner, in
+  mockci's fake of the Actions API. `main` skips and records the jobs its merge group passed with the same hash (after
+  "Re-run failed jobs" too, from the second attempt's file), under the workflow's own `permissions`; another commit or
+  hash runs; a user upload that takes the gate's artifact name fails the merge group's gate; other branches never look.
+  Every doubt runs the jobs: an API error or 403, an answer that isn't JSON or a list of runs, an API that stalls past
+  the deadline, more than one page, a run in progress, a missing or expired artifact, a file that isn't `<job> <hash>`
+  lines. Another repository's run, or one whose head is a fork's, never counts. A job that reads the event or the ref
+  (a step only on `push`, by `if:`, ref, `$GITHUB_EVENT_NAME` or `$GITHUB_WORKFLOW_REF`), or needs a job that does,
+  runs on `main` and its push-only step with it, while the jobs beside it skip; an event read in the workflow's `env`
+  runs every job. A module's own cache-save condition, including kache's write environment and the default-branch
+  `format()` form, doesn't leave its job out (a `node` job skips on `main`); the same test in a user's step or the
+  job's own `github:` does.
 - `tests/circleci_run_when.rs`: a CircleCI workflow's `run_when` decides whether it runs in mockci, which evaluates a
   workflow's `when` with CircleCI's logic statements.
 - `tests/circleci_skip_scenarios.rs`: end-to-end skip tests on CircleCI, through mockci's CircleCI mode: an unchanged
@@ -2006,7 +2024,8 @@ What the code does today, checked against the code in December 2026. Where cigen
    a local action after such a write is unhashable; it misses a built name), a change to `PATH` or a
    `$GITHUB_PATH` line that may name a project directory (only runner directories and absolute paths under a system or
    home directory may join it, read with `.` and `//` dropped, never a `work` under a home directory or a `_work`,
-   `strict/path_var.rs`; `PATH=tools:$PATH`, `printf -v PATH`), `::add-path::` and `::set-env::`, a change to a
+   `strict/path_var.rs`; `PATH=tools:$PATH`, `printf -v PATH`), `::add-path::` and `::set-env::` in any letter case
+   and `ACTIONS_ALLOW_UNSECURE_COMMANDS` in an `env:` or `$GITHUB_ENV` (#532, `steps/shells.rs`), a change to a
    variable the runner sets (`GITHUB_WORKSPACE`, `RUNNER_TEMP`, GitHub's output files), a variable that makes a program
    run another one or load files set to anything but a program by name or a path outside the checkout, or named without
    a value (`strict/wrappers.rs`: programs such as `RUSTC_WRAPPER`, `CC_<target>`, `CARGO_TARGET_<triple>_RUNNER`,
@@ -2113,11 +2132,11 @@ What the code does today, checked against the code in December 2026. Where cigen
    word), for tar, bsdtar, cp, mv, ln, install, rsync and unzip (`carried/targets.rs`). Other programs keep
    the wider reading (`carried::path_text`): a short option's text from its first `/`, `~` or `$`. A step word that
    reaches a symbolic link in the checkout leading out of it (`tools/x.log -> /etc/apt/apt.conf.d/99x`, or a directory
-   link on the way) makes the job always run (`steps/text.rs`, `link_out_of`). An extraction that keeps its members'
-   absolute or `..` paths (tar's and bsdtar's `-P`, `--absolute-names`, `--insecure`, unzip's `-:`, 7-Zip's `-spf`)
-   writes wherever they say, so it's refused wherever it points (`writers/options/members.rs`). A cluster is read up to
-   its first letter that takes a value, which differs by tar: GNU tar's `-s` takes none (`gtar -xsPf` keeps `-P`),
-   bsdtar's takes a pattern, and plain `tar` stops only at letters that take one in both. Other extractors aren't
+   link on the way) makes the job always run (`steps/links_out.rs`, `link_out_of`). An extraction that keeps its
+   members' absolute or `..` paths (tar's and bsdtar's `-P`, `--absolute-names`, `--insecure`, unzip's `-:`, 7-Zip's
+   `-spf`) writes wherever they say, so it's refused wherever it points (`writers/options/members.rs`). A cluster is
+   read up to its first letter that takes a value, which differs by tar: GNU tar's `-s` takes none (`gtar -xsPf` keeps
+   `-P`), bsdtar's takes a pattern, and plain `tar` stops only at letters that take one in both. Other extractors aren't
    checked (known problem 59). A script run from a temporary directory as the command, or as the first word after a
    shell or interpreter's options (`sh /tmp/d/x`, `python3 $RUNNER_TEMP/x.py`, `bash --rcfile=/tmp/r`), is refused in
    any step (`RunsTemporary`, `carried::runs_temporary`). After an `actions/cache`, `actions/cache/restore` or
@@ -2266,10 +2285,15 @@ What the code does today, checked against the code in December 2026. Where cigen
 24. Resolved (PR #53): `tests/docs_examples.rs` read the case studies (PR #40) and the compare pages (PR #55), but
     cigen's own `test` job didn't have them as inputs, so a commit that broke one of their configs alone would have
     skipped the test that checks it. The test now checks that every file it reads is an input of that job.
-25. Under a GitHub merge queue, a job whose inputs a pull request changed runs three times: on the pull request, in the
-    merge group (whose `gh-readonly-queue/...` branch can't read the pull request's cache scope), and on `main` after
-    the merge (which can't read the merge group's). Never a false skip, but the queue and `main` repeat work. Reusing
-    the merge group's result on `main` is in DIRECTION.md ("Merge queues").
+25. Resolved (PR #482) for `skip: planner`: under a GitHub merge queue, a job whose inputs a pull request changed ran
+    three times: on the pull request, in the merge group (whose `gh-readonly-queue/...` branch can't read the pull
+    request's cache scope), and on `main` after the merge (which can't read the merge group's). The merge group's gate
+    now uploads `cigen-passes-<attempt>`, a `<job> <hash>` line for each job it records, and `main`'s planner finds that
+    run through the Actions API (`cigen plan --github-queue-run`), skips each job whose line holds exactly its planned
+    hash, and records it. Every doubt fails open, and only a job that reads nothing of the `github` context or the
+    `GITHUB_*` variables but what every event shares (an allow-list), as its workflow's `env` and every job it needs
+    don't either, is handed on: any other runs on `main`. The in-job flow still runs such a job on `main`; the queue still runs
+    it after the pull request (DIRECTION.md, "Merge queues").
 26. Resolved (PR #92): the CircleCI provider dropped every key of a job's `circleci:` block except `resource_class`,
     `parallelism` and `type`, without a warning, so `circleci: { environment: … }` vanished.
 27. Resolved (PR #87): the GitHub skip flow recorded a pass under any trigger. Its marker was saved by
@@ -2551,6 +2575,17 @@ What the code does today, checked against the code in December 2026. Where cigen
     left-out submodule, which counts its pin (`real_path::tracked`; `tests/sparse_link_shapes.rs`), and a path through
     such a link that a reader names as written is `Unreadable` (`tree/through.rs`), so the job runs rather than skip
     without the file.
+
+62. **`main` after the queue can't see every read of the event or ref.** A job is handed on only when its config, its
+    workflow's `env` and `defaults` and every job it needs read nothing of the `github` context but what every event
+    shares, nor the checked-out branch through the git commands and files that name it (PR #482). It doesn't see:
+    git through a shell variable, function or alias; `git log --format=%(decorate)`; the branch file read by a path the
+    shell builds (`"$(git rev-parse --git-dir)/HEAD"`); a tool that reads the branch itself (`setuptools-scm`,
+    `gh pr view`); an action, a script file or a Makefile the job runs; a git command naming a branch that only one
+    event's checkout fetched (`origin/main`). Such a job, if it does work only on `push`, skips on `main` on its merge
+    group's pass, and that work never runs for the hash. A step-level `if:` in the config, or any mention of the
+    variable or a counted git command in the job's config, puts the job back on `main` (skipping.md, "`main` after
+    the queue").
 
 ## Next
 

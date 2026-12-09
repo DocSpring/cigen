@@ -97,7 +97,7 @@ fn circleci_starts_each_server_with_the_flags() {
         command(all, "redis"),
         ["redis-server", "--save", "", "--appendonly", "no"]
     );
-    // GitHub's services take no command.
+    // On GitHub the settings change in the health check, not the command (#541).
     let github = services(all, "").unwrap().expand("github").unwrap();
     assert!(github.services.values().all(|s| s.command.is_empty()));
 }

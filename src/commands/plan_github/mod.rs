@@ -19,6 +19,7 @@ mod linux_only;
 mod lookups;
 mod outputs;
 mod pairs;
+mod queue;
 pub(crate) mod store;
 
 use super::hash::{ToHash, job_hashes};
@@ -46,6 +47,24 @@ pub struct GithubPlanArgs {
     #[arg(long = "github-decide")]
     pub github_decide: bool,
 
+    /// Write `run_id` and `artifact` to $GITHUB_OUTPUT for the merge group run that tested this
+    /// commit and may stand for it, if there is one (nothing otherwise): its token comes from
+    /// `CIGEN_GITHUB_TOKEN`
+    #[arg(
+        long = "github-queue-run",
+        conflicts_with_all = ["github_hashes", "github_decide"]
+    )]
+    pub github_queue_run: bool,
+
+    /// With `--github-decide` on a push: the merge group's passes file (`<job> <hash>` lines). A
+    /// job whose line holds the hash given with `--hash` skips; a missing file is no passes
+    #[arg(long = "queue-passes", value_name = "FILE", requires = "github_decide")]
+    pub queue_passes: Option<std::path::PathBuf>,
+
+    /// The run the passes file came from, for the plan's reasons
+    #[arg(long = "queue-run", default_value = "", requires = "queue_passes")]
+    pub queue_run: String,
+
     /// A planned job: `<generated name>:<config id>`, then `=<modules digest>` if its hash step
     /// passes one. `--github-decide` needs only the name.
     #[arg(long = "github-job", value_name = "NAME[:ID][=DIGEST]")]
@@ -70,8 +89,8 @@ pub struct GithubPlanArgs {
     #[command(flatten)]
     pub s3: super::store_env::S3Args,
 
-    /// A planned job's hash, `<name>=<hash>`, for `--store-url`
-    #[arg(long = "hash", value_name = "NAME=HASH", requires = "store_url")]
+    /// A planned job's hash, `<name>=<hash>`, for `--store-url` or `--queue-passes`
+    #[arg(long = "hash", value_name = "NAME=HASH")]
     pub store_hashes: Vec<String>,
 
     /// The key generation (`pass_store.generation`), for `--store-url`
@@ -117,7 +136,7 @@ pub struct GithubPlanArgs {
 
 impl GithubPlanArgs {
     pub fn requested(&self) -> bool {
-        self.github_hashes || self.github_decide
+        self.github_hashes || self.github_decide || self.github_queue_run
     }
 
     /// A flag given that only `--github-hashes` or `--github-decide` reads, if there is one.
@@ -130,6 +149,7 @@ impl GithubPlanArgs {
             (!self.needs.is_empty(), "--needs"),
             (!self.after.is_empty(), "--after"),
             (!self.restores.is_empty(), "--restores"),
+            (self.queue_passes.is_some(), "--queue-passes"),
             (self.run_attempt != "1", "--run-attempt"),
             (!self.force.is_empty(), "--force"),
             (!self.event.is_empty(), "--event"),
@@ -147,16 +167,29 @@ pub fn run(
 ) -> Result<()> {
     if args.github_hashes {
         write_outputs(&hashes(args, runs_on, base_dir, config)?)
+    } else if args.github_queue_run {
+        write_outputs(&queue::outputs())
     } else {
-        let plan = decide(&lookups(args)?);
+        let lookups = lookups(args)?;
+        let plan = decide(&lookups);
         summarize(&plan);
-        let outputs: Vec<(String, String)> = plan
+        let mut outputs: Vec<(String, String)> = plan
             .iter()
             .map(|(job, decision)| {
                 let value = if decision.skip { "skip" } else { "run" };
                 (format!("plan_{job}"), value.to_string())
             })
             .collect();
+        // The gate records `main`'s pass for each job that skips on the merge group's alone.
+        outputs.extend(
+            plan.iter()
+                .filter(|(job, decision)| {
+                    decision.skip
+                        && lookups.queued.contains_key(*job)
+                        && lookups.planned.get(*job).map(String::as_str) != Some("true")
+                })
+                .map(|(job, _)| (format!("queued_{job}"), "true".to_string())),
+        );
         write_outputs(&outputs)
     }
 }
