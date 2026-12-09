@@ -27,6 +27,7 @@
 //!   files it contributes (see `crate::modules`).
 
 mod canonical;
+mod commands;
 pub mod families;
 mod images;
 mod named;
@@ -40,11 +41,11 @@ pub mod vouched;
 use crate::schema::{CigenConfig, Job};
 use anyhow::{Context, Result, bail};
 pub use canonical::canonical_json;
+use commands::commands_used;
 pub use packages::PACKAGE_FILES;
 use packages::package_manager;
 use paths::words;
-pub(crate) use paths::{project_path, refusal_hint};
-use serde_json::Value;
+pub(crate) use paths::{after_vouched, project_path, refusal_hint};
 use std::collections::BTreeSet;
 use std::path::Path;
 pub use steps::Vouched;
@@ -261,40 +262,6 @@ pub fn resolves_action_refs(config: &CigenConfig, job_id: &str, project_root: &P
         .and_then(|commands| named_in_steps(config, job, &commands, project_root, submodules?))
         .ok()
         .is_none_or(|named| !named.actions.is_empty())
-}
-
-/// Commands the job's steps use, directly or through other commands. A step uses a command by
-/// naming it, as a string (`- setup_db`) or a key (`- setup_db: {…}`); any string or key that
-/// matches a command's name counts, wherever it is in the steps.
-fn commands_used(config: &CigenConfig, job: &Job) -> Result<BTreeSet<String>> {
-    let mut used = BTreeSet::new();
-    let mut pending = vec![serde_json::to_value(&job.steps)?];
-    while let Some(value) = pending.pop() {
-        let mut words = BTreeSet::new();
-        strings_and_keys(&value, &mut words);
-        for word in words {
-            if config.commands.contains_key(&word) && used.insert(word.clone()) {
-                pending.push(serde_json::to_value(&config.commands[&word].steps)?);
-            }
-        }
-    }
-    Ok(used)
-}
-
-fn strings_and_keys(value: &Value, out: &mut BTreeSet<String>) {
-    match value {
-        Value::String(text) => {
-            out.insert(text.clone());
-        }
-        Value::Array(items) => items.iter().for_each(|item| strings_and_keys(item, out)),
-        Value::Object(map) => {
-            for (key, item) in map {
-                out.insert(key.clone());
-                strings_and_keys(item, out);
-            }
-        }
-        _ => {}
-    }
 }
 
 #[cfg(test)]

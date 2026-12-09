@@ -275,12 +275,23 @@ impl Why {
     }
 }
 
-/// The hint for an entry `strict_moves` gave (`<reason> (`<line>`)`), when a reason of the
-/// grammar's starts it: the longest, as one reason's text can start another's.
-pub(crate) fn refusal_hint(entry: &str) -> Option<&'static str> {
+/// The grammar's reason that starts an entry `strict_moves` gave (`<reason> (`<line>`)`), if
+/// any: the longest, as one reason's text can start another's.
+fn refused(entry: &str) -> Option<Why> {
     Why::ALL
         .iter()
         .filter(|why| entry.starts_with(&format!("{} (`", why.text())))
         .max_by_key(|why| why.text().len())
-        .map(|why| why.hint())
+        .copied()
+}
+
+/// The hint for an entry `strict_moves` gave, when a reason of the grammar's starts it.
+pub(crate) fn refusal_hint(entry: &str) -> Option<&'static str> {
+    refused(entry).map(Why::hint)
+}
+
+/// Whether an entry `strict_moves` gave is a step after a vouched one, whose hint says to vouch.
+pub(crate) fn after_vouched(entry: &str) -> bool {
+    let after = [Why::AfterVouched, Why::AfterVouchedEnv];
+    refused(entry).is_some_and(|why| after.contains(&why))
 }

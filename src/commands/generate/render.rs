@@ -93,6 +93,15 @@ pub(super) fn render(
     say(format!("Loading config from: {}", located.shown.display()));
     let config = cigen::config::load_for(&config_path, &root)?;
     say(format!("Parsed config with {} job(s)", config.jobs.len()));
+    let vouched = cigen::inputs::vouched::skipping(&config);
+    if !vouched.is_empty() {
+        let jobs: Vec<String> = vouched.iter().map(|job| format!("`{job}`")).collect();
+        say(format!(
+            "Note: {} skip only on a vouch (`vouch:` on a step cigen can't read all of); `cigen validate` says \
+             what each vouch overrides",
+            jobs.join(", ")
+        ));
+    }
     for warning in cigen::untrusted_checkout::warnings(&config) {
         cigen::report::warn(
             UNTRUSTED_CHECKOUT,

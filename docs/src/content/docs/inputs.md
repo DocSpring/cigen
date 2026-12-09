@@ -756,18 +756,28 @@ every command you know, and list any project file it reaches without naming it i
   part), and each word of it that is a glob of project paths (`tools/*.sh`) hashes the files it matches.
 - A vouch covers only its own step's refusal. A step that may change directory (a `cd`, `pushd`, `eval`, `source` or a
   command word built from a variable) still makes the job run: use `working-directory:` instead.
+- A vouched step that may write settings a later step reads without naming them still makes the job run: one whose text
+  has `git config`, `.git/`, `core.hooksPath`, `GIT_CONFIG`, `.gitconfig`, `npm config`, `yarn config`, `bundle config`,
+  `pip config`, `.npmrc`, `.yarnrc`, `.bundle/`, `.cargo/`, `.config/`, `.docker/`, `.ssh/`, `.netrc` or the like.
+  `git config core.hooksPath tools/hooks` makes a later `git commit` run a project script. cigen matches the text
+  itself, so it may refuse a step that only mentions one: put the setting in a step of its own that cigen reads.
 - cigen didn't see what the rest of a vouched step it couldn't read wrote, so the steps after it are read as if it may
   have written any path outside the project: a later command that runs or reads one, other than to print it
   (`make -f /tmp/rules.mk`, `LD_PRELOAD=/usr/lib/libjemalloc.so bin/rake`), makes the job run. A vouched step that
-  names `$GITHUB_ENV`, `$GITHUB_PATH`, `$BASH_ENV` or a workflow command may change what every later step runs, so
-  every later step makes the job run. Vouch for those steps too if you know they're safe. A vouched step in a
-  [command](/docs/steps-and-commands/) counts before every step of the jobs that use it.
+  names `$GITHUB_ENV`, `$GITHUB_PATH`, `$BASH_ENV` or a workflow command (`::add-path::`, `::set-env::`) may change
+  what every later step runs, so every later step makes the job run. Vouch for those steps too if you know they're
+  safe. This fires only on those names written in the step's own text: a step that reaches them indirectly
+  (`${!name}`, `env | grep`, a workflow command built by `printf`, Python's `os.environ`) gets past it, and the vouch is
+  your word that it doesn't. A vouched step in a [command](/docs/steps-and-commands/) counts before every step of the
+  job that uses it, its own and every command's, whatever their order.
 - Only a `run:` step may hold `vouch`, next to `run:` (not inside its mapping). On a `uses:` step, a step that calls a
-  command, a cache step or a `- modules:` step it's an error, and so is a reason that's empty or isn't text. The key
-  never reaches the generated workflow.
+  command, a cache step or a `- modules:` step it's an error, as is a `vouch` anywhere inside a step (a `uses:` step's
+  `with:`, an `env:`), a misspelt key such as `vouches:`, and a reason that's empty or isn't text. The key never
+  reaches the generated workflow.
 
 `cigen validate` warns about each vouched step (code `vouched_step`), with its reason and what the vouch overrode, or
-that it overrides nothing; `--strict` doesn't fail on this warning alone.
+that it overrides nothing; `--strict` doesn't fail on this warning alone. `cigen generate` names the jobs that skip
+only on a vouch.
 [`cigen explain <job>`](/docs/cli/#cigen-explain) lists the job's vouched steps, and
 [`cigen replay`](/docs/cli/#cigen-replay) counts them in its summary.
 

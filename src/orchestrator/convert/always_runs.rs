@@ -57,10 +57,10 @@ pub(super) fn why(unplaced: &[String], provider: &str) -> String {
             None => groups.push((advice, vec![entry])),
         }
     }
-    let grammar = groups
-        .iter()
-        .flat_map(|(_, entries)| entries)
-        .any(|entry| crate::inputs::refusal_hint(entry).is_some());
+    // A step after a vouched one has its own hint to vouch for it.
+    let grammar = groups.iter().flat_map(|(_, entries)| entries).any(|entry| {
+        crate::inputs::refusal_hint(entry).is_some() && !crate::inputs::after_vouched(entry)
+    });
     for (advice, entries) in groups {
         why.push(format!(
             "its steps hold {}, so cigen can't tell which scripts they run. {advice}",

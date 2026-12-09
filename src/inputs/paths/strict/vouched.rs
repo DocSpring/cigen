@@ -7,15 +7,19 @@
 //! a workflow command), every later step is refused (`Carried::unknown_env`): cigen can't tell
 //! what runs in them. Each later step can be vouched for in turn.
 
+mod settings;
+
 use super::Parser;
 use super::lex::{Redirect, Word};
 use super::why::Why;
+pub(in crate::inputs) use settings::writes_settings;
 
 /// Whether the text of a step may change what later steps run through their environment.
 pub(in crate::inputs) fn changes_later_steps(text: &str) -> bool {
-    super::env_files::mentions(text)
-        || text.contains("::add-path::")
-        || text.contains("::set-env::")
+    // `::set-env name=X::v` carries its parameters before the closing `::`, and GitHub matches
+    // a command's name in any case.
+    let lower = text.to_lowercase();
+    super::env_files::mentions(text) || lower.contains("::add-path") || lower.contains("::set-env")
 }
 
 impl Parser<'_> {

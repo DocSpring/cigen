@@ -18,8 +18,11 @@ impl Walk<'_> {
                 }
             }
             Value::Object(map) => {
+                // Only a step's own mapping vouches for it (`enter_vouched`), never one inside.
                 let outer = self.enter_vouched(map);
+                self.depth += 1;
                 let read = self.object(map, starts);
+                self.depth -= 1;
                 if let Some(outer) = outer {
                     self.vouch = outer;
                 }
@@ -67,7 +70,7 @@ impl Walk<'_> {
         for (key, item) in map {
             match (key.as_str(), item) {
                 ("name", _) => {}
-                ("vouch", _) if map.contains_key("run") => {}
+                ("vouch", _) if self.depth == 1 && map.contains_key("run") => {}
                 // A script: only these run in the step's shell, where a move matters.
                 ("run" | "command", Value::String(script)) => self.text(script, &starts, true),
                 _ => self.value(item, &starts)?,

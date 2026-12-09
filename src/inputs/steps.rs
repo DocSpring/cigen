@@ -76,6 +76,12 @@ pub(super) struct Walk<'a> {
     /// A vouched step in a command that cigen couldn't read, and whether it named a file that
     /// sets later steps' environment (`vouch`).
     command_unread: Option<bool>,
+    /// Whether the steps are being read a second time, after a command's unread vouched step:
+    /// what a vouch turns into notes was noted the first time.
+    rereading: bool,
+    /// How deep in a step's mappings the walk is: 0 between steps. Only a step's own mapping
+    /// may vouch for it.
+    depth: usize,
     /// Variables in `env:` blocks a module of the job resolved and hashes what they name
     /// (`crate::modules::resolved_env`), each with its value trimmed: accepted as set there.
     resolved_env: Vec<(String, String)>,
@@ -107,6 +113,8 @@ impl<'a> Walk<'a> {
             vouch: None,
             command: None,
             command_unread: None,
+            rereading: false,
+            depth: 0,
             resolved_env: Vec::new(),
         }
     }
@@ -233,30 +241,51 @@ impl<'a> Walk<'a> {
         for name in commands {
             calls.push(serde_json::to_value(&config.commands[name].steps)?);
         }
-        for name in commands {
-            let command = &config.commands[name];
-            self.parameters = parameters::values(name, command, &calls);
-            self.command = Some(name.clone());
-            self.value(&serde_json::to_value(&command.steps)?, &starts)?;
-            self.parameters.clear();
-            // A parameter's default fills `<< parameters.x >>` when a call leaves it out, so
-            // it's read like any other step string (a call's own values are in its step).
-            for parameter in command.parameters.values() {
-                if let Some(default) = &parameter.default {
-                    self.value(&serde_json::to_value(default)?, &starts)?;
-                }
-            }
-            self.command = None;
-        }
-        // A command's vouched step cigen couldn't read may run before any of the job's own
-        // steps, which were read without knowing it: read them again as steps after it.
+        self.commands(config, commands, &calls, &starts)?;
+        // Commands are read in name order, after the job's own steps, not in the order the job
+        // runs them, so a command's vouched step cigen couldn't read may run before steps read
+        // without knowing it. Read every step again, the job's own and every command's, as
+        // steps after it.
         if let Some(env) = self.command_unread {
             *self.outside_written.borrow_mut() = super::paths::Carried {
                 unknown: true,
                 unknown_env: env,
                 ..Default::default()
             };
+            self.rereading = true;
             self.value(&calls[0], &starts)?;
+            self.commands(config, commands, &calls, &starts)?;
+            self.rereading = false;
+        }
+        Ok(())
+    }
+
+    /// The steps of each of `commands`, and their parameters' defaults. `calls` is every step
+    /// that may call one, for the values its parameters may take.
+    fn commands(
+        &mut self,
+        config: &CigenConfig,
+        commands: &BTreeSet<String>,
+        calls: &[serde_json::Value],
+        starts: &Starts,
+    ) -> Result<()> {
+        for name in commands {
+            let command = &config.commands[name];
+            self.parameters = parameters::values(name, command, calls);
+            self.command = Some(name.clone());
+            self.value(&serde_json::to_value(&command.steps)?, starts)?;
+            self.parameters.clear();
+            // A parameter's default fills `<< parameters.x >>` when a call leaves it out, so
+            // it's read like any other step string (a call's own values are in its step). It's
+            // never a step of its own, so a `vouch` in it counts for nothing.
+            self.depth += 1;
+            for parameter in command.parameters.values() {
+                if let Some(default) = &parameter.default {
+                    self.value(&serde_json::to_value(default)?, starts)?;
+                }
+            }
+            self.depth -= 1;
+            self.command = None;
         }
         Ok(())
     }

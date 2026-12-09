@@ -40,10 +40,10 @@ use super::moves::{
 };
 use lex::{Kind, Token};
 
-pub(crate) use hints::refusal_hint;
+pub(crate) use hints::{after_vouched, refusal_hint};
 pub(in crate::inputs) use lex::numbers_replaced;
 pub(in crate::inputs) use restored::restored_prefix;
-pub(in crate::inputs) use vouched::changes_later_steps;
+pub(in crate::inputs) use vouched::{changes_later_steps, writes_settings};
 pub(in crate::inputs) use wrappers::exported_safe as wrapper_safe;
 
 /// What the steps read so far left for the ones after them: the names of files they wrote

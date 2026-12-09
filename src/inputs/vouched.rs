@@ -19,6 +19,20 @@ pub fn warnings(config: &CigenConfig) -> Vec<String> {
     out
 }
 
+/// The jobs that may skip only because a vouch turned a refusal into a note, in job order:
+/// `generate` names them, so a vouch is never silent there either.
+pub fn skipping(config: &CigenConfig) -> Vec<String> {
+    (config.jobs.keys())
+        .filter(|job_id| {
+            let entries = super::vouched_steps(config, job_id).unwrap_or_default();
+            !entries.is_empty()
+                && entries.iter().all(|entry| entry.kept.is_empty())
+                && entries.iter().any(|entry| !entry.refused.is_empty())
+        })
+        .cloned()
+        .collect()
+}
+
 /// What the vouch for `entry` in `job_id` did.
 pub fn message(job_id: &str, entry: &Vouched) -> String {
     let head = format!(
@@ -38,7 +52,8 @@ pub fn message(job_id: &str, entry: &Vouched) -> String {
     if !kept.is_empty() {
         parts.push(format!(
             "the vouch can't cover {}, so the job still always runs: use `working-directory:` instead of \
-             a `cd`, or move the commands into a script file the step names",
+             a `cd`, write settings in a step of their own that cigen reads, or move the commands into a \
+             script file the step names",
             kept.join("; ")
         ));
     }
