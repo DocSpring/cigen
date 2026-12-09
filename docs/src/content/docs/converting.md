@@ -6,7 +6,7 @@ description:
 ---
 
 This page is the reference for converting a repository's existing GitHub Actions workflows to cigen: what each part of a
-hand-written workflow becomes. [Set up](/docs/setup/) is the order to do it in. Everything here works in cigen 0.3.0.
+hand-written workflow becomes. [Set up](/docs/setup/) is the order to do it in. Everything here works in cigen 0.4.0.
 
 ## An example
 
