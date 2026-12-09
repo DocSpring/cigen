@@ -1,14 +1,14 @@
-//! #555: a job that lists `toolchains` hashes only the part of `mise.toml`, `.mise.toml` and
-//! `.tool-versions` its tools use. A Rust job reran when `mise.toml` pinned a newer shellcheck;
-//! now it reruns when the Rust pin, a tool its steps run, or anything but `[tools]` changes.
+//! #555: a job that lists `toolchains` drops from `mise.toml`, `.mise.toml` and
+//! `.tool-versions` only the pins of other families' core toolchains. A Rust job reran when
+//! `mise.toml` pinned a newer Node; now it reruns on any other pin (a package, a tool it may run
+//! under another name) and on anything but `[tools]`, and a job that runs mise keeps them all.
 
 mod support;
 
 use support::fixture_repo::FixtureRepo;
 
-const MISE: &str =
-    "[tools]\nrust = \"1.80\"\nshellcheck = \"0.10\"\n\n[env]\nRUSTFLAGS = \"-D warnings\"\n";
-const TOOL_VERSIONS: &str = "rust 1.80.0\nshellcheck 0.10.0\n";
+const MISE: &str = "[tools]\nrust = \"1.80\"\nnode = \"22.11\"\n\"asdf:asdf-community/asdf-python\" = \"3.12\"\nshellcheck = \"0.10\"\nripgrep = \"14.1\"\n\"npm:prettier\" = \"3.3\"\n\n[env]\nRUSTFLAGS = \"-D warnings\"\n";
+const TOOL_VERSIONS: &str = "rust 1.80.0\nnodejs 22.11.0\nshellcheck 0.10.0\n";
 
 fn project(toolchains: &str, run: &str) -> FixtureRepo {
     let repo = FixtureRepo::new();
@@ -53,14 +53,15 @@ fn moves(repo: &FixtureRepo, path: &str, from: &str, to: &str) -> bool {
 const RUST: &str = "        toolchains: [rust]\n";
 
 #[test]
-fn a_narrowed_job_ignores_another_tools_pin() {
+fn a_narrowed_job_ignores_other_families_toolchains() {
     let repo = project(RUST, "cargo test");
-    assert!(!moves(&repo, "mise.toml", "0.10", "0.11"));
+    assert!(!moves(&repo, "mise.toml", "22.11", "24.0"));
+    assert!(!moves(&repo, "mise.toml", "3.12", "3.13"), "asdf's python");
     assert!(!moves(
         &repo,
         ".tool-versions",
-        "shellcheck 0.10.0",
-        "shellcheck 0.11.0"
+        "nodejs 22.11.0",
+        "nodejs 24.0.0"
     ));
 }
 
@@ -70,37 +71,71 @@ fn a_narrowed_job_reruns_on_its_own_pins_and_the_rest_of_the_file() {
     assert!(moves(&repo, "mise.toml", "1.80", "1.81"));
     assert!(moves(&repo, "mise.toml", "-D warnings", "-D clippy::all"));
     assert!(moves(&repo, ".tool-versions", "rust 1.80.0", "rust 1.81.0"));
-    // A tool added for its toolchain counts from then on.
-    assert!(moves(
-        &repo,
-        "mise.toml",
-        "[env]",
-        "\"cargo:cargo-nextest\" = \"0.9\"\n\n[env]"
-    ));
     // Not TOML any more: the whole file counts.
     assert!(moves(&repo, "mise.toml", "[tools]", "[tools"));
+    // Its own toolchain through asdf or vfox (#568 review).
+    for spelling in [
+        "asdf:asdf-community/asdf-rust",
+        "vfox:version-fox/vfox-rust",
+    ] {
+        repo.write(
+            "mise.toml",
+            &MISE.replace("rust = ", &format!("\"{spelling}\" = ")),
+        );
+        repo.commit(spelling);
+        assert!(moves(&repo, "mise.toml", "1.80", "1.81"), "{spelling}");
+    }
 }
 
+/// No list says what a job runs: a package, or a tool run under another name (`ripgrep` as
+/// `rg`, through a Makefile), keeps its pin (#568 review).
 #[test]
-fn a_tool_the_steps_run_counts_in_a_narrowed_job() {
-    let repo = project(RUST, "cargo test && shellcheck tools/check.sh");
+fn every_pin_but_another_families_toolchain_counts() {
+    let repo = project(RUST, "cargo test");
     assert!(moves(&repo, "mise.toml", "0.10", "0.11"));
+    assert!(moves(&repo, "mise.toml", "14.1", "14.2"));
+    assert!(moves(&repo, "mise.toml", "3.3", "2.8"));
     assert!(moves(
         &repo,
         ".tool-versions",
         "shellcheck 0.10.0",
         "shellcheck 0.11.0"
     ));
+}
+
+#[test]
+fn a_family_the_steps_run_counts() {
+    let repo = project(RUST, "cargo test && node tools/check.js");
+    assert!(moves(&repo, "mise.toml", "22.11", "24.0"));
+    assert!(moves(
+        &repo,
+        ".tool-versions",
+        "nodejs 22.11.0",
+        "nodejs 24.0.0"
+    ));
+}
+
+/// mise installs every pin and runs tasks cigen doesn't read (`mise run lint`, a task file).
+#[test]
+fn a_job_that_runs_mise_keeps_every_pin() {
+    for run in ["mise run lint", "mise install && cargo test"] {
+        let repo = project(RUST, run);
+        assert!(moves(&repo, "mise.toml", "22.11", "24.0"), "{run}");
+        assert!(
+            moves(&repo, ".tool-versions", "nodejs 22.11.0", "nodejs 24.0.0"),
+            "{run}"
+        );
+    }
 }
 
 #[test]
 fn a_job_without_toolchains_hashes_the_whole_file() {
     let repo = project("", "cargo test");
-    assert!(moves(&repo, "mise.toml", "0.10", "0.11"));
+    assert!(moves(&repo, "mise.toml", "22.11", "24.0"));
     assert!(moves(
         &repo,
         ".tool-versions",
-        "shellcheck 0.10.0",
-        "shellcheck 0.11.0"
+        "nodejs 22.11.0",
+        "nodejs 24.0.0"
     ));
 }

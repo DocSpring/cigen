@@ -214,7 +214,7 @@ pub fn derive(config: &CigenConfig, job_id: &str, project_root: &Path) -> Result
         }
     }
     for pin in TOOLCHAIN_PINS.iter().chain(LOCKFILES) {
-        // A narrowed job hashes only its tools' part of a file that pins any tool (#555).
+        // A narrowed job leaves out other families' toolchains from a file that pins any tool (#555).
         if derived.narrowing.narrowed && families::SHARED_PINS.contains(pin) {
             let part = shared_pins::part(project_root, pin, &derived.narrowing, &texts)?;
             derived.config.extend(part);

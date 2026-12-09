@@ -1,32 +1,32 @@
 //! The part of a shared pin (`mise.toml`, `.mise.toml`, `.tool-versions`) a job that lists
 //! `toolchains` hashes (#555). Those files pin any tool, so every job hashed all of each, and a
-//! Rust job reran when `mise.toml` pinned a newer shellcheck. A narrowed job hashes each with
-//! only the tools it may use: those of its families, and any other tool its steps name as a
-//! word. Everything else in a mise file (`[env]`, `[tasks]`, `[settings]`) stays, since mise
-//! applies it to whatever runs. A job that doesn't narrow hashes the whole file, as before.
+//! Rust job reran when `mise.toml` pinned a newer Node. A narrowed job drops only the pins that
+//! are plainly another family's core toolchain (`node`, `nodejs`, `asdf:…/asdf-nodejs`,
+//! `aqua:nodejs/node`) when that family isn't one of the job's. Every other pin stays, since no
+//! list can say what a job runs: a package (`npm:prettier`), a tool run under another name
+//! (`ripgrep` as `rg`), one a Makefile runs. The rest of a mise file (`[env]`, `[tasks]`,
+//! `[settings]`) stays too. A job whose texts name `mise` (`mise run lint`, `mise install`,
+//! `jdx/mise-action`) keeps every pin: mise installs all of them and runs tasks cigen can't
+//! read (#568 review). A job that doesn't narrow hashes the whole file, as before.
 
-use super::families::{FAMILIES, Family};
 use super::narrow::{Narrowing, holds_word};
 use anyhow::Result;
 use std::path::Path;
 
-/// Tools mise or asdf name otherwise than a family's commands, by family.
-const TOOL_NAMES: &[(&str, &str)] = &[
-    ("golang", "go"),
-    ("gradle", "java"),
-    ("maven", "java"),
-    ("nodejs", "node"),
-    ("opentofu", "terraform"),
+/// Each family's core toolchain, by every name mise and asdf give it.
+const CORE: &[(&str, &[&str])] = &[
+    ("go", &["go", "golang"]),
+    ("java", &["java"]),
+    ("node", &["node", "nodejs"]),
+    ("php", &["php"]),
+    ("python", &["python"]),
+    ("ruby", &["ruby"]),
+    ("rust", &["rust"]),
+    ("terraform", &["terraform", "opentofu"]),
 ];
 
-/// mise backends that install a family's packages (`cargo:ripgrep`, `npm:prettier`).
-const BACKENDS: &[(&str, &str)] = &[
-    ("cargo", "rust"),
-    ("gem", "ruby"),
-    ("go", "go"),
-    ("npm", "node"),
-    ("pipx", "python"),
-];
+/// mise backends that install a tool's packages (`npm:prettier`): never a core toolchain.
+const PACKAGE_BACKENDS: &[&str] = &["cargo", "dotnet", "gem", "go", "npm", "pip", "pipx", "spm"];
 
 /// The label and canonical JSON of the part of `pin` (one of [`super::families::SHARED_PINS`])
 /// a narrowed job hashes, or None when the checkout has no such file. `texts` are the job's
@@ -41,38 +41,34 @@ pub fn part(
         return Ok(None);
     };
     let text = String::from_utf8_lossy(&bytes);
-    let kept = |tool: &str| keeps(tool, narrowing, texts);
+    let runs_mise = texts.iter().any(|(_, text)| holds_word(text, "mise"));
+    let kept =
+        |tool: &str| runs_mise || core_family(tool).is_none_or(|family| narrowing.includes(family));
     let value = if pin.ends_with(".toml") {
         mise_part(&text, kept)
     } else {
         tool_versions_part(&text, kept)
     };
-    let label = format!("{pin}: the tools the job's toolchains and steps use");
+    let label = format!("{pin}: all but other families' toolchains");
     Ok(Some((label, value.to_string())))
 }
 
-/// Whether a narrowed job hashes `tool`'s pin: one of its families', or one its steps name.
-fn keeps(tool: &str, narrowing: &Narrowing, texts: &[(String, String)]) -> bool {
+/// The family whose core toolchain `tool` pins, in any backend's spelling, or None.
+fn core_family(tool: &str) -> Option<&'static str> {
     let (backend, name) = tool.split_once(':').unwrap_or(("", tool));
-    // `ubi:koalaman/shellcheck`, `aqua:hashicorp/terraform`: the last part names the tool.
-    let name = name.rsplit('/').next().unwrap_or(name);
-    let family = (BACKENDS
-        .iter()
-        .find(|(b, _)| *b == backend)
-        .map(|(_, f)| *f))
-    .or_else(|| family_of(name).map(|family| family.name));
-    match family {
-        Some(family) => narrowing.includes(family),
-        None => texts.iter().any(|(_, text)| holds_word(text, name)),
+    if PACKAGE_BACKENDS.contains(&backend) {
+        return None;
     }
-}
-
-fn family_of(name: &str) -> Option<&'static Family> {
-    let renamed = TOOL_NAMES.iter().find(|(tool, _)| *tool == name);
-    FAMILIES.iter().find(|family| match renamed {
-        Some((_, family_name)) => family.name == *family_name,
-        None => family.name == name || family.commands.contains(&name),
-    })
+    // `asdf:asdf-community/asdf-rust`, `vfox:version-fox/vfox-nodejs`, `aqua:nodejs/node`.
+    let name = name.rsplit('/').next().unwrap_or(name);
+    let name = ["asdf-", "vfox-", "mise-"]
+        .iter()
+        .find_map(|prefix| name.strip_prefix(prefix))
+        .unwrap_or(name);
+    let name = name.to_ascii_lowercase();
+    CORE.iter()
+        .find(|(_, names)| names.contains(&name.as_str()))
+        .map(|(family, _)| *family)
 }
 
 /// A mise file as JSON with the `[tools]` entries `kept` refuses taken out; one that isn't TOML
@@ -108,6 +104,34 @@ mod tests {
 
     fn rust_only(tool: &str) -> bool {
         matches!(tool, "rust" | "cargo:cargo-nextest")
+    }
+
+    #[test]
+    fn core_toolchains_are_known_by_every_spelling() {
+        use super::core_family;
+        for tool in [
+            "node",
+            "nodejs",
+            "core:node",
+            "asdf:mise-plugins/asdf-nodejs",
+            "vfox:version-fox/vfox-nodejs",
+            "aqua:nodejs/node",
+        ] {
+            assert_eq!(core_family(tool), Some("node"), "{tool}");
+        }
+        assert_eq!(core_family("asdf:asdf-community/asdf-rust"), Some("rust"));
+        assert_eq!(core_family("golang"), Some("go"));
+        // Packages and other tools are never a core toolchain.
+        for tool in [
+            "npm:prettier",
+            "cargo:ripgrep",
+            "go:golang.org/x/tools/cmd/go",
+            "ripgrep",
+            "ubi:cli/cli",
+            "elixir",
+        ] {
+            assert_eq!(core_family(tool), None, "{tool}");
+        }
     }
 
     #[test]

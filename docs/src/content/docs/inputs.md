@@ -730,10 +730,15 @@ A job with a `toolchains` list hashes the root lockfiles and pins of:
   toolchain, never drop one, and it doesn't make up for a short list.
 
 `.tool-versions`, `mise.toml` and `.mise.toml` can pin any tool, so a job without the list hashes all of each. A job
-with it hashes each with only the tools it may use (unreleased, on main): those of its toolchains (`rust`, `node`,
-`nodejs`, a `cargo:` or `npm:` package and the like) and any other tool its steps name as a word (`shellcheck`), so a
-Rust job no longer reruns when `mise.toml` pins a newer shellcheck it never runs. The rest of a mise file (`[env]`,
-`[tasks]`, `[settings]`) still counts in full, and a mise file that isn't valid TOML counts whole. Every
+with it leaves out the pins of other families' toolchains (unreleased, on main): a Rust job no longer reruns when
+`mise.toml` pins a newer Node, whether it's spelled `node`, `nodejs`, `asdf:mise-plugins/asdf-nodejs` or
+`aqua:nodejs/node`, unless its steps run a Node command. Every other pin still counts, since cigen can't tell what runs
+it: a package (`npm:prettier`, `cargo:ripgrep`), a tool run under another name (`ripgrep` as `rg`) or by a Makefile or a
+pre-commit hook. So does the rest of a mise file (`[env]`, `[tasks]`, `[settings]`), and a mise file that isn't valid
+TOML counts whole. A job whose steps name `mise` (`mise run lint`, `mise install`, `jdx/mise-action`) keeps every pin:
+mise installs all of them and runs tasks cigen doesn't read. A job that reaches another family's toolchain some other
+way (a Makefile that runs `node`) should name that family in its list; otherwise a broken Node pin can leave it
+skipping. Every
 `package.json` and `package.json`'s `packageManager` belong to `node`: a job whose list leaves `node` out doesn't hash
 them. The list changes only the root files listed under [derived inputs](#derived-inputs): a module still hashes its
 own lockfile at its `path`, and what a job `needs` is hashed as before.
