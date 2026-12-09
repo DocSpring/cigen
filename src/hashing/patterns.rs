@@ -2,7 +2,9 @@
 
 use super::files::FileHasher;
 use super::job::{ExcludedFiles, PatternFiles, Submodule};
-use crate::pathspec::{list_derived, list_files, list_inputs, submodule_pins};
+use crate::pathspec::{
+    list_derived_with_links, list_files, list_inputs_with_links, submodule_pins,
+};
 use crate::schema::Excluding;
 use anyhow::Result;
 use sha2::{Digest, Sha256};
@@ -54,11 +56,11 @@ impl PatternHasher {
         if let Some(done) = self.done.get(&key) {
             return Ok(done.clone());
         }
-        let matched = match reach {
-            Reach::IntoSubmodules => list_inputs(base_dir, pattern)?,
-            Reach::Literal => list_derived(base_dir, pattern)?,
+        let listed = match reach {
+            Reach::IntoSubmodules => list_inputs_with_links(base_dir, pattern)?,
+            Reach::Literal => list_derived_with_links(base_dir, pattern)?,
         };
-        let result = self.digest(pattern, &matched, base_dir, files)?;
+        let result = self.digest(pattern, &listed.files, &listed.links, base_dir, files)?;
         self.done.insert(key, result.clone());
         Ok(result)
     }
@@ -78,7 +80,8 @@ impl PatternHasher {
         if excludes.is_empty() {
             return self.hash(pattern, Reach::IntoSubmodules, base_dir, files);
         }
-        let listed = list_inputs(base_dir, pattern)?;
+        let with_links = list_inputs_with_links(base_dir, pattern)?;
+        let listed = with_links.files;
         let mut matched = listed.clone();
         let mut removed = Vec::new();
         for exclude in excludes {
@@ -99,7 +102,8 @@ impl PatternHasher {
                 files: took,
             });
         }
-        let (digest, mut found) = self.digest(pattern, &matched, base_dir, files)?;
+        let (digest, mut found) =
+            self.digest(pattern, &matched, &with_links.links, base_dir, files)?;
         found.excluded = removed;
         // The excludes are hashed too, so lists that leave the same files but say different
         // things don't share a digest.
@@ -113,11 +117,14 @@ impl PatternHasher {
         Ok((aggregate.finalize().to_vec(), found))
     }
 
-    /// The digest of `matched`, the files and submodules `pattern` stands for.
+    /// The digest of `matched`, the files and submodules `pattern` stands for, and of `links`,
+    /// the links to directories whose text counts with them (#539): each path and text, after
+    /// the files, and nothing when there are none, so other patterns hash as before.
     fn digest(
         &mut self,
         pattern: &str,
         matched: &[PathBuf],
+        links: &[(String, String)],
         base_dir: &Path,
         files: &mut FileHasher,
     ) -> Result<(Vec<u8>, PatternFiles)> {
@@ -132,6 +139,13 @@ impl PatternHasher {
             aggregate.update([0u8]);
             aggregate.update(&digest);
         }
+        for (link, text) in links {
+            aggregate.update(b"link\0");
+            aggregate.update(link.as_bytes());
+            aggregate.update([0u8]);
+            aggregate.update(text.as_bytes());
+            aggregate.update([0u8]);
+        }
         if !self.pins.contains_key(base_dir) {
             self.pins
                 .insert(base_dir.to_path_buf(), submodule_pins(base_dir)?);
@@ -142,6 +156,10 @@ impl PatternHasher {
             files: Vec::new(),
             submodules: Vec::new(),
             excluded: Vec::new(),
+            links: links
+                .iter()
+                .map(|(link, text)| format!("{link} -> {text}"))
+                .collect(),
         };
         for rel in matched {
             let path = crate::pathspec::slash(rel);
