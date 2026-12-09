@@ -39,6 +39,35 @@ pub struct Rule {
     pub why: String,
     pub fix: Fix,
     pub references: Vec<String>,
+    /// Whose idea the rule is, when it came from someone outside cigen; absent for cigen's own.
+    #[serde(default)]
+    pub credit: Vec<Credit>,
+}
+
+/// Credit for a rule's idea: who, where they posted it (`https`), and a note.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Credit {
+    pub name: String,
+    pub url: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+}
+
+/// Checks a rule's `credit`: each entry has a name and an `https://` link.
+fn check_credit(file: &str, credit: &[Credit]) -> Result<()> {
+    for entry in credit {
+        if entry.name.trim().is_empty() {
+            bail!("rule {file}: a `credit` entry needs a `name`");
+        }
+        if !entry.url.starts_with("https://") || entry.url.len() == "https://".len() {
+            bail!(
+                "rule {file}: credit `{}` needs an `https://` url",
+                entry.name
+            );
+        }
+    }
+    Ok(())
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -188,6 +217,7 @@ pub fn all() -> Result<Vec<Rule>> {
                 bail!("rule {file}: a `set` edit needs a `value`, and only a `set` takes one");
             }
         }
+        check_credit(file, &rule.credit)?;
         rules.push(rule);
     }
     rules.sort_by(|a, b| a.id.cmp(&b.id));

@@ -1,6 +1,6 @@
 //! The `ruby` module end to end on GitHub Actions, in mockci: a job installs gems only when it
 //! runs, a change to a file the module contributes reruns it, it restores the gems it saved, and
-//! only a trusted trigger saves them. `tests/module_ruby_circleci.rs` covers CircleCI.
+//! only `save_branch` saves them, under a trusted trigger. `tests/module_ruby_circleci.rs` covers CircleCI.
 
 mod support;
 
@@ -141,6 +141,72 @@ fn only_a_trusted_trigger_saves_gems_on_github() {
         assert!(installed(&run), "{event:?}\n{run}");
         assert_eq!(run.job("test").ran(SAVE), saves, "{event:?}\n{run}");
     }
+}
+
+/// Pull requests count towards the repository's 10 GB cache, so on GitHub only `save_branch`
+/// saves (#493): a pull request restores `main`'s gems and saves nothing, nor does a push to
+/// another branch. `save_branch: "*"` lets every branch save, as before.
+#[test]
+fn only_save_branch_saves_gems_and_pull_requests_restore_them() {
+    let repo = files("github", "ubuntu-latest", "");
+    repo.write(
+        ".cigen/workflows/ci.yml",
+        "github:\n  on:\n    push: {}\n    pull_request: {}\n",
+    )
+    .generate();
+    let mut sim = github_simulator(&repo);
+    let first = repo.commit("initial");
+    let run = sim.run(WORKFLOW, &push(&first)).unwrap();
+    assert!(run.job("test").ran(SAVE), "main saves\n{run}");
+
+    // A pull request that changes the lockfile misses the exact key, restores main's newest gems
+    // under the prefix and saves nothing.
+    repo.write("Gemfile.lock", "GEM\n  specs:\n    rake (13.2.2)\n");
+    let changed = repo.commit("bump rake");
+    let pull_request = Event::PullRequest {
+        number: 1,
+        head: "bump".into(),
+        base: "main".into(),
+        sha: changed.clone(),
+    };
+    let run = sim.run(WORKFLOW, &pull_request).unwrap();
+    assert!(installed(&run), "{run}");
+    let log = &run.job("test").step(INSTALL).log;
+    assert!(log.contains("gems restored"), "{run}");
+    assert!(
+        !run.job("test").ran(SAVE),
+        "a pull request saves nothing\n{run}"
+    );
+    let feature = Event::Push {
+        branch: "bump".into(),
+        sha: changed.clone(),
+    };
+    let run = sim.run(WORKFLOW, &feature).unwrap();
+    assert!(installed(&run), "{run}");
+    assert!(
+        !run.job("test").ran(SAVE),
+        "another branch saves nothing\n{run}"
+    );
+
+    let repo = files("github", "ubuntu-latest", ": { save_branch: '*' }");
+    repo.write(
+        ".cigen/workflows/ci.yml",
+        "github:\n  on:\n    push: {}\n    pull_request: {}\n",
+    )
+    .generate();
+    let mut sim = github_simulator(&repo);
+    let sha = repo.commit("initial");
+    let pull_request = Event::PullRequest {
+        number: 1,
+        head: "bump".into(),
+        base: "main".into(),
+        sha,
+    };
+    let run = sim.run(WORKFLOW, &pull_request).unwrap();
+    assert!(
+        run.job("test").ran(SAVE),
+        "every branch saves with `*`\n{run}"
+    );
 }
 
 /// Bundler finds a path source's gemspecs with `{,*,*/*}.gemspec`, so `path: 'engines'` takes

@@ -64,7 +64,9 @@ impl FileHasher {
         }
         let link = match fs::symlink_metadata(absolute) {
             Ok(metadata) => metadata.file_type().is_symlink(),
-            Err(error) => return Err(unreadable::off_disk(&base, relative, absolute, error)),
+            // A link a sparse checkout left out is hashed from git, as it is on disk.
+            Err(_) if crate::tree::is_link(&base, relative)? => true,
+            Err(error) => return Err(unreadable::off_disk(absolute, error)),
         };
         if link {
             let digest = self.hash_link(&base_of(absolute, relative), absolute)?;

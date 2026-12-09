@@ -19,6 +19,7 @@ mod lookup;
 mod plan_job;
 mod restore;
 mod restore_scripts;
+mod sparse;
 
 use crate::context::Context;
 use anyhow::{Result, bail};
@@ -27,6 +28,7 @@ use cigen::plugin::protocol::JobDefinition;
 pub(crate) use force_input::declare_force_input;
 use graph::{add_need, need_planner};
 use serde_yaml::{Mapping, Value};
+pub(crate) use sparse::sparse_set;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 

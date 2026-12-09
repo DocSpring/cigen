@@ -19,6 +19,7 @@ fn script() -> String {
         components: Vec::new(),
         targets: Vec::new(),
         cache: false,
+        save_branch: crate::modules::save_branch::SaveBranch::Branch("main".to_string()),
         lockfile: "Cargo.lock".to_string(),
         overrides: None,
     }

@@ -3,10 +3,12 @@
 mod credentials;
 pub use credentials::{check_top_level, hashed_job};
 mod database_url;
+mod durability;
 mod expand;
 mod kinds;
 #[cfg(test)]
 mod tests;
+mod values;
 
 use super::{Context, Expansion, Module, ModuleSpec, Parameter};
 use anyhow::{Context as _, Result, bail};
@@ -14,6 +16,7 @@ use kinds::{KINDS, Kind};
 use serde_yaml::{Mapping, Value};
 use std::collections::BTreeMap;
 use std::path::Path;
+use values::{env_name, is_runner_label, scalar_text, service_id, version_tag};
 
 const SERVICE: &str = "a version (the official image's tag), or `{ version | image, name, env, credentials, port, variables }`";
 
@@ -44,6 +47,11 @@ pub const SPEC: ModuleSpec = ModuleSpec {
             default: "DATABASE_URL",
             meaning: "the variable the database's URL goes in, or `false` for none (Rails' parallel tests name a database per worker)",
         },
+        Parameter {
+            name: "durable",
+            default: "false",
+            meaning: "`true` keeps the servers' crash safety (a disk flush on every commit), which a CI container thrown away after the job never uses",
+        },
     ],
     readme: include_str!("README.md"),
     skill: include_str!("SKILL.md"),
@@ -73,6 +81,8 @@ struct Services {
     has_image: bool,
     /// The variable the one database's URL goes in; `None` sets none.
     database_url: Option<String>,
+    /// `durable: true`: the servers keep their defaults, flushing to disk on every commit.
+    durable: bool,
 }
 
 fn load(params: &Mapping, context: &Context) -> Result<Box<dyn Module>> {
@@ -116,6 +126,7 @@ fn load(params: &Mapping, context: &Context) -> Result<Box<dyn Module>> {
         has_image: !is_runner_label(context.image),
         database_url: database_url::database_url(params.get("database_url"), &services)
             .context("`database_url`")?,
+        durable: durability::durable(params.get("durable"))?,
         services,
     }))
 }
@@ -231,64 +242,6 @@ fn configure(kind: &'static Kind, value: &Value) -> Result<Configured> {
     })
 }
 
-/// A tag from `version`: a string, or a whole number. `16.10` as a YAML number would be read
-/// as 16.1, so a decimal must be quoted.
-fn version_tag(value: Value) -> Result<String> {
-    let tag = match &value {
-        Value::String(tag) => tag.clone(),
-        Value::Number(number) if number.is_u64() => number.to_string(),
-        Value::Number(number) => {
-            bail!("`version: {number}` must be quoted (`\"{number}\"`), or YAML may change it")
-        }
-        _ => bail!("`version` must be a tag, such as \"17\""),
-    };
-    let valid = !tag.is_empty()
-        && tag.len() <= 128
-        && tag
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'));
-    if !valid {
-        if tag.contains("${{") {
-            bail!(
-                "`version: {tag}` isn't a value cigen knows: a version may come from the job's own `matrix:` (`${{{{ matrix.postgres }}}}`), which cigen expands, not from GitHub's `strategy.matrix` or another expression (with `cigen hash --job`, pass `--matrix`)"
-            );
-        }
-        bail!("`version: {tag}` isn't an image tag; to pin a digest, set `image:` instead");
-    }
-    Ok(tag)
-}
-
-/// A job's `image` is a runner label (the default `ubuntu-latest`, `macos-15` or
-/// `depot-ubuntu-24.04`) rather than a container image when it's empty, or isn't an expression and
-/// isn't a container image as the GitHub provider reads it.
-fn is_runner_label(image: &str) -> bool {
-    let image = image.trim();
-    image.is_empty() || (!image.starts_with("${{") && !crate::schema::is_container_image(image))
-}
-
-fn service_id(name: &str) -> bool {
-    let mut chars = name.chars();
-    chars
-        .next()
-        .is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
-        && chars.all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-'))
-}
-
-fn env_name(name: &str) -> bool {
-    let mut chars = name.chars();
-    chars
-        .next()
-        .is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
-        && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
-}
-
-fn scalar_text(value: &Value) -> String {
-    serde_yaml::to_string(value)
-        .unwrap_or_default()
-        .trim_end()
-        .to_string()
-}
-
 impl Module for Services {
     fn resolved(&self) -> serde_json::Value {
         let services: serde_json::Map<String, serde_json::Value> = self
@@ -301,6 +254,7 @@ impl Module for Services {
                     "env": service.env,
                     "port": if service.default_port { "default" } else { "free" },
                     "variables": service.variables,
+                    "durable": self.durable,
                 });
                 (service.kind.name.to_string(), resolved)
             })

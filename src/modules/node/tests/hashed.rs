@@ -11,6 +11,7 @@ fn hashed_node(params: &str, dir: &TempDir) -> Box<dyn Module> {
             image: "",
             job: "test",
             hashed: true,
+            env: Vec::new(),
         },
     )
     .unwrap()

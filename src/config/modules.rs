@@ -131,6 +131,7 @@ fn check_instance(
             job: &instance.name,
             // Checking a module doesn't depend on its job's hash step.
             hashed: false,
+            env: crate::modules::job_env(config, job),
         };
         let loaded = match crate::modules::check(module, &context) {
             Ok(loaded) => loaded,

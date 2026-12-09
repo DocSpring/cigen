@@ -28,7 +28,7 @@ fn a_loop_that_writes_a_makefile_after_running_make() {
         "n=0\nwhile [ \"$n\" -lt 2 ]; do\n  cargo --version\n  mkdir -p .cargo\n  \
          printf '[build]\\nrustc-wrapper = \"tools/%s\"\\n' check.sh > .cargo/config.toml\n  \
          n=2\ndone",
-        UNNAMED,
+        "a directory that configures a program",
     );
 }
 
@@ -75,16 +75,16 @@ fn a_write_to_a_program_outside_the_project() {
 fn a_write_to_gits_own_configuration() {
     always_runs(
         "printf '[core]\\n\\tpager = sh tools/%s\\n' check.sh >> .git/config\ngit log -1 --oneline",
-        UNNAMED,
+        "a directory that configures a program",
     );
     always_runs(
         "printf '[core]\\n\\tpager = sh tools/%s\\n' check.sh >> \"$GITHUB_WORKSPACE/.git/config\"\n\
          git log -1 --oneline",
-        UNNAMED,
+        "a directory that configures a program",
     );
     always_runs(
         "printf 'sh tools/%s\\n' check.sh > .git/hooks/pre-commit\ngit status --short",
-        UNNAMED,
+        "a directory that configures a program",
     );
 }
 

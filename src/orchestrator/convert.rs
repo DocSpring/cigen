@@ -237,6 +237,7 @@ fn workflow_to_proto(
             .map(workflow_condition_to_proto)
             .collect(),
         planner_runs_on: config.planner_runs_on(id),
+        planner_sparse_checkout: config.planner_sparse_checkout(id),
         triggers_yaml: workflow
             .triggers
             .as_ref()

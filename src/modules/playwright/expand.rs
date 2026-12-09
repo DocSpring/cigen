@@ -3,12 +3,14 @@
 //! The browsers are cached by Playwright's version and the OS release. On Linux, the system
 //! packages they need are installed with apt told to keep the `.deb` files it downloads in a
 //! directory the cache restores, so a run whose packages are cached doesn't wait on a slow
-//! mirror. Only `save_branch` saves that cache, under a key named for the packages it holds, so
-//! it follows the mirror; other branches read it and never write it.
+//! mirror. That cache is saved under a key named for the packages it holds, so it follows the
+//! mirror. Only `save_branch` saves either cache, under a trigger that runs its own ref's code
+//! (`modules::save_branch`); other branches read them and never write them, so pull requests
+//! don't evict them from the repository's 10 GB cache.
 use super::Playwright;
 use crate::modules::Expansion;
 use crate::modules::steps::{
-    CACHE, CACHE_RESTORE, CACHE_SAVE, cache_with, run, step_id, uses, with_condition, with_id,
+    CACHE_RESTORE, CACHE_SAVE, cache_with, run, step_id, uses, with_condition, with_id,
 };
 use crate::schema::Step;
 
@@ -20,6 +22,7 @@ pub(super) const DEBS_DIR: &str = "~/.cache/playwright-debs";
 const APT_CONF: &str = "/etc/apt/apt.conf.d/90cigen-playwright-debs";
 
 pub(super) const VERSION_ID: &str = "playwright_version";
+const BROWSERS_ID: &str = "playwright_browsers";
 const DEBS_ID: &str = "playwright_debs";
 const PRUNE_ID: &str = "playwright_debs_prune";
 
@@ -48,6 +51,13 @@ impl Playwright {
     pub(super) fn github(&self) -> Expansion {
         let browsers = self.browsers.join(" ");
         let version = self.id(VERSION_ID);
+        let restored = self.id(BROWSERS_ID);
+        // Playwright downloads a build per distribution into the same directory, so the OS
+        // release is part of the key.
+        let browsers_key = format!(
+            "playwright-browsers-v2-${{{{ runner.os }}}}-${{{{ runner.arch }}}}-${{{{ steps.{version}.outputs.os }}}}-${{{{ steps.{version}.outputs.version }}}}-{}",
+            self.browsers.join("-")
+        );
         let mut before = vec![
             with_id(
                 run(
@@ -59,19 +69,13 @@ impl Playwright {
                 ),
                 &version,
             ),
-            // Playwright downloads a build per distribution into the same directory, so the
-            // OS release is part of the key.
-            uses(
-                "Cache Playwright's browsers",
-                CACHE,
-                cache_with(
-                    BROWSERS_DIR,
-                    format!(
-                        "playwright-browsers-v2-${{{{ runner.os }}}}-${{{{ runner.arch }}}}-${{{{ steps.{version}.outputs.os }}}}-${{{{ steps.{version}.outputs.version }}}}-{}",
-                        self.browsers.join("-")
-                    ),
-                    None,
+            with_id(
+                uses(
+                    "Restore Playwright's browsers",
+                    CACHE_RESTORE,
+                    cache_with(BROWSERS_DIR, browsers_key.clone(), None),
                 ),
+                &restored,
             ),
         ];
         if self.deb_cache {
@@ -88,6 +92,17 @@ impl Playwright {
                 "{} playwright install{with_deps} {browsers}",
                 self.exec
             )),
+        ));
+        before.push(with_condition(
+            uses(
+                "Save Playwright's browsers",
+                CACHE_SAVE,
+                cache_with(BROWSERS_DIR, browsers_key, None),
+            ),
+            &format!(
+                "{} && steps.{restored}.outputs.cache-hit != 'true'",
+                self.save_branch.github_condition()
+            ),
         ));
         Expansion {
             before,
@@ -171,8 +186,8 @@ impl Playwright {
                     ),
                 ),
                 &format!(
-                    "{linux} && github.ref == 'refs/heads/{}' && steps.{prune}.outputs.count != '0' && steps.{debs}.outputs.cache-matched-key != steps.{prune}.outputs.key",
-                    self.save_branch
+                    "{linux} && {} && steps.{prune}.outputs.count != '0' && steps.{debs}.outputs.cache-matched-key != steps.{prune}.outputs.key",
+                    self.save_branch.github_condition()
                 ),
             ),
         ]

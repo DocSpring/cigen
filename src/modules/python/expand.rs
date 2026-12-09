@@ -9,11 +9,11 @@
 //!
 //! The download cache (`UV_CACHE_DIR`, `PIP_CACHE_DIR`) is restored under a key naming the OS,
 //! the Python that runs and the lockfile, and saved right after the install, before the job's
-//! own steps can change it, only by a trigger that runs its own ref's code
-//! (`cigen::github_events`), as the ruby module's gem cache is. setup-uv's and setup-python's
-//! own caches save under other triggers too, so they stay off.
+//! own steps can change it, only on `save_branch` (`main` unless set) and only by a trigger that
+//! runs its own ref's code (`cigen::github_events`), as the ruby module's gem cache is: other
+//! refs restore `save_branch`'s downloads (`modules::save_branch`). setup-uv's and
+//! setup-python's own caches save on every ref and under other triggers too, so they stay off.
 use super::{Manager, Python};
-use crate::github_events::recording_event;
 use crate::hashing::floating::release_output;
 use crate::modules::Expansion;
 use crate::modules::steps::{
@@ -93,7 +93,7 @@ impl Python {
         if self.cache {
             let save = format!(
                 "{} && steps.{restore}.outputs.cache-hit != 'true'",
-                recording_event()
+                self.save_branch.github_condition()
             );
             if self.manager == Manager::Uv {
                 // Keeps what's worth caching in CI: wheels uv built, not ones it downloaded.

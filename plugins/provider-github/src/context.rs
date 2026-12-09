@@ -36,6 +36,9 @@ pub(crate) struct Context<'a> {
     pub(crate) planner_runners: BTreeMap<String, Vec<String>>,
     /// `act: { node: true }`: jobs whose actions need Node install it under `act`.
     pub(crate) act_node: bool,
+    /// The folders of each workflow's sparse planner checkout (`planner: { checkout: sparse }`,
+    /// `planner::sparse`), by workflow; a workflow whose planner checks out in full isn't here.
+    pub(crate) planner_sparse: BTreeMap<String, Vec<String>>,
 }
 
 /// `pass_store:` from the config.
@@ -163,6 +166,15 @@ impl<'a> Context<'a> {
             services,
             workflow_defaults: raw,
             config_flag: cigen_flags(&schema.config_file, &schema.base_dir)?,
+            planner_sparse: schema
+                .workflows
+                .iter()
+                .filter(|workflow| workflow.planner_sparse_checkout)
+                .map(|workflow| {
+                    let set = crate::planner::sparse_set(&schema.config_file, &schema.base_dir);
+                    (workflow.id.clone(), set)
+                })
+                .collect(),
             install: install(schema, core_version)?,
             workflow_working_directory: false,
             pass_store: (!schema.pass_store_url.is_empty()).then(|| PassStore {
@@ -185,6 +197,11 @@ impl<'a> Context<'a> {
 }
 
 impl Context<'_> {
+    /// The folders of workflow `workflow`'s sparse planner checkout; empty for a full one.
+    pub(crate) fn planner_sparse(&self, workflow: &str) -> &[String] {
+        self.planner_sparse.get(workflow).map_or(&[], Vec::as_slice)
+    }
+
     /// The `runs-on` of workflow `workflow`'s planner and gate, which share it so the gate saves
     /// pass markers from the kind of runner the planner looks them up from: one label as a
     /// string, several as a list, `ubuntu-latest` when the config sets none.

@@ -98,6 +98,7 @@ mod tests {
             workflow_working_directory: false,
             pass_store: None,
             act_node: false,
+            planner_sparse: Default::default(),
             planner_runners: Default::default(),
         }
     }

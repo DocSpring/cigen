@@ -5,8 +5,7 @@ use crate::schema::{
 use serde_yaml::Value;
 use std::collections::BTreeMap;
 
-/// `actions/cache` v6.1.0, and its `restore` and `save` halves.
-pub const CACHE: &str = crate::actions::CACHE;
+/// `actions/cache/restore` and `actions/cache/save` v6.1.0.
 pub const CACHE_RESTORE: &str = crate::actions::CACHE_RESTORE;
 pub const CACHE_SAVE: &str = crate::actions::CACHE_SAVE;
 

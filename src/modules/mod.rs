@@ -7,7 +7,9 @@
 //! module change that changes what a job runs reruns it.
 
 pub mod catalogue;
+mod env;
 mod expand;
+pub mod go;
 pub mod kache;
 pub mod lockfile_note;
 pub mod node;
@@ -19,12 +21,14 @@ mod problem;
 pub mod python;
 pub mod ruby;
 pub mod rust;
+pub(crate) mod save_branch;
 mod service;
 pub mod services;
 pub(crate) mod shell;
 mod steps;
 mod versions;
 
+pub use env::{job_env, resolved_env};
 pub use expand::{JobModules, expand_jobs, for_job, missing_lockfiles};
 pub use problem::Problem;
 pub use service::{Credentials, Service, add_to_job, service_id};
@@ -39,6 +43,7 @@ use std::path::Path;
 
 /// Every module, in the order the catalogue lists them.
 pub const REGISTRY: &[ModuleSpec] = &[
+    go::SPEC,
     kache::SPEC,
     node::SPEC,
     playwright::SPEC,
@@ -75,6 +80,8 @@ pub struct Context<'a> {
     /// Whether the job, generated for GitHub, has a hash step (`steps.compute_hash`, from its
     /// skip flow or the planner), whose outputs a module's steps can read.
     pub hashed: bool,
+    /// The variables the job's steps run with, as written, from every `env:` block ([`job_env`]).
+    pub env: Vec<(&'a str, &'a str)>,
 }
 
 impl<'a> Context<'a> {
@@ -85,6 +92,7 @@ impl<'a> Context<'a> {
             image: "",
             job: "test",
             hashed: false,
+            env: Vec::new(),
         }
     }
 }

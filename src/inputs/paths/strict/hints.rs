@@ -162,6 +162,7 @@ impl Why {
                 "Give the function a name of its own, as in `run_checks() { cargo test; }; run_checks`."
             }
             Why::SortRuns => "Sort without a program option, as in `sort -u list.txt`.",
+            Why::GoModfile => "Use the module's own `go.mod`, as in `go test ./...`.",
             Why::Tilde => {
                 "Write the path from the project, or the home directory as `~/`, as in `sh tools/check.sh`."
             }
