@@ -71,10 +71,31 @@ pub(super) fn checkout(with: &BTreeMap<String, String>, ctx: &JobContext) -> Res
             }
         }
     };
+    // As `actions/checkout`: a branch's run checks out on a local branch of the ref's name
+    // (`main` on a push, `gh-readonly-queue/main/pr-…` in a merge group); a pull request, a tag
+    // or a `ref` the step names is detached.
+    let branch = ctx
+        .event
+        .git_ref()
+        .strip_prefix("refs/heads/")
+        .filter(|_| !with.contains_key("ref"))
+        .map(str::to_string);
     crate::git::run(
         &["checkout", "--quiet", "--force", "--detach", &commit],
         &ctx.workspace,
     )?;
+    if let Some(branch) = &branch {
+        // The action fetches into an empty repository, so the run's branch is its only one:
+        // the clone's own (`main`) would clash with `main/x`.
+        let local = crate::git::run(
+            &["for-each-ref", "--format=%(refname:short)", "refs/heads"],
+            &ctx.workspace,
+        )?;
+        for name in local.lines().filter(|name| !name.is_empty()) {
+            crate::git::run(&["branch", "--quiet", "-D", name], &ctx.workspace)?;
+        }
+        crate::git::run(&["checkout", "--quiet", "-b", branch], &ctx.workspace)?;
+    }
     sparse(with, ctx)?;
     crate::git::run(&["clean", "--quiet", "-ffdx"], &ctx.workspace)?;
     for (destination, source) in &ctx.sim.files {

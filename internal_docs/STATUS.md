@@ -2535,13 +2535,15 @@ What the code does today, checked against the code in December 2026. Where cigen
     `inputs/real_path.rs`), and a path through such a link that a reader names as written is `Unreadable`
     (`tree/through.rs`), so the job runs rather than skip without the file.
 
-62. **`main` after the queue can't see an event or ref read inside an action or a script file.** A job is handed on
-    only when its config, its workflow's `env` and `defaults` and every job it needs read nothing of the `github`
-    context but what every event shares (PR #482), but a composite or JavaScript action that checks
-    `github.event_name` itself, or a script file the job runs that tests `$GITHUB_REF`, isn't in that text. Such
-    a job, if it does work only on `push`, skips on `main` on its merge group's pass, and that work never runs for the
-    hash. A step-level `if:` in the config, or any mention of the variable in the job's config, puts the job back on
-    `main` (skipping.md, "`main` after the queue").
+62. **`main` after the queue can't see an event or ref read inside an action, a script file or another program.** A
+    job is handed on only when its config, its workflow's `env` and `defaults` and every job it needs read nothing of
+    the `github` context but what every event shares, nor the ref through the git commands that name the checked-out
+    branch (PR #482). But a composite or JavaScript action that checks `github.event_name` itself, a script file the
+    job runs that tests `$GITHUB_REF` or runs `git branch --show-current`, a git alias, a tool that reads the branch
+    (`gh pr view`), or a git command naming a branch that only one event's checkout fetched (`origin/main`) isn't in
+    that text. Such a job, if it does work only on `push`, skips on `main` on its merge group's pass, and that work
+    never runs for the hash. A step-level `if:` in the config, or any mention of the variable or a counted git command
+    in the job's config, puts the job back on `main` (skipping.md, "`main` after the queue").
 
 ## Next
 

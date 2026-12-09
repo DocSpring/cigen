@@ -69,6 +69,10 @@ fn a_job_that_reads_the_event_or_ref_runs_on_main_after_its_merge_group() {
             "$GITHUB_WORKFLOW_REF, which ends in the ref",
             "run: { name: Push only, command: 'echo \"$GITHUB_WORKFLOW_REF\" | grep -q @refs/heads/main && echo PUSHED || echo not-main' }",
         ),
+        (
+            "the branch actions/checkout made, through git",
+            "run: { name: Push only, command: 'if [ \"$(git branch --show-current)\" = main ]; then echo PUSHED; else echo not-main; fi' }",
+        ),
     ] {
         let jobs = format!(
             "{PUBLISH}        steps:\n          - run: {{ name: Build it, command: sh src/build.sh }}\n          - {step}\n"

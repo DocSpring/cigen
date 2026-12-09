@@ -57,10 +57,18 @@ const SAME_VARIABLES: &[&str] = &["actions", "output", "env", "path", "step_summ
 /// ([`SAME_FOR_EVERY_EVENT`]). An allow-list, so it fails closed: any other property, the whole
 /// context (`github`, `github.*`, `github['…']`, `toJSON(github)`), `actions/github-script` or a
 /// mention in a comment or a string all count as reading the event. Case-insensitive, as
+mod git;
+
 /// GitHub's names are.
 pub fn reads_only_what_every_event_shares(text: &str) -> bool {
     let text = text.to_ascii_lowercase();
-    if text.contains("github-script") {
+    // The event payload by its path (`$RUNNER_TEMP/_github_workflow/event.json` on the host,
+    // `/github/workflow/event.json` in a container), and the ref through git.
+    if text.contains("github-script")
+        || text.contains("_github_workflow")
+        || text.contains("/github/workflow")
+        || git::reads_the_ref_through_git(&text)
+    {
         return false;
     }
     let word = |c: char| c.is_ascii_alphanumeric() || c == '_';
@@ -147,6 +155,15 @@ mod tests {
             "github.event_name == 'push' && github.event.head_commit.message != ''",
         ] {
             assert!(!shared(&without_cache_save_tests(other)), "{other}");
+        }
+        // The event file by its path, and the ref through git.
+        for other in [
+            "cat $RUNNER_TEMP/_github_workflow/event.json",
+            "grep ref /github/workflow/event.json",
+            "${{ runner.temp }}/_github_workflow/event.json",
+            "git branch --show-current",
+        ] {
+            assert!(!shared(other), "{other}");
         }
         // Anything else of the context still counts.
         let other = "github.ref == 'refs/heads/main' && github.actor == 'me'";

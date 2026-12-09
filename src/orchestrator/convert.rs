@@ -1,17 +1,18 @@
 use std::collections::BTreeMap;
 
 use crate::plugin::protocol::{
-    self, CigenSchema, JobDefinition, MatrixRow, MatrixValue, S3PassStore as ProtoS3PassStore,
-    StringList, WorkflowConditionKind as ProtoWorkflowConditionKind, WorkflowDefinition,
+    CigenSchema, JobDefinition, MatrixRow, MatrixValue, S3PassStore as ProtoS3PassStore, StringList,
 };
 use crate::schema::{self, JobMatrix, MatrixScalar};
 use serde_yaml::{Mapping, Value};
 
 mod commands;
 mod steps;
+mod workflow;
 use commands::command_to_proto;
 pub use steps::step_to_proto;
 use steps::{mapping_to_string_map, serialize_value};
+use workflow::workflow_to_proto;
 
 /// Converts a config into what one provider receives. Each provider gets the shared config
 /// plus its own `github:` or `circleci:` blocks, merged in as if their keys were written beside
@@ -221,60 +222,6 @@ fn skip_mode(config: &schema::CigenConfig, job: &schema::Job) -> &'static str {
     match job.skip.unwrap_or(workflow) {
         schema::SkipMode::Planner => "planner",
         schema::SkipMode::InJob => "in_job",
-    }
-}
-
-fn workflow_to_proto(
-    config: &schema::CigenConfig,
-    id: &str,
-    workflow: &schema::WorkflowConfig,
-    provider: &str,
-) -> WorkflowDefinition {
-    let block = workflow
-        .provider_block(provider)
-        .cloned()
-        .unwrap_or_default();
-    WorkflowDefinition {
-        id: id.to_string(),
-        yaml: serialize_value(&Value::Mapping(block)),
-        run_when: workflow
-            .run_when
-            .iter()
-            .map(workflow_condition_to_proto)
-            .collect(),
-        planner_runs_on: config.planner_runs_on(id),
-        planner_sparse_checkout: config.planner_sparse_checkout(id),
-        triggers_yaml: workflow
-            .triggers
-            .as_ref()
-            .map(|triggers| {
-                serialize_value(
-                    &serde_yaml::to_value(triggers).expect("triggers serialize to YAML"),
-                )
-            })
-            .unwrap_or_default(),
-    }
-}
-
-fn workflow_condition_to_proto(
-    condition: &schema::WorkflowCondition,
-) -> protocol::WorkflowCondition {
-    let kind = match condition
-        .kind()
-        .unwrap_or(schema::WorkflowConditionKind::Parameter)
-    {
-        schema::WorkflowConditionKind::Parameter => ProtoWorkflowConditionKind::Parameter as i32,
-        schema::WorkflowConditionKind::Variable => ProtoWorkflowConditionKind::Variable as i32,
-        schema::WorkflowConditionKind::Env => ProtoWorkflowConditionKind::Env as i32,
-        schema::WorkflowConditionKind::Expression => ProtoWorkflowConditionKind::Expression as i32,
-    };
-
-    protocol::WorkflowCondition {
-        kind,
-        key: condition.key().unwrap_or_default().to_string(),
-        equals_yaml: serialize_value(&condition.equals_value()),
-        provider: condition.provider.clone().unwrap_or_default(),
-        expression: condition.expression.clone().unwrap_or_default(),
     }
 }
 

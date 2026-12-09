@@ -122,7 +122,10 @@ what GitHub would do with it.
   and the pull request's fields where there is one; jobs find it as JSON at `GITHUB_EVENT_PATH`
   (`$RUNNER_TEMP/_github_workflow/event.json`), as on GitHub.
 - **`actions/checkout`** clones the repository and checks out the run's commit, or `ref` (a commit or a branch) when
-  the step names one; a `ref` that doesn't exist fails the step. A second checkout in the same job fetches and checks
+  the step names one; a `ref` that doesn't exist fails the step. As the action does, a run of a branch's ref (a push,
+  a merge group, a dispatch) checks its commit out on a local branch of the ref's name (`main`,
+  `gh-readonly-queue/main/pr-…`), so `git branch --show-current` names it; a pull request, a tag or a named `ref` is
+  detached. A second checkout in the same job fetches and checks
   out with `--force`, then cleans, as the action's `clean: true` does. `sparse-checkout` checks out only its
   patterns (cone mode, which keeps every file at the root, unless `sparse-checkout-cone-mode: false`), and a later
   checkout without it gets every file again. Its inputs are checked: `ref`, the sparse-checkout options, and
