@@ -150,6 +150,8 @@ impl Walk<'_> {
                 self.unplaced.insert(BACKSLASH.to_string());
                 return;
             }
+            // Each reading's commands stay apart (`docker_builds`).
+            tokens.push(";".to_string());
             tokens.extend(windows_tokens);
         }
         let changes = moves.iter().filter(|step| step.changes_directory()).count();
@@ -170,14 +172,17 @@ impl Walk<'_> {
         let before = self.unplaced.clone();
         let followed = self.follow(&moves, &starts.start, errexit);
         self.name_lines(&before, text);
-        let Some(root) = self.root else {
-            return;
-        };
         // Every directory the script might be in: those the first pass reached, existing or
         // not, then each `cd` from any of them, existing ones only.
         let mut dirs = starts.dirs.clone();
         dirs.insert(starts.start.clone());
         dirs.extend(followed);
+        let Some(root) = self.root else {
+            if script {
+                self.docker_builds(&tokens, &dirs);
+            }
+            return;
+        };
         // A `..` after a symbolic link goes back from where the link leads, not from its name.
         let through_a_link = (targets.iter().map(|target| target.as_str()))
             .chain(words(text))
@@ -204,6 +209,9 @@ impl Walk<'_> {
                 }
             }
             dirs.extend(reached);
+        }
+        if script {
+            self.docker_builds(&tokens, &dirs);
         }
         // A glob `compgen -G` matches: whether a tracked file matches it decides the step.
         for glob in listed.borrow().iter() {
