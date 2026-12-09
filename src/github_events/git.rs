@@ -6,14 +6,22 @@
 /// with no `github` in the text. Fails closed: `git branch` in any form, `git status` but in its
 /// short forms without the branch line, and the commands and options that name the branch.
 pub(super) fn reads_the_ref_through_git(text: &str) -> bool {
-    // `text` may be `Debug` output, with its newlines and quotes escaped.
+    // `text` may be `Debug` output, with its backslashes, newlines and quotes escaped. A line
+    // ending in a backslash goes on with the next, as the shell reads it.
     let text = text
         .to_ascii_lowercase()
+        .replace("\\\\", "\\")
         .replace("\\n", "\n")
         .replace("\\t", " ")
-        .replace("\\\"", "\"");
-    // The branch file itself, and `@{upstream}`, `@{-1}`, `HEAD@{0}` and the rest.
-    if text.contains(".git/head") || text.contains("@{") {
+        .replace("\\\"", "\"")
+        .replace("\\\r\n", " ")
+        .replace("\\\n", " ");
+    // The files that name the branch (`HEAD`, the branch's section of `config`, `FETCH_HEAD`),
+    // and `@{upstream}`, `@{-1}`, `HEAD@{0}` and the rest.
+    if [".git/head", ".git/config", ".git/fetch_head", "@{"]
+        .iter()
+        .any(|named| text.contains(named))
+    {
         return true;
     }
     text.split(['\n', ';', '&', '|', '(', ')', '`'])
@@ -61,7 +69,12 @@ fn names_the_branch(words: &[&str]) -> bool {
         "log" | "show" => {
             has("--decorate") || has("--source") || args.iter().any(|arg| arg.contains("%d"))
         }
-        "config" => args.iter().any(|arg| arg.contains("branch.")),
+        // `git config --list` prints the branch's section, `branch.main.remote` and the rest.
+        "config" => {
+            has("--list") || args.contains(&"-l") || args.iter().any(|arg| arg.contains("branch."))
+        }
+        // `git remote show origin` says which local branch merges with which remote one.
+        "remote" => args.contains(&"show"),
         _ => false,
     }
 }
@@ -89,6 +102,13 @@ mod tests {
             "cat .git/HEAD",
             "git rev-parse @{upstream}",
             "[\"echo hi\\ngit branch\"]",
+            "b=$(git \\\n  branch --show-current)",
+            "Run(RunStep { command: \"b=$(git \\\\\\n  branch --show-current)\" })",
+            "git remote show origin",
+            "git config --list",
+            "git config -l",
+            "cat .git/config",
+            "cat .git/FETCH_HEAD",
             "Run(RunStep { command: \"git branch\", name: \"b\" })",
         ] {
             assert!(reads(text), "{text}");
@@ -104,6 +124,8 @@ mod tests {
             "git diff --exit-code",
             "git describe --tags",
             "git log -1 --format=%H",
+            "git remote -v",
+            "git config --get user.name",
             "echo the digit branch",
         ] {
             assert!(!reads(text), "{text}");

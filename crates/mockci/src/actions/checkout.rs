@@ -87,14 +87,32 @@ pub(super) fn checkout(with: &BTreeMap<String, String>, ctx: &JobContext) -> Res
     if let Some(branch) = &branch {
         // The action fetches into an empty repository, so the run's branch is its only one:
         // the clone's own (`main`) would clash with `main/x`.
-        let local = crate::git::run(
-            &["for-each-ref", "--format=%(refname:short)", "refs/heads"],
-            &ctx.workspace,
-        )?;
-        for name in local.lines().filter(|name| !name.is_empty()) {
+        // `branch -D` takes each one's `branch.<name>` config with it, which `git remote show`
+        // would list; the remote-tracking refs go too (`origin/main` clashes with `origin/main/x`).
+        let refs = |prefix: &str| {
+            crate::git::run(
+                &["for-each-ref", "--format=%(refname)", prefix],
+                &ctx.workspace,
+            )
+        };
+        for name in refs("refs/heads")?.lines().filter(|name| !name.is_empty()) {
+            let name = name.trim_start_matches("refs/heads/");
             crate::git::run(&["branch", "--quiet", "-D", name], &ctx.workspace)?;
         }
-        crate::git::run(&["checkout", "--quiet", "-b", branch], &ctx.workspace)?;
+        for name in refs("refs/remotes/origin")?
+            .lines()
+            .filter(|name| !name.is_empty())
+        {
+            crate::git::run(&["update-ref", "--no-deref", "-d", name], &ctx.workspace)?;
+        }
+        // Its own commit under `origin/<branch>`, which the branch tracks, as the action's
+        // `checkout -B <branch> refs/remotes/origin/<branch>` leaves it.
+        let remote = format!("refs/remotes/origin/{branch}");
+        crate::git::run(&["update-ref", &remote, &commit], &ctx.workspace)?;
+        crate::git::run(
+            &["checkout", "--quiet", "--track", "-b", branch, &remote],
+            &ctx.workspace,
+        )?;
     }
     sparse(with, ctx)?;
     crate::git::run(&["clean", "--quiet", "-ffdx"], &ctx.workspace)?;

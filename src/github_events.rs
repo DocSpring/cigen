@@ -5,6 +5,8 @@
 //! control, and its ref is usually the default branch, whose cache every run reads. Under one of
 //! those a job may still read, but never writes.
 
+mod git;
+
 pub const RECORDING_EVENTS: &[&str] = &[
     "push",
     "pull_request",
@@ -57,8 +59,6 @@ const SAME_VARIABLES: &[&str] = &["actions", "output", "env", "path", "step_summ
 /// ([`SAME_FOR_EVERY_EVENT`]). An allow-list, so it fails closed: any other property, the whole
 /// context (`github`, `github.*`, `github['…']`, `toJSON(github)`), `actions/github-script` or a
 /// mention in a comment or a string all count as reading the event. Case-insensitive, as
-mod git;
-
 /// GitHub's names are.
 pub fn reads_only_what_every_event_shares(text: &str) -> bool {
     let text = text.to_ascii_lowercase();

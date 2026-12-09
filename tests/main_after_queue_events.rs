@@ -70,6 +70,14 @@ fn a_job_that_reads_the_event_or_ref_runs_on_main_after_its_merge_group() {
             "run: { name: Push only, command: 'echo \"$GITHUB_WORKFLOW_REF\" | grep -q @refs/heads/main && echo PUSHED || echo not-main' }",
         ),
         (
+            "git split over two lines with a backslash",
+            r#"run: { name: Push only, command: "b=$(git \\\n  branch --show-current)\nif [ \"$b\" = main ]; then echo PUSHED; else echo not-main; fi" }"#,
+        ),
+        (
+            "the branch's upstream, through git remote show",
+            "run: { name: Push only, command: 'if git remote show origin | grep -q \"main merges\"; then echo PUSHED; else echo not-main; fi' }",
+        ),
+        (
             "the branch actions/checkout made, through git",
             "run: { name: Push only, command: 'if [ \"$(git branch --show-current)\" = main ]; then echo PUSHED; else echo not-main; fi' }",
         ),

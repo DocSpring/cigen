@@ -902,15 +902,22 @@ the ref, `workflow_ref`, the actor, the whole context as `github`, `github.*` or
 fails closed: a mention in a comment counts. So does the ref read through git: `actions/checkout` checks a push out on
 a local branch named after it (`main`, and `gh-readonly-queue/main/pr-…` in a merge group), so `git branch`,
 `git symbolic-ref`, `git name-rev`, `git status` (but `--porcelain` or `--short` without `--branch`),
-`git rev-parse --abbrev-ref`, `git describe --all`, `.git/HEAD` and `@{upstream}` all count. One exception: the condition with which a module's own step decides
+`git rev-parse --abbrev-ref`, `git describe --all`, `git remote show`, `git config --list`, `.git/HEAD`,
+`.git/config`, `.git/FETCH_HEAD` and `@{upstream}` all count, a command split over lines with `\` too. One exception: the condition with which a module's own step decides
 whether to save a dependency cache (`node`, `rust`, `kache`, `playwright` and the rest test the branch and the event
 there, and `kache` in the name of the environment that holds its write keys) is read without those tests, since it
 never changes the job's result. So when `main` skips such a job on its
 merge group's pass, its dependency cache isn't refreshed that time; the next run of it on `main` refreshes it. The same
-test in a step you write still leaves the job out. cigen can't see inside an action or a script file, nor what another
-program learns from the checked-out branch (`gh pr view`, a git alias, a branch the run fetched or not): a job whose
-action, script or tool does something only on one event should say so in its config, such as with an `if:` on that
-step.
+test in a step you write still leaves the job out. Some reads cigen doesn't see, and such a job skips on `main` with the work
+it does only there:
+
+- git run through a shell variable, a function or an alias (`g=git; $g branch`, `git config alias.cb …`);
+- a tool that reads the branch itself (`setuptools-scm`, `gh pr view`, a release tool);
+- an action, a script file or a Makefile the job runs;
+- a git command naming a branch that only one event's checkout fetched (`origin/main`).
+
+A job whose action, script or tool does something only on one event should say so in its config, such as with an `if:`
+on that step.
 
 Every doubt fails open, and then the jobs run as they would without a queue: no run found, a run still in progress or
 not successful, more than one page of runs (over 100 for one commit), an API error or refusal, a download that fails,
