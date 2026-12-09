@@ -65,6 +65,8 @@ pub(super) struct Walk<'a> {
     /// not run or point a program at, and the temporary directories a cache or an artifact
     /// restored into, which a later step may not name (`strict_moves_after`).
     outside_written: std::cell::RefCell<super::paths::Carried>,
+    /// Whether the job needs another, so a same-run artifact comes from a job it waits for.
+    needs: bool,
 }
 
 /// Where a step's script may be: `start`, where it starts, `dirs`, every directory it might
@@ -89,6 +91,7 @@ impl<'a> Walk<'a> {
             patterns: BTreeSet::new(),
             unplaced: BTreeSet::new(),
             outside_written: Default::default(),
+            needs: false,
         }
     }
 
@@ -135,6 +138,7 @@ impl<'a> Walk<'a> {
             self.rules = Rules::new(Some(working_directory));
         }
         self.matrix = matrix::values(job.github.as_ref());
+        self.needs = !job.needs.is_empty();
         let blocks = [
             job.github.as_ref(),
             workflow.and_then(|workflow| workflow.github.as_ref()),

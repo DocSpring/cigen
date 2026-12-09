@@ -76,6 +76,8 @@ impl Parser<'_> {
             }))
             .then_some(WROTE),
             "shuf" | "iconv" => outputs(args, "--output", 'o').next().map(|_| WROTE),
+            // Downloads by name pattern or run (#512): what they write is the release's or run's.
+            "gh" | "pip" | "pip3" => downloads_by_subcommand(name, args).then_some(WROTE),
             "find" => args
                 .iter()
                 .any(|word| FIND_WRITES.contains(&word.text.as_str()))
@@ -229,4 +231,18 @@ fn outputs<'a>(args: &'a [Word], long: &'a str, short: char) -> impl Iterator<It
 fn harmless_output(target: &str) -> bool {
     let target = target.trim_matches(['"', '\'']);
     target == "-" || super::targets::device(target)
+}
+
+/// Whether `gh release download`, `gh run download` or `pip download` is what `name` with `args`
+/// runs: each writes files named by the release, the run or the package index.
+fn downloads_by_subcommand(name: &str, args: &[Word]) -> bool {
+    let words: Vec<&str> = (args.iter())
+        .map(|word| word.text.as_str())
+        .filter(|text| !text.starts_with('-'))
+        .take(2)
+        .collect();
+    match name {
+        "gh" => matches!(words.as_slice(), ["release" | "run", "download", ..]),
+        _ => words.first() == Some(&"download"),
+    }
 }

@@ -1953,9 +1953,12 @@ What the code does today, checked against the code in December 2026. Where cigen
    by its URL, a git work-tree command, an extraction, a directory copy, a name it can't see or a token, a copy found
    inside another command) carries `Carried::unnamed`, after which a later step may run nothing
    (`Why::AfterUnnamedStep`); a local composite action whose `run:` steps name a carried file, or any after an unnamed
-   write, makes the job unhashable (`steps/actions.rs`; `tests/written_across_steps*.rs`). Outside the project, a copy's
-   or extraction's every argument name is carried (the directory's, the sources'; a directory inside an option
-   word too, `--target-directory=/tmp/d`, `-rt/tmp/d`, `-C/tmp/u`), matched as whole path
+   write, makes the job unhashable (`steps/actions.rs`; `tests/written_across_steps*.rs`). `gh release|run download`,
+   `pip download`, a cross-run artifact (`steps/restored.rs`: `run-id`, `repository`, `github-token`, a job with no
+   `needs`, a third-party downloader) and a build tool reading a carried build file (`carried::across::reads_carried`)
+   count too (#512, `tests/uncounted_writes.rs`); a cache restore is taken as given (inputs.md).
+   Outside the project, a copy's or extraction's every argument name is carried (the directory's, the sources'; a
+   directory inside an option word too, `--target-directory=/tmp/d`, `-rt/tmp/d`, `-C/tmp/u`), matched as whole path
    components: a command there that names one other than to read or print it (`sh /tmp/x.log`, `cd /tmp && sh x`,
    `apt-get -c /tmp/x.log`, `APT_CONFIG=/tmp/x.log apt-get`), or a line naming
    one written to `$GITHUB_ENV` or `$GITHUB_PATH`, is refused (`RunsWritten`). Of a copy's or extraction's options,

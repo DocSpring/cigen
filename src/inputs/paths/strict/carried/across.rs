@@ -123,6 +123,9 @@ fn writes_unnamed(name: &str, args: &[Word]) -> bool {
         _ => matches!(
             name,
             "git"
+                | "gh"
+                | "pip"
+                | "pip3"
                 | "tar"
                 | "bsdtar"
                 | "gtar"
@@ -139,4 +142,25 @@ fn writes_unnamed(name: &str, args: &[Word]) -> bool {
                 | "unzstd"
         ),
     }
+}
+
+/// Whether the build tool `name` reads, without being told, a file an earlier step of the job
+/// wrote (`carried`): `make` a `Makefile`, `go` a `.go` file, `cargo` a `Cargo.toml` (#512).
+pub(in crate::inputs::paths::strict) fn reads_carried(name: &str, carried: &[String]) -> bool {
+    let reads = |file: &str| match name {
+        "make" | "gmake" => {
+            matches!(file, "Makefile" | "makefile" | "GNUmakefile") || file.ends_with(".mk")
+        }
+        "cmake" => file == "CMakeLists.txt" || file.ends_with(".cmake"),
+        "ninja" => file == "build.ninja",
+        "just" => matches!(file, "justfile" | "Justfile" | ".justfile"),
+        "task" => matches!(file, "Taskfile.yml" | "Taskfile.yaml"),
+        "rake" => matches!(file, "Rakefile" | "rakefile") || file.ends_with(".rake"),
+        "go" => matches!(file, "go.mod" | "go.sum" | "go.work") || file.ends_with(".go"),
+        "cargo" => {
+            matches!(file, "Cargo.toml" | "Cargo.lock" | "build.rs") || file.ends_with(".rs")
+        }
+        _ => false,
+    };
+    carried.iter().any(|file| reads(file))
 }
