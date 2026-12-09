@@ -13,6 +13,8 @@ use std::path::Path;
 
 mod expand;
 mod requirements;
+#[cfg(test)]
+mod tests;
 mod uv_lock;
 mod version;
 

@@ -34,13 +34,13 @@ neither stores nor uploads crates it compiles incrementally.
 
 - **GitHub Actions**: `kunobi-ninja/kache-action` with `version` set, the store in the Actions cache (`github-cache`)
   under the job's own key prefix (`cache-key-prefix: kache-<job>`), and `pr-comment: false` (so the job needs no
-  `pull-requests: write`). `save-cache` is true only on a `push`, `workflow_dispatch` or `schedule` run of
-  `save_branch` (unset, the repository's default branch, `github.event.repository.default_branch`). Pull requests and
-  merge groups never save, since their refs aren't `refs/heads/<save_branch>`, and `pull_request_target`,
-  `issue_comment` and `workflow_run` run on the default branch's ref but can build a pull request's code, so they never
-  save either. The step has
-  `continue-on-error: true`. When it fails, the next step clears `RUSTC_WRAPPER`, which the action exports as soon as
-  kache is unpacked, so the job compiles without kache instead of failing to find it.
+  `pull-requests: write`). `save-cache` is true only on a `push`, `workflow_dispatch` or `schedule` run of `save_branch`
+  (unset, the repository's default branch, `github.event.repository.default_branch`), or the `closed` run of a pull
+  request merged into it. Open pull requests and merge groups never save, since their refs aren't
+  `refs/heads/<save_branch>`, and `pull_request_target`, `issue_comment` and `workflow_run` run on the default branch's
+  ref but can build a pull request's code, so they never save either. The step has `continue-on-error: true`. When it
+  fails, the next step clears `RUSTC_WRAPPER`, which the action exports as soon as kache is unpacked, so the job
+  compiles without kache instead of failing to find it.
 - **CircleCI**: `restore_cache` of `~/.cache/kache` from `save_branch`'s newest save, then a run step that downloads the
   release archive for the runner (Linux or macOS, x86_64 or arm64), checks it, puts `kache` and
   `kache-engine` in `~/.local/bin` and only then sets `RUSTC_WRAPPER`. If any of that fails, the step warns and Cargo

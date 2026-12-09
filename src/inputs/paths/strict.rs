@@ -17,6 +17,7 @@ mod git;
 mod hints;
 mod inline;
 mod lex;
+mod nested;
 mod path_var;
 mod patterns;
 mod programs;
@@ -45,13 +46,16 @@ pub(in crate::inputs) use lex::numbers_replaced;
 pub(in crate::inputs) use restored::restored_prefix;
 pub(in crate::inputs) use wrappers::exported_safe as wrapper_safe;
 
-/// What the steps read so far left for the ones after them: the names of files they wrote
-/// outside the project (`carried`), and the temporary directories a cache or an artifact
-/// restored into (`restored`).
+/// What the steps read so far left for the ones after them: the names of files they wrote,
+/// outside the project or in it (`carried`, #500), and the temporary directories a cache or an
+/// artifact restored into (`restored`).
 #[derive(Default)]
 pub(in crate::inputs) struct Carried {
     pub names: Vec<String>,
     pub restored: Vec<String>,
+    /// An earlier step wrote a file cigen can't name (`curl -o "$OUT"`): every later step reads
+    /// as one after a write it can't follow, as within one step (#500).
+    pub unnamed: bool,
     /// The globs a `compgen -G` in the step lists, top-level or in a substitution: the step
     /// walk takes them as the step's inputs (`steps::text`).
     pub listed: Vec<String>,
@@ -179,7 +183,9 @@ fn read(
         restored: &outside.restored,
         outside: Vec::new(),
         listed: Vec::new(),
-        unseen_write: outside.env_file.then_some(Why::AfterScriptEnv),
+        unseen_write: (outside.unnamed.then_some(Why::AfterUnnamedStep))
+            .or(outside.env_file.then_some(Why::AfterScriptEnv)),
+        unnamed_write: false,
         functions: Vec::new(),
         path_values: Vec::new(),
         background: false,
@@ -192,7 +198,10 @@ fn read(
         return Err((Why::OutOfPlace, parser.at()));
     }
     outside.listed.extend(parser.listed);
-    for name in parser.outside {
+    outside.unnamed |= parser.unnamed_write;
+    // A file written in the project is carried too: a later step that runs it (`sh out.sh`
+    // after `curl … > out.sh`) runs what cigen didn't see (#500).
+    for name in parser.outside.into_iter().chain(parser.written) {
         if !outside.names.contains(&name) {
             outside.names.push(name);
         }
@@ -220,6 +229,8 @@ struct Parser<'a> {
     /// A write cigen can't follow (`written`): to a target it can't see, or to a file a program
     /// reads without being told. After one, only a command that runs nothing may follow.
     unseen_write: Option<Why>,
+    /// The step wrote a file cigen can't name, for the steps after it (`Carried::unnamed`).
+    unnamed_write: bool,
     /// Functions the step defines, with how much it had written by then (`written`'s length,
     /// `unseen_write`): one called after a later write may run what it wrote.
     functions: Vec<(String, usize, Option<Why>)>,

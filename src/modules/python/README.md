@@ -63,13 +63,13 @@ jobs:
    `uv.lock` or the requirements files, falling back to the newest cache for the same Python.
 4. `uv sync --locked` (with `--group` and `--extra` for each of `groups` and `extras`), or
    `python -m pip install -r <file>` for each of `requirements`, after `cd <path> &&` when `path` isn't `.`.
-5. With uv and the cache, `uv cache prune --ci`, then `actions/cache/save`, when the restore missed, only on
-   a `push`, `workflow_dispatch` or `schedule` run of `save_branch` (unset, the repository's default branch), as the
-   `ruby` module's gem cache does. Pull requests, merge groups and other branches restore `save_branch`'s cache and
-   save nothing, so they don't evict it from the repository's 10 GB cache. `save_branch: "*"` (quoted) lets every
-   branch save, pull requests and merge groups included, still never under `pull_request_target`, `issue_comment` or
-   `workflow_run`. setup-uv's and setup-python's
-   own caches save on every ref and under other triggers too, so the module doesn't use them.
+5. With uv and the cache, `uv cache prune --ci`, then `actions/cache/save`, when the restore missed, only on a `push`,
+   `workflow_dispatch` or `schedule` run of `save_branch` (unset, the repository's default branch), or the `closed` run
+   of a pull request merged into it, as the `ruby` module's gem cache does. Open pull requests, merge groups and other
+   branches restore `save_branch`'s cache and save nothing, so they don't evict it from the repository's 10 GB cache.
+   `save_branch: "*"` (quoted) lets every branch save, pull requests and merge groups included, still never under
+   `pull_request_target`, `issue_comment` or `workflow_run`. setup-uv's and setup-python's own caches save on every ref
+   and under other triggers too, so the module doesn't use them.
 
 ## Inputs
 

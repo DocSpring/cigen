@@ -1,13 +1,13 @@
 ### Upgrading
 
-- On GitHub Actions the `rust`, `node`, `ruby`, `python`, `playwright` and `kache` modules now save their caches only
-  on a `push`, `workflow_dispatch` or `schedule` run of `save_branch`; every other ref restores what it saved. Unset,
-  `save_branch` is the repository's default branch on GitHub and `main` on CircleCI, which has no value for the
-  default branch: there, set it if your default branch is another, or the `ruby`, `playwright` and `kache` modules
-  never restore another branch's cache. Set `save_branch` if your pull requests merge into another branch, or
-  `save_branch: "*"` to let every branch save on GitHub as before (CircleCI refuses it). The `node` module's GitHub
-  cache has a new key, so its first run misses, and every job that uses one of these modules reruns once, on GitHub
-  Actions and CircleCI alike, since `save_branch` is in each job's hash.
+- On GitHub Actions the `rust`, `node`, `ruby`, `python`, `playwright` and `kache` modules now save their caches only on
+  a `push`, `workflow_dispatch` or `schedule` run of `save_branch`, or the `closed` run of a pull request merged into
+  it; every other ref restores what it saved. Unset, `save_branch` is the repository's default branch on GitHub and
+  `main` on CircleCI, which has no value for the default branch: there, set it if your default branch is another, or the
+  `ruby`, `playwright` and `kache` modules never restore another branch's cache. Set `save_branch` if your pull requests
+  merge into another branch, or `save_branch: "*"` to let every branch save on GitHub as before (CircleCI refuses it).
+  The `node` module's GitHub cache has a new key, so its first run misses, and every job that uses one of these modules
+  reruns once, on GitHub Actions and CircleCI alike, since `save_branch` is in each job's hash.
 
 ### GitHub Actions
 

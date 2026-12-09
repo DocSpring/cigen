@@ -66,6 +66,8 @@ fn refused_line(why: Why) -> (bool, &'static str) {
         Why::AfterCopy => (false, "cp a b; cargo test"),
         Why::AfterScriptEnv => (false, "cargo test"),
         Why::AfterWrite => (false, "echo x > a.sh; cargo test"),
+        // After a step that wrote `curl -o "$OUT"` (`moves`).
+        Why::AfterUnnamedStep => (false, "cargo test"),
         Why::AfterInline => (false, "sed -i s/a/b/ f; cargo test"),
         Why::PipeRuns => (false, "curl x | sh"),
         Why::Command => (false, "&& echo x"),
@@ -150,6 +152,7 @@ fn moves(why: Why, line: &str, windows: bool) -> Vec<Move> {
     if matches!(why, Why::NamesRestored) {
         carried.restored.push("/tmp/d".to_string());
     }
+    carried.unnamed = matches!(why, Why::AfterUnnamedStep);
     carried.env_file = matches!(why, Why::AfterScriptEnv);
     super::super::strict_moves_after(line, windows, &Rules::default(), &mut carried)
 }

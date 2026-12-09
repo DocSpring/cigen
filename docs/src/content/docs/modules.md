@@ -50,20 +50,23 @@ A module's steps go after the checkout and the skip check, before the job's own 
 after the job (CircleCI's `save_cache`) adds that step after the job's steps. Modules run in the order listed.
 
 On GitHub Actions, the modules that cache (`rust`, `node`, `ruby`, `python`, `playwright` and `kache`) restore on every
-ref and save only on a `push`, `workflow_dispatch` or `schedule` run of `save_branch` (unreleased, on main). Unset,
-`save_branch` is the repository's default branch, read from the event (`github.event.repository.default_branch`); a
-branch you set is compared as written. A repository's GitHub cache holds 10 GB, and a pull request's entries count
-towards it though only that pull request can restore them, so pull requests that each change a lockfile would evict the
-default branch's entries, which every other run restores from. Pull requests and merge groups restore `save_branch`'s
-entries instead and save nothing: a pull request's ref is `refs/pull/<n>/merge` and a merge queue's
-`refs/heads/gh-readonly-queue/<branch>/…`, never `refs/heads/<save_branch>`. `pull_request_target`, `issue_comment`
-and `workflow_run` never save, since they run on the default branch's ref but can build a pull request's code. Set
-`save_branch` if your pull requests merge into another branch; `save_branch: "*"` (quoted, since `*` alone is YAML
-syntax) lets every branch save, pull requests and merge groups included, except in `kache`, whose store must come from
-one branch. CircleCI has no value for the default branch, so there an unset `save_branch` is `main`
-(unreleased, on main): in a repository whose default branch is another, set it, or the `ruby`, `playwright` and `kache`
-modules never restore another branch's cache. The `node` and `rust` modules don't use it on CircleCI, where every
-branch saves under a key the lockfile names, and refuse `"*"` there.
+ref and save only on a `push`, `workflow_dispatch` or `schedule` run of `save_branch` (unreleased, on main), and on the
+`closed` run of a pull request merged into it, in a workflow whose `pull_request` trigger lists `types: [closed]`:
+GitHub runs a merged pull request's `closed` event on its base branch's ref, `refs/heads/<base>`, at the merge commit
+([observed](https://github.com/cigen-dev/pr-closed-ref-probe/actions/runs/48235727658)), so it saves what the base
+branch now holds. Unset, `save_branch` is the repository's default branch, read from the event
+(`github.event.repository.default_branch`); a branch you set is compared as written. A repository's GitHub cache holds
+10 GB, and a pull request's entries count towards it though only that pull request can restore them, so pull requests
+that each change a lockfile would evict the default branch's entries, which every other run restores from. Open pull
+requests and merge groups restore `save_branch`'s entries instead and save nothing: an open or unmerged pull request's
+ref is `refs/pull/<n>/merge` and a merge queue's `refs/heads/gh-readonly-queue/<branch>/…`, never
+`refs/heads/<save_branch>`. `pull_request_target`, `issue_comment` and `workflow_run` never save, since they run on the
+default branch's ref but can build a pull request's code. Set `save_branch` if your pull requests merge into another
+branch; `save_branch: "*"` (quoted, since `*` alone is YAML syntax) lets every branch save, pull requests and merge
+groups included, except in `kache`, whose store must come from one branch. CircleCI has no value for the default branch,
+so there an unset `save_branch` is `main` (unreleased, on main): in a repository whose default branch is another, set
+it, or the `ruby`, `playwright` and `kache` modules never restore another branch's cache. The `node` and `rust` modules
+don't use it on CircleCI, where every branch saves under a key the lockfile names, and refuse `"*"` there.
 
 ### Where module steps go
 
@@ -436,12 +439,13 @@ workflows:
 | `write_environment` | `kache-write`, with `remote`                                  | GitHub: the environment holding the bucket's write keys; `null` names none                                                                                                                                                                                         |
 | `manifest_key`      | none                                                          | GitHub, with `remote`: kache-action's `manifest-key`, which also turns on its sharded prefetch and upload                                                                                                                                                          |
 
-On GitHub Actions it uses `kunobi-ninja/kache-action`, pinned to a commit, with the store in the Actions cache. It
-saves only on a `push`, `workflow_dispatch` or `schedule` run of `save_branch` (unreleased, on main), never on a pull
-request, a merge group, `pull_request_target`, `issue_comment` or `workflow_run`. On CircleCI it restores
-`save_branch`'s store with `restore_cache`, installs the release after checking it against a checksum the module
-pins, and saves the store after the job's steps; other branches save an empty one, so nothing their generated config
-compiled reaches `save_branch`. A branch that changes its own config can still write under `save_branch`'s key
+On GitHub Actions it uses `kunobi-ninja/kache-action`, pinned to a commit, with the store in the Actions cache. It saves
+only on a `push`, `workflow_dispatch` or `schedule` run of `save_branch` (unreleased, on main), or the `closed` run of a
+pull request merged into it, never on an open pull request, a merge group, `pull_request_target`, `issue_comment` or
+`workflow_run`. On CircleCI it restores `save_branch`'s store with `restore_cache`, installs the release after checking
+it against a checksum the module pins, and saves the store after the job's steps; other branches save an empty one, so
+nothing their generated config compiled reaches `save_branch`. A branch that changes its own config can still write
+under `save_branch`'s key
 ([known problem 28](https://github.com/DocSpring/cigen/blob/main/internal_docs/STATUS.md#known-problems)). Each job
 keeps a store of its own.
 A setup that fails leaves Cargo compiling without kache, so the job is slower but still passes or fails on its own.
@@ -545,12 +549,12 @@ reads before the environment. `only` can't be combined with `with` or `without`.
 after the install, before the job's own steps run.
 
 On GitHub Actions it uses `ruby/setup-ruby`, pinned to a commit, and caches with `actions/cache`, saving only on
-`save_branch` (unreleased, on main), and only on a `push`, `workflow_dispatch` or `schedule` run: `pull_request_target`,
-`issue_comment` and `workflow_run` can build a pull request's code in the default branch's cache scope. A version
-without a patch (`3.4`) resolves from the version list in the commit the module pins, which is in the job's hash, so it
-resolves the same way on every run on GitHub-hosted runners. When the version file is beside the `Gemfile`, setup-ruby
-reads it itself, so the job installs what it says even before you regenerate the workflow (`cigen hash` warns until you
-do).
+`save_branch` (unreleased, on main), and only on a `push`, `workflow_dispatch` or `schedule` run, or a merged pull
+request's `closed` run: `pull_request_target`, `issue_comment` and `workflow_run` can build a pull request's code in the
+default branch's cache scope. A version without a patch (`3.4`) resolves from the version list in the commit the module
+pins, which is in the job's hash, so it resolves the same way on every run on GitHub-hosted runners. When the version
+file is beside the `Gemfile`, setup-ruby reads it itself, so the job installs what it says even before you regenerate
+the workflow (`cigen hash` warns until you do).
 
 On CircleCI, Ruby comes from the job's image: a `cimg/ruby` or `ruby` image whose tag is an exact version within the pin
 (`cimg/ruby:3.4.1` for `3.4`), or `version: preinstalled`. A tag like `cimg/ruby:3.4` is refused: it moves to each new
@@ -624,11 +628,12 @@ workflows:
 | `save_branch`     | the repository's default branch                                                                                                 | the only branch that saves the download cache; other branches restore it. `"*"`: every branch saves |
 
 It uses `actions/setup-python` and, with uv, `astral-sh/setup-uv`, both pinned to commits. A loose version (`3.12`,
-`>=3.12`, a uv `0.13.x`) is hashed as the newest stable release it takes in, and the job installs that release, so a
-new release reruns the job (see [floating toolchains](/docs/skipping/#floating-toolchains)). The download cache
+`>=3.12`, a uv `0.13.x`) is hashed as the newest stable release it takes in, and the job installs that release, so a new
+release reruns the job (see [floating toolchains](/docs/skipping/#floating-toolchains)). The download cache
 (`UV_CACHE_DIR` or `PIP_CACHE_DIR`) is keyed by the OS, the architecture, the package manager, the Python that runs and
 the lockfile, and saved right after the install, only on a `push`, `workflow_dispatch` or `schedule` run of
-`save_branch`, as the `ruby` module's is; setup-python's and setup-uv's own caches stay off.
+`save_branch`, or the `closed` run of a pull request merged into it, as the `ruby` module's is; setup-python's and
+setup-uv's own caches stay off.
 
 uv installs exactly what `uv.lock` says. pip installs what a loose requirement resolves to on the day, so with pip every
 requirement must be pinned with `==`: a loose one, a URL, a local path or `-e` makes the job run every time, and

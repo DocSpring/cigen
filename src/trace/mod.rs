@@ -7,7 +7,7 @@ pub mod github;
 mod needs;
 mod run_ref;
 
-pub use needs::{Needs, workflow_needs};
+pub use needs::{Lookup, Needs, workflow_needs};
 use serde_json::{Value, json};
 
 /// One run: what the trace's process is called, and its time zero.
@@ -220,10 +220,18 @@ pub fn critical_path(jobs: &[Job], needs: &Needs) -> Path {
     };
     loop {
         let shown = &jobs[current].name;
-        if !needs.is_empty() && needs.id_of(shown).is_none() {
-            path.warnings.push(format!(
-                "no job in the workflow file matches `{shown}`, so the critical path stops there"
-            ));
+        if !needs.is_empty() {
+            match needs.lookup(shown) {
+                Lookup::One(_) => {}
+                Lookup::Ambiguous(ids) => path.warnings.push(format!(
+                    "`{shown}` is ambiguous: it could be the workflow file's job {}, so the critical \
+                     path stops there",
+                    ids.join(" or ")
+                )),
+                Lookup::Unknown => path.warnings.push(format!(
+                    "no job in the workflow file matches `{shown}`, so the critical path stops there"
+                )),
+            }
         }
         let mut previous = None;
         for need in needs.of(shown) {
@@ -231,10 +239,21 @@ pub fn critical_path(jobs: &[Job], needs: &Needs) -> Path {
                 .filter(|&i| needs.is(&jobs[i].name, need))
                 .collect();
             if matching.is_empty() {
-                path.warnings.push(format!(
-                    "`{shown}` needs `{need}`, which no job of the run matches, so the critical path may \
-                     stop short"
-                ));
+                // A job whose name could be this need's or another's: ambiguous, not missing.
+                let ambiguous = jobs.iter().find(|job| {
+                    matches!(needs.lookup(&job.name), Lookup::Ambiguous(ids) if ids.contains(&need.as_str()))
+                });
+                path.warnings.push(match ambiguous {
+                    Some(job) => format!(
+                        "`{shown}` needs `{need}`, and the run's job `{}` is ambiguous between it and \
+                         another, so the critical path may stop short",
+                        job.name
+                    ),
+                    None => format!(
+                        "`{shown}` needs `{need}`, which no job of the run matches, so the critical path \
+                         may stop short"
+                    ),
+                });
             }
             previous = matching
                 .into_iter()
