@@ -71,7 +71,8 @@ fn list(
     let mut files = match tracked_files(base_dir, pattern, &globs, false)? {
         Some(mut files) => {
             if let Some(reaches) = reaches {
-                files.extend(gitlinks::reached(base_dir, &globs, reaches)?);
+                let reached = gitlinks::reached(base_dir, &globs, reaches, &files)?;
+                files.extend(reached);
             }
             files
         }

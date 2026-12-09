@@ -96,6 +96,23 @@ fn a_glob_elsewhere_doesnt_count_the_link() {
     assert_eq!(before, both(&origin));
 }
 
+/// #524's review: a `**` glob reaches every link's name, but a link to a file has nothing inside
+/// it. Counted, every `**` or bare-name input (`Cargo.toml` is `**/Cargo.toml`) would rerun on
+/// an edit to any file a link anywhere leads to (`AGENTS.md -> CLAUDE.md`).
+#[test]
+fn a_link_to_a_file_isnt_counted_by_a_glob_it_doesnt_match() {
+    let origin = origin("**/*.yml");
+    change(&origin, |dir| {
+        std::fs::write(dir.join("CLAUDE.md"), "rules\n").unwrap();
+        symlink("CLAUDE.md", dir.join("AGENTS.md")).unwrap();
+    });
+    let before = both(&origin);
+    change(&origin, |dir| {
+        std::fs::write(dir.join("CLAUDE.md"), "other rules\n").unwrap();
+    });
+    assert_eq!(before, both(&origin));
+}
+
 /// `cigen explain` names the link among what the glob reads.
 #[test]
 fn explain_lists_the_link() {

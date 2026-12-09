@@ -46,19 +46,62 @@ pub(super) fn reaches_literally(globs: &[String; 2], link: &str) -> bool {
 /// a file behind the link never moved the hash (#517). A glob that reaches inside a link lists
 /// the link itself, which hashes by its text, where it leads and every tracked file the
 /// directory there reaches (`hashing/links.rs`), in a full checkout or a sparse one: more than
-/// the glob matches, which errs towards running, as a submodule's pin does.
+/// the glob matches, which errs towards running, as a submodule's pin does. A link to a file has
+/// nothing inside it: `ls-files` matches its own name, so it isn't counted here, or every `**`
+/// glob would reach every file link in the repository. A link the glob already `listed` (its
+/// own name matched) is hashed with everything it reaches already.
 pub(super) fn reached(
     base_dir: &Path,
     globs: &[String; 2],
     reaches: Reaches,
+    listed: &[PathBuf],
 ) -> Result<Vec<PathBuf>> {
     let entries = entries(base_dir)?;
+    let listed: std::collections::BTreeSet<&PathBuf> = listed.iter().collect();
+    let candidates: Vec<PathBuf> = entries
+        .links
+        .iter()
+        .filter(|link| !listed.contains(link) && reaches(globs, &super::slash(link)))
+        .cloned()
+        .collect();
+    // Where they lead: in a sparse checkout, the left-out ones' texts in one fetch.
+    if !candidates.is_empty() {
+        crate::tree::prefetch_links(base_dir, &candidates)?;
+    }
+    let links = candidates
+        .into_iter()
+        .filter(|link| not_a_file(base_dir, link, &entries.pins));
     Ok(entries
         .pins
-        .into_keys()
-        .chain(entries.links)
-        .filter(|link| reaches(globs, &super::slash(link)))
+        .keys()
+        .filter(|pin| reaches(globs, &super::slash(pin)))
+        .cloned()
+        .chain(links)
         .collect())
+}
+
+/// Whether the link `link` (relative to `base_dir`) could have something inside it: it leads to
+/// a directory, a submodule or a path inside one, or nowhere cigen can follow (left as an input,
+/// erring towards running). Read on disk, or from git where a sparse checkout left it out.
+fn not_a_file(base_dir: &Path, link: &Path, pins: &BTreeMap<PathBuf, String>) -> bool {
+    // tree: the project root itself
+    let Ok(root) = base_dir.canonicalize() else {
+        return true;
+    };
+    let absolute = root.join(link);
+    // tree: where a link on disk leads
+    let target = match absolute.canonicalize() {
+        Ok(target) => target,
+        Err(_) => match crate::hashing::resolve_path(&root, &absolute) {
+            Ok(Some(target)) => target,
+            _ => return true,
+        },
+    };
+    let Ok(inside) = target.strip_prefix(&root) else {
+        return true;
+    };
+    pins.keys().any(|pin| inside.starts_with(pin))
+        || crate::tree::is_dir(&root, inside).unwrap_or(true)
 }
 
 /// Outside git there's no index to read a submodule's pin from, so a project whose
