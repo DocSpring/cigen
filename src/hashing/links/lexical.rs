@@ -4,15 +4,6 @@
 use anyhow::Result;
 use std::path::{Path, PathBuf};
 
-/// Where the link at `absolute` points when that doesn't exist: the path walked one component
-/// at a time, each link expanded whether its own target exists or not (a link to a link into a
-/// submodule that isn't checked out), and `..` taken from where the walk is, as the kernel does.
-/// A link is read from disk, or inside the repository at `root` from git when a sparse checkout
-/// left it out ([`read_link`]). `None` past 40 links (a loop).
-pub(super) fn lexical_target(root: &Path, absolute: &Path) -> Result<Option<PathBuf>> {
-    Ok(walk(root, absolute)?.map(|(target, _)| target))
-}
-
 /// A link's text: from disk, or for a tracked link a sparse checkout left out of the repository
 /// at `root`, from git. `None` for anything that isn't a link.
 pub(super) fn read_link(root: &Path, path: &Path) -> Result<Option<PathBuf>> {
@@ -30,7 +21,12 @@ pub(super) fn read_link(root: &Path, path: &Path) -> Result<Option<PathBuf>> {
     }
 }
 
-/// [`lexical_target`], and every path the walk went through on the way, links expanded.
+/// Where the link at `absolute` points, walked one component at a time, each link expanded
+/// whether its own target exists or not (a link to a link into a submodule that isn't checked
+/// out), and `..` taken from where the walk is, as the kernel does; with every path the walk
+/// went through on the way, links expanded. A link is read from disk, or inside the repository
+/// at `root` from git when a sparse checkout left it out ([`read_link`]). `None` past 40 links
+/// (a loop).
 pub(super) fn walk(root: &Path, absolute: &Path) -> Result<Option<(PathBuf, Vec<PathBuf>)>> {
     use std::collections::VecDeque;
     use std::path::Component;

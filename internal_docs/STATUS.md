@@ -590,11 +590,13 @@ What the code does today, checked against the code in December 2026. Where cigen
   bytes from one `cat-file --batch` and kept by object ID for the process (`src/tree/objects.rs`); a link (120000) is
   read and followed, through other absent entries too, at most 40 links (`MAX_LINKS`); a gitlink isn't a file, and a
   path with a merge conflict is unreadable. A tracked link on disk whose target the checkout left out is followed the
-  same way, for reads and for hashing (`hashing/links.rs` digests the target's bytes from git). A tracked link the
+  same way, for reads; for hashing, a link's target file digests by object ID either way (below). A tracked link the
   checkout left out is hashed from git as on disk (`tree::link_text` gives its text from its blob; the link walk in
   `hashing/links/lexical.rs` expands left-out links the same way, as the kernel would, and a target off the disk is
   a file or directory by the index), so its digest is a full checkout's; one git can't give (a blob it can't fetch, a
-  merge conflict) is `Unreadable`. Blobs a partial clone
+  merge conflict) is `Unreadable`. These lookups match names exactly, so on a case-insensitive filesystem (macOS) a
+  left-out link whose text differs from its target's name only in case is `Unresolved` in a sparse checkout though a
+  full one follows it; the planner refuses a runner whose workspace folds case, so CI never hashes this way. Blobs a partial clone
   lacks are fetched in one `git fetch --filter=blob:none <promisor> <oid>...` (`src/tree/fetch.rs`, 1000 IDs a
   fetch): `tree::prefetch` takes every manifest a node workspace reads (and nested `.yarnrc.yml` files) in one batch,
   and a single read fetches its own. The promisor is the one remote with `remote.<name>.promisor` or
@@ -655,8 +657,11 @@ What the code does today, checked against the code in December 2026. Where cigen
   hash step: deinitialised, hashing fails, saying so (`modules::in_unchecked_submodule`). `cigen explain` lists each counted submodule as
   `submodule <path> at <pin>`, apart from a pattern's files.
 - **Symlinks** (`src/hashing/links.rs`): a tracked symlink is a file of its own, as in git, and hashes by its text
-  (`read_link`), where it resolves as a path in the repository, and what it resolves to: a file's content, or every
-  tracked file a directory reaches, following links inside it with each directory visited once. "Inside" is git's top
+  (`read_link`), where it resolves as a path in the repository, and what it resolves to: a file inside git digests as
+  an input file does, by its blob ID, mode and the attributes that decide its checkout bytes (`files/objects.rs`,
+  `FileHasher::object_digests`, a directory's files in one batch), so an eol or filter change moves it, on disk or
+  left out by a sparse checkout alike; outside git, its bytes. A directory digests every
+  tracked file it reaches, following links inside it with each directory visited once. "Inside" is git's top
   level (the project directory outside git), so a project below the repository root follows links into the rest of
   it. A link that leaves the repository or doesn't resolve (dangling, or a loop) hashes by its text with a marker for
   which. The repository's tracked files are listed once per process and each directory's reach is computed once, so

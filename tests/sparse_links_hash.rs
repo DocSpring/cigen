@@ -177,3 +177,75 @@ fn a_left_out_link_git_cant_give_makes_the_job_run() {
     assert!(warned.contains("used once"), "{warned}");
     assert_ne!(first, hash(&dir).0, "a value used once never repeats");
 }
+
+/// #502's review: a link's target hashes as an input file does, by blob ID and the attributes
+/// that decide its checkout bytes, on disk or left out alike. An eol change in `.gitattributes`
+/// moves the full hash, and the sparse one with it, equal to it before and after.
+#[test]
+fn an_attribute_change_on_what_a_link_reaches_moves_the_sparse_hash_with_the_full_one() {
+    let cases: [(&str, &[&str], &str); 4] = [
+        ("a left-out file link", SPARSE, "data/a.txt text eol=crlf\n"),
+        (
+            "a left-out directory link",
+            SPARSE,
+            "data/dir/** text eol=crlf\n",
+        ),
+        (
+            "attributes in the sparse set",
+            &["/.cigen/", "/.gitattributes"],
+            "data/a.txt text eol=crlf\n",
+        ),
+        (
+            "a link on disk to a left-out file",
+            &["/.cigen/", "/links/"],
+            "data/a.txt text eol=crlf\n",
+        ),
+    ];
+    for (what, keep, attributes) in cases {
+        let origin = origin();
+        let hashes = |origin: &FixtureRepo| {
+            let full = checkout(origin, false);
+            let sparse = PartialClone::new(origin, keep, true);
+            std::fs::write(sparse.dir.path().join("escape.txt"), "outside\n").unwrap();
+            (hash(&full.path()).0, settled(&sparse.path()))
+        };
+        let (full_before, sparse_before) = hashes(&origin);
+        assert_eq!(full_before, sparse_before, "{what}: before");
+        origin.write(".gitattributes", attributes);
+        origin.commit("eol");
+        let (full_after, sparse_after) = hashes(&origin);
+        assert_ne!(
+            full_before, full_after,
+            "{what}: the eol change moves the full hash"
+        );
+        assert_eq!(full_after, sparse_after, "{what}: after");
+    }
+}
+
+/// A link on disk whose walk goes through a left-out link git can't give: resolving it fails
+/// `Unreadable`, so the job runs, though the link's own text is on disk.
+#[test]
+fn a_link_through_a_left_out_link_git_cant_give_makes_the_job_run() {
+    let origin = origin();
+    symlink("../links/file", origin.path().join("data/via")).unwrap();
+    origin.write(
+        ".cigen/workflows/ci/jobs/test.yml",
+        "inputs: \"data/via\"\nsteps:\n  - run: ls\n",
+    );
+    origin.commit("via");
+    let sparse = PartialClone::new(&origin, &["/.cigen/", "/data/"], true);
+    let dir = sparse.path();
+    assert!(dir.join("data/via").is_symlink() && !dir.join("links").exists());
+    git(
+        &dir,
+        &[
+            "remote",
+            "set-url",
+            "origin",
+            "file:///nonexistent/cigen-origin",
+        ],
+    );
+    let (first, warned) = hash(&dir);
+    assert!(warned.contains("used once"), "{warned}");
+    assert_ne!(first, hash(&dir).0, "a value used once never repeats");
+}
