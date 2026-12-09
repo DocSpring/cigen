@@ -166,7 +166,9 @@ pub fn run(
     config: Option<&Path>,
 ) -> Result<()> {
     if args.github_hashes {
-        write_outputs(&hashes(args, runs_on, base_dir, config)?)
+        let outputs = hashes(args, runs_on, base_dir, config)?;
+        queue::write_hashes(&outputs);
+        write_outputs(&outputs)
     } else if args.github_queue_run {
         write_outputs(&queue::outputs())
     } else {
