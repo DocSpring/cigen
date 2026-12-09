@@ -1219,7 +1219,10 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
     - A job with steps may have in `github:` only the job keys GitHub's workflow syntax reference lists for one
       (`STEPS_JOB_KEYS` in `src/schema/github_job.rs`); any other is `unknown_github_job_key` (#536), since GitHub
       would refuse the whole file. A cigen key there (`checkout`, `inputs`, `image` and the rest) is told to move out,
-      and `with` or `secrets` that only a reusable-workflow caller takes (`tests/github_job_keys.rs`).
+      and `with` or `secrets` that only a reusable-workflow caller takes (`tests/github_job_keys.rs`). A
+      `github: { needs }` entry starting with `cigen_` (a job cigen adds: the gate, which needs every job, the planner,
+      the install job) is `unknown_need` (`github_job::generated_needs`, #578, `tests/github_needs_generated.rs`), as
+      the job-level `needs` refuses it; a CircleCI job block's `requires` is refused already (`job_keys.rs`).
     - A container job's `github: { container }` keys other than `image` are merged into the container `image:` gives
       (`job/container.rs`), with or without a `runs-on` of the job's own; a different `image` there is a config error.
     - GitHub's step groups (`parallel:`, `wait:`, `wait-all:`, `cancel:`) pass through, and `background` is a step key.
@@ -2190,10 +2193,23 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
    (`written::data_file`) directly in the home directory, never a dotfile or a file in a folder of the home directory
    (`~/.bashrc`, `~/.config/**`, `~/.local/bin`, `~/bin`, `~/ws/target`); every other target, one cigen can't name
    included (built from a variable, or a relative path that climbs out of the checkout, `../../../.gitconfig`), is
-   refused. Each name written there is carried into the job's later steps (`strict/carried.rs`,
-   `strict_moves_after`), and so is each file the step wrote in the project, a download's output and a copy's
-   destination included (#500, `strict/carried/across.rs`). A writer whose files cigen can't list (a download named
-   by its URL, a git work-tree command, an extraction, a directory copy, a name it can't see or a token, a copy found
+   refused. A relative target whose `..` climbs above the command's directory (`cp a ../build/app`, `> ../x.log`) is
+   kept by `targets::named` and placed by the step walk (#551): `outside_write` records it with the index of the move
+   its command pushes (`Carried::climbs`; a piped command's and a compound's are moved to the command that stays,
+   `climbs_to`), and `steps/follow.rs` refuses the step when it leaves the project from a place that command runs in.
+   A climb in a function, or in nested text (`sh -c`, `$(…)`) whose moves change directory, is refused where it stands.
+   A symbolic link's text is placed from the link's directory, or from both readings of a destination that may be a
+   directory (`strict/writers/links.rs`); `ln -r` and hard links read theirs from the command's directory. Each placed
+   text (`a/b/up/../outdir`) goes to the step walk's "`..` after a symbolic link" check with the step's words
+   (`Carried::links`), so a destination or `-t` folder through a link (`a/b/up -> ../..`) is never joined lexically.
+   Each link a step makes (`writers/links.rs::made`: the destination, or `-t` folder and name, under both readings) is
+   kept as a project path, read from each directory the step may be in, in `Carried::made_links`; a path that goes on
+   through one, in that step or a later one, is refused (`steps/through_links.rs`, `pops_a_link`), and so is a link
+   text through one an earlier step made.
+   Each name written there is carried into the job's later steps (`strict/carried.rs`, `strict_moves_after`), and so is
+   each file the step wrote in the project, a download's output and a copy's destination included (#500,
+   `strict/carried/across.rs`). A writer whose files cigen can't list (a download named by its URL, a git work-tree
+   command, an extraction, a directory copy, a name it can't see or a token, a copy found
    inside another command) carries `Carried::unnamed`, after which a later step may run nothing
    (`Why::AfterUnnamedStep`); a local composite action whose `run:` steps name a carried file, or any after an unnamed
    write, makes the job unhashable (`steps/actions.rs`; `tests/written_across_steps*.rs`). Outside the project, a copy's
@@ -2343,9 +2359,10 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
 9. Resolved (PR #25): generated workflows had no way to install cigen outside cigen's own CI, where a job named
    `build_cigen` was special by name. They now install the release that generated them (`cigen_install`).
 10. Local `act` runs: the CI runner image (`scripts/build-ci-runner.sh`) installs the cigen release its Dockerfile's
-    `CIGEN_VERSION` names (0.2.1) with `install.sh`. With act's default image, jobs in a
-    `rust:latest` container can't run JavaScript actions (no Node), so the artifact download fails. On GitHub this works,
-    because the runner provides Node to container jobs. Used as act's `ubuntu-latest`, the image runs as its `runner`
+    `CIGEN_VERSION` names with `install.sh`, which `tests/ci_runner_version.rs` holds to `Cargo.toml`'s version (#576),
+    so a release can't leave it behind. With act's default image, jobs in a `rust:latest` container can't run JavaScript
+    actions (no Node), so the artifact download fails. On GitHub this works, because the runner provides Node to
+    container jobs. Used as act's `ubuntu-latest`, the image runs as its `runner`
     user, which can't write act's root-owned copy of the workspace, so `cigen_plan`'s artifact download fails too.
 11. Resolved (PR #12): steps kept only the keys cigen models, so `uses:` steps and `run:` strings lost their `name:`,
     and keys such as `if:`, `id:` and `shell:` were dropped (and left out of the job hash).

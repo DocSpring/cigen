@@ -1,6 +1,6 @@
 ---
 title: Strapi
-description: Strapi's hand-kept CI filter closed six gaps in five weeks. Replaying 691 commits, cigen ran the tests on all three gaps we found, from inputs less than half the filter's size.
+description: Strapi's hand-maintained CI filter closed six gaps in five weeks. Replaying 691 commits, cigen ran the tests on all three gaps we found, from inputs less than half the filter's size.
 project: strapi/strapi
 repository: https://github.com/strapi/strapi
 commit: 58c1cf7ef906c22edd4870009549a2cbbd2e4b73
@@ -9,25 +9,25 @@ draft: false
 ---
 
 Strapi is a headless CMS written in TypeScript, with a large monorepo and a busy `develop` branch. Its test workflow
-decides which jobs to run from a hand-kept list of path patterns, and the list is careful work: its entries carry
+decides which jobs to run from a hand-maintained list of path patterns, and the list is careful work: its entries carry
 comments that explain their choices. Even so, between 28 October and 2 December 2026 strapi closed six gaps in it, and
 the commit messages name each one.
 
 We wrote a cigen config for the same workflow, without changing strapi, and replayed 691 commits of its history with
-cigen 0.3.0.[^1] What we found:
+cigen's main branch, after 0.3.0.[^1] What we found:
 
-- **cigen ran the skipped test on all three gaps we found.** Two of them are proven on strapi's own push runs, where a
-  test job was skipped on a commit that changed code it tests. The third is still open today, and the filter's own
-  log says it would skip the backend unit tests.
+- **cigen ran the skipped test on all three gaps we found.** All three are proven on strapi's own CI runs, two on pushes
+  and one on a pull request, where a test job was skipped on a change to code it tests. The third is still open
+  today.
 - **We found no false skip in the replay.** Every job cigen skipped that strapi's final filters would run was on a
   workflow-only, docs-only or empty commit, or one whose setting had moved into the cigen config.
 - **The inputs that replace the filter are 67 lines, against about 161 for strapi's gate,** and they sit next to the
   jobs they describe. `cigen explain` and `cigen unclaimed` check them before a miss, rather than after one.
-- **The trade is more job runs.** cigen ran 6.8% more job instances than strapi's final filters would have. Most of
+- **The trade is more job runs.** cigen ran 6.9% more job instances than strapi's final filters would have. Most of
   that comes from one design choice, explained below, and it isn't a saving: on raw job runs, strapi's tight filters
   run less.
 
-Strapi's filter is well kept, and that's the point: a filter can't tell you what it misses. `explain` and `unclaimed`
+Strapi's filter is well maintained, and that's the point: a filter can't tell you what it misses. `explain` and `unclaimed`
 can.
 
 ## How strapi decides what runs
@@ -58,7 +58,7 @@ unit_back:
 ```
 
 On top of that, eight jobs narrow their work again inside the job with `nx affected`. That makes two layers of change
-detection to keep in step: `filters.yaml` decides whether a job runs, and `nx.json` declares target inputs that decide
+detection to maintain together: `filters.yaml` decides whether a job runs, and `nx.json` declares target inputs that decide
 what runs inside it.
 
 A single required check that sums up every job is a good design. cigen's [`cigen_gate`](/docs/skipping/) is the same
@@ -80,14 +80,15 @@ job. Six close a gap, judged from each diff:
 
 Dates are author dates in UTC. The `global` list still carries a comment: `# TODO: this needs a lot more in it`.
 
-Each patch came after a commit the filter didn't catch. That's how a hand-kept list learns: nobody knows every
+Each patch came after a commit the filter didn't catch. That's how a hand-maintained list learns: nobody knows every
 dependency ahead of time, so the list grows after each miss. The replay puts a number on it. On 280 of the 550 commits
 we compared, strapi's final filters would run a job that the filters of the day skipped. Not every one of those is a
 bug that shipped, but each one is a job that would now run and then didn't.
 
 ## Three gaps
 
-Two gaps are proven on real push runs, where a test job was skipped on a commit that changed code it tests:
+All three are proven on strapi's own CI runs, where a test job was skipped on a change to code it tests. Two are on
+push runs:
 
 - [dca43d8208](https://github.com/strapi/strapi/commit/dca43d8208) (17 Nov) changed
   `packages/core/upload/shared/contracts/ai-metadata-jobs.ts`. The admin's `SettingsPage.tsx` and
@@ -103,10 +104,11 @@ Strapi closed both on 25 November, when [2bc1b92f46](https://github.com/strapi/s
 
 The third is still open. [c7947b2f83](https://github.com/strapi/strapi/commit/c7947b2f83) (3 Dec) changed only an
 admin file, the content-type builder's `DataManager` reducer, and its test. A backend unit test,
-`content-structure.test.ts`, imports that reducer when it runs. On the push run, the filter's own log says
-[`Filter backend = false`](https://github.com/strapi/strapi/actions/runs/47156853662/job/144433440163), so `unit_back`
-wouldn't have run. The run was cancelled about two minutes in, so the evidence is the logged filter result rather than
-a skipped job. The backend list at the commit we studied still doesn't cover admin source.
+`content-structure.test.ts`, imports that reducer when it runs. On the pull request's last run, `unit_back` was
+[skipped](https://github.com/strapi/strapi/actions/runs/47111607920/job/144286120944) and the required
+`aggregate_test_result` check passed; on the push run after the merge, the filter's own log says
+[`Filter backend = false`](https://github.com/strapi/strapi/actions/runs/47156853662/job/144433440163). The backend
+list at the commit we studied still doesn't cover admin source, and the gap was still open on 8 December.
 
 In the replay, cigen ran `unit_front` on dca43d8208 and `unit_back` on 697573d88e and c7947b2f83.
 
@@ -177,10 +179,10 @@ The rest of the cigen config is the jobs themselves, which strapi has too. Strap
   (lockfiles, toolchain pins, scripts a step names, local actions) and the jobs it needs. You can read a job's inputs
   and see whether they cover what it tests.
 - [`cigen unclaimed`](/docs/cli/#cigen-unclaimed) lists the files git tracks that no job reads. On strapi, all 7,907
-  tracked files are claimed, because the `pretty` and `lint` jobs read every file. Set those two aside and 259 files
-  are unclaimed, 177 of them not Markdown: 71 website templates, 32 files in `.github/workflows` (which cigen
-  replaces), 31 architecture models, 11 scripts in `.github/scripts`, and repository config files. That list answers
-  "what does no test job read?", the question a filter can only answer after a miss.
+  tracked files are claimed, because the `pretty`, `lint` and `lint_oxlint` jobs read every file. Set those three
+  aside and 259 files are unclaimed, 177 of them not Markdown: 71 website templates, 32 files in `.github/workflows`
+  (which cigen replaces), 31 architecture models, 11 scripts in `.github/scripts`, and repository config files. That
+  list answers "what does no test job read?", the question a filter can only answer after a miss.
 
 ### Where cigen skips more
 
@@ -194,16 +196,16 @@ Against strapi's final filters, cigen skipped these jobs more often (job instanc
 | build_compat             |    916 |                  1,100 | strapi runs it on every push                                             |
 | docs_build               |    657 |                    774 | strapi's docs list includes every `package.json`                         |
 
-Against running every job on every commit, cigen skipped 11.7% of the replay's 100,195 job runs. That's a smaller
+Against running every job on every commit, cigen skipped 11.6% of the replay's 100,195 job runs. That's a smaller
 share than on most projects, because strapi's jobs already narrow their work with `nx affected` inside the job.
 
 ## Where cigen runs more
 
-Across the 550 commits, cigen ran 70,716 job instances, and strapi's final filters would have run 66,192 on the same
-commits: 6.8% more. Against the filters as they stood at each commit, the figure is 16.7% (64,829 against 55,551),
+Across the 550 commits, cigen ran 70,788 job instances, and strapi's final filters would have run 66,192 on the same
+commits: 6.9% more. Against the filters as they stood at each commit, the figure is 16.8% (64,901 against 55,551),
 because strapi widened its filters during the window. The extra runs come from three places:
 
-- **The API test jobs, through the shared build.** Each of the six API jobs ran 684 more times. Strapi's API jobs
+- **The API test jobs, through the shared build.** Each of the six API jobs ran 696 more times. Strapi's API jobs
   depend on a `build` job that builds every package, and in cigen a job's key includes the keys of the jobs it needs.
   So an admin-only change reruns the build, and with it every job behind the build. Of the 79 extra commits per job,
   64 come only from that edge, and 15 from a broad `tests/**` input we could narrow. Whether a job should inherit its
@@ -216,9 +218,9 @@ because strapi widened its filters during the window. The extra runs come from t
   filter missed.
 
 > **If each job builds for itself (a counterfactual).** We replayed the same 691 commits with `needs: [build]`
-> removed from the six API jobs and `unit_back`, so each builds for itself. cigen then ran 65,841 job instances
-> against 66,192 for strapi's final filters, 0.5% fewer, and 7.9% more than the filters of the day. The API jobs ran
-> 5,172 times each against 5,268, and `unit_back` 1,212 against 1,272. All three gaps still ran. Two more commits
+> removed from the six API jobs and `unit_back`, so each builds for itself. cigen then ran 65,913 job instances
+> against 66,192 for strapi's final filters, 0.4% fewer, and 8.1% more than the filters of the day. The API jobs ran
+> 5,184 times each against 5,268, and `unit_back` 1,212 against 1,272. All three gaps still ran. Two more commits
 > skipped jobs that strapi's final filters run, [411f17bb88](https://github.com/strapi/strapi/commit/411f17bb88) and
 > [0b839f98b1](https://github.com/strapi/strapi/commit/0b839f98b1): both change only admin and enterprise admin UI,
 > and an import scan at each commit found no backend or API test that reads a changed file, so both are correct
@@ -229,16 +231,18 @@ because strapi widened its filters during the window. The extra runs come from t
 
 - **cigen doesn't know your imports either.** It can't tell that admin code imports `shared/`. The coarse default,
   the whole package, is what catches it, and an input that's too narrow would miss it exactly as the filter did. The
-  admin paths on `unit_back` are a hand-kept list like strapi's, and a safer form is the whole `admin/src` of those
+  admin paths on `unit_back` are a hand-maintained list like strapi's, and a safer form is the whole `admin/src` of those
   three packages. `explain` and `unclaimed` make the inputs visible; they don't choose them for you.
-- **Local composite actions needed a rewrite.** Strapi's API and e2e jobs run local composite actions whose step
-  runs `$GITHUB_ACTION_PATH/script.sh`, and cigen can't yet see what such a step runs
-  ([#390](https://github.com/DocSpring/cigen/issues/390)). With those as they were, 124 of 145 job instances could
-  never skip. The trial config calls the same scripts directly, with the actions' inputs as environment variables, and
-  a check confirmed that all ten rewritten jobs run the same script with the same environment. `cigen validate` warns
-  about jobs that can never skip, so a first-time user sees this before running anything.
+- **Two steps still go through a small script.** Strapi's API and e2e jobs use its local composite actions as they
+  are: since 0.4.0 cigen reads the script such an action's step runs, and on 0.3.0 those jobs never skip
+  ([#390](https://github.com/DocSpring/cigen/issues/390)). Two inline steps still need a script of their own: one
+  passes a `${{ cond && '--workers=1' || '' }}` expression as an argument
+  ([#467](https://github.com/DocSpring/cigen/issues/467)), and one a variable and a `$RUNNER_TEMP` path
+  ([#430](https://github.com/DocSpring/cigen/issues/430)). Left as they are, they'd stop 14 of 145 job instances from
+  ever skipping. `cigen validate` warns about jobs that can never skip, so a first-time user sees this before running
+  anything.
 - **`nx affected` became `nx run-many`.** A job that may skip has no reliable base commit to compare with, so the trial
-  config runs each job's targets in full when it runs. You could keep `nx affected` inside the job; we didn't measure
+  config runs each job's targets in full when it runs. You could still use `nx affected` inside the job; we didn't measure
   that.
 - **It's a replay, not live CI.** `cigen replay` decides each job's run or skip from git history, assuming every run
   passed, on the first-parent history of one branch. Its per-commit hashes aren't exactly what CI would compute
@@ -264,10 +268,11 @@ way to find out what your filter would miss.
   550 non-merge commits after the first, which has no earlier pass to skip on.
 - **Strapi's side:** for each commit, the jobs its `filters.yaml` and `if:` lines would run for that commit's diff,
   once with the final filters and once with the filters as they stood at the commit.
+- **Image tags:** these figures assume image tags don't move. With the tags' real moves in the window (postgres:18 24
+  times, the Playwright tags once), each figure changes by at most 0.1 point.
 - **Correctness:** every job cigen skipped that the final filters would run was checked against the commit's file
   list: 468 commits, 376 of them only `check-package-versions`. Two that weren't obvious were checked by hand.
 
 [^1]:
     The full replay ran on cigen's main branch at
-    [0fa2e2e2](https://github.com/DocSpring/cigen/commit/0fa2e2e2). A 20-commit slice replayed with the 0.3.0
-    release binary gave identical results, job for job.
+    [c42ff16b](https://github.com/DocSpring/cigen/commit/c42ff16b), with strapi's composite actions as they are.

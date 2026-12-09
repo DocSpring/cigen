@@ -3,6 +3,7 @@
 
 use super::lex::Word;
 use super::{Parser, Refusal};
+use crate::inputs::paths::Move;
 use crate::inputs::paths::strict::why::Why;
 
 impl Parser<'_> {
@@ -52,6 +53,9 @@ impl Parser<'_> {
             restored: self.restored,
             outside: std::mem::take(&mut self.outside),
             listed: std::mem::take(&mut self.listed),
+            climbs: Default::default(),
+            links: std::mem::take(&mut self.links),
+            made: std::mem::take(&mut self.made),
             unseen_write: self.unseen_write,
             unnamed_write: self.unnamed_write,
             hooks: self.hooks,
@@ -74,6 +78,18 @@ impl Parser<'_> {
         self.carried = nested.carried;
         self.outside = nested.outside;
         self.listed = nested.listed;
+        // A climb runs where the command holding the text runs, unless the text moves first.
+        self.links = nested.links;
+        self.made = nested.made;
+        let climbs = nested.climbs.into_inner();
+        let moves = nested.moves.iter().any(|step| {
+            step.changes_directory() || matches!(step, Move::Lost(_) | Move::Unreadable(_))
+        });
+        if moves && !climbs.is_empty() && read.is_ok() {
+            return Err((Why::SystemSettings, at));
+        }
+        let here = self.moves.len();
+        (self.climbs.get_mut()).extend(climbs.into_iter().map(|(_, path)| (here, path)));
         self.unseen_write = nested.unseen_write;
         self.unnamed_write = nested.unnamed_write;
         self.path_values = nested.path_values;
