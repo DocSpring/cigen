@@ -47,10 +47,10 @@ pub(in crate::inputs) use env_files::mentions as mentions_env_file;
 pub(in crate::inputs) use lex::numbers_replaced;
 pub(in crate::inputs) use refusals::after_vouched_write;
 pub(crate) use refusals::{after_vouched, refusal_hint};
-pub(in crate::inputs) use wording::climbs_out;
-use wording::numbered;
 pub(in crate::inputs) use restored::restored_prefix;
 pub(in crate::inputs) use vouched::{changes_later_steps, writes_settings};
+pub(in crate::inputs) use wording::climbs_out;
+use wording::numbered;
 
 /// The variable that turns GitHub's old workflow commands (`::set-env`, `::add-path`) back on, so
 /// any step's output can change later steps' `PATH` and environment (#532).
