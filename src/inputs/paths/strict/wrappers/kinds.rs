@@ -78,6 +78,7 @@ const PATHS: &[&str] = &[
     "PSQLRC",
     "RUBYLIB",
     "PERL5LIB",
+    "PERLLIB",
     "NODE_PATH",
     "BUNDLE_GEMFILE",
     "NPM_CONFIG_USERCONFIG",

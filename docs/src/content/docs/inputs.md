@@ -362,9 +362,11 @@ file an inline `python -c` or `awk` program opens), list it.
   script a step runs, so it searches the text of each file a step names for `GITHUB_PATH`, `GITHUB_ENV` and
   `BASH_ENV`: one that holds any of them (a script that writes one, `sh tools/setup_path.sh`), or that isn't text,
   makes the job always run if a later step runs a command (unreleased, on main). Write such lines in the step instead.
-  The search misses a name the script builds (`"GITHUB_""PATH"`), a script that the named one runs, a task runner's
-  file the step doesn't name (`package.json` for `npm run`, a `Makefile`, a `Rakefile`), and a local action's steps
-  (#529). A variable that makes a
+  The search follows names three files deep (a script the named one runs), reads a task runner's default file (`make` a
+  `Makefile`, `rake` a `Rakefile`, `just`, `task`, and `npm`, `pnpm`, `yarn` or `bun` a `package.json`), and a local
+  action's `action.yml` and what its steps name; a local action after such a write makes the job always run too
+  (unreleased, on main). It misses a name the script builds (`"GITHUB_""PATH"`) and a file named only by a variable. A
+  variable that makes a
   program run another one or load files (`RUSTC_WRAPPER`, `RUSTC`, `CC`, `CC_<target>`, `TARGET_CC`,
   `CARGO_TARGET_<triple>_RUNNER` or `_LINKER`, `RUSTUP_TOOLCHAIN`, `GOCACHEPROG`, `GIT_SSH`; directories and files such
   as `CARGO_HOME`, `RUSTUP_HOME`, `GOROOT`, `GOENV`, `GOWORK` (but a value the `go` module resolved in an
