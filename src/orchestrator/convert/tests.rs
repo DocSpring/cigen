@@ -1,4 +1,5 @@
 use super::*;
+use crate::plugin::protocol;
 use std::collections::BTreeMap;
 
 fn create_simple_config() -> schema::CigenConfig {

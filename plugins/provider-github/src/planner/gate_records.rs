@@ -3,14 +3,23 @@
 //! run would skip the job in CI.
 
 use super::super::{HASH_OUTPUT, PASSED, Planning, UNCHECKED, marker_path, pass_key, shell_quote};
-use crate::context::PassStore;
+use crate::context::{Context, PassStore};
 use cigen::github_events::recording_event;
 use serde_yaml::{Mapping, Value};
+
+/// Whether the gate records job `name`: it passed in this run ([`passed`]), or, on `main`, the
+/// plan skipped it on the merge group's pass of this commit (`queue.rs`).
+fn records(planning: &Planning, context: &Context, name: &str) -> String {
+    match super::super::queue::queued_record(planning, context, name) {
+        Some(queued) => format!("(({}) || {queued})", passed(planning, name)),
+        None => passed(planning, name),
+    }
+}
 
 /// Whether job `name` passed (every step succeeded, so not a failure hidden by job-level
 /// `continue-on-error`) with a hash, and may record it (`Planning::needs_passed`), as a
 /// condition.
-fn passed(planning: &Planning, name: &str) -> String {
+pub(super) fn passed(planning: &Planning, name: &str) -> String {
     let mut condition = format!(
         "needs.{name}.result == 'success' && needs.{name}.outputs.{PASSED} == 'true' && needs.{name}.outputs.{HASH_OUTPUT} != ''"
     );
@@ -32,7 +41,7 @@ fn passed(planning: &Planning, name: &str) -> String {
 /// only under a trigger that runs its own ref's code (with a bucket, only a push to a trusted
 /// branch: the run that holds the write key). A job that didn't pass gets an empty hash, which
 /// `cigen record` skips. `continue-on-error`, so a record never fails the gate.
-pub(super) fn store_steps(store: &PassStore, planning: &Planning) -> Vec<Value> {
+pub(super) fn store_steps(store: &PassStore, planning: &Planning, context: &Context) -> Vec<Value> {
     // Never from a local `act` run: a pass from someone's machine, its tools and secrets, would
     // skip the job in CI. `cigen record` refuses under `act` too.
     let condition = match &store.s3 {
@@ -57,8 +66,9 @@ pub(super) fn store_steps(store: &PassStore, planning: &Planning) -> Vec<Value> 
         env.insert(
             Value::String(variable.clone()),
             Value::String(format!(
-                "${{{{ {} && needs.{name}.outputs.{HASH_OUTPUT} || '' }}}}",
-                passed(planning, name)
+                "${{{{ {} && {} || '' }}}}",
+                records(planning, context, name),
+                grouped(super::super::queue::record_hash(context, name), context)
             )),
         );
         script.push_str(&format!(" \\\n  --job \"{name}=${variable}\""));
@@ -97,7 +107,7 @@ fn write_record_script() -> Value {
 
 /// A marker and a cache save per planned job that passed, after the step that writes the
 /// record script.
-pub(super) fn cache_steps(planning: &Planning) -> Vec<Value> {
+pub(super) fn cache_steps(planning: &Planning, context: &Context) -> Vec<Value> {
     let mut steps = Vec::new();
     // A job the gate can never record (`Planning::records`) gets no steps, nor does one that
     // saves its own record with its outputs (`restore.rs`).
@@ -106,10 +116,14 @@ pub(super) fn cache_steps(planning: &Planning) -> Vec<Value> {
         .keys()
         .filter(|name| planning.records(name) && !planning.saves_own_record(name))
     {
-        let hash = format!("needs.{name}.outputs.{HASH_OUTPUT}");
+        let hash = super::super::queue::record_hash(context, name);
         // Only a job that passed (every step succeeded, so not a failure hidden by job-level
         // `continue-on-error`), and only under a trigger that runs its own ref's code.
-        let records = format!("{} && {}", passed(planning, name), recording_event());
+        let records = format!(
+            "{} && {}",
+            records(planning, context, name),
+            recording_event()
+        );
 
         let mut env = Mapping::new();
         env.insert(
@@ -145,4 +159,14 @@ pub(super) fn cache_steps(planning: &Planning) -> Vec<Value> {
         steps.insert(0, write_record_script());
     }
     steps
+}
+
+/// `hash` as one operand of `&&`: a merge queue's `a || b` fallback needs parentheses there, and a
+/// single output doesn't (so a workflow without a merge queue keeps its exact text).
+fn grouped(hash: String, context: &Context) -> String {
+    if context.merge_queue {
+        format!("({hash})")
+    } else {
+        hash
+    }
 }

@@ -208,12 +208,18 @@ Options:
           Write each `--github-job`'s hash to $GITHUB_OUTPUT as `hash_<name>`
       --github-decide
           Write `plan_<name>=run|skip` to $GITHUB_OUTPUT for each `--github-job`, from the `--hit`s
+      --github-queue-run
+          Write `run_id` and `artifact` to $GITHUB_OUTPUT for the merge group run that tested this commit and may stand for it, if there is one (nothing otherwise): its token comes from `CIGEN_GITHUB_TOKEN`
+      --queue-passes <FILE>
+          With `--github-decide` on a push: the merge group's passes file (`<job> <hash>` lines). A job whose line holds the hash given with `--hash` skips; a missing file is no passes
+  -v, --verbose...
+          Enable verbose output (use -vv for debug output)
+      --queue-run <QUEUE_RUN>
+          The run the passes file came from, for the plan's reasons [default: ]
       --github-job <NAME[:ID][=DIGEST]>
           A planned job: `<generated name>:<config id>`, then `=<modules digest>` if its hash step passes one. `--github-decide` needs only the name
       --github-matrix <NAME=JSON>
           The matrix entry of a planned job that is one instance of a cigen `matrix:` job: `<name>=<entry as JSON>`, as its hash step passes it to `cigen hash --matrix`
-  -v, --verbose...
-          Enable verbose output (use -vv for debug output)
       --hit <NAME=VALUE>
           A job's lookup result, `<name>=<cache-hit output>` (empty when the lookup failed)
       --store-url <STORE_URL>
@@ -225,7 +231,7 @@ Options:
       --s3-repository <REPOSITORY>
           The repository whose passes these are (`github.repository_id`), for an `s3://` store: its passes live under `<prefix><repository>/`, so repositories sharing a bucket never read each other's
       --hash <NAME=HASH>
-          A planned job's hash, `<name>=<hash>`, for `--store-url`
+          A planned job's hash, `<name>=<hash>`, for `--store-url` or `--queue-passes`
       --generation <GENERATION>
           The key generation (`pass_store.generation`), for `--store-url` [default: 0]
       --always <NAME=REASON>
