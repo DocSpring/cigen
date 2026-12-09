@@ -944,6 +944,9 @@
                 "database_url": {
                   "description": "the variable the database's URL goes in, or `false` for none (Rails' parallel tests name a database per worker) (default: DATABASE_URL)"
                 },
+                "durable": {
+                  "description": "`true` keeps the servers' crash safety (a disk flush on every commit), which a CI container thrown away after the job never uses (default: false)"
+                },
                 "mysql": {
                   "description": "a version (the official image's tag), or `{ version | image, name, env, credentials, port, variables }` (default: none)"
                 },

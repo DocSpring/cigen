@@ -18,6 +18,46 @@ fn an_undefined_service_is_an_error_not_a_skip() {
     );
 }
 
+/// The `service:<name>` entry of `test`, whose top-level service `db` is `definition`.
+fn service_entry(definition: &str) -> String {
+    let mut job: Job = serde_yaml::from_str("steps: [{ run: make }]").unwrap();
+    job.services = vec!["db".into()];
+    let config = CigenConfig {
+        services: serde_yaml::from_str(&format!("db:\n{definition}\n")).unwrap(),
+        jobs: std::collections::BTreeMap::from([("test".to_string(), job)]),
+        ..Default::default()
+    };
+    let root = tempfile::tempdir().unwrap();
+    git(root.path(), &["init", "-q"]);
+    let derived = derive(&config, "test", root.path()).unwrap();
+    let (_, json) = (derived.config.into_iter())
+        .find(|(label, _)| label == "service:db")
+        .expect("the service's entry");
+    json
+}
+
+/// The whole definition is hashed, `entrypoint` and `command` included, with the version of how
+/// providers render it: CircleCI dropped those two keys before #494, so a job that passed without
+/// them reruns once rather than skipping with a command that never ran.
+#[test]
+fn a_services_entrypoint_command_and_rendering_are_in_its_entry() {
+    let base = "  image: minio/minio\n  entrypoint: sh\n  command: [-c, 'minio server /data']";
+    let entry = service_entry(base);
+    assert!(
+        entry.contains(&format!("\"rendering\":{}", super::SERVICE_RENDERING)),
+        "{entry}"
+    );
+    assert_eq!(super::SERVICE_RENDERING, 2, "bumped for #494");
+    assert_ne!(
+        entry,
+        service_entry(&base.replace("entrypoint: sh", "entrypoint: bash"))
+    );
+    assert_ne!(entry, service_entry(&base.replace("/data", "/other")));
+    // A registry login still isn't: rotating it mustn't rerun the job.
+    let login = format!("{base}\n  credentials: {{ username: u, password: p }}");
+    assert_eq!(entry, service_entry(&login));
+}
+
 #[test]
 fn words_split_on_shell_punctuation() {
     let found: Vec<&str> = words("FOO=1 ./bin/run --config=ci/a.yml; require('./x.js')").collect();

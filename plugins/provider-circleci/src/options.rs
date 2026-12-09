@@ -1,17 +1,9 @@
-//! Top-level CircleCI options read from the raw config: setup job, checkout and services.
+//! Top-level CircleCI options read from the raw config: setup job, checkout, orbs and services.
 use crate::heredoc::read_value;
 use anyhow::{Result, bail};
-use serde_yaml::{Mapping, Value};
-use std::collections::BTreeMap;
-
-#[derive(Clone, Debug, Default)]
-pub(crate) struct ServiceDefinition {
-    pub(crate) image: String,
-    pub(crate) environment: Option<Mapping>,
-    /// The registry login (`credentials: { username, password }`), rendered as the image's
-    /// `auth`.
-    pub(crate) credentials: Option<Mapping>,
-}
+use serde_yaml::Value;
+mod services;
+pub(crate) use services::{ServiceDefinition, extract_services};
 
 #[derive(Clone, Debug, Default)]
 pub(crate) struct SetupOptions {
@@ -87,53 +79,6 @@ pub(crate) struct CheckoutConfig {
     pub(crate) keyscan_github: bool,
     pub(crate) keyscan_gitlab: bool,
     pub(crate) keyscan_bitbucket: bool,
-}
-
-pub(crate) fn extract_services(raw_config: &Value) -> BTreeMap<String, ServiceDefinition> {
-    let mut services = BTreeMap::new();
-
-    let Value::Mapping(root) = raw_config else {
-        return services;
-    };
-
-    let Some(Value::Mapping(service_map)) = root.get(&Value::String("services".into())) else {
-        return services;
-    };
-
-    for (key, value) in service_map {
-        let Some(name) = key.as_str() else { continue };
-        let Value::Mapping(definition) = value else {
-            continue;
-        };
-
-        let Some(image_value) = definition.get(&Value::String("image".into())) else {
-            continue;
-        };
-
-        let Some(image) = image_value.as_str() else {
-            continue;
-        };
-
-        let environment = definition
-            .get(&Value::String("environment".into()))
-            .and_then(Value::as_mapping)
-            .cloned();
-        let credentials = definition
-            .get(&Value::String("credentials".into()))
-            .and_then(Value::as_mapping)
-            .cloned();
-
-        services.insert(
-            name.to_string(),
-            ServiceDefinition {
-                image: image.to_string(),
-                environment,
-                credentials,
-            },
-        );
-    }
-
-    services
 }
 
 pub(crate) fn extract_setup_options(raw_config: &Value) -> Result<SetupOptions> {

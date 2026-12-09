@@ -17,6 +17,9 @@ pub struct Service {
     pub ports: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub options: Option<String>,
+    /// The image's command, which CircleCI runs it with (GitHub's services take none).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub command: Vec<String>,
     /// The registry login that pulls the image, as references to secrets. Never serialized: a
     /// module's expansions go into the job's hash, and credentials don't change what runs.
     #[serde(skip)]
@@ -49,6 +52,10 @@ impl Service {
         }
         if let Some(options) = &self.options {
             map.insert("options".into(), options.clone().into());
+        }
+        if !self.command.is_empty() {
+            let command = self.command.iter().cloned().map(Value::from).collect();
+            map.insert("command".into(), Value::Sequence(command));
         }
         if let Some(credentials) = &self.credentials {
             let login = Mapping::from_iter([
@@ -138,6 +145,7 @@ mod tests {
                 environment: BTreeMap::new(),
                 ports: vec!["5432".into()],
                 options: None,
+                command: Vec::new(),
                 credentials: None,
             },
         )])

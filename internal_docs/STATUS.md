@@ -827,7 +827,24 @@ What the code does today, checked against the code in December 2026. Where cigen
     MySQL's health check runs
     `mariadb-admin ping || mysqladmin ping` (#435): MariaDB 11.0 and later ship only `mariadb-admin` and MySQL only
     `mysqladmin`, so a MariaDB `image` gets healthy too (checked by hand against mysql 8.0, 8.4 and latest, mariadb
-    10.6, 10.11, 11.4 and latest). A
+    10.6, 10.11, 11.4 and latest). Unless `durable: true` (#494, `services/durability.rs`), each server's flush on
+    every commit is off: Postgres `fsync`, `synchronous_commit` and `full_page_writes`, MySQL
+    `innodb_flush_log_at_trx_commit = 0` and `sync_binlog = 0`, Redis `save ''` and `appendonly no`. CircleCI gets
+    them as the image's `command` (flags alone for Postgres and MySQL, which their entrypoints, official and `cimg`,
+    pass to the server; MySQL also gets `--innodb-doublewrite=OFF`; Redis's starts with `redis-server`, since
+    `cimg/redis` has no entrypoint and would run `--save` as a program). GitHub's services take no command and none of the servers reads these from its
+    environment (`POSTGRES_INITDB_ARGS` reaches only `initdb`, whose `--set` is Postgres 16+), so the health check runs
+    them once the server is ready (`ALTER SYSTEM` + `pg_reload_conf()` over the socket as `POSTGRES_USER` with
+    `PGPASSWORD=$POSTGRES_PASSWORD`; `SET GLOBAL` as root with
+    `MYSQL_PWD=${MARIADB_ROOT_PASSWORD:-$MYSQL_ROOT_PASSWORD}`, read in the container, so any root password works and a
+    random or hashed one is an error; `CONFIG SET`, each reply checked, which a Redis image that asks for a password
+    refuses unless its `env` sets `REDISCLI_AUTH`) and touches `/tmp/cigen-durability-off`, so later checks only check readiness; a failed statement
+    fails the check. Doublewrite stays on there (not dynamic in MySQL or MariaDB before 11.0.6). Checked by hand
+    against postgres 13, 17 and latest, mysql 8.0, 8.4 and latest, mariadb 10.6, 11.4 and latest, redis 7.4 and
+    latest, both routes; the GitHub route also on a hosted runner (cigen-dev/services-durability-probe: postgres 17,
+    mysql 8.4 and latest with an empty root password, mariadb 11.4 with symbols in `MARIADB_ROOT_PASSWORD`, redis
+    7.4, valkey 9). No tmpfs data directory: Postgres 18 moved `PGDATA`, and with no flushes writes stay in the
+    page cache. The speedup isn't measured on a real project yet. A
     module's service belongs to its job: one that another job (another entry of a `matrix:`, with a matrix value as the
     version) or the top-level `services` defines differently is kept under `<name>@<job>` in the config's `services`
     and rendered and hashed under its name (`modules::service_id`; #319). One also named in the job's `services:`
@@ -837,7 +854,11 @@ What the code does today, checked against the code in December 2026. Where cigen
     one `${{ }}` expression) or CircleCI's image `auth` (the password `$VAR`), checked per provider. They stay out of
     the hash: `Service::credentials` isn't serialized into the expansions, `services::hashed_job` drops them from the
     job's `modules:`, and the `service:<name>` digest drops a definition's `credentials` (a top-level service's
-    too). The CircleCI provider renders a top-level service's `credentials` as `auth`. A top-level service's `credentials` are checked the same way, for every provider the config generates for (`check_top_level`, called from `src/config/services.rs`), and must have no surrounding spaces, as they're written as given; the module's are written trimmed.
+    too). The CircleCI provider renders a top-level service's `credentials` as `auth`,
+    and its `entrypoint` and `command` as written (#494; they were dropped before). The `service:<name>` digest is
+    the definition with `inputs::SERVICE_RENDERING` (2 since #494), bumped when a provider starts rendering a key it
+    dropped, so a job that passed without it reruns once.
+    A top-level service's `credentials` are checked the same way, for every provider the config generates for (`check_top_level`, called from `src/config/services.rs`), and must have no surrounding spaces, as they're written as given; the module's are written trimmed.
   - `kache` (after `rust`): caches Rust compiles with kache, at a pinned release (`version`, default the module's
     pin) that a new cigen may move. GitHub: `kunobi-ninja/kache-action` pinned to a commit, the store in the Actions
     cache under `kache-<job>`, saved only on `save_branch` (the default branch unless set) under a trigger in

@@ -9,10 +9,10 @@
 //!   network, with no health checks: a step waits until each port accepts connections.
 //!
 //! The host is `127.0.0.1`, not `localhost`, which the MySQL client takes to mean its socket.
-use super::{Configured, Services};
+use super::{Configured, Services, durability};
 use crate::modules::steps::run;
 use crate::modules::{Expansion, Service};
-use anyhow::{Result, bail};
+use anyhow::{Context as _, Result, bail};
 use std::collections::BTreeMap;
 
 /// How long a service gets to become ready: GitHub's retries times its interval, and the
@@ -41,8 +41,10 @@ impl Services {
                     credentials: service.credentials.clone(),
                     options: Some(format!(
                         "--health-cmd \"{}\" --health-interval {HEALTH_INTERVAL_SECONDS}s --health-timeout 5s --health-retries {HEALTH_RETRIES}",
-                        service.kind.health
+                        durability::github_health(service, self.durable)
+                            .with_context(|| format!("`{}`", service.kind.name))?
                     )),
+                    command: Vec::new(),
                 },
             );
             if !service.variables {
@@ -97,6 +99,7 @@ impl Services {
                     environment: service.env.clone(),
                     ports: Vec::new(),
                     options: None,
+                    command: durability::circleci_command(service.kind, self.durable),
                     credentials: service.credentials.clone(),
                 },
             );
