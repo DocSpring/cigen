@@ -700,24 +700,26 @@ What the code does today, checked against the code in December 2026. Where cigen
   `trace/github/` and `trace/run_ref.rs`.
 - **Running git** (`src/git.rs`): every git command cigen runs carries `-c safe.directory=<repository root>`, so it
   works in a checkout owned by another user, as in CI container jobs.
-- **Module caches save only on `save_branch` on GitHub** (#493, `src/modules/save_branch.rs`): `rust`, `node`,
-  `ruby`, `python`, `playwright` and `kache` restore on every ref and save only when
+- **Module caches save only on `save_branch` on GitHub** (#493, `src/modules/save_branch.rs`): `rust`, `node`, `ruby`,
+  `python`, `playwright` and `kache` restore on every ref and save only when
   `github.ref == 'refs/heads/<save_branch>' && <recording_event()>`. Unset, `save_branch` is the repository's default
   branch, and the ref test is `trusted_push`'s,
   `github.ref == format('refs/heads/{0}', github.event.repository.default_branch)`, or'd with
-  `github.event_name == 'schedule'`: a schedule's payload has no `repository`, but it always runs on the default
-  branch. So only a `push`, `workflow_dispatch` or `schedule` on that branch saves: a pull request's ref is
-  `refs/pull/<n>/merge` and a merge group's `refs/heads/gh-readonly-queue/<base>/…`. kache's remote writer keeps
-  `<ref test> && github.event_name == 'push'`.
-  Pull requests stop evicting the default branch's entries from the repository's 10 GB cache. `save_branch: "*"` drops
-  the ref check but keeps the trusted-trigger one (refused by `kache`, and on CircleCI by `ruby`, `playwright`, `node`
-  and `rust`). The parameter is in each module's resolved parameters (`null` when unset), so the hash covers it.
-  CircleCI is unchanged: a step can't be skipped there without a pipeline value, which would stop the job being
-  planned, and its cache has no 10 GB eviction. CircleCI has no value for the default branch, so an unset
-  `save_branch` is `main` there; in a repository whose default branch is another, `ruby`, `playwright` and `kache`
-  never restore another branch's cache until it's set (`node` and `rust` don't use it on CircleCI). Unit tests per
-  module pin the exact conditions; `tests/module_ruby.rs` runs a pull request in mockci that restores `main`'s gems
-  and saves nothing.
+  `github.event_name == 'schedule'`: a schedule's payload has no `repository`, but it always runs on the default branch.
+  So only a `push`, `workflow_dispatch` or `schedule` on that branch saves, and a merged pull request's `closed` run
+  into it: GitHub gives that run `refs/heads/<base>` and the merge commit, where an open or unmerged pull request's ref
+  is `refs/pull/<n>/merge` (cigen-dev/pr-closed-ref-probe runs 48235727658 and 48235849744; GitHub's docs say the head
+  branch, which is wrong). A merge group's ref is `refs/heads/gh-readonly-queue/<base>/…`. kache's remote writer keeps
+  `<ref test> && github.event_name == 'push'`. Pull requests stop evicting the default branch's entries from the
+  repository's 10 GB cache. `save_branch: "*"` drops the ref check but keeps the trusted-trigger one (refused by
+  `kache`, and on CircleCI by `ruby`, `playwright`, `node` and `rust`). The parameter is in each module's resolved
+  parameters (`null` when unset), so the hash covers it. CircleCI is unchanged: a step can't be skipped there without a
+  pipeline value, which would stop the job being planned, and its cache has no 10 GB eviction. CircleCI has no value for
+  the default branch, so an unset `save_branch` is `main` there; in a repository whose default branch is another,
+  `ruby`, `playwright` and `kache` never restore another branch's cache until it's set (`node` and `rust` don't use it
+  on CircleCI). Unit tests per module pin the exact conditions; `tests/module_ruby.rs` runs a pull request in mockci
+  that restores `main`'s gems and saves nothing, and, with the repository's default branch `trunk`
+  (`Simulator::default_branch`), a push to `trunk` that saves and one to `main` that doesn't.
 - **Modules** (`src/modules/`): a job lists them under `modules:` (`- rust` or `- rust: { components: [clippy] }`).
   Before a provider sees the config, each module expands into ordinary steps around the job's own (after the checkout
   and the skip check, and after the job's steps for CircleCI's `save_cache`). A `- modules: [names]` or
@@ -835,33 +837,35 @@ What the code does today, checked against the code in December 2026. Where cigen
     `innodb_flush_log_at_trx_commit = 0` and `sync_binlog = 0`, Redis `save ''` and `appendonly no`. CircleCI gets
     them as the image's `command` (flags alone for Postgres and MySQL, which their entrypoints, official and `cimg`,
     pass to the server; MySQL also gets `--innodb-doublewrite=OFF`; Redis's starts with `redis-server`, since
-    `cimg/redis` has no entrypoint and would run `--save` as a program). GitHub's services take no command and none of the servers reads these from its
-    environment (`POSTGRES_INITDB_ARGS` reaches only `initdb`, whose `--set` is Postgres 16+), so the health check runs
-    them once the server is ready (`ALTER SYSTEM` + `pg_reload_conf()` over the socket as `POSTGRES_USER` with
-    `PGPASSWORD=$POSTGRES_PASSWORD`; `SET GLOBAL` as root with
+    `cimg/redis` has no entrypoint and would run `--save` as a program). GitHub's services take no command and none of
+    the servers reads these from its environment (`POSTGRES_INITDB_ARGS` reaches only `initdb`, whose `--set` is
+    Postgres 16+), so the health check runs them once the server is ready (`ALTER SYSTEM` + `pg_reload_conf()` over the
+    socket as `POSTGRES_USER` with `PGPASSWORD=$POSTGRES_PASSWORD`; `SET GLOBAL` as root with
     `MYSQL_PWD=${MARIADB_ROOT_PASSWORD:-$MYSQL_ROOT_PASSWORD}`, read in the container, so any root password works and a
     random or hashed one is an error; `CONFIG SET`, each reply checked, which a Redis image that asks for a password
-    refuses unless its `env` sets `REDISCLI_AUTH`) and touches `/tmp/cigen-durability-off`, so later checks only check readiness; a failed statement
-    fails the check. Doublewrite stays on there (not dynamic in MySQL or MariaDB before 11.0.6). Checked by hand
-    against postgres 13, 17 and latest, mysql 8.0, 8.4 and latest, mariadb 10.6, 11.4 and latest, redis 7.4 and
-    latest, both routes; the GitHub route also on a hosted runner (cigen-dev/services-durability-probe: postgres 17,
-    mysql 8.4 and latest with an empty root password, mariadb 11.4 with symbols in `MARIADB_ROOT_PASSWORD`, redis
-    7.4, valkey 9). No tmpfs data directory: Postgres 18 moved `PGDATA`, and with no flushes writes stay in the
-    page cache. The speedup isn't measured on a real project yet. A
-    module's service belongs to its job: one that another job (another entry of a `matrix:`, with a matrix value as the
-    version) or the top-level `services` defines differently is kept under `<name>@<job>` in the config's `services`
-    and rendered and hashed under its name (`modules::service_id`; #319). One also named in the job's `services:`
-    (GitHub ignores case) is an error. A service's `port: default` publishes its own port on a GitHub runner
-    (`6379:6379`) and `variables: false` sets none of its variables (#322); both are in the module's parameters, so
-    in the hash. A service's `credentials: { username, password }` (#241) become GitHub's service `credentials` (the password
-    one `${{ }}` expression) or CircleCI's image `auth` (the password `$VAR`), checked per provider. They stay out of
-    the hash: `Service::credentials` isn't serialized into the expansions, `services::hashed_job` drops them from the
-    job's `modules:`, and the `service:<name>` digest drops a definition's `credentials` (a top-level service's
-    too). The CircleCI provider renders a top-level service's `credentials` as `auth`,
-    and its `entrypoint` and `command` as written (#494; they were dropped before). The `service:<name>` digest is
-    the definition with `inputs::SERVICE_RENDERING` (2 since #494), bumped when a provider starts rendering a key it
-    dropped, so a job that passed without it reruns once.
-    A top-level service's `credentials` are checked the same way, for every provider the config generates for (`check_top_level`, called from `src/config/services.rs`), and must have no surrounding spaces, as they're written as given; the module's are written trimmed.
+    refuses unless its `env` sets `REDISCLI_AUTH`) and touches `/tmp/cigen-durability-off`, so later checks only check
+    readiness; a failed statement fails the check. Doublewrite stays on there (not dynamic in MySQL or MariaDB before
+    11.0.6). Checked by hand against postgres 13, 17 and latest, mysql 8.0, 8.4 and latest, mariadb 10.6, 11.4 and
+    latest, redis 7.4 and latest, both routes; the GitHub route also on a hosted runner
+    (cigen-dev/services-durability-probe: postgres 17, mysql 8.4 and latest with an empty root password, mariadb 11.4
+    with symbols in `MARIADB_ROOT_PASSWORD`, redis 7.4, valkey 9). No tmpfs data directory: Postgres 18 moved `PGDATA`,
+    and with no flushes writes stay in the page cache. The speedup isn't measured on a real project yet. A module's
+    service belongs to its job: one that another job (another entry of a `matrix:`, with a matrix value as the version)
+    or the top-level `services` defines differently is kept under `<name>@<job>` in the config's `services` and rendered
+    and hashed under its name (`modules::service_id`; #319). One also named in the job's `services:` (GitHub ignores
+    case) is an error. A service's `port: default` publishes its own port on a GitHub runner (`6379:6379`) and
+    `variables: false` sets none of its variables (#322); both are in the module's parameters, so in the hash. A
+    service's `credentials: { username, password }` (#241) become GitHub's service `credentials` (the password one
+    `${{ }}` expression) or CircleCI's image `auth` (the password `$VAR`), checked per provider. They stay out of the
+    hash: `Service::credentials` isn't serialized into the expansions, `services::hashed_job` drops them from the job's
+    `modules:`, and the `service:<name>` digest drops a definition's `credentials` (a top-level service's too). The
+    CircleCI provider renders a top-level service's `credentials` as `auth`, and its `entrypoint` and `command` as
+    written (#494; they were dropped before). The `service:<name>` digest is the definition with
+    `inputs::SERVICE_RENDERING` (2 since #494), bumped when a provider starts rendering a key it dropped, so a job that
+    passed without it reruns once.
+    A top-level service's `credentials` are checked the same way, for every provider the config generates for
+    (`check_top_level`, called from `src/config/services.rs`), and must have no surrounding spaces, as they're written
+    as given; the module's are written trimmed.
   - `kache` (after `rust`): caches Rust compiles with kache, at a pinned release (`version`, default the module's
     pin) that a new cigen may move. GitHub: `kunobi-ninja/kache-action` pinned to a commit, the store in the Actions
     cache under `kache-<job>`, saved only on `save_branch` (the default branch unless set) under a trigger in

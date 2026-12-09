@@ -209,6 +209,31 @@ fn only_save_branch_saves_gems_and_pull_requests_restore_them() {
     );
 }
 
+/// Unset, `save_branch` is the repository's default branch, read from the event at run time,
+/// never a literal `main`: with default branch `trunk`, a push to `trunk` saves and one to
+/// `main` doesn't.
+#[test]
+fn unset_save_branch_saves_from_the_repositorys_default_branch() {
+    let repo = files("github", "ubuntu-latest", "");
+    // Every branch's pushes run, so the save condition alone decides.
+    repo.write(".cigen/workflows/ci.yml", "github:\n  on:\n    push: {}\n")
+        .generate();
+    let sha = repo.commit("initial");
+    for (branch, saves) in [("trunk", true), ("main", false)] {
+        // A fresh simulator each time, so neither run restores the other's exact key.
+        let mut sim = github_simulator(&repo);
+        sim.default_branch("trunk");
+        let event = Event::Push {
+            branch: branch.into(),
+            sha: sha.clone(),
+        };
+        let run = sim.run(WORKFLOW, &event).unwrap();
+        assert!(run.triggered, "{branch}\n{run}");
+        assert!(installed(&run), "{branch}\n{run}");
+        assert_eq!(run.job("test").ran(SAVE), saves, "{branch}\n{run}");
+    }
+}
+
 /// Bundler finds a path source's gemspecs with `{,*,*/*}.gemspec`, so `path: 'engines'` takes
 /// in `engines/billing/billing.gemspec`, one folder down.
 #[test]

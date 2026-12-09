@@ -118,8 +118,8 @@ what GitHub would do with it.
   describe the pull request, so a step can build its head with `ref: ${{ github.event.pull_request.head.sha }}`. Any
   other trigger is `Event::OnBranch` (`issue_comment`, `schedule`, `workflow_run`, …), run from a branch you name,
   whose ref and cache scope are that branch's; branch filters on those are an error. Every event's payload
-  (`github.event`) has `repository` (`default_branch`, always `main`, and `id`),
-  and the pull request's fields where there is one; jobs find it as JSON at `GITHUB_EVENT_PATH`
+  (`github.event`) has `repository` (`default_branch`, `main` unless `Simulator::default_branch` names another, and
+  `id`), and the pull request's fields where there is one; jobs find it as JSON at `GITHUB_EVENT_PATH`
   (`$RUNNER_TEMP/_github_workflow/event.json`), as on GitHub.
 - **`actions/checkout`** clones the repository and checks out the run's commit, or `ref` (a commit or a branch) when
   the step names one; a `ref` that doesn't exist fails the step. A second checkout in the same job fetches and checks

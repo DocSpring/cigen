@@ -7,11 +7,11 @@
 //! hash is then used once, so the job runs), the setup actions get the version as written, or
 //! the file it's in.
 //!
-//! The download cache (`UV_CACHE_DIR`, `PIP_CACHE_DIR`) is restored under a key naming the OS,
-//! the Python that runs and the lockfile, and saved right after the install, before the job's
-//! own steps can change it, only on `save_branch` (`main` unless set) and only by a trigger that
-//! runs its own ref's code (`cigen::github_events`), as the ruby module's gem cache is: other
-//! refs restore `save_branch`'s downloads (`modules::save_branch`). setup-uv's and
+//! The download cache (`UV_CACHE_DIR`, `PIP_CACHE_DIR`) is restored under a key naming the OS, the
+//! Python that runs and the lockfile, and saved right after the install, before the job's own steps
+//! can change it, only on `save_branch` (the repository's default branch unless set) and only by a
+//! trigger that runs its own ref's code (`cigen::github_events`), as the ruby module's gem cache
+//! is: other refs restore `save_branch`'s downloads (`modules::save_branch`). setup-uv's and
 //! setup-python's own caches save on every ref and under other triggers too, so they stay off.
 use super::{Manager, Python};
 use crate::hashing::floating::release_output;

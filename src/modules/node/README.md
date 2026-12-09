@@ -76,8 +76,8 @@ The install is `npm ci`, `pnpm install --frozen-lockfile`, `yarn install --immut
    package manager.
 4. The install.
 5. With the cache, `actions/cache/save`, when the restore missed, only on a `push`, `workflow_dispatch` or `schedule`
-   run of `save_branch`, as the `ruby` module's gem cache does. With `install: false` the job's own steps install, so
-   the save comes after them.
+   run of `save_branch`, or the `closed` run of a pull request merged into it, as the `ruby` module's gem cache does.
+   With `install: false` the job's own steps install, so the save comes after them.
 
 A repository's GitHub cache holds 10 GB, and a pull request's entries count towards it though only that pull request can
 restore them, so pull requests that each change a lockfile used to evict the default branch's entries. Now pull requests

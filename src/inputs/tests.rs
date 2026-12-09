@@ -43,11 +43,13 @@ fn service_entry(definition: &str) -> String {
 fn a_services_entrypoint_command_and_rendering_are_in_its_entry() {
     let base = "  image: minio/minio\n  entrypoint: sh\n  command: [-c, 'minio server /data']";
     let entry = service_entry(base);
-    assert!(
-        entry.contains(&format!("\"rendering\":{}", super::SERVICE_RENDERING)),
-        "{entry}"
+    // The exact entry, so bumping `SERVICE_RENDERING` (or dropping it) fails here, in the bytes
+    // that are hashed, not only in a check of the constant.
+    assert_eq!(
+        entry,
+        r#"{"definition":{"command":["-c","minio server /data"],"entrypoint":"sh","image":"minio/minio"},"rendering":2}"#,
+        "bumped to 2 for #494"
     );
-    assert_eq!(super::SERVICE_RENDERING, 2, "bumped for #494");
     assert_ne!(
         entry,
         service_entry(&base.replace("entrypoint: sh", "entrypoint: bash"))

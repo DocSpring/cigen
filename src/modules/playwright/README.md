@@ -61,15 +61,16 @@ Without it, generation fails and says so.
    3. A step that always runs: it removes that apt configuration, gives the directory back to the runner's user, and
       deletes every `.deb` that isn't an installed package at its installed version, so the cache holds only what
       this job used. It names the cache key for the `.deb` files left.
-   4. `actions/cache/save` of the directory under that key, only on a `push`, `workflow_dispatch` or `schedule` run
-      of `save_branch`, only when it differs from the key restored, and only when there's a `.deb` left to save. When
-      the mirror moves on, the next run on `save_branch` saves the new set, so the cache follows it. Pull requests and
-      other branches read `save_branch`'s cache and never write one of their own.
+   4. `actions/cache/save` of the directory under that key, only on a `push`, `workflow_dispatch` or `schedule` run of
+      `save_branch`, or the `closed` run of a pull request merged into it, only when it differs from the key restored,
+      and only when there's a `.deb` left to save. When the mirror moves on, the next run on `save_branch` saves the new
+      set, so the cache follows it. Pull requests and other branches read `save_branch`'s cache and never write one of
+      their own.
 4. `playwright install <browsers>`, with `--with-deps` when `system_deps` is on and `deb_cache` is off.
-5. `actions/cache/save` of `~/.cache/ms-playwright` under the key of step 2, when the restore missed, only on
-   a `push`, `workflow_dispatch` or `schedule` run of `save_branch`. Pull requests, merge groups and other branches
-   restore `save_branch`'s browsers and save none, so a pull request that bumps Playwright doesn't evict them from the
-   repository's 10 GB cache.
+5. `actions/cache/save` of `~/.cache/ms-playwright` under the key of step 2, when the restore missed, only on a `push`,
+   `workflow_dispatch` or `schedule` run of `save_branch`, or the `closed` run of a pull request merged into it. Open
+   pull requests, merge groups and other branches restore `save_branch`'s browsers and save none, so a pull request that
+   bumps Playwright doesn't evict them from the repository's 10 GB cache.
 
 Unset, `save_branch` is the repository's default branch on GitHub and `main` on CircleCI, which has no value for the
 default branch: where it's another, set `save_branch`, or no branch restores another's caches there.

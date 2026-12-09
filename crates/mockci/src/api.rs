@@ -109,6 +109,10 @@ impl ApiServer {
         self.lock().repository_id = id;
     }
 
+    pub fn set_default_branch(&self, branch: &str) {
+        self.lock().default_branch = branch.to_string();
+    }
+
     fn lock(&self) -> std::sync::MutexGuard<'_, Shared> {
         self.shared
             .lock()
