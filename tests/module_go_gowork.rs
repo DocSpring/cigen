@@ -88,10 +88,10 @@ fn gowork_through_github_env_runs_the_job_every_time() {
     runs_every_time(&repo, "GOWORK through $GITHUB_ENV");
 }
 
-/// A value the module didn't resolve (here, a job without the module) runs the job every time;
-/// `off` reads less, so it doesn't.
+/// A value the module didn't resolve (here, a job without the module, or `off` for one command)
+/// runs the job every time.
 #[test]
-fn gowork_without_the_module_runs_the_job_every_time_unless_off() {
+fn gowork_without_the_module_runs_the_job_every_time() {
     let repo = project("");
     repo.write(
         ".cigen/workflows/ci/jobs/test.yml",
@@ -101,9 +101,55 @@ fn gowork_without_the_module_runs_the_job_every_time_unless_off() {
     );
     runs_every_time(&repo, "GOWORK without the module");
     let repo = project("steps:\n  - run: GOWORK=off go test ./...\n");
-    repo.generate();
-    repo.commit("initial");
-    assert_eq!(hash_in(&repo), hash_in(&repo), "GOWORK=off");
+    runs_every_time(&repo, "GOWORK=off for one command");
+}
+
+/// A root `go.work` using the root module and `tools`, which `GOWORK: off` in the job's `env:`
+/// turns off; `steps` then set it otherwise (#483's third review).
+fn off_with_a_root_workspace(steps: &str) -> FixtureRepo {
+    let repo = project(&format!("env:\n  GOWORK: \"off\"\nsteps:\n{steps}"));
+    repo.write("go.work", "go 1.23\n\nuse (\n\t.\n\t./tools\n)\n");
+    repo
+}
+
+/// `auto` and an empty value make the go command find the root `go.work` again: when the module
+/// resolved `off`, each runs the job every time.
+#[test]
+fn gowork_auto_or_empty_against_a_resolved_off_runs_the_job_every_time() {
+    for (steps, label) in [
+        (
+            "  - run: GOWORK=auto go test ./...\n",
+            "GOWORK=auto for one command",
+        ),
+        (
+            "  - run: GOWORK= go test ./...\n",
+            "an empty GOWORK for one command",
+        ),
+        (
+            "  - run: echo GOWORK=auto >> \"$GITHUB_ENV\"\n  - run: go test ./...\n",
+            "GOWORK=auto through $GITHUB_ENV",
+        ),
+    ] {
+        runs_every_time(&off_with_a_root_workspace(steps), label);
+    }
+    let repo = project(&format!(
+        "env:\n  GOWORK: {WORK}\nsteps:\n  - run: GOWORK=auto go test ./...\n"
+    ));
+    runs_every_time(&repo, "GOWORK=auto against a resolved file");
+}
+
+/// `auto` the module resolved itself: the root `go.work` and the modules it uses are hashed.
+#[test]
+fn gowork_auto_in_the_job_s_env_hashes_the_root_workspace() {
+    let repo = project("env:\n  GOWORK: auto\nsteps:\n  - run: go test ./...\n");
+    repo.write("go.work", "go 1.23\n\nuse (\n\t.\n\t./tools\n)\n");
+    moves(
+        "tools/go.mod, which the root go.work uses",
+        &repo,
+        &|repo| {
+            repo.write("tools/go.mod", "module example.com/tools\n\ngo 1.24\n");
+        },
+    );
 }
 
 /// `-modfile` reads the `.sum` beside the file it names, which cigen doesn't see.

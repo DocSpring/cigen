@@ -28,10 +28,6 @@ pub(super) fn names_a_program(name: &str) -> bool {
 /// files outside the project, `rooted` reading the workspace's spellings.
 pub(in crate::inputs) fn safe(name: &str, value: &str, rooted: &dyn Fn(&str) -> String) -> bool {
     let value = unquoted(value);
-    // Workspace mode off, or the go command's own search: no file named, and `off` reads less.
-    if name == "GOWORK" && matches!(value.trim(), "off" | "auto") {
-        return true;
-    }
     match kind(name) {
         None => true,
         Some(Kind::Refused) => false,

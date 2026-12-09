@@ -30,8 +30,8 @@ jobs:
   `**/*.go`, and `testdata/` folders, `//go:embed` files, `.s`, `.c` and `.h` files where the project has them.
 - To point the go command at another workspace file, set `GOWORK: ${{ github.workspace }}/<path>` in the job's `env:`
   (or its `github:` block's, or its workflow's): the module hashes that file. `GOWORK: off` turns workspace mode off.
-  Don't set `GOWORK` for one command, with `export` or through `$GITHUB_ENV`, or pass `-modfile`: the job then runs
-  every time.
+  Don't set `GOWORK` (not even to `off` or `auto`) for one command, with `export` or through `$GITHUB_ENV`, or pass
+  `-modfile`: the job then runs every time.
 - Set `path:` to the module's folder itself, not a symbolic link to it.
 - The module expires earlier `go test` results (restored, or in Go's default cache with `cache: false`), so every
   test runs when the job does. Set `test_cache: true` only when the tests read nothing but files and variables the
