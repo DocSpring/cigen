@@ -2511,10 +2511,13 @@ What the code does today, checked against the code in December 2026. Where cigen
     so a new runner image that changes them doesn't rerun the job. Set `CGO_ENABLED: "0"` where the project doesn't
     need cgo, or run the job in a container `image`, whose digest the hash covers.
 61. **A sparse planner can't load a linked `.cigen`.** With `planner: { checkout: sparse }`, a `.cigen` that links
-    outside the checkout doesn't load, so every job runs. A local action's folder and a step's script through a link
-    to a left-out folder are read from git (`hashing::resolve_path`, from `inputs/named/action/reach.rs` and
-    `inputs/real_path.rs`), and a path through such a link that a reader names as written is `Unreadable`
-    (`tree/through.rs`), so the job runs rather than skip without the file.
+    outside the checkout doesn't load, so every job runs. A local action's folder and a step's script through a link to
+    a left-out folder are read from git (`hashing::resolve_path`, from `inputs/named/action/reach.rs` and
+    `inputs/real_path.rs`), as are a local action through a link to its folder (`uses: ./acts/check`,
+    `acts -> .github/actions`, resolved by `real_path` in `inputs/named.rs`) and a step's script through a link to a
+    left-out submodule, which counts its pin (`real_path::tracked`; `tests/sparse_link_shapes.rs`), and a path through
+    such a link that a reader names as written is `Unreadable` (`tree/through.rs`), so the job runs rather than skip
+    without the file.
 
 ## Next
 
