@@ -517,8 +517,11 @@ file an inline `python -c` or `awk` program opens), list it.
   text is read from the directory the link is in, as the system reads it: `ln -s ../build/models data/models` links to
   `build/models`, and `ln -sr` reads its text from where it runs. A link the job makes is a link for the rest of the
   job: a path through it (`ln -s ../.. a/up && echo x >> a/up/../../.bashrc`, in that step or a later one) makes the
-  job always run, since the system follows the link where cigen can't. The exceptions are anything but a dotfile in or
-  under `/tmp` or `$RUNNER_TEMP` (`/tmp/junit.xml`, `cp coverage.xml /tmp/artifacts/`, `tar -C /tmp -x`) and a log or
+  job always run, since the system follows the link where cigen can't. So does a path through a copy, move or hard link
+  of a link (`cp -P`, `cp -a`, `mv`, `rsync -a`, `ln`), the checkout's or the job's, or through a copy of a folder that
+  holds one of the job's (unreleased, on main). Links are matched in any case, as a macOS or Windows disk reads them.
+  The exceptions are anything but a dotfile in or under `/tmp` or `$RUNNER_TEMP` (`/tmp/junit.xml`,
+  `cp coverage.xml /tmp/artifacts/`, `tar -C /tmp -x`) and a log or
   report (the extensions above) directly in the home directory (`~/test.log`). On CircleCI, a `persist_to_workspace`
   root in the home directory (`mkdir -p ~/ws && echo x > ~/ws/target`) makes the job always run; a root under `/tmp`
   (`root: /tmp/ws`) keeps it skipping. A later step of the job that names such a file, or a copy's or extraction's

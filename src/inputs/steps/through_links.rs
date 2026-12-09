@@ -2,20 +2,20 @@
 //! where it leads, not from its name, and a link the job made may lead anywhere (#560 review).
 
 use super::Walk;
-use crate::inputs::paths::{pops_a_link, resolve_each, words};
+use crate::inputs::paths::{Made, pops_a_link, resolve_each, words};
 use std::collections::BTreeSet;
 use std::path::Path;
 
 impl Walk<'_> {
     /// Why one string of a step can't be placed for a symbolic link, if it can't. `made` are the
-    /// links the step makes, as written: from here on each is a link, in this step and the
-    /// job's later ones, read from each directory in `dirs`. `links` are where the step's links
+    /// links the step makes, named or copied, as written: from here on each is a link, in this
+    /// step and the job's later ones, read from each directory in `dirs`. `links` are where the step's links
     /// lead (`Carried::links`), `targets` its `cd` and `pushd` targets.
     pub(super) fn through_a_link(
         &self,
         root: &Path,
         dirs: &BTreeSet<String>,
-        made: &[String],
+        made: &[Made],
         links: &[String],
         targets: &[&String],
         text: &str,
@@ -23,11 +23,9 @@ impl Walk<'_> {
         let mut outside = self.outside_written.borrow_mut();
         // A link text is read where its link lives, which this step's links don't reach.
         let earlier = outside.made_links.clone();
-        for name in made {
-            for dir in dirs {
-                let names = resolve_each(dir, name);
-                outside.made_links.extend(names);
-            }
+        for entry in made {
+            let found = made_by(root, dirs, entry, &outside.made_links);
+            outside.made_links.extend(found);
         }
         let made_links = outside.made_links.clone();
         drop(outside);
@@ -48,4 +46,61 @@ impl Walk<'_> {
         };
         Some(format!("`{path}`, {why}"))
     }
+}
+
+/// The links one entry of `Carried::made` leaves, as lowercased project paths, read from each
+/// directory in `dirs`. A copy leaves one where each source lands when that source is a link
+/// (one in `links`, the job's, or one the checkout has; a failed question counts as one), or
+/// one for each of the job's links under a source folder (`cp -a dir out`).
+fn made_by(
+    root: &Path,
+    dirs: &BTreeSet<String>,
+    entry: &Made,
+    links: &BTreeSet<String>,
+) -> Vec<String> {
+    let mut found = Vec::new();
+    for dir in dirs {
+        match entry {
+            Made::Link(name) => found.extend(resolve_each(dir, name)),
+            Made::Copy {
+                sources,
+                onto,
+                into,
+            } => {
+                for source in sources.iter().flat_map(|source| resolve_each(dir, source)) {
+                    let lower = source.to_lowercase();
+                    let mut under: Vec<String> = (links.iter())
+                        .filter_map(|link| {
+                            if *link == lower {
+                                Some(String::new())
+                            } else {
+                                link.strip_prefix(&format!("{lower}/"))
+                                    .map(|rest| format!("/{rest}"))
+                            }
+                        })
+                        .collect();
+                    if crate::tree::is_link(root, Path::new(&source)).unwrap_or(true) {
+                        under.push(String::new());
+                    }
+                    if under.is_empty() {
+                        continue;
+                    }
+                    let name = source.rsplit('/').next().unwrap_or(&source);
+                    let lands = (onto.iter().flat_map(|onto| resolve_each(dir, onto)))
+                        .chain(into.iter().flat_map(|into| {
+                            let path = match into.trim_end_matches('/') {
+                                "" | "." => name.to_string(),
+                                into => format!("{into}/{name}"),
+                            };
+                            resolve_each(dir, &path)
+                        }))
+                        .collect::<Vec<_>>();
+                    for land in lands {
+                        found.extend(under.iter().map(|rest| format!("{land}{rest}")));
+                    }
+                }
+            }
+        }
+    }
+    found.into_iter().map(|path| path.to_lowercase()).collect()
 }

@@ -15,7 +15,7 @@ pub(super) use guard::{lines_joined, may_change_directory, normalize, templates_
 pub(super) use moves::{Move, Shell, cd_moves};
 pub(super) use shell::{SEPARATORS, UNREADABLE, shell_tokens, unquote};
 pub(super) use strict::{
-    Carried, UNSECURE_COMMANDS, after_vouched_write, changes_later_steps, climbs_out,
+    Carried, Made, UNSECURE_COMMANDS, after_vouched_write, changes_later_steps, climbs_out,
     mentions_env_file, restored_prefix, strict_moves_after, variable_changes_commands,
     wrapper_safe, writes_settings,
 };
@@ -177,7 +177,9 @@ fn pops(root: &Path, dir: &str, path: &str, made: &BTreeSet<String>) -> bool {
         .map(String::from)
         .collect();
     let made_before =
-        |parts: &[String]| (1..=parts.len()).any(|n| made.contains(&parts[..n].join("/")));
+        // Made links are kept lowercased: a disk that ignores case (macOS, Windows) reads
+        // `a/b/UP` as `a/b/up` (#580).
+        |parts: &[String]| (1..=parts.len()).any(|n| made.contains(&parts[..n].join("/").to_lowercase()));
     if made_before(&parts[..parts.len().saturating_sub(1)]) {
         return true;
     }
