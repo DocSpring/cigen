@@ -1148,6 +1148,10 @@ What the code does today, checked against the code in December 2026. Where cigen
       so does every job that needs one, directly or through other jobs (`NeedAlwaysRuns`); the planner never plans
       them, and names the caller in the reason. A caller whose `if` decides itself (`failure()`, `always()`) keeps it
       as written, and its needs keep their skip.
+    - A job with steps may have in `github:` only the job keys GitHub's workflow syntax reference lists for one
+      (`STEPS_JOB_KEYS` in `src/schema/github_job.rs`); any other is `unknown_github_job_key` (#536), since GitHub
+      would refuse the whole file. A cigen key there (`checkout`, `inputs`, `image` and the rest) is told to move out,
+      and `with` or `secrets` that only a reusable-workflow caller takes (`tests/github_job_keys.rs`).
     - A container job's `github: { container }` keys other than `image` are merged into the container `image:` gives
       (`job/container.rs`), with or without a `runs-on` of the job's own; a different `image` there is a config error.
     - GitHub's step groups (`parallel:`, `wait:`, `wait-all:`, `cancel:`) pass through, and `background` is a step key.

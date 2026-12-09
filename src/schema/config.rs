@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::config::{ConfigError, ErrorCode};
 
 use super::command::CommandDefinition;
-use super::github_job::{container_image_conflict, reusable_caller_errors};
+use super::github_job::{container_image_conflict, reusable_caller_errors, unknown_github_keys};
 use super::install::CigenInstall;
 use super::job::Job;
 use super::workflow::{WorkflowConditionKind, WorkflowConfig};
@@ -105,6 +105,7 @@ impl CigenConfig {
         let providers = self.get_providers();
         for (job_id, job) in &self.jobs {
             errors.extend(reusable_caller_errors(job_id, job));
+            errors.extend(unknown_github_keys(job_id, job));
             errors.extend(container_image_conflict(job_id, job));
             errors.extend(super::github_runner::runner_platform_error(
                 job_id,
