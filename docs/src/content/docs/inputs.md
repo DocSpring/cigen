@@ -729,10 +729,14 @@ A job with a `toolchains` list hashes the root lockfiles and pins of:
   root `package.json` scripts it runs. This is a plain text match, so a word in a comment counts too: it can only add a
   toolchain, never drop one, and it doesn't make up for a short list.
 
-`.tool-versions`, `mise.toml` and `.mise.toml` can pin any tool, so every job hashes them. Every `package.json` and
-`package.json`'s `packageManager` belong to `node`: a job whose list leaves `node` out doesn't hash them. The list
-changes only the root files listed under [derived inputs](#derived-inputs): a module still hashes its own lockfile at
-its `path`, and what a job `needs` is hashed as before.
+`.tool-versions`, `mise.toml` and `.mise.toml` can pin any tool, so a job without the list hashes all of each. A job
+with it hashes each with only the tools it may use (unreleased, on main): those of its toolchains (`rust`, `node`,
+`nodejs`, a `cargo:` or `npm:` package and the like) and any other tool its steps name as a word (`shellcheck`), so a
+Rust job no longer reruns when `mise.toml` pins a newer shellcheck it never runs. The rest of a mise file (`[env]`,
+`[tasks]`, `[settings]`) still counts in full, and a mise file that isn't valid TOML counts whole. Every
+`package.json` and `package.json`'s `packageManager` belong to `node`: a job whose list leaves `node` out doesn't hash
+them. The list changes only the root files listed under [derived inputs](#derived-inputs): a module still hashes its
+own lockfile at its `path`, and what a job `needs` is hashed as before.
 
 The commands and actions that count for each toolchain:
 

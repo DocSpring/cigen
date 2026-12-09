@@ -502,7 +502,10 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
   A job with `toolchains: [..]` hashes only the root pins and lockfiles of its toolchain families
   (`src/inputs/families.rs`, `src/inputs/narrow.rs`): the listed ones, its modules', and every family whose command
   stands as a word in its steps, the scripts and local actions they name and the root `package.json` scripts it runs
-  (a word match that only adds); `.tool-versions` and mise files stay in every job, and every `package.json` and
+  (a word match that only adds); `.tool-versions` and mise files count in every job, a narrowed one hashing only its
+  tools' part of each as a derived config entry (#555, `src/inputs/shared_pins.rs`: `[tools]` entries and
+  `.tool-versions` lines of its families, a family's `cargo:`/`npm:`/`pipx:`/`gem:`/`go:` packages, and any other tool
+  its texts name as a word; the rest of a mise file in full, a file that isn't TOML whole), and every `package.json` and
   `packageManager` follow the node family. The list is the user's statement and cigen doesn't check it: a script,
   hook, alias or tool that starts another toolchain's tool unseen makes the job skip when that lockfile changes, which
   the docs say first. Without the key a job hashes every family's files and its hash is unchanged; the list is sorted

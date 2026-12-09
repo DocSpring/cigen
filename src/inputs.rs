@@ -34,6 +34,7 @@ pub mod narrow;
 mod packages;
 mod paths;
 mod real_path;
+mod shared_pins;
 use real_path::real_path;
 mod steps;
 mod unplaced;
@@ -212,12 +213,18 @@ pub fn derive(config: &CigenConfig, job_id: &str, project_root: &Path) -> Result
                 .push(("package.json:packageManager".to_string(), manager));
         }
     }
-    derived.config.sort();
     for pin in TOOLCHAIN_PINS.iter().chain(LOCKFILES) {
+        // A narrowed job hashes only its tools' part of a file that pins any tool (#555).
+        if derived.narrowing.narrowed && families::SHARED_PINS.contains(pin) {
+            let part = shared_pins::part(project_root, pin, &derived.narrowing, &texts)?;
+            derived.config.extend(part);
+            continue;
+        }
         if derived.narrowing.hashes(pin) && crate::tree::is_file(project_root, Path::new(pin))? {
             files.insert((*pin).to_string());
         }
     }
+    derived.config.sort();
     derived.files = files.into_iter().collect();
     Ok(derived)
 }
