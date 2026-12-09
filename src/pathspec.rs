@@ -12,6 +12,8 @@
 //! - A glob that matches a directory matches every file under it.
 //!
 //! In a git repository only tracked files count (`git ls-files` with `:(glob)` pathspec magic).
+//! A glob that could reach inside a submodule or a tracked symbolic link lists it, as git lists
+//! nothing inside either ([`gitlinks`]).
 //! Outside one, the same rules are applied to the files on disk. Matching too little is a false
 //! skip, so both paths are tested against each other (`tests/glob_inputs.rs`).
 
