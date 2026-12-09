@@ -679,25 +679,27 @@ What the code does today, checked against the code in December 2026. Where cigen
   hashing is linear in what links reach, and no digest depends on what was hashed before it. Hashing never fails on a
   link.
 - **Run traces** (`cigen trace`, `src/trace/`, `src/commands/trace.rs`, #498): reads a GitHub Actions run through the
-  REST API (`trace/github/`: the run, its attempt's jobs 100 a page by `page=` until a short page rather than the
-  `Link` header, warning when `total_count` differs, and the workflow file at `head_sha` through the contents API,
-  its path percent-encoded; `trace/run_ref.rs` parses the run's URL or ID) and writes a Chrome trace
-  (`trace/mod.rs`): time zero at `run_started_at` (the attempt's start), one track per job in start order, named
-  with its runner, holding a `queued` span (created to started), the job, and its steps clamped inside it (no span
-  runs backwards); a job that never started is an instant marker; a run in progress is titled so, its running jobs
-  and steps ending when it was read. Track 0, `critical path`, repeats the jobs from the one that finished last back
-  through the need that finished last (`trace/needs.rs` maps a run's job names to the workflow's ids: `name:`, a
-  `name:` with `${{ }}` as a pattern whose expressions match any text when only one job's does, a matrix instance's
-  `name (values)`, a reusable workflow's `caller / job`); a path job the file doesn't name or a need no job matches
-  is a warning. Without the workflow file the path is the last job, with a warning. The base is `GITHUB_API_URL`; the
-  token (`GH_TOKEN`, then `GITHUB_TOKEN`, trimmed, refused when it isn't one printable word) goes only to an HTTPS
-  base or this machine, redirects off: a 3xx names its `Location`, and a spent rate limit names its reset (and the
-  60-an-hour limit without a token). Not yet: a cigen planner's run or skip
-  and hash per job, CircleCI. Tests: `tests/trace_command.rs` (a stand-in API: two pages, the token on every
-  request, the critical path through `needs`, a missing workflow file, an unknown run, the token refused for plain
-  HTTP; #511's review: 150 jobs with no `total_count`, a short count, a redirect, a spent limit, a malformed token,
-  a run in progress from its attempt's start), unit tests in `src/trace/tests.rs` (expression names, clamped spans),
-  `trace/github/` and `trace/run_ref.rs`.
+  REST API (`trace/github/`: the run, or the attempt a URL names (`/runs/<id>/attempts/<n>`, its own start and commit),
+  its attempt's jobs 100 a page by `page=` until a short page rather than the `Link` header, warning when `total_count`
+  differs, and the workflow file at `head_sha` through the contents API, its path percent-encoded; `trace/run_ref.rs`
+  parses the run's URL or ID) and writes a Chrome trace (`trace/mod.rs`): time zero at `run_started_at` (the attempt's
+  start), one track per job in start order, named with its runner, holding a `queued` span (created to started), the
+  job, and its steps clamped inside it (no span runs backwards); a job that never started is an instant marker; a run in
+  progress is titled so, its running jobs and steps ending when it was read. Track 0, `critical path`, repeats the jobs
+  from the one that finished last back through the need that finished last (`trace/needs.rs`, `Needs::lookup`, maps a
+  run's job names to the workflow's ids, in steps: the name exactly (an id or `name:`); then a `name:` with `${{ }}` as
+  a pattern whose expressions match any text, together with the forms the run adds (a reusable workflow's
+  `caller / job`, a matrix instance's `name (values)`) exactly; then those forms as patterns; two jobs in one step are
+  `Ambiguous`, never guessed); a path job the file doesn't name, an ambiguous one, or a need no job matches is a
+  warning, saying which. Without the workflow file the path is the last job, with a warning. The base is
+  `GITHUB_API_URL`; the token (`GH_TOKEN`, then `GITHUB_TOKEN`, trimmed, refused when it isn't one printable word) goes
+  only to an HTTPS base or this machine, redirects off: a 3xx names its `Location`, and a spent rate limit names its
+  reset (and the 60-an-hour limit without a token). Not yet: a cigen planner's run or skip and hash per job, CircleCI.
+  Tests: `tests/trace_command.rs` (a stand-in API: two pages, the token on every request, the critical path through
+  `needs`, a missing workflow file, an unknown run, the token refused for plain HTTP; #511's review: 150 jobs with no
+  `total_count`, a short count, a redirect, a spent limit, a malformed token, a run in progress from its attempt's
+  start; round 2: an older attempt's URL), unit tests in `src/trace/tests.rs` (expression names, the whole name's
+  pattern first, clamped spans), `trace/github/` and `trace/run_ref.rs`.
 - **Running git** (`src/git.rs`): every git command cigen runs carries `-c safe.directory=<repository root>`, so it
   works in a checkout owned by another user, as in CI container jobs.
 - **Module caches save only on `save_branch` on GitHub** (#493, `src/modules/save_branch.rs`): `rust`, `node`, `ruby`,

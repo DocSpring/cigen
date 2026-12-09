@@ -4,7 +4,16 @@
 
 use anyhow::{Context, Result};
 use serde_yaml::Value;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
+
+/// Which jobs of the workflow file a name the run shows could be.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Lookup<'a> {
+    One(&'a str),
+    /// More than one, by their ids: the name doesn't say which
+    Ambiguous(Vec<&'a str>),
+    Unknown,
+}
 
 /// Each job's id, the name it's shown by, and the ids it needs.
 #[derive(Debug, Clone, Default)]
@@ -50,47 +59,72 @@ impl Needs {
         self.jobs.is_empty()
     }
 
-    /// The id of the job a run shows as `shown`, when the workflow file names it.
-    pub fn id_of(&self, shown: &str) -> Option<&str> {
-        let exact = |shown: &str| {
+    /// Which of the workflow file's jobs the run shows as `shown`. The name as shown is tried
+    /// before the forms the run adds to a name (a reusable workflow's caller before ` / `, a
+    /// matrix instance's values in parentheses after it): first exactly, then a name with an
+    /// expression as a pattern (`Build (${{ matrix.os }})` as `Build (linux)`) together with
+    /// the added forms exactly (`Build`), then the added forms as patterns. Where a step finds
+    /// more than one job, it's ambiguous: no job is guessed.
+    pub fn lookup(&self, shown: &str) -> Lookup<'_> {
+        let exact = |shown: &str| -> BTreeSet<&str> {
             self.jobs
                 .iter()
-                .find(|(id, entry)| *id == shown || entry.name.as_deref() == Some(shown))
+                .filter(|(id, entry)| *id == shown || entry.name.as_deref() == Some(shown))
                 .map(|(id, _)| id.as_str())
+                .collect()
         };
-        // A name with an expression, matched as a pattern: only when one job's name matches, as
-        // two (`Test ${{ matrix.os }}` and `Test ${{ matrix.node }}`) can't be told apart.
-        let pattern = |shown: &str| {
-            let mut matching = self.jobs.iter().filter(|(_, entry)| {
-                entry
-                    .name
-                    .as_deref()
-                    .is_some_and(|name| name.contains("${{") && matches_pattern(name, shown))
-            });
-            match (matching.next(), matching.next()) {
-                (Some((id, _)), None) => Some(id.as_str()),
-                _ => None,
-            }
+        let pattern = |shown: &str| -> BTreeSet<&str> {
+            self.jobs
+                .iter()
+                .filter(|(_, entry)| {
+                    entry
+                        .name
+                        .as_deref()
+                        .is_some_and(|name| name.contains("${{") && matches_pattern(name, shown))
+                })
+                .map(|(id, _)| id.as_str())
+                .collect()
         };
-        // The name as shown, then the calling job of a reusable workflow's (before ` / `), then a
-        // matrix instance's name without its values (in parentheses after it): each exactly
-        // first, then as a pattern, so an expression name never hides an exact one.
-        let mut names = vec![shown];
+        let mut added = Vec::new();
         if let Some((caller, _)) = shown.split_once(" / ") {
-            names.push(caller);
+            added.push(caller);
         }
-        for at in 0..names.len() {
-            if let Some((name, _)) = names[at]
+        for at in 0..=added.len() {
+            let name = if at == 0 { shown } else { added[at - 1] };
+            if let Some((name, _)) = name
                 .strip_suffix(')')
                 .and_then(|rest| rest.rsplit_once(" ("))
             {
-                names.push(name);
+                added.push(name);
             }
         }
-        names
-            .iter()
-            .find_map(|name| exact(name))
-            .or_else(|| names.iter().find_map(|name| pattern(name)))
+        let steps: [BTreeSet<&str>; 3] = [
+            exact(shown),
+            pattern(shown)
+                .into_iter()
+                .chain(added.iter().flat_map(|name| exact(name)))
+                .collect(),
+            added.iter().flat_map(|name| pattern(name)).collect(),
+        ];
+        for found in steps {
+            let mut ids = found.into_iter();
+            match (ids.next(), ids.next()) {
+                (Some(id), None) => return Lookup::One(id),
+                (Some(first), Some(second)) => {
+                    return Lookup::Ambiguous([first, second].into_iter().chain(ids).collect());
+                }
+                _ => {}
+            }
+        }
+        Lookup::Unknown
+    }
+
+    /// The id of the job a run shows as `shown`, when the workflow file names one job by it.
+    pub fn id_of(&self, shown: &str) -> Option<&str> {
+        match self.lookup(shown) {
+            Lookup::One(id) => Some(id),
+            _ => None,
+        }
     }
 
     /// The ids the job a run shows as `shown` needs.

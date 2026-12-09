@@ -77,13 +77,21 @@ fn names_map_to_jobs_by_name_matrix_values_and_reusable_callers() {
     .unwrap();
     assert_eq!(needs.id_of("Build it"), Some("a"));
     assert_eq!(needs.id_of("a"), Some("a"));
-    assert_eq!(needs.id_of("b (linux, 1)"), Some("b"));
-    assert_eq!(needs.id_of("b / upload"), Some("b"));
     assert_eq!(needs.id_of("c"), Some("c"));
     // `c`'s name is an expression: any shown name matches it when nothing else does.
     assert_eq!(needs.id_of("linux"), Some("c"));
-    assert_eq!(needs.of("b (x)"), ["a"]);
+    // `b (linux, 1)` could be `b`'s matrix instance or `c` named so: ambiguous.
+    assert_eq!(
+        needs.lookup("b (linux, 1)"),
+        Lookup::Ambiguous(vec!["b", "c"])
+    );
+    assert!(needs.of("b (x)").is_empty());
     assert_eq!(needs.of("c"), ["a", "b"]);
+    let plain = workflow_needs("jobs:\n  a:\n    name: Build it\n  b:\n    needs: a\n").unwrap();
+    assert_eq!(plain.id_of("b (linux, 1)"), Some("b"));
+    assert_eq!(plain.id_of("b / upload"), Some("b"));
+    assert_eq!(plain.id_of("b (x) / upload"), Some("b"));
+    assert_eq!(plain.of("b (x)"), ["a"]);
     assert_eq!(
         needs.of("nothing"),
         ["a", "b"],
@@ -191,10 +199,30 @@ fn a_path_that_stops_at_an_unmatched_need_says_so() {
     assert_eq!(names(&jobs, &path.jobs), ["deploy"]);
     assert_eq!(path.warnings.len(), 2, "{:?}", path.warnings);
     assert!(
-        path.warnings[0].contains("`deploy` needs `a`"),
+        path.warnings[0].contains("`deploy` needs `a`") && path.warnings[0].contains("ambiguous"),
         "{:?}",
         path.warnings
     );
+}
+
+/// #511's second review: `Build (linux)` is the matrix job named `Build (${{ matrix.os }})`, by
+/// its whole name, not a plain `Build` by its name without the values; when both could be it,
+/// the name is ambiguous rather than guessed.
+#[test]
+fn the_whole_name_as_a_pattern_comes_before_the_name_without_its_values() {
+    let needs = workflow_needs(
+        "jobs:\n  build:\n    name: Build (${{ matrix.os }})\n  plain:\n    name: Build tools\n",
+    )
+    .unwrap();
+    assert_eq!(needs.id_of("Build (linux)"), Some("build"));
+    let both =
+        workflow_needs("jobs:\n  matrix:\n    name: Build (${{ matrix.os }})\n  Build: {}\n")
+            .unwrap();
+    assert_eq!(
+        both.lookup("Build (linux)"),
+        Lookup::Ambiguous(vec!["Build", "matrix"])
+    );
+    assert_eq!(both.id_of("Build"), Some("Build"));
 }
 
 /// Clock skew and steps outside their job: every span has a length of zero or more, and steps
