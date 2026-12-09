@@ -72,6 +72,8 @@ fn a_second_job_reading_the_same_files_starts_no_more_git() {
 }
 
 /// `cigen hash --job` reads the listings once for the config and the job, as the planner does.
+/// Before #501 neither held a snapshot, so both started 19 git processes and this passed: it
+/// guards `job_hash`'s snapshot, whose removal alone makes it fail (19 against the planner's 15).
 #[test]
 fn hashing_one_job_starts_as_much_git_as_the_planner_does_for_it() {
     let repo = repo();

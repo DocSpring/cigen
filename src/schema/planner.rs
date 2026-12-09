@@ -16,7 +16,39 @@ pub struct PlannerConfig {
     /// label (`ubuntu-24.04-arm`, a larger or third-party runner's) or a list of labels a
     /// self-hosted runner must all have (`[self-hosted, linux]`). A Linux runner; the default is
     /// `ubuntu-latest`.
+    #[serde(default)]
     pub runs_on: RunnerLabels,
+    /// How the planner checks the repository out: `full` (the default), or `sparse`, only the
+    /// config's folder, `.cigen/` and `.github/cigen/` with the root's files, as a blobless partial
+    /// clone. cigen then reads every other file it hashes from git, fetching its blob, so the
+    /// hashes are a full checkout's. Worth it for a repository whose full checkout takes longer
+    /// than a few seconds: each fetch costs a round trip.
+    #[serde(default, skip_serializing_if = "PlannerCheckout::is_full")]
+    pub checkout: PlannerCheckout,
+}
+
+impl Default for RunnerLabels {
+    fn default() -> Self {
+        Self(vec![DEFAULT_PLANNER_RUNNER.to_string()])
+    }
+}
+
+/// How the planner checks the repository out.
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum PlannerCheckout {
+    /// Every file, as the jobs check out
+    #[default]
+    Full,
+    /// Only the config and cigen's scripts, as a blobless partial clone; every other file is read
+    /// from git
+    Sparse,
+}
+
+impl PlannerCheckout {
+    fn is_full(&self) -> bool {
+        *self == Self::Full
+    }
 }
 
 /// One runner label or a list of them, as written.
@@ -102,5 +134,16 @@ mod tests {
             );
         }
         assert!(parse("runs-on: x").is_err());
+    }
+
+    #[test]
+    fn the_checkout_is_full_unless_it_says_sparse() {
+        let parse = |yaml: &str| serde_yaml::from_str::<PlannerConfig>(yaml);
+        let plain = parse("runs_on: ubuntu-24.04-arm").unwrap();
+        assert_eq!(plain.checkout, PlannerCheckout::Full);
+        let sparse = parse("checkout: sparse").unwrap();
+        assert_eq!(sparse.checkout, PlannerCheckout::Sparse);
+        assert_eq!(sparse.runs_on.0, [DEFAULT_PLANNER_RUNNER]);
+        assert!(parse("checkout: shallow").is_err());
     }
 }

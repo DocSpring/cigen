@@ -117,8 +117,11 @@ What the code does today, checked against the code in December 2026. Where cigen
   declares the boolean `cigen_force` input on a planned workflow's `workflow_dispatch` trigger,
   `planner/force_input.rs`). The GitHub provider generates the planner for a workflow with `skip: planner`
   (`plugins/provider-github/src/planner/`): a `cigen_plan` job (on `ubuntu-latest` unless `planner: { runs_on }` says
-  otherwise; its run steps and the gate's say
-  `shell: bash`, so a workflow's `defaults.run.shell` can't change them) hashes the planned jobs, looks each
+  otherwise; its run steps and the gate's say `shell: bash`, so a workflow's `defaults.run.shell` can't change them;
+  with `planner: { checkout: sparse }` its checkout is sparse and blobless, `planner/sparse.rs`: the config's folder,
+  `.cigen/` and `.github/cigen/` in cone mode, `filter: blob:none` unless the planned jobs share a `filter`, and
+  `CIGEN_CHECKOUT_TOKEN: ${{ github.token }}` on the hash step for blob fetches, `tests/planner_sparse_checkout.rs`; off
+  by default, as on cigen's own repo the fetches cost more than the checkout saves) hashes the planned jobs, looks each
   up with a lookup-only `actions/cache/restore` (`continue-on-error`, so a failed lookup runs the job), and decides;
   each planned job runs unless its plan is exactly `skip` (`!cancelled()`, so a failed or missing planner runs
   everything), with its own `if:` ANDed on, checks its hash with `--expect` and outputs it, and ends with a
@@ -2483,6 +2486,12 @@ What the code does today, checked against the code in December 2026. Where cigen
     system libraries. A hosted runner label (`ubuntu-latest`) isn't resolved to an image version (known problem 1),
     so a new runner image that changes them doesn't rerun the job. Set `CGO_ENABLED: "0"` where the project doesn't
     need cgo, or run the job in a container `image`, whose digest the hash covers.
+61. **A sparse planner reads three things from disk only.** With `planner: { checkout: sparse }`, a local action
+    whose steps use `$GITHUB_ACTION_PATH` (`inputs/reach.rs` canonicalizes its folder on disk), a step's script
+    through a link to a folder the checkout left out (`link_out_of` in `inputs/steps/text.rs`), and a `.cigen` that
+    links outside the checkout hash as a value used once (with a warning) rather than as a full checkout does: the
+    job always runs, never a false skip. Fix: add the planned jobs' `uses: ./…` folders to the sparse set, and resolve
+    those links from git as `hashing/links` does.
 
 ## Next
 

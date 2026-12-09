@@ -108,7 +108,8 @@ pub fn derive(config: &CigenConfig, job_id: &str, project_root: &Path) -> Result
         .get(job_id)
         .with_context(|| format!("Job '{job_id}' not found"))?;
     // Nothing may write files or the index while derive runs: each repository's listing is read
-    // once for every path a step names (inside replay's snapshot, that one is reused).
+    // once for every path a step names (inside an outer snapshot, replay's or `cigen hash`'s and
+    // `cigen plan --github-hashes`'s, that one is reused).
     let _snapshot = crate::pathspec::Snapshot::begin();
     let mut derived = Derived::default();
 

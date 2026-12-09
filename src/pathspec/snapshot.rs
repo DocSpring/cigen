@@ -4,8 +4,10 @@
 //! tree: hundreds of `git` runs per commit, each printing up to the whole index (#360, #383).
 //! Inside a [`Snapshot`] each listing runs once and is reused.
 //!
-//! Only a caller that knows the checkout stays put opens one (replay, for one commit, after
-//! checking it out, around loading its config and hashing its jobs). The case check is kept here
+//! Only a caller that knows the checkout stays put opens one: replay, for one commit, after
+//! checking it out, around loading its config and hashing its jobs; and `cigen hash --job`, the
+//! `--jobs` batch and `cigen plan --github-hashes`, from before the config loads until the
+//! hashes are done. The case check is kept here
 //! too, so the one loading the config made (`CaseCheck::relist`) is the one hashing uses.
 //! Outside a snapshot every listing reads git, as before. Reused or read, a listing is the same
 //! bytes, so a hash is the same either way.
