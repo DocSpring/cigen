@@ -133,6 +133,9 @@ pub fn job_hash(
     matrix_entry: Option<&str>,
     pipeline: &PipelineValues,
 ) -> Result<JobHash> {
+    // Nothing writes the files or the index until the hash is done: each repository's listing
+    // is read once for the config and the job, not once per path (`job_hashes` does the same).
+    let _snapshot = cigen::pathspec::Snapshot::begin();
     let root = canonicalize_path(base_dir)?;
     let config_path = match config {
         Some(path) => resolve_path(&root, path),
