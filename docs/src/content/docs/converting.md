@@ -6,7 +6,7 @@ description:
 ---
 
 This page is the reference for converting a repository's existing GitHub Actions workflows to cigen: what each part of a
-hand-written workflow becomes. [Set up](/docs/setup/) is the order to do it in. Everything here works in cigen 0.3.0.
+hand-written workflow becomes. [Set up](/docs/setup/) is the order to do it in. Everything here works in cigen 0.4.0.
 
 ## An example
 
@@ -211,6 +211,11 @@ skipped in the checks list, and the gate passes for it.
 
 Merge the old workflows' required checks into the gate before you delete them: a required check that no workflow reports
 any more blocks every pull request.
+
+Drop the old gate job as well, if the project has one: a job that `needs` every job and checks their results
+(`re-actors/alls-green` over `toJSON(needs)`) always runs, and the planner runs every job a running job needs, so with it
+nothing skips. `cigen validate` warns about it (`needs_force_runs`)
+([skipping](/docs/skipping/#jobs-that-make-planned-jobs-run)).
 
 ## Pitfalls
 

@@ -94,6 +94,14 @@ pub fn validate_command(args: ValidateArgs) -> Result<bool> {
                     message,
                 })
                 .chain(
+                    cigen::planning::forced_needs::warnings(config, &hash.file, root)?
+                        .into_iter()
+                        .map(|message| cigen::report::Warning {
+                            code: cigen::planning::forced_needs::CODE.to_string(),
+                            message,
+                        }),
+                )
+                .chain(
                     cigen::config::triggers::gate_warnings(config)
                         .into_iter()
                         .map(|message| cigen::report::Warning {
@@ -114,6 +122,14 @@ pub fn validate_command(args: ValidateArgs) -> Result<bool> {
                         .into_iter()
                         .map(|message| cigen::report::Warning {
                             code: cigen::hashing::never_skips::CODE.to_string(),
+                            message,
+                        }),
+                )
+                .chain(
+                    cigen::inputs::vouched::warnings(config)
+                        .into_iter()
+                        .map(|message| cigen::report::Warning {
+                            code: cigen::inputs::vouched::CODE.to_string(),
                             message,
                         }),
                 )
@@ -172,10 +188,12 @@ pub fn validate_command(args: ValidateArgs) -> Result<bool> {
         warnings.push(hint);
     }
     let result = result.map(|(_, config, _)| (config.jobs.len(), config.workflows.len()));
-    // `--strict` fails a config that loads but has a warning; a glob that matches nothing yet
-    // may be meant for files added later (#519).
+    // `--strict` fails a config that loads but has a warning, other than a vouch the config
+    // chose (it's there to be read, not fixed) or a glob that matches nothing yet, which may be
+    // meant for files added later (#519).
     let failing = warnings
         .iter()
+        .filter(|warning| warning.code != cigen::inputs::vouched::CODE)
         .filter(|warning| warning.code != cigen::config::unmatched_inputs::GLOB_CODE)
         .count();
     let strict_failure = args.strict && result.is_ok() && failing > 0;
@@ -203,7 +221,9 @@ pub fn validate_command(args: ValidateArgs) -> Result<bool> {
                 eprintln!("warning: {}", warning.message);
             }
             if strict_failure {
-                eprintln!("error: {failing} warning(s), and --strict fails on any warning");
+                eprintln!(
+                    "error: {failing} warning(s), and --strict fails on any warning but a vouch"
+                );
             }
             Ok(!strict_failure)
         }

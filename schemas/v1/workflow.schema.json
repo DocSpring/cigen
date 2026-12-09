@@ -815,6 +815,13 @@
         "run": {
           "description": "The command, or a mapping with the command and its options",
           "$ref": "#/$defs/RunCommand"
+        },
+        "vouch": {
+          "description": "Why this step is safe to skip although cigen can't read all of it: its refusals become\nnotes, and the job can skip. The reason and the step's text are hashed; the key never\nreaches the generated workflow. `config::vouch` checks it's text (`Value` here, so a\n`vouch:` with no reason or with a number is an error naming the step).",
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "additionalProperties": true,
