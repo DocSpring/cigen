@@ -22,7 +22,7 @@ jobs:
 | `with`        | `[]`                                                                                                  | optional Bundler groups to install too (`BUNDLE_WITH`), such as `[pam_authentication]`                                                                                                           |
 | `only`        | `[]`                                                                                                  | install only these Bundler groups (`BUNDLE_ONLY`), such as `[default, test]`; not with `with` or `without`                                                                                       |
 | `path`        | `.`                                                                                                   | the directory holding the `Gemfile`                                                                                                                                                              |
-| `save_branch` | `main`                                                                                                | on GitHub, the only branch that saves the gem cache, which other branches restore; on CircleCI, the only branch whose saved gems other branches restore. `"*"`: every branch saves (GitHub only) |
+| `save_branch` | the repository's default branch on GitHub, `main` on CircleCI                                         | on GitHub, the only branch that saves the gem cache, which other branches restore; on CircleCI, the only branch whose saved gems other branches restore. `"*"`: every branch saves (GitHub only) |
 
 - The version file is `.ruby-version` (its first line), or the `ruby` line of `.tool-versions`, in `path`, else in the
   nearest folder above it, up to the root. Both in one directory, or a file and `version:`, are an error.
@@ -64,10 +64,10 @@ lockfile no longer names.
    Bundler's local config for the key.
 3. `actions/cache/restore`, falling back to the newest cache for the same Ruby, OS and groups.
 4. `bundle install`, after `cd <path> &&` when `path` isn't `.`.
-5. `actions/cache/save`, when the restore missed, only on `save_branch`, and only under a trigger that runs its own
-   ref's code (`push`, `pull_request`, `merge_group`, `workflow_dispatch`, `schedule`). Pull requests and other
-   branches restore `save_branch`'s gems and save nothing, so they don't evict them from the repository's 10 GB cache;
-   `save_branch: "*"` (quoted) lets every branch save, still only under those triggers. `pull_request_target`,
+5. `actions/cache/save`, when the restore missed, only on a `push`, `workflow_dispatch` or `schedule` run of
+   `save_branch` (unset, the repository's default branch). Pull requests, merge groups and other branches restore
+   `save_branch`'s gems and save nothing, so they don't evict them from the repository's 10 GB cache;
+   `save_branch: "*"` (quoted) lets every branch save, pull requests and merge groups included. `pull_request_target`,
    `issue_comment` and `workflow_run` run in the default branch's cache scope but can build a pull request's code, and
    Bundler trusts the gems it finds installed. setup-ruby's own `bundler-cache` saves on every ref and under those
    triggers, and has no input to stop it, so the module doesn't use it.
@@ -87,6 +87,8 @@ Then:
 2. `restore_cache`, keyed by `{{ arch }}`, that file, the branch and the lockfile. It tries the job's own
    branch, then `save_branch`'s save for the same lockfile, then `save_branch`'s newest. CircleCI's cache is shared by
    every branch, so each branch saves under its own name and `save_branch` never restores another branch's gems.
+   CircleCI has no value for the default branch, so unset, `save_branch` is `main` there: in a repository whose
+   default branch is another, set it, or each branch restores only its own gems.
 3. `bundle install`, after `cd <path> &&` when `path` isn't `.`.
 4. `save_cache` of `<path>/vendor/bundle`.
 

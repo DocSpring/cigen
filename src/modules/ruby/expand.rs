@@ -21,7 +21,6 @@
 use super::Ruby;
 use crate::modules::Expansion;
 use crate::modules::in_path;
-use crate::modules::save_branch::SaveBranch;
 use crate::modules::steps::{
     CACHE_RESTORE, CACHE_SAVE, cache_with, restore_cache, run, save_cache, step_id, uses,
     with_condition, with_id,
@@ -148,7 +147,7 @@ impl Ruby {
             // `~` can't be in a branch name, so no other branch's key starts with another's.
             let prefix = format!("ruby-v2-{{{{ arch }}}}-{{{{ checksum \"{ruby_file}\" }}}}-");
             let lock = format!("{{{{ checksum \"{}\" }}}}", self.lockfile);
-            let SaveBranch::Branch(save_branch) = &self.save_branch else {
+            let Some(save_branch) = self.save_branch.circleci_branch() else {
                 bail!(
                     "`save_branch: \"*\"` is for GitHub Actions: on CircleCI every branch already saves gems under a key of its own, and `save_branch` names the branch the others restore from; set it to a branch, such as `main`"
                 );

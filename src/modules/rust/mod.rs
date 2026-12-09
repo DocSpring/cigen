@@ -54,8 +54,8 @@ pub const SPEC: ModuleSpec = ModuleSpec {
         },
         Parameter {
             name: "save_branch",
-            default: "`main`",
-            meaning: "GitHub: the only branch that saves the cargo cache; other branches restore it. `\"*\"`: every branch saves",
+            default: "the repository's default branch",
+            meaning: "GitHub: the only branch that saves the cargo cache; other branches restore it. `\"*\"`: every branch saves (GitHub only)",
         },
     ],
     readme: include_str!("README.md"),
@@ -76,8 +76,8 @@ struct Params {
     cache: bool,
     #[serde(default = "dot")]
     path: String,
-    #[serde(default = "super::save_branch::default")]
-    save_branch: String,
+    #[serde(default)]
+    save_branch: Option<String>,
 }
 
 fn yes() -> bool {
@@ -114,7 +114,7 @@ struct Rust {
 fn load(params: &Mapping, context: &Context) -> Result<Box<dyn Module>> {
     let root = context.root;
     let params: Params = parse_params(params)?;
-    let save_branch = SaveBranch::parse(&params.save_branch, None)?;
+    let save_branch = SaveBranch::parse(params.save_branch.as_deref(), None)?;
     let path = module_path(&params.path, root)?;
     if !crate::tree::is_file(root, Path::new(&in_path(&path, "Cargo.toml")))? {
         bail!("there's no `Cargo.toml` in `{path}`; set `path:` to the workspace root");
@@ -202,7 +202,7 @@ impl Module for Rust {
             "components": self.components,
             "targets": self.targets,
             "cache": self.cache,
-            "save_branch": self.save_branch.as_str(),
+            "save_branch": self.save_branch.resolved(),
             "lockfile": self.lockfile,
         });
         // Only when set, so the jobs that had no override keep their hashes.

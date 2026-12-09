@@ -6,7 +6,7 @@ use crate::modules::steps::{CACHE_RESTORE, CACHE_SAVE};
 const KEY: &str = "ruby-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.ruby.outputs.os }}-${{ steps.ruby.outputs.ruby }}-${{ steps.ruby.outputs.groups }}-";
 
 #[test]
-fn github_caches_the_gems_and_saves_only_on_main_under_a_trusted_trigger() {
+fn github_caches_the_gems_and_saves_only_on_the_default_branch_under_a_trusted_trigger() {
     let dir = project(APP);
     let expansion = ruby("{}", &dir).unwrap().expand("github").unwrap();
     let before = summary(&expansion.before);
@@ -41,7 +41,7 @@ fn github_caches_the_gems_and_saves_only_on_main_under_a_trusted_trigger() {
     assert_eq!(
         before[4],
         format!(
-            "Save gems: {CACHE_SAVE} {{\"key\":\"{key}\",\"path\":\"vendor/bundle\"}} if github.ref == 'refs/heads/main' && {} && steps.ruby_gems.outputs.cache-hit != 'true'",
+            "Save gems: {CACHE_SAVE} {{\"key\":\"{key}\",\"path\":\"vendor/bundle\"}} if (github.event_name == 'schedule' || github.ref == format('refs/heads/{{0}}', github.event.repository.default_branch)) && {} && steps.ruby_gems.outputs.cache-hit != 'true'",
             recording_event()
         )
     );

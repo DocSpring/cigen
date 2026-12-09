@@ -72,7 +72,7 @@ pub const SPEC: ModuleSpec = ModuleSpec {
         },
         Parameter {
             name: "save_branch",
-            default: "`main`",
+            default: "the repository's default branch",
             meaning: "the only branch that saves the download cache; other branches restore it. `\"*\"`: every branch saves",
         },
     ],
@@ -112,8 +112,8 @@ struct Params {
     cache: bool,
     #[serde(default = "dot")]
     path: String,
-    #[serde(default = "super::save_branch::default")]
-    save_branch: String,
+    #[serde(default)]
+    save_branch: Option<String>,
 }
 
 fn yes() -> bool {
@@ -218,7 +218,7 @@ fn load_python(params: &Mapping, context: &Context) -> Result<Python> {
         extras: params.extras,
         requirements,
         cache: params.cache,
-        save_branch: SaveBranch::parse(&params.save_branch, None)?,
+        save_branch: SaveBranch::parse(params.save_branch.as_deref(), None)?,
         also,
         unhashable,
         hashed: context.hashed,
@@ -238,7 +238,7 @@ impl Module for Python {
             "extras": self.extras,
             "requirements": self.requirements,
             "cache": self.cache,
-            "save_branch": self.save_branch.as_str(),
+            "save_branch": self.save_branch.resolved(),
             "also": self.also,
         })
     }

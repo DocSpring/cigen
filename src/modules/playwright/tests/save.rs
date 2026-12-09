@@ -33,6 +33,12 @@ fn only_save_branch_saves_the_browsers() {
     );
     assert_eq!(
         save("{}"),
+        format!(
+            "(github.event_name == 'schedule' || github.ref == format('refs/heads/{{0}}', github.event.repository.default_branch)) && {tail}"
+        )
+    );
+    assert_eq!(
+        save("{save_branch: main}"),
         format!("github.ref == 'refs/heads/main' && {tail}")
     );
     assert_eq!(

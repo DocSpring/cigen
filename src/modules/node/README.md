@@ -14,14 +14,14 @@ jobs:
 
 ## Parameters
 
-| Parameter         | Default                                                                                                          | Meaning                                                                                                     |
-| ----------------- | ---------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| `version`         | what `.nvmrc` or `.node-version` in `path` or the root says, else `package.json`'s `engines.node`, else an error | a Node version, or `preinstalled` for the Node the image or runner already has                              |
-| `package_manager` | `package.json`'s `packageManager`, else the one lockfile present, else an error                                  | `npm`, `pnpm` or `yarn`                                                                                     |
-| `install`         | `true`                                                                                                           | run a frozen install (`npm ci`, `pnpm install --frozen-lockfile`, `yarn install --immutable`)               |
-| `cache`           | `true`                                                                                                           | cache the package manager's downloads                                                                       |
-| `path`            | `.`                                                                                                              | the directory holding `package.json` and the lockfile                                                       |
-| `save_branch`     | `main`                                                                                                           | GitHub: the only branch that saves the download cache; other branches restore it. `"*"`: every branch saves |
+| Parameter         | Default                                                                                                          | Meaning                                                                                                                   |
+| ----------------- | ---------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `version`         | what `.nvmrc` or `.node-version` in `path` or the root says, else `package.json`'s `engines.node`, else an error | a Node version, or `preinstalled` for the Node the image or runner already has                                            |
+| `package_manager` | `package.json`'s `packageManager`, else the one lockfile present, else an error                                  | `npm`, `pnpm` or `yarn`                                                                                                   |
+| `install`         | `true`                                                                                                           | run a frozen install (`npm ci`, `pnpm install --frozen-lockfile`, `yarn install --immutable`)                             |
+| `cache`           | `true`                                                                                                           | cache the package manager's downloads                                                                                     |
+| `path`            | `.`                                                                                                              | the directory holding `package.json` and the lockfile                                                                     |
+| `save_branch`     | the repository's default branch                                                                                  | GitHub: the only branch that saves the download cache; other branches restore it. `"*"`: every branch saves (GitHub only) |
 
 - The version file is `.nvmrc` or `.node-version` in `path`, else at the root. Both in one directory are fine when they
   name the same version (a leading `v` aside): setup-node reads `.nvmrc`, and both are hashed. When they disagree, it's
@@ -75,14 +75,18 @@ The install is `npm ci`, `pnpm install --frozen-lockfile`, `yarn install --immut
    the package manager and the lockfile's hash. A miss restores the newest cache for the same OS, architecture and
    package manager.
 4. The install.
-5. With the cache, `actions/cache/save`, when the restore missed, only on `save_branch` and only under a trigger that
-   runs its own ref's code (`push`, `pull_request`, `merge_group`, `workflow_dispatch`, `schedule`), as the `ruby`
-   module's gem cache does. With `install: false` the job's own steps install, so the save comes after them.
+5. With the cache, `actions/cache/save`, when the restore missed, only on a `push`, `workflow_dispatch` or `schedule`
+   run of `save_branch`, as the `ruby` module's gem cache does. With `install: false` the job's own steps install, so
+   the save comes after them.
 
 A repository's GitHub cache holds 10 GB, and a pull request's entries count towards it though only that pull request can
 restore them, so pull requests that each change a lockfile used to evict the default branch's entries. Now pull requests
-restore `save_branch`'s cache and save nothing. `save_branch: "*"` (quoted, since `*` alone is YAML syntax) lets every
-branch save, still only under those triggers. The first run after upgrading misses, since the key is new.
+restore `save_branch`'s cache and save nothing: a pull request's ref is `refs/pull/<n>/merge` and a merge queue's
+`refs/heads/gh-readonly-queue/<branch>/…`, never `refs/heads/<save_branch>`. Unset, `save_branch` is the repository's
+default branch (`github.event.repository.default_branch`); a branch you set is compared as written.
+`save_branch: "*"` (quoted, since `*` alone is YAML syntax) lets every branch save, pull requests and merge groups
+included, still never under `pull_request_target`, `issue_comment` or `workflow_run`; CircleCI refuses it, since every
+branch saves there already. The first run after upgrading misses, since the key is new.
 
 **CircleCI**: Node comes from the job's image. With a pinned version, the image must be `node` or `cimg/node` with a
 tag that starts with that version (`cimg/node:22.11.0` for `22`), or generation fails and says what to change; any

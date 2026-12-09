@@ -19,13 +19,13 @@ Without it, generation fails and says so.
 
 ## Parameters
 
-| Parameter     | Default      | Meaning                                                                                                                                                                                                      |
-| ------------- | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `browsers`    | `[chromium]` | the browsers to install: `chromium`, `chromium-headless-shell`, `firefox`, `webkit`, `chrome` or `msedge`                                                                                                    |
-| `system_deps` | `true`       | install the system packages the browsers need (`--with-deps`)                                                                                                                                                |
-| `deb_cache`   | `true`       | keep those packages' `.deb` files in the cache (with `system_deps`)                                                                                                                                          |
-| `save_branch` | `main`       | on GitHub, the only branch that saves the browser and `.deb` caches, which other branches restore; on CircleCI, the branch whose caches other branches fall back to. `"*"`: every branch saves (GitHub only) |
-| `path`        | `.`          | the directory whose `package.json` depends on Playwright                                                                                                                                                     |
+| Parameter     | Default                                                       | Meaning                                                                                                                                                                                                      |
+| ------------- | ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `browsers`    | `[chromium]`                                                  | the browsers to install: `chromium`, `chromium-headless-shell`, `firefox`, `webkit`, `chrome` or `msedge`                                                                                                    |
+| `system_deps` | `true`                                                        | install the system packages the browsers need (`--with-deps`)                                                                                                                                                |
+| `deb_cache`   | `true`                                                        | keep those packages' `.deb` files in the cache (with `system_deps`)                                                                                                                                          |
+| `save_branch` | the repository's default branch on GitHub, `main` on CircleCI | on GitHub, the only branch that saves the browser and `.deb` caches, which other branches restore; on CircleCI, the branch whose caches other branches fall back to. `"*"`: every branch saves (GitHub only) |
+| `path`        | `.`                                                           | the directory whose `package.json` depends on Playwright                                                                                                                                                     |
 
 - `path`'s `package.json` must depend on `@playwright/test` or `playwright`. The package manager comes from the nearest
   folder, from `path` up, whose `package.json` has `packageManager` or that has a lockfile, so a workspace member uses
@@ -61,18 +61,21 @@ Without it, generation fails and says so.
    3. A step that always runs: it removes that apt configuration, gives the directory back to the runner's user, and
       deletes every `.deb` that isn't an installed package at its installed version, so the cache holds only what
       this job used. It names the cache key for the `.deb` files left.
-   4. `actions/cache/save` of the directory under that key, only on `save_branch` under a trigger that runs its own
-      ref's code, only when it differs from the key restored, and only when there's a `.deb` left to save. When the
-      mirror moves on, the next run on `save_branch` saves the new set, so the cache follows it. Pull requests and other
-      branches read `save_branch`'s cache and never write one of their own.
+   4. `actions/cache/save` of the directory under that key, only on a `push`, `workflow_dispatch` or `schedule` run
+      of `save_branch`, only when it differs from the key restored, and only when there's a `.deb` left to save. When
+      the mirror moves on, the next run on `save_branch` saves the new set, so the cache follows it. Pull requests and
+      other branches read `save_branch`'s cache and never write one of their own.
 4. `playwright install <browsers>`, with `--with-deps` when `system_deps` is on and `deb_cache` is off.
 5. `actions/cache/save` of `~/.cache/ms-playwright` under the key of step 2, when the restore missed, only on
-   `save_branch` and only under a trigger that runs its own ref's code (`push`, `pull_request`, `merge_group`,
-   `workflow_dispatch`, `schedule`). Pull requests and other branches restore `save_branch`'s browsers and save none, so
-   a pull request that bumps Playwright doesn't evict them from the repository's 10 GB cache.
+   a `push`, `workflow_dispatch` or `schedule` run of `save_branch`. Pull requests, merge groups and other branches
+   restore `save_branch`'s browsers and save none, so a pull request that bumps Playwright doesn't evict them from the
+   repository's 10 GB cache.
 
-`save_branch: "*"` (quoted) lets every branch save both caches on GitHub, still only under those triggers; CircleCI
-refuses it, since its keys name the branch the others fall back to.
+Unset, `save_branch` is the repository's default branch on GitHub and `main` on CircleCI, which has no value for the
+default branch: where it's another, set `save_branch`, or no branch restores another's caches there.
+`save_branch: "*"` (quoted) lets every branch save both caches on GitHub, pull requests and merge groups included,
+still never under `pull_request_target`, `issue_comment` or `workflow_run`; CircleCI refuses it, since its keys name
+the branch the others fall back to.
 
 **CircleCI**, after the `node` module's steps, the same steps with CircleCI's cache. CircleCI has no step outputs, so
 the first step writes what the keys need to files in the job's checkout, under `path`'s `node_modules/.cache`, which

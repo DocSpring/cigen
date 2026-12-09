@@ -126,6 +126,11 @@ impl Node {
         if let Some(error) = &self.circleci_image_error {
             bail!("{error}");
         }
+        if self.save_branch.circleci_branch().is_none() {
+            bail!(
+                "`save_branch: \"*\"` is for GitHub Actions: on CircleCI every branch already saves the download cache, under a key the lockfile names, and the node module doesn't use `save_branch` there; remove it, or set it to a branch, such as `main`"
+            );
+        }
         let mut before = Vec::new();
         let mut env =
             vec!["echo 'export COREPACK_ENABLE_DOWNLOAD_PROMPT=0' >> \"$BASH_ENV\"".to_string()];

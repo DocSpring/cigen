@@ -29,7 +29,7 @@ jobs:
         cigen hash \
           --job cross_browser \
           --base-dir . \
-          --modules-digest c1317973cdae933f \
+          --modules-digest e822f8a6285dc1bf \
           --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json" \
           --output job_hash \
           --cache "${RUNNER_TEMP:-/tmp}/cigen/file-hashes.json"
@@ -80,7 +80,7 @@ jobs:
       with:
         key: node-v1-${{ runner.os }}-${{ runner.arch }}-pnpm-${{ hashFiles('pnpm-lock.yaml') }}
         path: ${{ steps.node_cache_dir.outputs.dir }}
-      if: (github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && steps.node_cache.outputs.cache-hit != 'true') && (steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule')
+      if: ((github.event_name == 'schedule' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch)) && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && steps.node_cache.outputs.cache-hit != 'true') && (steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule')
     - name: Find Playwright's version
       run: |
         version=$(pnpm exec playwright --version | sed -n 's/^Version //p')
@@ -114,7 +114,7 @@ jobs:
       with:
         key: playwright-browsers-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.playwright_version.outputs.os }}-${{ steps.playwright_version.outputs.version }}-firefox-webkit
         path: ~/.cache/ms-playwright
-      if: (github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && steps.playwright_browsers.outputs.cache-hit != 'true') && (steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule')
+      if: ((github.event_name == 'schedule' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch)) && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && steps.playwright_browsers.outputs.cache-hit != 'true') && (steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule')
     - run: pnpm exec playwright test --project firefox --project webkit
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
     - name: Record job completion
@@ -154,7 +154,7 @@ jobs:
         cigen hash \
           --job e2e \
           --base-dir . \
-          --modules-digest afe16010af28f25d \
+          --modules-digest 5ba55c0b162c2f49 \
           --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json" \
           --output job_hash \
           --cache "${RUNNER_TEMP:-/tmp}/cigen/file-hashes.json"
@@ -205,7 +205,7 @@ jobs:
       with:
         key: node-v1-${{ runner.os }}-${{ runner.arch }}-pnpm-${{ hashFiles('pnpm-lock.yaml') }}
         path: ${{ steps.node_cache_dir.outputs.dir }}
-      if: (github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && steps.node_cache.outputs.cache-hit != 'true') && (steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule')
+      if: ((github.event_name == 'schedule' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch)) && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && steps.node_cache.outputs.cache-hit != 'true') && (steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule')
     - name: Find Playwright's version
       run: |
         version=$(pnpm exec playwright --version | sed -n 's/^Version //p')
@@ -276,7 +276,7 @@ jobs:
       with:
         key: ${{ steps.playwright_debs_prune.outputs.key }}
         path: ~/.cache/playwright-debs
-      if: (runner.os == 'Linux' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && steps.playwright_debs_prune.outputs.count != '0' && steps.playwright_debs.outputs.cache-matched-key != steps.playwright_debs_prune.outputs.key) && (steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule')
+      if: (runner.os == 'Linux' && (github.event_name == 'schedule' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch)) && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && steps.playwright_debs_prune.outputs.count != '0' && steps.playwright_debs.outputs.cache-matched-key != steps.playwright_debs_prune.outputs.key) && (steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule')
     - name: Install Playwright's browsers
       run: pnpm exec playwright install chromium
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
@@ -285,7 +285,7 @@ jobs:
       with:
         key: playwright-browsers-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.playwright_version.outputs.os }}-${{ steps.playwright_version.outputs.version }}-chromium
         path: ~/.cache/ms-playwright
-      if: (github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && steps.playwright_browsers.outputs.cache-hit != 'true') && (steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule')
+      if: ((github.event_name == 'schedule' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch)) && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && steps.playwright_browsers.outputs.cache-hit != 'true') && (steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule')
     - run: pnpm exec playwright test
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
     - name: Record job completion

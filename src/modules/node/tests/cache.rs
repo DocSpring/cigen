@@ -14,7 +14,7 @@ fn find(cd: &str, command: &str, name: &str) -> String {
 }
 
 #[test]
-fn github_restores_everywhere_and_saves_only_on_main() {
+fn github_restores_everywhere_and_saves_only_on_the_default_branch() {
     let dir = project(PNPM);
     let expansion = node("{}", &dir).unwrap().expand("github").unwrap();
     let before = summary(&expansion.before);
@@ -35,7 +35,7 @@ fn github_restores_everywhere_and_saves_only_on_main() {
     assert_eq!(
         before[5],
         format!(
-            "Save the pnpm cache: {CACHE_SAVE} {{\"key\":\"{key}\",\"path\":\"{path}\"}} if github.ref == 'refs/heads/main' && {} && steps.node_cache.outputs.cache-hit != 'true'",
+            "Save the pnpm cache: {CACHE_SAVE} {{\"key\":\"{key}\",\"path\":\"{path}\"}} if (github.event_name == 'schedule' || github.ref == format('refs/heads/{{0}}', github.event.repository.default_branch)) && {} && steps.node_cache.outputs.cache-hit != 'true'",
             recording_event()
         )
     );
@@ -59,6 +59,12 @@ fn save_branch_names_the_branch_and_star_lets_every_branch_save() {
             "}} if github.ref == 'refs/heads/release/1' && {tail}"
         )),
         "{release}"
+    );
+    // Set to `main`, it's compared literally, not with the default branch.
+    let main = save("{ save_branch: main }");
+    assert!(
+        main.ends_with(&format!("}} if github.ref == 'refs/heads/main' && {tail}")),
+        "{main}"
     );
     let every = save("{ save_branch: '*' }");
     assert!(every.ends_with(&format!("}} if {tail}")), "{every}");

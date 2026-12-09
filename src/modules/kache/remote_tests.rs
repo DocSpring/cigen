@@ -7,7 +7,8 @@ use serde_yaml::Value;
 use std::path::Path;
 
 const REMOTE: &str = "{ remote: { bucket: build-cache, region: auto, endpoint: 'https://example.r2.cloudflarestorage.com' } }";
-const WRITER: &str = "github.ref == 'refs/heads/main' && github.event_name == 'push'";
+/// Unset, `save_branch` is the repository's default branch, as the S3 pass store's trusted push.
+const WRITER: &str = "github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && github.event_name == 'push'";
 
 fn kache(params: &str) -> Result<Box<dyn Module>> {
     let params: Mapping = serde_yaml::from_str(params).unwrap();
@@ -107,10 +108,11 @@ fn without_a_remote_nothing_changes() {
             .any(|key| key.starts_with("s3-"))
     );
     assert!(!install(&kache("{}").unwrap().expand("circleci").unwrap()).contains("KACHE_CONFIG"));
-    // So a job without one hashes as before.
+    // No remote in the hash, so a job without one hashes as before; an unset `save_branch` is
+    // `null`, since it means the default branch on GitHub and `main` on CircleCI.
     assert_eq!(
         kache("{}").unwrap().resolved(),
-        serde_json::json!({ "version": VERSION, "save_branch": "main" })
+        serde_json::json!({ "version": VERSION, "save_branch": null })
     );
 }
 

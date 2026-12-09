@@ -151,7 +151,7 @@ fn by_default_it_caches_the_browsers_and_the_system_packages() {
     assert_eq!(
         condition(find(&steps, "Save Playwright's system packages")).as_deref(),
         Some(format!(
-            "runner.os == 'Linux' && github.ref == 'refs/heads/main' && {} && steps.playwright_debs_prune.outputs.count != '0' && steps.playwright_debs.outputs.cache-matched-key != steps.playwright_debs_prune.outputs.key",
+            "runner.os == 'Linux' && (github.event_name == 'schedule' || github.ref == format('refs/heads/{{0}}', github.event.repository.default_branch)) && {} && steps.playwright_debs_prune.outputs.count != '0' && steps.playwright_debs.outputs.cache-matched-key != steps.playwright_debs_prune.outputs.key",
             crate::github_events::recording_event()
         ))
         .as_deref()

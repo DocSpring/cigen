@@ -27,7 +27,7 @@ jobs:
 | `requirements`    | `[requirements.txt]`                                                                                                            | with pip, the requirements files to install, relative to `path`                                     |
 | `cache`           | `true`                                                                                                                          | cache the package manager's downloads                                                               |
 | `path`            | `.`                                                                                                                             | the directory holding `pyproject.toml` or the requirements files                                    |
-| `save_branch`     | `main`                                                                                                                          | the only branch that saves the download cache; other branches restore it. `"*"`: every branch saves |
+| `save_branch`     | the repository's default branch                                                                                                 | the only branch that saves the download cache; other branches restore it. `"*"`: every branch saves |
 
 - The version file is `.python-version` (its first line that isn't a comment) in `path`, else in the nearest folder
   above it, up to the root. An empty one is an error. Without one, `requires-python` in `path`'s `pyproject.toml`
@@ -64,10 +64,11 @@ jobs:
 4. `uv sync --locked` (with `--group` and `--extra` for each of `groups` and `extras`), or
    `python -m pip install -r <file>` for each of `requirements`, after `cd <path> &&` when `path` isn't `.`.
 5. With uv and the cache, `uv cache prune --ci`, then `actions/cache/save`, when the restore missed, only on
-   `save_branch` and only under a trigger that runs its own ref's code (`push`, `pull_request`, `merge_group`,
-   `workflow_dispatch`, `schedule`), as the `ruby` module's gem cache does. Pull requests and other branches restore
-   `save_branch`'s cache and save nothing, so they don't evict it from the repository's 10 GB cache.
-   `save_branch: "*"` (quoted) lets every branch save, still only under those triggers. setup-uv's and setup-python's
+   a `push`, `workflow_dispatch` or `schedule` run of `save_branch` (unset, the repository's default branch), as the
+   `ruby` module's gem cache does. Pull requests, merge groups and other branches restore `save_branch`'s cache and
+   save nothing, so they don't evict it from the repository's 10 GB cache. `save_branch: "*"` (quoted) lets every
+   branch save, pull requests and merge groups included, still never under `pull_request_target`, `issue_comment` or
+   `workflow_run`. setup-uv's and setup-python's
    own caches save on every ref and under other triggers too, so the module doesn't use them.
 
 ## Inputs

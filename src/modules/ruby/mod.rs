@@ -59,7 +59,7 @@ pub const SPEC: ModuleSpec = ModuleSpec {
         },
         Parameter {
             name: "save_branch",
-            default: "`main`",
+            default: "the repository's default branch on GitHub, `main` on CircleCI",
             meaning: "on GitHub, the only branch that saves the gem cache, which other branches restore; on CircleCI, the only branch whose saved gems other branches restore. `\"*\"`: every branch saves (GitHub only)",
         },
     ],
@@ -97,8 +97,8 @@ struct Params {
     only: Vec<String>,
     #[serde(default = "dot")]
     path: String,
-    #[serde(default = "super::save_branch::default")]
-    save_branch: String,
+    #[serde(default)]
+    save_branch: Option<String>,
 }
 
 fn yes() -> bool {
@@ -164,7 +164,7 @@ fn load_ruby(params: &Mapping, context: &Context) -> Result<Ruby> {
     if !params.only.is_empty() && !(params.with.is_empty() && params.without.is_empty()) {
         bail!("`only` names every group to install; set `only`, or `with` and `without`, not both");
     }
-    let save_branch = SaveBranch::parse(&params.save_branch, None)?;
+    let save_branch = SaveBranch::parse(params.save_branch.as_deref(), None)?;
     let path_gems = match crate::tree::read_to_string(root, std::path::Path::new(&lockfile))? {
         Some(text) => lockfile::gemspec_inputs(&text, &lockfile, &path)?,
         None => Vec::new(),
@@ -239,7 +239,7 @@ impl Module for Ruby {
             "gemfile": self.gemfile,
             "lockfile": self.lockfile,
             "path_gems": self.path_gems,
-            "save_branch": self.save_branch.as_str(),
+            "save_branch": self.save_branch.resolved(),
         })
     }
 

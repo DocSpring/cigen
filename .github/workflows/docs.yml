@@ -75,7 +75,7 @@ jobs:
       with:
         key: node-v1-${{ runner.os }}-${{ runner.arch }}-pnpm-${{ hashFiles('docs/pnpm-lock.yaml') }}
         path: ${{ steps.node_cache_dir_docs.outputs.dir }}
-      if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && steps.node_cache_docs.outputs.cache-hit != 'true'
+      if: (github.event_name == 'schedule' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch)) && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && steps.node_cache_docs.outputs.cache-hit != 'true'
     - name: Type-check the site
       run: pnpm --dir docs check
     - name: Build the site

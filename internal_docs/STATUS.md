@@ -658,13 +658,22 @@ What the code does today, checked against the code in December 2026. Where cigen
   works in a checkout owned by another user, as in CI container jobs.
 - **Module caches save only on `save_branch` on GitHub** (#493, `src/modules/save_branch.rs`): `rust`, `node`,
   `ruby`, `python`, `playwright` and `kache` restore on every ref and save only when
-  `github.ref == 'refs/heads/<save_branch>' && <recording_event()>` (`main` by default), so pull requests stop
-  evicting the default branch's entries from the repository's 10 GB cache. `save_branch: "*"` drops the ref check but
-  keeps the trusted-trigger one (refused by `kache`, and on CircleCI by `ruby` and `playwright`, whose keys name the
-  branch others fall back to). The parameter is in each module's resolved parameters, so the hash covers it. CircleCI
-  is unchanged: a step can't be skipped there without a pipeline value, which would stop the job being planned, and its
-  cache has no 10 GB eviction. Unit tests per module pin the exact conditions; `tests/module_ruby.rs` runs a pull
-  request in mockci that restores `main`'s gems and saves nothing.
+  `github.ref == 'refs/heads/<save_branch>' && <recording_event()>`. Unset, `save_branch` is the repository's default
+  branch, and the ref test is `trusted_push`'s,
+  `github.ref == format('refs/heads/{0}', github.event.repository.default_branch)`, or'd with
+  `github.event_name == 'schedule'`: a schedule's payload has no `repository`, but it always runs on the default
+  branch. So only a `push`, `workflow_dispatch` or `schedule` on that branch saves: a pull request's ref is
+  `refs/pull/<n>/merge` and a merge group's `refs/heads/gh-readonly-queue/<base>/…`. kache's remote writer keeps
+  `<ref test> && github.event_name == 'push'`.
+  Pull requests stop evicting the default branch's entries from the repository's 10 GB cache. `save_branch: "*"` drops
+  the ref check but keeps the trusted-trigger one (refused by `kache`, and on CircleCI by `ruby`, `playwright`, `node`
+  and `rust`). The parameter is in each module's resolved parameters (`null` when unset), so the hash covers it.
+  CircleCI is unchanged: a step can't be skipped there without a pipeline value, which would stop the job being
+  planned, and its cache has no 10 GB eviction. CircleCI has no value for the default branch, so an unset
+  `save_branch` is `main` there; in a repository whose default branch is another, `ruby`, `playwright` and `kache`
+  never restore another branch's cache until it's set (`node` and `rust` don't use it on CircleCI). Unit tests per
+  module pin the exact conditions; `tests/module_ruby.rs` runs a pull request in mockci that restores `main`'s gems
+  and saves nothing.
 - **Modules** (`src/modules/`): a job lists them under `modules:` (`- rust` or `- rust: { components: [clippy] }`).
   Before a provider sees the config, each module expands into ordinary steps around the job's own (after the checkout
   and the skip check, and after the job's steps for CircleCI's `save_cache`). A `- modules: [names]` or
@@ -790,8 +799,9 @@ What the code does today, checked against the code in December 2026. Where cigen
     too). The CircleCI provider renders a top-level service's `credentials` as `auth`. A top-level service's `credentials` are checked the same way, for every provider the config generates for (`check_top_level`, called from `src/config/services.rs`), and must have no surrounding spaces, as they're written as given; the module's are written trimmed.
   - `kache` (after `rust`): caches Rust compiles with kache, at a pinned release (`version`, default the module's
     pin) that a new cigen may move. GitHub: `kunobi-ninja/kache-action` pinned to a commit, the store in the Actions
-    cache under `kache-<job>`, saved only on `save_branch` (`main`) under a trigger in `cigen::github_events` (the
-    same list as pass records), no PR comment, and `continue-on-error: true` with a next step that
+    cache under `kache-<job>`, saved only on `save_branch` (the default branch unless set) under a trigger in
+    `cigen::github_events` (the same list as pass records),
+    no PR comment, and `continue-on-error: true` with a next step that
     clears `RUSTC_WRAPPER` when it failed, so a failed setup compiles without kache. CircleCI: `restore_cache` of
     `save_branch`'s store, a run step that downloads the release archive, checks it against the checksum pinned for
     the default version (the release's `.sha256` for another) and only then sets `RUSTC_WRAPPER`, and after the steps

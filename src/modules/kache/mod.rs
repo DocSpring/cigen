@@ -12,6 +12,7 @@ mod remote_tests;
 #[cfg(test)]
 mod tests;
 
+use super::save_branch::SaveBranch;
 use super::shell::check_token;
 use super::{Context, Expansion, Module, ModuleSpec, Parameter, parse_params};
 use anyhow::{Result, bail};
@@ -35,7 +36,7 @@ pub const SPEC: ModuleSpec = ModuleSpec {
         },
         Parameter {
             name: "save_branch",
-            default: "`main`",
+            default: "the repository's default branch on GitHub, `main` on CircleCI",
             meaning: "the only branch that saves the kache store; other branches read it",
         },
         Parameter {
@@ -64,8 +65,8 @@ pub const SPEC: ModuleSpec = ModuleSpec {
 struct Params {
     #[serde(default)]
     version: Option<String>,
-    #[serde(default = "super::save_branch::default")]
-    save_branch: String,
+    #[serde(default)]
+    save_branch: Option<String>,
     #[serde(default)]
     remote: Option<Remote>,
     /// Absent: the default; `null`: no environment.
@@ -168,7 +169,8 @@ const WRITE_ENVIRONMENT: &str = "kache-write";
 
 struct Kache {
     version: String,
-    save_branch: String,
+    /// Never `"*"`.
+    save_branch: SaveBranch,
     /// The job's generated name, in the store's cache key: each job compiles its own crates,
     /// and a cache key is written once, so jobs sharing one would keep only the first store.
     job: String,
@@ -193,8 +195,8 @@ fn load(params: &Mapping, context: &Context) -> Result<Box<dyn Module>> {
         );
     }
     // Every branch saving would let any branch put an artifact in front of `save_branch`'s builds.
-    super::save_branch::SaveBranch::parse(
-        &params.save_branch,
+    let save_branch = SaveBranch::parse(
+        params.save_branch.as_deref(),
         Some(
             "kache's store must come from one branch, so another can't put an artifact in front of its builds",
         ),
@@ -229,7 +231,7 @@ fn load(params: &Mapping, context: &Context) -> Result<Box<dyn Module>> {
     }
     Ok(Box::new(Kache {
         version,
-        save_branch: params.save_branch,
+        save_branch,
         job: context.job.to_string(),
         remote: params.remote,
         write_environment,
@@ -284,7 +286,7 @@ impl Module for Kache {
     fn resolved(&self) -> serde_json::Value {
         let mut resolved = serde_json::json!({
             "version": self.version,
-            "save_branch": self.save_branch,
+            "save_branch": self.save_branch.resolved(),
         });
         // Only when set, so a job without a remote hashes as before.
         if let Some(remote) = &self.remote {

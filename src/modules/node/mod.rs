@@ -56,8 +56,8 @@ pub const SPEC: ModuleSpec = ModuleSpec {
         },
         Parameter {
             name: "save_branch",
-            default: "`main`",
-            meaning: "GitHub: the only branch that saves the download cache; other branches restore it. `\"*\"`: every branch saves",
+            default: "the repository's default branch",
+            meaning: "GitHub: the only branch that saves the download cache; other branches restore it. `\"*\"`: every branch saves (GitHub only)",
         },
     ],
     readme: include_str!("README.md"),
@@ -78,8 +78,8 @@ struct Params {
     cache: bool,
     #[serde(default = "dot")]
     path: String,
-    #[serde(default = "super::save_branch::default")]
-    save_branch: String,
+    #[serde(default)]
+    save_branch: Option<String>,
 }
 
 fn yes() -> bool {
@@ -116,7 +116,7 @@ struct Node {
 fn load(params: &Mapping, context: &Context) -> Result<Box<dyn Module>> {
     let root = context.root;
     let params: Params = parse_params(params)?;
-    let save_branch = SaveBranch::parse(&params.save_branch, None)?;
+    let save_branch = SaveBranch::parse(params.save_branch.as_deref(), None)?;
     let path = module_path(&params.path, root)?;
     let package_json = in_path(&path, "package.json");
     if !crate::tree::is_file(root, std::path::Path::new(&package_json))? {
@@ -199,7 +199,7 @@ impl Module for Node {
             "package_manager_version": self.manager.version,
             "install": self.install,
             "cache": self.cache,
-            "save_branch": self.save_branch.as_str(),
+            "save_branch": self.save_branch.resolved(),
             "lockfile": self.lockfile,
             "custom_inputs": self.custom_inputs,
         })

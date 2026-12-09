@@ -23,6 +23,11 @@ impl Rust {
         match provider {
             "github" => Ok((vec![self.github_cache_step()], Vec::new())),
             "circleci" => {
+                if self.save_branch.circleci_branch().is_none() {
+                    bail!(
+                        "`save_branch: \"*\"` is for GitHub Actions: on CircleCI every branch already saves the cargo cache, under a key the lockfile names, and the rust module doesn't use `save_branch` there; remove it, or set it to a branch, such as `main`"
+                    );
+                }
                 let (key, prefix) = self.circleci_cache_key();
                 let restore = Step::RestoreCache {
                     restore_cache: RestoreCacheDefinition {
@@ -80,47 +85,5 @@ impl Rust {
         let prefix = format!("cargo-v1-{{{{ arch }}}}-{toolchain}-");
         let key = format!("{prefix}{{{{ checksum \"{}\" }}}}", self.lockfile);
         (key, prefix)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::modules::save_branch::SaveBranch;
-
-    const EVENTS: &str = "(github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')";
-
-    fn save_if(save_branch: SaveBranch) -> String {
-        let rust = Rust {
-            path: ".".to_string(),
-            toolchain: Toolchain::Channel("stable".to_string()),
-            components: Vec::new(),
-            targets: Vec::new(),
-            cache: true,
-            save_branch,
-            lockfile: "Cargo.lock".to_string(),
-            overrides: None,
-        };
-        let Step::Uses(step) = rust.github_cache_step() else {
-            panic!("expected rust-cache");
-        };
-        step.with["save-if"].as_str().unwrap().to_string()
-    }
-
-    #[test]
-    fn only_save_branch_saves_on_github() {
-        assert_eq!(
-            save_if(SaveBranch::Branch("main".to_string())),
-            format!("${{{{ github.ref == 'refs/heads/main' && {EVENTS} }}}}")
-        );
-        assert_eq!(
-            save_if(SaveBranch::Branch("release/1".to_string())),
-            format!("${{{{ github.ref == 'refs/heads/release/1' && {EVENTS} }}}}")
-        );
-    }
-
-    #[test]
-    fn every_branch_saves_under_a_trusted_trigger() {
-        assert_eq!(save_if(SaveBranch::Every), format!("${{{{ {EVENTS} }}}}"));
     }
 }

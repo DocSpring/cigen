@@ -34,9 +34,9 @@ jobs:
   broken.
 - Don't write `uses: Swatinem/rust-cache` or `dtolnay/rust-toolchain` steps beside the module; it adds the cache
   itself.
-- Set `save_branch` (`main` by default) to the branch your pushes merge into. On GitHub only it saves the cache, so
-  pull requests restore its entries and never evict them from the repository's 10 GB cache. `save_branch: "*"` lets
-  every branch save, as before.
+- Leave `save_branch` unset to save from the repository's default branch, or set it to the branch your pushes merge
+  into. On GitHub only it saves the cache, so pull requests restore its entries and never evict them from the
+  repository's 10 GB cache. `save_branch: "*"` lets every branch save, as before (GitHub only).
 
 Parameters: `toolchain`, `components`, `targets`, `cache`, `path`, `save_branch`. An unknown parameter is an error that
 names the closest one.

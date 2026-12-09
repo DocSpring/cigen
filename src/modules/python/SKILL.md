@@ -32,9 +32,9 @@ jobs:
 - Don't add `pyproject.toml`, `uv.lock`, requirements files or `.python-version` to `inputs`: the module adds them.
   Declare the job's sources.
 - Don't write `uses: actions/setup-python` or `astral-sh/setup-uv` beside the module.
-- Set `save_branch` (`main` by default) to the branch your pushes merge into. On GitHub only it saves the cache, so
-  pull requests restore its entries and never evict them from the repository's 10 GB cache. `save_branch: "*"` lets
-  every branch save, as before.
+- Leave `save_branch` unset to save from the repository's default branch, or set it to the branch your pushes merge
+  into. On GitHub only it saves the cache, so pull requests restore its entries and never evict them from the
+  repository's 10 GB cache. `save_branch: "*"` lets every branch save, as before.
 
 Parameters: `version`, `package_manager`, `uv_version`, `install`, `groups`, `extras`, `requirements`, `cache`, `path`,
 `save_branch`. An unknown parameter is an error that names the closest one.

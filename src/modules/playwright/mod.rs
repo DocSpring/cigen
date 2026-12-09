@@ -48,7 +48,7 @@ pub const SPEC: ModuleSpec = ModuleSpec {
         },
         Parameter {
             name: "save_branch",
-            default: "`main`",
+            default: "the repository's default branch on GitHub, `main` on CircleCI",
             meaning: "on GitHub, the only branch that saves the browser and `.deb` caches, which other branches restore; on CircleCI, the branch whose caches other branches fall back to. `\"*\"`: every branch saves (GitHub only)",
         },
         Parameter {
@@ -71,8 +71,8 @@ struct Params {
     system_deps: bool,
     #[serde(default)]
     deb_cache: Option<bool>,
-    #[serde(default = "super::save_branch::default")]
-    save_branch: String,
+    #[serde(default)]
+    save_branch: Option<String>,
     #[serde(default = "dot")]
     path: String,
 }
@@ -141,7 +141,7 @@ fn load(params: &Mapping, context: &Context) -> Result<Box<dyn Module>> {
             "`deb_cache: true` needs `system_deps: true`; there are no system packages to cache without it"
         );
     }
-    let save_branch = SaveBranch::parse(&params.save_branch, None)?;
+    let save_branch = SaveBranch::parse(params.save_branch.as_deref(), None)?;
     let workspace = workspace_root(root, &path)?;
     let manager = manager::detect(root, &workspace, None)?.manager;
     let exec = match manager {
@@ -193,7 +193,7 @@ impl Module for Playwright {
             "browsers": self.browsers,
             "system_deps": self.system_deps,
             "deb_cache": self.deb_cache,
-            "save_branch": self.save_branch.as_str(),
+            "save_branch": self.save_branch.resolved(),
             "exec": self.exec,
             "lockfile": self.lockfile,
         })
@@ -214,9 +214,9 @@ impl Module for Playwright {
     fn expand(&self, provider: &str) -> Result<Expansion> {
         match provider {
             "github" => Ok(self.github()),
-            "circleci" => match &self.save_branch {
-                SaveBranch::Branch(branch) => Ok(self.circleci(branch)),
-                SaveBranch::Every => bail!(
+            "circleci" => match self.save_branch.circleci_branch() {
+                Some(branch) => Ok(self.circleci(branch)),
+                None => bail!(
                     "`save_branch: \"*\"` is for GitHub Actions: on CircleCI every branch already saves under a key of its own, and `save_branch` names the branch the others fall back to; set it to a branch, such as `main`"
                 ),
             },

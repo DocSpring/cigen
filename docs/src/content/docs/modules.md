@@ -50,13 +50,20 @@ A module's steps go after the checkout and the skip check, before the job's own 
 after the job (CircleCI's `save_cache`) adds that step after the job's steps. Modules run in the order listed.
 
 On GitHub Actions, the modules that cache (`rust`, `node`, `ruby`, `python`, `playwright` and `kache`) restore on every
-ref and save only on `save_branch` (`main` unless set), and only under a trigger that runs its own ref's code (`push`,
-`pull_request`, `merge_group`, `workflow_dispatch`, `schedule`) (unreleased, on main). A repository's GitHub cache
-holds 10 GB, and a pull request's entries count towards it though only that pull request can restore them, so pull
-requests that each change a lockfile would evict the default branch's entries, which every other run restores from.
-Pull requests restore `save_branch`'s entries instead and save nothing. Set `save_branch` to the branch your pull
-requests merge into; `save_branch: "*"` (quoted, since `*` alone is YAML syntax) lets every branch save, still only
-under those triggers, except in `kache`, whose store must come from one branch.
+ref and save only on a `push`, `workflow_dispatch` or `schedule` run of `save_branch` (unreleased, on main). Unset,
+`save_branch` is the repository's default branch, read from the event (`github.event.repository.default_branch`); a
+branch you set is compared as written. A repository's GitHub cache holds 10 GB, and a pull request's entries count
+towards it though only that pull request can restore them, so pull requests that each change a lockfile would evict the
+default branch's entries, which every other run restores from. Pull requests and merge groups restore `save_branch`'s
+entries instead and save nothing: a pull request's ref is `refs/pull/<n>/merge` and a merge queue's
+`refs/heads/gh-readonly-queue/<branch>/…`, never `refs/heads/<save_branch>`. `pull_request_target`, `issue_comment`
+and `workflow_run` never save, since they run on the default branch's ref but can build a pull request's code. Set
+`save_branch` if your pull requests merge into another branch; `save_branch: "*"` (quoted, since `*` alone is YAML
+syntax) lets every branch save, pull requests and merge groups included, except in `kache`, whose store must come from
+one branch. CircleCI has no value for the default branch, so there an unset `save_branch` is `main`
+(unreleased, on main): in a repository whose default branch is another, set it, or the `ruby`, `playwright` and `kache`
+modules never restore another branch's cache. The `node` and `rust` modules don't use it on CircleCI, where every
+branch saves under a key the lockfile names, and refuse `"*"` there.
 
 ### Where module steps go
 
@@ -181,21 +188,21 @@ changes no hash and no skip.
 
 Installs the Rust toolchain your project pins, adds components and targets, and caches cargo's downloads and `target/`.
 
-| Parameter     | Default                                                             | Meaning                                                                                                  |
-| ------------- | ------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| `toolchain`   | what `rust-toolchain.toml` or `rust-toolchain` names, else `stable` | a channel or version; with a toolchain file, this job uses it instead (`RUSTUP_TOOLCHAIN`)               |
-| `components`  | `[]`                                                                | components to add, such as `[clippy, rustfmt]`                                                           |
-| `targets`     | `[]`                                                                | targets to add, such as `[x86_64-unknown-linux-musl]`                                                    |
-| `cache`       | `true`                                                              | cache the cargo registry, git dependencies and `target/`                                                 |
-| `path`        | `.`                                                                 | the workspace root, where `Cargo.toml` and `Cargo.lock` are                                              |
-| `save_branch` | `main`                                                              | GitHub: the only branch that saves the cargo cache; other branches restore it. `"*"`: every branch saves |
+| Parameter     | Default                                                             | Meaning                                                                                                                |
+| ------------- | ------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `toolchain`   | what `rust-toolchain.toml` or `rust-toolchain` names, else `stable` | a channel or version; with a toolchain file, this job uses it instead (`RUSTUP_TOOLCHAIN`)                             |
+| `components`  | `[]`                                                                | components to add, such as `[clippy, rustfmt]`                                                                         |
+| `targets`     | `[]`                                                                | targets to add, such as `[x86_64-unknown-linux-musl]`                                                                  |
+| `cache`       | `true`                                                              | cache the cargo registry, git dependencies and `target/`                                                               |
+| `path`        | `.`                                                                 | the workspace root, where `Cargo.toml` and `Cargo.lock` are                                                            |
+| `save_branch` | the repository's default branch                                     | GitHub: the only branch that saves the cargo cache; other branches restore it. `"*"`: every branch saves (GitHub only) |
 
 A job's `toolchain:` beside a toolchain file wins for that job (unreleased, on main): the install step sets
 `RUSTUP_TOOLCHAIN`, which rustup reads before the file, so a nightly `cargo fmt` job can sit beside a pinned stable.
 
 It installs with `rustup`, which GitHub's runners and the Rust images ship. On GitHub Actions it caches with
-`Swatinem/rust-cache`, pinned to a commit, whose `save-if` is true only on `save_branch` (unreleased, on main); on
-CircleCI with `restore_cache` and `save_cache`, keyed by the
+`Swatinem/rust-cache`, pinned to a commit, whose `save-if` is true only on `save_branch`'s own runs
+(unreleased, on main); on CircleCI with `restore_cache` and `save_cache`, keyed by the
 architecture, the toolchain and `Cargo.lock`. Its full reference is
 [`src/modules/rust/README.md`](https://github.com/DocSpring/cigen/blob/main/src/modules/rust/README.md).
 
@@ -237,14 +244,14 @@ workflows:
           - run: pnpm lint
 ```
 
-| Parameter         | Default                                                                                                          | Meaning                                                                                                     |
-| ----------------- | ---------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| `version`         | what `.nvmrc` or `.node-version` in `path` or the root says, else `package.json`'s `engines.node`, else an error | a Node version, or `preinstalled` for the Node the image or runner already has                              |
-| `package_manager` | `package.json`'s `packageManager`, else the one lockfile present, else an error                                  | `npm`, `pnpm` or `yarn`                                                                                     |
-| `install`         | `true`                                                                                                           | run a frozen install (`npm ci`, `pnpm install --frozen-lockfile`, `yarn install --immutable`)               |
-| `cache`           | `true`                                                                                                           | cache the package manager's downloads                                                                       |
-| `path`            | `.`                                                                                                              | the directory holding `package.json` and the lockfile                                                       |
-| `save_branch`     | `main`                                                                                                           | GitHub: the only branch that saves the download cache; other branches restore it. `"*"`: every branch saves |
+| Parameter         | Default                                                                                                          | Meaning                                                                                                                   |
+| ----------------- | ---------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `version`         | what `.nvmrc` or `.node-version` in `path` or the root says, else `package.json`'s `engines.node`, else an error | a Node version, or `preinstalled` for the Node the image or runner already has                                            |
+| `package_manager` | `package.json`'s `packageManager`, else the one lockfile present, else an error                                  | `npm`, `pnpm` or `yarn`                                                                                                   |
+| `install`         | `true`                                                                                                           | run a frozen install (`npm ci`, `pnpm install --frozen-lockfile`, `yarn install --immutable`)                             |
+| `cache`           | `true`                                                                                                           | cache the package manager's downloads                                                                                     |
+| `path`            | `.`                                                                                                              | the directory holding `package.json` and the lockfile                                                                     |
+| `save_branch`     | the repository's default branch                                                                                  | GitHub: the only branch that saves the download cache; other branches restore it. `"*"`: every branch saves (GitHub only) |
 
 On GitHub Actions it uses `pnpm/action-setup` for pnpm, Corepack for Yarn, and `actions/setup-node` (pinned to commits).
 setup-node's own cache saves on every ref, so it's off, and the module caches the same folder with
@@ -299,26 +306,26 @@ workflows:
           - run: cd e2e && npx --no -- playwright test
 ```
 
-| Parameter     | Default      | Meaning                                                                                                                                                                                                      |
-| ------------- | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `browsers`    | `[chromium]` | the browsers to install: `chromium`, `chromium-headless-shell`, `firefox`, `webkit`, `chrome` or `msedge`                                                                                                    |
-| `system_deps` | `true`       | install the system packages the browsers need (`--with-deps`)                                                                                                                                                |
-| `deb_cache`   | `true`       | keep those packages' `.deb` files in the cache (with `system_deps`)                                                                                                                                          |
-| `save_branch` | `main`       | on GitHub, the only branch that saves the browser and `.deb` caches, which other branches restore; on CircleCI, the branch whose caches other branches fall back to. `"*"`: every branch saves (GitHub only) |
-| `path`        | `.`          | the directory whose `package.json` depends on Playwright                                                                                                                                                     |
+| Parameter     | Default                                                       | Meaning                                                                                                                                                                                                      |
+| ------------- | ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `browsers`    | `[chromium]`                                                  | the browsers to install: `chromium`, `chromium-headless-shell`, `firefox`, `webkit`, `chrome` or `msedge`                                                                                                    |
+| `system_deps` | `true`                                                        | install the system packages the browsers need (`--with-deps`)                                                                                                                                                |
+| `deb_cache`   | `true`                                                        | keep those packages' `.deb` files in the cache (with `system_deps`)                                                                                                                                          |
+| `save_branch` | the repository's default branch on GitHub, `main` on CircleCI | on GitHub, the only branch that saves the browser and `.deb` caches, which other branches restore; on CircleCI, the branch whose caches other branches fall back to. `"*"`: every branch saves (GitHub only) |
+| `path`        | `.`                                                           | the directory whose `package.json` depends on Playwright                                                                                                                                                     |
 
 It reads the installed Playwright's version and caches `~/.cache/ms-playwright` under it and the OS release, saved on
-GitHub only from `save_branch` (unreleased, on main). On macOS,
-where Playwright keeps its browsers in `~/Library/Caches/ms-playwright`, it links that directory to the cached one
-first, and the OS release is macOS's major and minor version. On Linux, it tells apt to keep the `.deb` files it
-downloads for `playwright install-deps` in a cached directory, prunes that directory to the packages installed, and on
-GitHub saves it only from `save_branch`, under a key named for the browsers and those packages, so pull requests and
-other branches read `main`'s packages and never write a cache of their own. A workspace member takes the package manager
-from its workspace root. It adds `package.json`, the lockfile and `playwright.config.*` to the job's inputs. `chrome`
-and `msedge` install the vendor's current stable release, and apt's package versions aren't pinned, so neither moves the
-hash. On CircleCI each branch saves both caches under its own name (so each new branch stores its
-own copy of the browsers) and restores its own, then `save_branch`'s, never another feature branch's. Its full reference
-is [`src/modules/playwright/README.md`](https://github.com/DocSpring/cigen/blob/main/src/modules/playwright/README.md).
+GitHub only from `save_branch` (unreleased, on main). On macOS, where Playwright keeps its browsers in
+`~/Library/Caches/ms-playwright`, it links that directory to the cached one first, and the OS release is macOS's major
+and minor version. On Linux, it tells apt to keep the `.deb` files it downloads for `playwright install-deps` in a
+cached directory, prunes that directory to the packages installed, and on GitHub saves it only from `save_branch`, under
+a key named for the browsers and those packages, so pull requests and other branches read `save_branch`'s packages and
+never write a cache of their own. A workspace member takes the package manager from its workspace root. It adds
+`package.json`, the lockfile and `playwright.config.*` to the job's inputs. `chrome` and `msedge` install the vendor's
+current stable release, and apt's package versions aren't pinned, so neither moves the hash. On CircleCI each branch
+saves both caches under its own name (so each new branch stores its own copy of the browsers) and restores its own, then
+`save_branch`'s, never another feature branch's. Its full reference is
+[`src/modules/playwright/README.md`](https://github.com/DocSpring/cigen/blob/main/src/modules/playwright/README.md).
 
 ## The `services` module
 
@@ -411,20 +418,20 @@ workflows:
           - run: cargo test
 ```
 
-| Parameter           | Default                               | Meaning                                                                                                                                                                                                                                                            |
-| ------------------- | ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `version`           | the release the module pins (`2.5.0`) | a kache release, such as `2.5.0`                                                                                                                                                                                                                                   |
-| `save_branch`       | `main`                                | the only branch that saves the kache store; other branches read it                                                                                                                                                                                                 |
-| `remote`            | none                                  | An S3-compatible bucket: `bucket`, and optionally `region` (`us-east-1`), `endpoint` (`https://` only), `prefix` (`artifacts`), and on GitHub `access_key_secret` and `secret_key_secret`; on GitHub each value may be `${{ vars.NAME }}` or `${{ secrets.NAME }}` |
-| `write_environment` | `kache-write`, with `remote`          | GitHub: the environment holding the bucket's write keys; `null` names none                                                                                                                                                                                         |
-| `manifest_key`      | none                                  | GitHub, with `remote`: kache-action's `manifest-key`, which also turns on its sharded prefetch and upload                                                                                                                                                          |
+| Parameter           | Default                                                       | Meaning                                                                                                                                                                                                                                                            |
+| ------------------- | ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `version`           | the release the module pins (`2.5.0`)                         | a kache release, such as `2.5.0`                                                                                                                                                                                                                                   |
+| `save_branch`       | the repository's default branch on GitHub, `main` on CircleCI | the only branch that saves the kache store; other branches read it                                                                                                                                                                                                 |
+| `remote`            | none                                                          | An S3-compatible bucket: `bucket`, and optionally `region` (`us-east-1`), `endpoint` (`https://` only), `prefix` (`artifacts`), and on GitHub `access_key_secret` and `secret_key_secret`; on GitHub each value may be `${{ vars.NAME }}` or `${{ secrets.NAME }}` |
+| `write_environment` | `kache-write`, with `remote`                                  | GitHub: the environment holding the bucket's write keys; `null` names none                                                                                                                                                                                         |
+| `manifest_key`      | none                                                          | GitHub, with `remote`: kache-action's `manifest-key`, which also turns on its sharded prefetch and upload                                                                                                                                                          |
 
 On GitHub Actions it uses `kunobi-ninja/kache-action`, pinned to a commit, with the store in the Actions cache. It
-saves only on `save_branch`, and only under a trigger that runs its own ref's code (never `pull_request_target`,
-`issue_comment` or `workflow_run`). On CircleCI it restores `save_branch`'s store with `restore_cache`, installs the
-release after checking it against a checksum the module pins, and saves the store after the job's steps; other
-branches save an empty one, so nothing their generated config compiled reaches `save_branch`. A branch that changes its
-own config can still write under `save_branch`'s key
+saves only on a `push`, `workflow_dispatch` or `schedule` run of `save_branch` (unreleased, on main), never on a pull
+request, a merge group, `pull_request_target`, `issue_comment` or `workflow_run`. On CircleCI it restores
+`save_branch`'s store with `restore_cache`, installs the release after checking it against a checksum the module
+pins, and saves the store after the job's steps; other branches save an empty one, so nothing their generated config
+compiled reaches `save_branch`. A branch that changes its own config can still write under `save_branch`'s key
 ([known problem 28](https://github.com/DocSpring/cigen/blob/main/internal_docs/STATUS.md#known-problems)). Each job
 keeps a store of its own.
 A setup that fails leaves Cargo compiling without kache, so the job is slower but still passes or fails on its own.
@@ -518,7 +525,7 @@ workflows:
 | `with`        | `[]`                                                                                                  | optional Bundler groups to install too (`BUNDLE_WITH`), such as `[pam_authentication]`                                                                                                           |
 | `only`        | `[]`                                                                                                  | install only these Bundler groups (`BUNDLE_ONLY`), such as `[default, test]`; not with `with` or `without`                                                                                       |
 | `path`        | `.`                                                                                                   | the directory holding the `Gemfile`                                                                                                                                                              |
-| `save_branch` | `main`                                                                                                | on GitHub, the only branch that saves the gem cache, which other branches restore; on CircleCI, the only branch whose saved gems other branches restore. `"*"`: every branch saves (GitHub only) |
+| `save_branch` | the repository's default branch on GitHub, `main` on CircleCI                                         | on GitHub, the only branch that saves the gem cache, which other branches restore; on CircleCI, the only branch whose saved gems other branches restore. `"*"`: every branch saves (GitHub only) |
 
 The gems go to `vendor/bundle`, cached under a key that names the Ruby that runs, the OS release, the Bundler groups and
 the lockfile, so gems built for one Ruby never load in another, and gems installed for one set of groups never restore
@@ -528,7 +535,7 @@ reads before the environment. `only` can't be combined with `with` or `without`.
 after the install, before the job's own steps run.
 
 On GitHub Actions it uses `ruby/setup-ruby`, pinned to a commit, and caches with `actions/cache`, saving only on
-`save_branch` (unreleased, on main) and only under a trigger that runs its own ref's code: `pull_request_target`,
+`save_branch` (unreleased, on main), and only on a `push`, `workflow_dispatch` or `schedule` run: `pull_request_target`,
 `issue_comment` and `workflow_run` can build a pull request's code in the default branch's cache scope. A version
 without a patch (`3.4`) resolves from the version list in the commit the module pins, which is in the job's hash, so it
 resolves the same way on every run on GitHub-hosted runners. When the version file is beside the `Gemfile`, setup-ruby
@@ -604,14 +611,14 @@ workflows:
 | `requirements`    | `[requirements.txt]`                                                                                                            | with pip, the requirements files to install, relative to `path`                                     |
 | `cache`           | `true`                                                                                                                          | cache the package manager's downloads                                                               |
 | `path`            | `.`                                                                                                                             | the directory holding `pyproject.toml` or the requirements files                                    |
-| `save_branch`     | `main`                                                                                                                          | the only branch that saves the download cache; other branches restore it. `"*"`: every branch saves |
+| `save_branch`     | the repository's default branch                                                                                                 | the only branch that saves the download cache; other branches restore it. `"*"`: every branch saves |
 
 It uses `actions/setup-python` and, with uv, `astral-sh/setup-uv`, both pinned to commits. A loose version (`3.12`,
 `>=3.12`, a uv `0.13.x`) is hashed as the newest stable release it takes in, and the job installs that release, so a
 new release reruns the job (see [floating toolchains](/docs/skipping/#floating-toolchains)). The download cache
 (`UV_CACHE_DIR` or `PIP_CACHE_DIR`) is keyed by the OS, the architecture, the package manager, the Python that runs and
-the lockfile, and saved right after the install, only on `save_branch` and only under a trigger that runs its own
-ref's code, as the `ruby` module's is; setup-python's and setup-uv's own caches stay off.
+the lockfile, and saved right after the install, only on a `push`, `workflow_dispatch` or `schedule` run of
+`save_branch`, as the `ruby` module's is; setup-python's and setup-uv's own caches stay off.
 
 uv installs exactly what `uv.lock` says. pip installs what a loose requirement resolves to on the day, so with pip every
 requirement must be pinned with `==`: a loose one, a URL, a local path or `-e` makes the job run every time, and
