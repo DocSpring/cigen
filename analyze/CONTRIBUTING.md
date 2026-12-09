@@ -12,6 +12,10 @@ Unknown keys are errors. Fields:
 - `version`: bump it when the rule's logic changes what it finds, so baselines report its findings as new once. Prose
   changes don't need a bump.
 - `title`, `why` (folded, `>`), `references` (links to the vendor's docs).
+- `credit` (optional): who the rule's idea came from, when it came from someone outside cigen, as a list of `name`,
+  `url` (`https://`, the post or page where they made the point) and an optional `note`. A rule cigen thought of
+  leaves `credit` out; never set it to cigen. Credit only the person a rule was built from, not everyone who has
+  recommended the same practice. Findings carry it in the JSON report beside `references`.
 - `category` (`speed`, `cost`, `cache`, `reliability` or `hygiene`), `providers` (`[github]`), `cigen` (`generates`
   when cigen's generated CI does it out of the box, else `recommends`).
 - `impact`, `confidence`: `low`, `medium` or `high`. `high` confidence means an agent may apply the edits without
