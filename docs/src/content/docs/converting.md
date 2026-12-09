@@ -214,7 +214,7 @@ any more blocks every pull request.
 
 Drop the old gate job as well, if the project has one: a job that `needs` every job and checks their results
 (`re-actors/alls-green` over `toJSON(needs)`) always runs, and the planner runs every job a running job needs, so with it
-nothing skips. `cigen validate` warns about it (`needs_force_runs`) (unreleased, on main)
+nothing skips. `cigen validate` warns about it (`needs_force_runs`)
 ([skipping](/docs/skipping/#jobs-that-make-planned-jobs-run)).
 
 ## Pitfalls

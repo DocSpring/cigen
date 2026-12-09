@@ -326,7 +326,7 @@ with `--config`. `resolve_channels` is `false` with `--no-resolve`, `assume_fixe
 `--assume-fixed-images`, and `floating_channels` lists the floating channels the replay met, as `<toolchain> <channel>`
 (left out when there are none). When a job counted has [vouched steps](/docs/inputs/#vouching-for-a-step), `vouched`
 lists them by job, `totals` gives `vouched_steps` and `vouched_jobs`, and the text summary says how many skips rest on a
-vouch (unreleased, on main). A commit can also carry `no_config: true`, a `config_error`, a `module_error` (counted,
+vouch. A commit can also carry `no_config: true`, a `config_error`, a `module_error` (counted,
 every job as ran), `no_github: true` or `hash_errors` (each with its `job` and `error`), and `hashes` maps each run
 replay hashed to its hash at that commit. That's the hash `cigen hash` prints for it there (`--matrix` with its entry
 for a matrix instance) unless the run has an image by tag (its own, a container's or a service's), an action by tag or
