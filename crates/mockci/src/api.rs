@@ -31,6 +31,10 @@ pub(crate) struct Shaping {
     pub extra_runs: Vec<Value>,
     /// Runs listed as still in progress, whatever they concluded.
     pub in_progress: BTreeSet<i64>,
+    /// Answer every request (after the token check) with status 200 and this body as it is.
+    pub body: Option<String>,
+    /// Wait this long before answering, as a stalled API does.
+    pub stall: Option<std::time::Duration>,
 }
 
 #[derive(Default)]
@@ -165,12 +169,16 @@ fn serve(stream: TcpStream, db: &Path, repo: &Path, shared: &Mutex<Shared>) -> R
         }
     }
     let target = request.split_whitespace().nth(1).unwrap_or_default();
-    let (status, body, link) = {
+    let (status, body, link, stall) = {
         let shared = shared
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        respond(target, authorization.as_deref(), &shared, db, repo)
+        let (status, body, link) = respond(target, authorization.as_deref(), &shared, db, repo);
+        (status, body, link, shared.shaping.stall)
     };
+    if let Some(stall) = stall {
+        std::thread::sleep(stall);
+    }
     let mut response = format!(
         "HTTP/1.1 {status} {}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n",
         reason(status),
@@ -217,6 +225,9 @@ fn respond(
     }
     if let Some(status) = shared.shaping.status {
         return (status, message("mockci was told to fail"), None);
+    }
+    if let Some(body) = &shared.shaping.body {
+        return (200, body.clone(), None);
     }
     let (path, query) = target.split_once('?').unwrap_or((target, ""));
     let answer = crate::api_runs::respond(path, query, shared, db, repo);

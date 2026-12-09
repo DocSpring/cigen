@@ -10,6 +10,21 @@ impl Simulator {
         self
     }
 
+    /// Answers every API request (after the token check) with status 200 and `body` as it is
+    /// (JSON that doesn't parse, or the wrong shape), until called with `None`.
+    pub fn api_body(&mut self, body: Option<&str>) -> &mut Self {
+        self.api
+            .shape(|shaping| shaping.body = body.map(str::to_string));
+        self
+    }
+
+    /// Waits `stall` before answering each API request, as a stalled API does, until called
+    /// with `None`.
+    pub fn api_stall(&mut self, stall: Option<std::time::Duration>) -> &mut Self {
+        self.api.shape(|shaping| shaping.stall = stall);
+        self
+    }
+
     /// Lists at most `size` runs per page, whatever `per_page` asks for.
     pub fn api_page_size(&mut self, size: usize) -> &mut Self {
         self.api

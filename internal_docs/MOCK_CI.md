@@ -173,7 +173,8 @@ expire_artifacts(run_id)` forgets a run's artifacts, as their retention ending d
     GitHub's restricted default (no `actions`), or `Simulator::default_token_permissions(TokenDefault::Permissive)`.
   - Tests shape the answers with `Simulator::api_status` (every request fails with a status), `api_page_size`,
     `api_extra_run` (a run object GitHub would never list here, to test a client's defensive checks) and
-    `api_in_progress`. `tests/mockci_runs_api.rs` covers it.
+    `api_in_progress`, `api_body` (a 200 whose body is given as it is, such as one that isn't JSON) and `api_stall`
+    (a wait before each answer). `tests/mockci_runs_api.rs` covers it.
 - **Attempts and re-runs:** `Simulator::rerun_all(&run)` and `Simulator::rerun_failed(&run)` make the next attempt of a
   run, as the run page's buttons do: the same event, commit and ref, with `github.run_attempt` and `GITHUB_RUN_ATTEMPT`
   one higher. "Re-run failed jobs" runs the failed jobs and every job that depends on them; the others keep their

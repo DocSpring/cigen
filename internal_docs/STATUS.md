@@ -1281,12 +1281,16 @@ What the code does today, checked against the code in December 2026. Where cigen
 - `tests/merge_queue.rs`: the same under a merge queue: the default `on:` runs on `merge_group`, a merge group skips on
   `main`'s passes, and with the in-job flow a job the pull request changed runs on the pull request, in the queue and
   on `main`.
-- `tests/main_after_queue.rs` and `tests/main_after_queue_fails_open.rs`: "main after the queue" with the planner, in
+- `tests/main_after_queue.rs`, `tests/main_after_queue_fails_open.rs` and `tests/main_after_queue_events.rs`: "main
+  after the queue" with the planner, in
   mockci's fake of the Actions API. `main` skips and records the jobs its merge group passed with the same hash (after
   "Re-run failed jobs" too, from the second attempt's file), under the workflow's own `permissions`; another commit or
   hash runs; a user upload that takes the gate's artifact name fails the merge group's gate; other branches never look.
-  Every doubt runs the jobs: an API error or 403, more than one page, a run in progress, a missing artifact, a file
-  that isn't `<job> <hash>` lines. Another repository's run, or one whose head is a fork's, never counts.
+  Every doubt runs the jobs: an API error or 403, an answer that isn't JSON or a list of runs, an API that stalls past
+  the deadline, more than one page, a run in progress, a missing or expired artifact, a file that isn't `<job> <hash>`
+  lines. Another repository's run, or one whose head is a fork's, never counts. A job that reads the event or the ref
+  (a step only on `push`, by `if:`, ref or `$GITHUB_EVENT_NAME`) runs on `main` and its push-only step with it, while
+  the jobs beside it skip.
 - `tests/circleci_run_when.rs`: a CircleCI workflow's `run_when` decides whether it runs in mockci, which evaluates a
   workflow's `when` with CircleCI's logic statements.
 - `tests/circleci_skip_scenarios.rs`: end-to-end skip tests on CircleCI, through mockci's CircleCI mode: an unchanged
@@ -2093,7 +2097,8 @@ What the code does today, checked against the code in December 2026. Where cigen
     request's cache scope), and on `main` after the merge (which can't read the merge group's). The merge group's gate
     now uploads `cigen-passes-<attempt>`, a `<job> <hash>` line for each job it records, and `main`'s planner finds that
     run through the Actions API (`cigen plan --github-queue-run`), skips each job whose line holds exactly its planned
-    hash, and records it. Every doubt fails open. The in-job flow still runs such a job on `main`; the queue still runs
+    hash, and records it. Every doubt fails open, and a job whose config reads the event or the ref (a push-only step)
+    isn't handed on, so it runs on `main`. The in-job flow still runs such a job on `main`; the queue still runs
     it after the pull request (DIRECTION.md, "Merge queues").
 26. Resolved (PR #92): the CircleCI provider dropped every key of a job's `circleci:` block except `resource_class`,
     `parallelism` and `type`, without a warning, so `circleci: { environment: … }` vanished.

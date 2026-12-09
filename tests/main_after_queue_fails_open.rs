@@ -54,6 +54,35 @@ fn an_api_error_or_refusal_runs_every_job() {
     });
 }
 
+/// An answer that isn't JSON, or isn't a list of runs, counts nothing.
+#[test]
+fn a_malformed_api_answer_runs_every_job() {
+    if support::case_folding::planned_skips_refused() {
+        return;
+    }
+    runs_on_main("the Actions API's answer isn't JSON", |sim, _, _| {
+        sim.api_body(Some("<html>Service Unavailable</html>"));
+    });
+    runs_on_main(
+        "the Actions API's answer has no `workflow_runs`",
+        |sim, _, _| {
+            sim.api_body(Some(r#"{"total_count": 1, "workflow_runs": "soon"}"#));
+        },
+    );
+}
+
+/// An API that doesn't answer within the plan's deadline (20 seconds) counts nothing, and the
+/// plan goes on.
+#[test]
+fn a_stalled_api_runs_every_job() {
+    if support::case_folding::planned_skips_refused() {
+        return;
+    }
+    runs_on_main("the request failed", |sim, _, _| {
+        sim.api_stall(Some(std::time::Duration::from_secs(25)));
+    });
+}
+
 #[test]
 fn more_than_one_page_of_runs_runs_every_job() {
     if support::case_folding::planned_skips_refused() {

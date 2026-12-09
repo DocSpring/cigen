@@ -20,7 +20,9 @@
 
 use super::{HASH_OUTPUT, PLAN_JOB, Planning, shell_quote};
 use crate::context::Context;
+use cigen::plugin::protocol::JobDefinition;
 use serde_yaml::{Mapping, Value};
+use std::collections::BTreeMap;
 
 /// The plan job's step that finds the merge group run.
 const FIND_STEP: &str = "cigen_queue";
@@ -45,9 +47,28 @@ pub(crate) fn triggers_merge_group(on: Option<&Value>) -> bool {
 fn handed_on<'a>(planning: &'a Planning) -> impl Iterator<Item = &'a str> + 'a {
     planning
         .planned
-        .keys()
-        .copied()
-        .filter(|name| planning.records(name) && !planning.saves_own_record(name))
+        .iter()
+        .filter(|(name, job)| {
+            planning.records(name) && !planning.saves_own_record(name) && !reads_event(job)
+        })
+        .map(|(name, _)| *name)
+}
+
+/// Whether job `job` may read the event or ref it runs under (a step only on `push`, a deploy on
+/// `main`): it may have skipped work in the merge group that it does on `main`, so it isn't handed
+/// on and runs there. Its config's values, not cigen's own steps.
+fn reads_event(job: &JobDefinition) -> bool {
+    let values = |map: &BTreeMap<String, String>| map.values().cloned().collect::<Vec<_>>();
+    let text = format!(
+        "{:?} {:?} {:?} {:?} {:?} {:?}",
+        job.steps,
+        values(&job.env),
+        values(&job.extra),
+        values(&job.checkout),
+        job.matrix,
+        job.matrix_rows
+    );
+    cigen::github_events::reads_event_or_ref(&text)
 }
 
 /// The plan job's steps between the lookups and the plan: find the run, download its passes.

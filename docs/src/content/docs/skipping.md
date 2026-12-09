@@ -831,8 +831,10 @@ the project's own CI; reusing the merge group's passes on `main` turned that int
 2. On a push to the default branch, `cigen_plan` asks the Actions API for runs of the same workflow file with event
    `merge_group` and the pushed commit as their head (`cigen plan --github-queue-run`). It checks every field itself
    rather than trusting the API's filters: event, commit, workflow path, this repository's id for the run and for its
-   head (a fork's queue never counts), and a completed run that concluded `success`. The newest such run wins, with its
-   last attempt's artifact, so after "Re-run failed jobs" the file covers the jobs the run kept from its first attempt.
+   head (a fork's queue never counts), and a completed run that concluded `success`. The newest such run wins (the
+   highest run id), with its last attempt's artifact, so after "Re-run failed jobs" the file covers the jobs the run
+   kept from its first attempt. When two merge groups tested the same commit, the newest successful one counts even if
+   a newer one failed: each job's line still has to hold exactly the hash `main` planned.
 3. The plan downloads that artifact and skips each job whose line holds exactly the hash it planned for the job. The
    gate then records `main`'s pass for those jobs, so later pull requests and merge groups skip on it as usual.
 
@@ -840,13 +842,24 @@ A job the merge group skipped on `main`'s earlier pass isn't in the list, and sk
 that saves its own record with its outputs (`artifacts:`) isn't in the list either: its outputs aren't readable from
 `main`, so it runs there.
 
+Nor is a job that reads the event or the ref it runs under, since it may have skipped work in the merge group that it
+does on `main` (a step `if: github.event_name == 'push'`, a deploy on `main`, a script that checks `$GITHUB_REF`). Such a
+job runs on `main`. cigen looks for `github.event…`, `github.ref…`, `github.head_ref`, `github.base_ref`, the whole
+`github` context (`github['event_name']`, `toJSON(github)`), `actions/github-script` and the `GITHUB_EVENT…`,
+`GITHUB_REF…`, `GITHUB_HEAD_REF` and `GITHUB_BASE_REF` variables anywhere in the job's config (its steps, `env`, `if:`
+and the rest, in any case), and leaves the job out on any mention, even in a comment. It can't see inside an action or
+a script file: a job whose action or script does something only on one event should say so in its config, such as with
+an `if:` on that step.
+
 Every doubt fails open, and then the jobs run as they would without a queue: no run found, a run still in progress or
 not successful, more than one page of runs (over 100 for one commit), an API error or refusal, a download that fails,
 or a file that isn't `<job> <hash>` lines. A warning in the plan job says which.
 
 The plan job needs `actions: read` to list runs and download another run's artifact. cigen gives it its own
-`permissions` block: your workflow's block with `actions: read` added (a `read-all` or `write-all` block is kept as it
-is), or `contents: read` and `actions: read` when the workflow has none. Your other jobs keep the workflow's block.
+`permissions` block: your workflow's block with `actions` raised to `read` (from `none` or unset; a `read-all` or
+`write-all` block is kept as it is), or `contents: read` and `actions: read` when the workflow has none, which is all
+the plan job's steps use (it checks out, looks up the cache and installs cigen from a public release). Your other jobs
+keep the workflow's block.
 
 ## The rules
 
