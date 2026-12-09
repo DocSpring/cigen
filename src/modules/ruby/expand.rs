@@ -6,13 +6,13 @@
 //! saved right after the install, before the job's own steps can change them, and `bundle clean`
 //! first removes gems the lockfile no longer names.
 //!
-//! On GitHub, only `save_branch` saves (`main` unless set, `modules::save_branch`), so pull
-//! requests restore its gems and never evict them from the repository's 10 GB cache, and only
-//! under a trigger that runs its own ref's code (`cigen::github_events`): `pull_request_target`,
-//! `issue_comment` and `workflow_run` run in the default branch's cache scope but can build a
-//! pull request's code, and Bundler trusts the gems it finds installed. That's why the module
-//! caches with `actions/cache` rather than setup-ruby's `bundler-cache`, which saves on every
-//! ref and under every trigger but `merge_group`.
+//! On GitHub, only `save_branch` saves (the repository's default branch unless set,
+//! `modules::save_branch`), so pull requests restore its gems and never evict them from the
+//! repository's 10 GB cache, and only under a trigger that runs its own ref's code
+//! (`cigen::github_events`): `pull_request_target`, `issue_comment` and `workflow_run` run in the
+//! default branch's cache scope but can build a pull request's code, and Bundler trusts the gems it
+//! finds installed. That's why the module caches with `actions/cache` rather than setup-ruby's
+//! `bundler-cache`, which saves on every ref and under every trigger but `merge_group`.
 //!
 //! On CircleCI, every branch shares one cache, so each branch saves under a key with its own
 //! name, and restores only its own saves or `save_branch`'s: a branch can't put gems in front of

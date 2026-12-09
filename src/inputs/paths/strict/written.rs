@@ -172,6 +172,11 @@ impl Parser<'_> {
         for (word, path, _) in &targets {
             self.note_outside(word, path.as_deref());
         }
+        // A target cigen can't name, or named by a token (`out-${{ github.job }}.sh`), leaves later
+        // steps unfollowed (#500).
+        self.unnamed_write |= (targets.iter()).any(|(word, path, _)| {
+            !runner_target(word) && (path.is_none() || super::expansions::token_only(word))
+        });
         if self.unseen_write.is_none() {
             self.unseen_write = targets.iter().find_map(|(word, path, content)| match path {
                 _ if runner_target(word) => None,

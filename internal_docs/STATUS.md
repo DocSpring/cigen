@@ -607,10 +607,13 @@ What the code does today, checked against the code in December 2026. Where cigen
   full one follows it; the planner refuses a runner whose workspace folds case, so CI never hashes this way. Blobs a partial clone
   lacks are fetched in one `git fetch --filter=blob:none <promisor> <oid>...` (`src/tree/fetch.rs`, 1000 IDs a
   fetch): `tree::prefetch` takes every manifest a node workspace reads (and nested `.yarnrc.yml` files) in one batch,
-  and a single read fetches its own. The promisor is the one remote with `remote.<name>.promisor` or
-  `partialclonefilter` (none or several is an error); the fetch runs with `-c http.followRedirects=false` and
-  `GIT_TERMINAL_PROMPT=0`, first with git's own credentials, then, if `CIGEN_CHECKOUT_TOKEN` is set and the remote is
-  `https://`, with it as `http.<the remote's normalised URL>.extraheader` through `GIT_CONFIG_COUNT` and the next
+  hashing takes the left-out links among a pattern's files in one batch, and the links under each wave of directories
+  that directory links reach in one more (`tree::prefetch_links` in `tree/prefetch.rs`, from `prepare_objects` and
+  `links/reached.rs`; `tests/sparse_links_hash.rs` counts the fetches: 3, from 9 one per link; Vite's lint job 2, from
+  7); the IDs go to `git fetch --stdin`, and a single read fetches its own. The promisor is the one remote with
+  `remote.<name>.promisor` or `partialclonefilter` (none or several is an error); the fetch runs with
+  `-c http.followRedirects=false` and `GIT_TERMINAL_PROMPT=0`, first with git's own credentials, then, if `CIGEN_CHECKOUT_TOKEN` is set and the remote
+  is `https://`, with it as `http.<the remote's normalised URL>.extraheader` through `GIT_CONFIG_COUNT` and the next
   `GIT_CONFIG_KEY_<n>`/`VALUE_<n>` only (never argv, never `.git/config`, keeping entries the environment has).
   Every other git cigen runs sets `GIT_NO_LAZY_FETCH=1` and drops `CIGEN_CHECKOUT_TOKEN` (`crate::git::command`);
   replay's checkouts drop `GIT_NO_LAZY_FETCH`, as checking an old commit out in a partial clone needs blobs.
@@ -676,45 +679,49 @@ What the code does today, checked against the code in December 2026. Where cigen
   hashing is linear in what links reach, and no digest depends on what was hashed before it. Hashing never fails on a
   link.
 - **Run traces** (`cigen trace`, `src/trace/`, `src/commands/trace.rs`, #498): reads a GitHub Actions run through the
-  REST API (`trace/github/`: the run, its attempt's jobs 100 a page by `page=` until a short page rather than the
-  `Link` header, warning when `total_count` differs, and the workflow file at `head_sha` through the contents API,
-  its path percent-encoded; `trace/run_ref.rs` parses the run's URL or ID) and writes a Chrome trace
-  (`trace/mod.rs`): time zero at `run_started_at` (the attempt's start), one track per job in start order, named
-  with its runner, holding a `queued` span (created to started), the job, and its steps clamped inside it (no span
-  runs backwards); a job that never started is an instant marker; a run in progress is titled so, its running jobs
-  and steps ending when it was read. Track 0, `critical path`, repeats the jobs from the one that finished last back
-  through the need that finished last (`trace/needs.rs` maps a run's job names to the workflow's ids: `name:`, a
-  `name:` with `${{ }}` as a pattern whose expressions match any text when only one job's does, a matrix instance's
-  `name (values)`, a reusable workflow's `caller / job`); a path job the file doesn't name or a need no job matches
-  is a warning. Without the workflow file the path is the last job, with a warning. The base is `GITHUB_API_URL`; the
-  token (`GH_TOKEN`, then `GITHUB_TOKEN`, trimmed, refused when it isn't one printable word) goes only to an HTTPS
-  base or this machine, redirects off: a 3xx names its `Location`, and a spent rate limit names its reset (and the
-  60-an-hour limit without a token). Not yet: a cigen planner's run or skip
-  and hash per job, CircleCI. Tests: `tests/trace_command.rs` (a stand-in API: two pages, the token on every
-  request, the critical path through `needs`, a missing workflow file, an unknown run, the token refused for plain
-  HTTP; #511's review: 150 jobs with no `total_count`, a short count, a redirect, a spent limit, a malformed token,
-  a run in progress from its attempt's start), unit tests in `src/trace/tests.rs` (expression names, clamped spans),
-  `trace/github/` and `trace/run_ref.rs`.
+  REST API (`trace/github/`: the run, or the attempt a URL names (`/runs/<id>/attempts/<n>`, its own start and commit),
+  its attempt's jobs 100 a page by `page=` until a short page rather than the `Link` header, warning when `total_count`
+  differs, and the workflow file at `head_sha` through the contents API, its path percent-encoded; `trace/run_ref.rs`
+  parses the run's URL or ID) and writes a Chrome trace (`trace/mod.rs`): time zero at `run_started_at` (the attempt's
+  start), one track per job in start order, named with its runner, holding a `queued` span (created to started), the
+  job, and its steps clamped inside it (no span runs backwards); a job that never started is an instant marker; a run in
+  progress is titled so, its running jobs and steps ending when it was read. Track 0, `critical path`, repeats the jobs
+  from the one that finished last back through the need that finished last (`trace/needs.rs`, `Needs::lookup`, maps a
+  run's job names to the workflow's ids, in steps: the name exactly (an id or `name:`); then a `name:` with `${{ }}` as
+  a pattern whose expressions match any text, together with the forms the run adds (a reusable workflow's
+  `caller / job`, a matrix instance's `name (values)`) exactly; then those forms as patterns; two jobs in one step are
+  `Ambiguous`, never guessed); a path job the file doesn't name, an ambiguous one, or a need no job matches is a
+  warning, saying which. Without the workflow file the path is the last job, with a warning. The base is
+  `GITHUB_API_URL`; the token (`GH_TOKEN`, then `GITHUB_TOKEN`, trimmed, refused when it isn't one printable word) goes
+  only to an HTTPS base or this machine, redirects off: a 3xx names its `Location`, and a spent rate limit names its
+  reset (and the 60-an-hour limit without a token). Not yet: a cigen planner's run or skip and hash per job, CircleCI.
+  Tests: `tests/trace_command.rs` (a stand-in API: two pages, the token on every request, the critical path through
+  `needs`, a missing workflow file, an unknown run, the token refused for plain HTTP; #511's review: 150 jobs with no
+  `total_count`, a short count, a redirect, a spent limit, a malformed token, a run in progress from its attempt's
+  start; round 2: an older attempt's URL), unit tests in `src/trace/tests.rs` (expression names, the whole name's
+  pattern first, clamped spans), `trace/github/` and `trace/run_ref.rs`.
 - **Running git** (`src/git.rs`): every git command cigen runs carries `-c safe.directory=<repository root>`, so it
   works in a checkout owned by another user, as in CI container jobs.
-- **Module caches save only on `save_branch` on GitHub** (#493, `src/modules/save_branch.rs`): `rust`, `node`,
-  `ruby`, `python`, `playwright` and `kache` restore on every ref and save only when
+- **Module caches save only on `save_branch` on GitHub** (#493, `src/modules/save_branch.rs`): `rust`, `node`, `ruby`,
+  `python`, `playwright` and `kache` restore on every ref and save only when
   `github.ref == 'refs/heads/<save_branch>' && <recording_event()>`. Unset, `save_branch` is the repository's default
   branch, and the ref test is `trusted_push`'s,
   `github.ref == format('refs/heads/{0}', github.event.repository.default_branch)`, or'd with
-  `github.event_name == 'schedule'`: a schedule's payload has no `repository`, but it always runs on the default
-  branch. So only a `push`, `workflow_dispatch` or `schedule` on that branch saves: a pull request's ref is
-  `refs/pull/<n>/merge` and a merge group's `refs/heads/gh-readonly-queue/<base>/…`. kache's remote writer keeps
-  `<ref test> && github.event_name == 'push'`.
-  Pull requests stop evicting the default branch's entries from the repository's 10 GB cache. `save_branch: "*"` drops
-  the ref check but keeps the trusted-trigger one (refused by `kache`, and on CircleCI by `ruby`, `playwright`, `node`
-  and `rust`). The parameter is in each module's resolved parameters (`null` when unset), so the hash covers it.
-  CircleCI is unchanged: a step can't be skipped there without a pipeline value, which would stop the job being
-  planned, and its cache has no 10 GB eviction. CircleCI has no value for the default branch, so an unset
-  `save_branch` is `main` there; in a repository whose default branch is another, `ruby`, `playwright` and `kache`
-  never restore another branch's cache until it's set (`node` and `rust` don't use it on CircleCI). Unit tests per
-  module pin the exact conditions; `tests/module_ruby.rs` runs a pull request in mockci that restores `main`'s gems
-  and saves nothing.
+  `github.event_name == 'schedule'`: a schedule's payload has no `repository`, but it always runs on the default branch.
+  So only a `push`, `workflow_dispatch` or `schedule` on that branch saves, and a merged pull request's `closed` run
+  into it: GitHub gives that run `refs/heads/<base>` and the merge commit, where an open or unmerged pull request's ref
+  is `refs/pull/<n>/merge` (cigen-dev/pr-closed-ref-probe runs 48235727658 and 48235849744; GitHub's docs say the head
+  branch, which is wrong). A merge group's ref is `refs/heads/gh-readonly-queue/<base>/…`. kache's remote writer keeps
+  `<ref test> && github.event_name == 'push'`. Pull requests stop evicting the default branch's entries from the
+  repository's 10 GB cache. `save_branch: "*"` drops the ref check but keeps the trusted-trigger one (refused by
+  `kache`, and on CircleCI by `ruby`, `playwright`, `node` and `rust`). The parameter is in each module's resolved
+  parameters (`null` when unset), so the hash covers it. CircleCI is unchanged: a step can't be skipped there without a
+  pipeline value, which would stop the job being planned, and its cache has no 10 GB eviction. CircleCI has no value for
+  the default branch, so an unset `save_branch` is `main` there; in a repository whose default branch is another,
+  `ruby`, `playwright` and `kache` never restore another branch's cache until it's set (`node` and `rust` don't use it
+  on CircleCI). Unit tests per module pin the exact conditions; `tests/module_ruby.rs` runs a pull request in mockci
+  that restores `main`'s gems and saves nothing, and, with the repository's default branch `trunk`
+  (`Simulator::default_branch`), a push to `trunk` that saves and one to `main` that doesn't.
 - **Modules** (`src/modules/`): a job lists them under `modules:` (`- rust` or `- rust: { components: [clippy] }`).
   Before a provider sees the config, each module expands into ordinary steps around the job's own (after the checkout
   and the skip check, and after the job's steps for CircleCI's `save_cache`). A `- modules: [names]` or
@@ -832,33 +839,35 @@ What the code does today, checked against the code in December 2026. Where cigen
     `innodb_flush_log_at_trx_commit = 0` and `sync_binlog = 0`, Redis `save ''` and `appendonly no`. CircleCI gets
     them as the image's `command` (flags alone for Postgres and MySQL, which their entrypoints, official and `cimg`,
     pass to the server; MySQL also gets `--innodb-doublewrite=OFF`; Redis's starts with `redis-server`, since
-    `cimg/redis` has no entrypoint and would run `--save` as a program). GitHub's services take no command and none of the servers reads these from its
-    environment (`POSTGRES_INITDB_ARGS` reaches only `initdb`, whose `--set` is Postgres 16+), so the health check runs
-    them once the server is ready (`ALTER SYSTEM` + `pg_reload_conf()` over the socket as `POSTGRES_USER` with
-    `PGPASSWORD=$POSTGRES_PASSWORD`; `SET GLOBAL` as root with
+    `cimg/redis` has no entrypoint and would run `--save` as a program). GitHub's services take no command and none of
+    the servers reads these from its environment (`POSTGRES_INITDB_ARGS` reaches only `initdb`, whose `--set` is
+    Postgres 16+), so the health check runs them once the server is ready (`ALTER SYSTEM` + `pg_reload_conf()` over the
+    socket as `POSTGRES_USER` with `PGPASSWORD=$POSTGRES_PASSWORD`; `SET GLOBAL` as root with
     `MYSQL_PWD=${MARIADB_ROOT_PASSWORD:-$MYSQL_ROOT_PASSWORD}`, read in the container, so any root password works and a
     random or hashed one is an error; `CONFIG SET`, each reply checked, which a Redis image that asks for a password
-    refuses unless its `env` sets `REDISCLI_AUTH`) and touches `/tmp/cigen-durability-off`, so later checks only check readiness; a failed statement
-    fails the check. Doublewrite stays on there (not dynamic in MySQL or MariaDB before 11.0.6). Checked by hand
-    against postgres 13, 17 and latest, mysql 8.0, 8.4 and latest, mariadb 10.6, 11.4 and latest, redis 7.4 and
-    latest, both routes; the GitHub route also on a hosted runner (cigen-dev/services-durability-probe: postgres 17,
-    mysql 8.4 and latest with an empty root password, mariadb 11.4 with symbols in `MARIADB_ROOT_PASSWORD`, redis
-    7.4, valkey 9). No tmpfs data directory: Postgres 18 moved `PGDATA`, and with no flushes writes stay in the
-    page cache. The speedup isn't measured on a real project yet. A
-    module's service belongs to its job: one that another job (another entry of a `matrix:`, with a matrix value as the
-    version) or the top-level `services` defines differently is kept under `<name>@<job>` in the config's `services`
-    and rendered and hashed under its name (`modules::service_id`; #319). One also named in the job's `services:`
-    (GitHub ignores case) is an error. A service's `port: default` publishes its own port on a GitHub runner
-    (`6379:6379`) and `variables: false` sets none of its variables (#322); both are in the module's parameters, so
-    in the hash. A service's `credentials: { username, password }` (#241) become GitHub's service `credentials` (the password
-    one `${{ }}` expression) or CircleCI's image `auth` (the password `$VAR`), checked per provider. They stay out of
-    the hash: `Service::credentials` isn't serialized into the expansions, `services::hashed_job` drops them from the
-    job's `modules:`, and the `service:<name>` digest drops a definition's `credentials` (a top-level service's
-    too). The CircleCI provider renders a top-level service's `credentials` as `auth`,
-    and its `entrypoint` and `command` as written (#494; they were dropped before). The `service:<name>` digest is
-    the definition with `inputs::SERVICE_RENDERING` (2 since #494), bumped when a provider starts rendering a key it
-    dropped, so a job that passed without it reruns once.
-    A top-level service's `credentials` are checked the same way, for every provider the config generates for (`check_top_level`, called from `src/config/services.rs`), and must have no surrounding spaces, as they're written as given; the module's are written trimmed.
+    refuses unless its `env` sets `REDISCLI_AUTH`) and touches `/tmp/cigen-durability-off`, so later checks only check
+    readiness; a failed statement fails the check. Doublewrite stays on there (not dynamic in MySQL or MariaDB before
+    11.0.6). Checked by hand against postgres 13, 17 and latest, mysql 8.0, 8.4 and latest, mariadb 10.6, 11.4 and
+    latest, redis 7.4 and latest, both routes; the GitHub route also on a hosted runner
+    (cigen-dev/services-durability-probe: postgres 17, mysql 8.4 and latest with an empty root password, mariadb 11.4
+    with symbols in `MARIADB_ROOT_PASSWORD`, redis 7.4, valkey 9). No tmpfs data directory: Postgres 18 moved `PGDATA`,
+    and with no flushes writes stay in the page cache. The speedup isn't measured on a real project yet. A module's
+    service belongs to its job: one that another job (another entry of a `matrix:`, with a matrix value as the version)
+    or the top-level `services` defines differently is kept under `<name>@<job>` in the config's `services` and rendered
+    and hashed under its name (`modules::service_id`; #319). One also named in the job's `services:` (GitHub ignores
+    case) is an error. A service's `port: default` publishes its own port on a GitHub runner (`6379:6379`) and
+    `variables: false` sets none of its variables (#322); both are in the module's parameters, so in the hash. A
+    service's `credentials: { username, password }` (#241) become GitHub's service `credentials` (the password one
+    `${{ }}` expression) or CircleCI's image `auth` (the password `$VAR`), checked per provider. They stay out of the
+    hash: `Service::credentials` isn't serialized into the expansions, `services::hashed_job` drops them from the job's
+    `modules:`, and the `service:<name>` digest drops a definition's `credentials` (a top-level service's too). The
+    CircleCI provider renders a top-level service's `credentials` as `auth`, and its `entrypoint` and `command` as
+    written (#494; they were dropped before). The `service:<name>` digest is the definition with
+    `inputs::SERVICE_RENDERING` (2 since #494), bumped when a provider starts rendering a key it dropped, so a job that
+    passed without it reruns once.
+    A top-level service's `credentials` are checked the same way, for every provider the config generates for
+    (`check_top_level`, called from `src/config/services.rs`), and must have no surrounding spaces, as they're written
+    as given; the module's are written trimmed.
   - `kache` (after `rust`): caches Rust compiles with kache, at a pinned release (`version`, default the module's
     pin) that a new cigen may move. GitHub: `kunobi-ninja/kache-action` pinned to a commit, the store in the Actions
     cache under `kache-<job>`, saved only on `save_branch` (the default branch unless set) under a trigger in
@@ -2009,7 +2018,7 @@ What the code does today, checked against the code in December 2026. Where cigen
    and for text another shell runs (`sh -c`, `flock -c`, `script -c`,
    `--command=`, a command substitution in any word, a `for` list, a `case` word or a `case` pattern included (#499)),
    which the same grammar reads as a script of its
-   own with the step's state (`record_text` in `strict/writers.rs`), so every rule here applies there too; an inline
+   own with the step's state (`record_text` in `strict/nested.rs`), so every rule here applies there too; an inline
    program cigen can't read positively (`strict/inline.rs`: a `sed` script of filter commands, an `awk` program with no
    `system`, pipe or `@`, and a `python -c`, `ruby -e` or `node -p`/`-e` that is one print of literals and names are
    read with no option after the code; any other, `perl -e`, `php -r`, a versioned name (`ruby3.3`), `osascript -e`,
@@ -2066,8 +2075,14 @@ What the code does today, checked against the code in December 2026. Where cigen
    (`~/.bashrc`, `~/.config/**`, `~/.local/bin`, `~/bin`, `~/ws/target`); every other target, one cigen can't name
    included (built from a variable, or a relative path that climbs out of the checkout, `../../../.gitconfig`), is
    refused. Each name written there is carried into the job's later steps (`strict/carried.rs`,
-   `strict_moves_after`), and a copy's or extraction's every argument name with it (the directory's, the sources'; a
-   directory inside an option word too, `--target-directory=/tmp/d`, `-rt/tmp/d`, `-C/tmp/u`), matched as whole path
+   `strict_moves_after`), and so is each file the step wrote in the project, a download's output and a copy's
+   destination included (#500, `strict/carried/across.rs`). A writer whose files cigen can't list (a download named
+   by its URL, a git work-tree command, an extraction, a directory copy, a name it can't see or a token, a copy found
+   inside another command) carries `Carried::unnamed`, after which a later step may run nothing
+   (`Why::AfterUnnamedStep`); a local composite action whose `run:` steps name a carried file, or any after an unnamed
+   write, makes the job unhashable (`steps/actions.rs`; `tests/written_across_steps*.rs`). Outside the project, a copy's
+   or extraction's every argument name is carried (the directory's, the sources'; a directory inside an option
+   word too, `--target-directory=/tmp/d`, `-rt/tmp/d`, `-C/tmp/u`), matched as whole path
    components: a command there that names one other than to read or print it (`sh /tmp/x.log`, `cd /tmp && sh x`,
    `apt-get -c /tmp/x.log`, `APT_CONFIG=/tmp/x.log apt-get`), or a line naming
    one written to `$GITHUB_ENV` or `$GITHUB_PATH`, is refused (`RunsWritten`). Of a copy's or extraction's options,
@@ -2538,12 +2553,11 @@ What the code does today, checked against the code in December 2026. Where cigen
     system libraries. A hosted runner label (`ubuntu-latest`) isn't resolved to an image version (known problem 1),
     so a new runner image that changes them doesn't rerun the job. Set `CGO_ENABLED: "0"` where the project doesn't
     need cgo, or run the job in a container `image`, whose digest the hash covers.
-61. **A sparse planner reads three things from disk only.** With `planner: { checkout: sparse }`, a local action
-    whose steps use `$GITHUB_ACTION_PATH` (`inputs/reach.rs` canonicalizes its folder on disk), a step's script
-    through a link to a folder the checkout left out (`link_out_of` in `inputs/steps/text.rs`), and a `.cigen` that
-    links outside the checkout hash as a value used once (with a warning) rather than as a full checkout does: the
-    job always runs, never a false skip. Fix: add the planned jobs' `uses: ./…` folders to the sparse set, and resolve
-    those links from git as `hashing/links` does.
+61. **A sparse planner can't load a linked `.cigen`.** With `planner: { checkout: sparse }`, a `.cigen` that links
+    outside the checkout doesn't load, so every job runs. A local action's folder and a step's script through a link
+    to a left-out folder are read from git (`hashing::resolve_path`, from `inputs/named/action/reach.rs` and
+    `inputs/real_path.rs`), and a path through such a link that a reader names as written is `Unreadable`
+    (`tree/through.rs`), so the job runs rather than skip without the file.
 
 ## Next
 

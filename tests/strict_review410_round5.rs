@@ -93,7 +93,10 @@ fn an_option_value_that_names_no_target_leaves_the_job_skipping() {
         "bsdtar -xf out.tar -s /old/new/",
         "bsdtar -xf out.tar -s/old/new/",
     ] {
-        skippable(&runs(&[write, "sh tools/run_me.sh"]));
+        // The write comes last: a copy or extraction before a later step is a write cigen can't
+        // list there (#500), so this checks only that its option value names no target outside
+        // the project, which would be refused in its own step.
+        skippable(&runs(&["sh tools/run_me.sh", write]));
     }
 }
 

@@ -28,6 +28,14 @@ mod lexical;
 mod reached;
 use lexical::{read_link, walk};
 
+/// Where `absolute` leads, as the kernel would follow it in CI's full checkout: each link on the
+/// way expanded, read from disk or, inside the repository at `root`, from git when a sparse
+/// checkout left it out, and `..` taken from where the walk is. `None` past 40 links (a loop).
+/// For a path a sparse checkout may have left out, where `canonicalize` fails.
+pub(crate) fn resolve_path(root: &Path, absolute: &Path) -> Result<Option<PathBuf>> {
+    Ok(walk(root, absolute)?.map(|(walked, _)| walked))
+}
+
 /// What hashing links has learned about the repository, kept for the whole process.
 #[derive(Default)]
 pub(super) struct Links {

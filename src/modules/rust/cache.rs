@@ -1,10 +1,10 @@
 //! The rust module's cache of cargo's downloads and `target/`.
 //!
 //! On GitHub, `Swatinem/rust-cache` restores on every ref and saves only where its `save-if`
-//! is true: on `save_branch` (`main` unless set), under a trigger that runs its own ref's code
-//! (`modules::save_branch`). A `target/` is large, and pull requests saving theirs would evict
-//! the default branch's entries from the repository's 10 GB cache. The key is rust-cache's own,
-//! unchanged.
+//! is true: on `save_branch` (the repository's default branch unless set), under a trigger that
+//! runs its own ref's code (`modules::save_branch`). A `target/` is large, and pull requests
+//! saving theirs would evict the default branch's entries from the repository's 10 GB cache. The
+//! key is rust-cache's own, unchanged.
 //!
 //! On CircleCI, the cache is keyed on the toolchain and the lockfile, restored from the newest
 //! save with the same toolchain on a miss, and saved after the job's steps on every branch.

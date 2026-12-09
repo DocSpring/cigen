@@ -1,23 +1,45 @@
-//! Text another shell runs, read by the same grammar with the step's state.
+//! Text another shell runs inside the step (a command substitution, `sh -c`'s), read with the
+//! step's own grammar and state, so what it writes the step has written.
 
-use super::super::why::Why;
-use super::super::{Parser, Refusal};
+use super::lex::Word;
+use super::{Parser, Refusal};
+use crate::inputs::paths::strict::why::Why;
 
 impl Parser<'_> {
+    /// Reads the commands of each command substitution in `words` (`$(cp a b)`, `` `sed -i …` ``)
+    /// for what they write: they run as any command of the step does.
+    pub(super) fn record_substituted<'a>(
+        &mut self,
+        words: impl Iterator<Item = &'a Word>,
+        at: usize,
+    ) -> Result<(), Refusal> {
+        for word in words {
+            for range in &word.expansions {
+                let text = &word.text[range.clone()];
+                let body = (text
+                    .strip_prefix("$(")
+                    .and_then(|rest| rest.strip_suffix(')')))
+                .or_else(|| {
+                    text.strip_prefix('`')
+                        .and_then(|rest| rest.strip_suffix('`'))
+                });
+                if let Some(body) = body {
+                    self.record_text(body, at)?;
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// Reads text another shell runs (`sh -c`'s, a command substitution's) with this grammar, as a
     /// script of its own that starts from the step's state: what the step wrote, its functions,
     /// whether something runs in the background. Every rule of the step applies to it, so a
     /// spelling the step refuses (`\\cp`, `c"p"`, a leading redirection, a function) is refused
     /// there too. What it writes, the step has written. A refusal there is the step's, at `at`.
     /// The functions it defines stay there: it runs in a subshell or another shell.
-    pub(in crate::inputs::paths::strict) fn record_text(
-        &mut self,
-        script: &str,
-        at: usize,
-    ) -> Result<(), Refusal> {
-        let tokens =
-            super::super::lex::tokens(script, self.windows).map_err(|(why, _)| (why, at))?;
-        let mut nested = Parser {
+    pub(super) fn record_text(&mut self, script: &str, at: usize) -> Result<(), Refusal> {
+        let tokens = super::lex::tokens(script, self.windows).map_err(|(why, _)| (why, at))?;
+        let mut nested = super::Parser {
             tokens,
             index: 0,
             moves: Vec::new(),
@@ -31,6 +53,7 @@ impl Parser<'_> {
             outside: std::mem::take(&mut self.outside),
             listed: std::mem::take(&mut self.listed),
             unseen_write: self.unseen_write,
+            unnamed_write: self.unnamed_write,
             functions: self.functions.clone(),
             path_values: std::mem::take(&mut self.path_values),
             background: self.background,
@@ -50,6 +73,7 @@ impl Parser<'_> {
         self.outside = nested.outside;
         self.listed = nested.listed;
         self.unseen_write = nested.unseen_write;
+        self.unnamed_write = nested.unnamed_write;
         self.path_values = nested.path_values;
         self.exported = nested.exported;
         self.background |= nested.background;

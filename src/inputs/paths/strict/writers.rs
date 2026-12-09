@@ -9,7 +9,6 @@
 //! ([`GIT_SAFE_KEYS`]). After any other, every later command but one that runs nothing is
 //! refused, as after a write ([`super::written`]).
 
-mod nested;
 mod options;
 
 use super::inline::{Inline, inline};
@@ -47,6 +46,7 @@ impl Parser<'_> {
         name: &str,
         args: &[Word],
         at: usize,
+        direct: bool,
     ) -> Result<(), Refusal> {
         options::check(name, args, at)?;
         let writes = match name {
@@ -122,6 +122,8 @@ impl Parser<'_> {
         if self.unseen_write.is_none() {
             self.unseen_write = Some(why);
         }
+        // Within the step nothing may follow; a later step may not run what it wrote (#500).
+        self.carry_writer(name, args, direct);
         Ok(())
     }
 
@@ -139,7 +141,7 @@ impl Parser<'_> {
         // A function named like a writer (`install() { … }`) may not exist where it's called: it
         // may have been defined in a branch not taken or a subshell, or unset. Its body is read
         // already, and the program's rules apply as well.
-        self.record_writer(program, given, at)?;
+        self.record_writer(program, given, at, true)?;
         self.record_wrapped(program, given, at)?;
         if program != name {
             self.check_after_write(program, at)?;
@@ -164,31 +166,6 @@ impl Parser<'_> {
             Some(script) => self.record_text(script, at),
             None => Ok(()),
         }
-    }
-
-    /// Reads the commands of each command substitution in `words` (`$(cp a b)`, `` `sed -i …` ``)
-    /// for what they write: they run as any command of the step does.
-    pub(super) fn record_substituted<'a>(
-        &mut self,
-        words: impl Iterator<Item = &'a Word>,
-        at: usize,
-    ) -> Result<(), Refusal> {
-        for word in words {
-            for range in &word.expansions {
-                let text = &word.text[range.clone()];
-                let body = (text
-                    .strip_prefix("$(")
-                    .and_then(|rest| rest.strip_suffix(')')))
-                .or_else(|| {
-                    text.strip_prefix('`')
-                        .and_then(|rest| rest.strip_suffix('`'))
-                });
-                if let Some(body) = body {
-                    self.record_text(body, at)?;
-                }
-            }
-        }
-        Ok(())
     }
 }
 

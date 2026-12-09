@@ -34,6 +34,8 @@ mod named;
 pub mod narrow;
 mod packages;
 mod paths;
+mod real_path;
+use real_path::real_path;
 mod steps;
 mod unplaced;
 pub mod vouched;

@@ -30,8 +30,19 @@ impl FileHasher {
         let mut pending = vec![dir.to_path_buf()];
         let mut reached: BTreeMap<PathBuf, bool> = BTreeMap::new();
         let mut contents = Vec::new();
-        while let Some(next) = pending.pop() {
-            for file in self.tracked_under(&next) {
+        // A wave at a time: the directories the last wave's links led to, with the blobs of the
+        // links a sparse checkout left out under them all fetched together.
+        while !pending.is_empty() {
+            let mut wave = Vec::new();
+            for next in std::mem::take(&mut pending) {
+                wave.extend(
+                    self.tracked_under(&next)
+                        .into_iter()
+                        .filter(|file| !reached.contains_key(file)),
+                );
+            }
+            crate::tree::prefetch_links(&root, &wave)?;
+            for file in wave {
                 if reached.contains_key(&file) {
                     continue;
                 }

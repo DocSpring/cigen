@@ -65,12 +65,12 @@ lockfile no longer names.
 3. `actions/cache/restore`, falling back to the newest cache for the same Ruby, OS and groups.
 4. `bundle install`, after `cd <path> &&` when `path` isn't `.`.
 5. `actions/cache/save`, when the restore missed, only on a `push`, `workflow_dispatch` or `schedule` run of
-   `save_branch` (unset, the repository's default branch). Pull requests, merge groups and other branches restore
-   `save_branch`'s gems and save nothing, so they don't evict them from the repository's 10 GB cache;
-   `save_branch: "*"` (quoted) lets every branch save, pull requests and merge groups included. `pull_request_target`,
-   `issue_comment` and `workflow_run` run in the default branch's cache scope but can build a pull request's code, and
-   Bundler trusts the gems it finds installed. setup-ruby's own `bundler-cache` saves on every ref and under those
-   triggers, and has no input to stop it, so the module doesn't use it.
+   `save_branch` (unset, the repository's default branch), or the `closed` run of a pull request merged into it. Open
+   pull requests, merge groups and other branches restore `save_branch`'s gems and save nothing, so they don't evict
+   them from the repository's 10 GB cache; `save_branch: "*"` (quoted) lets every branch save, pull requests and merge
+   groups included. `pull_request_target`, `issue_comment` and `workflow_run` run in the default branch's cache scope
+   but can build a pull request's code, and Bundler trusts the gems it finds installed. setup-ruby's own `bundler-cache`
+   saves on every ref and under those triggers, and has no input to stop it, so the module doesn't use it.
 
 **CircleCI**: Ruby comes from the job's image. With a pinned version, the image must be `ruby` or `cimg/ruby` with a tag
 that names an exact Ruby within the pin (`cimg/ruby:3.4.1` or `cimg/ruby:3.4.1-browsers` for `3.4`), or generation fails

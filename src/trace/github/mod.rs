@@ -150,7 +150,15 @@ impl Client {
     /// The run, every job of its attempt, and the workflow's needs.
     pub fn read(&self, run: &RunRef) -> Result<Read> {
         let repo = &run.repo;
-        let info = self.json(&format!("/repos/{repo}/actions/runs/{}", run.id))?;
+        // An attempt the URL names is read as it was: its own start, status and commit, not the
+        // latest attempt's.
+        let info = match run.attempt {
+            Some(attempt) => self.json(&format!(
+                "/repos/{repo}/actions/runs/{}/attempts/{attempt}",
+                run.id
+            ))?,
+            None => self.json(&format!("/repos/{repo}/actions/runs/{}", run.id))?,
+        };
         let attempt = run
             .attempt
             .or_else(|| info.get("run_attempt").and_then(Value::as_u64))
