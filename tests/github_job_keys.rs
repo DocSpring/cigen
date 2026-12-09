@@ -78,6 +78,14 @@ fn a_key_github_doesnt_know_is_an_error_listing_the_allowed_keys() {
             .contains("`timeout-minutes`"),
         "{errors:?}"
     );
+    // GitHub may add a key before cigen knows it: the fix says where to ask.
+    assert!(
+        errors[0]["suggestion"]
+            .as_str()
+            .unwrap()
+            .contains("open an issue on cigen"),
+        "{errors:?}"
+    );
     assert!(
         errors[1]["suggestion"]
             .as_str()
