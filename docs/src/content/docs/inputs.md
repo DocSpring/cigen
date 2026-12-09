@@ -289,7 +289,9 @@ workflows:
 `<< parameters.* >>` value in it (cigen runs the text itself, so the provider never fills them in: read the value from
 an environment variable instead); a `timeout` outside 1 to 60; a `name` that isn't an environment variable's name or
 starts with `CIGEN_`, `GITHUB_` or `RUNNER_`, or is `NODE_OPTIONS` or `CI` (GitHub's runner won't set those through
-`$GITHUB_ENV`); a `name` on a job that always runs (no skip flow, so no hash step to set it); two command inputs of one
+`$GITHUB_ENV`); a `name` that changes which programs or scripts later steps run (`PATH`, `CDPATH`, `BASH_ENV`, `ENV`,
+`LD_PRELOAD`, `PYTHONPATH`, `NODE_PATH`, `GIT_EXEC_PATH`, `CC`, `RUSTC_WRAPPER`, `RUSTFLAGS` and the others a step
+may not set to a value cigen can't read), since the output could name a project file the job doesn't hash; a `name` on a job that always runs (no skip flow, so no hash step to set it); two command inputs of one
 job with the same `name`, or a `name` the job's own `env:` sets; any other key; and a command input on a job that runs
 on Windows, which `cigen validate` names:
 

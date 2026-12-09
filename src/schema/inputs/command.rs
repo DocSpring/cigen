@@ -25,8 +25,10 @@ pub struct CommandInput {
     pub command: String,
     /// The environment variable the job's steps get the hashed output in, with one trailing
     /// newline removed, so the build uses the value its hash covers. Not `CIGEN_*`, `GITHUB_*`,
-    /// `RUNNER_*`, `NODE_OPTIONS` or `CI`, and unique in the job. The output may then be at most
-    /// 64 KiB: it travels through the plan's job outputs. Only a job that can skip gets it.
+    /// `RUNNER_*`, `NODE_OPTIONS` or `CI`, nor a variable that changes which programs or scripts
+    /// later steps run (`PATH`, `BASH_ENV`, `LD_PRELOAD`, `CC` and their kin), and unique in the
+    /// job. The output may then be at most 64 KiB: it travels through the plan's job outputs.
+    /// Only a job that can skip gets it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(with = "String")]
     pub name: Option<String>,
@@ -187,6 +189,18 @@ fn check_name(name: &str) -> Result<(), String> {
             "a command input's `name` can't be `{blocked}` (`{name}`): GitHub's runner won't \
              set it through `$GITHUB_ENV`, so the job's steps would never get it. Pick another \
              name"
+        ));
+    }
+    // The same names a step's own `$GITHUB_ENV` line may not set to a value cigen can't read: the
+    // output could point later steps at programs or scripts in a directory the job doesn't hash.
+    if crate::inputs::variable_changes_commands(name)
+        || crate::inputs::variable_changes_commands(&upper)
+    {
+        return Err(format!(
+            "a command input's `name` can't be `{name}`: it changes which programs or scripts later \
+             steps run, and the command's output could name ones in the project that the job \
+             doesn't hash, so the job would skip after they changed. Pick another name, and have \
+             a step set this variable itself"
         ));
     }
     Ok(())

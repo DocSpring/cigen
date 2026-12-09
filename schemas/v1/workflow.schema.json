@@ -140,7 +140,7 @@
           "type": "string"
         },
         "name": {
-          "description": "The environment variable the job's steps get the hashed output in, with one trailing\nnewline removed, so the build uses the value its hash covers. Not `CIGEN_*`, `GITHUB_*`,\n`RUNNER_*`, `NODE_OPTIONS` or `CI`, and unique in the job. The output may then be at most\n64 KiB: it travels through the plan's job outputs. Only a job that can skip gets it.",
+          "description": "The environment variable the job's steps get the hashed output in, with one trailing\nnewline removed, so the build uses the value its hash covers. Not `CIGEN_*`, `GITHUB_*`,\n`RUNNER_*`, `NODE_OPTIONS` or `CI`, nor a variable that changes which programs or scripts\nlater steps run (`PATH`, `BASH_ENV`, `LD_PRELOAD`, `CC` and their kin), and unique in the\njob. The output may then be at most 64 KiB: it travels through the plan's job outputs.\nOnly a job that can skip gets it.",
           "type": "string"
         },
         "timeout": {

@@ -88,3 +88,40 @@ fn a_name_on_a_job_without_a_skip_flow_is_an_error() {
         .unwrap();
     assert!(output.status.success(), "{output:?}");
 }
+
+/// A `name:` that would point later steps at programs or scripts (`PATH`, `BASH_ENV`,
+/// `LD_PRELOAD`, `CC`) is refused: the command's output could name a project directory the job
+/// doesn't hash, and the job would skip after its programs changed. A step's own `$GITHUB_ENV`
+/// line may not set them to a value cigen can't read either.
+#[test]
+fn a_name_that_changes_what_later_commands_run_is_an_error() {
+    for (name, command) in [
+        ("PATH", "echo \"$PWD/tools:/usr/bin:/bin\""),
+        ("BASH_ENV", "echo \"$PWD/tools/env.sh\""),
+        ("LD_PRELOAD", "echo \"$PWD/tools/x.so\""),
+        ("CC", "echo \"$PWD/tools/cc\""),
+    ] {
+        let repo = FixtureRepo::new();
+        repo.write(
+            "cigen.yml",
+            &format!(
+                "provider: github\nworkflows:\n  ci:\n    jobs:\n      test:\n        {IMAGE}\n        \
+                 inputs: ['src/**', {{ command: '{command}', name: {name} }}]\n        steps:\n          \
+                 - run: make\n"
+            ),
+        )
+        .write("src/lib.rs", "v1");
+        repo.commit("initial");
+        let output = cigen()
+            .arg("validate")
+            .current_dir(repo.path())
+            .output()
+            .unwrap();
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(!output.status.success(), "{name}: {stderr}");
+        assert!(
+            stderr.contains(&format!("can't be `{name}`")),
+            "{name}: {stderr}"
+        );
+    }
+}

@@ -554,7 +554,8 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
   `config/command_inputs.rs` refuses a duplicate `name`, a `name` the job's `env:` sets, and a job on a Windows runner
   (GitHub's platforms or a CircleCI Windows executor); the entry refuses an empty command, `${{`, a CircleCI
   `<< pipeline.*|parameters.*|matrix.* >>`, a bad or `CIGEN_`/`GITHUB_`/`RUNNER_` name, `NODE_OPTIONS` or `CI` (GitHub's
-  runner won't set them), and unknown keys. The plan hands each job what its closure's commands printed
+  runner won't set them), a name for which `strict::variable_changes_commands` holds (`PATH`, `BASH_ENV`, `LD_PRELOAD`,
+  `CC` and the rest: the output could name an unhashed project file), and unknown keys. The plan hands each job what its closure's commands printed
   (`command_outputs_<job>` on GitHub, `.command-outputs/<job>.json` to `CIGEN_COMMAND_OUTPUTS` in the CircleCI
   continuation), as digest, length, the output only for a named input, or the plan's failure; the job hashes that
   without running the command (`JobDefinition.command_inputs`, `Planning::hashes_commands`).

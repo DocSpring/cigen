@@ -86,6 +86,35 @@ fn each_refused_form_is_an_error() {
         "can't be `NODE_OPTIONS`",
     );
     refused("[{ command: date, name: CI }]", "can't be `CI`");
+    // A name that changes what a later command runs or where it looks, which a step's own
+    // `$GITHUB_ENV` line may not set to a value cigen can't read either.
+    for name in [
+        "PATH",
+        "CDPATH",
+        "BASH_ENV",
+        "ENV",
+        "GITHUB_ENV",
+        "LD_PRELOAD",
+        "LD_LIBRARY_PATH",
+        "PYTHONPATH",
+        "RUBYLIB",
+        "PERL5LIB",
+        "NODE_PATH",
+        "GIT_EXEC_PATH",
+        "CC",
+        "CXX",
+        "RUSTC_WRAPPER",
+        "RUSTFLAGS",
+        "path",
+    ] {
+        let config = format!("[{{ command: date, name: {name} }}]");
+        let message = parse(&config).expect_err(name);
+        assert!(
+            message.contains("can't be") || message.contains("can't start with"),
+            "{name}: {message}"
+        );
+    }
+    parse("[{ command: date, name: RELEASE_TAG }]").unwrap();
     refused(
         "[{ command: date, shell: sh }]",
         "isn't a key of a command input",
