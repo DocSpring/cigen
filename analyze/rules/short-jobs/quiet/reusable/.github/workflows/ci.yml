@@ -1,0 +1,10 @@
+name: CI
+on: [push]
+jobs:
+  versions:
+    uses: ./.github/workflows/versions.yml
+  links:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: ./scripts/check-links.sh

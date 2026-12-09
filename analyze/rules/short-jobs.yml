@@ -1,0 +1,45 @@
+id: short-jobs
+version: 1
+title: Merge short jobs that bill a minute each
+category: cost
+providers: [github]
+cigen: recommends
+impact: low
+detection: static
+confidence: low
+assurance: same
+scope: job
+# A job looks short when its only work is one single-line `run:` after at most two actions (a checkout and a setup), with
+# no matrix or services (a reusable workflow's job has no steps), and its command doesn't name a test, build, install
+# or deploy. It fires only when another such job in the workflow runs on the same runner under the same `if:` and
+# neither needs the other, so the two could share one job.
+when: >-
+  !job.matrix && size(job.services) == 0 && size(job.step_uses) <= 2
+  && size(job.run_steps) == 1 && !job.run_steps[0].matches("\\S[^\\n]*\\n\\s*\\S")
+  && !job.run_steps[0].matches("(?i)\\b(tests?|build|bench|e2e|integration|deploy|publish|release|docker|coverage|install|compile)\\b")
+fires: >-
+  workflow.jobs.exists(other, other.id != job.id
+    && !other.matrix && size(other.services) == 0 && size(other.step_uses) <= 2
+    && size(other.run_steps) == 1 && !other.run_steps[0].matches("\\S[^\\n]*\\n\\s*\\S")
+    && !other.run_steps[0].matches("(?i)\\b(tests?|build|bench|e2e|integration|deploy|publish|release|docker|coverage|install|compile)\\b")
+    && other.runs_on == job.runs_on && other.if == job.if
+    && !(other.id in job.needs) && !(job.id in other.needs))
+evidence:
+  text: this job runs one short command, as another job in the workflow does, and each bills at least a minute
+why: >
+  GitHub-hosted runners bill each job rounded up to a whole minute, and each job also waits for a runner and repeats
+  its checkout and setup. Two jobs that each run one quick command (a lint, a version check, a small generator) bill two
+  minutes for seconds of work. Run them as steps of one job, or as parallel steps, and they bill one. With cigen, separate
+  jobs also skip on their own inputs, so merge only short jobs whose inputs change together. Public repositories on standard runners aren't billed, but still wait for each runner. cigen can't tell how long a
+  job takes from its files: check its recent runs before merging, since two jobs that each take minutes gain little.
+fix:
+  prompt: >
+    Check the recent run times of the job named in `evidence` and of the other short jobs in its workflow on the same
+    runner. If each usually finishes in under a minute, move their commands into one job, as steps after a single
+    checkout and setup, keeping each job's `needs`, `if:` and permissions, and update any job that `needs` one of them
+    and any required status check that names it.
+credit:
+  - name: Daniel Lockyer
+    url: https://x.com/DanielLockyer/status/2117279086875701528
+references:
+  - https://docs.github.com/en/billing/managing-billing-for-your-products/managing-billing-for-github-actions/about-billing-for-github-actions

@@ -203,6 +203,8 @@ fn workflow(file: &str, text: String) -> Result<Workflow> {
             .map(scalar)
             .unwrap_or_default(),
         "jobs_with_concurrency": jobs.iter().filter(|job| job.facts["concurrency"] != "").count(),
+        // Each job's facts, so a job's rule can compare it with the others.
+        "jobs": jobs.iter().map(|job| job.facts.clone()).collect::<Vec<_>>(),
     });
     Ok(Workflow {
         file: file.to_string(),
