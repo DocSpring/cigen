@@ -153,8 +153,8 @@ fn an_unreadable_passes_file_runs_every_job() {
     let (mut sim, _) = changed(&repo, |_| {});
     let sha = break_planner(
         &repo,
-        "printf '%s %s\\n' build \"$CIGEN_PASS_0\"",
-        "printf '%s %s extra\\n' build \"$CIGEN_PASS_0\"",
+        "printf '%s %s\\n' \"$1\" \"$JOB_HASH\"",
+        "printf '%s %s extra\\n' \"$1\" \"$JOB_HASH\"",
     );
     group(&mut sim, 1, &sha);
     let main = main_push(&mut sim, &sha);

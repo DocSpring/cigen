@@ -26,6 +26,8 @@ pub struct JobModules {
     /// Pins the hash resolves (`toolchain: stable`), sorted. Not in `digest`: a generated
     /// config doesn't change when a channel releases, only the hash does.
     pub floating: Vec<crate::hashing::floating::FloatingPin>,
+    /// The commands of the `run:` steps the modules add (the node module's `npm ci`).
+    pub runs: Vec<String>,
 }
 
 /// The hash entries, inputs and digest of `job_id`'s modules. Each entry holds the module's
@@ -45,6 +47,12 @@ pub fn for_job(config: &CigenConfig, job_id: &str, project_root: &Path) -> Resul
         for provider in &config.providers {
             let expansion = expand_for(module.as_ref(), provider, job)
                 .with_context(|| context(job_id, name))?;
+            result.runs.extend(
+                (expansion.before.iter().chain(&expansion.after)).filter_map(|step| match step {
+                    crate::schema::Step::Run(run) => Some(run.run.command().to_string()),
+                    _ => None,
+                }),
+            );
             expansions.insert(provider.clone(), expansion);
         }
         let label = format!("module:{position}:{name}");
@@ -126,6 +134,14 @@ pub fn expand_jobs(config: &mut CigenConfig, provider: &str, project_root: &Path
                 services: added,
                 github_job,
             } = expand_for(module.as_ref(), provider, job).with_context(|| context(&id, &name))?;
+            debug_assert_eq!(
+                shell_steps(&steps_after),
+                (super::spec(&name)?.ends_with_shell.iter())
+                    .filter(|(at, _)| *at == provider)
+                    .map(|(_, step)| *step)
+                    .collect::<Vec<_>>(),
+                "module `{name}`'s `ends_with_shell` for {provider}"
+            );
             let place = places.get(name.as_str()).copied();
             placed.entry(place).or_default().extend(steps_before);
             after.splice(0..0, steps_after);
@@ -140,16 +156,20 @@ pub fn expand_jobs(config: &mut CigenConfig, provider: &str, project_root: &Path
             steps.extend(added);
         };
         add(&mut steps, placed.remove(&None).unwrap_or_default());
+        let mut placed_steps = BTreeSet::new();
         for (index, step) in own.into_iter().enumerate() {
             match step {
                 Step::Modules { .. } => {
-                    add(&mut steps, placed.remove(&Some(index)).unwrap_or_default())
+                    let added = placed.remove(&Some(index)).unwrap_or_default();
+                    placed_steps.extend(steps.len()..steps.len() + added.len());
+                    add(&mut steps, added)
                 }
                 step => steps.push(step),
             }
         }
         add(&mut steps, after);
         job.module_steps = module_steps;
+        job.placed_module_steps = placed_steps;
         job.steps = steps;
         job.modules_digest = Some(digest);
         for (name, added, github_job) in services {
@@ -255,3 +275,13 @@ fn digest(entries: &[(String, String)]) -> String {
 
 #[cfg(test)]
 mod tests;
+
+/// The names of the `run:` steps among `steps`, which run in the job's shell.
+fn shell_steps(steps: &[Step]) -> Vec<&str> {
+    (steps.iter())
+        .filter_map(|step| match step {
+            Step::Run(run) => Some(run.name.as_deref().unwrap_or_default()),
+            _ => None,
+        })
+        .collect()
+}

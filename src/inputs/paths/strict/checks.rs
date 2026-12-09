@@ -135,7 +135,9 @@ pub(super) fn check_words(
 }
 
 /// Refuses `set` with an option beyond errexit and its kin (`-T`, `-o functrace`, `-k`):
-/// those change how later commands run.
+/// those change how later commands run. The words after `--` set the positional parameters
+/// (`set -- tests/*.rs`, #553), which are data, as an assignment's value is: `$1` and `$@` are
+/// values cigen doesn't see wherever they stand later. Only one that expands is refused.
 pub(super) fn check_set(args: &[Word], at: usize) -> Result<(), Refusal> {
     let mut words = args.iter();
     while let Some(word) = words.next() {
@@ -143,6 +145,12 @@ pub(super) fn check_set(args: &[Word], at: usize) -> Result<(), Refusal> {
             return Err((Why::SetExpansion, at));
         }
         let text = word.text.as_str();
+        if text == "--" && word.literal {
+            if words.any(|word| word.expands) {
+                return Err((Why::SetExpansion, at));
+            }
+            return Ok(());
+        }
         if text == "-o" || text == "+o" {
             match words.next() {
                 Some(option) if SET_OPTIONS.contains(&option.text.as_str()) => continue,

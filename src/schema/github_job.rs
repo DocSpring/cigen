@@ -133,7 +133,8 @@ pub(super) fn unknown_github_keys(job_id: &str, job: &Job) -> Vec<ConfigError> {
                 format!("Only a job that calls a reusable workflow (`github: {{ uses }}`) takes `{key}`.")
             } else {
                 format!(
-                    "A job's `github:` block may have only {}.",
+                    "A job's `github:` block may have only {}. If GitHub has added `{key}` since, open \
+                     an issue on cigen (https://github.com/DocSpring/cigen/issues).",
                     STEPS_JOB_KEYS.iter().map(|key| format!("`{key}`")).collect::<Vec<_>>().join(", ")
                 )
             };

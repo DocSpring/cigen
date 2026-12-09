@@ -205,7 +205,7 @@ fn decide_step(planning: &Planning, context: &Context) -> Mapping {
     if let Some(store) = &context.pass_store {
         args.push(store.args());
     }
-    args.extend(super::queue::decide_args(planning, context));
+    args.extend(super::queue::decide_args(context));
     for name in planning.planned.keys() {
         args.push(format!("--github-job {name}"));
         if context.pass_store.is_some() {

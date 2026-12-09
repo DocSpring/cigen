@@ -143,6 +143,12 @@ fn programs_whose_arguments_never_name_a_script_take_a_value() {
         "echo \"$TOKEN\" | docker login ghcr.io -u \"$USER\" --password-stdin",
         "git ls-files \"$DIR\"",
         "cargo test 2>&1 | tee -a \"$GITHUB_STEP_SUMMARY\"",
+        // #552: a tag or a build argument's value names no file.
+        "docker build -t \"img:$GITHUB_SHA\" .",
+        "docker build --build-arg A=\"$X\" .",
+        "docker build --tag=\"img:$V\" --label \"sha=$GITHUB_SHA\" .",
+        "docker buildx build --platform \"$PLATFORMS\" -t \"$T\" --push .",
+        "podman image build -t \"$T\" .",
     ] {
         read(&format!("cd a; {text}"));
     }
@@ -164,6 +170,13 @@ fn programs_whose_arguments_never_name_a_script_take_a_value() {
         "docker login -p \"$P\" ghcr.io",
         "echo x | docker login -p \"$P\" --password-stdin ghcr.io",
         "docker run \"$IMAGE\"",
+        "docker build \"$CONTEXT\"",
+        "docker build -f \"$DOCKERFILE\" .",
+        "docker build --build-context base=\"$D\" .",
+        "docker build --secret id=x,src=\"$F\" .",
+        "docker build -t $TAG .",
+        "docker $SUB -t x .",
+        "podman() { sh \"$1\"; }; podman build -t \"$T\" .",
         "git -C \"$D\" ls-files",
         "git ls-files --exclude-from=$F",
         "make -j$(nproc --help)",

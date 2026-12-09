@@ -29,7 +29,60 @@ impl Walk<'_> {
         for path in crate::tree::files_under(root, Path::new(&relative))? {
             self.files.insert(crate::pathspec::slash(&path));
         }
-        self.action_runs_written(root, &relative)
+        self.action_runs_written(root, &relative)?;
+        self.action_hook_runners(&relative, &action_runs(root, &relative)?);
+        self.local_action_hooks(root, &relative)
+    }
+
+    /// A local action's `run:` steps after an earlier step may have installed git hooks, if one
+    /// runs git, and whether one may install them for later steps (#533).
+    fn local_action_hooks(&mut self, root: &Path, relative: &str) -> Result<()> {
+        let runs = action_runs(root, relative)?;
+        if self.outside_written.borrow().hooks
+            && runs
+                .iter()
+                .any(|run| crate::inputs::paths::text_runs_git(run))
+        {
+            self.unplaced.insert(format!(
+                "a local action (`./{relative}`) whose steps run git after an earlier step may have \
+                 installed hooks"
+            ));
+        }
+        if runs
+            .iter()
+            .any(|run| crate::inputs::paths::text_installs_hooks(run))
+        {
+            self.outside_written.borrow_mut().hooks = true;
+        }
+        Ok(())
+    }
+
+    /// Notes that one of `runs`, the commands of steps the job's modules add, may install git
+    /// hooks (#533).
+    pub fn modules_ran(&self, runs: &[String]) {
+        if runs
+            .iter()
+            .any(|run| crate::inputs::paths::text_installs_hooks(run))
+        {
+            self.outside_written.borrow_mut().hooks = true;
+        }
+    }
+
+    /// `pnpm/action-setup` with `run_install` (anything but `false`) runs `pnpm install`, whose
+    /// scripts may install git hooks (#533).
+    pub(super) fn action_installs_hooks(&self, map: &Map<String, Value>) {
+        let Some(Value::String(uses)) = map.get("uses") else {
+            return;
+        };
+        let install = map.get("with").and_then(|with| with.get("run_install"));
+        let installs = uses.starts_with("pnpm/action-setup@")
+            && install.is_some_and(|value| {
+                !matches!(value, Value::Bool(false) | Value::Null)
+                    && value.as_str() != Some("false")
+            });
+        if installs {
+            self.outside_written.borrow_mut().hooks = true;
+        }
     }
 
     /// A composite action's `run:` steps after earlier steps of the job wrote files (#500): one
@@ -42,25 +95,8 @@ impl Walk<'_> {
         if names.is_empty() && !unnamed {
             return Ok(());
         }
-        let mut text = None;
-        for name in ["action.yml", "action.yaml"] {
-            text = crate::tree::read_to_string(root, &Path::new(relative).join(name))?;
-            if text.is_some() {
-                break;
-            }
-        }
-        let metadata: serde_yaml::Value = text
-            .and_then(|text| serde_yaml::from_str(&text).ok())
-            .unwrap_or_default();
-        let runs: Vec<&str> = metadata
-            .get("runs")
-            .and_then(|runs| runs.get("steps"))
-            .and_then(serde_yaml::Value::as_sequence)
-            .into_iter()
-            .flatten()
-            .filter_map(|step| step.get("run").and_then(serde_yaml::Value::as_str))
-            .collect();
-        let names_one = |run: &&str| {
+        let runs = action_runs(root, relative)?;
+        let names_one = |run: &String| {
             run.split(|c: char| c.is_whitespace() || ";&|<>()=:,\"'`$".contains(c))
                 .flat_map(|part| part.split('/'))
                 .any(|part| names.iter().any(|name| name == part))
@@ -72,4 +108,27 @@ impl Walk<'_> {
         }
         Ok(())
     }
+}
+
+/// The `run:` texts of the composite action in `relative`.
+fn action_runs(root: &Path, relative: &str) -> Result<Vec<String>> {
+    let mut text = None;
+    for name in ["action.yml", "action.yaml"] {
+        text = crate::tree::read_to_string(root, &Path::new(relative).join(name))?;
+        if text.is_some() {
+            break;
+        }
+    }
+    let metadata: serde_yaml::Value = text
+        .and_then(|text| serde_yaml::from_str(&text).ok())
+        .unwrap_or_default();
+    Ok(metadata
+        .get("runs")
+        .and_then(|runs| runs.get("steps"))
+        .and_then(serde_yaml::Value::as_sequence)
+        .into_iter()
+        .flatten()
+        .filter_map(|step| step.get("run").and_then(serde_yaml::Value::as_str))
+        .map(str::to_string)
+        .collect())
 }

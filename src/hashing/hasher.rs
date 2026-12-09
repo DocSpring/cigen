@@ -16,6 +16,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 mod action_pins;
+mod compiled_in;
 mod declared;
 mod derive;
 mod floating_pins;
@@ -54,6 +55,8 @@ pub(super) struct JobHasher<'a, 'f> {
     /// Every job's needs as generated, stage needs included (`orchestrator::generated_needs`),
     /// worked out on first use.
     generated_needs: Option<BTreeMap<String, std::collections::BTreeSet<String>>>,
+    /// What each Rust source compiles in, read once per run (`compiled_in`)
+    scans: compiled_in::Scans,
 }
 
 impl<'a, 'f> JobHasher<'a, 'f> {
@@ -71,6 +74,7 @@ impl<'a, 'f> JobHasher<'a, 'f> {
             action_tags: Default::default(),
             used_once: Default::default(),
             generated_needs: None,
+            scans: Default::default(),
         }
     }
 
@@ -204,6 +208,13 @@ impl<'a, 'f> JobHasher<'a, 'f> {
             self.tolerating(|this| this.declared_inputs(job_id, &job.inputs, &mut hasher));
         let declared = declared?;
         unreadable.extend(more);
+        // What its Rust sources compile in from beyond those files (#554).
+        let (compiled, more) = self.tolerating(|this| {
+            this.compiled_in(&declared, &derived_patterns, &derived.files, &mut hasher)
+        });
+        let compiled = compiled?;
+        unreadable.extend(more);
+        unreadable.extend(compiled.outside);
         let unreadable: Vec<FloatingPin> = unreadable
             .into_iter()
             .map(FloatingPin::unhashable)
@@ -240,9 +251,12 @@ impl<'a, 'f> JobHasher<'a, 'f> {
             inputs: declared,
             derived: DerivedInputs {
                 config: derived.config.into_iter().map(|(label, _)| label).collect(),
-                files: derived.files.into_iter().map(DerivedFile::new).collect(),
+                files: (derived.files.into_iter().map(DerivedFile::new))
+                    .chain(compiled.files)
+                    .collect(),
                 patterns: derived_patterns,
                 toolchains: derived.narrowing.reported(),
+                vouched: derived.vouched,
             },
             needs,
             also_hashed,

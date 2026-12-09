@@ -50,6 +50,12 @@ pub(in crate::inputs::paths) fn sets_errexit(name: &str, args: &[String]) -> Opt
         return None;
     }
     let mut errexit = None;
+    // After `--` come the positional parameters, which are data (`set -- -e`).
+    let options = args
+        .iter()
+        .position(|arg| arg == "--")
+        .unwrap_or(args.len());
+    let args = &args[..options];
     for (index, arg) in args.iter().enumerate() {
         let next = args.get(index + 1).map(String::as_str);
         match arg.as_str() {

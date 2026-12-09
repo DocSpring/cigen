@@ -59,9 +59,10 @@ What the code does today, checked against the code in December 2026. Where cigen
   prints `{fresh, stale: [{path, kind, diff?}], fix, warnings}`. Tested by `tests/generate_check.rs`.
   `cigen explain <job> [--config <path>] [--base-dir <dir>] [--format text|json] [--matrix <json>]` shows what the job's
   hash covers: its `inputs` with `@groups` expanded and the files each pattern matched, the derived inputs (config parts
-  by label, files with their reason: toolchain pin, lockfile or named in a step, and patterns with theirs: from a module
-  or every `package.json`, with the files they match), the jobs it `needs` with their hashes, what else is hashed, and
-  the hash. Job hashing lives in `src/hashing/`, and `hash --job` and `explain` both call `hashing::hash_job`, so the
+  by label, files with their reason: toolchain pin, lockfile, named in a step or compiled in by a source, and patterns
+  with theirs: from a module or every `package.json`, with the files they match), the jobs it `needs` with their hashes,
+  what else is hashed, and the hash. Job hashing lives in `src/hashing/`, and `hash --job` and `explain` both call
+  `hashing::hash_job`, so the
   two always agree. `cigen unclaimed [--config <path>] [--base-dir <dir>] [--format text|json] [--check]`
   (`src/unclaimed.rs`) hashes every job (each instance of a cigen `matrix:` job) through `hash_job` with floating
   toolchains unresolved (replay's `Source::Fixed`, so no network) and lists the tracked files none read, the config's
@@ -489,20 +490,47 @@ What the code does today, checked against the code in December 2026. Where cigen
   it; a stage's `needs` included, from the job graph, `src/orchestrator/needs.rs`), the
   commands it uses (through other commands too), the services it names (one it can't find is an error), the top-level provider blocks, every project
   file its steps name (`sh scripts/check.sh`, `require('./x.js')`, every file and link of a local `uses: ./action` or `uses: $/action` (both from the repository root) and what its action.yml names in turn, nested local actions included, `src/inputs/named.rs`; an action with a link out of the repository or a dangling one, a JavaScript or Docker action's file outside its directory, or a path built from the action path in any way but a literal one (another spelling, `..`, `dirname`/`realpath`/`readlink`, a `%`/`#` expansion, an input, a variable in the same word; `src/inputs/named/action.rs`) is unhashable, while paths computed at run time without the action path aren't followed (known problem 41); a `uses:` cigen can't place, such as a missing directory, a path out of the project or an unknown form, makes the job unhashable: `src/inputs/named.rs`), and the root
+  every file of a Docker build's context and its Dockerfile (`docker build`, `docker buildx build`, `docker image
+build`, `docker builder build` or `podman` anywhere in a script's command, from each directory the step may be in,
+  and `docker/build-push-action`'s `context` and `file` from the workspace, none meaning the whole project;
+  `.dockerignore` isn't read, a Dockerfile's own `<Dockerfile>.dockerignore` is hashed; `docker buildx bake`, compose
+  builds, `--build-context` and `build-contexts`, a context or Dockerfile cigen can't place or that isn't in the
+  project, and a build it can't parse make the job unhashable: `src/inputs/steps/docker.rs`, #546; a quoted variable
+  in a tag, build argument and the like is allowed by the strict reader, `strict/programs.rs`, #552),
   toolchain pins, lockfiles and `package.json` `packageManager`, every tracked `package.json` (its
   scripts are what `npm run` runs; `src/inputs/packages.rs`), the config of a git hook runner a step names
   (`pre-commit`, `prek`, `lefthook`), the project files it names and lefthook's `.lefthook/` scripts
-  (`src/inputs/steps/hook_runners.rs`, #544, `tests/hook_runner_configs.rs`), plus each module's resolved
+  (`src/inputs/steps/hook_runners.rs`, #544, `tests/hook_runner_configs.rs`; every documented config name at the root,
+  from the root only: `-c`/`--config`/`-C`/`--cd`, `LEFTHOOK_CONFIG` in the script or `env:`, a `working-directory` or a
+  `cd`/`pushd` in the step, prek's workspace mode, lefthook's `extends`, `remotes`, `source_dir(_local)` and `root`,
+  `pre-commit/action`, a local action or a command parameter that runs a runner, and a config or file cigen can't read
+  all make the job always run, `tests/hook_runner_limits.rs`; a remote hook repo counts as the config's text, so a
+  branch `rev:` is taken as given), plus each module's resolved
   parameters, its steps for
   every provider the config names, and the files it contributes. Each rule includes too much rather than too little.
+  Files Rust compiles in (#554, `inputs/compiled_in.rs`, `hashing/hasher/compiled_in.rs`): after the declared inputs,
+  each tracked `.rs` file among the job's hashed files is read once per run and scanned for `include_str!`,
+  `include_bytes!` and `include!` with a literal path (from the source's directory) or
+  `concat!(env!("CARGO_MANIFEST_DIR"), "/…")` (from the nearest `Cargo.toml` above it); each target the job doesn't hash
+  already, and that's a file the checkout has, is hashed as `\0compiled-in\0` and listed with its source (`by`), so a
+  job whose includes stay inside its inputs hashes as before. An `include!` target of any name (`Include::Source`) is
+  scanned too, from its own directory and with each including crate's manifest (keyed on the file and the crate),
+  until nothing new turns up; an `include_str!` or `include_bytes!` target is never scanned (#562 review). A target
+  outside the project makes the hash a value used once; a macro in a comment or a string literal
+  (`compiled_in/code.rs`, so a test holding source text adds nothing), another macro's argument (`OUT_DIR`) and an
+  untracked target add nothing (`tests/rust_compiled_in.rs`).
   A job with `toolchains: [..]` hashes only the root pins and lockfiles of its toolchain families
   (`src/inputs/families.rs`, `src/inputs/narrow.rs`): the listed ones, its modules', and every family whose command
   stands as a word in its steps, the scripts and local actions they name and the root `package.json` scripts it runs
-  (a word match that only adds); `.tool-versions` and mise files stay in every job, and every `package.json` and
-  `packageManager` follow the node family. The list is the user's statement and cigen doesn't check it: a script,
-  hook, alias or tool that starts another toolchain's tool unseen makes the job skip when that lockfile changes, which
-  the docs say first. Without the key a job hashes every family's files and its hash is unchanged; the list is sorted
-  before hashing, so reordering it doesn't rerun the job, and a template can't hold it. There is no
+  (a word match that only adds); `.tool-versions` and mise files count in every job, a narrowed one hashing each
+  as a derived config entry without the pins of other families' core toolchains (#555, `src/inputs/shared_pins.rs`:
+  `node`, `nodejs`, `golang` and the like in any backend's spelling, `asdf:`, `vfox:` and `aqua:` included; packages,
+  other tools and the rest of a mise file stay, a file that isn't TOML whole, a package's runtime stays while any shared
+  pin holds a package of its backend (`npm:` for `node`), and a job whose texts name `mise` keeps every pin), and every
+  `package.json` and `packageManager` follow the node family. The list is the user's statement and cigen doesn't check
+  it: a script, hook, alias or tool that starts another toolchain's tool unseen makes the job skip when that lockfile
+  changes, which the docs say first. Without the key a job hashes every family's files and its hash is unchanged; the
+  list is sorted before hashing, so reordering it doesn't rerun the job, and a template can't hold it. There is no
   top-level default: one that inferred the families from the job's commands was tried in #348 and dropped (see
   DIRECTION.md). `cigen explain` lists each family with its reason (`tests/narrow_inputs.rs`,
   `tests/narrow_inputs_reports.rs`).
@@ -674,6 +702,14 @@ What the code does today, checked against the code in December 2026. Where cigen
   names by its own path (a false skip in #524's round 3), so it matches real paths only, over-matching behind a link
   (#517, #524's review; `tests/glob_through_links.rs`: matching only, `linkdir/*.yml` not reaching deeper, an exclude
   through a link dropping nothing named directly, file and dangling links not counted, a retarget, full and sparse).
+  Each link a glob matched a file through counts by its text too (`Through::links`, hashed after the files): adding or
+  retargeting a link onto files the glob already lists by their real paths reruns the job (#539). So does a link out of
+  the repository that the glob's leading folders name (`ext/**`), though cigen can't see behind it. Round a loop of
+  links (a link whose target the walk is already inside) it walks on while the glob could match inside
+  (`d/self/self/*.yml`), up to 16 links deep, and lists nothing at the limit, since everything in the loop has been
+  walked; so biome's `node_modules` fixture loop counts nothing. Past 10,000 names built inside loops (`MOST_IN_LOOPS`,
+  a folder with two links to itself under a `**` glob) it lists the link instead. `cigen explain` lists each counted
+  link as `link <path> -> <text>` (`tests/glob_link_texts.rs`).
   Outside git, where no pin can be read, any hash of a project whose `.gitmodules` lists a submodule fails
   (`gitlinks::refuse_outside_git`, from `pathspec::list`, `pathspec::files_under` and `gitlinks::pins`), whichever way
   an input reaches it; `gitlinks::pins` swallows only "not a git repository" and fails on any other git error. A file a
@@ -1027,7 +1063,7 @@ What the code does today, checked against the code in December 2026. Where cigen
     gate checks nothing out) sets `persist-credentials: false` unless the job's `checkout:` sets it
     (`setup.rs`, `checkout_options`), so the token isn't left in `.git/config` for later steps
     (`tests/checkout_credentials.rs` checks every fixture workflow). The core decides which jobs get a skip flow
-    (`src/skip_flow.rs`, sent as `JobDefinition.skip_flow`): a job with `inputs`, and no `checkout:` option that keeps its hash from reading this commit's files (`src/checkout_options.rs`: `ref`, `path`, `repository`, `github-server-url`, `sparse-checkout`, `submodules`, an unknown option, or an expression in an option that may change the files; an `actions/checkout` step in its steps counts too, its name matched in any case; a fork, a wrapper or a `run: git checkout` isn't seen), whose needs (as generated, a stage's included) all have a skip flow too, transitively (a need on the `cigen_install` job doesn't count, and a CircleCI `type: approval` job is looked through to its own needs), except the `cigen_install` job itself: a need with no inputs runs on every commit, so a dependent's own hash can't tell whether what it uses changed; `cigen generate` warns once per such no-inputs job (`no_inputs_need`, `src/skip_flow/no_inputs.rs`) with how many jobs with `inputs` it keeps from skipping. A job with `always_run: true` (`src/schema/job.rs`, #35) gets no skip flow (`AlwaysRuns::Configured`, sent as `JobDefinition.always_run` too), but the jobs that need it keep theirs: it still has a hash, which leaves `always_run` out (`hashed_json` in `src/hashing/hasher.rs`); with no skip flow it records no pass, the planner leaves it out ("it sets `always_run`") and runs its `needs`, and CircleCI's setup job never looks it up; `cigen validate` refuses it on a step or on a job without `inputs` (`misplaced_always_run`, `src/config/always_run.rs`), and a list of branches (planned) at the key, saying to use `true`. On CircleCI, a job whose `circleci:` block names a Windows executor (a `windows.*` `resource_class`, a `machine` image with `windows` in it, an executor from the `circleci/windows` orb, or one of the config's `executors:` that says so; a pipeline parameter, `<< … >>`, in any of them counts too) gets no skip flow (`AlwaysRuns::CircleciWindows`, `src/skip_flow/circleci_windows.rs`, #300): the Linux setup job hashes LF text while the job checks out CRLF, so a line-ending change would skip it. The jobs that need it get none either, and `cigen generate` warns once per such job (`circleci_windows_executor`), with how many jobs with `inputs` it keeps from skipping. Another orb's executors and a self-hosted runner's resource class (`namespace/name`) count as Linux, so a Windows machine behind one can still skip on a line-ending change. `cigen replay` asks the same function. `cigen validate` warns about every job that can never skip (`job_never_skips`, `src/hashing/never_skips.rs`, #389): one with no skip flow for a reason the config can change (any `AlwaysRuns` but no inputs, `always_run`, the `cigen_install` job and an unsupported provider), with the reason `explain` gives (for a step cigen can't place, the steps and words that set it off, each directory word with the line holding it, as `generate` says: `orchestrator::unplaced_why`, #430), and one whose hash, or a needed job's, holds a value used once (`JobHash.used_once`, noted in `hasher/floating_pins.rs` from `floating::used_once_count`, carried up from needed jobs, matrix ones included; pins resolve to fixed values, so only what cigen can't hash at all counts; a matrix job by its first entry), each with a fix line; every value used once is named, and a job that holds them only through its `hashed_needs` names the need instead. `cigen replay` counts a run whose hash holds a value used once as always running, with that reason, in every mode (an image or action tag gives its own reason only where replay counts tags as running), so such a job is `always_runs: true` (`tests/never_skips.rs`). Generating warns (`GITHUB_ARTIFACT_FROM_SKIPPING_JOB`, `plugins/provider-github/src/artifacts.rs`) about a job with an `actions/download-artifact` step whose need, directly or not, has a skip flow and that the planner doesn't plan (`skip: in_job`, or a job it leaves out), or that runs a GitHub matrix it plans as one unit, whose entries check their own passes when the plan runs it (that warning points to a cigen `matrix:`): it uploads nothing when it skips; a download in a script goes unseen. A download that names a fixed artifact (a non-empty name: `name: ''`, a null or a blank downloads every artifact and passes on none) with no `if`, `continue-on-error` or other option fails when the artifact is missing, so it needs nothing more (`cigen::planning::may_pass_on_nothing`, `src/planning/downloads.rs`); a job with a step cigen expands (a command, a `parallel:` group) may pass on nothing, since a download in it isn't checked there. A download through another action, or an upload in a script, goes unseen. A job with any other download records only when each of those jobs ran its steps (`src/planning/producers.rs`, which `plugins/provider-github/src/producers.rs` calls): one that may upload (any action but `actions/checkout`, `actions/download-artifact`, `actions/cache*` and `actions/setup-*`, or a command) outputs `cigen_ran` (its skip condition) when a downloader reads it, the gate requires `needs.<job>.outputs.cigen_ran == 'true'` for a planned downloader (`Planning::needs_passed`), and an in-job downloader's record and save steps require it of its direct needs (`producers::guard_record`). One it can't read (a GitHub matrix, or a producer reached only through another job for an in-job downloader) means it never records (known problem 51), and the gate writes no record step for it (`Planning::records`). On GitHub Actions `cigen hash` and `cigen plan` check the checkout first (`src/checkout_guard.rs`, #32): `HEAD` must be `$GITHUB_SHA`, no tracked file may be marked assume-unchanged or skip-worktree (`git ls-files -v`), and none may differ (`git status --porcelain --untracked-files=no`); its git runs through `crate::git::command`, so a container job's checkout owned by another user passes and an inherited `GIT_DIR` or `GIT_WORK_TREE` is ignored; a submodule with `ignore = all` in `.gitmodules` isn't checked; otherwise the hash takes a value used once (`FloatingPin::unhashable`), so the job runs with a warning, and `--expect` stays quiet; the GitHub planner checks first and plans no job (`unplanned-checkout-not-the-commit`, as with a non-Linux planner). It's on only in those two commands and only with `GITHUB_ACTIONS=true`; tests drop inherited `GITHUB_*` (`support::inherited_to_drop`) so a run inside Actions doesn't trip it (`tests/checkout_guard.rs`, every trigger mockci runs, in both modes). In a skip flow `cigen hash`
+    (`src/skip_flow.rs`, sent as `JobDefinition.skip_flow`): a job with `inputs`, and no `checkout:` option that keeps its hash from reading this commit's files (`src/checkout_options.rs`: `ref`, `path`, `repository`, `github-server-url`, `sparse-checkout`, `submodules`, an unknown option, or an expression in an option that may change the files; an `actions/checkout` step in its steps counts too, its name matched in any case; a fork, a wrapper or a `run: git checkout` isn't seen), whose needs (as generated, a stage's included) all have a skip flow too, transitively (a need on the `cigen_install` job doesn't count, and a CircleCI `type: approval` job is looked through to its own needs), except the `cigen_install` job itself: a need with no inputs runs on every commit, so a dependent's own hash can't tell whether what it uses changed; `cigen generate` warns once per such no-inputs job (`no_inputs_need`, `src/skip_flow/no_inputs.rs`) with how many jobs with `inputs` it keeps from skipping. A job with `always_run: true` (`src/schema/job.rs`, #35) gets no skip flow (`AlwaysRuns::Configured`, sent as `JobDefinition.always_run` too), but the jobs that need it keep theirs: it still has a hash, which leaves `always_run` out (`hashed_json` in `src/hashing/hasher.rs`); with no skip flow it records no pass, the planner leaves it out ("it sets `always_run`") and runs its `needs`, and CircleCI's setup job never looks it up; `cigen validate` refuses it on a step or on a job without `inputs` (`misplaced_always_run`, `src/config/always_run.rs`), and a list of branches (planned) at the key, saying to use `true`. On CircleCI, a job whose `circleci:` block names a Windows executor (a `windows.*` `resource_class`, a `machine` image with `windows` in it, an executor from the `circleci/windows` orb, or one of the config's `executors:` that says so; a pipeline parameter, `<< … >>`, in any of them counts too) gets no skip flow (`AlwaysRuns::CircleciWindows`, `src/skip_flow/circleci_windows.rs`, #300): the Linux setup job hashes LF text while the job checks out CRLF, so a line-ending change would skip it. The jobs that need it get none either, and `cigen generate` warns once per such job (`circleci_windows_executor`), with how many jobs with `inputs` it keeps from skipping. Another orb's executors and a self-hosted runner's resource class (`namespace/name`) count as Linux, so a Windows machine behind one can still skip on a line-ending change. `cigen replay` asks the same function. `cigen validate` warns about every job that can never skip (`job_never_skips`, `src/hashing/never_skips.rs`, #389): one with no skip flow for a reason the config can change (any `AlwaysRuns` but no inputs, `always_run`, the `cigen_install` job and an unsupported provider), with the reason `explain` gives (for a step cigen can't place, the steps and words that set it off, each directory word with the line holding it, as `generate` says: `orchestrator::unplaced_why`, #430), and one whose hash, or a needed job's, holds a value used once (`JobHash.used_once`, noted in `hasher/floating_pins.rs` from `floating::used_once_count`, carried up from needed jobs, matrix ones included; pins resolve to fixed values, so only what cigen can't hash at all counts; a matrix job by its first entry), each with a fix line; every value used once is named, and a job that holds them only through its `hashed_needs` names the need instead. `cigen validate` also warns (`needs_force_runs`, `src/planning/forced_needs.rs`, #557) about a job the GitHub planner leaves out, other than one whose `if` runs only on failure or cancellation, that `needs` planned jobs outside its `after` and `restores`: the planner runs every job a running job needs, so they never skip. Each need is sorted by `orchestrator::after_checks::consumption`, the refusals `after` would give: one with none is named with the advice to move it to `after`; one refused only for a read of every need (`toJSON(needs)`, `needs.*`, `needs[expr]`) is named with the advice to require `cigen_gate` instead (an alls-green gate); one it reads by name, downloads the artifacts of or restores the caches of is left out, and so is one `consumption` can't find. `cigen explain` on a planned job adds a line naming the jobs that make it run (`forced_by` in `--format json`). `cigen replay` counts a run whose hash holds a value used once as always running, with that reason, in every mode (an image or action tag gives its own reason only where replay counts tags as running), so such a job is `always_runs: true` (`tests/never_skips.rs`). Generating warns (`GITHUB_ARTIFACT_FROM_SKIPPING_JOB`, `plugins/provider-github/src/artifacts.rs`) about a job with an `actions/download-artifact` step whose need, directly or not, has a skip flow and that the planner doesn't plan (`skip: in_job`, or a job it leaves out), or that runs a GitHub matrix it plans as one unit, whose entries check their own passes when the plan runs it (that warning points to a cigen `matrix:`): it uploads nothing when it skips; a download in a script goes unseen. A download that names a fixed artifact (a non-empty name: `name: ''`, a null or a blank downloads every artifact and passes on none) with no `if`, `continue-on-error` or other option fails when the artifact is missing, so it needs nothing more (`cigen::planning::may_pass_on_nothing`, `src/planning/downloads.rs`); a job with a step cigen expands (a command, a `parallel:` group) may pass on nothing, since a download in it isn't checked there. A download through another action, or an upload in a script, goes unseen. A job with any other download records only when each of those jobs ran its steps (`src/planning/producers.rs`, which `plugins/provider-github/src/producers.rs` calls): one that may upload (any action but `actions/checkout`, `actions/download-artifact`, `actions/cache*` and `actions/setup-*`, or a command) outputs `cigen_ran` (its skip condition) when a downloader reads it, the gate requires `needs.<job>.outputs.cigen_ran == 'true'` for a planned downloader (`Planning::needs_passed`), and an in-job downloader's record and save steps require it of its direct needs (`producers::guard_record`). One it can't read (a GitHub matrix, or a producer reached only through another job for an in-job downloader) means it never records (known problem 51), and the gate writes no record step for it (`Planning::records`). On GitHub Actions `cigen hash` and `cigen plan` check the checkout first (`src/checkout_guard.rs`, #32): `HEAD` must be `$GITHUB_SHA`, no tracked file may be marked assume-unchanged or skip-worktree (`git ls-files -v`), and none may differ (`git status --porcelain --untracked-files=no`); its git runs through `crate::git::command`, so a container job's checkout owned by another user passes and an inherited `GIT_DIR` or `GIT_WORK_TREE` is ignored; a submodule with `ignore = all` in `.gitmodules` isn't checked; otherwise the hash takes a value used once (`FloatingPin::unhashable`), so the job runs with a warning, and `--expect` stays quiet; the GitHub planner checks first and plans no job (`unplanned-checkout-not-the-commit`, as with a non-Linux planner). It's on only in those two commands and only with `GITHUB_ACTIONS=true`; tests drop inherited `GITHUB_*` (`support::inherited_to_drop`) so a run inside Actions doesn't trip it (`tests/checkout_guard.rs`, every trigger mockci runs, in both modes). In a skip flow `cigen hash`
     computes the job hash (named by its config id, `JobDefinition.config_id`: a job in a subdirectory, `build/test`,
     is generated as `test` or `build_test`, and `cigen_install` finds its job the same way), an exact-key `actions/cache` restore finds a marker, the remaining steps are skipped on a
     hit, and a marker is recorded on success. Every run step it generates says `shell: bash`, and so do module run steps
@@ -1796,6 +1832,10 @@ What the code does today, checked against the code in December 2026. Where cigen
 - `tests/derived_inputs.rs`: changing a script a step runs, a command the job uses, a toolchain pin or the
   `package.json` script that `npm run test` runs (the root's or a sub-package's) makes the job run in mockci, and changing a used command, a named service, a top-level provider block, a local action, a lockfile or the
   `packageManager` pin changes the job's hash; an unused command or service doesn't.
+- `tests/docker_build_inputs.rs`: editing the Dockerfile or a file in the context of a `docker build` after a `cd`,
+  a `docker buildx build .` (the whole project), a `--file=` Dockerfile, or `docker/build-push-action`'s `context`
+  (given, missing, or `{{defaultContext}}:img`) makes the job run in mockci, and a file outside the context doesn't;
+  `docker buildx bake` and the action's `build-contexts` run every time.
 - `tests/working_directory_inputs.rs`: editing a script a step runs from its `working-directory` (with `..` too, and
   written from `${{ github.workspace }}` or `$GITHUB_WORKSPACE`), a job's, workflow's or the top-level
   `defaults.run.working-directory`, or after a `cd` (several in a row, on one line or several, with a flag) makes the
@@ -1968,7 +2008,9 @@ What the code does today, checked against the code in December 2026. Where cigen
    arguments, lists, pipes, `!` before a command that doesn't move or set an option (where a command starts, or after
    `time` and its options; anywhere else it's an argument, such as `test ! -f x`, read like any other word), `if`,
    subshells (after `!` only when nothing in one moves, since errexit is off there: `strict/subshell.rs`, #431), output
-   redirections, `set` with errexit and its kin, `exit`, `cd`, `pushd` and `popd`, and
+   redirections, `set` with errexit and its kin, positional parameters after `--` that don't expand
+   (`set -- tests/*.rs`, #553; `$1` and `$@` stay values cigen can't see, and `sets_errexit` stops at `--`), `exit`,
+   `cd`, `pushd` and `popd`, and
    `echo NAME=value` into `$GITHUB_ENV` or `$BASH_ENV` when NAME can't change how a later script starts or moves and the
    value expands only runner directories (`strict/env_files.rs`). Loops, `case`, `{ }` groups, functions and `&` are
    read in full and accepted only when nothing inside moves or sets an option (`strict/compound.rs`). It refuses a
@@ -2074,8 +2116,16 @@ What the code does today, checked against the code in December 2026. Where cigen
    (`env --split-string=`, `sudo -s`, `-i`, `-D`), a git subcommand outside a list (`strict/git/subcommands.rs`:
    `difftool`, `filter-branch`, an alias) or an option of one that runs a program (`rebase -x`, `bisect run`, `grep -O`,
    `archive --exec`, `push --receive-pack`, `submodule foreach`, a long option git would take for one, abbreviated:
-   `--templ=`), a `git config` option outside its own table (each resolved, abbreviations and the value it takes
-   included, so `--comm get` is `--comment get`), a `git config` or `git -c` key outside a short list that runs nothing
+   `--templ=`), any git command (or `hub`, `gh pr checkout`) after a command that may install
+   hooks, in the step or an earlier one, both unwrapped, and through any program not known to run none of its
+   arguments (`flock`, `taskset`; `strict/hooks.rs`, `Carried::hooks`, `wrapped.rs`, #533: `pre-commit install`,
+   `husky`, `lefthook install`, `simple-git-hooks`, through `npx`, `uvx`, `poetry run` and others, any package manager
+   command but `--ignore-scripts` installs; the node module's install, a local action's steps, `pnpm/action-setup`
+   `run_install`; `npm version` and `yarn version` count as git; not a script or Makefile that installs, a third-party
+   action that commits, a release tool that runs git itself, or `cargo-husky`; `tests/git_hooks_installed.rs`),
+   a `git config` option outside its own table (each resolved, abbreviations and the
+   value it takes included, so `--comm get` is `--comment get`), a `git config` or `git -c` key outside a short list
+   that runs nothing
    (`core.hooksPath`, aliases, pagers), and the same keys in `git clone -c`/`--config`, a `--template` for clone or
    init, and `--upload-pack` (`-u` for clone, `--exec` for `ls-remote`), a git option before the subcommand outside a
    short list (`--git-dir`, `--exec-path`, `--namespace`: `strict/git.rs`), a build tool (`make`, `cmake`, `ninja`,
@@ -2134,11 +2184,11 @@ What the code does today, checked against the code in December 2026. Where cigen
    word), for tar, bsdtar, cp, mv, ln, install, rsync and unzip (`carried/targets.rs`). Other programs keep
    the wider reading (`carried::path_text`): a short option's text from its first `/`, `~` or `$`. A step word that
    reaches a symbolic link in the checkout leading out of it (`tools/x.log -> /etc/apt/apt.conf.d/99x`, or a directory
-   link on the way) makes the job always run (`steps/text.rs`, `link_out_of`). An extraction that keeps its members'
-   absolute or `..` paths (tar's and bsdtar's `-P`, `--absolute-names`, `--insecure`, unzip's `-:`, 7-Zip's `-spf`)
-   writes wherever they say, so it's refused wherever it points (`writers/options/members.rs`). A cluster is read up to
-   its first letter that takes a value, which differs by tar: GNU tar's `-s` takes none (`gtar -xsPf` keeps `-P`),
-   bsdtar's takes a pattern, and plain `tar` stops only at letters that take one in both. Other extractors aren't
+   link on the way) makes the job always run (`steps/links_out.rs`, `link_out_of`). An extraction that keeps its
+   members' absolute or `..` paths (tar's and bsdtar's `-P`, `--absolute-names`, `--insecure`, unzip's `-:`, 7-Zip's
+   `-spf`) writes wherever they say, so it's refused wherever it points (`writers/options/members.rs`). A cluster is
+   read up to its first letter that takes a value, which differs by tar: GNU tar's `-s` takes none (`gtar -xsPf` keeps
+   `-P`), bsdtar's takes a pattern, and plain `tar` stops only at letters that take one in both. Other extractors aren't
    checked (known problem 59). A script run from a temporary directory as the command, or as the first word after a
    shell or interpreter's options (`sh /tmp/d/x`, `python3 $RUNNER_TEMP/x.py`, `bash --rcfile=/tmp/r`), is refused in
    any step (`RunsTemporary`, `carried::runs_temporary`). After an `actions/cache`, `actions/cache/restore` or
@@ -2174,7 +2224,60 @@ What the code does today, checked against the code in December 2026. Where cigen
    instances when the others can skip), and replay asks each instance alone
    (`SkipFlows::of_instance`), so the generated workflow, `explain` and replay agree (#407, `tests/matrix_written_dirs.rs`). A step with no change of directory that the grammar can't read always runs too, so this
    over-reaches, and the warning shows each refused line as written with advice per reason
-   (`src/orchestrator/convert/always_runs.rs`). A program that writes `$GITHUB_ENV` or `$BASH_ENV` itself with no `$` in
+   (`src/orchestrator/convert/always_runs.rs`), and suggests a vouch. A `run:` step with `vouch: "<reason>"` (#431,
+   `src/inputs/steps/vouch.rs`) has the grammar's refusal turned into a note (`Walk::vouched_moves`, called from
+   `steps/text.rs` after the grammar reads the step), so the job can skip: the step's text and reason are hashed as part
+   of the job's definition, the files it names are looked up from where it starts as before (a word starting `$PWD/`,
+   `${PWD}/`, `$(pwd)/` or `` `pwd`/ `` read from there too, `vouch::from_working_directory`), each word of it that
+   is a glob of project paths (`tools/*.sh`) is added to the job's patterns like a `compgen -G` glob, and each that
+   names a tracked directory adds `<dir>/**` (`**` for `.` at the root; `Walk::vouched_directories`). A vouched step
+   cigen can't read whose raw text may change directory (`paths::may_change_directory`, run over every command) stays
+   refused, as does one whose raw text may write settings a later step reads without naming them (`git config`, `.git/`,
+   `core.hooksPath`, `GIT_CONFIG*`, `.gitconfig`, `npm`/`pnpm`/`yarn`/`bundle`/`pip config`, `.npmrc`, `.yarnrc`, the
+   grammar's config directories and `.docker/`, `.ssh/`, `.netrc` and the like; `paths::writes_settings`, a lowercase
+   substring and word check that may refuse too much), and so does anything the walk finds that isn't the grammar's
+   refusal (an unplaced directory, a backslash path, a link out of the project). The grammar stopped at the refusal, so
+   the rest of the step's writes are unknown, in the project too (a file, a program on `PATH`, a `.pth`, a loader
+   setting): a vouch covers its own step, not what it leaves behind. Later steps are read with `Carried::unnamed` and
+   `vouched_write`, so the parser starts with `unseen_write: Some(AfterVouchedWrite)` and refuses every command but one
+   that only reads or prints (`expansions::reads_without_running`) unless that step is vouched for too; each step so
+   refused is noted in the vouched step's `Vouched::later` (`Walk::unread_vouch`, `Walk::step`), which `generate`
+   (`inputs::vouched::later`), `validate` and `explain` name ("step `make` runs after vouched step …: vouch it too, or
+   move it before"). A vouched step last, or followed only by such commands, changes nothing for earlier ones. Later
+   steps are also read with `Carried::unknown`, under which any word naming a path outside the project (`/`, `~`, or a
+   `$` variable with a `/`; not a device) counts as written (`strict/vouched.rs`, refused as `AfterVouched` where a
+   written name would be `RunsWritten`, and in a substitution after it), and, when the vouched step names `$GITHUB_ENV`,
+   `$GITHUB_PATH`, `$BASH_ENV`, `::add-path` or `::set-env` (in any case), with `Carried::unknown_env`, which refuses
+   every later step (`AfterVouchedEnv`). That check is on the names in the step's text only: an indirect write
+   (`${!v}`, `env | grep`, a `printf`-built `::add-path::`, Python's `os.environ`) gets past it. Steps are walked the
+   job's own first, then each command's in name order, not in the order they run, so a vouched command step cigen can't
+   read makes the walk read every step again, the job's own and every command's, with those flags set (`Walk::job`,
+   `Walk::rereading`), so each of them that runs anything needs a vouch too; a reread vouched step's refusal is noted
+   only if its first reading noted none (`vouched_moves`). A `uses:` step (remote, local `./…`, `docker://`) or a
+   `- modules:` step read after an unread vouched step (`vouched_write`) can't hold a vouch and may run a program the
+   vouched step replaced (`ln -sf "$PWD/tools/go" /usr/local/bin/go`, then an action runs `go`), so it's unplaced and
+   noted in `later` as "move it before the vouched step" (`steps/unvouchable.rs`). The walk reads the job's own steps
+   one by one in order (`Walk::own_steps`): with modules expanded (generation), a step a `- modules:` step placed
+   (`Job::placed_module_steps`) counts the same; the steps modules add before the job's own run before any vouched
+   step. Of those they add at the end, each that runs in the job's shell (kache's `Stop kache` on CircleCI, which runs
+   `rm` and `mkdir` by name) makes the job run after an unread vouched step, named in `later` with "rewrite the vouched
+   step so cigen reads all of it, and drop the vouch", since it can't move (`Walk::module_end_steps`). Before modules
+   expand, they come from each module's `ModuleSpec::ends_with_shell` for the config's providers, which `expand_jobs`
+   checks against the steps the module adds (a `debug_assert`); after, from the job's steps. CircleCI's `save_cache`
+   runs nothing in the shell and is left alone. Only the top-level mapping of a step vouches
+   (`Walk::depth`). `config/vouch.rs` refuses `vouch`
+   on a `uses:`, command call, cache or `- modules:` step, inside `run:`'s mapping or anywhere else inside a step (a
+   `with:`, an `env:`, a call's parameters), a misspelt key beside `run:` (`vouches`, `vouched`), or an empty or
+   non-text reason; the providers never see it (`RunStep::vouch` isn't in `extra`). `cigen generate` names the jobs
+   that skip only on a vouch (`inputs::vouched::skipping`). `cigen validate` warns for each
+   vouched step (`vouched_step`, `inputs/vouched.rs`; `--strict` ignores it), `explain` lists them
+   (`derived.vouched`), and replay counts them (`totals.vouched_steps`, `vouched_jobs`; `replay/vouched.rs`), tested in
+   `tests/vouched_steps.rs`, `tests/vouched_steps_review.rs`, `tests/vouched_steps_after.rs`,
+   `tests/vouched_steps_unvouchable.rs`, `strict/tests/vouched.rs`
+   and the `vouched_steps` golden fixture. A vouched step can still
+   run or read a project file it doesn't name, or set up a later step to (a system file, `PATH` through `$GITHUB_ENV`
+   when every later step is vouched too): the vouch is the config's word for that.
+   A program that writes `$GITHUB_ENV` or `$BASH_ENV` itself with no `$` in
    its text isn't seen (`python -c` reading `os.environ`), nor a script a literal path names that runs another by a
    variable. A CircleCI template where a value may stand (`echo`, `test`, an assignment) is pasted in as text, so a
    pipeline value holding shell syntax (`; sh tools/x.sh`) can run a script cigen doesn't hash; the value itself is
@@ -2290,7 +2393,9 @@ What the code does today, checked against the code in December 2026. Where cigen
 25. Resolved (PR #482) for `skip: planner`: under a GitHub merge queue, a job whose inputs a pull request changed ran
     three times: on the pull request, in the merge group (whose `gh-readonly-queue/...` branch can't read the pull
     request's cache scope), and on `main` after the merge (which can't read the merge group's). The merge group's gate
-    now uploads `cigen-passes-<attempt>`, a `<job> <hash>` line for each job it records, and `main`'s planner finds that
+    now uploads `cigen-passes-<attempt>`, a `<job> <hash>` line for each job it records (written by the job's record
+    step with the Actions cache, so a planned job costs about 3,240 bytes, no more than without a queue: #490; by a list
+    step from the record hashes with a pass store), and `main`'s planner finds that
     run through the Actions API (`cigen plan --github-queue-run`), skips each job whose line holds exactly its planned
     hash, and records it. Every doubt fails open, and only a job that reads nothing of the `github` context or the
     `GITHUB_*` variables but what every event shares (an allow-list), as its workflow's `env` and every job it needs

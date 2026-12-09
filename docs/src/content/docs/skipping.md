@@ -106,9 +106,8 @@ that limit. Over it, generate fails and writes nothing, and says to split the jo
 of it (460,800 bytes) generate warns (code `workflow_size` in `--format json`), so a workflow that grows is caught
 before it breaks. A simple job with skipping takes about 2,660 bytes, since its actions are pinned to commits, so a
 workflow warns at about 174 such jobs and fails at 193. A simple `skip: planner` job takes about 3,300 bytes: a warning at about 138 such jobs and
-a failure at 154. (unreleased, on main) Under a merge queue, which the default `on:` includes, it takes about 750
-bytes more for [`main` after the queue](#main-after-the-queue) (its line in the merge group's passes list, and the gate
-recording it on `main`), so about 4,050: a warning at about 112 jobs and a failure at 125.
+a failure at 154. Under a merge queue, which the default `on:` includes, it takes about 3,240
+bytes, with [`main` after the queue](#main-after-the-queue): a warning at about 140 such jobs and a failure at 156.
 
 A repository that builds cigen itself, as cigen's own does to test the commit under review, names the job that builds
 it:
@@ -322,6 +321,20 @@ On GitHub's free plan for organizations, hosted jobs wait in a queue the organiz
 planned workflow waits for its planner before any job starts. On a busy organization that adds the queue's wait to
 every run, unless the planner runs elsewhere: a larger, third-party or self-hosted runner.
 
+GitHub's 1-vCPU runner, [`ubuntu-slim`](https://github.blog/changelog/2026-01-22-1-vcpu-linux-runner-now-generally-available-in-github-actions/),
+can run both: `planner: { runs_on: ubuntu-slim }`. It has zstd, as `ubuntu-latest` does, so the gate's cache entries
+match the planner's lookups. It's slower, though, and both jobs sit on every run's path: the planner before any job
+starts, and the gate before the required check reports. Over three runs of a two-job workflow
+([cigen-dev/planner-runner-probe](https://github.com/cigen-dev/planner-runner-probe), cigen 0.3.0), the planner took
+12–15 seconds on `ubuntu-slim` against 7 on `ubuntu-latest`, and the gate 6–13 against 5–8. So cigen keeps
+`ubuntu-latest` as the default. `ubuntu-slim` costs less a minute and has a shorter job time limit, by
+[a third-party report](https://qiita.com/Nozomuts/items/be0a6e1cf2b4f42c2a70); check GitHub's
+[runner pricing](https://docs.github.com/en/billing/reference/actions-runner-pricing) and
+[runner limits](https://docs.github.com/en/actions/reference/runners/github-hosted-runners) before relying on either. A
+gate that records many jobs takes a second or two for each, so a limit matters more there. `planner: { runs_on }` moves
+the planner and the gate together: one can't run on a different runner from the other
+([#561](https://github.com/DocSpring/cigen/issues/561)).
+
 If the planner goes wrong, everything runs. A lookup that fails counts as a miss. A planner that crashes, times out or
 never starts leaves its outputs empty, and every job runs, while the gate still checks them. The gate then warns that
 skipping was off for the run, with a `::warning::` annotation and a note in the run's summary, so a broken planner
@@ -520,7 +533,7 @@ was cancelled (`failure()`, or `cancelled()` without `!`) can't pass on a green 
 
 #### A sparse planner checkout
 
-With `planner: { checkout: sparse }` (unreleased, on main), at the top level or on a workflow, the planner checks out
+With `planner: { checkout: sparse }`, at the top level or on a workflow, the planner checks out
 only what it reads from disk. In cone mode that's the config's folder, `.cigen/` and `.github/cigen/`, with every file
 at the root (`sparse-checkout`), as a partial clone (`filter: blob:none`), so it downloads no other file's contents.
 cigen reads any other file it hashes (a lockfile, a version file, a script a step names, a symbolic link and what it
@@ -601,7 +614,7 @@ job's `inputs`, so it always runs.
 On GitHub Actions, cigen also checks the checkout before it hashes. `HEAD` must be the commit the
 workflow runs for (`$GITHUB_SHA`), no tracked file may differ from it, and git mustn't be told to stop looking at one
 (`git update-index --assume-unchanged`, or `--skip-worktree` on a file still on disk, which hide an edit; a file a
-sparse checkout left off the disk is fine (unreleased, on main), since nothing on disk can differ from it). When a check
+sparse checkout left off the disk is fine, since nothing on disk can differ from it). When a check
 fails, the hash is a value used once and the job runs, with a warning that says why. That covers a checkout action that
 left another commit, or the wrong files, whatever its options. The planner checks its own checkout the same way: when
 the check fails, it plans no job and every job runs, each saying why. Untracked files don't count, since cigen's caches
@@ -674,7 +687,7 @@ job.
 - On CircleCI, Node comes from the job's image, which must be tagged with an exact version the pin takes in
   (`cimg/node:22.12.0`); the image is in the hash, so a new tag reruns the job and Node isn't fetched.
 
-The [`go` module](/docs/modules/#the-go-module) (unreleased, on main) resolves a Go line (`go 1.23` in `go.mod`,
+The [`go` module](/docs/modules/#the-go-module) resolves a Go line (`go 1.23` in `go.mod`,
 `1.23` in `.go-version`) the same way, as the newest stable release in `https://go.dev/dl/?mode=json&include=all`, and
 setup-go installs that release. A release (`1.23.4`) isn't fetched, a failed fetch runs the job, and
 `CIGEN_GO_RELEASES_URL` points at another copy of the list.
@@ -859,7 +872,7 @@ nothing else. So:
 - A job the pull request didn't change skips in the queue on `main`'s pass.
 - A job the pull request changed runs on the pull request, and again in the queue: the queue can't see the pull
   request's pass, even for the same tree.
-- With [the planner](#the-planner) (unreleased, on main), it doesn't run a third time on `main` after the merge. When
+- With [the planner](#the-planner), it doesn't run a third time on `main` after the merge. When
   the queue merges a group, `main` moves to the very commit the group tested, and the planner reuses that run's
   passes. With the in-job flow, `main` can't see the queue's pass, so the job runs again there.
 
@@ -868,7 +881,7 @@ the project's own CI; reusing the merge group's passes on `main` turned that int
 
 ### `main` after the queue
 
-(unreleased, on main) In a `skip: planner` workflow whose `on:` includes `merge_group`:
+In a `skip: planner` workflow whose `on:` includes `merge_group`:
 
 1. In the merge group, `cigen_gate` writes a `<job> <hash>` line for each job it records, and uploads the list as the
    artifact `cigen-passes-<run attempt>` (kept for one day). The gate fails if that upload fails, such as when another
@@ -982,7 +995,7 @@ Let the planner plan the job it downloads from, or name it in `needs`.
 
 ### Handing outputs on with `artifacts:`
 
-Under the planner on GitHub Actions (unreleased, on main), a job lists the files the jobs that need it use in
+Under the planner on GitHub Actions, a job lists the files the jobs that need it use in
 `artifacts:`, and cigen hands them on, so a job that needs it can run while it skips:
 
 ```yaml
@@ -1071,6 +1084,25 @@ hands nothing on, so a job after it skips when the jobs before the approval can.
 
 A job with [`always_run: true`](/docs/jobs/#always_run) and `inputs` doesn't count either: it runs on every commit,
 but it still has a hash, and what it makes is assumed to follow from it, as for any job that runs.
+
+## Jobs that make planned jobs run
+
+The other way round, a job that always runs under the planner (no `inputs`, an `if:` of its own such as `always()`, a
+Windows runner: `cigen plan` says why) makes every planned job it `needs` run with it, since it may use what they made.
+A required gate kept from before the conversion, which `needs` every job and checks their results
+(`re-actors/alls-green` over `toJSON(needs)`), turns all skipping off without failing anything. `cigen validate`
+warns about each such job, naming the planned jobs it makes run and taking out those it reads outputs from or downloads
+artifacts of (code `needs_force_runs` in `--format json`):
+
+```text
+warning: job `required` runs on every commit (its `if` calls `failure()`, `always()` or `cancelled()`, so it decides itself when it runs) and `needs` `build` and `test`, so they run on every commit too and never skip: the planner runs every job a running job needs. `required` reads every need's results and outputs (`toJSON(needs)`, `needs.*`), so `after` can't hold `build` and `test`: if it only checks that they passed, as a required gate with `re-actors/alls-green` does, drop `required` and make `cigen_gate` the required check, which fails when a job failed or didn't run when it should have.
+```
+
+A job that takes nothing from them is told to list them in its [`after`](/docs/jobs/#after) instead: GitHub still waits
+for them, and the planner may skip them while it runs. A gate that reads every need's results can't have them in
+`after`, which refuses that read, so drop it and [require `cigen_gate`](#the-planner) in its place. `cigen explain` on
+a planned job names the jobs that make it run on every commit. A job that runs only when something failed (`failure()`)
+makes nothing run on a green run, and gets no warning.
 
 ## Jobs that can never skip
 

@@ -17,6 +17,9 @@ use std::collections::BTreeMap;
 /// Where the store lives on CircleCI, as `restore_cache` and `save_cache` name it.
 const STORE: &str = "~/.cache/kache";
 
+/// The step that stops kache at the end of the job, in the job's shell.
+pub(super) const STOP: &str = "Stop kache";
+
 /// The runners kache has a release for, as `uname -s`-`uname -m` patterns, and its target.
 const TARGETS: &[(&str, &str)] = &[
     ("Linux-x86_64", "x86_64-unknown-linux-musl"),
@@ -71,7 +74,7 @@ impl Kache {
                 run("Set up kache", self.install_script()),
             ],
             after: vec![
-                run("Stop kache", self.stop_script()),
+                run(STOP, self.stop_script()),
                 save_cache(
                     "Save the kache store",
                     format!("{prefix}{{{{ .Branch }}}}~{{{{ .Revision }}}}"),
