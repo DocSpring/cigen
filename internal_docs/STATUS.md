@@ -883,21 +883,17 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
     `mysqladmin`, so a MariaDB `image` gets healthy too (checked by hand against mysql 8.0, 8.4 and latest, mariadb
     10.6, 10.11, 11.4 and latest). Unless `durable: true` (#494, `services/durability.rs`), each server's flush on
     every commit is off: Postgres `fsync`, `synchronous_commit` and `full_page_writes`, MySQL
-    `innodb_flush_log_at_trx_commit = 0` and `sync_binlog = 0`, Redis `save ''` and `appendonly no`. CircleCI gets
-    them as the image's `command` (flags alone for Postgres and MySQL, which their entrypoints, official and `cimg`,
-    pass to the server; MySQL also gets `--innodb-doublewrite=OFF`; Redis's starts with `redis-server`, since
-    `cimg/redis` has no entrypoint and would run `--save` as a program). GitHub's services take no command and none of
-    the servers reads these from its environment (`POSTGRES_INITDB_ARGS` reaches only `initdb`, whose `--set` is
-    Postgres 16+), so the health check runs them once the server is ready (`ALTER SYSTEM` + `pg_reload_conf()` over the
-    socket as `POSTGRES_USER` with `PGPASSWORD=$POSTGRES_PASSWORD`; `SET GLOBAL` as root with
-    `MYSQL_PWD=${MARIADB_ROOT_PASSWORD:-$MYSQL_ROOT_PASSWORD}`, read in the container, so any root password works and a
-    random or hashed one is an error; `CONFIG SET`, each reply checked, which a Redis image that asks for a password
-    refuses unless its `env` sets `REDISCLI_AUTH`) and touches `/tmp/cigen-durability-off`, so later checks only check
-    readiness; a failed statement fails the check. Doublewrite stays on there (not dynamic in MySQL or MariaDB before
-    11.0.6). Checked by hand against postgres 13, 17 and latest, mysql 8.0, 8.4 and latest, mariadb 10.6, 11.4 and
-    latest, redis 7.4 and latest, both routes; the GitHub route also on a hosted runner
-    (cigen-dev/services-durability-probe: postgres 17, mysql 8.4 and latest with an empty root password, mariadb 11.4
-    with symbols in `MARIADB_ROOT_PASSWORD`, redis 7.4, valkey 9). No tmpfs data directory: Postgres 18 moved `PGDATA`,
+    `innodb_flush_log_at_trx_commit = 0` and `sync_binlog = 0`, Redis `save ''` and `appendonly no`. Both providers
+    start each server with them as the service's `command` (#541; a list on CircleCI, one string on GitHub, whose runner
+    splits it at spaces and reads `""` as an empty argument and `''` as two quote characters): flags alone for Postgres
+    and MySQL, which their entrypoints, official and `cimg`, pass to the server; MySQL also gets
+    `--innodb-doublewrite=OFF`; Redis's starts with `redis-server`, since `cimg/redis` has no entrypoint and would run
+    `--save` as a program, and the official Redis and Valkey images run it too. Start flags need no login, so any root
+    password works, and GitHub's health check only checks readiness. Checked on a hosted runner with a hand-written
+    workflow (cigen-dev/services-durability-probe, branch `command-541`: postgres 17; mysql 8.4 with a random root
+    password and mysql latest; mariadb 11.4 with a hashed root password; redis 7.4 and valkey 9, with and without the
+    server's name), each reading its settings back. Until #541 the GitHub health check changed them at run time, which
+    left doublewrite on and refused a random or hashed root password. No tmpfs data directory: Postgres 18 moved `PGDATA`,
     and with no flushes writes stay in the page cache. The speedup isn't measured on a real project yet. A module's
     service belongs to its job: one that another job (another entry of a `matrix:`, with a matrix value as the version)
     or the top-level `services` defines differently is kept under `<name>@<job>` in the config's `services` and rendered

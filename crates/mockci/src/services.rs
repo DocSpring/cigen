@@ -8,7 +8,16 @@ use anyhow::{Context, Result, bail};
 use serde_yaml::{Mapping, Value as Yaml};
 use std::collections::BTreeMap;
 
-const SERVICE_KEYS: &[&str] = &["image", "env", "ports", "volumes", "options", "credentials"];
+const SERVICE_KEYS: &[&str] = &[
+    "image",
+    "env",
+    "ports",
+    "volumes",
+    "options",
+    "credentials",
+    "command",
+    "entrypoint",
+];
 
 /// Where Docker starts handing out free host ports.
 const FIRST_FREE_PORT: u32 = 32768;
@@ -38,6 +47,12 @@ pub fn parse(job: &Mapping) -> Result<BTreeMap<String, Service>> {
         check_keys(service, SERVICE_KEYS, "service").with_context(|| format!("service `{id}`"))?;
         if optional_scalar(service, "image")?.is_none() {
             bail!("service `{id}` needs an `image`");
+        }
+        // GitHub takes each as one string, which the runner splits at spaces.
+        for key in ["command", "entrypoint"] {
+            if service.get(key).is_some_and(|value| !value.is_string()) {
+                bail!("service `{id}`: `{key}` must be one string, such as `{key}: --flag value`");
+            }
         }
         let mut ports = BTreeMap::new();
         for port in service
@@ -98,4 +113,30 @@ pub fn job_context(
         job.push(("services".into(), Value::object(services)));
     }
     Value::object(job)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn job(service: &str) -> Mapping {
+        serde_yaml::from_str(&format!("services:\n  db:\n{service}")).unwrap()
+    }
+
+    /// A service's `command` and `entrypoint` are strings, as GitHub takes them (#541).
+    #[test]
+    fn a_command_and_an_entrypoint_are_strings() {
+        let parsed = parse(&job(
+            "    image: redis:7.4\n    entrypoint: docker-entrypoint.sh\n    command: redis-server --save \"\" --appendonly no\n",
+        ));
+        assert!(parsed.is_ok(), "{parsed:?}");
+        for key in ["command", "entrypoint"] {
+            let error =
+                parse(&job(&format!("    image: redis:7.4\n    {key}: [a, b]\n"))).unwrap_err();
+            assert!(
+                format!("{error:#}").contains("must be one string"),
+                "{error:#}"
+            );
+        }
+    }
 }

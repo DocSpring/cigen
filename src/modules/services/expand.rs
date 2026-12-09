@@ -12,7 +12,7 @@
 use super::{Configured, Services, durability};
 use crate::modules::steps::run;
 use crate::modules::{Expansion, Service};
-use anyhow::{Context as _, Result, bail};
+use anyhow::{Result, bail};
 use std::collections::BTreeMap;
 
 /// How long a service gets to become ready: GitHub's retries times its interval, and the
@@ -41,10 +41,9 @@ impl Services {
                     credentials: service.credentials.clone(),
                     options: Some(format!(
                         "--health-cmd \"{}\" --health-interval {HEALTH_INTERVAL_SECONDS}s --health-timeout 5s --health-retries {HEALTH_RETRIES}",
-                        durability::github_health(service, self.durable)
-                            .with_context(|| format!("`{}`", service.kind.name))?
+                        service.kind.health
                     )),
-                    command: Vec::new(),
+                    command: durability::github_command(service.kind, self.durable),
                 },
             );
             if !service.variables {
