@@ -263,7 +263,7 @@ On top of the job's `inputs`, a job's hash covers:
   isn't in the project from any directory the step may be in (one an earlier step makes), `docker buildx bake` and
   compose builds (their contexts are in a file cigen doesn't read), `--build-context` and the action's
   `build-contexts`, a build with no context or more than one, and short options run together (`-qt`). A base image is
-  hashed by the name its `FROM` gives: pin a digest. Remote content a Dockerfile fetches (`ADD https://…`, `ADD git@…`)
+  hashed by the name its `FROM` gives: pin a digest. Remote content a Dockerfile fetches (`ADD` with a URL or a Git address)
   isn't hashed either. A build cigen doesn't see isn't followed: one in a local action (beyond the action's directory),
   in a script a step runs (beyond the script itself), inside `sh -c '…'` or `bash -c "…"`, and `buildah bud`.
 - **Actions from the repository.** A local action, `uses: ./path` (from the workspace) or `uses: $/path` (the workflow's
