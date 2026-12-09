@@ -8,9 +8,9 @@ thread_local! {
     static PLANNED: RefCell<BTreeMap<String, String>> = const { RefCell::new(BTreeMap::new()) };
 }
 
-/// Runs `f` with the releases a planner resolved (loose version → release tag; Python's and
-/// uv's keyed `python:<version>`), so a planned job hashes, and installs, the release its plan
-/// hashed rather than one published since (`cigen hash --node-releases`).
+/// Runs `f` with the releases a planner resolved (loose version → release tag; Python's, uv's
+/// and Go's keyed by toolchain, `python:<version>`), so a planned job hashes, and installs, the
+/// release its plan hashed rather than one published since (`cigen hash --node-releases`).
 pub fn with_planned_node_releases<T>(
     releases: BTreeMap<String, String>,
     f: impl FnOnce() -> T,

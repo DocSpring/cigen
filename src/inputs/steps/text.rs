@@ -102,6 +102,8 @@ impl Walk<'_> {
         } else {
             normalize(text, self.rules.circleci())
         };
+        // The globs each `compgen -G` the grammar read lists (`Carried::listed`).
+        let listed = std::cell::RefCell::new(Vec::new());
         let read = |shell: Shell| {
             // Under `lastpipe` the last command of a pipeline runs in this shell.
             let subshell_pipes = shell.subshell_pipes && !normalized.contains("lastpipe");
@@ -121,6 +123,7 @@ impl Walk<'_> {
                             step => step,
                         })
                         .collect::<Vec<_>>();
+                listed.borrow_mut().append(&mut outside.listed);
                 let reads_a_move = moves
                     .iter()
                     .any(|step| step.changes_directory() || matches!(step, Move::Unreadable(_)));
@@ -164,7 +167,9 @@ impl Walk<'_> {
             })
             .collect();
         let errexit = starts.shell.is_some_and(|shell| shell.errexit);
+        let before = self.unplaced.clone();
         let followed = self.follow(&moves, &starts.start, errexit);
+        self.name_lines(&before, text);
         let Some(root) = self.root else {
             return;
         };
@@ -199,6 +204,16 @@ impl Walk<'_> {
                 }
             }
             dirs.extend(reached);
+        }
+        // A glob `compgen -G` matches: whether a tracked file matches it decides the step.
+        for glob in listed.borrow().iter() {
+            for dir in &dirs {
+                let glob = glob.trim_start_matches("./");
+                self.patterns.insert(match dir.as_str() {
+                    "" => glob.to_string(),
+                    dir => format!("{dir}/{glob}"),
+                });
+            }
         }
         let raw = words(text);
         let shell = tokens.iter().flat_map(|token| words(token));

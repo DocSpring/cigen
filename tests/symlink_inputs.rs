@@ -223,23 +223,19 @@ fn re_pointing_a_chain_to_an_identical_file_changes_the_hash() {
     assert_ne!(before, hash(repo.path()));
 }
 
-/// Packages that link to each other (as a monorepo's `node_modules` do) and links to the root
-/// hash each directory once, so hashing stays fast however many there are.
-#[test]
-fn many_links_between_directories_hash_quickly() {
+/// Packages that link to each other (as a monorepo's `node_modules` do) and links to the root,
+/// one per package.
+fn interlinked(packages: usize) -> FixtureRepo {
     let repo = FixtureRepo::new();
     tree(repo.path());
-    let packages = 12;
     for package in 0..packages {
         write(repo.path(), &format!("packages/p{package}/index.js"), "x");
-        for other in 0..packages {
-            if other != package {
-                link(
-                    repo.path(),
-                    &format!("packages/p{package}/deps/p{other}"),
-                    &format!("../../p{other}"),
-                );
-            }
+        for other in (0..packages).filter(|other| *other != package) {
+            link(
+                repo.path(),
+                &format!("packages/p{package}/deps/p{other}"),
+                &format!("../../p{other}"),
+            );
         }
         link(repo.path(), &format!("src/root{package}"), "..");
         link(
@@ -249,14 +245,38 @@ fn many_links_between_directories_hash_quickly() {
         );
     }
     repo.commit("tree");
-    let started = std::time::Instant::now();
-    let before = hash(repo.path());
-    assert!(
-        started.elapsed() < std::time::Duration::from_secs(10),
-        "hashing took {:?}",
-        started.elapsed()
-    );
+    repo
+}
+
+/// The hash of `dir`, and how many git processes computing it ran (`GIT_TRACE`).
+fn traced_hash(dir: &Path) -> (String, usize) {
+    let trace = tempfile::NamedTempFile::new().unwrap();
+    let output = support::cigen()
+        .args(["hash", "--job", "check"])
+        .current_dir(dir)
+        .env("GIT_TRACE", trace.path())
+        .output()
+        .expect("run cigen hash");
+    assert!(output.status.success(), "{output:?}");
+    let text = std::fs::read_to_string(trace.path()).unwrap();
+    let gits = text
+        .lines()
+        .filter(|line| line.contains("trace: built-in: git ") || line.contains("trace: exec:"))
+        .count();
+    (String::from_utf8(output.stdout).unwrap(), gits)
+}
+
+/// Interlinked packages hash each directory once, and the repository's tracked files are listed
+/// once, so the work doesn't grow with the links (#486): the git processes are as many with 12
+/// packages, 144 links between them, as with 3. It counts work rather than time, which a loaded
+/// machine stretches; the old walk, which followed every link, overflowed the stack here.
+#[test]
+fn many_links_between_directories_hash_quickly() {
+    let (_, few) = traced_hash(interlinked(3).path());
+    let repo = interlinked(12);
+    let (before, many) = traced_hash(repo.path());
+    assert_eq!(many, few, "git processes with 12 packages and with 3");
     write(repo.path(), "packages/p7/index.js", "changed");
     repo.commit("change one package");
-    assert_ne!(before, hash(repo.path()));
+    assert_ne!(before, traced_hash(repo.path()).0);
 }

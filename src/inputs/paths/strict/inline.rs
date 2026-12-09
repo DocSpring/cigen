@@ -20,6 +20,17 @@ pub(super) enum Inline {
     Runs,
 }
 
+/// Whether `name` with `args` is an inline program cigen proves only filters what it reads, all
+/// of it in quotes in the step (`awk 'NR == 1 { print $1 }'`, `ruby -e 'p RUBY_VERSION?'`).
+/// Its `$` and glob characters are the program's own text, so they name no script, and what a
+/// pipe hands it is data it prints.
+pub(super) fn proven_filter(name: &str, args: &[Word], rooted: &dyn Fn(&str) -> String) -> bool {
+    inline(name, args) == Some(Inline::Filter)
+        && !args
+            .iter()
+            .any(|word| super::expansions::unseen_unquoted(word, rooted))
+}
+
 /// What `name` with `args` is as an inline program, or None when it runs no program written in
 /// its arguments.
 pub(super) fn inline(name: &str, args: &[Word]) -> Option<Inline> {
@@ -77,6 +88,10 @@ fn awk(texts: &[&str]) -> Inline {
             text => break text,
         }
     };
+    // A word after the program is a file, never an option to read cigen can tell apart.
+    if rest.any(|text| text.starts_with('-') && *text != "-") {
+        return Inline::Runs;
+    }
     if program.contains("system") || program.contains(['|', '@']) {
         Inline::Runs
     } else if program.contains('>') {

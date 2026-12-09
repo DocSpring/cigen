@@ -26,7 +26,7 @@ use std::path::{Path, PathBuf};
 
 mod lexical;
 mod reached;
-use lexical::{lexical_target, walk};
+use lexical::{read_link, walk};
 
 /// What hashing links has learned about the repository, kept for the whole process.
 #[derive(Default)]
@@ -59,8 +59,8 @@ enum Target {
 impl FileHasher {
     /// The digest of the link at `absolute`, in the project at `base`.
     pub(super) fn hash_link(&mut self, base: &Path, absolute: &Path) -> Result<Vec<u8>> {
-        let mut hasher = self.link_digest(base, absolute)?;
-        if let Target::Directory(dir) = self.target(base, absolute)? {
+        let (mut hasher, target) = self.link_digest(base, absolute)?;
+        if let Target::Directory(dir) = target {
             let reached = self.reached(&dir)?;
             hasher.update(b"reaches\0");
             hasher.update(&reached);
@@ -69,10 +69,12 @@ impl FileHasher {
     }
 
     /// A link's digest without what a directory target reaches: its text, where it resolves,
-    /// and a file target's content.
-    fn link_digest(&mut self, base: &Path, absolute: &Path) -> Result<Sha256> {
-        // A link that can't be read is still a link: hash it as unresolved rather than fail.
-        let text = std::fs::read_link(absolute)
+    /// and a file target's content. With where it resolves, for the caller to follow.
+    fn link_digest(&mut self, base: &Path, absolute: &Path) -> Result<(Sha256, Target)> {
+        // Its text from disk, or from git when a sparse checkout left it out: a left-out link git
+        // can't give is an `Unreadable` error, which makes the hash a value used once.
+        let root = self.repo(base)?.root.clone();
+        let text = read_link(&root, absolute)?
             .map(|text| link_text(&text))
             .unwrap_or_default();
         let mut hasher = Sha256::new();
@@ -80,23 +82,23 @@ impl FileHasher {
         hasher.update(b"cigen-symlink\0");
         hasher.update(text.as_bytes());
         hasher.update([0u8]);
-        match self.target(base, absolute)? {
+        let (target, through) = self.resolve(base, absolute)?;
+        match &target {
             Target::File(path) => {
                 hasher.update(b"file\0");
-                hasher.update(slash(&path).as_bytes());
+                hasher.update(slash(path).as_bytes());
                 hasher.update([0u8]);
-                let root = self.repo(base)?.root.clone();
-                hasher.update(self.content(&root.join(&path))?);
+                hasher.update(self.content(&root.join(path))?);
             }
             Target::Directory(path) => {
                 hasher.update(b"directory\0");
-                hasher.update(slash(&path).as_bytes());
+                hasher.update(slash(path).as_bytes());
                 hasher.update([0u8]);
             }
             Target::Submodule(path) => {
-                let pin = &self.links.repo.as_ref().expect("target() loaded it").pins[&path];
+                let pin = &self.links.repo.as_ref().expect("resolve() loaded it").pins[path];
                 hasher.update(b"submodule\0");
-                hasher.update(slash(&path).as_bytes());
+                hasher.update(slash(path).as_bytes());
                 hasher.update([0u8]);
                 hasher.update(pin.as_bytes());
             }
@@ -106,9 +108,7 @@ impl FileHasher {
         // A submodule the link's path goes through (`vendor/lib/src/../../../a`) counts by its
         // pin, checked out or not: a new pin can change where the link leads.
         let repo = self.repo(base)?;
-        let through: BTreeSet<PathBuf> = walk(absolute)
-            .map(|(_, through)| through)
-            .unwrap_or_default()
+        let through: BTreeSet<PathBuf> = through
             .iter()
             .filter_map(|path| submodule_holding(repo, path.strip_prefix(&repo.root).ok()?))
             .collect();
@@ -118,40 +118,38 @@ impl FileHasher {
             hasher.update([0u8]);
             hasher.update(repo.pins[&path].as_bytes());
         }
-        Ok(hasher)
+        Ok((hasher, target))
     }
 
-    fn target(&mut self, base: &Path, absolute: &Path) -> Result<Target> {
-        let repo = self.repo(base)?;
-        let resolved = match std::fs::canonicalize(absolute) {
-            Ok(resolved) => resolved,
-            Err(_) => {
-                // A link through a submodule that isn't checked out doesn't resolve, but its walk
-                // names where it goes: a path that exists (out again with `..`), or a path inside
-                // the submodule, which names the submodule.
-                let Some(lexical) = lexical_target(absolute) else {
-                    return Ok(Target::Unresolved);
-                };
-                match std::fs::canonicalize(&lexical) {
-                    Ok(resolved) => resolved,
-                    Err(_) => {
-                        let Ok(inside) = lexical.strip_prefix(&repo.root) else {
-                            return Ok(Target::Unresolved);
-                        };
-                        if let Some(submodule) = submodule_holding(repo, inside) {
-                            return Ok(Target::Submodule(submodule));
-                        }
-                        // A file a sparse checkout left off the disk: its content is read
-                        // from git, as a full checkout's would be from disk.
-                        let (root, inside) = (repo.root.clone(), inside.to_path_buf());
-                        if crate::tree::is_file(&root, &inside)? {
-                            return Ok(Target::File(inside));
-                        }
-                        return Ok(Target::Unresolved);
-                    }
-                }
-            }
+    /// Where the link at `absolute` resolves, and every path its walk went through. The walk
+    /// reads a left-out link from git, so it fails `Unreadable` when git can't give one.
+    fn resolve(&mut self, base: &Path, absolute: &Path) -> Result<(Target, Vec<PathBuf>)> {
+        let root = self.repo(base)?.root.clone();
+        let walked = walk(&root, absolute)?;
+        let through = walked
+            .as_ref()
+            .map(|(_, through)| through.clone())
+            .unwrap_or_default();
+        let target = match std::fs::canonicalize(absolute) {
+            Ok(resolved) => self.on_disk(base, &resolved)?,
+            // A link through a submodule that isn't checked out, or through what a sparse
+            // checkout left out, doesn't resolve on disk, but its walk names where it goes: a
+            // path that exists (out again with `..`), a path inside the submodule, which names
+            // the submodule, or a path git tracks.
+            Err(_) => match walked {
+                None => Target::Unresolved,
+                Some((lexical, _)) => match std::fs::canonicalize(&lexical) {
+                    Ok(resolved) => self.on_disk(base, &resolved)?,
+                    Err(_) => self.off_disk(base, &lexical)?,
+                },
+            },
         };
+        Ok((target, through))
+    }
+
+    /// What a resolved path on disk is.
+    fn on_disk(&mut self, base: &Path, resolved: &Path) -> Result<Target> {
+        let repo = self.repo(base)?;
         let Ok(inside) = resolved.strip_prefix(&repo.root) else {
             return Ok(Target::Outside);
         };
@@ -166,27 +164,61 @@ impl FileHasher {
         })
     }
 
+    /// What a walked path that isn't on disk is: in a submodule, or a file or directory a sparse
+    /// checkout left off the disk (read from git, as a full checkout's would be from disk).
+    fn off_disk(&mut self, base: &Path, lexical: &Path) -> Result<Target> {
+        let repo = self.repo(base)?;
+        let root = repo.root.clone();
+        let Ok(inside) = lexical.strip_prefix(&root) else {
+            return Ok(Target::Unresolved);
+        };
+        if let Some(submodule) = submodule_holding(repo, inside) {
+            return Ok(Target::Submodule(submodule));
+        }
+        let inside = inside.to_path_buf();
+        if crate::tree::is_file(&root, &inside)? {
+            return Ok(Target::File(inside));
+        }
+        if crate::tree::is_dir(&root, &inside)? {
+            return Ok(Target::Directory(inside));
+        }
+        Ok(Target::Unresolved)
+    }
+
+    /// What a link's target file digests to. Inside a git repository, as a job's input file
+    /// would: its blob ID, mode and the attributes that decide its checkout bytes
+    /// (`files/objects.rs`), the same whether it's on disk or a sparse checkout left it out, so
+    /// an eol or filter change moves the hash either way. Outside git, its bytes.
     fn content(&mut self, absolute: &Path) -> Result<Vec<u8>> {
         if let Some(digest) = self.links.content.get(absolute) {
             return Ok(digest.clone());
         }
         let root = self.links.repo.as_ref().map(|repo| repo.root.clone());
-        let left_out = root.as_ref().and_then(|root| {
-            let inside = absolute.strip_prefix(root).ok()?;
-            absolute
-                .symlink_metadata()
-                .is_err()
-                .then_some((root, inside))
+        let inside = root.as_ref().and_then(|root| {
+            Some((
+                root.clone(),
+                absolute.strip_prefix(root).ok()?.to_path_buf(),
+            ))
         });
-        let digest = match left_out {
-            // Left off the disk by a sparse checkout: the bytes git has for it.
-            Some((root, inside)) => {
-                let bytes = crate::tree::read(root, inside)?.with_context(|| {
-                    format!("`{}` is neither on disk nor in git", inside.display())
-                })?;
-                Sha256::digest(&bytes).to_vec()
+        let by_object = match &inside {
+            Some((root, inside)) => self
+                .object_digests(root, std::slice::from_ref(inside), false)?
+                .into_iter()
+                .next()
+                .map(|(_, digest)| digest),
+            None => None,
+        };
+        let digest = match by_object {
+            Some(digest) => digest,
+            // Outside git, or not a file git hashes (untracked and off the disk is gone).
+            None => {
+                if absolute.symlink_metadata().is_err()
+                    && let Some((_, inside)) = &inside
+                {
+                    anyhow::bail!("`{}` is neither on disk nor in git", inside.display());
+                }
+                content_digest(absolute)?
             }
-            None => content_digest(absolute)?,
         };
         self.links
             .content

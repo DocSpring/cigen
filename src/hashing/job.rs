@@ -46,7 +46,7 @@ pub struct JobHash {
     /// so it runs on every commit.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub always_runs: Option<String>,
-    /// The exact release each Node, Python or uv version resolved to (`22` → `22.12.0`;
+    /// The exact release each Node, Python, uv or Go version resolved to (`22` → `22.12.0`;
     /// `python:3.12` → `3.12.8`), which the planner hands the job. `cigen explain` names it in `also_hashed`.
     #[serde(skip)]
     pub node_releases: std::collections::BTreeMap<String, String>,
@@ -137,7 +137,7 @@ pub struct DerivedInputs {
 #[derive(Debug, Serialize)]
 pub struct DerivedPattern {
     pub pattern: String,
-    /// Why it's an input: `from a module` or `every package.json`
+    /// Why it's an input: `from a module`, `every package.json`, or listed by a step's compgen
     pub reason: &'static str,
     /// Files relative to the project root, sorted
     pub files: Vec<String>,

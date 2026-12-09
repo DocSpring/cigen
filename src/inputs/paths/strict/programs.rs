@@ -86,12 +86,26 @@ pub(super) fn check(
     match name {
         // GNU takes any unambiguous abbreviation of `--compress-program`.
         "sort" if texts().any(|text| text.starts_with("--co")) => Err((Why::SortRuns, at)),
+        // The file it names is seen, but not the `.sum` beside it, which the go command reads
+        // too (`-modfile=ci/go.mod` reads `ci/go.sum`). Go reads `--x` as `-x`.
+        "go" if texts().any(|text| {
+            let option = text.strip_prefix("--").or(text.strip_prefix('-'));
+            option.is_some_and(|option| option == "modfile" || option.starts_with("modfile="))
+        }) =>
+        {
+            Err((Why::GoModfile, at))
+        }
         // `find … -exec rm {} +` deletes what it finds, inside where it starts (#434).
         "find"
             if texts().any(|text| matches!(text, "-exec" | "-execdir" | "-ok" | "-okdir"))
                 && !deletes::confined_find(args) =>
         {
             Err((Why::FindRuns, at))
+        }
+        // `-delete` keeps to the same shape: from `/`, `..` or through a link it reaches past
+        // where `find` starts (#478 review round 2).
+        "find" if texts().any(|text| text == "-delete") && !deletes::confined_find(args) => {
+            Err((Why::FindDeletesUnconfined, at))
         }
         "run-parts" | "parallel" => Err((Why::ScriptList, at)),
         // `find … -print0 | xargs -0 rm` deletes only what a confined `find` printed (#434).

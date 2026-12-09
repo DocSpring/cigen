@@ -79,23 +79,8 @@ impl FileHasher {
     }
 }
 
-/// The error for a file `hash_file` can't find on disk: a link a sparse checkout left out is
-/// unreadable (its target may be left out too, and cigen follows links only on disk); anything
-/// else is simply gone.
-pub(super) fn off_disk(
-    base: &Path,
-    relative: &Path,
-    absolute: &Path,
-    error: std::io::Error,
-) -> anyhow::Error {
-    if crate::tree::is_link(base, relative).unwrap_or(false) {
-        return crate::tree::Unreadable::message(format!(
-            "`{}` is a symbolic link the sparse checkout left out, so cigen can't hash it: add it \
-             and what it points at to the sparse set (`git sparse-checkout add`)",
-            crate::pathspec::slash(relative)
-        ))
-        .into();
-    }
+/// The error for a file `hash_file` can't find on disk, in git either: it's gone.
+pub(super) fn off_disk(absolute: &Path, error: std::io::Error) -> anyhow::Error {
     anyhow::Error::new(error).context(format!(
         "Failed to read metadata for {}",
         absolute.display()

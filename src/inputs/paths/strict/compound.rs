@@ -63,8 +63,8 @@ impl Parser<'_> {
             return Err((Why::Function, at));
         }
         // A function named like a command cigen trusts (`cat() { xargs sh; }`, `xargs() { sh; }`)
-        // would run in its place.
-        if programs::trusted(&name.text) {
+        // would run in its place, and so would one named `find` before a `xargs rm` (#478).
+        if programs::trusted(&name.text) || name.text == "find" {
             return Err((Why::FunctionNamedTrusted, at));
         }
         self.index += 1;
@@ -194,7 +194,11 @@ impl Parser<'_> {
                 let Some(Kind::Word(pattern)) = self.peek().cloned() else {
                     return Err((Why::CasePattern, self.at()));
                 };
-                check_words(&[pattern], &[], at, &|text| self.rules.rooted(text))?;
+                check_words(std::slice::from_ref(&pattern), &[], at, &|text| {
+                    self.rules.rooted(text)
+                })?;
+                // bash runs a pattern's substitutions to expand it (`$(sh $S))`, #499).
+                self.record_substituted(std::iter::once(&pattern), at)?;
                 self.index += 1;
                 if self.peek() != Some(&Kind::Op("|")) {
                     break;

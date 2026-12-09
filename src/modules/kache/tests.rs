@@ -46,7 +46,7 @@ fn github_pins_the_action_and_the_version_and_saves_only_on_the_save_branch() {
     assert_eq!(
         setup.with["save-cache"],
         Value::from(format!(
-            "${{{{ github.ref == 'refs/heads/main' && {TRUSTED} }}}}"
+            "${{{{ (github.event_name == 'schedule' || github.ref == format('refs/heads/{{0}}', github.event.repository.default_branch)) && {TRUSTED} }}}}"
         ))
     );
     assert_eq!(setup.with["cache-key-prefix"], Value::from("kache-test"));

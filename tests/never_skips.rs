@@ -114,8 +114,9 @@ fn validate_names_every_job_that_can_never_skip() {
         warning("tagged")
     );
     assert!(
-        warning("moves").contains("a step uses a directory cigen can't place")
-            && warning("moves").contains("To fix: change into a literal directory"),
+        // The word and its line, and what to change, as `generate` says (#430).
+        warning("moves").contains("which cigen can't place")
+            && warning("moves").contains("Write each directory as"),
         "{}",
         warning("moves")
     );

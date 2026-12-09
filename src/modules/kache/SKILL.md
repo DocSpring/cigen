@@ -19,8 +19,9 @@ jobs:
 ```
 
 - It needs the `rust` module before it; listing it alone, or before `rust`, is an error.
-- Only `save_branch` (default `main`) saves the store. Other branches read `main`'s, so a pull request starts warm but
-  never writes what `main` restores.
+- Only `save_branch` saves the store: unset, the repository's default branch on GitHub and `main` on CircleCI (set it
+  there if your default branch is another). Other branches read its store, so a pull request starts warm but never
+  writes what `save_branch` restores.
 - Leave `version` unset unless you need a particular kache release: the module pins one.
 - Don't add kache-action, `RUSTC_WRAPPER` or sccache steps beside it.
 - Don't add `.kache.toml` to `inputs`: the module adds it.

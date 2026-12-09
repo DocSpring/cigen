@@ -23,33 +23,47 @@ impl FileHasher {
             .expect("target() loaded the repository")
             .root
             .clone();
+        // First every file the directory reaches, following directory links, and the files
+        // that file links lead to; then their contents in one batch (`digest_together`), a few
+        // git processes however many directories the links join; then each file's digest.
         let mut visited = BTreeSet::from([dir.to_path_buf()]);
         let mut pending = vec![dir.to_path_buf()];
-        let mut files = BTreeMap::new();
+        let mut reached: BTreeMap<PathBuf, bool> = BTreeMap::new();
+        let mut contents = Vec::new();
         while let Some(next) = pending.pop() {
             for file in self.tracked_under(&next) {
-                if files.contains_key(&file) {
+                if reached.contains_key(&file) {
                     continue;
                 }
-                let absolute = root.join(&file);
-                let is_link = std::fs::symlink_metadata(&absolute)
-                    .map(|metadata| metadata.file_type().is_symlink())
-                    .unwrap_or(false);
-                let digest = if is_link {
-                    if let Target::Directory(target) = self.target(&root, &absolute)?
-                        && visited.insert(target.clone())
-                    {
-                        pending.push(target);
+                // On disk, or a link a sparse checkout left out.
+                let is_link = crate::tree::is_link(&root, &file)?;
+                if is_link {
+                    match self.resolve(&root, &root.join(&file))?.0 {
+                        Target::Directory(target) if visited.insert(target.clone()) => {
+                            pending.push(target);
+                        }
+                        Target::File(target) => contents.push(target),
+                        _ => {}
                     }
-                    self.link_digest(&root, &absolute)?.finalize().to_vec()
-                } else if let Some(digest) = submodule_digest(&root, &file, &absolute)? {
-                    // A submodule under the directory counts by its pin, as a listed one does.
-                    digest
                 } else {
-                    self.content(&absolute)?
-                };
-                files.insert(file, digest);
+                    contents.push(file.clone());
+                }
+                reached.insert(file, is_link);
             }
+        }
+        self.digest_together(&root, &contents)?;
+        let mut files = BTreeMap::new();
+        for (file, is_link) in reached {
+            let absolute = root.join(&file);
+            let digest = if is_link {
+                self.link_digest(&root, &absolute)?.0.finalize().to_vec()
+            } else if let Some(digest) = submodule_digest(&root, &file, &absolute)? {
+                // A submodule under the directory counts by its pin, as a listed one does.
+                digest
+            } else {
+                self.content(&absolute)?
+            };
+            files.insert(file, digest);
         }
         let mut hasher = Sha256::new();
         for (file, digest) in &files {
@@ -60,6 +74,20 @@ impl FileHasher {
         let digest = hasher.finalize().to_vec();
         self.links.reached.insert(dir.to_path_buf(), digest.clone());
         Ok(digest)
+    }
+
+    /// Digests the regular files among `files` (relative to the repository at `root`) by object
+    /// ID in one batch, a few git processes for them all, and keeps each for [`Self::content`].
+    fn digest_together(&mut self, root: &Path, files: &[PathBuf]) -> Result<()> {
+        let wanted: Vec<PathBuf> = files
+            .iter()
+            .filter(|file| !self.links.content.contains_key(&root.join(file)))
+            .cloned()
+            .collect();
+        for (file, digest) in self.object_digests(root, &wanted, false)? {
+            self.links.content.insert(root.join(file), digest);
+        }
+        Ok(())
     }
 
     /// Tracked files under `dir` (relative to the repository; empty for the root).
