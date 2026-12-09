@@ -75,7 +75,8 @@ cases, and checks that a rule saying cigen `generates` its fix is quiet on every
 with `cargo test --test analyze_rules`.
 
 A change to the JSON report's shape changes `tests/golden/analyze_report.json`: refresh it with
-`CIGEN_UPDATE_GOLDEN=1 cargo test --test analyze_command`, and bump `analyze::SCHEMA` if an agent would notice.
+`CIGEN_UPDATE_GOLDEN=1 cargo test --test analyze_command`, and bump `analyze::SCHEMA` when a field changes or goes
+away; a new optional field doesn't bump it.
 
 ## Review checklist
 
