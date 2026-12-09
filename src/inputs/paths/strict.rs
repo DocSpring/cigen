@@ -40,6 +40,7 @@ use super::moves::{
 };
 use lex::{Kind, Token};
 
+pub(in crate::inputs) use env_files::mentions as mentions_env_file;
 pub(crate) use hints::refusal_hint;
 pub(in crate::inputs) use lex::numbers_replaced;
 pub(in crate::inputs) use restored::restored_prefix;
@@ -58,6 +59,10 @@ pub(in crate::inputs) struct Carried {
     /// The globs a `compgen -G` in the step lists, top-level or in a substitution: the step
     /// walk takes them as the step's inputs (`steps::text`).
     pub listed: Vec<String>,
+    /// A file an earlier step named mentions `$GITHUB_PATH`, `$GITHUB_ENV` or `$BASH_ENV`: a
+    /// script it ran may have changed later steps' `PATH` or environment where cigen can't read
+    /// it, so every later step reads as after an unseen write (#523).
+    pub env_file: bool,
 }
 
 /// Whether setting the variable `name` may change what a later command runs or where it looks:
@@ -178,7 +183,8 @@ fn read(
         restored: &outside.restored,
         outside: Vec::new(),
         listed: Vec::new(),
-        unseen_write: outside.unnamed.then_some(Why::AfterUnnamedStep),
+        unseen_write: (outside.unnamed.then_some(Why::AfterUnnamedStep))
+            .or(outside.env_file.then_some(Why::AfterScriptEnv)),
         unnamed_write: false,
         functions: Vec::new(),
         path_values: Vec::new(),
