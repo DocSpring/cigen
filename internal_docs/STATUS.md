@@ -782,9 +782,10 @@ What the code does today, checked against the code in December 2026. Where cigen
     under it and from `pnpm-workspace.yaml` in and above it, and followed into each local package's own `package.json`.
     A path through a symbolic link git tracks is read where the link leads, and each link on the way is an input
     (`manifest/links.rs`, #445), hashed with everything it reaches: with `web/vendor -> ../packages`, a change to any
-    package there reruns the job. A link that leaves the project, is absolute, dangles or loops makes the path one
-    cigen can't hash, so the job runs; that includes a link that leaves a project below the repository root but stays
-    in the repository, which could be followed and isn't.
+    package there reruns the job. A link a sparse checkout left out is read from git (`tree::link_text`), so a local
+    package through it is followed as in a full checkout (`tests/module_node_sparse_links.rs`). A link that leaves the
+    project, is absolute, dangles or loops makes the path one cigen can't hash, so the job runs; that includes a link
+    that leaves a project below the repository root but stays in the repository, which could be followed and isn't.
     Yarn's percent-encoded `patch:` sources and paths are decoded. Manifests the install reads (in and above `path`,
     workspace members, followed local packages) are strict: a path outside the project or invalid JSON fails
     generation (a path that leaves it through a symbolic link warns and runs the job instead). Other manifests under
@@ -2564,10 +2565,13 @@ What the code does today, checked against the code in December 2026. Where cigen
     so a new runner image that changes them doesn't rerun the job. Set `CGO_ENABLED: "0"` where the project doesn't
     need cgo, or run the job in a container `image`, whose digest the hash covers.
 61. **A sparse planner can't load a linked `.cigen`.** With `planner: { checkout: sparse }`, a `.cigen` that links
-    outside the checkout doesn't load, so every job runs. A local action's folder and a step's script through a link
-    to a left-out folder are read from git (`hashing::resolve_path`, from `inputs/named/action/reach.rs` and
-    `inputs/real_path.rs`), and a path through such a link that a reader names as written is `Unreadable`
-    (`tree/through.rs`), so the job runs rather than skip without the file.
+    outside the checkout doesn't load, so every job runs. A local action's folder and a step's script through a link to
+    a left-out folder are read from git (`hashing::resolve_path`, from `inputs/named/action/reach.rs` and
+    `inputs/real_path.rs`), as are a local action through a link to its folder (`uses: ./acts/check`,
+    `acts -> .github/actions`, resolved by `real_path` in `inputs/named.rs`) and a step's script through a link to a
+    left-out submodule, which counts its pin (`real_path::tracked`; `tests/sparse_link_shapes.rs`), and a path through
+    such a link that a reader names as written is `Unreadable` (`tree/through.rs`), so the job runs rather than skip
+    without the file.
 
 ## Next
 

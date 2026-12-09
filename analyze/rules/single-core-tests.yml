@@ -1,0 +1,40 @@
+id: single-core-tests
+version: 1
+title: Let tests and builds use every core
+category: speed
+providers: [github]
+cigen: recommends
+impact: medium
+detection: static
+confidence: low
+assurance: same
+scope: step
+# Fires on a `run:` step whose command forces one worker with a flag: jest's `--runInBand` or `--maxWorkers=1`,
+# vitest's `--no-file-parallelism`, `--workers=1` (Playwright), cargo's `--test-threads=1`, `-j1` or `--jobs=1` for
+# make and cargo, pytest's `-n 0` or `-p no:xdist`, and go test's `-p 1` or `-parallel 1`. A default that runs one
+# worker (pytest without `-n`, make without `-j`) stays quiet: too many suites run serially on purpose to guess.
+when: step.run != ""
+fires: >-
+  step.run.matches("--runInBand\\b|--max-?[wW]orkers[= ]1\\b|--workers[= ]1\\b|--no-file-parallelism\\b|--test-threads[= ]1\\b|\\b(make|cargo)\\b[^\\n]*\\s(-j\\s*1|--jobs[= ]1)\\b|\\bpytest\\b[^\\n]*\\s(-n\\s*[01]\\b|-p\\s*no:xdist\\b)|\\bgo test\\b[^\\n]*\\s-(p|parallel)[= ]1\\b")
+evidence:
+  at: [run]
+  text: this step's command runs its tests or build on one worker (`--runInBand`, `--maxWorkers=1`, `-j1`)
+why: >
+  GitHub's standard Linux and Windows runners have 4 CPUs for public repositories and 2 for private ones, macOS runners
+  3 (M1) or 4 (Intel), and larger runners more. A test or build command told to use one worker leaves the rest idle, so
+  the step takes as long as running every test in turn. Some suites run one at a time on purpose: tests that share a
+  database, a port or a file, or that depend on their order. cigen can't tell which from the workflow, so it suggests
+  the change and says what to check.
+fix:
+  prompt: >
+    The step named in `evidence` forces its tests or build onto one worker. Find out why: look for a comment, a commit
+    or an issue that explains the flag, and for tests that share a database, a port, a file or global state. If none
+    does, let the tool use the runner's cores (jest `--maxWorkers=100%`, Playwright `--workers=100%`, `make
+    -j"$(nproc)"`, pytest `-n auto` with pytest-xdist, cargo without `--test-threads=1`), then compare the job's run
+    time over three runs before and after on the same runner. If the suite needs one worker, leave it and say why in a
+    comment beside the flag.
+credit:
+  - name: Daniel Lockyer
+    url: https://x.com/DanielLockyer/status/2122715245927973261
+references:
+  - https://docs.github.com/en/actions/reference/runners/github-hosted-runners

@@ -191,6 +191,10 @@ impl<'a> Named<'a> {
                 }
             },
         };
+        // Through a link inside the project (`acts/check`, `acts -> .github/actions`), the
+        // directory it leads to: named the same in a full checkout and a sparse one, which may
+        // have left the link out of the disk.
+        let relative = super::real_path(self.root, &relative).unwrap_or(relative);
         // An action in a submodule counts by its pin, checked out or not.
         if let Some(submodule) = self.submodule_holding(&relative) {
             self.files.insert(submodule.clone());

@@ -35,3 +35,14 @@ pub(crate) fn real_path(root: &Path, relative: &str) -> Option<String> {
         .collect();
     Some(parts?.join("/"))
 }
+
+/// Whether `target` (relative to `root`) is something git tracks there: a file or directory,
+/// or a submodule or a path inside one, which counts by its pin even when it isn't checked out
+/// (a sparse checkout's left-out submodule has no directory, so `tree::exists` says no).
+pub(crate) fn tracked(root: &Path, target: &Path) -> bool {
+    if crate::tree::exists(root, target).unwrap_or(false) {
+        return true;
+    }
+    crate::pathspec::submodule_pins(root)
+        .is_ok_and(|pins| pins.keys().any(|submodule| target.starts_with(submodule)))
+}
