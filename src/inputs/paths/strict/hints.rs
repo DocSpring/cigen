@@ -62,6 +62,12 @@ impl Why {
                  runs in the job's `inputs` (cigen hashes only the script's text): cigen can't tell what a program \
                  runs from what it brings in, as in `bash ci/step.sh`."
             }
+            Why::AfterHooksInstalled => {
+                "Run the git command before the hooks are installed, or after an install that runs no scripts \
+                 (`npm ci --ignore-scripts`), or skip them with `git commit --no-verify` where the hooks don't matter, or put \
+                 the hook files in the job's `inputs` and move both into a script file the step names, as in \
+                 `bash ci/step.sh`."
+            }
             Why::AfterScriptEnv => {
                 "Move the `$GITHUB_PATH` or `$GITHUB_ENV` line out of the script into the step, where cigen reads \
                  it, and keep what it adds outside the project, or run the commands that need it from the same \

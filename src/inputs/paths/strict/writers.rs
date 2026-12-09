@@ -10,6 +10,7 @@
 //! refused, as after a write ([`super::written`]).
 
 pub(super) mod downloads;
+mod links;
 mod options;
 
 use super::inline::{Inline, inline};
@@ -115,9 +116,28 @@ impl Parser<'_> {
         let copies = WRITERS.contains(&name)
             || COMPRESSORS.contains(&name)
             || matches!(name, "tar" | "bsdtar" | "gtar");
-        let outside = super::carried::targets::paths(name, args)
-            .into_iter()
-            .any(|(word, text)| self.outside_write(word, self.named(word, text).as_deref(), None));
+        let paths = super::carried::targets::paths(name, args);
+        // A symbolic link's text is read where the link lives (#551).
+        let texts: Vec<String> = args.iter().map(|word| word.text.clone()).collect();
+        let links = (name == "ln").then(|| links::placed(&texts)).flatten();
+        self.links.extend(links.iter().flatten().cloned());
+        if name == "ln" {
+            self.made.extend(links::made(&texts));
+        }
+        let outside = match &links {
+            // Each read with the operand it comes from: one that expands names nothing.
+            Some(placed) => placed.iter().any(|text| {
+                let word = (paths.iter().rev())
+                    .find(|(_, operand)| text.ends_with(operand.trim_matches(['"', '\''])))
+                    .or(paths.first());
+                word.is_some_and(|(word, _)| {
+                    self.outside_write(word, self.named(word, text).as_deref(), None)
+                })
+            }),
+            None => (paths.into_iter()).any(|(word, text)| {
+                self.outside_write(word, self.named(word, text).as_deref(), None)
+            }),
+        };
         if copies && outside {
             return Err((Why::SystemSettings, at));
         }

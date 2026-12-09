@@ -28,6 +28,7 @@
 
 mod canonical;
 mod commands;
+pub mod compiled_in;
 pub mod families;
 mod images;
 mod named;
@@ -35,6 +36,7 @@ pub mod narrow;
 mod packages;
 mod paths;
 mod real_path;
+mod shared_pins;
 use real_path::real_path;
 mod steps;
 mod unplaced;
@@ -173,6 +175,7 @@ pub fn derive(config: &CigenConfig, job_id: &str, project_root: &Path) -> Result
         .collect();
     let mut walk = steps::Walk::new(Some(project_root)).with_submodules(submodules.clone());
     walk.uploads = steps::needed_uploads(config, job_id);
+    walk.modules_ran(&modules.runs);
     walk.job(config, job, &commands)?;
     // Local actions, and what can't be hashed in them (`named`).
     let named = named_in_steps(config, job, &commands, project_root, submodules)?;
@@ -219,12 +222,18 @@ pub fn derive(config: &CigenConfig, job_id: &str, project_root: &Path) -> Result
                 .push(("package.json:packageManager".to_string(), manager));
         }
     }
-    derived.config.sort();
     for pin in TOOLCHAIN_PINS.iter().chain(LOCKFILES) {
+        // A narrowed job leaves out other families' toolchains from a file that pins any tool (#555).
+        if derived.narrowing.narrowed && families::SHARED_PINS.contains(pin) {
+            let part = shared_pins::part(project_root, pin, &derived.narrowing, &texts)?;
+            derived.config.extend(part);
+            continue;
+        }
         if derived.narrowing.hashes(pin) && crate::tree::is_file(project_root, Path::new(pin))? {
             files.insert((*pin).to_string());
         }
     }
+    derived.config.sort();
     derived.files = files.into_iter().collect();
     Ok(derived)
 }
