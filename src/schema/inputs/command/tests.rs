@@ -72,6 +72,20 @@ fn each_refused_form_is_an_error() {
         "[{ command: date, name: github_x }]",
         "can't start with `GITHUB_`",
     );
+    // The names GitHub's runner won't set through `$GITHUB_ENV`.
+    refused(
+        "[{ command: date, name: RUNNER_TEMP }]",
+        "can't start with `RUNNER_`",
+    );
+    refused(
+        "[{ command: date, name: NODE_OPTIONS }]",
+        "can't be `NODE_OPTIONS`",
+    );
+    refused(
+        "[{ command: date, name: node_options }]",
+        "can't be `NODE_OPTIONS`",
+    );
+    refused("[{ command: date, name: CI }]", "can't be `CI`");
     refused(
         "[{ command: date, shell: sh }]",
         "isn't a key of a command input",

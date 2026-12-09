@@ -553,17 +553,22 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
   command that can't start, or a named output that isn't UTF-8 without NUL hashes a value used once, with a warning.
   `config/command_inputs.rs` refuses a duplicate `name`, a `name` the job's `env:` sets, and a job on a Windows runner
   (GitHub's platforms or a CircleCI Windows executor); the entry refuses an empty command, `${{`, a CircleCI
-  `<< pipeline.*|parameters.*|matrix.* >>`, a bad or `CIGEN_`/ `GITHUB_` name and unknown keys. The plan hands each job
-  what its closure's commands printed (`command_outputs_<job>` on GitHub, `.command-outputs/<job>.json` to
-  `CIGEN_COMMAND_OUTPUTS` in the CircleCI continuation), as digest, length, the output only for a named input, or the
-  plan's failure; the job hashes that without running the command (`JobDefinition.command_inputs`,
-  `Planning::hashes_commands`). `cigen hash --export-env github|bash` (`JobDefinition.command_env`) writes each named
-  output less one trailing newline, empty on failure, to `$GITHUB_ENV` or `$BASH_ENV`; a job with no skip flow gets no
-  variable. `explain` and the plan's step summary show the exit, digest, length and time, never the output. Replay never
-  runs one: `Source::AsOf` gives a value used once unless `--assume-fixed-commands`; `Source::Fixed` (and
-  `--no-resolve`, validate, unclaimed) a fixed value. `CIGEN_COMMAND_OUTPUTS_FILE` stands in for running them.
-  `cigen validate` warns (`command_reads_job_env`, `config/command_inputs/env.rs`, textual `$NAME`/ `${NAME}`) when a
-  planned job's command names a variable only its `env:`, `github:` `env:` or `circleci:` `environment:` sets.
+  `<< pipeline.*|parameters.*|matrix.* >>`, a bad or `CIGEN_`/`GITHUB_`/`RUNNER_` name, `NODE_OPTIONS` or `CI` (GitHub's
+  runner won't set them), and unknown keys. The plan hands each job what its closure's commands printed
+  (`command_outputs_<job>` on GitHub, `.command-outputs/<job>.json` to `CIGEN_COMMAND_OUTPUTS` in the CircleCI
+  continuation), as digest, length, the output only for a named input, or the plan's failure; the job hashes that
+  without running the command (`JobDefinition.command_inputs`, `Planning::hashes_commands`).
+  `cigen hash --export-env github|bash` (`JobDefinition.command_env`) writes each named output less one trailing
+  newline, empty on failure, to `$GITHUB_ENV` or `$BASH_ENV`; a job with no skip flow gets no variable. `explain` and
+  the plan's step summary show the exit, digest, length and time, never the output; a named output still shows in the
+  job's log (the hash step's env header with `CIGEN_COMMAND_OUTPUTS`, and every later step's), in
+  `$GITHUB_ENV`/`$BASH_ENV` and in CircleCI's continuation `environment`, escaped there as `\<<`
+  (`plan_circleci/channels.rs`). Replay never runs one: `Source::AsOf` gives a value used once unless
+  `--assume-fixed-commands`; `Source::Fixed` (and `--no-resolve`, validate, unclaimed) a fixed value.
+  `CIGEN_COMMAND_OUTPUTS_FILE` stands in for running them. `orchestrator/command_env.rs` refuses a `name:` on a job with
+  no skip flow on a provider (no hash step sets it), in `generate` and `validate`. `cigen validate` warns
+  (`command_reads_job_env`, `config/command_inputs/env.rs`, textual `$NAME`/ `${NAME}`) when a planned job's command
+  names a variable only its `env:`, `github:` `env:` or `circleci:` `environment:` sets.
 - **Pinned actions** (#32 part 1, `src/actions/`): every action cigen writes (the checkout, the skip cache's restore and
   save, the planner's lookup and the gate's save, the `cigen-bin` download, and the modules' setup-node, pnpm,
   setup-ruby, rust-cache, kache and `actions/cache` steps) comes from one table, `src/actions/action.yml`, a composite

@@ -1,7 +1,8 @@
 //! Running one command input: `bash --noprofile --norc -eo pipefail -c '<command>'` from the
 //! project's root, stdin closed, stderr passed through to the log, stdout captured up to
-//! [`MAX_OUTPUT`]. A timeout kills the command's whole process group, so a command that started
-//! others (`gh`, a pipeline) leaves nothing behind.
+//! [`MAX_OUTPUT`]. A timeout kills the command's whole process group, so what a command starts
+//! (`gh`, a pipeline, a background child) is killed with it. A child that leaves the group (it
+//! calls `setsid`, or a daemon that detaches) survives; cigen stops waiting for it all the same.
 
 use std::io::Read;
 use std::path::Path;

@@ -820,7 +820,8 @@ prints, so a new output reruns the job, and the same output skips it.
 - Only Linux and macOS runners: a command input on a job that runs on Windows is an error.
 - `cigen explain` and `cigen hash` run each command locally, as CI would on the same machine and day. The plan's step
   summary lists each command it ran, with its exit status, its output's SHA-256 and length, and how long it took, never
-  the output.
+  the output. A named output is still visible: it travels as text to the job, whose log shows it in the environment
+  of the hash step and the steps after it ([inputs](/docs/inputs/#command-inputs)).
 - [`cigen replay`](/docs/replay/) never runs a command, and can't know what one printed at a past commit: by default a
   job with a command input runs on every replayed commit, and `--assume-fixed-commands` treats the output as never
   changing.

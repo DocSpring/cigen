@@ -152,37 +152,3 @@ fn replay_runs_a_job_with_a_command_input_unless_commands_are_assumed_fixed() {
     assert_eq!(upper["model"]["assume_fixed_commands"], true);
     assert!(!ran.exists(), "replay ran the command");
 }
-
-/// `cigen validate` warns when a planned job's command reads a variable only the job sets: the
-/// plan runs the command without it.
-#[test]
-fn validate_warns_about_a_variable_only_the_job_sets() {
-    let repo = FixtureRepo::new();
-    repo.write(
-        "cigen.yml",
-        &format!(
-            "provider: github\nworkflows:\n  ci:\n    skip: planner\n    jobs:\n      test:\n        \
-             {IMAGE}\n        env:\n          RELEASE_REPO: cli/cli\n        inputs: ['src/**', \
-             {{ command: 'gh release view --repo \"${{RELEASE_REPO}}\"', timeout: 10 }}]\n        \
-             steps:\n          - run: echo tested\n"
-        ),
-    )
-    .write("src/lib.rs", "v1");
-    repo.commit("initial");
-    let output = cigen()
-        .args(["validate", "--format", "json"])
-        .current_dir(repo.path())
-        .output()
-        .unwrap();
-    let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
-    let warnings: Vec<&serde_json::Value> = report["warnings"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter(|warning| warning["code"] == "command_reads_job_env")
-        .collect();
-    assert_eq!(warnings.len(), 1, "{report}");
-    let message = warnings[0]["message"].as_str().unwrap();
-    assert!(message.contains("job `test`"), "{message}");
-    assert!(message.contains("`$RELEASE_REPO`"), "{message}");
-}

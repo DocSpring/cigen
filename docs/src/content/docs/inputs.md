@@ -264,8 +264,9 @@ workflows:
   doesn't get it, and an output an environment variable can't hold (not UTF-8, or a NUL byte) counts as a failure. A
   named output may be at most 64 KiB, since it travels to the job through the plan's job outputs, which GitHub caps
   (1 MB each, and in total per job); an unnamed one hands on only its digest, so it may print up to 1 MiB.
-- `timeout` is whole seconds from 1 to 60 (default 5). When it runs out, the command's process group is killed. The same
-  command with two timeouts is two inputs: each runs on its own, so one that times out doesn't change the other.
+- `timeout` is whole seconds from 1 to 60 (default 5). When it runs out, the command's process group is killed (a child
+  that left the group, with `setsid`, survives). The same command with two timeouts is two inputs: each runs on its own,
+  so one that times out doesn't change the other.
 - Editing the command, its `name` or its `timeout` reruns the jobs that list it. Only those jobs: a command input
   changes no other job's hash, except through `needs`, like any input.
 - **A command that fails makes the job run, never skip.** A non-zero exit, no output at all, a timeout, more than 1 MiB
@@ -275,14 +276,22 @@ workflows:
   cigen.
 - Where it runs and what it costs: see [command inputs](/docs/skipping/#command-inputs) on the skipping page.
 - `cigen explain` lists each command under the inputs it hashed, with its exit status, its output's SHA-256 and length,
-  and how long it took. It never prints the output, which may hold something an API returned. `cigen explain` and
-  `cigen hash` run the command on your machine, network calls included, so they agree with CI on the same day.
+  and how long it took. Neither it nor the plan's step summary prints the output, which may hold something an API
+  returned. `cigen explain` and `cigen hash` run the command on your machine, network calls included, so they agree
+  with CI on the same day.
+- **A named output isn't secret.** It's handed to the job as text, so it shows wherever CI shows a job's environment:
+  in the log's environment header of the hash step (the plan's `command_outputs_<job>` output) and of every step after
+  it, in `$GITHUB_ENV` or `$BASH_ENV`, and in the job's `environment` in CircleCI's continuation config. Don't name a
+  command that prints a token. An unnamed output leaves the plan only as its SHA-256 and length; the command's stderr
+  goes to the log either way.
 
 **Errors** (each names the job or the group): an empty `command`; `${{ … }}` or a CircleCI `<< pipeline.* >>` or
 `<< parameters.* >>` value in it (cigen runs the text itself, so the provider never fills them in: read the value from
 an environment variable instead); a `timeout` outside 1 to 60; a `name` that isn't an environment variable's name or
-starts with `CIGEN_` or `GITHUB_`; two command inputs of one job with the same `name`, or a `name` the job's own `env:`
-sets; any other key; and a command input on a job that runs on Windows, which `cigen validate` names:
+starts with `CIGEN_`, `GITHUB_` or `RUNNER_`, or is `NODE_OPTIONS` or `CI` (GitHub's runner won't set those through
+`$GITHUB_ENV`); a `name` on a job that always runs (no skip flow, so no hash step to set it); two command inputs of one
+job with the same `name`, or a `name` the job's own `env:` sets; any other key; and a command input on a job that runs
+on Windows, which `cigen validate` names:
 
 ```yaml
 # cigen.yml

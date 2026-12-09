@@ -83,3 +83,35 @@ fn the_job_hashes_and_uses_what_the_setup_job_ran() {
     );
     assert_eq!(std::fs::read_to_string(&seen).unwrap(), "moved");
 }
+
+/// An output holding a CircleCI pipeline value (`<< pipeline.id >>`) reaches the job as written:
+/// the continuation config escapes it (`\<<`), so CircleCI neither fills it in nor refuses the
+/// config.
+#[test]
+fn an_output_with_a_pipeline_value_reaches_the_job_as_written() {
+    let dir = tempfile::Builder::new()
+        .prefix("cigen-command-inputs-")
+        .tempdir_in("/tmp")
+        .unwrap();
+    let (plan_value, job_value, seen) = (
+        dir.path().join("plan"),
+        dir.path().join("job"),
+        dir.path().join("seen"),
+    );
+    std::fs::write(&plan_value, "<< pipeline.id >> and \\<< x\n").unwrap();
+    std::fs::write(&job_value, "the job's own run\n").unwrap();
+    let repo = fixture(&job_value, &seen);
+    let mut sim = Simulator::new(repo.path()).expect("start mockci");
+    sim.runner_env("CIGEN_RELEASE_URL", &support::release::release_url())
+        .runner_env("CIGEN_IMAGE_DIGESTS", &support::image_digests_url())
+        .runner_env("VALUE_FILE", &plan_value.display().to_string());
+    let sha = repo.commit("initial");
+    let report = run_green(&mut sim, &sha);
+    assert!(report.ran("test"), "{report}");
+    assert_eq!(
+        std::fs::read_to_string(&seen).unwrap(),
+        "<< pipeline.id >> and \\<< x"
+    );
+    let report = run_green(&mut sim, &sha);
+    assert!(!report.ran("test"), "the same output: skip\n{report}");
+}

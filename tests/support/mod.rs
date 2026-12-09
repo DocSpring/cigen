@@ -113,8 +113,6 @@ pub fn image_digests_url() -> String {
     )
 }
 
-/// The stand-in for every server an action's tag or branch resolves on, as a `file://` URL:
-/// one fixed commit for every ref, so a test's actions never move unless it writes its own.
 /// The stand-in for running command inputs, as a `file://` URL: one fixed output for every
 /// command, so a fixture's commands (`gh`, `date`) never run in a test.
 pub fn command_outputs_url() -> String {
@@ -126,6 +124,8 @@ pub fn command_outputs_url() -> String {
     )
 }
 
+/// The stand-in for every server an action's tag or branch resolves on, as a `file://` URL:
+/// one fixed commit for every ref, so a test's actions never move unless it writes its own.
 pub fn action_refs_url() -> String {
     format!(
         "file://{}",

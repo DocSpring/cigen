@@ -63,10 +63,19 @@ pub(crate) fn apply(root: &mut Value, handed: &Handed) {
             .or_insert_with(|| Value::Mapping(Mapping::new()));
         if let Value::Mapping(environment) = environment {
             for (variable, json) in variables {
-                environment.insert((*variable).into(), Value::String(json.clone()));
+                environment.insert((*variable).into(), Value::String(escaped(json)));
             }
         }
     }
+}
+
+/// `text` with each `<<` escaped as `\<<`, as CircleCI documents: the continuation config is
+/// compiled like any other, so a command's output holding `<< pipeline.id >>` would otherwise be
+/// filled in, or refused as a value CircleCI doesn't know. CircleCI drops the backslash, so the
+/// job gets the text as the plan handed it. A `\<<` already there gets its own escape, and so
+/// stays `\<<`.
+fn escaped(text: &str) -> String {
+    text.replace("<<", "\\<<")
 }
 
 #[cfg(test)]
@@ -106,6 +115,14 @@ mod tests {
         );
         assert!(root["jobs"]["build/lint"]["environment"]["CIGEN_COMMAND_OUTPUTS"].is_null());
         assert!(root["jobs"]["docs"].get("environment").is_none());
+    }
+
+    #[test]
+    fn a_pipeline_value_in_an_output_is_escaped() {
+        assert_eq!(
+            super::escaped(r#"{"v":"<< pipeline.id >> \\<< x"}"#),
+            r#"{"v":"\<< pipeline.id >> \\\<< x"}"#
+        );
     }
 
     #[test]

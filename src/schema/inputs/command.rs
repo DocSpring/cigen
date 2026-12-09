@@ -24,9 +24,9 @@ pub struct CommandInput {
     /// never fills them in.
     pub command: String,
     /// The environment variable the job's steps get the hashed output in, with one trailing
-    /// newline removed, so the build uses the value its hash covers. Not `CIGEN_*` or
-    /// `GITHUB_*`, and unique in the job. The output may then be at most 64 KiB: it travels
-    /// through the plan's job outputs.
+    /// newline removed, so the build uses the value its hash covers. Not `CIGEN_*`, `GITHUB_*`,
+    /// `RUNNER_*`, `NODE_OPTIONS` or `CI`, and unique in the job. The output may then be at most
+    /// 64 KiB: it travels through the plan's job outputs. Only a job that can skip gets it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(with = "String")]
     pub name: Option<String>,
@@ -172,17 +172,36 @@ fn check_name(name: &str) -> Result<(), String> {
         ));
     }
     let upper = name.to_ascii_uppercase();
-    if let Some(prefix) = ["CIGEN_", "GITHUB_"]
+    if let Some(prefix) = ["CIGEN_", "GITHUB_", "RUNNER_"]
         .into_iter()
         .find(|prefix| upper.starts_with(prefix))
     {
         return Err(format!(
-            "a command input's `name` can't start with `{prefix}` (`{name}`): cigen and GitHub \
-             set those variables themselves. Pick another name"
+            "a command input's `name` can't start with `{prefix}` (`{name}`): cigen and the CI \
+             runner set those variables themselves, and GitHub won't let `$GITHUB_ENV` overwrite \
+             `GITHUB_*` or `RUNNER_*`. Pick another name"
+        ));
+    }
+    if let Some(blocked) = BLOCKED_NAMES.iter().find(|blocked| **blocked == upper) {
+        return Err(format!(
+            "a command input's `name` can't be `{blocked}` (`{name}`): GitHub's runner won't \
+             set it through `$GITHUB_ENV`, so the job's steps would never get it. Pick another \
+             name"
         ));
     }
     Ok(())
 }
+
+/// Names the job's hash step can't hand its steps through `$GITHUB_ENV`, besides the `GITHUB_*`
+/// and `RUNNER_*` prefixes, compared ignoring case:
+///
+/// - `NODE_OPTIONS`: the runner drops it (`_setEnvBlockList` in `SetEnvFileCommand`,
+///   actions/runner `src/Runner.Worker/FileCommandManager.cs`), and GitHub's workflow-commands
+///   docs say "`GITHUB_ENV` cannot be used to set the `NODE_OPTIONS` environment variable".
+/// - `CI`: the same docs ("Setting an environment variable") say only that overwriting `CI`
+///   works "currently" and is "not guaranteed", next to "You can't overwrite the value of the
+///   default environment variables named `GITHUB_*` and `RUNNER_*`".
+const BLOCKED_NAMES: [&str; 2] = ["NODE_OPTIONS", "CI"];
 
 #[cfg(test)]
 mod tests;
