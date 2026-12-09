@@ -234,7 +234,7 @@ because strapi widened its filters during the window. The extra runs come from t
   admin paths on `unit_back` are a hand-maintained list like strapi's, and a safer form is the whole `admin/src` of those
   three packages. `explain` and `unclaimed` make the inputs visible; they don't choose them for you.
 - **Two steps still go through a small script.** Strapi's API and e2e jobs use its local composite actions as they
-  are: cigen now reads the script such an action's step runs (unreleased, on main), and on 0.3.0 those jobs never skip
+  are: since 0.4.0 cigen reads the script such an action's step runs, and on 0.3.0 those jobs never skip
   ([#390](https://github.com/DocSpring/cigen/issues/390)). Two inline steps still need a script of their own: one
   passes a `${{ cond && '--workers=1' || '' }}` expression as an argument
   ([#467](https://github.com/DocSpring/cigen/issues/467)), and one a variable and a `$RUNNER_TEMP` path
