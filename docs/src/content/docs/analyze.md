@@ -30,28 +30,28 @@ edit, applied by them, uses the network).
 Each rule is a data file in the cigen repository (`analyze/rules/<id>.yml`), with fixtures that must fire and fixtures
 that must stay quiet. The rules today:
 
-| Rule                      | Finds                                                                                         | Confidence | Credit                                                                   |
-| ------------------------- | --------------------------------------------------------------------------------------------- | ---------- | ------------------------------------------------------------------------ |
-| `pr-concurrency-cancel`   | a pull request workflow with no group that cancels superseded runs, so they keep going        | high       |                                                                          |
-| `setup-cache`             | `actions/setup-node` or `actions/setup-python` without its `cache` option                     | low        |                                                                          |
-| `pin-actions`             | an action named by a tag or branch, which its owner can move                                  | high       |                                                                          |
-| `pin-reusable-workflows`  | a job calling another repository's reusable workflow by a tag or branch (unreleased, on main) | high       |                                                                          |
-| `job-timeout`             | a job without `timeout-minutes` (the default is six hours)                                    | low        |                                                                          |
-| `service-health-interval` | a service container whose health check runs more than once a second, all job long             | low        |                                                                          |
-| `short-jobs`              | two jobs on one runner, each one short command billed a whole minute (unreleased, on main)    | low        | [Daniel Lockyer](https://x.com/DanielLockyer/status/2117279086875701528) |
-| `single-core-tests`       | a test or build command told to use one worker on a multi-core runner (unreleased, on main)   | low        | [Daniel Lockyer](https://x.com/DanielLockyer/status/2122715245927973261) |
+| Rule                      | Finds                                                                                  | Confidence | Credit                                                                   |
+| ------------------------- | -------------------------------------------------------------------------------------- | ---------- | ------------------------------------------------------------------------ |
+| `pr-concurrency-cancel`   | a pull request workflow with no group that cancels superseded runs, so they keep going | high       |                                                                          |
+| `setup-cache`             | `actions/setup-node` or `actions/setup-python` without its `cache` option              | low        |                                                                          |
+| `pin-actions`             | an action named by a tag or branch, which its owner can move                           | high       |                                                                          |
+| `pin-reusable-workflows`  | a job calling another repository's reusable workflow by a tag or branch                | high       |                                                                          |
+| `job-timeout`             | a job without `timeout-minutes` (the default is six hours)                             | low        |                                                                          |
+| `service-health-interval` | a service container whose health check runs more than once a second, all job long      | low        |                                                                          |
+| `short-jobs`              | two jobs on one runner, each one short command billed a whole minute                   | low        | [Daniel Lockyer](https://x.com/DanielLockyer/status/2117279086875701528) |
+| `single-core-tests`       | a test or build command told to use one worker on a multi-core runner                  | low        | [Daniel Lockyer](https://x.com/DanielLockyer/status/2122715245927973261) |
 
-`pr-concurrency-cancel` reads `pull_request` and `pull_request_target` alike (unreleased, on main). A group with
+`pr-concurrency-cancel` reads `pull_request` and `pull_request_target` alike. A group with
 `cancel-in-progress` absent or `false` fires; one set by an expression stays quiet. A group written as a plain string
 gets a prompt only, since turning it into a block takes more than one edit. `setup-cache` reads the steps of a local
 composite action the job uses (`uses: ./.github/actions/setup`), one level deep, and stays quiet when one caches, or
-when cigen can't read its `action.yml` (unreleased, on main). `short-jobs` reads each job's files only: a job whose
+when cigen can't read its `action.yml`. `short-jobs` reads each job's files only: a job whose
 only work is one single-line `run:` after a checkout and a setup action, with no matrix, services or reusable
 workflow, and a command that names no test, build, install or deploy, fires when another such job shares its runner and
-`if:` and neither needs the other. It can't see run times, so it gives a prompt to check them first (unreleased, on
-main). `single-core-tests` fires only on a flag that forces one worker (`--runInBand`, `--maxWorkers=1`,
+`if:` and neither needs the other. It can't see run times, so it gives a prompt to check them first. `single-core-tests`
+fires only on a flag that forces one worker (`--runInBand`, `--maxWorkers=1`,
 `--workers=1`, `-j1`, `--test-threads=1`, pytest's `-n 0`, go test's `-p 1`), never on a default, and gives a prompt:
-some suites run one at a time on purpose, so the agent checks why before removing it (unreleased, on main).
+some suites run one at a time on purpose, so the agent checks why before removing it.
 
 Every finding says whether cigen does the practice out of the box (`"cigen": "generates"`, in the CI it generates) or
 can only recommend it (`"recommends"`).
@@ -162,7 +162,7 @@ lines it couldn't place, whose findings carry no edits.
   refers to it by name and never includes it.
 - `verify` is the command that checks the fix, as an argument list to run without a shell (`args`) and as one
   quoted line (`command`). `cigen analyze --finding <id>` reports nothing once the finding is fixed.
-- `credit`, only on a finding whose rule came from someone outside cigen (unreleased, on main), names them: `name`,
+- `credit`, only on a finding whose rule came from someone outside cigen, names them: `name`,
   `url` (where they made the point) and sometimes a `note`. The rules table's Credit column names them too.
 - `schema` changes whenever a field an agent reads changes or goes away. A new optional field (`credit`) leaves it
   as it is: an agent that doesn't know the field can ignore it.
