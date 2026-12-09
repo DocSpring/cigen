@@ -56,7 +56,7 @@ impl Why {
                  names and the files they read in the job's `inputs` (cigen hashes only the script's text), as in \
                  `bash ci/step.sh`."
             }
-            Why::AfterCopy => {
+            Why::AfterCopy | Why::AfterUnnamedStep => {
                 "Put the copy, download or extraction in a step of its own after the others, commit what it makes, \
                  or move it and the commands after it into a script file the step names, with what it copies or \
                  runs in the job's `inputs` (cigen hashes only the script's text): cigen can't tell what a program \

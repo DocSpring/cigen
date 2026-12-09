@@ -2018,7 +2018,7 @@ What the code does today, checked against the code in December 2026. Where cigen
    and for text another shell runs (`sh -c`, `flock -c`, `script -c`,
    `--command=`, a command substitution in any word, a `for` list, a `case` word or a `case` pattern included (#499)),
    which the same grammar reads as a script of its
-   own with the step's state (`record_text` in `strict/writers.rs`), so every rule here applies there too; an inline
+   own with the step's state (`record_text` in `strict/nested.rs`), so every rule here applies there too; an inline
    program cigen can't read positively (`strict/inline.rs`: a `sed` script of filter commands, an `awk` program with no
    `system`, pipe or `@`, and a `python -c`, `ruby -e` or `node -p`/`-e` that is one print of literals and names are
    read with no option after the code; any other, `perl -e`, `php -r`, a versioned name (`ruby3.3`), `osascript -e`,
@@ -2075,8 +2075,14 @@ What the code does today, checked against the code in December 2026. Where cigen
    (`~/.bashrc`, `~/.config/**`, `~/.local/bin`, `~/bin`, `~/ws/target`); every other target, one cigen can't name
    included (built from a variable, or a relative path that climbs out of the checkout, `../../../.gitconfig`), is
    refused. Each name written there is carried into the job's later steps (`strict/carried.rs`,
-   `strict_moves_after`), and a copy's or extraction's every argument name with it (the directory's, the sources'; a
-   directory inside an option word too, `--target-directory=/tmp/d`, `-rt/tmp/d`, `-C/tmp/u`), matched as whole path
+   `strict_moves_after`), and so is each file the step wrote in the project, a download's output and a copy's
+   destination included (#500, `strict/carried/across.rs`). A writer whose files cigen can't list (a download named
+   by its URL, a git work-tree command, an extraction, a directory copy, a name it can't see or a token, a copy found
+   inside another command) carries `Carried::unnamed`, after which a later step may run nothing
+   (`Why::AfterUnnamedStep`); a local composite action whose `run:` steps name a carried file, or any after an unnamed
+   write, makes the job unhashable (`steps/actions.rs`; `tests/written_across_steps*.rs`). Outside the project, a copy's
+   or extraction's every argument name is carried (the directory's, the sources'; a directory inside an option
+   word too, `--target-directory=/tmp/d`, `-rt/tmp/d`, `-C/tmp/u`), matched as whole path
    components: a command there that names one other than to read or print it (`sh /tmp/x.log`, `cd /tmp && sh x`,
    `apt-get -c /tmp/x.log`, `APT_CONFIG=/tmp/x.log apt-get`), or a line naming
    one written to `$GITHUB_ENV` or `$GITHUB_PATH`, is refused (`RunsWritten`). Of a copy's or extraction's options,

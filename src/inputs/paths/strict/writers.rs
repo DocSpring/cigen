@@ -46,6 +46,7 @@ impl Parser<'_> {
         name: &str,
         args: &[Word],
         at: usize,
+        direct: bool,
     ) -> Result<(), Refusal> {
         options::check(name, args, at)?;
         let writes = match name {
@@ -121,6 +122,8 @@ impl Parser<'_> {
         if self.unseen_write.is_none() {
             self.unseen_write = Some(why);
         }
+        // Within the step nothing may follow; a later step may not run what it wrote (#500).
+        self.carry_writer(name, args, direct);
         Ok(())
     }
 
@@ -138,7 +141,7 @@ impl Parser<'_> {
         // A function named like a writer (`install() { … }`) may not exist where it's called: it
         // may have been defined in a branch not taken or a subshell, or unset. Its body is read
         // already, and the program's rules apply as well.
-        self.record_writer(program, given, at)?;
+        self.record_writer(program, given, at, true)?;
         self.record_wrapped(program, given, at)?;
         if program != name {
             self.check_after_write(program, at)?;
@@ -163,77 +166,6 @@ impl Parser<'_> {
             Some(script) => self.record_text(script, at),
             None => Ok(()),
         }
-    }
-
-    /// Reads the commands of each command substitution in `words` (`$(cp a b)`, `` `sed -i …` ``)
-    /// for what they write: they run as any command of the step does.
-    pub(super) fn record_substituted<'a>(
-        &mut self,
-        words: impl Iterator<Item = &'a Word>,
-        at: usize,
-    ) -> Result<(), Refusal> {
-        for word in words {
-            for range in &word.expansions {
-                let text = &word.text[range.clone()];
-                let body = (text
-                    .strip_prefix("$(")
-                    .and_then(|rest| rest.strip_suffix(')')))
-                .or_else(|| {
-                    text.strip_prefix('`')
-                        .and_then(|rest| rest.strip_suffix('`'))
-                });
-                if let Some(body) = body {
-                    self.record_text(body, at)?;
-                }
-            }
-        }
-        Ok(())
-    }
-
-    /// Reads text another shell runs (`sh -c`'s, a command substitution's) with this grammar, as a
-    /// script of its own that starts from the step's state: what the step wrote, its functions,
-    /// whether something runs in the background. Every rule of the step applies to it, so a
-    /// spelling the step refuses (`\\cp`, `c"p"`, a leading redirection, a function) is refused
-    /// there too. What it writes, the step has written. A refusal there is the step's, at `at`.
-    /// The functions it defines stay there: it runs in a subshell or another shell.
-    pub(super) fn record_text(&mut self, script: &str, at: usize) -> Result<(), Refusal> {
-        let tokens = super::lex::tokens(script, self.windows).map_err(|(why, _)| (why, at))?;
-        let mut nested = super::Parser {
-            tokens,
-            index: 0,
-            moves: Vec::new(),
-            frames: Vec::new(),
-            windows: self.windows,
-            rules: self.rules,
-            written: std::mem::take(&mut self.written),
-            carried: std::mem::take(&mut self.carried),
-            restored: self.restored,
-            outside: std::mem::take(&mut self.outside),
-            listed: std::mem::take(&mut self.listed),
-            unseen_write: self.unseen_write,
-            functions: self.functions.clone(),
-            path_values: std::mem::take(&mut self.path_values),
-            background: self.background,
-            exported: std::mem::take(&mut self.exported),
-            printed: None,
-            piped: None,
-        };
-        let read = nested.list().and_then(|()| {
-            if nested.index < nested.tokens.len() {
-                Err((Why::OutOfPlace, nested.at()))
-            } else {
-                Ok(())
-            }
-        });
-        self.written = nested.written;
-        self.carried = nested.carried;
-        self.outside = nested.outside;
-        self.listed = nested.listed;
-        self.unseen_write = nested.unseen_write;
-        self.path_values = nested.path_values;
-        self.exported = nested.exported;
-        self.background |= nested.background;
-        read.map_err(|(why, _)| (why, at))
     }
 }
 

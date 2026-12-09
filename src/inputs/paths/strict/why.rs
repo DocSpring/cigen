@@ -76,6 +76,7 @@ reasons! {
     GitCluster => "a cluster of git options cigen doesn't read",
     AfterCopy => "a command after a copy, link, move, download or extracted archive",
     PipeRuns => "a command after a pipe that may run what it reads",
+    AfterUnnamedStep => "a command after an earlier step wrote a file cigen can't name (a clone, a download by URL, an extraction or a directory copy)",
     AfterWrite => "a command after a write to a file a program may read (anything but a log or report in the project)",
     AfterInline => "a command after an inline program that writes a file (`sed -i`, `awk` with a `>`)",
     Command => "a command cigen can't read",
