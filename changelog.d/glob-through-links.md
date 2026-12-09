@@ -1,6 +1,6 @@
 ### Skipping
 
-- An input glob that reaches inside a tracked symbolic link to a directory (`linkdir/**` with a link `linkdir`, or
-  `**/*.yml`) counts the link, and with it every file the directory holds, so editing a file behind the link reruns
-  the job (#517). Before, the glob matched nothing there and the job skipped. Jobs with such globs hash differently
-  once after upgrading.
+- An input glob matches through a tracked symbolic link to a directory, as a shell would (#517): with a link
+  `linkdir`, `linkdir/**` matches every file behind it and `**/*.yml` the YAML files there, so editing one reruns the
+  job, and an exclude applies behind the link too. Before, a glob matched nothing behind a link and the job skipped.
+  Jobs with such globs hash differently once after upgrading.

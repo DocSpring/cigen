@@ -655,12 +655,16 @@ What the code does today, checked against the code in December 2026. Where cigen
   segments, and any `..` counts as reaching; only for patterns the user wrote, so a leading `**` or a bare name
   cigen widens to `**/x` counts every submodule's pin, while the patterns cigen adds, `**/package.json` and modules'
   inputs, count a gitlink they match or that their literal leading segments reach inside, `web/pnpm-lock.yaml` for
-  `web`: `hashing::patterns::Reach`, `pathspec::list_derived`). Tracked symbolic links (mode 120000, from the same
-  `ls-files -s`, `gitlinks::Entries`) count the same way: `git ls-files` doesn't descend through a link, so a glob that
-  reaches inside one lists the link when it leads to a directory, a submodule or nowhere cigen can follow (a link to a
-  file has nothing inside; ones the glob lists already are skipped, the rest prefetched in one fetch), which hashes by
-  where it leads and everything the directory there reaches (#517, `tests/glob_through_links.rs`: `linkdir/**`,
-  `linkdir/*.yml`, `**/*.yml`, a retarget, full and sparse). Outside git, where no pin can be read, any hash of a
+  `web`: `hashing::patterns::Reach`, `pathspec::list_derived`). Tracked symbolic links to directories (mode 120000, from
+  the same `ls-files -s`, `gitlinks::Entries`): `git ls-files`
+  doesn't descend through a link, so `pathspec/through_links.rs` walks each one a glob could reach inside: the tracked
+  files under its target, named by their path through the link (`linkdir/deep/db.yml`), are matched against the glob,
+  and each match is listed by its real path, which hashes by object ID in a full or sparse checkout; nested directory
+  links are walked too (16 deep). A link to a file isn't (`ls-files` matches its own name); a link to a submodule or
+  inside one, or one cigen can't follow, is listed itself. Links the glob already lists are skipped, the rest
+  prefetched in one fetch. Excludes use the same walk without pins (`pathspec::list_excluded`), so they apply behind a
+  link (#517, #524's review; `tests/glob_through_links.rs`: matching only, `linkdir/*.yml` not reaching deeper, an
+  exclude, a file link not counted, a retarget, full and sparse). Outside git, where no pin can be read, any hash of a
   project whose `.gitmodules` lists a submodule fails (`gitlinks::refuse_outside_git`, from `pathspec::list`,
   `pathspec::files_under` and `gitlinks::pins`), whichever way an input reaches it; `gitlinks::pins` swallows only "not
   a git repository" and fails on any other git error. A file a step names inside a submodule, and a local action

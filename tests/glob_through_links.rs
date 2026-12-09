@@ -13,12 +13,17 @@ use support::fixture_repo::FixtureRepo;
 use support::partial_clone::{PartialClone, git, serve};
 
 fn origin(inputs: &str) -> FixtureRepo {
+    with_inputs(&format!("\"{inputs}\""))
+}
+
+/// [`origin`] with the job's whole `inputs:` value.
+fn with_inputs(inputs: &str) -> FixtureRepo {
     let origin = FixtureRepo::new();
     origin
         .write(".cigen/config.yml", "provider: github\n")
         .write(
             ".cigen/workflows/ci/jobs/test.yml",
-            &format!("inputs: \"{inputs}\"\nsteps:\n  - run: ls\n"),
+            &format!("inputs: {inputs}\nsteps:\n  - run: ls\n"),
         )
         .write("shared/config/app.yml", "one: 1\n")
         .write("shared/config/deep/db.yml", "two: 2\n")
@@ -59,19 +64,36 @@ fn change(origin: &FixtureRepo, edit: impl FnOnce(&Path)) {
 
 #[test]
 fn an_edit_behind_a_linked_directory_moves_the_hash() {
-    for inputs in [
-        "linkdir/**",
-        "linkdir/*.yml",
-        "linkdir/deep/db.yml",
-        "**/*.yml",
+    // Each glob and a file behind the link it matches, the deep one wherever it can.
+    for (inputs, edited) in [
+        ("linkdir/**", "deep/db.yml"),
+        ("linkdir/*.yml", "app.yml"),
+        ("linkdir/deep/db.yml", "deep/db.yml"),
+        ("linkdir/**/db.yml", "deep/db.yml"),
     ] {
         let origin = origin(inputs);
         let before = both(&origin);
         change(&origin, |dir| {
-            std::fs::write(dir.join("shared/config/deep/db.yml"), "two: 3\n").unwrap();
+            std::fs::write(dir.join("shared/config").join(edited), "changed\n").unwrap();
         });
-        assert_ne!(before, both(&origin), "{inputs}: an edit behind the link");
+        assert_ne!(
+            before,
+            both(&origin),
+            "{inputs}: an edit to {edited} behind the link"
+        );
     }
+}
+
+/// `linkdir/*.yml` matches `linkdir/app.yml` but not `linkdir/deep/db.yml`, as anywhere else:
+/// an edit to the deeper file doesn't rerun the job.
+#[test]
+fn a_glob_through_a_link_matches_as_it_does_elsewhere() {
+    let origin = origin("linkdir/*.yml");
+    let before = both(&origin);
+    change(&origin, |dir| {
+        std::fs::write(dir.join("shared/config/deep/db.yml"), "changed\n").unwrap();
+    });
+    assert_eq!(before, both(&origin));
 }
 
 #[test]
@@ -113,9 +135,44 @@ fn a_link_to_a_file_isnt_counted_by_a_glob_it_doesnt_match() {
     assert_eq!(before, both(&origin));
 }
 
-/// `cigen explain` names the link among what the glob reads.
+/// #524's review, round 3: a glob through a link counts only the files behind it whose path
+/// through the link matches, not the whole folder. `**/*.md` reaches inside `linkdir`, which
+/// holds no Markdown: an edit there doesn't rerun the job (authentik's `*.go` reached a folder
+/// of TypeScript this way).
 #[test]
-fn explain_lists_the_link() {
+fn a_glob_counts_only_the_files_behind_a_link_it_matches() {
+    let origin = origin("**/*.md");
+    let before = both(&origin);
+    change(&origin, |dir| {
+        std::fs::write(dir.join("shared/config/deep/db.yml"), "two: 3\n").unwrap();
+    });
+    assert_eq!(before, both(&origin), "no Markdown behind the link");
+    // A matching file added behind the link changes the list.
+    change(&origin, |dir| {
+        std::fs::write(dir.join("shared/config/notes.md"), "notes\n").unwrap();
+    });
+    assert_ne!(before, both(&origin), "a new matching file behind the link");
+}
+
+/// An exclude through the link drops the files behind it, as it does anywhere else.
+#[test]
+fn an_exclude_through_a_link_applies() {
+    let origin = with_inputs("{ include: [\"linkdir/**\"], exclude: [\"linkdir/deep/**\"] }");
+    let before = both(&origin);
+    change(&origin, |dir| {
+        std::fs::write(dir.join("shared/config/deep/db.yml"), "two: 3\n").unwrap();
+    });
+    let after = both(&origin);
+    assert_eq!(before, after, "the excluded file behind the link");
+    change(&origin, |dir| {
+        std::fs::write(dir.join("shared/config/app.yml"), "one: 2\n").unwrap();
+    });
+    assert_ne!(after, both(&origin), "a file the exclude leaves in");
+}
+
+/// `cigen explain` lists the files behind the link the glob matches, by their real paths.
+#[test]
+fn explain_lists_the_files_behind_the_link() {
     let origin = origin("linkdir/**");
     let full = PartialClone::new(&origin, &["/*"], false);
     let output = support::cigen()
@@ -125,7 +182,7 @@ fn explain_lists_the_link() {
         .unwrap();
     let text = String::from_utf8_lossy(&output.stdout);
     assert!(
-        text.contains("linkdir") && !text.contains("(no files)"),
+        text.contains("shared/config/deep/db.yml") && !text.contains("(no files)"),
         "{text}"
     );
 }
