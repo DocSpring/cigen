@@ -35,7 +35,7 @@ mod conditional;
 mod env_files;
 mod follow;
 mod lines;
-mod links;
+mod links_out;
 mod matrix;
 mod parameters;
 mod restored;

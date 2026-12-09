@@ -272,7 +272,7 @@ impl Walk<'_> {
             self.patterns.insert("**".to_string());
             return;
         }
-        if let Some(link) = super::links::link_out_of(root, relative) {
+        if let Some(link) = super::links_out::link_out_of(root, relative) {
             self.unplaced.insert(format!(
                 "`{word}`, through `{link}`, a symbolic link out of the project"
             ));

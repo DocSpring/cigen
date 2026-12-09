@@ -6,15 +6,17 @@ use super::hasher::JobHasher;
 use super::matrix;
 use super::pipeline::PipelineValues;
 use crate::config::{ConfigError, suggest};
-use crate::inputs::{LOCKFILES, PACKAGE_FILES, TOOLCHAIN_PINS};
 use crate::schema::CigenConfig;
 use anyhow::Result;
 use serde::Serialize;
 use std::collections::BTreeMap;
 use std::path::Path;
 
-mod declared;
-pub use declared::{DeclaredInput, ExcludedFiles, PatternFiles, Submodule};
+mod records;
+pub use records::{
+    DeclaredInput, DerivedFile, DerivedInputs, DerivedPattern, ExcludedFiles, PatternFiles,
+    Submodule,
+};
 
 /// A job's hash and everything it covers.
 #[derive(Debug, Serialize)]
@@ -81,76 +83,6 @@ pub struct JobHash {
     /// (`actions/setup-node@v4` → commit), which the planner hands the job (`CIGEN_ACTION_REFS`).
     #[serde(skip)]
     pub action_refs: std::collections::BTreeMap<String, String>,
-}
-
-#[derive(Debug, Serialize)]
-pub struct DerivedInputs {
-    /// Parts of the config, by label: `command:<name>`, `service:<name>`, `provider:<name>`,
-    /// `package.json:packageManager`
-    pub config: Vec<String>,
-    pub files: Vec<DerivedFile>,
-    /// Patterns of tracked files: those the job's modules contribute, and every `package.json`
-    pub patterns: Vec<DerivedPattern>,
-    /// For a job that lists `toolchains`: each toolchain, whether the job hashes its lockfiles and pins, and why
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub toolchains: Vec<crate::inputs::narrow::Choice>,
-    /// The steps the job vouches for (`vouch:`), each with what cigen refused in it
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub vouched: Vec<crate::inputs::Vouched>,
-}
-
-#[derive(Debug, Serialize)]
-pub struct DerivedPattern {
-    pub pattern: String,
-    /// Why it's an input: `from a module`, `every package.json`, or listed by a step's compgen
-    pub reason: &'static str,
-    /// Files relative to the project root, sorted
-    pub files: Vec<String>,
-    /// Submodules it names itself, each by its pin: a pattern cigen adds never reaches inside
-    /// one
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub submodules: Vec<Submodule>,
-    /// The job's modules, for a pattern from a module: explain names them beside a file an
-    /// exclude covers but can't remove (#346). Not in the JSON.
-    #[serde(skip)]
-    pub modules: Vec<String>,
-}
-
-impl DerivedPattern {
-    pub(super) fn new(found: PatternFiles) -> Self {
-        let reason = if PACKAGE_FILES.contains(&found.pattern.as_str()) {
-            "every package.json"
-        } else {
-            "from a module"
-        };
-        Self {
-            pattern: found.pattern,
-            reason,
-            files: found.files,
-            submodules: found.submodules,
-            modules: Vec::new(),
-        }
-    }
-}
-
-#[derive(Debug, Serialize)]
-pub struct DerivedFile {
-    pub path: String,
-    /// Why it's an input: `toolchain pin`, `lockfile`, or `named in a step`
-    pub reason: &'static str,
-}
-
-impl DerivedFile {
-    pub(super) fn new(path: String) -> Self {
-        let reason = if TOOLCHAIN_PINS.contains(&path.as_str()) {
-            "toolchain pin"
-        } else if LOCKFILES.contains(&path.as_str()) {
-            "lockfile"
-        } else {
-            "named in a step"
-        };
-        Self { path, reason }
-    }
 }
 
 /// A job that the job `needs`. Its hash is part of the job's hash.

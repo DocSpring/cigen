@@ -130,6 +130,7 @@ fn render(job: &JobHash, missing: &[MissingLockfile]) -> String {
             files: derived.files.clone(),
             submodules: derived.submodules.clone(),
             excluded: Vec::new(),
+            links: Vec::new(),
         };
         push_pattern(
             &mut out,
@@ -287,5 +288,10 @@ fn push_pattern(
             "{indent}  submodule {} at {}\n",
             submodule.path, submodule.pin
         ));
+    }
+    // A link to a directory counts by its text too (#539): one the files were found through,
+    // or one that leaves the repository, whose files cigen can't see.
+    for link in &pattern.links {
+        out.push_str(&format!("{indent}  link {link}\n"));
     }
 }

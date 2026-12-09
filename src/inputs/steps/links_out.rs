@@ -1,4 +1,4 @@
-//! Symbolic links on the way to a path a step names.
+//! Whether a path a step names goes through a symbolic link out of the project.
 
 use std::path::Path;
 
@@ -32,7 +32,7 @@ pub(super) fn link_out_of(root: &std::path::Path, relative: &str) -> Option<Stri
                     .ok()
                     .flatten()
                     .and_then(|target| target.strip_prefix(&root).ok().map(Path::to_path_buf))
-                    .is_some_and(|target| super::super::real_path::tracked(&root, &target)),
+                    .is_some_and(|target| crate::inputs::real_path::tracked(&root, &target)),
                 _ => false,
             };
             if !inside {

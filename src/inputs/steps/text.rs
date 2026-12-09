@@ -238,7 +238,7 @@ impl Walk<'_> {
             for relative in dirs.iter().flat_map(|dir| resolve_each(dir, word)) {
                 // A symbolic link out of the project (`tools/x.log -> /etc/apt/apt.conf.d/x`)
                 // makes a project path name a file outside it, which a write may reach.
-                if let Some(link) = super::links::link_out_of(root, &relative) {
+                if let Some(link) = super::links_out::link_out_of(root, &relative) {
                     self.unplaced.insert(format!(
                         "`{word}`, through `{link}`, a symbolic link out of the project"
                     ));

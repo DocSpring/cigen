@@ -671,6 +671,14 @@ What the code does today, checked against the code in December 2026. Where cigen
   names by its own path (a false skip in #524's round 3), so it matches real paths only, over-matching behind a link
   (#517, #524's review; `tests/glob_through_links.rs`: matching only, `linkdir/*.yml` not reaching deeper, an exclude
   through a link dropping nothing named directly, file and dangling links not counted, a retarget, full and sparse).
+  Each link a glob matched a file through counts by its text too (`Through::links`, hashed after the files): adding or
+  retargeting a link onto files the glob already lists by their real paths reruns the job (#539). So does a link out of
+  the repository that the glob's leading folders name (`ext/**`), though cigen can't see behind it. Round a loop of
+  links (a link whose target the walk is already inside) it walks on while the glob could match inside
+  (`d/self/self/*.yml`), up to 16 links deep, and lists nothing at the limit, since everything in the loop has been
+  walked; so biome's `node_modules` fixture loop counts nothing. Past 10,000 names built inside loops (`MOST_IN_LOOPS`,
+  a folder with two links to itself under a `**` glob) it lists the link instead. `cigen explain` lists each counted
+  link as `link <path> -> <text>` (`tests/glob_link_texts.rs`).
   Outside git, where no pin can be read, any hash of a project whose `.gitmodules` lists a submodule fails
   (`gitlinks::refuse_outside_git`, from `pathspec::list`, `pathspec::files_under` and `gitlinks::pins`), whichever way
   an input reaches it; `gitlinks::pins` swallows only "not a git repository" and fails on any other git error. A file a
@@ -2131,11 +2139,11 @@ What the code does today, checked against the code in December 2026. Where cigen
    word), for tar, bsdtar, cp, mv, ln, install, rsync and unzip (`carried/targets.rs`). Other programs keep
    the wider reading (`carried::path_text`): a short option's text from its first `/`, `~` or `$`. A step word that
    reaches a symbolic link in the checkout leading out of it (`tools/x.log -> /etc/apt/apt.conf.d/99x`, or a directory
-   link on the way) makes the job always run (`steps/text.rs`, `link_out_of`). An extraction that keeps its members'
-   absolute or `..` paths (tar's and bsdtar's `-P`, `--absolute-names`, `--insecure`, unzip's `-:`, 7-Zip's `-spf`)
-   writes wherever they say, so it's refused wherever it points (`writers/options/members.rs`). A cluster is read up to
-   its first letter that takes a value, which differs by tar: GNU tar's `-s` takes none (`gtar -xsPf` keeps `-P`),
-   bsdtar's takes a pattern, and plain `tar` stops only at letters that take one in both. Other extractors aren't
+   link on the way) makes the job always run (`steps/links_out.rs`, `link_out_of`). An extraction that keeps its
+   members' absolute or `..` paths (tar's and bsdtar's `-P`, `--absolute-names`, `--insecure`, unzip's `-:`, 7-Zip's
+   `-spf`) writes wherever they say, so it's refused wherever it points (`writers/options/members.rs`). A cluster is
+   read up to its first letter that takes a value, which differs by tar: GNU tar's `-s` takes none (`gtar -xsPf` keeps
+   `-P`), bsdtar's takes a pattern, and plain `tar` stops only at letters that take one in both. Other extractors aren't
    checked (known problem 59). A script run from a temporary directory as the command, or as the first word after a
    shell or interpreter's options (`sh /tmp/d/x`, `python3 $RUNNER_TEMP/x.py`, `bash --rcfile=/tmp/r`), is refused in
    any step (`RunsTemporary`, `carried::runs_temporary`). After an `actions/cache`, `actions/cache/restore` or
