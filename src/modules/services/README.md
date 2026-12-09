@@ -108,19 +108,19 @@ data after the job, wants `durable: true`.
 - **CircleCI** starts each image with the settings as its `command`: `-c fsync=off ...` and `--sync-binlog=0 ...`,
   which the Postgres and MySQL images' entrypoints (official and `cimg`) pass to the server, and
   `redis-server --save '' --appendonly no`, since `cimg/redis` has no entrypoint to add the server's name.
-- **GitHub Actions** service containers take no command, only `docker create` options, and none of the three servers
-  reads these settings from its environment. So the health check, which runs inside the container and which GitHub
-  waits for before the job's first step, changes them once the server is ready (`ALTER SYSTEM` and
-  `pg_reload_conf()`, `SET GLOBAL`, `CONFIG SET`), then leaves a file, `/tmp/cigen-durability-off`, so later checks
-  only check readiness. If a statement fails, the check fails, so the service never passes as ready with its defaults
-  left on. MySQL's change logs in as root over the container's socket, with the password the container's
-  `MARIADB_ROOT_PASSWORD` or `MYSQL_ROOT_PASSWORD` holds, read inside the container, so it may be any password.
-  A root password the check can't know (`MYSQL_RANDOM_ROOT_PASSWORD`, `MARIADB_RANDOM_ROOT_PASSWORD` or
-  `MARIADB_ROOT_PASSWORD_HASH`) is an error; set `durable: true` to keep one. InnoDB's doublewrite buffer can't be
-  turned off while the server runs (MySQL refuses, and so does MariaDB before 11.0.6), so on GitHub it stays on;
-  commits don't wait for it. The module sets no Redis password, and the official image takes none from its
-  environment. An `image` that asks for one refuses the check's `CONFIG SET`, so the service never gets healthy: give
-  it `REDISCLI_AUTH` in `env` with the password, which `redis-cli` reads, or `durable: true`.
+- **GitHub Actions**: the module was built before cigen passed a service's `command` through on GitHub (#534; moving to
+  it is [#541](https://github.com/DocSpring/cigen/issues/541)), and none of the three servers reads these settings from
+  its environment. So the health check, which runs inside the container and which GitHub waits for before the job's
+  first step, changes them once the server is ready (`ALTER SYSTEM` and `pg_reload_conf()`, `SET GLOBAL`, `CONFIG SET`),
+  then leaves a file, `/tmp/cigen-durability-off`, so later checks only check readiness. If a statement fails, the check
+  fails, so the service never passes as ready with its defaults left on. MySQL's change logs in as root over the
+  container's socket, with the password the container's `MARIADB_ROOT_PASSWORD` or `MYSQL_ROOT_PASSWORD` holds, read
+  inside the container, so it may be any password. A root password the check can't know (`MYSQL_RANDOM_ROOT_PASSWORD`,
+  `MARIADB_RANDOM_ROOT_PASSWORD` or `MARIADB_ROOT_PASSWORD_HASH`) is an error; set `durable: true` to keep one. InnoDB's
+  doublewrite buffer can't be turned off while the server runs (MySQL refuses, and so does MariaDB before 11.0.6), so on
+  GitHub it stays on; commits don't wait for it. The module sets no Redis password, and the official image takes none
+  from its environment. An `image` that asks for one refuses the check's `CONFIG SET`, so the service never gets
+  healthy: give it `REDISCLI_AUTH` in `env` with the password, which `redis-cli` reads, or `durable: true`.
 
 An `image` that isn't the official one (or built on it) may not take the flags or have the clients (`psql`,
 `mysql` or `mariadb`, `redis-cli`) these use: give it `durable: true`. The data directory stays on disk rather than a
