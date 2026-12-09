@@ -90,6 +90,11 @@ fn an_installer_then_a_git_command_makes_the_job_unhashable() {
             "npm --prefix . version patch",
             "yarn --cwd . version --patch",
             "npm verison patch",
+            "npm vers patch",
+            "npm veri patch",
+            "corepack npm version patch",
+            "corepack yarn@1.22.22 version --patch",
+            "npx -y npm@latest version patch",
             "npm version patch --no-commit-hooks",
             "npm version patch --no-git-tag-version --git-tag-version",
         ] {

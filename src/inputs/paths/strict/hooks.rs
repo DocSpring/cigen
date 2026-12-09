@@ -92,19 +92,19 @@ impl Parser<'_> {
 
 /// Whether `command` (a program and its arguments) is git or runs it on this repository.
 fn runs_hooks(command: &[&str]) -> bool {
-    match command {
-        [program, rest @ ..] => match unwrap::base(program) {
-            "git" | "hub" => true,
-            "gh" => rest.first() == Some(&"pr") && rest.get(1) == Some(&"checkout"),
-            // `npm version` (or its alias `version`) commits and tags, running hooks even with
-            // `--no-commit-hooks` (only `--no-verify`), and a later flag undoes an earlier one: any
-            // such word counts, wherever it stands (`npm --prefix . version`).
-            "npm" | "pnpm" | "yarn" | "bun" => {
-                (rest.iter()).any(|word| matches!(*word, "version" | "verison"))
-            }
-            _ => false,
-        },
-        [] => false,
+    // Through a launcher too: `corepack yarn version`, `npx npm@11 version`.
+    let (program, rest) = launched(command);
+    match program {
+        "git" | "hub" => true,
+        "gh" => rest.first() == Some(&"pr") && rest.get(1) == Some(&"checkout"),
+        // `npm version` commits and tags, running hooks even with `--no-commit-hooks` (only
+        // `--no-verify`), and a later flag undoes an earlier one. npm takes its alias `verison`
+        // and any unique abbreviation (`vers`, `veri`), wherever the word stands (`npm --prefix
+        // . version`), so each such word counts.
+        "npm" | "pnpm" | "yarn" | "bun" => {
+            (rest.iter()).any(|word| word.starts_with("vers") || word.starts_with("veri"))
+        }
+        _ => false,
     }
 }
 
@@ -114,7 +114,12 @@ fn launched<'a>(command: &'a [&'a str]) -> (&'a str, &'a [&'a str]) {
     let Some((first, rest)) = command.split_first() else {
         return ("", &[]);
     };
+    // A package at a version (`npm@11`, `yarn@1.22.22`) is that package.
     let first = unwrap::base(first);
+    let first = first
+        .rfind('@')
+        .filter(|at| *at > 0)
+        .map_or(first, |at| &first[..at]);
     let after_options = |words: &'a [&'a str]| {
         let start = words.iter().position(|word| !word.starts_with('-'));
         start.map_or(&[][..], |start| &words[start..])
