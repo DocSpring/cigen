@@ -201,10 +201,14 @@ fn run(
             "--no-write-fetch-head",
             "--recurse-submodules=no",
             "--filter=blob:none",
+            // The IDs on stdin, one a line: a thousand would pass Windows' 32 KB command line.
+            "--stdin",
             "--",
             remote,
         ])
-        .args(oids)
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
         // Never ask a person for a password: there's nobody to answer in CI.
         .env("GIT_TERMINAL_PROMPT", "0")
         .env("LC_ALL", "C");
@@ -226,9 +230,22 @@ fn run(
                 format!("AUTHORIZATION: basic {basic}"),
             );
     }
-    let output = command
-        .output()
+    let mut child = command
+        .spawn()
         .map_err(|error| format!("git fetch didn't run: {error}"))?;
+    let mut ids = oids.join("\n");
+    ids.push('\n');
+    {
+        use std::io::Write;
+        let mut stdin = child.stdin.take().expect("stdin is piped");
+        // git reads every refspec before it fetches, so this can't wait on its output.
+        stdin
+            .write_all(ids.as_bytes())
+            .map_err(|error| format!("writing the object IDs to git fetch: {error}"))?;
+    }
+    let output = child
+        .wait_with_output()
+        .map_err(|error| format!("git fetch didn't finish: {error}"))?;
     if output.status.success() {
         return Ok(None);
     }

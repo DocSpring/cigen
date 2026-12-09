@@ -135,43 +135,6 @@ pub fn read_at_most(base: &Path, rel: &Path, limit: u64) -> Result<Option<Vec<u8
     Ok(read(base, rel)?.filter(|bytes| bytes.len() as u64 <= limit))
 }
 
-/// Gets ready to read `rels` (relative to `base`): every blob a sparse checkout left out among
-/// them, read in one `git cat-file --batch`, and the ones a partial clone lacks fetched in one
-/// fetch. A read of each afterwards runs no git. Nothing to do outside git, or with nothing left
-/// out; a blob the fetch can't get fails only the read that needs it.
-pub fn prefetch(base: &Path, rels: &[PathBuf]) -> Result<()> {
-    // tree: the directory git is asked from, to name the paths from the top level
-    let Ok(dir) = std::fs::canonicalize(base) else {
-        return Ok(());
-    };
-    let Some(top) = listed::repository_top(&dir)? else {
-        return Ok(());
-    };
-    let records = index::records(&top)?;
-    let mut oids = BTreeSet::new();
-    for rel in rels {
-        let Some(name) =
-            entry::output_name(&top, &dir.join(rel)).and_then(|name| String::from_utf8(name).ok())
-        else {
-            continue;
-        };
-        let Some(record) = records.get(&name) else {
-            continue;
-        };
-        // tree: whether a skip-worktree file is on disk
-        if !record.skip_worktree || top.join(&name).symlink_metadata().is_ok() {
-            continue;
-        }
-        if record.mode.starts_with("100") || record.mode == "120000" {
-            oids.insert(record.oid.clone());
-        }
-    }
-    if !oids.is_empty() {
-        objects::load(&top, &oids)?;
-    }
-    Ok(())
-}
-
 /// Makes sure the object store has every blob in `oids` (in the repository at `top`), fetching
 /// the missing ones in one fetch: an [`super::Unreadable`] error naming `what` when one can't be
 /// had.
