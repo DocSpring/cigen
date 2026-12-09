@@ -20,10 +20,11 @@ evidence:
   at: [run]
   text: this step's command runs its tests or build on one worker (`--runInBand`, `--maxWorkers=1`, `-j1`)
 why: >
-  GitHub's standard runners have 4 cores (2 for private repositories on the smallest Linux runner), and larger runners
-  have more. A test or build command told to use one worker leaves the rest idle, so the step takes as long as running
-  every test in turn. Some suites run one at a time on purpose: tests that share a database, a port or a file, or that
-  depend on their order. cigen can't tell which from the workflow, so it suggests the change and says what to check.
+  GitHub's standard Linux and Windows runners have 4 CPUs for public repositories and 2 for private ones, macOS runners
+  3 (M1) or 4 (Intel), and larger runners more. A test or build command told to use one worker leaves the rest idle, so
+  the step takes as long as running every test in turn. Some suites run one at a time on purpose: tests that share a
+  database, a port or a file, or that depend on their order. cigen can't tell which from the workflow, so it suggests
+  the change and says what to check.
 fix:
   prompt: >
     The step named in `evidence` forces its tests or build onto one worker. Find out why: look for a comment, a commit
