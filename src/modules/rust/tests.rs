@@ -1,4 +1,5 @@
 use super::*;
+use crate::schema::Step;
 use std::fs;
 use tempfile::TempDir;
 
@@ -70,8 +71,9 @@ fi
     );
     match &github.before[1] {
         Step::Uses(uses) => {
-            assert_eq!(uses.uses, RUST_CACHE);
-            assert!(uses.with.is_empty());
+            assert_eq!(uses.uses, crate::actions::RUST_CACHE);
+            // Only `save-if`, which `cache.rs` tests.
+            assert_eq!(uses.with.keys().collect::<Vec<_>>(), ["save-if"]);
         }
         other => panic!("expected the cache action, got {other:?}"),
     }

@@ -29,7 +29,7 @@ impl Node {
                 }
                 before.push(uses("Install pnpm", PNPM_SETUP, with));
             }
-            // Before setup-node, whose Yarn cache asks `yarn` where its cache is.
+            // Before setup-node, and the cache step that asks `yarn` where its cache is.
             Manager::Yarn => before.push(run(
                 "Enable Corepack",
                 corepack(
@@ -96,24 +96,28 @@ impl Node {
         if loose.is_some() || matches!(self.version, Version::File { .. }) {
             with.insert("check-latest".to_string(), Value::from(true));
         }
-        if self.cache {
-            with.insert(
-                "cache".to_string(),
-                Value::from(self.manager.manager.name()),
-            );
-            with.insert(
-                "cache-dependency-path".to_string(),
-                Value::from(self.lockfile.clone()),
-            );
-        } else {
-            with.insert("package-manager-cache".to_string(), Value::from(false));
-        }
+        // setup-node's own cache saves on every ref, so the module caches instead (`cache.rs`).
+        // Off explicitly: setup-node turns it on by itself for a project whose `packageManager`
+        // is npm.
+        with.insert("package-manager-cache".to_string(), Value::from(false));
         before.push(uses("Set up Node", SETUP_NODE, with));
+        let mut after = Vec::new();
+        let mut save = None;
+        if self.cache {
+            let cache = self.github_cache();
+            before.extend(cache.restore);
+            save = Some(cache.save);
+        }
         if self.install {
             before.push(run("Install dependencies", self.install_command()));
+            before.extend(save);
+        } else {
+            // The job's own steps install, so the cache is saved after them.
+            after.extend(save);
         }
         Expansion {
             before,
+            after,
             ..Default::default()
         }
     }

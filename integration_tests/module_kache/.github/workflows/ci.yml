@@ -28,7 +28,7 @@ jobs:
         cigen hash \
           --job release \
           --base-dir . \
-          --modules-digest 3a51ec5a4795bb7a \
+          --modules-digest 348d210ccfb7f74d \
           --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json" \
           --output job_hash \
           --cache "${RUNNER_TEMP:-/tmp}/cigen/file-hashes.json"
@@ -70,6 +70,8 @@ jobs:
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
     - name: Cache cargo
       uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      with:
+        save-if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') }}
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
     - name: Configure kache
       run: |
@@ -133,7 +135,7 @@ jobs:
         cigen hash \
           --job shared \
           --base-dir . \
-          --modules-digest 39457b1d1ad91be6 \
+          --modules-digest 165b927e1d6cc0f0 \
           --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json" \
           --output job_hash \
           --cache "${RUNNER_TEMP:-/tmp}/cigen/file-hashes.json"
@@ -175,6 +177,8 @@ jobs:
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
     - name: Cache cargo
       uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      with:
+        save-if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') }}
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
     - name: Configure kache
       run: |
@@ -240,7 +244,7 @@ jobs:
         cigen hash \
           --job test \
           --base-dir . \
-          --modules-digest 3ece6068db9f4c07 \
+          --modules-digest f1022e4709b44a1f \
           --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json" \
           --output job_hash \
           --cache "${RUNNER_TEMP:-/tmp}/cigen/file-hashes.json"
@@ -282,6 +286,8 @@ jobs:
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
     - name: Cache cargo
       uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      with:
+        save-if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') }}
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
     - name: Configure kache
       run: |

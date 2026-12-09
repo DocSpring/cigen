@@ -28,7 +28,7 @@ jobs:
         cigen hash \
           --job api \
           --base-dir . \
-          --modules-digest eb565e02dbe34fb0 \
+          --modules-digest 969920ff478961e7 \
           --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json" \
           --output job_hash \
           --cache "${RUNNER_TEMP:-/tmp}/cigen/file-hashes.json"
@@ -73,7 +73,7 @@ jobs:
       with:
         key: ruby-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.ruby_api.outputs.os }}-${{ steps.ruby_api.outputs.ruby }}-${{ steps.ruby_api.outputs.groups }}-${{ hashFiles('api/Gemfile.lock') }}
         path: api/vendor/bundle
-      if: ((github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && steps.ruby_gems_api.outputs.cache-hit != 'true') && (steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule')
+      if: (github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && steps.ruby_gems_api.outputs.cache-hit != 'true') && (steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule')
     - run: cd api && bundle exec rake test
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
     - name: Record job completion
@@ -113,7 +113,7 @@ jobs:
         cigen hash \
           --job test \
           --base-dir . \
-          --modules-digest da04f5afca825bcd \
+          --modules-digest a298f49af9542b41 \
           --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json" \
           --output job_hash \
           --cache "${RUNNER_TEMP:-/tmp}/cigen/file-hashes.json"
@@ -155,7 +155,7 @@ jobs:
       with:
         key: ruby-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.ruby.outputs.os }}-${{ steps.ruby.outputs.ruby }}-${{ steps.ruby.outputs.groups }}-${{ hashFiles('Gemfile.lock') }}
         path: vendor/bundle
-      if: ((github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && steps.ruby_gems.outputs.cache-hit != 'true') && (steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule')
+      if: (github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && steps.ruby_gems.outputs.cache-hit != 'true') && (steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule')
     - run: bundle exec rspec
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
     - name: Record job completion

@@ -29,7 +29,7 @@ jobs:
         cigen hash \
           --job cross_browser \
           --base-dir . \
-          --modules-digest e2ee3db58d427f80 \
+          --modules-digest c1317973cdae933f \
           --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json" \
           --output job_hash \
           --cache "${RUNNER_TEMP:-/tmp}/cigen/file-hashes.json"
@@ -49,15 +49,38 @@ jobs:
     - name: Set up Node
       uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
       with:
-        cache: pnpm
-        cache-dependency-path: pnpm-lock.yaml
         check-latest: true
         node-version: ${{ steps.compute_hash.outputs.node_release_cdb4ee2aea69 }}
         node-version-file: ${{ steps.compute_hash.outputs.node_release_cdb4ee2aea69 == '' && '.nvmrc' || '' }}
+        package-manager-cache: false
+      if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
+    - name: Find the pnpm cache
+      run: |
+        dir=$(pnpm store path --silent)
+        if [ -z "$dir" ]; then
+          echo "pnpm didn't say where its cache is" >&2
+          exit 1
+        fi
+        echo "dir=$dir" >> "$GITHUB_OUTPUT"
+      id: node_cache_dir
+      if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
+    - name: Restore the pnpm cache
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        key: node-v1-${{ runner.os }}-${{ runner.arch }}-pnpm-${{ hashFiles('pnpm-lock.yaml') }}
+        path: ${{ steps.node_cache_dir.outputs.dir }}
+        restore-keys: node-v1-${{ runner.os }}-${{ runner.arch }}-pnpm-
+      id: node_cache
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
     - name: Install dependencies
       run: pnpm install --frozen-lockfile
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
+    - name: Save the pnpm cache
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        key: node-v1-${{ runner.os }}-${{ runner.arch }}-pnpm-${{ hashFiles('pnpm-lock.yaml') }}
+        path: ${{ steps.node_cache_dir.outputs.dir }}
+      if: (github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && steps.node_cache.outputs.cache-hit != 'true') && (steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule')
     - name: Find Playwright's version
       run: |
         version=$(pnpm exec playwright --version | sed -n 's/^Version //p')
@@ -76,15 +99,22 @@ jobs:
         echo "os=$({ if [ "$(uname -s)" = Darwin ]; then sw_vers -productVersion | cut -d . -f 1,2; else cat /etc/os-release 2>/dev/null; fi; } | cksum | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
       id: playwright_version
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
-    - name: Cache Playwright's browsers
-      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+    - name: Restore Playwright's browsers
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         key: playwright-browsers-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.playwright_version.outputs.os }}-${{ steps.playwright_version.outputs.version }}-firefox-webkit
         path: ~/.cache/ms-playwright
+      id: playwright_browsers
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
     - name: Install Playwright's browsers
       run: pnpm exec playwright install --with-deps firefox webkit
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
+    - name: Save Playwright's browsers
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        key: playwright-browsers-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.playwright_version.outputs.os }}-${{ steps.playwright_version.outputs.version }}-firefox-webkit
+        path: ~/.cache/ms-playwright
+      if: (github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && steps.playwright_browsers.outputs.cache-hit != 'true') && (steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule')
     - run: pnpm exec playwright test --project firefox --project webkit
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
     - name: Record job completion
@@ -124,7 +154,7 @@ jobs:
         cigen hash \
           --job e2e \
           --base-dir . \
-          --modules-digest 7f4f36b00a0cb015 \
+          --modules-digest afe16010af28f25d \
           --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json" \
           --output job_hash \
           --cache "${RUNNER_TEMP:-/tmp}/cigen/file-hashes.json"
@@ -144,15 +174,38 @@ jobs:
     - name: Set up Node
       uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
       with:
-        cache: pnpm
-        cache-dependency-path: pnpm-lock.yaml
         check-latest: true
         node-version: ${{ steps.compute_hash.outputs.node_release_cdb4ee2aea69 }}
         node-version-file: ${{ steps.compute_hash.outputs.node_release_cdb4ee2aea69 == '' && '.nvmrc' || '' }}
+        package-manager-cache: false
+      if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
+    - name: Find the pnpm cache
+      run: |
+        dir=$(pnpm store path --silent)
+        if [ -z "$dir" ]; then
+          echo "pnpm didn't say where its cache is" >&2
+          exit 1
+        fi
+        echo "dir=$dir" >> "$GITHUB_OUTPUT"
+      id: node_cache_dir
+      if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
+    - name: Restore the pnpm cache
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        key: node-v1-${{ runner.os }}-${{ runner.arch }}-pnpm-${{ hashFiles('pnpm-lock.yaml') }}
+        path: ${{ steps.node_cache_dir.outputs.dir }}
+        restore-keys: node-v1-${{ runner.os }}-${{ runner.arch }}-pnpm-
+      id: node_cache
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
     - name: Install dependencies
       run: pnpm install --frozen-lockfile
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
+    - name: Save the pnpm cache
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        key: node-v1-${{ runner.os }}-${{ runner.arch }}-pnpm-${{ hashFiles('pnpm-lock.yaml') }}
+        path: ${{ steps.node_cache_dir.outputs.dir }}
+      if: (github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && steps.node_cache.outputs.cache-hit != 'true') && (steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule')
     - name: Find Playwright's version
       run: |
         version=$(pnpm exec playwright --version | sed -n 's/^Version //p')
@@ -171,11 +224,12 @@ jobs:
         echo "os=$({ if [ "$(uname -s)" = Darwin ]; then sw_vers -productVersion | cut -d . -f 1,2; else cat /etc/os-release 2>/dev/null; fi; } | cksum | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
       id: playwright_version
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
-    - name: Cache Playwright's browsers
-      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+    - name: Restore Playwright's browsers
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         key: playwright-browsers-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.playwright_version.outputs.os }}-${{ steps.playwright_version.outputs.version }}-chromium
         path: ~/.cache/ms-playwright
+      id: playwright_browsers
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
     - name: Restore Playwright's system packages
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -222,10 +276,16 @@ jobs:
       with:
         key: ${{ steps.playwright_debs_prune.outputs.key }}
         path: ~/.cache/playwright-debs
-      if: (runner.os == 'Linux' && github.ref == 'refs/heads/main' && steps.playwright_debs_prune.outputs.count != '0' && steps.playwright_debs.outputs.cache-matched-key != steps.playwright_debs_prune.outputs.key) && (steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule')
+      if: (runner.os == 'Linux' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && steps.playwright_debs_prune.outputs.count != '0' && steps.playwright_debs.outputs.cache-matched-key != steps.playwright_debs_prune.outputs.key) && (steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule')
     - name: Install Playwright's browsers
       run: pnpm exec playwright install chromium
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
+    - name: Save Playwright's browsers
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        key: playwright-browsers-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.playwright_version.outputs.os }}-${{ steps.playwright_version.outputs.version }}-chromium
+        path: ~/.cache/ms-playwright
+      if: (github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && steps.playwright_browsers.outputs.cache-hit != 'true') && (steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule')
     - run: pnpm exec playwright test
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
     - name: Record job completion

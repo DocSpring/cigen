@@ -1,4 +1,5 @@
 //! The `ruby` module: Ruby, Bundler, a frozen `bundle install` and the gem cache.
+use super::save_branch::SaveBranch;
 use super::{
     Context, Expansion, Module, ModuleSpec, Parameter, in_path, module_path, parse_params, paths,
     shell,
@@ -8,6 +9,7 @@ use serde::Deserialize;
 use serde_yaml::Mapping;
 
 mod expand;
+mod image;
 mod lockfile;
 mod version;
 
@@ -58,7 +60,7 @@ pub const SPEC: ModuleSpec = ModuleSpec {
         Parameter {
             name: "save_branch",
             default: "`main`",
-            meaning: "on CircleCI, the only branch whose saved gems other branches restore",
+            meaning: "on GitHub, the only branch that saves the gem cache, which other branches restore; on CircleCI, the only branch whose saved gems other branches restore. `\"*\"`: every branch saves (GitHub only)",
         },
     ],
     readme: include_str!("README.md"),
@@ -95,12 +97,8 @@ struct Params {
     only: Vec<String>,
     #[serde(default = "dot")]
     path: String,
-    #[serde(default = "main")]
+    #[serde(default = "super::save_branch::default")]
     save_branch: String,
-}
-
-fn main() -> String {
-    "main".to_string()
 }
 
 fn yes() -> bool {
@@ -124,8 +122,9 @@ struct Ruby {
     lockfile: String,
     /// Input patterns for the gemspecs of the lockfile's path gems, which Bundler reads.
     path_gems: Vec<String>,
-    /// The only branch other branches restore gems from on CircleCI.
-    save_branch: String,
+    /// The branches that save gems on GitHub; on CircleCI, the only branch other branches
+    /// restore gems from.
+    save_branch: SaveBranch,
     /// The CircleCI image's problem with the version, found when loading and reported only
     /// when expanding for CircleCI, so a GitHub-only config never sees it.
     circleci_image_error: Option<String>,
@@ -165,12 +164,12 @@ fn load_ruby(params: &Mapping, context: &Context) -> Result<Ruby> {
     if !params.only.is_empty() && !(params.with.is_empty() && params.without.is_empty()) {
         bail!("`only` names every group to install; set `only`, or `with` and `without`, not both");
     }
-    shell::check_token("save_branch", &params.save_branch, "/")?;
+    let save_branch = SaveBranch::parse(&params.save_branch, None)?;
     let path_gems = match crate::tree::read_to_string(root, std::path::Path::new(&lockfile))? {
         Some(text) => lockfile::gemspec_inputs(&text, &lockfile, &path)?,
         None => Vec::new(),
     };
-    let circleci_image_error = expand::circleci_image_error(context.image, &version);
+    let circleci_image_error = image::circleci_image_error(context.image, &version);
     Ok(Ruby {
         path,
         version,
@@ -182,7 +181,7 @@ fn load_ruby(params: &Mapping, context: &Context) -> Result<Ruby> {
         gemfile,
         lockfile,
         path_gems,
-        save_branch: params.save_branch,
+        save_branch,
         circleci_image_error,
     })
 }
@@ -240,7 +239,7 @@ impl Module for Ruby {
             "gemfile": self.gemfile,
             "lockfile": self.lockfile,
             "path_gems": self.path_gems,
-            "save_branch": self.save_branch,
+            "save_branch": self.save_branch.as_str(),
         })
     }
 

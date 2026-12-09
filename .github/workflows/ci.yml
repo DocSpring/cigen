@@ -55,13 +55,13 @@ jobs:
       run: |
         set -euo pipefail
         cigen plan --github-hashes \
-          --github-job clippy:clippy=e43a61ef6b42ac51 \
-          --github-job lint:lint=268379b2838b1aac \
-          --github-job test-1:test=e43a61ef6b42ac51 \
+          --github-job clippy:clippy=89a3bcc818a2d71c \
+          --github-job lint:lint=64c0a3675632ef3a \
+          --github-job test-1:test=89a3bcc818a2d71c \
           --github-matrix 'test-1={"shard":"1"}' \
-          --github-job test-2:test=e43a61ef6b42ac51 \
+          --github-job test-2:test=89a3bcc818a2d71c \
           --github-matrix 'test-2={"shard":"2"}' \
-          --github-job test-3:test=e43a61ef6b42ac51 \
+          --github-job test-3:test=89a3bcc818a2d71c \
           --github-matrix 'test-3={"shard":"3"}'
       shell: bash
     - name: Look up clippy
@@ -181,6 +181,8 @@ jobs:
         fi
     - name: Cache cargo
       uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      with:
+        save-if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') }}
     - name: Install build dependencies
       run: |
         set -e
@@ -225,7 +227,7 @@ jobs:
         cigen hash \
           --job clippy \
           --base-dir . \
-          --modules-digest e43a61ef6b42ac51 \
+          --modules-digest 89a3bcc818a2d71c \
           --expect "$CIGEN_EXPECT" \
           --node-releases "$CIGEN_NODE_RELEASES" \
           --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json" \
@@ -266,6 +268,8 @@ jobs:
         fi
     - name: Cache cargo
       uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      with:
+        save-if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') }}
     - name: Install protobuf compiler
       run: |
         set -e
@@ -314,7 +318,7 @@ jobs:
         cigen hash \
           --job lint \
           --base-dir . \
-          --modules-digest 268379b2838b1aac \
+          --modules-digest 64c0a3675632ef3a \
           --expect "$CIGEN_EXPECT" \
           --node-releases "$CIGEN_NODE_RELEASES" \
           --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json" \
@@ -335,13 +339,35 @@ jobs:
     - name: Set up Node
       uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
       with:
-        cache: pnpm
-        cache-dependency-path: pnpm-lock.yaml
         check-latest: true
         node-version: ${{ steps.compute_hash.outputs.node_release_cdb4ee2aea69 || '24' }}
+        package-manager-cache: false
+    - name: Find the pnpm cache
+      run: |
+        dir=$(pnpm store path --silent)
+        if [ -z "$dir" ]; then
+          echo "pnpm didn't say where its cache is" >&2
+          exit 1
+        fi
+        echo "dir=$dir" >> "$GITHUB_OUTPUT"
+      id: node_cache_dir
+      shell: bash
+    - name: Restore the pnpm cache
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        key: node-v1-${{ runner.os }}-${{ runner.arch }}-pnpm-${{ hashFiles('pnpm-lock.yaml') }}
+        path: ${{ steps.node_cache_dir.outputs.dir }}
+        restore-keys: node-v1-${{ runner.os }}-${{ runner.arch }}-pnpm-
+      id: node_cache
     - name: Install dependencies
       run: pnpm install --frozen-lockfile
       shell: bash
+    - name: Save the pnpm cache
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        key: node-v1-${{ runner.os }}-${{ runner.arch }}-pnpm-${{ hashFiles('pnpm-lock.yaml') }}
+        path: ${{ steps.node_cache_dir.outputs.dir }}
+      if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && steps.node_cache.outputs.cache-hit != 'true'
     - name: Spelling
       run: sh scripts/tool typos
     - name: Workflows
@@ -430,7 +456,7 @@ jobs:
         cigen hash \
           --job test \
           --base-dir . \
-          --modules-digest e43a61ef6b42ac51 \
+          --modules-digest 89a3bcc818a2d71c \
           --matrix "$CIGEN_MATRIX" \
           --expect "$CIGEN_EXPECT" \
           --node-releases "$CIGEN_NODE_RELEASES" \
@@ -473,6 +499,8 @@ jobs:
         fi
     - name: Cache cargo
       uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      with:
+        save-if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') }}
     - name: Install protobuf compiler
       run: |
         set -e
@@ -531,7 +559,7 @@ jobs:
         cigen hash \
           --job test \
           --base-dir . \
-          --modules-digest e43a61ef6b42ac51 \
+          --modules-digest 89a3bcc818a2d71c \
           --matrix "$CIGEN_MATRIX" \
           --expect "$CIGEN_EXPECT" \
           --node-releases "$CIGEN_NODE_RELEASES" \
@@ -574,6 +602,8 @@ jobs:
         fi
     - name: Cache cargo
       uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      with:
+        save-if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') }}
     - name: Install protobuf compiler
       run: |
         set -e
@@ -632,7 +662,7 @@ jobs:
         cigen hash \
           --job test \
           --base-dir . \
-          --modules-digest e43a61ef6b42ac51 \
+          --modules-digest 89a3bcc818a2d71c \
           --matrix "$CIGEN_MATRIX" \
           --expect "$CIGEN_EXPECT" \
           --node-releases "$CIGEN_NODE_RELEASES" \
@@ -675,6 +705,8 @@ jobs:
         fi
     - name: Cache cargo
       uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      with:
+        save-if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') }}
     - name: Install protobuf compiler
       run: |
         set -e

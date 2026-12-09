@@ -262,7 +262,7 @@ jobs:
         command: |
           set -eu
           mkdir -p "${MOCKCI_TMP:-/tmp}/cigen/hashes"
-          hash=$(cigen hash --job app --modules-digest 61572ef83c496082 --toolchains "${MOCKCI_TMP:-/tmp}/cigen/toolchains/app.json")
+          hash=$(cigen hash --job app --modules-digest 72c7dc8de36fc5ed --toolchains "${MOCKCI_TMP:-/tmp}/cigen/toolchains/app.json")
           printf '%s' "$hash" > "${MOCKCI_TMP:-/tmp}/cigen/hashes/app"
           echo "Hash: $hash"
     - run:
@@ -405,7 +405,7 @@ jobs:
         command: |
           set -eu
           mkdir -p "${MOCKCI_TMP:-/tmp}/cigen/hashes"
-          hash=$(cigen hash --job clippy --modules-digest 2fa439280a61bfea --toolchains "${MOCKCI_TMP:-/tmp}/cigen/toolchains/clippy.json")
+          hash=$(cigen hash --job clippy --modules-digest 51a1a9e33dca42e5 --toolchains "${MOCKCI_TMP:-/tmp}/cigen/toolchains/clippy.json")
           printf '%s' "$hash" > "${MOCKCI_TMP:-/tmp}/cigen/hashes/clippy"
           echo "Hash: $hash"
     - run:

@@ -64,7 +64,7 @@ pub const SPEC: ModuleSpec = ModuleSpec {
 struct Params {
     #[serde(default)]
     version: Option<String>,
-    #[serde(default = "main")]
+    #[serde(default = "super::save_branch::default")]
     save_branch: String,
     #[serde(default)]
     remote: Option<Remote>,
@@ -166,10 +166,6 @@ fn prefix() -> String {
 /// The environment `write_environment` names unless it's set.
 const WRITE_ENVIRONMENT: &str = "kache-write";
 
-fn main() -> String {
-    "main".to_string()
-}
-
 struct Kache {
     version: String,
     save_branch: String,
@@ -196,18 +192,13 @@ fn load(params: &Mapping, context: &Context) -> Result<Box<dyn Module>> {
             "`version: {version}` isn't a kache release; use one such as `{VERSION}` (https://github.com/kunobi-ninja/kache/releases)"
         );
     }
-    check_token("save_branch", &params.save_branch, "/")?;
-    // It's compared with `refs/heads/<save_branch>`, so a ref there would never match: the
-    // module would never save, and nothing would say so.
-    if params.save_branch.starts_with("refs/")
-        || params.save_branch.starts_with('/')
-        || params.save_branch.ends_with('/')
-    {
-        bail!(
-            "`save_branch: {}` must be a branch name, such as `main` or `release/1`, without `refs/heads/` or a leading or trailing `/`",
-            params.save_branch
-        );
-    }
+    // Every branch saving would let any branch put an artifact in front of `save_branch`'s builds.
+    super::save_branch::SaveBranch::parse(
+        &params.save_branch,
+        Some(
+            "kache's store must come from one branch, so another can't put an artifact in front of its builds",
+        ),
+    )?;
     if let Some(remote) = &params.remote {
         check_remote(remote)?;
     }

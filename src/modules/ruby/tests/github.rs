@@ -6,7 +6,7 @@ use crate::modules::steps::{CACHE_RESTORE, CACHE_SAVE};
 const KEY: &str = "ruby-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.ruby.outputs.os }}-${{ steps.ruby.outputs.ruby }}-${{ steps.ruby.outputs.groups }}-";
 
 #[test]
-fn github_caches_the_gems_and_saves_only_under_a_trusted_trigger() {
+fn github_caches_the_gems_and_saves_only_on_main_under_a_trusted_trigger() {
     let dir = project(APP);
     let expansion = ruby("{}", &dir).unwrap().expand("github").unwrap();
     let before = summary(&expansion.before);
@@ -41,11 +41,48 @@ fn github_caches_the_gems_and_saves_only_under_a_trusted_trigger() {
     assert_eq!(
         before[4],
         format!(
-            "Save gems: {CACHE_SAVE} {{\"key\":\"{key}\",\"path\":\"vendor/bundle\"}} if {} && steps.ruby_gems.outputs.cache-hit != 'true'",
+            "Save gems: {CACHE_SAVE} {{\"key\":\"{key}\",\"path\":\"vendor/bundle\"}} if github.ref == 'refs/heads/main' && {} && steps.ruby_gems.outputs.cache-hit != 'true'",
             recording_event()
         )
     );
     assert!(expansion.after.is_empty());
+}
+
+/// `save_branch` names the branch that saves; `"*"` lets every branch save, still only under a
+/// trusted trigger. On CircleCI the keys name a branch, so `"*"` is refused there.
+#[test]
+fn github_saves_gems_only_on_save_branch() {
+    let dir = project(APP);
+    let save = |params: &str| {
+        let expansion = ruby(params, &dir).unwrap().expand("github").unwrap();
+        summary(&expansion.before)[4].clone()
+    };
+    let tail = format!(
+        "{} && steps.ruby_gems.outputs.cache-hit != 'true'",
+        recording_event()
+    );
+    assert!(
+        save("{ save_branch: release/1 }").ends_with(&format!(
+            " if github.ref == 'refs/heads/release/1' && {tail}"
+        )),
+        "{}",
+        save("{ save_branch: release/1 }")
+    );
+    assert!(
+        save("{ save_branch: '*' }").ends_with(&format!("}} if {tail}")),
+        "{}",
+        save("{ save_branch: '*' }")
+    );
+    let Err(circleci) = ruby_on("{ save_branch: '*' }", &dir, "cimg/ruby:3.4.1")
+        .unwrap()
+        .expand("circleci")
+    else {
+        panic!("CircleCI must refuse `save_branch: \"*\"`");
+    };
+    let circleci = format!("{circleci:#}");
+    assert!(circleci.contains("is for GitHub Actions"), "{circleci}");
+    let refused = error(ruby("{ save_branch: refs/heads/main }", &dir));
+    assert!(refused.contains("must be a branch name"), "{refused}");
 }
 
 #[test]

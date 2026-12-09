@@ -6,25 +6,26 @@
 //! saved right after the install, before the job's own steps can change them, and `bundle clean`
 //! first removes gems the lockfile no longer names.
 //!
-//! On GitHub, only a trigger that runs its own ref's code saves (`cigen::github_events`):
-//! `pull_request_target`, `issue_comment` and `workflow_run` run in the default branch's cache
-//! scope but can build a pull request's code, and Bundler trusts the gems it finds installed.
-//! That's why the module caches with `actions/cache` rather than setup-ruby's `bundler-cache`,
-//! which saves under every trigger but `merge_group`.
+//! On GitHub, only `save_branch` saves (`main` unless set, `modules::save_branch`), so pull
+//! requests restore its gems and never evict them from the repository's 10 GB cache, and only
+//! under a trigger that runs its own ref's code (`cigen::github_events`): `pull_request_target`,
+//! `issue_comment` and `workflow_run` run in the default branch's cache scope but can build a
+//! pull request's code, and Bundler trusts the gems it finds installed. That's why the module
+//! caches with `actions/cache` rather than setup-ruby's `bundler-cache`, which saves on every
+//! ref and under every trigger but `merge_group`.
 //!
 //! On CircleCI, every branch shares one cache, so each branch saves under a key with its own
 //! name, and restores only its own saves or `save_branch`'s: a branch can't put gems in front of
 //! `save_branch`. Branches are told apart with `{{ .Branch }}`, never a pipeline value, so the
 //! job can still be planned.
-use super::{Ruby, Version};
-use crate::github_events::recording_event;
+use super::Ruby;
 use crate::modules::Expansion;
 use crate::modules::in_path;
+use crate::modules::save_branch::SaveBranch;
 use crate::modules::steps::{
     CACHE_RESTORE, CACHE_SAVE, cache_with, restore_cache, run, save_cache, step_id, uses,
     with_condition, with_id,
 };
-use crate::modules::versions::is_exact;
 use anyhow::{Result, bail};
 use serde_yaml::Value;
 use std::collections::BTreeMap;
@@ -104,7 +105,7 @@ impl Ruby {
                 uses("Save gems", CACHE_SAVE, cache_with(&bundle, key, None)),
                 &format!(
                     "{} && steps.{restore}.outputs.cache-hit != 'true'",
-                    recording_event()
+                    self.save_branch.github_condition()
                 ),
             ));
         }
@@ -147,7 +148,11 @@ impl Ruby {
             // `~` can't be in a branch name, so no other branch's key starts with another's.
             let prefix = format!("ruby-v2-{{{{ arch }}}}-{{{{ checksum \"{ruby_file}\" }}}}-");
             let lock = format!("{{{{ checksum \"{}\" }}}}", self.lockfile);
-            let save_branch = &self.save_branch;
+            let SaveBranch::Branch(save_branch) = &self.save_branch else {
+                bail!(
+                    "`save_branch: \"*\"` is for GitHub Actions: on CircleCI every branch already saves gems under a key of its own, and `save_branch` names the branch the others restore from; set it to a branch, such as `main`"
+                );
+            };
             if self.cache {
                 before.push(restore_cache(
                     "Restore gems",
@@ -250,65 +255,4 @@ impl Ruby {
             format!("cd {} && {command}", self.path)
         }
     }
-}
-
-/// On CircleCI, Ruby comes from the job's image: a `ruby` or `cimg/ruby` image whose tag is an
-/// exact Ruby version (`3.4.1`, `3.4.1-browsers`) within the pin, or any image with
-/// `version: preinstalled`. A tag like `3.4` moves to each new patch release under the same
-/// text, and only the text is hashed, so it would skip a job on a Ruby it never ran on. An image
-/// pinned by digest can't move, so its tag needs only to match the pin.
-pub fn circleci_image_error(image: &str, version: &Version) -> Option<String> {
-    let pinned = version.pinned()?;
-    let pinned = pinned.strip_prefix("ruby-").unwrap_or(pinned);
-    if image.trim().is_empty() {
-        return Some(
-            "on CircleCI, Ruby comes from the job's image, and the job has none; set `image:` to a `cimg/ruby` image with an exact version (such as `cimg/ruby:3.4.1`), or to another image with `version: preinstalled`".to_string(),
-        );
-    }
-    let (image, digest) = match image.split_once('@') {
-        Some((image, _)) => (image, true),
-        None => (image, false),
-    };
-    let (name, tag) = match image.rsplit_once(':') {
-        Some((name, tag)) if !tag.contains('/') => (name, tag),
-        _ => (image, "latest"),
-    };
-    let exact = |name: &str| {
-        if is_exact(pinned) {
-            format!("`{name}:{pinned}`")
-        } else {
-            format!("`{name}:{pinned}.<patch>`, with the newest `{pinned}` release")
-        }
-    };
-    let ruby_image = matches!(
-        name.trim_start_matches("docker.io/"),
-        "ruby" | "library/ruby" | "cimg/ruby" | "circleci/ruby"
-    );
-    if !ruby_image {
-        return Some(format!(
-            "on CircleCI, Ruby comes from the job's image, and `{image}` isn't a `ruby` or `cimg/ruby` image; use one, such as {}, or set `version: preinstalled` to use the Ruby it has",
-            exact("cimg/ruby")
-        ));
-    }
-    let numeric = !pinned.is_empty() && pinned.chars().all(|c| c.is_ascii_digit() || c == '.');
-    if !numeric {
-        return Some(format!(
-            "on CircleCI, Ruby comes from the job's image, and cigen can't check `{image}` against Ruby `{pinned}`; pin a version number, or set `version: preinstalled`"
-        ));
-    }
-    let tag_version = tag.split('-').next().unwrap_or(tag);
-    let within = tag_version == pinned || tag_version.starts_with(&format!("{pinned}."));
-    if !within {
-        return Some(format!(
-            "the job's image `{image}` doesn't have Ruby `{pinned}`; use {}, or pin the image's version",
-            exact(name)
-        ));
-    }
-    if !digest && !is_exact(tag_version) {
-        return Some(format!(
-            "the job's image `{image}` names Ruby `{tag_version}`, a tag that moves to each new patch release while the job's hash stays the same, so cigen would skip the job on a Ruby it never ran on; use an exact version, such as {}",
-            exact(name)
-        ));
-    }
-    None
 }

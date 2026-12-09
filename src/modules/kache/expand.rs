@@ -14,8 +14,8 @@
 //! names that environment only on a push to `save_branch`, the only run that saves. Without
 //! credentials (a fork's pull request) kache warns and compiles from the local store.
 use super::Kache;
-use crate::github_events::recording_event;
 use crate::modules::Expansion;
+use crate::modules::save_branch::SaveBranch;
 use crate::modules::steps::{run, uses};
 use crate::schema::Step;
 use serde_yaml::{Mapping, Value};
@@ -37,11 +37,7 @@ impl Kache {
         let trusted = if self.remote.is_some() {
             self.remote_writer()
         } else {
-            format!(
-                "github.ref == 'refs/heads/{}' && {}",
-                self.save_branch,
-                recording_event()
-            )
+            SaveBranch::Branch(self.save_branch.clone()).github_condition()
         };
         with.insert(
             "save-cache".to_string(),

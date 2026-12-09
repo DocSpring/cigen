@@ -13,16 +13,16 @@ jobs:
 
 ## Parameters
 
-| Parameter     | Default                                                                                               | Meaning                                                                                                      |
-| ------------- | ----------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| `version`     | what `.ruby-version` or `.tool-versions` in `path` or the nearest folder above it says, else an error | a Ruby version (`3.4.1`, `3.4`, `jruby-9.4`), or `preinstalled` for the Ruby the image or runner already has |
-| `install`     | `true`                                                                                                | run `bundle install` with the lockfile frozen                                                                |
-| `cache`       | `true`                                                                                                | cache the installed gems                                                                                     |
-| `without`     | `[]`                                                                                                  | Bundler groups to leave out (`BUNDLE_WITHOUT`), such as `[development]`                                      |
-| `with`        | `[]`                                                                                                  | optional Bundler groups to install too (`BUNDLE_WITH`), such as `[pam_authentication]`                       |
-| `only`        | `[]`                                                                                                  | install only these Bundler groups (`BUNDLE_ONLY`), such as `[default, test]`; not with `with` or `without`   |
-| `path`        | `.`                                                                                                   | the directory holding the `Gemfile`                                                                          |
-| `save_branch` | `main`                                                                                                | on CircleCI, the only branch whose saved gems other branches restore                                         |
+| Parameter     | Default                                                                                               | Meaning                                                                                                                                                                                          |
+| ------------- | ----------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `version`     | what `.ruby-version` or `.tool-versions` in `path` or the nearest folder above it says, else an error | a Ruby version (`3.4.1`, `3.4`, `jruby-9.4`), or `preinstalled` for the Ruby the image or runner already has                                                                                     |
+| `install`     | `true`                                                                                                | run `bundle install` with the lockfile frozen                                                                                                                                                    |
+| `cache`       | `true`                                                                                                | cache the installed gems                                                                                                                                                                         |
+| `without`     | `[]`                                                                                                  | Bundler groups to leave out (`BUNDLE_WITHOUT`), such as `[development]`                                                                                                                          |
+| `with`        | `[]`                                                                                                  | optional Bundler groups to install too (`BUNDLE_WITH`), such as `[pam_authentication]`                                                                                                           |
+| `only`        | `[]`                                                                                                  | install only these Bundler groups (`BUNDLE_ONLY`), such as `[default, test]`; not with `with` or `without`                                                                                       |
+| `path`        | `.`                                                                                                   | the directory holding the `Gemfile`                                                                                                                                                              |
+| `save_branch` | `main`                                                                                                | on GitHub, the only branch that saves the gem cache, which other branches restore; on CircleCI, the only branch whose saved gems other branches restore. `"*"`: every branch saves (GitHub only) |
 
 - The version file is `.ruby-version` (its first line), or the `ruby` line of `.tool-versions`, in `path`, else in the
   nearest folder above it, up to the root. Both in one directory, or a file and `version:`, are an error.
@@ -64,10 +64,13 @@ lockfile no longer names.
    Bundler's local config for the key.
 3. `actions/cache/restore`, falling back to the newest cache for the same Ruby, OS and groups.
 4. `bundle install`, after `cd <path> &&` when `path` isn't `.`.
-5. `actions/cache/save`, when the restore missed, and only under a trigger that runs its own ref's code (`push`,
-   `pull_request`, `merge_group`, `workflow_dispatch`, `schedule`). `pull_request_target`, `issue_comment` and
-   `workflow_run` run in the default branch's cache scope but can build a pull request's code, and Bundler trusts the
-   gems it finds installed. setup-ruby's own `bundler-cache` saves under those triggers, so the module doesn't use it.
+5. `actions/cache/save`, when the restore missed, only on `save_branch`, and only under a trigger that runs its own
+   ref's code (`push`, `pull_request`, `merge_group`, `workflow_dispatch`, `schedule`). Pull requests and other
+   branches restore `save_branch`'s gems and save nothing, so they don't evict them from the repository's 10 GB cache;
+   `save_branch: "*"` (quoted) lets every branch save, still only under those triggers. `pull_request_target`,
+   `issue_comment` and `workflow_run` run in the default branch's cache scope but can build a pull request's code, and
+   Bundler trusts the gems it finds installed. setup-ruby's own `bundler-cache` saves on every ref and under those
+   triggers, and has no input to stop it, so the module doesn't use it.
 
 **CircleCI**: Ruby comes from the job's image. With a pinned version, the image must be `ruby` or `cimg/ruby` with a tag
 that names an exact Ruby within the pin (`cimg/ruby:3.4.1` or `cimg/ruby:3.4.1-browsers` for `3.4`), or generation fails

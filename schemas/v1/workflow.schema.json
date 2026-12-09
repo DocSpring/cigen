@@ -458,6 +458,9 @@
                 "path": {
                   "description": "the directory holding `package.json` and the lockfile (default: `.`)"
                 },
+                "save_branch": {
+                  "description": "GitHub: the only branch that saves the download cache; other branches restore it. `\"*\"`: every branch saves (default: `main`)"
+                },
                 "version": {
                   "description": "a Node version, or `preinstalled` for the Node the image or runner already has (default: what `.nvmrc` or `.node-version` in `path` or the root says, else `package.json`'s `engines.node`, else an error)"
                 }
@@ -481,7 +484,7 @@
                   "description": "the directory whose `package.json` depends on Playwright (default: `.`)"
                 },
                 "save_branch": {
-                  "description": "the branch whose caches other branches fall back to; on GitHub the only one that saves the `.deb` cache (default: `main`)"
+                  "description": "on GitHub, the only branch that saves the browser and `.deb` caches, which other branches restore; on CircleCI, the branch whose caches other branches fall back to. `\"*\"`: every branch saves (GitHub only) (default: `main`)"
                 },
                 "system_deps": {
                   "description": "install the system packages the browsers need (`--with-deps`) (default: `true`)"
@@ -517,6 +520,9 @@
                 "requirements": {
                   "description": "with pip, the requirements files to install, relative to `path` (default: `[requirements.txt]`)"
                 },
+                "save_branch": {
+                  "description": "the only branch that saves the download cache; other branches restore it. `\"*\"`: every branch saves (default: `main`)"
+                },
                 "uv_version": {
                   "description": "the uv version (`0.13.13`, `0.13.x`, `>=0.13`, `latest`) (default: `required-version` in the nearest `uv.toml` or `[tool.uv]`, else `latest`)"
                 },
@@ -546,7 +552,7 @@
                   "description": "the directory holding the `Gemfile` (default: `.`)"
                 },
                 "save_branch": {
-                  "description": "on CircleCI, the only branch whose saved gems other branches restore (default: `main`)"
+                  "description": "on GitHub, the only branch that saves the gem cache, which other branches restore; on CircleCI, the only branch whose saved gems other branches restore. `\"*\"`: every branch saves (GitHub only) (default: `main`)"
                 },
                 "version": {
                   "description": "a Ruby version (`3.4.1`, `3.4`, `jruby-9.4`), or `preinstalled` for the Ruby the image or runner already has (default: what `.ruby-version` or `.tool-versions` in `path` or the nearest folder above it says, else an error)"
@@ -575,6 +581,9 @@
                 },
                 "path": {
                   "description": "the workspace root, where `Cargo.toml` and `Cargo.lock` are (default: `.`)"
+                },
+                "save_branch": {
+                  "description": "GitHub: the only branch that saves the cargo cache; other branches restore it. `\"*\"`: every branch saves (default: `main`)"
                 },
                 "targets": {
                   "description": "targets to add, such as `[x86_64-unknown-linux-musl]` (default: `[]`)"

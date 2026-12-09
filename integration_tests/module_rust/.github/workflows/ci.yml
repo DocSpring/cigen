@@ -27,7 +27,7 @@ jobs:
         cigen hash \
           --job app \
           --base-dir . \
-          --modules-digest 61572ef83c496082 \
+          --modules-digest 72c7dc8de36fc5ed \
           --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json" \
           --output job_hash \
           --cache "${RUNNER_TEMP:-/tmp}/cigen/file-hashes.json"
@@ -75,6 +75,7 @@ jobs:
     - name: Cache cargo
       uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       with:
+        save-if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') }}
         workspaces: crates/app -> target
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
     - run: cd crates/app && cargo build --target wasm32-unknown-unknown
@@ -116,7 +117,7 @@ jobs:
         cigen hash \
           --job clippy \
           --base-dir . \
-          --modules-digest 2fa439280a61bfea \
+          --modules-digest 51a1a9e33dca42e5 \
           --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json" \
           --output job_hash \
           --cache "${RUNNER_TEMP:-/tmp}/cigen/file-hashes.json"
@@ -163,6 +164,8 @@ jobs:
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
     - name: Cache cargo
       uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      with:
+        save-if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') }}
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
     - run: cargo clippy --all-targets -- -D warnings
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'

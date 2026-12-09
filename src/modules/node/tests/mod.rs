@@ -48,7 +48,16 @@ fn summary(steps: &[Step]) -> Vec<String> {
             ),
             Step::Uses(uses) => {
                 let with = serde_json::to_string(&uses.with).unwrap();
-                format!("{}: {} {with}", uses.name.as_deref().unwrap(), uses.uses)
+                let condition = uses
+                    .condition
+                    .as_deref()
+                    .map(|condition| format!(" if {condition}"))
+                    .unwrap_or_default();
+                format!(
+                    "{}: {} {with}{condition}",
+                    uses.name.as_deref().unwrap(),
+                    uses.uses
+                )
             }
             Step::RestoreCache { restore_cache } => {
                 format!("restore: {}", restore_cache.keys.join(" | "))
@@ -72,6 +81,7 @@ const PNPM: &[(&str, &str)] = &[
     (".nvmrc", "22\n"),
 ];
 
+mod cache;
 mod circleci;
 mod hashed;
 
@@ -79,15 +89,18 @@ mod hashed;
 fn pnpm_on_github() {
     let dir = project(PNPM);
     let expansion = node("{}", &dir).unwrap().expand("github").unwrap();
+    let before = summary(&expansion.before);
+    assert_eq!(before[0], format!("Install pnpm: {PNPM_SETUP} {{}}"));
+    // setup-node's own cache saves on every ref, so it's off; `cache.rs` tests the module's.
     assert_eq!(
-        summary(&expansion.before),
-        [
-            format!("Install pnpm: {PNPM_SETUP} {{}}"),
-            format!(
-                "Set up Node: {SETUP_NODE} {{\"cache\":\"pnpm\",\"cache-dependency-path\":\"pnpm-lock.yaml\",\"check-latest\":true,\"node-version-file\":\".nvmrc\"}}"
-            ),
-            "Install dependencies: pnpm install --frozen-lockfile".to_string(),
-        ]
+        before[1],
+        format!(
+            "Set up Node: {SETUP_NODE} {{\"check-latest\":true,\"node-version-file\":\".nvmrc\",\"package-manager-cache\":false}}"
+        )
+    );
+    assert_eq!(
+        before[4],
+        "Install dependencies: pnpm install --frozen-lockfile"
     );
     assert!(expansion.after.is_empty());
 }
@@ -121,7 +134,7 @@ fn npm_needs_no_corepack_and_yarn_installs_by_major_version() {
         let before = summary(&module.expand("github").unwrap().before);
         assert!(before[0].starts_with("Enable Corepack:"), "{before:?}");
         assert_eq!(
-            before[2],
+            before[4],
             format!("Install dependencies: yarn install {install}")
         );
     }

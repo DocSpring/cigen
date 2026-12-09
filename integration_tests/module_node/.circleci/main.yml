@@ -368,7 +368,7 @@ jobs:
         command: |
           set -eu
           mkdir -p "${MOCKCI_TMP:-/tmp}/cigen/hashes"
-          hash=$(cigen hash --job lint --modules-digest 7d0441b4bce10084 --toolchains "${MOCKCI_TMP:-/tmp}/cigen/toolchains/lint.json")
+          hash=$(cigen hash --job lint --modules-digest d882838debd8136d --toolchains "${MOCKCI_TMP:-/tmp}/cigen/toolchains/lint.json")
           printf '%s' "$hash" > "${MOCKCI_TMP:-/tmp}/cigen/hashes/lint"
           echo "Hash: $hash"
     - run:

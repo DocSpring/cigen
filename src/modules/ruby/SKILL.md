@@ -31,6 +31,9 @@ jobs:
 - Don't add `Gemfile`, `Gemfile.lock` or `.ruby-version` to `inputs`: the module adds them. Declare the job's sources.
 - Don't write `uses: ruby/setup-ruby` or a gem cache beside the module: it caches the gems itself, and saves them only
   where another branch or an untrusted trigger can't write them.
+- Set `save_branch` (`main` by default) to the branch your pushes merge into. On GitHub only it saves the cache, so
+  pull requests restore its entries and never evict them from the repository's 10 GB cache. `save_branch: "*"` lets
+  every branch save, as before (GitHub only).
 
 Parameters: `version`, `install`, `cache`, `without`, `with`, `only`, `path`, `save_branch`. An unknown parameter is an
 error that names the closest one.

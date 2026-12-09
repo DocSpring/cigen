@@ -14,13 +14,14 @@ jobs:
 
 ## Parameters
 
-| Parameter    | Default                                                             | Meaning                                                                                    |
-| ------------ | ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
-| `toolchain`  | what `rust-toolchain.toml` or `rust-toolchain` names, else `stable` | a channel or version; with a toolchain file, this job uses it instead (`RUSTUP_TOOLCHAIN`) |
-| `components` | `[]`                                                                | components to add, such as `[clippy, rustfmt]`                                             |
-| `targets`    | `[]`                                                                | targets to add, such as `[x86_64-unknown-linux-musl]`                                      |
-| `cache`      | `true`                                                              | cache the cargo registry, git dependencies and `target/`                                   |
-| `path`       | `.`                                                                 | the workspace root, where `Cargo.toml` and `Cargo.lock` are                                |
+| Parameter     | Default                                                             | Meaning                                                                                                  |
+| ------------- | ------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| `toolchain`   | what `rust-toolchain.toml` or `rust-toolchain` names, else `stable` | a channel or version; with a toolchain file, this job uses it instead (`RUSTUP_TOOLCHAIN`)               |
+| `components`  | `[]`                                                                | components to add, such as `[clippy, rustfmt]`                                                           |
+| `targets`     | `[]`                                                                | targets to add, such as `[x86_64-unknown-linux-musl]`                                                    |
+| `cache`       | `true`                                                              | cache the cargo registry, git dependencies and `target/`                                                 |
+| `path`        | `.`                                                                 | the workspace root, where `Cargo.toml` and `Cargo.lock` are                                              |
+| `save_branch` | `main`                                                              | GitHub: the only branch that saves the cargo cache; other branches restore it. `"*"`: every branch saves |
 
 The toolchain file is the one rustup reads: the nearest `rust-toolchain` or `rust-toolchain.toml` in `path` or a
 directory above it, up to the project root. Two files in one directory are an error. A job's `toolchain:` beside a
@@ -54,7 +55,11 @@ attempt".
 
 The cache, when `cache` is true:
 
-- **GitHub Actions**: `Swatinem/rust-cache`, with `workspaces: <path> -> target` when `path` isn't `.`.
+- **GitHub Actions**: `Swatinem/rust-cache`, with `workspaces: <path> -> target` when `path` isn't `.`, and `save-if`
+  true only on `save_branch` under a trigger that runs its own ref's code (`push`, `pull_request`, `merge_group`,
+  `workflow_dispatch`, `schedule`). Every ref restores; pull requests and other branches save nothing, so their
+  `target/` doesn't evict `save_branch`'s from the repository's 10 GB cache. `save_branch: "*"` (quoted) lets every
+  branch save, still only under those triggers. rust-cache's key is its own, unchanged.
 - **CircleCI**: `restore_cache` before the job's steps and `save_cache` after them, keyed by the architecture, the
   toolchain file (or the channel) and `Cargo.lock` (or `Cargo.toml` when there's no lockfile), with a fallback to the
   newest cache for the same toolchain. It saves `~/.cargo/registry`, `~/.cargo/git` and `<path>/target`.

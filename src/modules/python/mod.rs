@@ -1,5 +1,6 @@
 //! The `python` module: Python at the version the project pins, its dependencies installed with
 //! uv (`uv sync --locked`) or pip (`pip install -r`), and the package manager's download cache.
+use super::save_branch::SaveBranch;
 use super::{
     Context, Expansion, Module, ModuleSpec, Parameter, in_path, module_path, parse_params, paths,
     shell,
@@ -69,6 +70,11 @@ pub const SPEC: ModuleSpec = ModuleSpec {
             default: "`.`",
             meaning: "the directory holding `pyproject.toml` or the requirements files",
         },
+        Parameter {
+            name: "save_branch",
+            default: "`main`",
+            meaning: "the only branch that saves the download cache; other branches restore it. `\"*\"`: every branch saves",
+        },
     ],
     readme: include_str!("README.md"),
     skill: include_str!("SKILL.md"),
@@ -106,6 +112,8 @@ struct Params {
     cache: bool,
     #[serde(default = "dot")]
     path: String,
+    #[serde(default = "super::save_branch::default")]
+    save_branch: String,
 }
 
 fn yes() -> bool {
@@ -128,6 +136,8 @@ struct Python {
     /// With pip, the requirements files to install, relative to the project root.
     requirements: Vec<String>,
     cache: bool,
+    /// The branches that save the download cache.
+    save_branch: SaveBranch,
     /// Every file the install reads beyond `CONFIG_FILES`: included requirements files, and the
     /// metadata of uv.lock's path dependencies.
     also: Vec<String>,
@@ -208,6 +218,7 @@ fn load_python(params: &Mapping, context: &Context) -> Result<Python> {
         extras: params.extras,
         requirements,
         cache: params.cache,
+        save_branch: SaveBranch::parse(&params.save_branch, None)?,
         also,
         unhashable,
         hashed: context.hashed,
@@ -227,6 +238,7 @@ impl Module for Python {
             "extras": self.extras,
             "requirements": self.requirements,
             "cache": self.cache,
+            "save_branch": self.save_branch.as_str(),
             "also": self.also,
         })
     }

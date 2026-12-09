@@ -1,24 +1,21 @@
 //! The `rust` module: installs the toolchain `rust-toolchain.toml` names (or a channel), adds
 //! components and targets, and caches cargo's downloads and `target/`.
+use super::save_branch::SaveBranch;
 use super::shell::check_token;
 use super::{
     Context, Expansion, Module, ModuleSpec, Parameter, in_path, module_path, parse_params, paths,
 };
-use crate::schema::{RestoreCacheDefinition, SaveCacheDefinition, Step, UsesStep};
 use anyhow::{Result, bail};
 use serde::Deserialize;
 use serde_yaml::Mapping;
-use std::collections::BTreeMap;
 use std::path::Path;
 
+mod cache;
 mod floating;
 mod install;
 mod toolchain_file;
 
 use toolchain_file::toolchain_file;
-
-/// `Swatinem/rust-cache` v2.9.3.
-const RUST_CACHE: &str = crate::actions::RUST_CACHE;
 
 /// The toolchain files rustup reads, in the order it prefers them.
 const TOOLCHAIN_FILES: &[&str] = &["rust-toolchain", "rust-toolchain.toml"];
@@ -55,6 +52,11 @@ pub const SPEC: ModuleSpec = ModuleSpec {
             default: "`.`",
             meaning: "the workspace root, where `Cargo.toml` and `Cargo.lock` are",
         },
+        Parameter {
+            name: "save_branch",
+            default: "`main`",
+            meaning: "GitHub: the only branch that saves the cargo cache; other branches restore it. `\"*\"`: every branch saves",
+        },
     ],
     readme: include_str!("README.md"),
     skill: include_str!("SKILL.md"),
@@ -74,6 +76,8 @@ struct Params {
     cache: bool,
     #[serde(default = "dot")]
     path: String,
+    #[serde(default = "super::save_branch::default")]
+    save_branch: String,
 }
 
 fn yes() -> bool {
@@ -98,6 +102,8 @@ struct Rust {
     components: Vec<String>,
     targets: Vec<String>,
     cache: bool,
+    /// The branches that save the cache on GitHub.
+    save_branch: SaveBranch,
     /// `Cargo.lock`, or `Cargo.toml` for a crate that doesn't commit its lockfile.
     lockfile: String,
     /// The toolchain file a `toolchain:` channel overrides for this job, which the job then
@@ -108,6 +114,7 @@ struct Rust {
 fn load(params: &Mapping, context: &Context) -> Result<Box<dyn Module>> {
     let root = context.root;
     let params: Params = parse_params(params)?;
+    let save_branch = SaveBranch::parse(&params.save_branch, None)?;
     let path = module_path(&params.path, root)?;
     if !crate::tree::is_file(root, Path::new(&in_path(&path, "Cargo.toml")))? {
         bail!("there's no `Cargo.toml` in `{path}`; set `path:` to the workspace root");
@@ -166,38 +173,10 @@ fn load(params: &Mapping, context: &Context) -> Result<Box<dyn Module>> {
         components: params.components,
         targets: params.targets,
         cache: params.cache,
+        save_branch,
         lockfile,
         overrides,
     }))
-}
-
-impl Rust {
-    fn github_cache_step(&self) -> Step {
-        let mut with = BTreeMap::new();
-        if self.path != "." {
-            with.insert(
-                "workspaces".to_string(),
-                format!("{} -> target", self.path).into(),
-            );
-        }
-        Step::Uses(UsesStep {
-            name: Some("Cache cargo".to_string()),
-            uses: RUST_CACHE.to_string(),
-            with,
-            condition: None,
-            extra: BTreeMap::new(),
-        })
-    }
-
-    fn circleci_cache_key(&self) -> (String, String) {
-        let toolchain = match &self.toolchain {
-            Toolchain::File(file) => format!("{{{{ checksum \"{file}\" }}}}"),
-            Toolchain::Channel(channel) => channel.clone(),
-        };
-        let prefix = format!("cargo-v1-{{{{ arch }}}}-{toolchain}-");
-        let key = format!("{prefix}{{{{ checksum \"{}\" }}}}", self.lockfile);
-        (key, prefix)
-    }
 }
 
 impl Module for Rust {
@@ -223,6 +202,7 @@ impl Module for Rust {
             "components": self.components,
             "targets": self.targets,
             "cache": self.cache,
+            "save_branch": self.save_branch.as_str(),
             "lockfile": self.lockfile,
         });
         // Only when set, so the jobs that had no override keep their hashes.
@@ -276,34 +256,9 @@ impl Module for Rust {
         if !self.cache {
             return Ok(expansion);
         }
-        match provider {
-            "github" => expansion.before.push(self.github_cache_step()),
-            "circleci" => {
-                let (key, prefix) = self.circleci_cache_key();
-                expansion.before.push(Step::RestoreCache {
-                    restore_cache: RestoreCacheDefinition {
-                        name: Some("Restore cargo cache".to_string()),
-                        key: None,
-                        keys: vec![key.clone(), prefix],
-                        restore_keys: Vec::new(),
-                        extra: BTreeMap::new(),
-                    },
-                });
-                expansion.after.push(Step::SaveCache {
-                    save_cache: SaveCacheDefinition {
-                        name: Some("Save cargo cache".to_string()),
-                        key: Some(key),
-                        paths: vec![
-                            "~/.cargo/registry".to_string(),
-                            "~/.cargo/git".to_string(),
-                            in_path(&self.path, "target"),
-                        ],
-                        extra: BTreeMap::new(),
-                    },
-                });
-            }
-            other => bail!("the rust module doesn't support provider `{other}`"),
-        }
+        let (before, after) = self.cache_steps(provider)?;
+        expansion.before.extend(before);
+        expansion.after.extend(after);
         Ok(expansion)
     }
 }
