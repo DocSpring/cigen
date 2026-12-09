@@ -61,3 +61,20 @@ fn credit_reads_from_a_rule_file() {
     assert_eq!(credit.note.as_deref(), Some("the idea"));
     assert!(serde_yaml::from_str::<Credit>("name: x\nurl: https://e.com\nlink: y\n").is_err());
 }
+
+/// The docs' rules table lists every rule, and its Credit column names exactly the people the
+/// rule credits, each linked to their post.
+#[test]
+fn the_docs_table_lists_each_rule_with_its_credit() {
+    let docs = include_str!("../../docs/src/content/docs/analyze.md");
+    for rule in all().unwrap() {
+        let row = (docs.lines())
+            .find(|line| line.starts_with(&format!("| `{}` ", rule.id)))
+            .unwrap_or_else(|| panic!("{}: no row in the rules table", rule.id));
+        let cell = row.trim_end_matches('|').rsplit('|').next().unwrap().trim();
+        let wanted: Vec<String> = (rule.credit.iter())
+            .map(|credit| format!("[{}]({})", credit.name, credit.url))
+            .collect();
+        assert_eq!(cell, wanted.join(", "), "{}", rule.id);
+    }
+}

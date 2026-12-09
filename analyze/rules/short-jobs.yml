@@ -29,9 +29,8 @@ evidence:
 why: >
   GitHub-hosted runners bill each job rounded up to a whole minute, and each job also waits for a runner and repeats
   its checkout and setup. Two jobs that each run one quick command (a lint, a version check, a small generator) bill two
-  minutes for seconds of work. Run them as steps of one job, or as parallel steps, and they bill one. Measured on a large
-  monorepo over two months, jobs under a minute were 4% of its jobs and billed more than twice the minutes they ran.
-  Public repositories on standard runners aren't billed, but still wait for each runner. cigen can't tell how long a
+  minutes for seconds of work. Run them as steps of one job, or as parallel steps, and they bill one. With cigen, separate
+  jobs also skip on their own inputs, so merge only short jobs whose inputs change together. Public repositories on standard runners aren't billed, but still wait for each runner. cigen can't tell how long a
   job takes from its files: check its recent runs before merging, since two jobs that each take minutes gain little.
 fix:
   prompt: >
@@ -39,5 +38,8 @@ fix:
     runner. If each usually finishes in under a minute, move their commands into one job, as steps after a single
     checkout and setup, keeping each job's `needs`, `if:` and permissions, and update any job that `needs` one of them
     and any required status check that names it.
+credit:
+  - name: Daniel Lockyer
+    url: https://x.com/DanielLockyer/status/2117279086875701528
 references:
   - https://docs.github.com/en/billing/managing-billing-for-your-products/managing-billing-for-github-actions/about-billing-for-github-actions
