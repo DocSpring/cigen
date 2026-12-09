@@ -154,6 +154,17 @@ impl Walk<'_> {
             tokens.push(";".to_string());
             tokens.extend(windows_tokens);
         }
+        // A vouched step's refusal is a note (`vouch`), its unread words' globs patterns.
+        let (moves, unread) = match script {
+            true => self.vouched_moves(moves, text, &normalized),
+            false => (moves, false),
+        };
+        if unread {
+            listed.borrow_mut().extend(super::vouch::globs(&tokens));
+            // `$PWD/tools/m.sh`: from where the step runs, which it never left.
+            let from_here = super::vouch::from_working_directory(&tokens);
+            tokens.extend(from_here);
+        }
         let changes = moves.iter().filter(|step| step.changes_directory()).count();
         if changes > MAX_CDS {
             self.unplaced.insert(format!(
@@ -228,6 +239,9 @@ impl Walk<'_> {
         // A whole shell word too: a quoted name may hold a space (`"tools/a b.sh"`).
         let whole = tokens.iter().map(String::as_str);
         let named: BTreeSet<&str> = raw.chain(shell).chain(whole).collect();
+        if unread {
+            self.vouched_directories(root, &named, &dirs);
+        }
         for word in named {
             for relative in dirs.iter().flat_map(|dir| resolve_each(dir, word)) {
                 // A symbolic link out of the project (`tools/x.log -> /etc/apt/apt.conf.d/x`)

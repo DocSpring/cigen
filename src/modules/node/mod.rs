@@ -28,6 +28,7 @@ pub const SPEC: ModuleSpec = ModuleSpec {
     family: "node",
     providers: &["circleci", "github"],
     requires: &[],
+    ends_with_shell: &[],
     parameters: &[
         Parameter {
             name: "version",
