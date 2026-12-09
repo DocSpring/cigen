@@ -32,9 +32,8 @@ impl FileHasher {
                     continue;
                 }
                 let absolute = root.join(&file);
-                let is_link = std::fs::symlink_metadata(&absolute)
-                    .map(|metadata| metadata.file_type().is_symlink())
-                    .unwrap_or(false);
+                // On disk, or a link a sparse checkout left out.
+                let is_link = crate::tree::is_link(&root, &file)?;
                 let digest = if is_link {
                     if let Target::Directory(target) = self.target(&root, &absolute)?
                         && visited.insert(target.clone())

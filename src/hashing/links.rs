@@ -26,7 +26,7 @@ use std::path::{Path, PathBuf};
 
 mod lexical;
 mod reached;
-use lexical::{lexical_target, walk};
+use lexical::{lexical_target, read_link, walk};
 
 /// What hashing links has learned about the repository, kept for the whole process.
 #[derive(Default)]
@@ -71,8 +71,10 @@ impl FileHasher {
     /// A link's digest without what a directory target reaches: its text, where it resolves,
     /// and a file target's content.
     fn link_digest(&mut self, base: &Path, absolute: &Path) -> Result<Sha256> {
-        // A link that can't be read is still a link: hash it as unresolved rather than fail.
-        let text = std::fs::read_link(absolute)
+        // Its text from disk, or from git when a sparse checkout left it out: a left-out link git
+        // can't give is an `Unreadable` error, which makes the hash a value used once.
+        let root = self.repo(base)?.root.clone();
+        let text = read_link(&root, absolute)?
             .map(|text| link_text(&text))
             .unwrap_or_default();
         let mut hasher = Sha256::new();
@@ -106,7 +108,7 @@ impl FileHasher {
         // A submodule the link's path goes through (`vendor/lib/src/../../../a`) counts by its
         // pin, checked out or not: a new pin can change where the link leads.
         let repo = self.repo(base)?;
-        let through: BTreeSet<PathBuf> = walk(absolute)
+        let through: BTreeSet<PathBuf> = walk(&root, absolute)?
             .map(|(_, through)| through)
             .unwrap_or_default()
             .iter()
@@ -122,14 +124,21 @@ impl FileHasher {
     }
 
     fn target(&mut self, base: &Path, absolute: &Path) -> Result<Target> {
+        let root = self.repo(base)?.root.clone();
+        // A link that walks through a left-out link is read from git: `Unreadable` if it can't be.
+        let walked = match std::fs::canonicalize(absolute) {
+            Ok(_) => None,
+            Err(_) => Some(lexical_target(&root, absolute)?),
+        };
         let repo = self.repo(base)?;
         let resolved = match std::fs::canonicalize(absolute) {
             Ok(resolved) => resolved,
             Err(_) => {
-                // A link through a submodule that isn't checked out doesn't resolve, but its walk
-                // names where it goes: a path that exists (out again with `..`), or a path inside
-                // the submodule, which names the submodule.
-                let Some(lexical) = lexical_target(absolute) else {
+                // A link through a submodule that isn't checked out, or through what a sparse
+                // checkout left out, doesn't resolve on disk, but its walk names where it goes: a
+                // path that exists (out again with `..`), a path inside the submodule, which
+                // names the submodule, or a path git tracks.
+                let Some(lexical) = walked.flatten() else {
                     return Ok(Target::Unresolved);
                 };
                 match std::fs::canonicalize(&lexical) {
@@ -141,11 +150,14 @@ impl FileHasher {
                         if let Some(submodule) = submodule_holding(repo, inside) {
                             return Ok(Target::Submodule(submodule));
                         }
-                        // A file a sparse checkout left off the disk: its content is read
-                        // from git, as a full checkout's would be from disk.
-                        let (root, inside) = (repo.root.clone(), inside.to_path_buf());
+                        // A file or directory a sparse checkout left off the disk: its content
+                        // is read from git, as a full checkout's would be from disk.
+                        let inside = inside.to_path_buf();
                         if crate::tree::is_file(&root, &inside)? {
                             return Ok(Target::File(inside));
+                        }
+                        if crate::tree::is_dir(&root, &inside)? {
+                            return Ok(Target::Directory(inside));
                         }
                         return Ok(Target::Unresolved);
                     }

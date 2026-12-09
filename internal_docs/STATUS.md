@@ -590,7 +590,11 @@ What the code does today, checked against the code in December 2026. Where cigen
   bytes from one `cat-file --batch` and kept by object ID for the process (`src/tree/objects.rs`); a link (120000) is
   read and followed, through other absent entries too, at most 40 links (`MAX_LINKS`); a gitlink isn't a file, and a
   path with a merge conflict is unreadable. A tracked link on disk whose target the checkout left out is followed the
-  same way, for reads and for hashing (`hashing/links.rs` digests the target's bytes from git). Blobs a partial clone
+  same way, for reads and for hashing (`hashing/links.rs` digests the target's bytes from git). A tracked link the
+  checkout left out is hashed from git as on disk (`tree::link_text` gives its text from its blob; the link walk in
+  `hashing/links/lexical.rs` expands left-out links the same way, as the kernel would, and a target off the disk is
+  a file or directory by the index), so its digest is a full checkout's; one git can't give (a blob it can't fetch, a
+  merge conflict) is `Unreadable`. Blobs a partial clone
   lacks are fetched in one `git fetch --filter=blob:none <promisor> <oid>...` (`src/tree/fetch.rs`, 1000 IDs a
   fetch): `tree::prefetch` takes every manifest a node workspace reads (and nested `.yarnrc.yml` files) in one batch,
   and a single read fetches its own. The promisor is the one remote with `remote.<name>.promisor` or
@@ -611,8 +615,8 @@ What the code does today, checked against the code in December 2026. Where cigen
   (`tree::read_at_most`), so a left-out one still adds its toolchains. A file git can't give (a blob still missing, a
   loop, a link out of the repository) is a `tree::Unreadable` error, which the hasher turns into a value used once,
   so the job runs; any other failed read (git failing) fails the hash when a module asks, and makes it a value used
-  once when a step's text asks. File hashing raises `Unreadable` too (a left-out link among a job's inputs, which it
-  can't follow off the disk; attributes it can't pin down), and the job hasher, alone, tolerates it while it hashes a
+  once when a step's text asks. File hashing raises `Unreadable` too (a left-out link git can't give; attributes it
+  can't pin down), and the job hasher, alone, tolerates it while it hashes a
   job's files (`hashing/files/unreadable.rs`): each such file digests to a placeholder and its reason goes into the
   job's hash as an unhashable pin, a value used once. It runs each such part through `tolerating`
   (`hashing/hasher/tolerating.rs`), which puts the file hasher back however the part returns, an error included. Every other caller of file hashing (replay, `cigen hash
@@ -623,7 +627,11 @@ What the code does today, checked against the code in December 2026. Where cigen
   promisor rules; links and a loop), `tests/tree_blobs_review.rs` (a left-out script's toolchains, a left-out
   `.gitattributes` eol change, kept links to left-out targets, a 200-member workspace in one fetch),
   `tests/tree_blobs_followup.rs` (an untracked `.gitattributes` beside a left-out one, a staged or index-only
-  `.gitattributes` change, and a left-out link among the inputs, each make the job run) and
+  `.gitattributes` change each make the job run; a left-out link chain among the inputs hashes as in a full
+  checkout), `tests/sparse_links_hash.rs` (every shape of left-out link, to a file, a directory with a link in it, a
+  chain, through a directory link, out of the repository, dangling, hashes as a full checkout does, before and after
+  changes; retargeting one or editing what it reaches moves the sparse hash; one whose blob can't be fetched makes
+  the job run) and
   `tests/tree_blobs_token.rs` (a fake git: the token only in the environment, scoped to the exact URL, after any
   existing `GIT_CONFIG_COUNT` entries, redirects off, git's credentials tried first, never sent to a non-https
   remote, never in `.git/config`; every git call has `GIT_NO_LAZY_FETCH=1` and no token variable).

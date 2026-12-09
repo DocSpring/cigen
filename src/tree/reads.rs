@@ -191,27 +191,67 @@ pub fn is_link(base: &Path, rel: &Path) -> Result<bool> {
     if let Ok(metadata) = path.symlink_metadata() {
         return Ok(metadata.file_type().is_symlink());
     }
+    Ok(left_out_link(base, rel)?.is_some())
+}
+
+/// A link's text (where it points) in CI's checkout: `read_link`'s for one on disk, its blob's
+/// for a tracked link a sparse checkout left off the disk. `None` when `rel` is neither. A
+/// left-out link git can't give (its blob can't be fetched, it has a merge conflict, its text
+/// isn't UTF-8) is an [`super::Unreadable`] error.
+pub fn link_text(base: &Path, rel: &Path) -> Result<Option<PathBuf>> {
+    let path = full(base, rel);
+    // tree: a link's text on disk
+    if let Ok(metadata) = path.symlink_metadata() {
+        if !metadata.file_type().is_symlink() {
+            return Ok(None);
+        }
+        // tree: a link's text on disk
+        let text = std::fs::read_link(&path)
+            .with_context(|| format!("reading the link `{}`", path.display()))?;
+        return Ok(Some(text));
+    }
+    let Some((top, record)) = left_out_link(base, rel)? else {
+        return Ok(None);
+    };
+    let shown = rel.display().to_string();
+    if record.conflicted {
+        return Err(blobs::unreadable(
+            &shown,
+            "it has a merge conflict, so no one version of it is the commit's",
+        ));
+    }
+    let text = blobs::read(&top, &record.oid, &shown)?;
+    let text = String::from_utf8(text)
+        .map_err(|_| blobs::unreadable(&shown, "it's a link whose target isn't UTF-8"))?;
+    Ok(Some(PathBuf::from(text)))
+}
+
+/// The top level and index record of `rel`, when it's a tracked link (mode 120000) a sparse
+/// checkout left off the disk.
+fn left_out_link(base: &Path, rel: &Path) -> Result<Option<(PathBuf, index::Record)>> {
     let Entry::File {
         skip_worktree: true,
     } = super::entry(base, rel)?
     else {
-        return Ok(false);
+        return Ok(None);
     };
     // tree: the directory git is asked from, to name the path from the top level
     let Ok(dir) = std::fs::canonicalize(base) else {
-        return Ok(false);
+        return Ok(None);
     };
     let Some(top) = listed::repository_top(&dir)? else {
-        return Ok(false);
+        return Ok(None);
     };
     let Some(name) =
         entry::output_name(&top, &dir.join(rel)).and_then(|name| String::from_utf8(name).ok())
     else {
-        return Ok(false);
+        return Ok(None);
     };
-    Ok(index::records(&top)?
+    let record = index::records(&top)?
         .get(&name)
-        .is_some_and(|record| record.mode == "120000"))
+        .filter(|record| record.mode == "120000")
+        .cloned();
+    Ok(record.map(|record| (top, record)))
 }
 
 /// Whether a sparse checkout left a `.gitattributes` off the disk in the repository `base` is
