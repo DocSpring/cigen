@@ -159,7 +159,10 @@ lines it couldn't place, whose findings carry no edits.
   refers to it by name and never includes it.
 - `verify` is the command that checks the fix, as an argument list to run without a shell (`args`) and as one
   quoted line (`command`). `cigen analyze --finding <id>` reports nothing once the finding is fixed.
-- `schema` changes whenever a field an agent reads changes.
+- `credit`, only on a finding whose rule came from someone outside cigen (unreleased, on main), names them: `name`,
+  `url` (where they made the point) and sometimes a `note`.
+- `schema` changes whenever a field an agent reads changes or goes away. A new optional field (`credit`) leaves it
+  as it is: an agent that doesn't know the field can ignore it.
 
 ## Fixing
 

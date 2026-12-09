@@ -116,6 +116,9 @@ fn a_processor_count_as_an_options_value_is_read() {
         "pytest -n $(nproc) tests",
         "echo \"N=$(nproc)\" >> \"$GITHUB_ENV\"",
         "compgen -G 'tmp/x/*.json' || echo none",
+        // With #488: a count inside a substitution it reads, and before a filter.
+        "X=$(make -j$(nproc) -s print-target)",
+        "make -j$(nproc) list | awk '{ print $1 }'",
     ] {
         skippable(step);
     }
@@ -220,6 +223,10 @@ fn whether_a_tracked_file_matches_a_compgen_glob_moves_the_hash() {
         "[ -n \"$(compgen -G 'tools/skip*')\" ] && exit 0",
         "n=$(compgen -G 'tools/skip*' | wc -l)\necho \"$n\"",
         "n=`compgen -G 'tools/skip*'`\necho \"$n\"",
+        // With #488: a substitution in a command of assignments alone, and before a proven
+        // filter.
+        "X=\"$(compgen -G 'tools/skip*')\"\n[ -n \"$X\" ] && exit 0",
+        "echo \"$(compgen -G 'tools/skip*')\" | awk '{ print $1 }'",
     ] {
         assert_eq!(never_skips(step), None, "{step}");
         let config = config(step);

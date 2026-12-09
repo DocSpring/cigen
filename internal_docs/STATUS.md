@@ -1804,27 +1804,31 @@ What the code does today, checked against the code in December 2026. Where cigen
    bash and sh), double quotes with POSIX escapes, `$NAME`, `$( )` and read-only defaults (`${NAME:-word}`) in
    arguments, lists, pipes, `!` before a command that doesn't move or set an option (where a command starts, or after
    `time` and its options; anywhere else it's an argument, such as `test ! -f x`, read like any other word), `if`,
-   subshells, output redirections, `set` with errexit and its kin, `exit`, `cd`, `pushd` and `popd`, and
+   subshells (after `!` only when nothing in one moves, since errexit is off there: `strict/subshell.rs`, #431), output
+   redirections, `set` with errexit and its kin, `exit`, `cd`, `pushd` and `popd`, and
    `echo NAME=value` into `$GITHUB_ENV` or `$BASH_ENV` when NAME can't change how a later script starts or moves and the
    value expands only runner directories (`strict/env_files.rs`). Loops, `case`, `{ }` groups, functions and `&` are
    read in full and accepted only when nothing inside moves or sets an option (`strict/compound.rs`). It refuses a
    carriage return, whitespace other than spaces, tabs and newlines and `$[` before it reads anything (`strict/lex.rs`),
    any here-doc (`strict/lex/redirect.rs`: where its body ends is something bash and a reader can disagree on),
-   a value cigen can't see where it may name a script (`strict/expansions.rs`: a
-   variable, command substitution, template or glob other than the workspace root, or a `$` or backtick in quoted text
-   another program may expand, such as `bash -c 'sh $0' x`, anywhere but an assignment, an output target or the
-   arguments of a command that runs nothing: `echo`, `printf`, `test`, `[`, `[[`, `true`, `false`, `:`, `exit`,
-   `return`, `set`, `rm`, `mkdir`, `touch`, `tee` (not its target, but for `"$GITHUB_STEP_SUMMARY"`, `"$GITHUB_OUTPUT"`
-   and `"$GITHUB_STATE"`), `cd`, `pushd` and `popd`, and, quoted and only as the value of a named harmless option, on an
+   a value cigen can't see where it may name a script (`strict/expansions.rs`: a variable, command substitution,
+   template or glob other than the workspace root, or a `$` or backtick in quoted text another program may expand, such
+   as `bash -c 'sh $0' x`, anywhere but an assignment, an output target or the arguments of a command that runs nothing:
+   `echo`, `printf`, `test`, `[`, `[[`, `true`, `false`, `:`, `exit`, `return`, `set`, `rm`, `mkdir`, `touch`,
+   `basename`, `dirname`, `tee` (not its target, but for `"$GITHUB_STEP_SUMMARY"`, `"$GITHUB_OUTPUT"` and
+   `"$GITHUB_STATE"`), `cd`, `pushd` and `popd`, and, quoted and only as the value of a named harmless option, on an
    allow-list of programs whose arguments never name a script, `strict/programs.rs`: `cargo` `build`, `test`, `check`,
    `clippy`, `fmt` and `doc` (`--target`, `--features`, `-p`, `-j` and the like), `go test` and `go build` (`-run`,
    `-tags`, `-o` and the like, with one dash or two), `curl -H` and `-o`, and `docker login -u` with `--password-stdin`,
    plus a quoted argument of `rustup target add`, `rustup component add` and `git ls-files`; an unquoted value, which
-   splits, a value standing as an option or a positional argument, and every other option are refused), a command
-   substitution whose commands hold such a value, wherever it stands, a command after a `|` other than one that runs
-   nothing or a filter that runs nothing it reads (`cat`, `grep`, `head`, `tail`, `sort`, `uniq`, `wc`, `cut`, `tr`,
-   `jq`; not `sed` or `awk`), `xargs [-0] [-r] [-n N] rustfmt`, `xargs -0 [-r] rm` with only delete options straight
-   after one simple, confined `find … -print0` that isn't a function (below), or `docker login --password-stdin`, since a pipe may
+   splits, a value standing as an option or a positional argument, and every other option are refused; a command
+   substitution's commands are read as the step's own by `record_substituted`, on every path a simple command takes, so
+   a value in one counts where it stands there, #431), a command after a `|` other than one that runs nothing, a filter
+   that runs nothing it reads (`cat`, `grep`, `head`, `tail`, `sort`, `uniq`, `wc`, `cut`, `tr`, `jq`), an inline
+   program `strict/inline.rs` proves only filters or prints, all of it quoted (`inline::proven_filter`, whose `$` and
+   glob characters don't count as unseen either, #431), `xargs [-0] [-r] [-n N] rustfmt`, `xargs -0 [-r] rm` with only
+   delete options straight after one simple, confined `find … -print0` that isn't a function (below), or
+   `docker login --password-stdin`, since a pipe may
    carry a script's name or text (`echo $S | xargs sh`, so `curl … | sh` always runs: a remote script is an input cigen
    can't hash), an expression or template in single quotes (GitHub and CircleCI put its value in before the shell runs),
    a `~` other than `~/` (`~+`, `~-`, `~name`), a here-string, arithmetic but a number (`strict/lex/number.rs`:
@@ -1842,7 +1846,12 @@ What the code does today, checked against the code in December 2026. Where cigen
    literals, `c && 'a' || 'b'` or a chain of `&& '<non-empty>'` terms ending in a literal, is read once with each,
    since its value is always one of them, on GitHub only, the matrix instances and literals together at most 64 reads
    of a step, #467, `src/inputs/steps/conditional.rs`, `tests/expression_operators.rs`; still refused though safe:
-   `(c && 'a') || 'b'`, a literal with a space, an empty literal after `&&`, a conditional in `working-directory:`),
+   `(c && 'a') || 'b'`, a literal with a space, an empty literal after `&&`, a conditional in `working-directory:`; an
+   expression whose value is a plain token, `github.run_id`, `run_number`, `run_attempt`, `sha`, `job`, `event_name`,
+   `job.check_run_id`, `runner.os` and `runner.arch`, is lexed as a value cigen can't see, and may also stand in a
+   write's file name, `cp`/`mv`/`install`'s last path (`expansions::token_destination`, never with `-t`) or a
+   redirection in the project, which `targets::named` names with a placeholder token and `written.rs` counts as a write
+   cigen can't follow, so only a command that runs nothing may come after it, #431),
    a backslash escape, commands that change how
    later ones run or run other code (`strict/checks.rs`: `eval`, `source`, `alias`, `trap`, `shopt`, `mapfile`, `exec`,
    `command`, `builtin`, `kill` and others), `set` options beyond errexit's kin, a variable `cd` reads (`CDPATH`,
@@ -1864,9 +1873,10 @@ What the code does today, checked against the code in December 2026. Where cigen
    called after it; after a log or report, a substitution only when it names that file) or after a copy, link, move,
    download, extraction, `sort -o`, `uniq IN OUT`, `shuf -o`, `iconv -o`, `find -fprint`, `openssl -out`, `split`,
    `cpio`, a compressor without `-c`, `python -m zipfile`, work-tree git command or inline program that writes
-   (`sed -i`, `awk` with a `>`: `strict/writers.rs`), any of those naming `.git`, `.cargo`, `.bundle`, `.config` or
-   `.husky`, each read by the program the command runs whatever its spelling (a path, a wrapper such as `env` or `sudo`:
-   `strict/unwrap.rs`; a wrapper's option cigen doesn't read is refused), the same for each program named among the
+   (`sed -i`, `awk` with a `>`: `strict/writers.rs`), any of those or a redirection, `tee`, `dd of=` or other write
+   naming `.git`, `.cargo`, `.bundle`, `.config` or `.husky` (`strict/written.rs`, #499), each read by the program the
+   command runs whatever its spelling (a path, a wrapper such as `env` or `sudo`: `strict/unwrap.rs`; a wrapper's option
+   cigen doesn't read is refused), the same for each program named among the
    arguments of a command not known to run none of them (`flock lock cp …`, `taskset -c 0 git config …`,
    `bundle exec cp …`, a quoted name read unquoted; a package manager is trusted only when its first word that isn't an
    option is a subcommand on its own table, matched exactly, and no word is `exec`, `run`, `x` or `dlx`, so `npm exe`,
@@ -1879,8 +1889,8 @@ What the code does today, checked against the code in December 2026. Where cigen
    after any option's value), helm's `--post-renderer` and pacman's `--hookdir`, while `bun exec` is read as a shell's
    text; a function named like a writer is checked as the writer too, and functions defined in nested text stay there),
    and for text another shell runs (`sh -c`, `flock -c`, `script -c`,
-   `--command=`, a command substitution in any word, a `for` list or a `case` word included), which the same grammar
-   reads as a script of its
+   `--command=`, a command substitution in any word, a `for` list, a `case` word or a `case` pattern included (#499)),
+   which the same grammar reads as a script of its
    own with the step's state (`record_text` in `strict/writers.rs`), so every rule here applies there too; an inline
    program cigen can't read positively (`strict/inline.rs`: a `sed` script of filter commands, an `awk` program with no
    `system`, pipe or `@`, and a `python -c`, `ruby -e` or `node -p`/`-e` that is one print of literals and names are

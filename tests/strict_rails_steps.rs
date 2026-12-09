@@ -1,0 +1,111 @@
+//! #431: steps from a Rails CI that each made every job always run, though none decides which
+//! project files run. Each that cigen can now read leaves the job skipping, and editing the
+//! script the step or the next one names still moves the hash.
+
+mod support;
+
+use support::fixture_repo::FixtureRepo;
+use support::working_directory::block_step;
+
+fn config(steps: &[String]) -> String {
+    format!(
+        "provider: github\nworkflows:\n  ci:\n    jobs:\n      test:\n        image: ubuntu-latest\n        \
+         inputs: ['src/**']\n        steps:\n{}",
+        steps.concat()
+    )
+}
+
+fn runs(steps: &[&str]) -> Vec<String> {
+    steps.iter().map(|step| block_step(step)).collect()
+}
+
+/// A repository with the job's `steps`, and `tools/run_me.sh` holding `script`.
+fn repo(steps: &[String], script: &str) -> FixtureRepo {
+    let repo = FixtureRepo::new();
+    repo.write(".cigen/config.yml", &config(steps))
+        .write("src/lib.rs", "pub fn one() {}\n")
+        .write("tools/run_me.sh", script);
+    repo.commit("initial");
+    repo
+}
+
+/// `validate`'s `job_never_skips` warning for the job, if any.
+fn never_skips(steps: &[String]) -> Option<String> {
+    let repo = repo(steps, "echo one\n");
+    let output = support::cigen()
+        .current_dir(repo.path())
+        .args(["validate", "--format", "json"])
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    report["warnings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|warning| warning["code"] == "job_never_skips")
+        .map(|warning| warning["message"].as_str().unwrap().to_string())
+}
+
+fn hash(steps: &[String], script: &str) -> String {
+    let repo = repo(steps, script);
+    let output = support::cigen()
+        .current_dir(repo.path())
+        .args(["hash", "--job", "test"])
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    String::from_utf8(output.stdout).unwrap()
+}
+
+/// The job can skip, and editing `tools/run_me.sh` moves its hash.
+fn skippable(steps: &[&str]) {
+    let steps = runs(steps);
+    assert_eq!(never_skips(&steps), None, "{steps:?}");
+    assert_ne!(
+        hash(&steps, "echo one\n"),
+        hash(&steps, "echo two\n"),
+        "{steps:?}: editing the script must move the hash"
+    );
+}
+
+#[test]
+fn the_rows_cigen_can_read_leave_the_job_skipping() {
+    for row in [
+        // 2: a substitution's value goes only into the environment of a literal program.
+        "MODEL_DIR=\"$(echo \"${dirs}\" | tr '\\n' ',')\" sh tools/run_me.sh annotate:clean",
+        // 3: a filter after a pipe, and a write to `/etc/hosts`.
+        "ip=\"$(getent ahostsv4 storage | awk 'NR == 1 { print $1 }')\"\n\
+         echo \"$ip storage.local\" | sudo tee -a /etc/hosts\nsh tools/run_me.sh",
+        // 6: a subshell around a literal command, after `!`.
+        "if ! (SKIP_DB=1 sh tools/run_me.sh \"puts 'booted'\"); then echo no; exit 1; fi",
+        // 7: an allocator outside the project and a one-line print.
+        "LD_PRELOAD=/usr/lib/x86_64-linux-gnu/libjemalloc.so.2 ruby --disable=gems -v -e \
+         'puts \"YJIT: #{RubyVM::YJIT.enabled?}\"'\nsh tools/run_me.sh",
+        // 10: an expression whose value is a plain token, in a copy's target. A command after a
+        // copy in the same step is refused on its own, so the copy comes last.
+        "sh tools/run_me.sh\ncp tmp/report.json tmp/report-a-${{ job.check_run_id }}.json",
+        // A script a substitution's commands name is still hashed.
+        "name=$(basename \"$(sh tools/run_me.sh)\")",
+        "X=$(dirname \"$(sh tools/run_me.sh)\")\necho \"$X\"",
+    ] {
+        skippable(&[row]);
+    }
+}
+
+#[test]
+fn the_rows_that_need_a_vouch_still_make_the_job_run() {
+    for row in [
+        // 1: links written into the project at names cigen can't see.
+        "for dir in /opt/app/plugins/*/gems; do name=$(basename \"$(dirname \"$dir\")\"); \
+         ln -s \"$dir\" \"plugins/$name/gems\"; done",
+        // 4 and 5: a value with a newline sets any variable for later steps.
+        "echo \"NODE_PATH=$PWD/tmp/x/node_modules${NODE_PATH:+:$NODE_PATH}\" >> $GITHUB_ENV",
+        "bus=$(dbus-daemon --session --fork --print-address)\n\
+         echo \"DBUS_SESSION_BUS_ADDRESS=$bus\" >> \"$GITHUB_ENV\"",
+        // 9: a glob the task expands, which may name the specs it runs.
+        "bin/rake plugin:turbo_spec['*','--format=progress']",
+    ] {
+        assert!(never_skips(&runs(&[row])).is_some(), "{row} was read");
+    }
+}

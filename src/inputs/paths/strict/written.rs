@@ -164,12 +164,20 @@ impl Parser<'_> {
         {
             return Err((Why::SystemSettings, at));
         }
+        // A write into a directory that configures a program (`> .git/hooks/pre-commit`) changes
+        // what a later command runs, as a copy there does (#499).
+        if (targets.iter()).any(|(word, ..)| in_config_directory(&self.rules.rooted(&word.text))) {
+            return Err((Why::ConfigDirectory, at));
+        }
         for (word, path, _) in &targets {
             self.note_outside(word, path.as_deref());
         }
         if self.unseen_write.is_none() {
             self.unseen_write = targets.iter().find_map(|(word, path, content)| match path {
                 _ if runner_target(word) => None,
+                // A name with a token in it (`out-${{ github.job }}.log`) is no name a later
+                // command can be matched against (#488's review).
+                _ if super::expansions::token_only(word) => Some(WRITE),
                 Some(path) if path.starts_with("/etc/") => {
                     (!super::system::harmless(path, *content)).then_some(WRITE)
                 }

@@ -45,6 +45,9 @@ pub struct Finding {
     pub why: String,
     pub verify: Vec<Verify>,
     pub references: Vec<String>,
+    /// Whose idea the rule is, when it isn't cigen's own.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub credit: Vec<crate::analyze::rule::Credit>,
     /// Not in the baseline.
     pub new: bool,
 }
@@ -248,6 +251,7 @@ fn finding(
         why: rule.why.trim_end().to_string(),
         verify: vec![verify],
         references: rule.references.clone(),
+        credit: rule.credit.clone(),
         new: true,
     })
 }

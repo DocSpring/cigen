@@ -38,6 +38,11 @@ pub(super) fn python(texts: &[&str]) -> Inline {
 
 /// What `ruby` with `texts` does: one `-e` and options that load nothing.
 pub(super) fn ruby(texts: &[&str]) -> Inline {
+    // `--disable=gems` and its kin turn loading off, so they load nothing (#431).
+    let texts: Vec<&str> = (texts.iter().copied())
+        .filter(|text| !text.starts_with("--disable=") && !text.starts_with("--disable-"))
+        .collect();
+    let texts = texts.as_slice();
     // ruby reads options after the code too (`ruby -e 'puts 1' -r./tools/x`).
     let after = texts.iter().enumerate().find_map(|(at, text)| {
         let letters = cluster(text)?;
@@ -245,17 +250,41 @@ fn string(chars: &[char], at: usize, language: Language) -> Option<usize> {
         match c {
             '\\' => index += 2,
             '\n' => return None,
-            // Ruby's `"#{…}"`, `"#$x"` and `"#@x"` run code.
-            '#' if language == Language::Ruby && quote == '"' => {
-                if matches!(chars.get(index + 1), Some('{' | '$' | '@')) {
-                    return None;
-                }
-                index += 1;
-            }
+            // Ruby's `"#{…}"`, `"#$x"` and `"#@x"` run code, unless it's a constant or one of
+            // its predicates (`"#{RubyVM::YJIT.enabled?}"`).
+            '#' if language == Language::Ruby && quote == '"' => match chars.get(index + 1) {
+                Some('{') => index = constant_interpolation(chars, index + 2)?,
+                Some('$' | '@') => return None,
+                _ => index += 1,
+            },
             _ if c == quote => return Some(index + 1),
             _ => index += 1,
         }
     }
+}
+
+/// Past the `}` of a Ruby interpolation whose body starts at `at`, when that body is a constant
+/// (`RUBY_VERSION`, `RubyVM::YJIT`), optionally with one predicate method (`.enabled?`), which
+/// takes no argument.
+fn constant_interpolation(chars: &[char], at: usize) -> Option<usize> {
+    let close = at + chars[at..].iter().position(|c| *c == '}')?;
+    let body: String = chars[at..close].iter().collect();
+    let (constant, predicate) = match body.split_once('.') {
+        Some((constant, method)) => (constant, Some(method)),
+        None => (body.as_str(), None),
+    };
+    let word = |text: &str| {
+        !text.is_empty() && text.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+    };
+    let constant_ok = constant
+        .split("::")
+        .all(|part| word(part) && part.starts_with(|c: char| c.is_ascii_uppercase()));
+    let predicate_ok = predicate.is_none_or(|method| {
+        method.strip_suffix('?').is_some_and(|name| {
+            word(name) && name.starts_with(|c: char| c.is_ascii_lowercase() || c == '_')
+        })
+    });
+    (constant_ok && predicate_ok).then_some(close + 1)
 }
 
 #[cfg(test)]
