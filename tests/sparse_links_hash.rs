@@ -253,11 +253,14 @@ fn a_link_through_a_left_out_link_git_cant_give_makes_the_job_run() {
 /// The blobs a sparse hash needs come in a fetch per round, not one per link: the left-out
 /// `.gitattributes` when the first file is hashed, then the job's left-out links together, then
 /// the links under the directories those links lead to. Before, each link fetched its own blob
-/// (eight here, seven for Vite's lint job).
+/// (nine here, seven for Vite's lint job).
 #[test]
 fn left_out_links_and_attributes_come_in_one_fetch_per_round() {
     let origin = origin();
     origin.write("data/.gitattributes", "*.txt text\n");
+    // A second link under `data/dir`, so its round fetches two links together.
+    symlink("../b.txt", origin.path().join("data/dir/inner2")).unwrap();
+    git(origin.path(), &["add", "--all"]);
     origin.commit("attributes");
     let sparse = checkout(&origin, true);
     let trace = tempfile::NamedTempFile::new().unwrap();
@@ -273,7 +276,7 @@ fn left_out_links_and_attributes_come_in_one_fetch_per_round() {
         .lines()
         .filter(|line| line.contains("trace: built-in: git fetch"))
         .count();
-    // The attributes, the job's links, then `data/dir`'s link.
+    // The attributes, the job's links, then `data/dir`'s two links.
     assert_eq!(fetches, 3, "{text}");
     let full = checkout(&origin, false);
     assert_eq!(hash(&full.path()).0, settled(&sparse.path()));
