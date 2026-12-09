@@ -1,0 +1,21 @@
+provider: [github, circleci]
+# A service's `entrypoint` and `command` override its image's: GitHub takes each as a string,
+# CircleCI as a string or a list. Both are in the hash of every job that names the service.
+services:
+  store:
+    image: minio/minio:RELEASE.2025-09-07T16-13-09Z
+    entrypoint: minio
+    command: server /data
+workflows:
+  ci:
+    github:
+      on:
+        push:
+          branches: [main]
+    jobs:
+      test:
+        image: cimg/base:current
+        services: [store]
+        inputs: ["src/**"]
+        steps:
+          - run: sh src/check-store.sh
