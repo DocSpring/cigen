@@ -25,6 +25,7 @@ mod subshell;
 mod system;
 mod targets;
 mod unwrap;
+mod vouched;
 mod why;
 mod windows;
 mod wrapped;
@@ -42,6 +43,7 @@ use lex::{Kind, Token};
 pub(crate) use hints::refusal_hint;
 pub(in crate::inputs) use lex::numbers_replaced;
 pub(in crate::inputs) use restored::restored_prefix;
+pub(in crate::inputs) use vouched::changes_later_steps;
 pub(in crate::inputs) use wrappers::exported_safe as wrapper_safe;
 
 /// What the steps read so far left for the ones after them: the names of files they wrote
@@ -54,6 +56,12 @@ pub(in crate::inputs) struct Carried {
     /// The globs a `compgen -G` in the step lists, top-level or in a substitution: the step
     /// walk takes them as the step's inputs (`steps::text`).
     pub listed: Vec<String>,
+    /// A vouched step before this one couldn't be read (`vouched`): what it wrote outside the
+    /// project is unknown, so every path outside it counts as one an earlier step wrote.
+    pub unknown: bool,
+    /// That step also named a file that sets later steps' environment (`$GITHUB_ENV`): every
+    /// later step is refused, since cigen can't tell what runs in it.
+    pub unknown_env: bool,
 }
 
 /// Whether setting the variable `name` may change what a later command runs or where it looks:
@@ -158,6 +166,9 @@ fn read(
     rules: &Rules,
     outside: &mut Carried,
 ) -> Result<Vec<Move>, Refusal> {
+    if outside.unknown_env {
+        return Err((Why::AfterVouchedEnv, 0));
+    }
     let tokens = lex::tokens(text, windows)?;
     if windows {
         windows::single_plain_command(&tokens)?;
@@ -171,6 +182,7 @@ fn read(
         rules,
         written: Vec::new(),
         carried: outside.names.clone(),
+        vouched: outside.unknown,
         restored: &outside.restored,
         outside: Vec::new(),
         listed: Vec::new(),
@@ -206,6 +218,9 @@ struct Parser<'a> {
     written: Vec<String>,
     /// Files earlier steps of the job wrote outside the project, by name (`carried`)
     carried: Vec<String>,
+    /// A vouched step before this one couldn't be read: any path outside the project may be one it
+    /// wrote (`vouched`)
+    vouched: bool,
     /// Temporary directories a cache or an artifact restored into (`restored`)
     restored: &'a [String],
     /// Files this step writes outside the project, by name, for the steps after it (`carried`)

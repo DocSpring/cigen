@@ -13,6 +13,9 @@ use serde::Serialize;
 use std::collections::BTreeMap;
 use std::path::Path;
 
+mod declared;
+pub use declared::{DeclaredInput, ExcludedFiles, PatternFiles, Submodule};
+
 /// A job's hash and everything it covers.
 #[derive(Debug, Serialize)]
 pub struct JobHash {
@@ -80,47 +83,6 @@ pub struct JobHash {
     pub action_refs: std::collections::BTreeMap<String, String>,
 }
 
-/// One entry of a job's `inputs`.
-#[derive(Debug, Serialize)]
-pub struct DeclaredInput {
-    /// As written: a pattern, or `@group`
-    pub entry: String,
-    /// The patterns it stands for, in the order they're hashed
-    pub patterns: Vec<PatternFiles>,
-}
-
-#[derive(Debug, Clone, Serialize)]
-pub struct PatternFiles {
-    pub pattern: String,
-    /// Files relative to the project root, sorted
-    pub files: Vec<String>,
-    /// Submodules it counts, each by the commit it's pinned to, sorted
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub submodules: Vec<Submodule>,
-    /// The excludes that apply to it, each with the files it took out of `files` and
-    /// `submodules` (#346)
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub excluded: Vec<ExcludedFiles>,
-}
-
-/// An exclude and what it removed from a pattern's files.
-#[derive(Debug, Clone, Serialize)]
-pub struct ExcludedFiles {
-    pub pattern: String,
-    /// The list it was written in: `@<group>`, or `inputs` for the job's own
-    pub from: String,
-    /// Files and submodule paths it removed, sorted
-    pub files: Vec<String>,
-}
-
-/// A submodule an input counts: its path relative to the project root, and the commit the
-/// index pins it to.
-#[derive(Debug, Clone, Serialize)]
-pub struct Submodule {
-    pub path: String,
-    pub pin: String,
-}
-
 #[derive(Debug, Serialize)]
 pub struct DerivedInputs {
     /// Parts of the config, by label: `command:<name>`, `service:<name>`, `provider:<name>`,
@@ -132,6 +94,9 @@ pub struct DerivedInputs {
     /// For a job that lists `toolchains`: each toolchain, whether the job hashes its lockfiles and pins, and why
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub toolchains: Vec<crate::inputs::narrow::Choice>,
+    /// The steps the job vouches for (`vouch:`), each with what cigen refused in it
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub vouched: Vec<crate::inputs::Vouched>,
 }
 
 #[derive(Debug, Serialize)]

@@ -76,6 +76,8 @@ fn refused_line(why: Why) -> (bool, &'static str) {
         Why::RunsTemporary => (false, "sh /tmp/d/x.sh"),
         // After a cache restored into `/tmp/d` (`moves`).
         Why::NamesRestored => (false, "nohup /tmp/d/x"),
+        Why::AfterVouched => (false, "make -f /tmp/rules.mk"),
+        Why::AfterVouchedEnv => (false, "make"),
         Why::FunctionAfterWrite => (false, "f() { cat a.txt; }; echo x > a.txt; f"),
         Why::Function => (false, "echo f() { echo; }"),
         Why::FunctionBody => (false, "f() echo x"),
@@ -142,12 +144,15 @@ fn example(hint: &str) -> &str {
 }
 
 /// What the grammar reads in `line`, after a cache restored into `/tmp/d` for
-/// [`Why::NamesRestored`].
+/// [`Why::NamesRestored`], or after a vouched step cigen couldn't read for [`Why::AfterVouched`]
+/// and [`Why::AfterVouchedEnv`].
 fn moves(why: Why, line: &str, windows: bool) -> Vec<Move> {
     let mut carried = super::super::Carried::default();
     if matches!(why, Why::NamesRestored) {
         carried.restored.push("/tmp/d".to_string());
     }
+    carried.unknown = matches!(why, Why::AfterVouched | Why::AfterVouchedEnv);
+    carried.unknown_env = matches!(why, Why::AfterVouchedEnv);
     super::super::strict_moves_after(line, windows, &Rules::default(), &mut carried)
 }
 

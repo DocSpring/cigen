@@ -199,7 +199,11 @@ impl Parser<'_> {
         redirects: &[Redirect],
         at: usize,
     ) -> Result<(), super::Refusal> {
-        if self.written.is_empty() && self.carried.is_empty() && self.unseen_write.is_none() {
+        if self.written.is_empty()
+            && self.carried.is_empty()
+            && !self.vouched
+            && self.unseen_write.is_none()
+        {
             return Ok(());
         }
         // After a log or report only, one that doesn't name it runs what it did before.
@@ -237,7 +241,7 @@ impl Parser<'_> {
     /// Whether the command `name` with `args` and `redirects` names a file the step wrote, other
     /// than to read or print it.
     pub(super) fn runs_written(&self, name: &str, args: &[Word], redirects: &[Redirect]) -> bool {
-        if (self.written.is_empty() && self.carried.is_empty())
+        if (self.written.is_empty() && self.carried.is_empty() && !self.vouched)
             || expansions::reads_without_running(name)
         {
             return false;
@@ -262,6 +266,7 @@ impl Parser<'_> {
                     && (self.written.iter().any(|name| part.contains(name.as_str()))
                         || self.names_carried(part))
             })
+            || self.names_unknown(text)
     }
 
     /// Whether `name` is a build tool that runs after the step wrote a file, a log included: a

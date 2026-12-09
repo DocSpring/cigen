@@ -235,7 +235,7 @@ impl Parser<'_> {
         }
         if self.runs_written(&name, &words, &redirects) || self.exports_written(&words, &redirects)
         {
-            return Err((Why::RunsWritten, at));
+            return Err((self.written_why(&name, &words, &redirects), at));
         }
         if self.builds_after_write(&name) {
             return Err((Why::BuildAfterWrite, at));

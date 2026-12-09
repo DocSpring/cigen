@@ -24,8 +24,40 @@ pub fn unplaced_instances(
     config: &CigenConfig,
     job_id: &str,
 ) -> Result<BTreeMap<String, BTreeSet<String>>> {
+    let mut unplaced = BTreeMap::new();
+    for (name, walk) in walks(config, job_id)? {
+        if !walk.unplaced.is_empty() {
+            unplaced.insert(name, walk.unplaced);
+        }
+    }
+    Ok(unplaced)
+}
+
+/// The steps `job_id` vouches for (`vouch:`), each with what the strict grammar refused in it in
+/// any of the jobs it's generated as, read from the config alone.
+pub fn vouched_steps(config: &CigenConfig, job_id: &str) -> Result<Vec<super::steps::Vouched>> {
+    let mut vouched: Vec<super::steps::Vouched> = Vec::new();
+    for (_, walk) in walks(config, job_id)? {
+        for entry in walk.vouched {
+            match vouched
+                .iter_mut()
+                .find(|known| known.step == entry.step && known.reason == entry.reason)
+            {
+                Some(known) => {
+                    known.refused.extend(entry.refused);
+                    known.kept.extend(entry.kept);
+                }
+                None => vouched.push(entry),
+            }
+        }
+    }
+    Ok(vouched)
+}
+
+/// Each job `job_id` is generated as, by name, with its steps walked from the config alone.
+fn walks<'a>(config: &CigenConfig, job_id: &str) -> Result<Vec<(String, super::steps::Walk<'a>)>> {
     let Some(job) = config.jobs.get(job_id) else {
-        return Ok(Default::default());
+        return Ok(Vec::new());
     };
     let jobs = match job.matrix {
         Some(_) => crate::orchestrator::job_instances(config, job_id)?
@@ -34,13 +66,11 @@ pub fn unplaced_instances(
             .collect(),
         None => vec![(job_id.to_string(), job.clone())],
     };
-    let mut unplaced = BTreeMap::new();
+    let mut walks = Vec::new();
     for (name, job) in jobs {
         let mut walk = super::steps::Walk::new(None);
         walk.job(config, &job, &super::commands_used(config, &job)?)?;
-        if !walk.unplaced.is_empty() {
-            unplaced.insert(name, walk.unplaced);
-        }
+        walks.push((name, walk));
     }
-    Ok(unplaced)
+    Ok(walks)
 }

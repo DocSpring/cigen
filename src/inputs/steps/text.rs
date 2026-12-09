@@ -152,6 +152,14 @@ impl Walk<'_> {
             }
             tokens.extend(windows_tokens);
         }
+        // A vouched step's refusal is a note (`vouch`), its unread words' globs patterns.
+        let (moves, unread) = match script {
+            true => self.vouched_moves(moves, text, &normalized),
+            false => (moves, false),
+        };
+        if unread {
+            listed.borrow_mut().extend(super::vouch::globs(&tokens));
+        }
         let changes = moves.iter().filter(|step| step.changes_directory()).count();
         if changes > MAX_CDS {
             self.unplaced.insert(format!(

@@ -1998,7 +1998,28 @@ What the code does today, checked against the code in December 2026. Where cigen
    instances when the others can skip), and replay asks each instance alone
    (`SkipFlows::of_instance`), so the generated workflow, `explain` and replay agree (#407, `tests/matrix_written_dirs.rs`). A step with no change of directory that the grammar can't read always runs too, so this
    over-reaches, and the warning shows each refused line as written with advice per reason
-   (`src/orchestrator/convert/always_runs.rs`). A program that writes `$GITHUB_ENV` or `$BASH_ENV` itself with no `$` in
+   (`src/orchestrator/convert/always_runs.rs`), and suggests a vouch. A `run:` step with `vouch: "<reason>"` (#431,
+   `src/inputs/steps/vouch.rs`) has the grammar's refusal turned into a note (`Walk::vouched_moves`, called from
+   `steps/text.rs` after the grammar reads the step), so the job can skip: the step's text and reason are hashed as part
+   of the job's definition, the files it names are looked up from where it starts as before, and each word of it that
+   is a glob of project paths (`tools/*.sh`) is added to the job's patterns like a `compgen -G` glob. A vouched step
+   cigen can't read whose raw text may change directory (`paths::may_change_directory`, run over every command) stays
+   refused, and so does anything the walk finds that isn't the grammar's refusal (an unplaced directory, a backslash
+   path, a link out of the project). The grammar stopped at the refusal, so the rest of the step's writes are unknown:
+   later steps are read with `Carried::unknown`, under which any word naming a path outside the project (`/`, `~`, or a
+   `$` variable with a `/`; not a device) counts as written (`strict/vouched.rs`, refused as `AfterVouched` where a
+   written name would be `RunsWritten`, and in a substitution after it), and, when the vouched step names `$GITHUB_ENV`,
+   `$GITHUB_PATH`, `$BASH_ENV`, `::add-path::` or `::set-env::`, with `Carried::unknown_env`, which refuses every later
+   step (`AfterVouchedEnv`). A command's steps are walked after the job's own, so a vouched command step cigen can't
+   read makes the walk read the job's own steps again with those flags set (`Walk::job`). `config/vouch.rs` refuses
+   `vouch` on a `uses:`, command call, cache or `- modules:` step, inside `run:`'s mapping, or with an empty or
+   non-text reason; the providers never see it (`RunStep::vouch` isn't in `extra`). `cigen validate` warns for each
+   vouched step (`vouched_step`, `inputs/vouched.rs`; `--strict` ignores it), `explain` lists them
+   (`derived.vouched`), and replay counts them (`totals.vouched_steps`, `vouched_jobs`; `replay/vouched.rs`), tested in
+   `tests/vouched_steps.rs`, `strict/tests/vouched.rs` and the `vouched_steps` golden fixture. A vouched step can still
+   run or read a project file it doesn't name, or set up a later step to (a system file, `PATH` through `$GITHUB_ENV`
+   when every later step is vouched too): the vouch is the config's word for that.
+   A program that writes `$GITHUB_ENV` or `$BASH_ENV` itself with no `$` in
    its text isn't seen (`python -c` reading `os.environ`), nor a script a literal path names that runs another by a
    variable. A CircleCI template where a value may stand (`echo`, `test`, an assignment) is pasted in as text, so a
    pipeline value holding shell syntax (`; sh tools/x.sh`) can run a script cigen doesn't hash; the value itself is

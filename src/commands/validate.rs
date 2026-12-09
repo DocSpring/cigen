@@ -118,6 +118,14 @@ pub fn validate_command(args: ValidateArgs) -> Result<bool> {
                         }),
                 )
                 .chain(
+                    cigen::inputs::vouched::warnings(config)
+                        .into_iter()
+                        .map(|message| cigen::report::Warning {
+                            code: cigen::inputs::vouched::CODE.to_string(),
+                            message,
+                        }),
+                )
+                .chain(
                     cigen::modules::lockfile_note::warnings(config, root)
                         .into_iter()
                         .map(|message| cigen::report::Warning {
@@ -179,8 +187,13 @@ pub fn validate_command(args: ValidateArgs) -> Result<bool> {
         warnings.push(hint);
     }
     let result = result.map(|(_, config, _)| (config.jobs.len(), config.workflows.len()));
-    // `--strict` fails a config that loads but has a warning.
-    let strict_failure = args.strict && result.is_ok() && !warnings.is_empty();
+    // `--strict` fails a config that loads but has a warning, other than a vouch the config
+    // chose: it's there to be read, not fixed.
+    let failing = warnings
+        .iter()
+        .filter(|warning| warning.code != cigen::inputs::vouched::CODE)
+        .count();
+    let strict_failure = args.strict && result.is_ok() && failing > 0;
     match args.format {
         OutputFormat::Json => {
             let none = ConfigErrors(Vec::new());
@@ -206,8 +219,7 @@ pub fn validate_command(args: ValidateArgs) -> Result<bool> {
             }
             if strict_failure {
                 eprintln!(
-                    "error: {} warning(s), and --strict fails on any warning",
-                    warnings.len()
+                    "error: {failing} warning(s), and --strict fails on any warning but a vouch"
                 );
             }
             Ok(!strict_failure)

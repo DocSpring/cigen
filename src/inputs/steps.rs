@@ -9,10 +9,9 @@
 //! or not (a script may create it), and, over-including on purpose, from each `cd` target from
 //! every directory reached so far, keeping only directories that exist, so it stays small.
 
-use super::paths::{Place, Rules, Shell, unquote};
+use super::paths::{Place, Rules, Shell};
 use crate::schema::{CigenConfig, Job};
 use anyhow::Result;
-use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
@@ -40,8 +39,11 @@ mod parameters;
 mod restored;
 mod shells;
 mod text;
+mod value;
+mod vouch;
 pub(crate) use matrix::values as github_matrix_values;
-use shells::{quoted, runner_shell};
+use shells::runner_shell;
+pub use vouch::Vouched;
 
 pub(super) struct Walk<'a> {
     /// The project, where named files are looked up; None to look only for `unplaced`.
@@ -65,6 +67,15 @@ pub(super) struct Walk<'a> {
     /// not run or point a program at, and the temporary directories a cache or an artifact
     /// restored into, which a later step may not name (`strict_moves_after`).
     outside_written: std::cell::RefCell<super::paths::Carried>,
+    /// The steps the config vouches for (`vouch`), in the order read.
+    pub vouched: Vec<Vouched>,
+    /// The entry in `vouched` of the step being read, if it's vouched for.
+    vouch: Option<usize>,
+    /// The command whose steps are being read, if any.
+    command: Option<String>,
+    /// A vouched step in a command that cigen couldn't read, and whether it named a file that
+    /// sets later steps' environment (`vouch`).
+    command_unread: Option<bool>,
 }
 
 /// Where a step's script may be: `start`, where it starts, `dirs`, every directory it might
@@ -89,6 +100,10 @@ impl<'a> Walk<'a> {
             patterns: BTreeSet::new(),
             unplaced: BTreeSet::new(),
             outside_written: Default::default(),
+            vouched: Vec::new(),
+            vouch: None,
+            command: None,
+            command_unread: None,
         }
     }
 
@@ -214,6 +229,7 @@ impl<'a> Walk<'a> {
         for name in commands {
             let command = &config.commands[name];
             self.parameters = parameters::values(name, command, &calls);
+            self.command = Some(name.clone());
             self.value(&serde_json::to_value(&command.steps)?, &starts)?;
             self.parameters.clear();
             // A parameter's default fills `<< parameters.x >>` when a call leaves it out, so
@@ -223,64 +239,17 @@ impl<'a> Walk<'a> {
                     self.value(&serde_json::to_value(default)?, &starts)?;
                 }
             }
+            self.command = None;
         }
-        Ok(())
-    }
-
-    /// Every file a string in `value` names, from where its step may be.
-    fn value(&mut self, value: &Value, starts: &Starts) -> Result<()> {
-        match value {
-            Value::String(text) => self.text(text, starts, false),
-            Value::Array(items) => {
-                for item in items {
-                    self.value(item, starts)?;
-                }
-            }
-            Value::Object(map) => {
-                self.local_action(map)?;
-                self.restored(map);
-                // A step's own working directory is relative to the workspace (on CircleCI, to
-                // the job's working directory), so it starts from the root.
-                let mut starts = starts.clone();
-                if let Some(Value::Object(env)) = map.get("env") {
-                    self.env_vars(
-                        env.iter()
-                            .map(|(key, value)| (key.as_str(), value.as_str())),
-                    );
-                }
-                if let Some(Value::String(shell)) = map.get("shell") {
-                    starts.shell = self.shell(shell);
-                }
-                for key in ["working-directory", "working_directory"] {
-                    let Some(Value::String(own)) = map.get(key) else {
-                        continue;
-                    };
-                    match self.written_directory(own, starts.shell) {
-                        None => {}
-                        Some(Place::Inside(dir)) => {
-                            starts.dirs.insert(dir.clone());
-                            starts.start = dir;
-                        }
-                        Some(Place::Unknown) => {
-                            let shell = starts.shell.unwrap_or(BASH_WITHOUT_ERREXIT);
-                            let read = unquote(own, shell.windows).unwrap_or(own.clone());
-                            self.unplaced.insert(quoted(&self.rules.rooted(&read)));
-                        }
-                    }
-                }
-                // A step's name is a label, not a command.
-                for (key, item) in map {
-                    match (key.as_str(), item) {
-                        ("name", _) => {}
-                        // A script: only these run in the step's shell, where a move matters.
-                        ("run" | "command", Value::String(script)) => {
-                            self.text(script, &starts, true)
-                        }
-                        _ => self.value(item, &starts)?,
-                    }
-                }
-            }
-            _ => {}
+        // A command's vouched step cigen couldn't read may run before any of the job's own
+        // steps, which were read without knowing it: read them again as steps after it.
+        if let Some(env) = self.command_unread {
+            *self.outside_written.borrow_mut() = super::paths::Carried {
+                unknown: true,
+                unknown_env: env,
+                ..Default::default()
+            };
+            self.value(&calls[0], &starts)?;
         }
         Ok(())
     }

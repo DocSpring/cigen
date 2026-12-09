@@ -25,7 +25,7 @@ cigen validate --format json       # the problems as data
 | `-c`, `--config <path>` | The config: a `cigen.yml` file or a `.cigen/` directory. Default: whichever `--base-dir` (or `.`) has.                                                 |
 | `--base-dir <dir>`      | The project root, where input patterns, step paths and module files are looked up. Default: the folder that holds the config, where `generate` writes. |
 | `--format <format>`     | `text` (the default) or `json`.                                                                                                                        |
-| `--strict`              | Fail when there's a warning too, with `valid: false` in JSON (unreleased, on main).                                                                    |
+| `--strict`              | Fail when there's a warning too (any but `vouched_step`), with `valid: false` in JSON (unreleased, on main).                                           |
 
 `validate` checks the config against the project `generate` writes for: the folder that holds it, so
 `cigen validate --config packages/x/.cigen` run from a monorepo's root checks `packages/x`. A config kept outside the
@@ -180,6 +180,7 @@ A warning doesn't stop the config generating. Its `code` is stable in the same w
 | `untrusted_checkout`                 | A workflow that keeps passes in the GitHub Actions cache checks out a pull request's code on a trigger that runs untrusted code (`pull_request_target`, `issue_comment`, `workflow_run`), which could save a pass the default branch trusts ([skipping](/docs/skipping/))                                                                                          |
 | `template_exclude_removes_job_input` | A template's input exclude that removes a file the job's own include names, so the job doesn't hash it; the message names the template, the exclude and one file. Only `validate` lists it (unreleased, on main) ([templates](/docs/jobs/#templates))                                                                                                              |
 | `unused_template`                    | A [job template](/docs/jobs/#templates) no job `extends`                                                                                                                                                                                                                                                                                                           |
+| `vouched_step`                       | A `run:` step the config vouches for (`vouch:`), with its reason and what cigen refused in it that the vouch turned into a note, or that it overrides nothing. Only `validate` lists it, and `--strict` doesn't fail on it (unreleased, on main) ([inputs](/docs/inputs/#vouching-for-a-step))                                                                     |
 | `workflow_size`                      | A GitHub workflow over 90% of the 512,000 bytes GitHub allows a workflow file ([skipping](/docs/skipping/#installing-cigen-on-the-runner))                                                                                                                                                                                                                         |
 
 ## `cigen generate`
@@ -460,7 +461,9 @@ listed by their config path, and patterns cigen adds (every `package.json`, and 
 say which. A job that `needs` others lists them under `Needs` with their own hashes, which are part of its hash, so a
 change upstream makes it run too. The hash is the one `cigen hash --job test` prints, and the one the generated workflow
 looks up while it's up to date with the config. A job that runs GitHub's own matrix hashes each entry in, so each entry
-has its own hash: explain says so, and `--matrix '{"rust": "nightly"}'` shows one entry's hash.
+has its own hash: explain says so, and `--matrix '{"rust": "nightly"}'` shows one entry's hash. A job with
+[vouched steps](/docs/inputs/#vouching-for-a-step) lists each under `Vouched steps`, with its reason and what cigen
+refused in it (unreleased, on main); in JSON they're `derived.vouched`, each with `step`, `reason` and `refused`.
 
 With `--format json`, it prints one object with `job`, `workflow`, `inputs` (each `entry` with its `patterns` and their
 `files`), `derived` (`config` paths, and `files` and `patterns`, each with a `reason`), `needs` (each `job` with its

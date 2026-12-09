@@ -34,6 +34,7 @@ mod packages;
 mod paths;
 mod steps;
 mod unplaced;
+pub mod vouched;
 
 use crate::schema::{CigenConfig, Job};
 use anyhow::{Context, Result, bail};
@@ -45,8 +46,9 @@ pub(crate) use paths::{project_path, refusal_hint};
 use serde_json::Value;
 use std::collections::BTreeSet;
 use std::path::Path;
+pub use steps::Vouched;
 pub(crate) use steps::github_matrix_values;
-pub use unplaced::{unplaced_directories, unplaced_instances};
+pub use unplaced::{unplaced_directories, unplaced_instances, vouched_steps};
 
 /// Toolchain version files, hashed into every job that has them in its project root.
 pub const TOOLCHAIN_PINS: &[&str] = &[
@@ -98,6 +100,8 @@ pub struct Derived {
     pub floating: Vec<crate::hashing::floating::FloatingPin>,
     /// Which toolchains' lockfiles and pins are among `files`, and why (see [`narrow`]).
     pub narrowing: narrow::Narrowing,
+    /// The steps the job vouches for, and what the strict grammar refused in each.
+    pub vouched: Vec<Vouched>,
 }
 
 /// The inputs `job_id` depends on beyond its declared `inputs`. `project_root` is the directory
@@ -182,6 +186,7 @@ pub fn derive(config: &CigenConfig, job_id: &str, project_root: &Path) -> Result
         .cloned()
         .collect();
     derived.patterns.extend(walk.patterns);
+    derived.vouched = walk.vouched;
     let mut steps: Vec<&crate::schema::Step> = job.steps.iter().collect();
     steps.extend(
         commands

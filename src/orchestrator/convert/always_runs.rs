@@ -20,6 +20,10 @@ const ADVICE: &[(&str, &str)] = &[
 /// What to change for any other refused step.
 const GENERAL: &str = "Name each script literally (`sh tools/check.sh`), or move the logic into a script file the step names.";
 
+/// The way out for a `run:` step the grammar refuses that the config knows is safe.
+const VOUCH: &str = "Or, for a `run:` step that runs no project file cigen doesn't hash, vouch for it: add \
+                     `vouch: \"<why>\"` beside its `run:`, and the refusal becomes a note.";
+
 /// Why a job always runs, with what to change: a directory written as a word (`` `$APP` ``) can
 /// be written as a path, and each step cigen won't read gets the advice for its reason.
 pub(super) fn why(unplaced: &[String], provider: &str) -> String {
@@ -53,11 +57,18 @@ pub(super) fn why(unplaced: &[String], provider: &str) -> String {
             None => groups.push((advice, vec![entry])),
         }
     }
+    let grammar = groups
+        .iter()
+        .flat_map(|(_, entries)| entries)
+        .any(|entry| crate::inputs::refusal_hint(entry).is_some());
     for (advice, entries) in groups {
         why.push(format!(
             "its steps hold {}, so cigen can't tell which scripts they run. {advice}",
             join(&entries)
         ));
+    }
+    if grammar {
+        why.push(VOUCH.to_string());
     }
     why.join(" ")
 }

@@ -9,6 +9,8 @@ use cigen::modules::lockfile_note::MissingLockfile;
 use clap::Args;
 use std::path::PathBuf;
 
+mod vouched;
+
 #[derive(Debug, Args)]
 pub struct ExplainArgs {
     /// The job's id
@@ -175,6 +177,8 @@ fn render(job: &JobHash, missing: &[MissingLockfile]) -> String {
             ));
         }
     }
+
+    vouched::push(&mut out, &derived.vouched);
 
     if job.needs.iter().any(|need| !need.after) {
         out.push_str("\nNeeds (each job's own hash):\n");

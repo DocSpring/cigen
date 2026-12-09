@@ -123,7 +123,7 @@ has `web/lit-localize.json`), and a glob only when its fixed folder doesn't exis
 `web/src/locales/`). A glob such as `**/*.snap` may be meant for files added later, and a file git doesn't track yet but
 doesn't ignore is about to be added, so neither is warned about. An ignored file, a stale local copy or build output,
 doesn't count: CI's checkout never has it.
-`cigen validate --strict` fails on any warning, for CI.
+`cigen validate --strict` fails on any warning but a [vouch](#vouching-for-a-step), for CI.
 
 ## Excludes
 
@@ -713,6 +713,57 @@ Toolchains (root lockfiles and pins added to the hash; a file `inputs` or a step
   ruby: added, `bundle` in a step
   rust: not added, narrowed away: no module, `toolchains` entry or command of the job names it
 ```
+
+## Vouching for a step
+
+A `run:` step cigen can't read all of makes its job run every time (see [known gaps](#known-gaps)): the warning names
+the line and what to write instead. When the step runs no project file cigen doesn't hash and you'd rather not rewrite
+it, you can vouch for it (unreleased, on main): give the step `vouch:` with the reason, and what cigen refused becomes a
+note, so the job can skip.
+
+```yaml
+# cigen.yml
+provider: github
+
+workflows:
+  ci:
+    jobs:
+      test:
+        image: ubuntu-latest
+        inputs: ['app/**', 'spec/**']
+        steps:
+          - name: Link plugin gems
+            run: |
+              for dir in /opt/app/plugins/*/gems; do
+                ln -s "$dir" "plugins/$(basename "$(dirname "$dir")")/gems"
+              done
+            vouch: links gems from the image; runs no project file
+          - run: bin/rspec
+```
+
+**You vouch for the step.** cigen can't check it. If the part it couldn't read runs or reads a project file it doesn't
+hash, the job skips when that file changes, and its pass no longer says the build works. Only vouch for a step whose
+every command you know, and list any project file it reaches without naming it in the job's `inputs`. What still holds:
+
+- The reason and the step's text are in the job's hash, so editing either reruns the job.
+- A vouch never removes an input. Every file the step names is hashed as before (`sh tools/setup.sh` beside the refused
+  part), and each word of it that is a glob of project paths (`tools/*.sh`) hashes the files it matches.
+- A vouch covers only its own step's refusal. A step that may change directory (a `cd`, `pushd`, `eval`, `source` or a
+  command word built from a variable) still makes the job run: use `working-directory:` instead.
+- cigen didn't see what the rest of a vouched step it couldn't read wrote, so the steps after it are read as if it may
+  have written any path outside the project: a later command that runs or reads one, other than to print it
+  (`make -f /tmp/rules.mk`, `LD_PRELOAD=/usr/lib/libjemalloc.so bin/rake`), makes the job run. A vouched step that
+  names `$GITHUB_ENV`, `$GITHUB_PATH`, `$BASH_ENV` or a workflow command may change what every later step runs, so
+  every later step makes the job run. Vouch for those steps too if you know they're safe. A vouched step in a
+  [command](/docs/steps-and-commands/) counts before every step of the jobs that use it.
+- Only a `run:` step may hold `vouch`, next to `run:` (not inside its mapping). On a `uses:` step, a step that calls a
+  command, a cache step or a `- modules:` step it's an error, and so is a reason that's empty or isn't text. The key
+  never reaches the generated workflow.
+
+`cigen validate` warns about each vouched step (code `vouched_step`), with its reason and what the vouch overrode, or
+that it overrides nothing; `--strict` doesn't fail on this warning alone.
+[`cigen explain <job>`](/docs/cli/#cigen-explain) lists the job's vouched steps, and
+[`cigen replay`](/docs/cli/#cigen-replay) counts them in its summary.
 
 ## Unclaimed files
 
