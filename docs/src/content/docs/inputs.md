@@ -511,11 +511,18 @@ file an inline `python -c` or `awk` program opens), list it.
   directory, a dotfile or folder in the home directory, a target built from a variable or a relative path that climbs
   out of the checkout) makes the job always run, even
   as a step's last command, since a later step may run what it wrote. Such a path is read with
-  `.`, `..` and repeated `/` resolved. The exceptions are anything but a dotfile in or under `/tmp` or `$RUNNER_TEMP`
-  (`/tmp/junit.xml`, `cp coverage.xml /tmp/artifacts/`, `tar -C /tmp -x`) and a log or report (the extensions above)
-  directly in the home directory (`~/test.log`). On CircleCI, a `persist_to_workspace` root in the home directory
-  (`mkdir -p ~/ws && echo x > ~/ws/target`) makes the job always run; a root under `/tmp` (`root: /tmp/ws`) keeps
-  it skipping. A later step of the job that names such a file, or a copy's or extraction's source or directory (written
+  `.`, `..` and repeated `/` resolved. A relative target with `..` is read from where the command runs (the step's
+  `working-directory` and any `cd` before it), so `cp app ../build/app` from `server/` writes in the project
+  (unreleased, on main); one in a function is refused, since a function may be called from anywhere. A symbolic link's
+  text is read from the directory the link is in, as the system reads it: `ln -s ../build/models data/models` links to
+  `build/models`, and `ln -sr` reads its text from where it runs. A link the job makes is a link for the rest of the
+  job: a path through it (`ln -s ../.. a/up && echo x >> a/up/../../.bashrc`, in that step or a later one) makes the
+  job always run, since the system follows the link where cigen can't. The exceptions are anything but a dotfile in or
+  under `/tmp` or `$RUNNER_TEMP` (`/tmp/junit.xml`, `cp coverage.xml /tmp/artifacts/`, `tar -C /tmp -x`) and a log or
+  report (the extensions above) directly in the home directory (`~/test.log`). On CircleCI, a `persist_to_workspace`
+  root in the home directory (`mkdir -p ~/ws && echo x > ~/ws/target`) makes the job always run; a root under `/tmp`
+  (`root: /tmp/ws`) keeps it skipping. A later step of the job that names such a file, or a copy's or extraction's
+  source or directory (written
   alone or in an option, `--target-directory=/tmp/d`), other than to read or print it (`sh /tmp/x.log`,
   `apt-get -c /tmp/x.log`, `echo APT_CONFIG=/tmp/x.log >> "$GITHUB_ENV"`), makes the job always run. That includes a
   write into a directory a copy filled: after `cp coverage.xml /tmp/artifacts/`,
