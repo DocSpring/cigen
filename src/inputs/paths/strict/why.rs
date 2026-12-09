@@ -55,6 +55,7 @@ reasons! {
     SetLongOption => "a `set -o` option cigen doesn't read",
     SetOption => "a `set` option cigen doesn't read",
     SortRuns => "a `sort` option that runs a program",
+    GoModfile => "`go` with `-modfile`, which reads another `go.mod` and the `go.sum` beside it",
     TeeUnseen => "a `tee` target cigen can't see",
     Trap => "a `trap`",
     Group => "a `{ }` group cigen can't read",

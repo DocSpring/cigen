@@ -14,7 +14,6 @@
 //! names that environment only on a push to `save_branch`, the only run that saves. Without
 //! credentials (a fork's pull request) kache warns and compiles from the local store.
 use super::Kache;
-use crate::github_events::recording_event;
 use crate::modules::Expansion;
 use crate::modules::steps::{run, uses};
 use crate::schema::Step;
@@ -37,11 +36,7 @@ impl Kache {
         let trusted = if self.remote.is_some() {
             self.remote_writer()
         } else {
-            format!(
-                "github.ref == 'refs/heads/{}' && {}",
-                self.save_branch,
-                recording_event()
-            )
+            self.save_branch.github_condition()
         };
         with.insert(
             "save-cache".to_string(),
@@ -129,9 +124,10 @@ impl Kache {
     /// `workflow_run`, which run on the default branch's ref with its secrets but can build a
     /// pull request's code: a poisoned build cache is a false green.
     fn remote_writer(&self) -> String {
-        format!(
-            "github.ref == 'refs/heads/{}' && github.event_name == 'push'",
-            self.save_branch
-        )
+        let on_ref = self
+            .save_branch
+            .github_ref()
+            .expect("kache refuses `save_branch: \"*\"`");
+        format!("{on_ref} && github.event_name == 'push'")
     }
 }

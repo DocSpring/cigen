@@ -4,7 +4,7 @@
 //! A version without a patch (`3.4`, `jruby`) hashes as written on GitHub Actions, where
 //! `ruby/setup-ruby` picks it from the version list in the commit the module pins, and that commit
 //! is in the hash. On CircleCI the job's image decides, so the image's tag must name an exact
-//! version (`expand::circleci_image_error`): a tag like `3.4` moves to each new patch release
+//! version (`image::circleci_image_error`): a tag like `3.4` moves to each new patch release
 //! under the same text. A nightly build (`head`, `ruby-debug`) changes from day to day under one
 //! name, so it's refused rather than hashed as a word, and so is `system`, which names whatever
 //! the machine has.

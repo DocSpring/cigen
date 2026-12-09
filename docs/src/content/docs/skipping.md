@@ -523,8 +523,16 @@ at the root (`sparse-checkout`), as a partial clone (`filter: blob:none`), so it
 cigen reads any other file it hashes (a lockfile, a version file, a script a step names, a symbolic link and what it
 leads to) from git as the commit has it. It fetches that file's blob with the run's token, which the planner's hash
 step passes as `CIGEN_CHECKOUT_TOKEN: ${{ github.token }}` (see [inputs](/docs/inputs/)). The hashes are the ones a full
-checkout gives, and each job's own checkout stays whole. When the planned jobs share a `filter` of their own (below),
-the planner uses theirs.
+checkout gives, except in the cases below, and each job's own checkout stays whole. When the planned jobs share a
+`filter` of their own (below), the planner uses theirs. A workflow's own `planner:` replaces the top-level one whole:
+with only `checkout: sparse` there, its `runs_on` is `ubuntu-latest` again, not the top level's.
+
+A sparse planner can't yet read three things from git, and a job that reads them always runs (its hash is a value used
+once, with a warning), never skips wrongly:
+
+- a local action (`uses: ./…`) whose steps use `$GITHUB_ACTION_PATH`: cigen looks for the action's folder on disk;
+- a step's script reached through a link to a folder the checkout left out (`bin -> scripts`, `run: sh bin/run.sh`);
+- a `.cigen` that is itself a link to a folder outside the checkout: the config doesn't load, so every job runs.
 
 ```yaml
 # fragment
@@ -662,6 +670,11 @@ job.
 - `CIGEN_NODE_DIST_URL` points at a mirror with an `index.json` in the same format.
 - On CircleCI, Node comes from the job's image, which must be tagged with an exact version the pin takes in
   (`cimg/node:22.12.0`); the image is in the hash, so a new tag reruns the job and Node isn't fetched.
+
+The [`go` module](/docs/modules/#the-go-module) (unreleased, on main) resolves a Go line (`go 1.23` in `go.mod`,
+`1.23` in `.go-version`) the same way, as the newest stable release in `https://go.dev/dl/?mode=json&include=all`, and
+setup-go installs that release. A release (`1.23.4`) isn't fetched, a failed fetch runs the job, and
+`CIGEN_GO_RELEASES_URL` points at another copy of the list.
 
 ## Moving image tags
 

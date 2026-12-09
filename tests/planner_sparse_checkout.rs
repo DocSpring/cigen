@@ -1,8 +1,13 @@
 //! Fast defaults, PR 2c: with `planner: { checkout: sparse }`, the planner checks out sparse and
 //! blobless (the config's folder, `.cigen/` and `.github/cigen/`, with the root's files), and still
-//! plans every job as a full checkout would. Without it, the planner checks out in full. Each job's own full checkout hashes the same as the planner did (`green`
-//! fails on a "differs from the plan" warning), a pass skips, and a change to a file the
-//! planner's checkout left out runs the jobs that read it.
+//! plans every job as a full checkout would. Without it, the planner checks out in full. Each
+//! job's own full checkout hashes the same as the planner did (`green` fails on a "differs from
+//! the plan" warning), a pass skips, and a change to a file the planner's checkout left out runs
+//! the jobs that read it.
+//!
+//! The clones here are blobless but not shallow: a shallow blobless clone over `file://` can't
+//! fetch a blob later (git's local transport answers "did not send all necessary objects"),
+//! while one from GitHub over HTTPS can. Such a clone fails open, every job running.
 
 mod support;
 

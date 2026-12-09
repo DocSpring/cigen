@@ -353,8 +353,10 @@ file an inline `python -c` or `awk` program opens), list it.
   `/home/runner//work/…`), as are the old `::add-path::` and `::set-env::` workflow commands. A variable that makes a
   program run another one or load files (`RUSTC_WRAPPER`, `RUSTC`, `CC`, `CC_<target>`, `TARGET_CC`,
   `CARGO_TARGET_<triple>_RUNNER` or `_LINKER`, `RUSTUP_TOOLCHAIN`, `GOCACHEPROG`, `GIT_SSH`; directories and files such
-  as `CARGO_HOME`, `RUSTUP_HOME`, `GOROOT`, `GOENV`, `MAKEFILES`, `LD_PRELOAD`, `PYTHONPATH` and apt's `APT_CONFIG` (unreleased, on main); flags such as
-  `RUSTFLAGS`, `CFLAGS`, `GOFLAGS=-toolexec=…`, `NODE_OPTIONS` and `MAKEFLAGS`; and `GIT_CONFIG_*`) may name only a
+  as `CARGO_HOME`, `RUSTUP_HOME`, `GOROOT`, `GOENV`, `GOWORK` (but a value the `go` module resolved in an
+  `env:`) (unreleased, on main), `MAKEFILES`, `LD_PRELOAD`, `PYTHONPATH` and apt's `APT_CONFIG`
+  (unreleased, on main); flags such as `RUSTFLAGS`, `CFLAGS`, `GOFLAGS=-toolexec=…`, `NODE_OPTIONS` and `MAKEFLAGS`;
+  and `GIT_CONFIG_*`) may name only a
   program by name or a path outside the checkout, wherever it's set (in the step, in `$GITHUB_ENV`, in `env:`):
   `RUSTC_WRAPPER=sccache` is read, `RUSTC_WRAPPER=$W/check.sh`, `CARGO_HOME=ch` and `RUSTFLAGS=@args` aren't. Any other
   variable a program can read (in `env:`, `$GITHUB_ENV`, `export`, `env`, or set for one command) may not name a
@@ -533,6 +535,8 @@ file an inline `python -c` or `awk` program opens), list it.
   stands where it would stand in the step: `name=$(basename "$(dirname "$dir")")` and
   `MODEL_DIR="$(echo "$dirs" | tr '\n' ',')" bin/rake annotate:clean` are read, `X=$(sh $S)` isn't. Before, any
   substitution holding a value cigen can't see made the job always run.
+- A step that runs `go` with `-modfile` (unreleased, on main) always runs: cigen sees the file it names, but not the
+  `.sum` beside it, which the go command reads too.
 - Some commands run what they're handed, so a step that uses them always runs: `sort --compress-program` (and GNU's
   abbreviations, any `sort` option starting `--co`), `find -exec`, `-execdir`, `-ok` and `-okdir` but a delete (below),
   `run-parts`, `parallel`, any `xargs` but `xargs [-0] [-r] [-n N] rustfmt …` and the delete, each also behind a wrapper (`env`, `timeout 9`,

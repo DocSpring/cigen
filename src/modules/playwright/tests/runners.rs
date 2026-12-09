@@ -12,7 +12,7 @@ fn the_browser_cache_is_keyed_by_the_os_release() {
         .expand("github")
         .unwrap()
         .before;
-    let Step::Uses(browsers) = find(&steps, "Cache Playwright's browsers") else {
+    let Step::Uses(browsers) = find(&steps, "Restore Playwright's browsers") else {
         panic!()
     };
     assert_eq!(

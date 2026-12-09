@@ -74,6 +74,7 @@ mod circleci;
 #[cfg(unix)]
 mod macos;
 mod runners;
+mod save;
 
 #[test]
 fn by_default_it_caches_the_browsers_and_the_system_packages() {
@@ -84,19 +85,20 @@ fn by_default_it_caches_the_browsers_and_the_system_packages() {
         names(&steps),
         [
             "Find Playwright's version",
-            "Cache Playwright's browsers",
+            "Restore Playwright's browsers",
             "Restore Playwright's system packages",
             "Install Playwright's system packages",
             "Prune Playwright's system packages",
             "Save Playwright's system packages",
             "Install Playwright's browsers",
+            "Save Playwright's browsers",
         ]
     );
     assert!(
         command(find(&steps, "Find Playwright's version"))
             .contains("pnpm exec playwright --version")
     );
-    let Step::Uses(browsers) = find(&steps, "Cache Playwright's browsers") else {
+    let Step::Uses(browsers) = find(&steps, "Restore Playwright's browsers") else {
         panic!()
     };
     assert_eq!(
@@ -148,9 +150,11 @@ fn by_default_it_caches_the_browsers_and_the_system_packages() {
     );
     assert_eq!(
         condition(find(&steps, "Save Playwright's system packages")).as_deref(),
-        Some(
-            "runner.os == 'Linux' && github.ref == 'refs/heads/main' && steps.playwright_debs_prune.outputs.count != '0' && steps.playwright_debs.outputs.cache-matched-key != steps.playwright_debs_prune.outputs.key"
-        )
+        Some(format!(
+            "runner.os == 'Linux' && (github.event_name == 'schedule' || github.ref == format('refs/heads/{{0}}', github.event.repository.default_branch)) && {} && steps.playwright_debs_prune.outputs.count != '0' && steps.playwright_debs.outputs.cache-matched-key != steps.playwright_debs_prune.outputs.key",
+            crate::github_events::recording_event()
+        ))
+        .as_deref()
     );
     // The system packages are already installed, so no `--with-deps`.
     assert_eq!(
@@ -164,7 +168,7 @@ fn without_the_deb_cache_it_installs_with_deps_and_without_system_deps_it_instal
     let dir = project(PNPM_PROJECT);
     let module = playwright("{deb_cache: false, browsers: [chromium, firefox]}", &dir).unwrap();
     let steps = module.expand("github").unwrap().before;
-    assert_eq!(steps.len(), 3);
+    assert_eq!(steps.len(), 4);
     assert_eq!(
         command(find(&steps, "Install Playwright's browsers")),
         "pnpm exec playwright install --with-deps chromium firefox"
@@ -172,7 +176,7 @@ fn without_the_deb_cache_it_installs_with_deps_and_without_system_deps_it_instal
 
     let module = playwright("{system_deps: false}", &dir).unwrap();
     let steps = module.expand("github").unwrap().before;
-    assert_eq!(steps.len(), 3);
+    assert_eq!(steps.len(), 4);
     assert_eq!(
         command(find(&steps, "Install Playwright's browsers")),
         "pnpm exec playwright install chromium"

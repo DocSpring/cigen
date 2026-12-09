@@ -38,8 +38,11 @@ impl Walk<'_> {
             if SHELL_VARIABLES.contains(&key) {
                 self.unplaced.insert(format!("`{key}` set in an `env:`"));
             }
+            // A module resolved it, and hashes what it names (the go module's `GOWORK`).
+            let resolved = (self.resolved_env.iter())
+                .any(|(name, set)| name == key && value.map(str::trim) == Some(set.as_str()));
             let rooted = |text: &str| self.rules.rooted(text);
-            if !paths::wrapper_safe(key, value.unwrap_or(""), &rooted) {
+            if !resolved && !paths::wrapper_safe(key, value.unwrap_or(""), &rooted) {
                 self.unplaced.insert(format!(
                     "`{key}`, a program another one runs or a file that may be in the checkout, set in an `env:`"
                 ));
