@@ -15,6 +15,8 @@ mod expansions;
 mod exports;
 mod git;
 mod hints;
+mod hooks;
+pub(in crate::inputs) use hooks::{text_installs_hooks, text_runs_git};
 mod inline;
 mod lex;
 mod nested;
@@ -64,6 +66,9 @@ pub(in crate::inputs) struct Carried {
     /// An earlier step wrote a file cigen can't name (`curl -o "$OUT"`): every later step reads
     /// as one after a write it can't follow, as within one step (#500).
     pub unnamed: bool,
+    /// An earlier step may have installed git hooks (`pre-commit install`, `npm ci` running
+    /// husky): a later git command that runs hooks runs what cigen didn't see (#533).
+    pub hooks: bool,
     /// The globs a `compgen -G` in the step lists, top-level or in a substitution: the step
     /// walk takes them as the step's inputs (`steps::text`).
     pub listed: Vec<String>,
@@ -208,6 +213,7 @@ fn read(
             .or(outside.unnamed.then_some(Why::AfterUnnamedStep))
             .or(outside.env_file.then_some(Why::AfterScriptEnv)),
         unnamed_write: false,
+        hooks: outside.hooks,
         functions: Vec::new(),
         path_values: Vec::new(),
         background: false,
@@ -221,6 +227,7 @@ fn read(
     }
     outside.listed.extend(parser.listed);
     outside.unnamed |= parser.unnamed_write;
+    outside.hooks |= parser.hooks;
     // A file written in the project is carried too: a later step that runs it (`sh out.sh`
     // after `curl … > out.sh`) runs what cigen didn't see (#500).
     for name in parser.outside.into_iter().chain(parser.written) {
@@ -254,6 +261,8 @@ struct Parser<'a> {
     /// A write cigen can't follow (`written`): to a target it can't see, or to a file a program
     /// reads without being told. After one, only a command that runs nothing may follow.
     unseen_write: Option<Why>,
+    /// A command so far may have installed git hooks (`hooks.rs`).
+    hooks: bool,
     /// The step wrote a file cigen can't name, for the steps after it (`Carried::unnamed`).
     unnamed_write: bool,
     /// Functions the step defines, with how much it had written by then (`written`'s length,
