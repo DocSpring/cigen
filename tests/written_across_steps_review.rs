@@ -61,6 +61,12 @@ fn a_directory_copy_leaves_later_steps_unfollowed() {
         "rsync -a vendor/ ./",
         "cp -rT vendor dist",
         "mv vendor dist",
+        // rsync copies a directory's files with -d, --dirs or a file list, and from a source
+        // ending in `/` whatever its options (#503 round 2).
+        "rsync -d vendor.d ./",
+        "rsync --dirs vendor.d ./",
+        "rsync --files-from=list.txt vendor.d .",
+        "mkdir -p dist && rsync -lpt vendor/ ./",
     ] {
         always_runs_because(first, "sh tools/check.sh", UNNAMED);
     }
@@ -113,6 +119,7 @@ fn named_writes_and_package_installs_still_skip() {
         ),
         ("cp tools/check.sh tools/copy.sh", "sh tools/check.sh"),
         ("mv report.txt report.log", "sh tools/check.sh"),
+        ("rsync -t tools/check.sh tools/copy.sh", "sh tools/check.sh"),
         (
             "curl -sSf https://example.com/x -o data.json",
             "uses: ./.github/actions/check",

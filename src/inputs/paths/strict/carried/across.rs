@@ -31,10 +31,12 @@ impl Parser<'_> {
             });
         // A copy, move or link to a file (`cp a.sh b.sh`) writes only that file; to a directory,
         // a file named like each source in it.
-        let to_file = matches!(name, "cp" | "mv" | "ln" | "link" | "install" | "scp")
-            && named.last().is_some_and(|(_, text)| {
-                !text.ends_with('/') && text.rsplit('/').next().unwrap_or("").contains('.')
-            });
+        let to_file = matches!(
+            name,
+            "cp" | "mv" | "ln" | "link" | "install" | "scp" | "rsync"
+        ) && named.last().is_some_and(|(_, text)| {
+            !text.ends_with('/') && text.rsplit('/').next().unwrap_or("").contains('.')
+        });
         let skip = if to_file { named.len() - 1 } else { 0 };
         self.note_written_args(named.into_iter().skip(skip).map(|(_, text)| text));
     }
@@ -108,14 +110,19 @@ fn writes_unnamed(name: &str, args: &[Word]) -> bool {
         "curl" => cluster("O") || long(&["--remote-name"]),
         "wget" => writes_to(name, args).is_empty() || cluster("P") || long(&["--directory-prefix"]),
         "cp" | "scp" | "install" => cluster("rRa") || long(&["--recursive", "--archive"]),
-        "rsync" => cluster("ra") || long(&["--recursive", "--archive"]),
-        "mv" | "ln" | "link" => {
-            let paths = super::targets::paths(name, args);
-            let sources = &paths[..paths.len().saturating_sub(1)];
-            sources.iter().any(|(_, text)| {
-                text.ends_with('/') || !text.rsplit('/').next().unwrap_or("").contains('.')
-            })
+        // rsync copies a directory's files with -d or a file list too, and a source ending in `/`.
+        "rsync" => {
+            cluster("rad")
+                || long(&[
+                    "--recursive",
+                    "--archive",
+                    "--dirs",
+                    "--files-from",
+                    "--include-from",
+                ])
+                || source_is_a_directory(name, args)
         }
+        "mv" | "ln" | "link" => source_is_a_directory(name, args),
         "gzip" | "xz" | "bzip2" | "zstd" | "lz4" | "lzma" | "brotli" | "compress" => {
             cluster("d") || long(&["--decompress", "--uncompress"])
         }
@@ -139,4 +146,14 @@ fn writes_unnamed(name: &str, args: &[Word]) -> bool {
                 | "unzstd"
         ),
     }
+}
+
+/// Whether a source of the copy, move or link `name` with `args` names a directory: one ending in
+/// `/`, or with no extension.
+fn source_is_a_directory(name: &str, args: &[Word]) -> bool {
+    let paths = super::targets::paths(name, args);
+    let sources = &paths[..paths.len().saturating_sub(1)];
+    sources.iter().any(|(_, text)| {
+        text.ends_with('/') || !text.rsplit('/').next().unwrap_or("").contains('.')
+    })
 }
