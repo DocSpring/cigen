@@ -739,10 +739,20 @@ A job with a `toolchains` list hashes the root lockfiles and pins of:
   root `package.json` scripts it runs. This is a plain text match, so a word in a comment counts too: it can only add a
   toolchain, never drop one, and it doesn't make up for a short list.
 
-`.tool-versions`, `mise.toml` and `.mise.toml` can pin any tool, so every job hashes them. Every `package.json` and
-`package.json`'s `packageManager` belong to `node`: a job whose list leaves `node` out doesn't hash them. The list
-changes only the root files listed under [derived inputs](#derived-inputs): a module still hashes its own lockfile at
-its `path`, and what a job `needs` is hashed as before.
+`.tool-versions`, `mise.toml` and `.mise.toml` can pin any tool, so a job without the list hashes all of each. A job
+with it leaves out the pins of other families' toolchains (unreleased, on main): a Rust job no longer reruns when
+`mise.toml` pins a newer Node, whether it's spelled `node`, `nodejs`, `asdf:mise-plugins/asdf-nodejs` or
+`aqua:nodejs/node`, unless its steps run a Node command. Every other pin still counts, since cigen can't tell what runs
+it: a package (`npm:prettier`, `cargo:ripgrep`), a tool run under another name (`ripgrep` as `rg`) or by a Makefile or a
+pre-commit hook. So does the rest of a mise file (`[env]`, `[tasks]`, `[settings]`), and a mise file that isn't valid
+TOML counts whole. A package keeps its runtime's pin: with `npm:prettier` pinned, so is Node's (`pipx:` and `pip:`
+keep Python's, `gem:` Ruby's, `cargo:` Rust's, `go:` Go's). A job whose steps name `mise` (`mise run lint`,
+`mise install`, `jdx/mise-action`) keeps every pin: mise installs all of them and runs tasks cigen doesn't read. A job
+that reaches another family's toolchain where cigen doesn't read (a Makefile that runs `node`, or `mise run` in a
+Makefile or a script cigen can't see) should name that family in its list; otherwise a broken Node pin can leave it
+skipping. Every `package.json` and `package.json`'s `packageManager` belong to `node`: a job whose list leaves `node`
+out doesn't hash them. The list changes only the root files listed under [derived inputs](#derived-inputs): a module
+still hashes its own lockfile at its `path`, and what a job `needs` is hashed as before.
 
 The commands and actions that count for each toolchain:
 
@@ -755,7 +765,7 @@ The commands and actions that count for each toolchain:
 | `python`    | `python`, `python2`, `python3`, `pip`, `pip3`, `pipenv`, `poetry`, `uv`, `uvx`, `pytest`, `tox`, `nox`, `actions/setup-python`, `astral-sh/setup-uv` |
 | `ruby`      | `ruby`, `gem`, `bundle`, `bundler`, `rake`, `rails`, `rspec`, `rubocop`, `ruby/setup-ruby`                                                           |
 | `rust`      | `cargo`, `cargo-*`, `rustc`, `rustfmt`, `rustup`, `dtolnay/rust-toolchain`, `Swatinem/rust-cache`, `actions-rust-lang/setup-rust-toolchain`          |
-| `terraform` | `terraform`, `tofu`, `hashicorp/setup-terraform`                                                                                                     |
+| `terraform` | `terraform`, `terragrunt`, `tofu`, `hashicorp/setup-terraform`                                                                                       |
 
 A tool run by its own name (`eslint .`, `tsc`, `napi`) matches none of these: list its toolchain. A script is followed
 one level: the scan reads `tools/a.sh` when a step names it, but not `tools/b.sh` that `a.sh` runs. A package script's

@@ -94,12 +94,20 @@ fn a_job_that_states_its_toolchains_hashes_only_theirs() {
     assert!(reruns_after_changing(&job(), ".ruby-version"));
 }
 
-/// A file that can pin any tool stays in every job.
+/// A file that can pin any tool counts in a narrowed job by the tools it may use (#555): a Ruby
+/// pin there reruns a Ruby job, another toolchain's doesn't.
 #[test]
-fn a_shared_pin_reruns_a_narrowed_job() {
-    assert!(reruns_after_changing(
-        &fixture(RUBY, "bundle exec rubocop"),
-        ".tool-versions"
+fn a_shared_pin_reruns_a_narrowed_job_by_its_tools() {
+    let job = || fixture(RUBY, "bundle exec rubocop");
+    assert!(reruns_after_writing(
+        &job(),
+        ".tool-versions",
+        "nodejs 22\nruby 3.4.1\n"
+    ));
+    assert!(!reruns_after_writing(
+        &job(),
+        ".tool-versions",
+        "nodejs 24\n"
     ));
 }
 
