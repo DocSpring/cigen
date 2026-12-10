@@ -67,7 +67,7 @@ impl Go {
             // and `GOWORK`, either of which could fail it, are cleared for it.
             before.push(run(
                 "Expire earlier Go test results",
-                "GOFLAGS= GOWORK=off go clean -testcache\n",
+                "GOFLAGS='' GOWORK=off go clean -testcache\n",
             ));
         }
         if self.install {

@@ -71,7 +71,7 @@ fn agrees_with_the_planner(repo: &FixtureRepo, workflow_path: &Path) -> BTreeMap
     }
 
     let (every_hit, env) = decide_with_every_hit(&workflow, &planned);
-    let always = Regex::new(r"--always '?([A-Za-z0-9_-]+)=").unwrap();
+    let always = Regex::new(r#"--always ['"]?([A-Za-z0-9_-]+)="#).unwrap();
     let ci_always: BTreeSet<String> = always
         .captures_iter(&every_hit)
         .map(|captures| captures[1].to_string())

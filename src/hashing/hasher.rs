@@ -16,6 +16,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 mod action_pins;
+mod commands;
 mod compiled_in;
 mod declared;
 mod derive;
@@ -221,6 +222,9 @@ impl<'a, 'f> JobHasher<'a, 'f> {
             .collect();
         self.mix_floating(&unreadable, &mut hasher, &mut also_hashed);
 
+        // What each command input printed (#242): a new output changes the hash.
+        let command_env = self.mix_commands(job_id, &job.inputs, &mut hasher, &mut also_hashed)?;
+
         // The jobs it needs as generated, its stage's included, each by its whole hash.
         let job_needs = self.needs_of(job_id)?;
         let mut needs = Vec::new();
@@ -278,6 +282,8 @@ impl<'a, 'f> JobHasher<'a, 'f> {
             rust_channels: std::collections::BTreeMap::new(),
             own_rust_channels: resolved.own_rust_channels,
             action_refs: std::collections::BTreeMap::new(),
+            command_outputs: std::collections::BTreeMap::new(),
+            command_env,
         };
         Ok((digest, explained))
     }

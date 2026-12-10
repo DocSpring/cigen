@@ -181,6 +181,8 @@ message JobDefinition {
   repeated string restores = 30;        // The needs whose `artifacts:` the job restores in place of running them, from which it takes nothing else; empty for none
   repeated uint32 module_steps = 31;    // The indexes in `steps` of the steps the job's modules added (`schema::Job::module_steps`); empty for none
   repeated string module_job_keys = 32; // The keys of `extra` the job's modules set (`schema::Job::module_github_keys`); empty for none
+  bool command_inputs = 33;             // Whether the job lists a command input (#242), its groups' included, whose output a plan hands it
+  bool command_env = 34;                // Whether one of those has `name:`: its hash step gives the output to the job's steps (`cigen hash --export-env`)
   reserved 4, 14;                      // packages, package_specs: replaced by modules
 }
 

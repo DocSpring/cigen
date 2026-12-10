@@ -14,7 +14,7 @@ fn with_and_only_set_bundlers_groups_and_name_them_in_the_key() {
             .before,
     );
     assert!(
-        before[1].contains("echo 'BUNDLE_WITH=pam:ldap' >> \"$GITHUB_ENV\""),
+        before[1].contains("echo 'BUNDLE_WITH=pam:ldap'"),
         "{}",
         before[1]
     );

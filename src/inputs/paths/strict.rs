@@ -8,7 +8,6 @@
 mod background;
 mod built;
 mod carried;
-pub(in crate::inputs) use carried::Carried;
 mod checks;
 mod compound;
 mod env_files;
@@ -46,6 +45,7 @@ use super::moves::{
 };
 use lex::{Kind, Token};
 
+pub(in crate::inputs) use carried::Carried;
 pub(in crate::inputs) use env_files::mentions as mentions_env_file;
 pub(in crate::inputs) use lex::numbers_replaced;
 pub(in crate::inputs) use refusals::after_vouched_write;
@@ -54,6 +54,7 @@ pub(in crate::inputs) use restored::restored_prefix;
 pub(in crate::inputs) use vouched::{changes_later_steps, writes_settings};
 pub(in crate::inputs) use wording::climbs_out;
 use wording::numbered;
+pub(in crate::inputs) use writers::Made;
 
 /// The variable that turns GitHub's old workflow commands (`::set-env`, `::add-path`) back on, so
 /// any step's output can change later steps' `PATH` and environment (#532).
@@ -65,7 +66,7 @@ pub(in crate::inputs) use wrappers::exported_safe as wrapper_safe;
 /// `ENV`), one the runner sets (`GITHUB_WORKSPACE`), an environment file (`GITHUB_ENV`), or one
 /// that names a program another runs (`LD_PRELOAD`, `RUSTC_WRAPPER`). A plain step may set none
 /// of them to an unknown value; a local action's input in a step's `env:` may set none at all.
-pub(in crate::inputs) fn variable_changes_commands(name: &str) -> bool {
+pub(crate) fn variable_changes_commands(name: &str) -> bool {
     name == "PATH"
         || checks::DIRECTORY_VARIABLES.contains(&name)
         || checks::STARTUP_VARIABLES.contains(&name)
@@ -218,7 +219,7 @@ struct Parser<'a> {
     /// Where the step's symbolic links lead (`Carried::links`)
     links: Vec<String>,
     /// The links the step makes (`Carried::made`)
-    made: Vec<String>,
+    made: Vec<Made>,
     /// A write cigen can't follow (`written`): to a target it can't see, or to a file a program
     /// reads without being told. After one, only a command that runs nothing may follow.
     unseen_write: Option<Why>,

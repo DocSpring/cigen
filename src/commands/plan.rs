@@ -245,6 +245,17 @@ fn write_hashes(args: &PlanArgs, dir: &Path) -> Result<()> {
                         );
                     }
                 }
+                // What its command inputs printed, which the job hashes without running them.
+                if !job_hash.command_outputs.is_empty() {
+                    let json = serde_json::to_string(&job_hash.command_outputs)
+                        .expect("command outputs serialize");
+                    let outputs = dir.join(super::plan_circleci::channels::COMMANDS_DIR);
+                    if let Err(error) = write_hash(&outputs, &format!("{id}.json"), &json) {
+                        eprintln!(
+                            "warning: cigen plan can't write job `{id}`'s command outputs, so it runs its commands itself: {error:#}"
+                        );
+                    }
+                }
                 job_hash.hash
             }
             Some(Err(error)) => {
@@ -255,6 +266,10 @@ fn write_hashes(args: &PlanArgs, dir: &Path) -> Result<()> {
         if let Err(error) = write_hash(dir, &id, &value) {
             eprintln!("warning: cigen plan can't write job `{id}`'s hash, so it runs: {error:#}");
         }
+    }
+    // The commands it ran, on stderr: stdout holds the hashes.
+    for line in cigen::hashing::command::command_summary() {
+        eprintln!("command input {line}");
     }
     Ok(())
 }
