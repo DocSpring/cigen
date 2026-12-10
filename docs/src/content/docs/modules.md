@@ -221,8 +221,10 @@ without `packageManager` (a `# yarn lockfile v1` header in `yarn.lock`) may pin 
 `.tool-versions` instead (unreleased, on main): the module installs that release through Corepack and runs
 `yarn install --frozen-lockfile`. It refuses what would make Corepack run another release: a `packageManager` in a
 `package.json` above the package, a `devEngines.packageManager` that doesn't name the pinned release exactly, or a
-`.corepack.env`. A `.yarnrc` `yarn-path` must name a tracked file in the project, which is hashed. With no pin, it
-refuses, since the runner's own Yarn could change without the hash moving:
+`.corepack.env`. For a Yarn project, a `yarn-path` in `.yarnrc` or `yarnPath` in `.yarnrc.yml` must be set in a tracked
+file and name a tracked file in the project, links followed, which is hashed. Files above the checkout, which only a
+self-hosted runner has, aren't seen. With no pin, it refuses, since the runner's own Yarn could change without the hash
+moving:
 
 ```json title="package.json"
 {

@@ -111,3 +111,85 @@ fn dev_engines_at_the_pinned_release_is_accepted_and_any_other_is_refused() {
     );
     assert!(refused(&repo).contains("lists several package managers"));
 }
+
+/// Yarn 1 reads a `.yarnrc.yml` beside each `.yarnrc` and runs its `yarnPath`; Yarn 2 and later
+/// read it alone. Either way the file must be tracked, and so must the release it names.
+#[test]
+fn yarn_path_in_yarnrc_yml_is_an_input_and_must_be_tracked() {
+    const BERRY: &str = "{\"packageManager\": \"yarn@4.5.0\"}\n";
+    for (package_json, lockfile) in [
+        ("{\"name\": \"web\"}\n", V1_LOCK),
+        (BERRY, "__metadata:\n  version: 8\n"),
+    ] {
+        let repo = repo(
+            package_json,
+            &[
+                ("web/yarn.lock", lockfile),
+                ("web/.yarnrc.yml", "yarnPath: vendor/g.js\n"),
+                ("web/vendor/g.js", "// release one\n"),
+            ],
+        );
+        let before = hashed(&repo);
+        repo.write("web/vendor/g.js", "// release two\n");
+        repo.commit("a new Yarn release");
+        assert_ne!(
+            before,
+            hashed(&repo),
+            "{package_json}: a change to web/vendor/g.js"
+        );
+
+        // The release git ignores, which CI's checkout never has.
+        let repo = repo_ignoring(package_json, lockfile, "web/vendor/\n");
+        repo.write("web/.yarnrc.yml", "yarnPath: vendor/g.js\n")
+            .write("web/vendor/g.js", "// release one\n");
+        repo.commit("yarnPath to an ignored release");
+        let stderr = refused(&repo);
+        assert!(
+            stderr.contains("names `web/vendor/g.js`, which git doesn't track"),
+            "{package_json}: {stderr}"
+        );
+        // A `.yarnrc.yml` git doesn't track. An ignored one isn't read: CI's checkout never has it.
+        let repo = repo_ignoring(package_json, lockfile, "");
+        repo.write("web/.yarnrc.yml", "yarnPath: vendor/g.js\n")
+            .write("web/vendor/g.js", "// release one\n");
+        let stderr = refused(&repo);
+        assert!(
+            stderr.contains("`web/.yarnrc.yml` sets `yarnPath`, but git doesn't track it"),
+            "{package_json}: {stderr}"
+        );
+    }
+}
+
+fn repo_ignoring(package_json: &str, lockfile: &str, ignored: &str) -> FixtureRepo {
+    repo(
+        package_json,
+        &[("web/yarn.lock", lockfile), (".gitignore", ignored)],
+    )
+}
+
+#[cfg(unix)]
+#[test]
+fn a_tracked_link_out_of_the_project_is_refused() {
+    let outside = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(outside.path().join("bin")).unwrap();
+    std::fs::write(outside.path().join("bin/yarn.js"), "// outside\n").unwrap();
+    for (link, target) in [
+        ("web/vendor/yarn.js", outside.path().join("bin/yarn.js")),
+        ("web/vendor", outside.path().join("bin")),
+    ] {
+        let repo = repo(
+            "{\"name\": \"web\"}\n",
+            &[("web/.yarnrc", "yarn-path \"vendor/yarn.js\"\n")],
+        );
+        let link = repo.path().join(link);
+        std::fs::create_dir_all(link.parent().unwrap()).unwrap();
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+        repo.commit("a link out of the project");
+        let stderr = refused(&repo);
+        assert!(
+            stderr.contains("leads out of the project"),
+            "{}: {stderr}",
+            link.display()
+        );
+    }
+}

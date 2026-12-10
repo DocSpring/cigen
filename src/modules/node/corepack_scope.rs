@@ -10,7 +10,12 @@
 //!   release runs instead of the pinned one, and a range resolves to the newest match from the
 //!   registry. Every other shape (an array, a string, no version) is refused, as cigen can't
 //!   read it exactly. Each `package.json` there is an input already (`inputs.rs`);
-//! - a `.corepack.env` is refused.
+//! - a `.corepack.env` is refused, and so is a tracked one under `path`, which Corepack reads
+//!   first when Yarn runs in a nested package.
+//!
+//! A nested package's `package.json` needs nothing more: Corepack reads past it to `path`'s
+//! and above, so its `devEngines` never decides the release, and a `packageManager` there must
+//! be an exact release (Corepack refuses a range), in a file the module hashes already.
 //!
 //! With `packageManager` set in `path`, Corepack runs that release, and a `devEngines` that
 //! disagrees stops it (or warns, with `onFail`), so it can't change the release either.
@@ -21,6 +26,15 @@ use std::path::Path;
 
 /// Fails unless the Yarn Corepack runs in `path` is `version`, the release `pinned_by` names.
 pub fn check(root: &Path, path: &str, version: &str, pinned_by: &str) -> Result<()> {
+    // Yarn run in a nested package reads the nearest `.corepack.env` first.
+    let nested = crate::pathspec::list_files(root, &in_path(path, "**/.corepack.env"))?;
+    if let Some(env) = nested.first() {
+        bail!(
+            "`{}` sets Corepack's variables for the packages under it, which can change the Yarn it runs while the job's hash stays the same; remove it, or set `\"packageManager\": \"yarn@{version}\"` in `{}`",
+            env.to_string_lossy().replace('\\', "/"),
+            in_path(path, "package.json")
+        );
+    }
     for dir in paths::dirs_up(path) {
         let env = in_path(&dir, ".corepack.env");
         if crate::tree::is_file(root, Path::new(&env))? {
@@ -62,6 +76,8 @@ fn dev_engines(value: &Value, file: &str, version: &str, pinned_by: &str) -> Res
                 return Ok(());
             }
             (Some(Value::String(name)), _) if name != "yarn" => format!("names `{name}`"),
+            (None, _) => "has no `name`".to_string(),
+            (Some(other), _) if !other.is_string() => format!("has the `name` `{other}`"),
             (_, Some(Value::String(given))) => format!(
                 "names Yarn `{given}`, which Corepack runs instead of `{version}` from `{pinned_by}` (a range resolves to the newest matching release)"
             ),
@@ -107,6 +123,11 @@ mod tests {
                 "doesn't name Yarn at an exact release",
             ),
             (json!({"name": "pnpm", "version": "9.15.0"}), "names `pnpm`"),
+            (json!({"version": "1.22.19"}), "has no `name`"),
+            (
+                json!({"name": 1, "version": "1.22.19"}),
+                "has the `name` `1`",
+            ),
             (
                 json!([{"name": "yarn", "version": "1.22.19"}]),
                 "lists several package managers",

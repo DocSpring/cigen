@@ -52,15 +52,23 @@ jobs:
   module reads what Corepack 0.36 reads in `path` and each folder above it, up to the project root. A `packageManager`
   in a `package.json` above `path` is refused, since Corepack would run that release. `devEngines.packageManager` must
   be `{"name": "yarn", "version": "<the pinned release>"}`: another release runs instead of the pinned one, a range
-  resolves to the newest matching release, and any other shape (an array, a string, no version) is refused, as cigen
-  can't read it exactly. A `.corepack.env` is refused: it can point Corepack at another home folder, without the pinned
-  default. With `packageManager` set, Corepack runs that release, and a `devEngines` that disagrees stops it, or with
-  `onFail` warns, so it can't change the release.
-- Yarn 1 hands every command to the release `yarn-path` names in a `.yarnrc` (in the folder it runs in or one above it),
-  resolved from that `.yarnrc`'s folder. For a Yarn project the module reads `yarn-path` in `path`, each folder above it
-  and every tracked `.yarnrc` under `path`, and adds the file it names to the inputs. A path outside the project is an
-  error, and so is a file git doesn't track, since a release fetched at run time could change while the hash stays the
-  same. `~/.yarnrc` is outside the project, and no hash covers it.
+  resolves to the newest matching release, and any other shape (an array, a string, no name, no version) is refused, as
+  cigen can't read it exactly. A `.corepack.env` there, or a tracked one under `path`, is refused: it can point Corepack
+  at another home folder, without the pinned default. A nested package's `package.json` needs nothing more: Corepack
+  reads past it to `path`'s, so its `devEngines` never decides the release, and its `packageManager` must be an exact
+  release in a file already hashed. With `packageManager` set, Corepack runs that release, and a `devEngines` that
+  disagrees stops it, or with `onFail` warns, so it can't change the release.
+- Yarn hands every command to the release an rc file names: `yarn-path` in Yarn 1's `.yarnrc`, and `yarnPath` in
+  `.yarnrc.yml`, which Yarn 1 reads beside every `.yarnrc` and Yarn 2 and later read alone. Yarn reads both in the
+  folder it runs in and each folder above it, and resolves the path from the rc file's folder. For a Yarn project the
+  module reads both in `path`, each folder above it and every tracked one under `path`, and adds the release to the
+  inputs. The rc file must be tracked, the path must stay in the project with every symbolic link on its way followed (a
+  link to a file or folder outside is an error), and the file it leads to must be tracked, since a release fetched at
+  run time could change while the hash stays the same.
+- Known limit: Yarn also reads rc files, and Corepack `package.json` files and a `.corepack.env`, above the checkout
+  (the home folder, `/etc`, the runner's work folder), which cigen can't see, and untracked ones a step writes under
+  `path` before Yarn runs. A hosted runner's fresh checkout has none; on a self-hosted runner, make sure no such file
+  names a Yarn release.
 - npm is the one bundled with the Node installed: a version in `"packageManager": "npm@<version>"` picks npm but isn't
   installed.
 - On GitHub, a loose version (`22`, `22.11`, `lts/*`, `lts/jod`, `node`, an `engines.node` range) is hashed as the

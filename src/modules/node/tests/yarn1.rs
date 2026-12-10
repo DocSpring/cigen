@@ -182,6 +182,17 @@ fn what_else_corepack_reads_above_the_package_is_refused() {
     assert!(
         error(node("{ path: web }", &dir)).contains("`.corepack.env` sets Corepack's variables")
     );
+    // A nested package's, which Corepack reads first when Yarn runs there.
+    let dir = project(
+        &[
+            web,
+            &[("web/pkgs/a/.corepack.env", "COREPACK_HOME=/tmp/elsewhere\n")],
+        ]
+        .concat(),
+    );
+    assert!(error(node("{ path: web }", &dir)).contains(
+        "`web/pkgs/a/.corepack.env` sets Corepack's variables for the packages under it"
+    ));
     let dir = project(&[web, &[("package.json", r#"{"private": true}"#)]].concat());
     assert!(node("{ path: web }", &dir).is_ok());
 }

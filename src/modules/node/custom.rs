@@ -17,7 +17,7 @@ pub fn custom_inputs(root: &Path, path: &str, yarn: bool) -> Result<Vec<String>>
     for dir in &above {
         pnpm_workspace(root, dir, &mut found)?;
         npmrc(root, dir, &mut found)?;
-        yarnrc(root, dir, &mut found)?;
+        yarnrc(root, dir, yarn, &mut found)?;
         if yarn {
             found.extend(super::yarnrc::yarn_path(root, dir)?);
         }
@@ -42,7 +42,7 @@ pub fn custom_inputs(root: &Path, path: &str, yarn: bool) -> Result<Vec<String>>
         let file = file.to_string_lossy().replace('\\', "/");
         let dir = file.strip_suffix("/.yarnrc.yml").unwrap_or(".").to_string();
         if !above.contains(&dir) {
-            yarnrc(root, &dir, &mut found)?;
+            yarnrc(root, &dir, yarn, &mut found)?;
         }
     }
     found.sort();
@@ -97,7 +97,9 @@ fn npmrc(root: &Path, dir: &str, found: &mut Vec<String>) -> Result<()> {
     Ok(())
 }
 
-fn yarnrc(root: &Path, dir: &str, found: &mut Vec<String>) -> Result<()> {
+/// `yarn`: the package manager is Yarn, which runs the release `yarnPath` names, so that must
+/// be a tracked file in the project (`yarnrc.rs`).
+fn yarnrc(root: &Path, dir: &str, yarn: bool, found: &mut Vec<String>) -> Result<()> {
     let config = in_path(dir, ".yarnrc.yml");
     let Some(yaml) = read_yaml(root, &config)? else {
         return Ok(());
@@ -111,7 +113,13 @@ fn yarnrc(root: &Path, dir: &str, found: &mut Vec<String>) -> Result<()> {
     };
     // The Yarn binary that runs the install.
     if let Some(file) = string("yarnPath")? {
-        found.push(resolve(dir, &file, "yarnPath", &config)?);
+        if yarn {
+            found.extend(super::yarnrc::release(
+                root, dir, &file, "yarnPath", &config,
+            )?);
+        } else {
+            found.push(resolve(dir, &file, "yarnPath", &config)?);
+        }
     }
     for key in ["cacheFolder", "patchFolder"] {
         if let Some(folder) = string(key)? {
@@ -189,7 +197,7 @@ mod tests {
             "yarnPath: .yarn/releases/yarn.cjs\ncacheFolder: ./cache\npatchFolder: ../patches\nplugins:\n  - path: plugins/a.cjs\n  - b.cjs\n",
         )]);
         assert_eq!(
-            custom_inputs(dir.path(), "web", true).unwrap(),
+            custom_inputs(dir.path(), "web", false).unwrap(),
             [
                 "patches/**",
                 "web/.yarn/releases/yarn.cjs",

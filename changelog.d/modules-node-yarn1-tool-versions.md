@@ -17,9 +17,17 @@
   job. Without a pinned Yarn, the module refuses and names both ways to pin it, since the runner's own Yarn could change
   while the hash stays the same. A Yarn 2 or later lockfile without `packageManager` is refused as before. So is
   anything else that would make Corepack run another release: a `packageManager` in a `package.json` above the
-  package, a `devEngines.packageManager` that doesn't name `yarn` at exactly the pinned release, and a `.corepack.env`.
-- For a Yarn project, the file a `.yarnrc` `yarn-path` names (in the package's folder, a folder above it or a nested
-  package) is an input, so a new release there reruns the job. A path outside the project, or a file git doesn't
-  track, is an error. Before, only `.yarn/releases/**` was hashed.
+  package, a `devEngines.packageManager` that doesn't name `yarn` at exactly the pinned release, and a `.corepack.env`
+  in the package, above it or tracked under it.
+- For a Yarn project, the release an rc file names (`yarn-path` in `.yarnrc`, `yarnPath` in `.yarnrc.yml`, which Yarn 1
+  reads too) is an input, so a new release there reruns the job. The rc file must be tracked, the path must stay in
+  the project with every symbolic link on its way followed, and the file it leads to must be tracked; anything else is
+  an error. Before, `yarnPath` was hashed only as written, and `yarn-path` not at all.
 - A `.tool-versions` Node or Yarn version that isn't a release (`system`, `ref:…`, `path:…`) is an error naming the
   file and line.
+
+### Known limits
+
+- The node module can't see the Yarn rc files, `package.json` files and `.corepack.env` that Yarn and Corepack read
+  above the checkout (the home folder, `/etc`, a runner's work folder). A hosted runner's fresh checkout has none; a
+  self-hosted runner's can.

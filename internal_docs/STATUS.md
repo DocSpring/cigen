@@ -2708,6 +2708,12 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
     group's pass, and that work never runs for the hash. A step-level `if:` in the config, or any mention of the
     variable or a counted git command in the job's config, puts the job back on `main` (skipping.md, "`main` after
     the queue").
+63. **The node module can't see Yarn's and Corepack's files above the checkout.** Yarn reads `.yarnrc` and `.yarnrc.yml`
+    in every folder from where it runs up to the filesystem root, and in the home folder and `/etc`; Corepack reads each
+    `package.json` and the first `.corepack.env` up to the filesystem root. The module checks them from `path` up to the
+    project root, and tracked ones under `path` (`node/yarnrc.rs`, `node/corepack_scope.rs`), but not above the
+    checkout, nor untracked ones a step writes under `path` before Yarn runs. A hosted runner's fresh checkout has none
+    of these; a self-hosted runner's home folder or work folder can (#594).
 
 ## Next
 
