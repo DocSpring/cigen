@@ -1,5 +1,7 @@
 //! Which Ruby a job uses: `version:`, else `.ruby-version` or `.tool-versions` in `path` or the
-//! nearest folder above it.
+//! nearest folder above it. Both files in one folder are fine when they name the same Ruby (#593:
+//! rbenv reads `.ruby-version`, asdf `.tool-versions`); cigen reads `.ruby-version`, as
+//! `ruby/setup-ruby` does, and both are inputs. `version:` beside them must name the same Ruby.
 //!
 //! A version without a patch (`3.4`, `jruby`) hashes as written on GitHub Actions, where
 //! `ruby/setup-ruby` picks it from the version list in the commit the module pins, and that commit
@@ -19,12 +21,17 @@ const NIGHTLY: &[&str] = &["head", "debug", "mingw", "ucrt", "asan", "asan-relea
 /// Where Ruby's version comes from.
 #[derive(Debug, Clone, PartialEq)]
 pub(super) enum Version {
-    /// A version file, relative to the project root, and the version it holds.
+    /// A version file, relative to the project root, and the version it holds. `also` is the
+    /// `.tool-versions` beside a `.ruby-version` when it names the same Ruby: hashed with it
+    /// (every version file in `path` and above is an input), never read by setup-ruby.
     File {
         file: String,
         version: String,
+        also: Vec<String>,
     },
-    Given(String),
+    /// `version:`, and the version files beside it, which must name the same Ruby: hashed too
+    /// (every version file in `path` and above is an input), never read by setup-ruby.
+    Given { version: String, files: Vec<String> },
     /// The Ruby the image or runner already has.
     Preinstalled,
 }
@@ -33,7 +40,7 @@ impl Version {
     /// The version to install, unless it's the preinstalled one.
     pub(super) fn pinned(&self) -> Option<&str> {
         match self {
-            Self::File { version, .. } | Self::Given(version) => Some(version),
+            Self::File { version, .. } | Self::Given { version, .. } => Some(version),
             Self::Preinstalled => None,
         }
     }
@@ -52,10 +59,23 @@ impl Version {
 
     pub(super) fn resolved(&self) -> serde_json::Value {
         match self {
-            Self::File { file, version } => {
-                serde_json::json!({ "file": file, "version": version })
+            Self::File {
+                file,
+                version,
+                also,
+            } => {
+                let mut resolved = serde_json::json!({ "file": file, "version": version });
+                if !also.is_empty() {
+                    resolved["also"] = serde_json::json!(also);
+                }
+                resolved
             }
-            Self::Given(version) => serde_json::json!({ "given": version }),
+            Self::Given { version, files } if files.is_empty() => {
+                serde_json::json!({ "given": version })
+            }
+            Self::Given { version, files } => {
+                serde_json::json!({ "given": version, "files": files })
+            }
             Self::Preinstalled => serde_json::json!("preinstalled"),
         }
     }
@@ -66,17 +86,27 @@ pub(super) fn detect(root: &Path, path: &str, given: Option<&str>) -> Result<Ver
     let version = match given {
         Some("preinstalled") => return Ok(Version::Preinstalled),
         Some(version) => {
-            if let Some((file, _)) = version_file(root, path)? {
-                bail!("`version: {version}` and `{file}` both pin Ruby; remove one");
+            let found = version_files(root, path)?.unwrap_or_default();
+            if found
+                .iter()
+                .any(|(_, pinned)| bare(pinned) != bare(version))
+            {
+                let pins: Vec<String> = (found.iter())
+                    .map(|(file, pinned)| format!("`{file}` pins `{pinned}`"))
+                    .collect();
+                bail!(
+                    "`version: {version}` doesn't match Ruby's version files: {}; make them name the same version (a `ruby-` prefix aside), or remove `version:`",
+                    pins.join(", ")
+                );
             }
             check(version, "`version:`")?;
-            Version::Given(version.to_string())
-        }
-        None => match version_file(root, path)? {
-            Some((file, version)) => {
-                check(&version, &format!("`{file}`"))?;
-                Version::File { file, version }
+            Version::Given {
+                version: version.to_string(),
+                files: found.into_iter().map(|(file, _)| file).collect(),
             }
+        }
+        None => match version_files(root, path)? {
+            Some(found) => agreed(found)?,
             None => bail!(
                 "nothing pins Ruby's version: add `.ruby-version` (such as `3.4.1`) or a `ruby` line in `.tool-versions`, or set `version:` (a version, or `preinstalled` for the image's Ruby)"
             ),
@@ -113,10 +143,10 @@ fn check(version: &str, source: &str) -> Result<()> {
     Ok(())
 }
 
-/// The version file in `path`, else in the nearest folder above it, up to the root (the folders
-/// whose version files are inputs), and the version it holds. In one directory, `.ruby-version`
-/// and a `ruby` line in `.tool-versions` together are an error.
-fn version_file(root: &Path, path: &str) -> Result<Option<(String, String)>> {
+/// The version files in `path`, else in the nearest folder above that has one, up to the root (the
+/// folders whose version files are inputs), and the version each holds: `.ruby-version` first,
+/// then a `.tool-versions` with a `ruby` line.
+fn version_files(root: &Path, path: &str) -> Result<Option<Vec<(String, String)>>> {
     for dir in paths::dirs_up(path) {
         let mut found = Vec::new();
         let ruby_version = in_path(&dir, ".ruby-version");
@@ -133,17 +163,41 @@ fn version_file(root: &Path, path: &str) -> Result<Option<(String, String)>> {
         {
             found.push((tool_versions, version));
         }
-        match found.len() {
-            0 => continue,
-            1 => return Ok(found.pop()),
-            _ => bail!(
-                "`{}` and `{}` both pin Ruby; keep one",
-                found[0].0,
-                found[1].0
-            ),
+        if !found.is_empty() {
+            return Ok(Some(found));
         }
     }
     Ok(None)
+}
+
+/// A version as setup-ruby, rbenv and chruby compare it: trimmed, with a `ruby-` prefix aside
+/// (`ruby-3.4.1` is `3.4.1`). Nothing looser: `3.4` isn't `3.4.1`.
+fn bare(version: &str) -> &str {
+    let version = version.trim();
+    version.strip_prefix("ruby-").unwrap_or(version)
+}
+
+/// The version `found` names, which must agree: setup-ruby reads `.ruby-version`, the first, and
+/// the other is hashed with it.
+fn agreed(found: Vec<(String, String)>) -> Result<Version> {
+    let mut found = found.into_iter();
+    let (file, version) = found.next().expect("version_files finds at least one");
+    let mut also = Vec::new();
+    for (other, other_version) in found {
+        if bare(&other_version) != bare(&version) {
+            bail!(
+                "`{file}` pins Ruby `{version}` but `{other}` pins `{other_version}`; setup-ruby reads `{file}`, so change the `ruby` line in `{other}` to `ruby {}` (or delete that line)",
+                bare(&version)
+            );
+        }
+        also.push(other);
+    }
+    check(&version, &format!("`{file}`"))?;
+    Ok(Version::File {
+        file,
+        version,
+        also,
+    })
 }
 
 /// The version on `.tool-versions`' `ruby` line. asdf's fallbacks (`ruby 3.4.1 system`) aren't
@@ -162,7 +216,7 @@ fn tool_versions_ruby(text: &str, file: &str) -> Result<Option<String>> {
                 bail!("`{file}` has a `ruby` line with no version; add one, such as `ruby 3.4.1`")
             }
             _ => bail!(
-                "`{file}` lists more than one Ruby (`{}`); keep one version on its `ruby` line",
+                "`{file}` lists more than one Ruby (`{}`); leave one version on its `ruby` line",
                 versions.join(" ")
             ),
         };
