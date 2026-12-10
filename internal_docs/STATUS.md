@@ -2281,7 +2281,10 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
    index can't list them by its name (`tests/copied_links.rs`).
    Each name written there is carried into the job's later steps (`strict/carried.rs`, `strict_moves_after`), and so is
    each file the step wrote in the project, a download's output and a copy's destination included (#500,
-   `strict/carried/across.rs`). A writer whose files cigen can't list (a download named by its URL, a git work-tree
+   `strict/carried/across.rs`). Each folder between a temporary root (`$RUNNER_TEMP`, `/tmp`) and a file written or
+   carried is noted as a path from the root (`RUNNER_TEMP/dl`), and a later word naming it or a path under it counts
+   as naming what was written (#621, `strict/carried/folders.rs`, `tests/written_folders.rs`).
+   A writer whose files cigen can't list (a download named by its URL, a git work-tree
    command, an extraction, a directory copy, a name it can't see or a token, a copy found
    inside another command) carries `Carried::unnamed`, after which a later step may run nothing
    (`Why::AfterUnnamedStep`); a local composite action whose `run:` steps name a carried file, or any after an unnamed

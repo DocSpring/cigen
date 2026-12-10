@@ -641,7 +641,10 @@ file an inline `python -c` or `awk` program opens), list it.
   `python3 $RUNNER_TEMP/x.py`) makes the job always run in any step. After an `actions/cache` or
   `actions/download-artifact` step restores into a temporary directory (`path: /tmp/d`), so does any later word naming
   a path under it, however it runs (`nohup /tmp/d/x`); a restore elsewhere (`~/.cache/d`) isn't checked. Run scripts
-  from the project.
+  from the project. A later word naming a folder under a temporary directory that a download or copy filled, or a path
+  under it, makes the job always run too: after `curl -o "$RUNNER_TEMP/dl/x.sh" …`, a script may run what's in the
+  folder `tools/check.sh "$RUNNER_TEMP/dl"` names (unreleased, on main). The temporary directory itself and its other
+  folders (`"$RUNNER_TEMP/other"`) don't count.
   In apt's files that's a few settings such as `Acquire::Retries` (never `DPkg::Post-Invoke` or
   `Dir::Bin::*`), and `deb` lines and mirrors with an `http` or `https` URL whose host is a domain name (no `[…]`
   options, `file:`, `localhost` or address). In daemon.json it's `registry-mirrors`, `log-driver`, `log-opts`, `dns` and

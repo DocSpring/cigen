@@ -151,13 +151,20 @@ impl Parser<'_> {
                 _ => Some(WRITE),
             });
         }
-        let written = targets
-            .into_iter()
+        let paths: Vec<String> = (targets.into_iter())
             .filter_map(|(_, path, _)| path)
             .filter(|path| !path.is_empty() && !super::targets::device(path))
-            .map(|path| file_name(&path).to_string())
+            .collect();
+        let written = (paths.iter())
+            .map(|path| file_name(path).to_string())
             .filter(|name| !name.is_empty() && !matches!(name.as_str(), "." | ".."));
         self.written.extend(written);
+        // The folders it fills under a temporary root, which a later word may name (#621).
+        self.written.extend(
+            paths
+                .iter()
+                .flat_map(|path| super::carried::folders::folders(path)),
+        );
         Ok(())
     }
 
@@ -238,6 +245,15 @@ impl Parser<'_> {
                         || self.names_carried(part))
             })
             || self.names_unknown(text)
+            || super::carried::folders::names_folder(&self.folders(), text)
+    }
+
+    /// The folders the step and earlier ones filled under a temporary root (`carried::folders`).
+    fn folders(&self) -> Vec<String> {
+        (self.written.iter().chain(&self.carried))
+            .filter(|name| name.contains('/'))
+            .cloned()
+            .collect()
     }
 
     /// Whether `name` is a build tool that runs after the step wrote a file, a log included: a

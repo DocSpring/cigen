@@ -50,11 +50,14 @@ impl Parser<'_> {
                 continue;
             }
             let name = text.rsplit('/').find(|part| !part.is_empty()).unwrap_or("");
-            if !name.is_empty()
-                && !matches!(name, "." | "..")
-                && !self.written.iter().any(|known| known == name)
-            {
-                self.written.push(name.to_string());
+            let names = std::iter::once(name.to_string()).chain(super::folders::folders(text));
+            for name in names {
+                if !name.is_empty()
+                    && !matches!(name.as_str(), "." | "..")
+                    && !self.written.contains(&name)
+                {
+                    self.written.push(name);
+                }
             }
         }
     }
