@@ -2162,14 +2162,20 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
    its command pushes (`Carried::climbs`; a piped command's and a compound's are moved to the command that stays,
    `climbs_to`), and `steps/follow.rs` refuses the step when it leaves the project from a place that command runs in.
    A climb in a function, or in nested text (`sh -c`, `$(…)`) whose moves change directory, is refused where it stands.
-   Every program the reader doesn't model as a writer is held to the same rule for each path it names (#564,
-   `strict/unmodelled.rs`): an operand, or the value of `--opt=value` or `KEY=value`, that climbs out goes to the step
-   walk, and an absolute or home one is checked by `outside_write`. Left out are the programs `writers` and `written`
-   read themselves (copies, links, moves, archives, compressors, downloads, `tee`, `dd`, `sed`), those that only read,
-   print, test or move (`unmodelled::READS_ONLY`), a `mkdir` with no option but `-p` and `-v` (an empty folder
-   carries no content; `-m` counts), shells running a script, a word with `:` (`-v /src:/src`), and a
-   device (`/dev/zero`; `/dev/shm` counts). A path cigen can't name (`"$OUT"`) is left to the rules for values
-   (`tests/unmodelled_writes.rs`).
+   A skip is stale only when what a step leaves can differ between runs with the same hash (#564, ruling on #602). A
+   download to, or `sed -i` of, a file outside the project is refused (`writers::edits_outside`, by `outside_write`;
+   `DownloadOutside`, `EditOutside`): the runner image's copy of an edited file isn't hashed. A program that changes
+   files and runs none (`rm`, `mkdir`, `touch`, `chmod`, `chown` and the like, `unmodelled::CHANGES_FILES`) is refused
+   when a path it names holds a value cigen can't see (a variable other than `$HOME`, `$RUNNER_TEMP`, `$PWD` or the
+   workspace, or a substitution) or is a glob outside the project (`UnseenTarget`), and so is an assignment before a
+   program that names an install destination (`DESTDIR`, `PREFIX`, `GOBIN`, `*INSTALL_ROOT`, `*INSTALL_DIR`,
+   `*INSTALL_PREFIX`) from such a value. A literal one does the same on every run wherever it leads, `..` or not, so it
+   isn't refused; nor are reads, install prefixes and build output, whose content the build makes
+   (`tests/unmodelled_writes.rs`). A variable the step itself assigns a value cigen sees
+   (`T=$RUNNER_TEMP/x.json; rm -f "$T"`) counts as seen (`Parser::values`); one assigned an unseen value anywhere in the
+   step stays unseen. awk's `>` inside its program is #610. In a job that runs in a container on GitHub
+   (`Job::runs_in_github_container`), `/__w/_temp` is `RUNNER_TEMP` and passes as a temporary directory
+   (`Rules::temporary`).
    A symbolic link's text is placed from the link's directory, or from both readings of a destination that may be a
    directory (`strict/writers/links.rs`); `ln -r` and hard links read theirs from the command's directory. Each placed
    text (`a/b/up/../outdir`) goes to the step walk's "`..` after a symbolic link" check with the step's words

@@ -202,6 +202,18 @@ impl Why {
             }
             Why::Unseen | Why::CommandWord | Why::BuiltPath => UNSEEN,
             Why::ScriptList => "Run each script by name, as in `bash ci/a.sh && bash ci/b.sh`.",
+            Why::DownloadOutside => {
+                "Download into the project or `/tmp`, and commit what a later step reads, as in \
+                 `curl -sSLo /tmp/tool.tgz https://example.com/tool.tgz`."
+            }
+            Why::EditOutside => {
+                "Write the file whole from text cigen reads, or commit it and copy it into place, as in \
+                 `printf 'registry=https://registry.npmjs.org/\\n' > .npmrc`."
+            }
+            Why::UnseenTarget => {
+                "Write the path out, or one under `$HOME` or `$RUNNER_TEMP`: a variable, a command's output or a \
+                 glob outside the project may name a different file on each run, as in `rm -rf ~/.cache/pip`."
+            }
             Why::ConfigDirectory => {
                 "Commit the file where git or cargo reads it, rather than copying, linking or editing it into \
                  `.git` or `.cargo` in the step, as in `cargo build`."

@@ -1,9 +1,9 @@
-//! #564: a program cigen doesn't model as a writer (`touch`, `chmod`, `rm`, …) may change the
-//! files it names. From a folder, `cd tools/sub && touch ../../../y` makes a file outside the
-//! checkout with no copy, link or redirection in sight, and the job skipped. A path such a
-//! program names that leaves the project now makes the job always run, unless it's in a
-//! temporary directory or a log or report in the home directory, as other writes are. A plain
-//! `mkdir` (`-p`, `-v`) makes only empty folders, so it still skips.
+//! #564: a write outside the project counts when what it leaves can differ between runs with the
+//! same hash: a path built from a value cigen can't see (`touch "$OUT"`, a glob outside the
+//! project, `DESTDIR=$X make install`), or a download to, or an edit of, a file outside the
+//! project (`curl -o ~/.npmrc URL`, `sed -i … /etc/…`). Each of those makes the job always run. A
+//! literal `touch`, `chmod`, `mkdir` or `rm` does the same on every run wherever it leads, so it
+//! skips, and so do reads, install prefixes and build output outside the project.
 
 mod support;
 
@@ -22,52 +22,64 @@ fn explained(repo: &FixtureRepo) -> String {
     String::from_utf8_lossy(&output.stdout).into_owned()
 }
 
+/// Each of these may leave something different on each run with the same hash: the value, the
+/// files a glob matches, the download, or the runner image's copy of the edited file.
 #[test]
-fn a_path_outside_the_project_from_a_folder_always_runs() {
+fn a_write_whose_result_can_change_always_runs() {
     for command in [
-        "mkdir -m 777 ../../../y",
-        "touch ../../../y",
-        "chmod +x ../../../y",
-        "rm -f ../../../y",
-        "rmdir ../../../y",
-        "chown me ../../../y",
-        "mkfifo ../../../y",
-        "setfacl -m u:me:r ../../../y",
-        "mktemp -p ../../..",
-    ] {
-        let explained = explained(&fixture(
-            "",
-            "",
-            &step(&format!("'cd tools/sub && {command}'")),
-        ));
-        assert!(explained.contains(RUNS), "{command}: {explained}");
-    }
-}
-
-#[test]
-fn an_absolute_or_home_path_outside_the_project_always_runs() {
-    for command in [
-        "touch /etc/y",
-        "chmod +x ~/.local/bin/x",
-        "mkdir -m 777 /usr/local/y",
+        "touch \"$OUT\"",
+        "cd tools/sub && mkdir -p \"$DIR\"",
+        "rm -rf \"$(cat list)\"",
+        "rm -rf ~/.cache/*",
+        "DESTDIR=$X make install",
+        "curl -sSLo ~/.npmrc https://example.com/npmrc",
+        "wget -qO /etc/apt/apt.conf.d/99x https://example.com/x",
+        "sed -i s/a/b/ /etc/apt/apt.conf.d/99x",
+        "sed -i s/a/b/ ~/.gitconfig",
     ] {
         let explained = explained(&fixture("", "", &step(&format!("'{command}'"))));
         assert!(explained.contains(RUNS), "{command}: {explained}");
     }
 }
 
+/// The issue's examples, and the over-refusals of #602's first round: each does the same on
+/// every run, or only reads, or puts build output outside the project, so the job skips.
 #[test]
-fn a_path_in_the_project_or_a_temporary_directory_skips() {
+fn a_write_that_does_the_same_on_every_run_skips() {
     for command in [
-        "cd tools/sub && mkdir -p ../y",
+        "cd tools/sub && touch ../../../y",
         "cd tools/sub && mkdir -p ../../../y",
-        "mkdir -p ~/.ssh",
-        "cd tools/sub && touch ../../y",
-        "mkdir -p /tmp/y",
-        "touch $RUNNER_TEMP/y",
-        "cd tools/sub && cat ../../../y",
+        "chmod +x ~/.local/bin/x",
+        "touch /etc/y",
+        "sudo rm -rf /usr/share/dotnet /opt/ghc",
+        "rm -rf ~/.cache/pip",
+        "chmod 600 ~/.ssh/id_rsa",
+        "mkdir -m 700 -p ~/.ssh",
+        "git config --global --add safe.directory /__w/repo/repo",
+        "./configure --prefix=/usr/local",
+        "cmake -B build -DCMAKE_INSTALL_PREFIX=/usr/local",
+        "cargo build --target-dir /mnt/target",
+        "python -m venv /opt/venv",
+        "pytest --junitxml=/home/runner/report.xml",
+        "find /usr -name libfoo.so",
+        "jq . /etc/os-release",
+        "java -jar /opt/tool.jar",
+        "ldd /usr/bin/python3",
+        "mvn -s /usr/share/maven/conf/settings.xml verify",
+        "touch \"$RUNNER_TEMP/x\"",
+        "chmod -R 0777 /__w/_temp/",
     ] {
         let explained = explained(&fixture("", "", &step(&format!("'{command}'"))));
         assert!(!explained.contains(RUNS), "{command}: {explained}");
     }
+}
+
+/// `/__w/_temp` is `RUNNER_TEMP` only in a container job; on a runner a download there lands
+/// outside the project (#564 review).
+#[test]
+fn the_container_runner_temp_is_temporary_only_in_a_container_job() {
+    let on_runner = "        github:\n          runs-on: ubuntu-latest\n";
+    let step = step("'curl -sSLo /__w/_temp/x.tgz https://example.com/x.tgz'");
+    assert!(!explained(&fixture("", "", &step)).contains(RUNS));
+    assert!(explained(&fixture("", on_runner, &step)).contains(RUNS));
 }

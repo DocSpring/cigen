@@ -76,12 +76,15 @@ fn a_value_stands_where_it_cant_name_a_script() {
         "bash -c 'sh tools/check.sh'",
         "true",
         "rm -f .cigen/x.json \"$RUNNER_TEMP/x.json\"",
-        "mkdir -p \"$D\" && touch \"$D/x\"",
     ] {
         assert_eq!(refused(text), None, "{text}: {:?}", moves(text));
     }
-    // A write to a path built from a variable may be outside the project (#410).
+    // A write to a path built from a variable may be outside the project (#410), and so may a
+    // folder or file made there (#564).
     assert!(refused("echo x > \"$OUT\"").is_some_and(|why| why.contains("outside")));
+    assert!(
+        refused("mkdir -p \"$D\" && touch \"$D/x\"").is_some_and(|why| why.contains("can't see"))
+    );
 }
 
 #[test]

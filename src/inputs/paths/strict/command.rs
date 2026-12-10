@@ -133,6 +133,7 @@ impl Parser<'_> {
             {
                 return Err((Why::Unseen, at));
             }
+            self.record_values(&words);
             self.check_exports(&words, at)?;
             self.check_substitutions(&words, &redirects, at)?;
             self.check_background_write(None, &[], &redirects, at)?;
@@ -290,6 +291,7 @@ impl Parser<'_> {
         if name == "wait" {
             self.background = false;
         }
+        self.record_place_assignments(&words[..first], at)?;
         self.record_writes(&name, rest, &redirects, at)?;
         self.moves.push(step);
         Ok(())

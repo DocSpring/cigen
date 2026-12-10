@@ -115,6 +115,7 @@ const TEMPORARY: &[&str] = &[
     "/var/tmp/",
     "/private/tmp/",
     "/dev/shm/",
+    "/__w/_temp/",
     "$RUNNER_TEMP",
     "${RUNNER_TEMP}",
     "$TMPDIR",

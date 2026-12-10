@@ -97,6 +97,15 @@ impl Parser<'_> {
         let Some(why) = writes else {
             return Ok(());
         };
+        // A download to, or an edit of, a file outside the project leaves what cigen didn't see
+        // there: the runner image's copy of an edited file isn't hashed (#564).
+        if self.edits_outside(name, args) {
+            let why = match name {
+                "curl" | "wget" => Why::DownloadOutside,
+                _ => Why::EditOutside,
+            };
+            return Err((why, at));
+        }
         if self.background {
             return Err((Why::BackgroundWrite, at));
         }
@@ -160,9 +169,8 @@ impl Parser<'_> {
         // may have been defined in a branch not taken or a subshell, or unset. Its body is read
         // already, and the program's rules apply as well.
         self.record_writer(program, given, at, true)?;
-        // Any other program may write what it names (#564).
-        let modelled = copies(program) || matches!(program, "tee" | "dd" | "curl" | "wget" | "sed");
-        self.record_unmodelled(program, given, modelled, at)?;
+        // A file changed at a path cigen can't see (#564).
+        self.record_unmodelled(program, given, at)?;
         self.record_wrapped(program, given, at)?;
         if program != name {
             self.check_after_write(program, at)?;
@@ -188,6 +196,61 @@ impl Parser<'_> {
             None => Ok(()),
         }
     }
+}
+
+impl Parser<'_> {
+    /// Whether the download or in-place edit `name` with `args` writes a file outside the project
+    /// (`curl -o ~/.npmrc`, `wget -O /etc/…`, `sed -i … /etc/…`), by `outside_write`'s rule.
+    fn edits_outside(&self, name: &str, args: &[Word]) -> bool {
+        let targets: Vec<&str> = match name {
+            "curl" => outputs(args, "--output", 'o').collect(),
+            "wget" => outputs(args, "--output-document", 'O').collect(),
+            "sed" | "gsed" => sed_files(args),
+            _ => return false,
+        };
+        targets.into_iter().any(|target| {
+            let Some(word) = args.iter().find(|word| word.text.ends_with(target)) else {
+                return false;
+            };
+            let text = target.trim_matches(['"', '\'']);
+            let path = self
+                .named(word, text)
+                .or_else(|| text.starts_with(['/', '~']).then(|| text.to_string()));
+            !harmless_output(text)
+                && path.is_some()
+                && self.outside_write(word, path.as_deref(), None)
+        })
+    }
+}
+
+/// The files `sed` with `args` edits in place: none without `-i`; otherwise each operand but
+/// the script (the first, unless `-e` or `-f` gives it).
+fn sed_files(args: &[Word]) -> Vec<&str> {
+    let in_place = args.iter().any(|word| {
+        word.text.starts_with("--in-place")
+            || cluster(&word.text).is_some_and(|letters| letters.contains('i'))
+    });
+    if !in_place {
+        return Vec::new();
+    }
+    let mut operands = Vec::new();
+    let mut script_given = false;
+    let mut words = args.iter();
+    while let Some(word) = words.next() {
+        let text = word.text.as_str();
+        if matches!(text, "-e" | "-f" | "--expression" | "--file" | "-l") {
+            script_given |= text != "-l";
+            words.next();
+        } else if text.starts_with("--expression=") || text.starts_with("--file=") {
+            script_given = true;
+        } else if !text.starts_with('-') || text == "-" {
+            operands.push(text);
+        }
+    }
+    if !script_given && !operands.is_empty() {
+        operands.remove(0);
+    }
+    operands
 }
 
 /// Whether `name` copies, links, moves or extracts files, whose targets `record_writer` reads.

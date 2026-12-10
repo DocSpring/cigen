@@ -190,6 +190,7 @@ fn read(
         outside: Vec::new(),
         listed: Vec::new(),
         climbs: Default::default(),
+        values: Default::default(),
         links: Vec::new(),
         made: Vec::new(),
         unseen_write: (outside.vouched_write.then_some(Why::AfterVouchedWrite))
@@ -244,6 +245,9 @@ struct Parser<'a> {
     outside: Vec<String>,
     /// The globs each `compgen -G` lists (`Carried::listed`)
     listed: Vec<String>,
+    /// Whether each name the step assigns holds a value cigen sees (`unmodelled`, #564). A name
+    /// once given one it can't see stays unseen for the rest of the step.
+    values: std::collections::BTreeMap<String, bool>,
     /// The write targets that climb above the step's directory (`Carried::climbs`)
     climbs: std::cell::RefCell<Vec<(usize, String)>>,
     /// Where the step's symbolic links lead (`Carried::links`)

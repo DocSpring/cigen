@@ -52,6 +52,8 @@ pub(super) struct Rules {
     /// out (`~/project`, `$HOME/project`, `/home/circleci/project`), longest first. Any other
     /// home or absolute path is unknown there, as it may lead back into the checkout.
     circleci: Option<Vec<String>>,
+    /// The job runs in a container on GitHub Actions, where `RUNNER_TEMP` is `/__w/_temp`.
+    pub(super) container: bool,
 }
 
 impl Rules {
@@ -74,7 +76,20 @@ impl Rules {
             spellings.sort_by_key(|spelling| std::cmp::Reverse(spelling.len()));
             spellings
         });
-        Self { circleci }
+        Self {
+            circleci,
+            container: false,
+        }
+    }
+
+    /// The temporary directories a write may go to besides `/tmp`, as prefixes: `RUNNER_TEMP`
+    /// by name, and `/__w/_temp/` in a container job, where it's `RUNNER_TEMP` (#564 review).
+    pub(super) fn temporary(&self) -> Vec<&'static str> {
+        let mut dirs = vec!["/tmp/", "$RUNNER_TEMP/", "${RUNNER_TEMP}/"];
+        if self.container {
+            dirs.push("/__w/_temp/");
+        }
+        dirs
     }
 
     /// Whether the job runs on CircleCI.

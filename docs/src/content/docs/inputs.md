@@ -510,11 +510,15 @@ file an inline `python -c` or `awk` program opens), list it.
   directories, `cat f | sudo tee`, content off the allow-list, any other file in `/etc`, `/usr/local/bin` or another
   directory, a dotfile or folder in the home directory, a target built from a variable or a relative path that climbs
   out of the checkout) makes the job always run, even
-  as a step's last command, since a later step may run what it wrote. That holds for any program, not only copies and
-  redirections: a path that `touch`, `chmod`, `rm`, `chown` or any other program names counts as one it may write
-  (`cd a/b && touch ../../../y`, `chmod +x ~/.local/bin/x`), unless the program only reads, prints or tests what it
-  names (`cat`, `ls`, `grep`, `test`), or it's a plain `mkdir` (`-p`, `-v`), whose folders are empty (unreleased, on
-  main). Such a path is read with
+  as a step's last command, since a later step may run what it wrote. A download to, or an in-place edit of, a file
+  outside the project counts the same way (`curl -o ~/.npmrc URL`, `sed -i … /etc/…`), since the runner's copy of
+  that file isn't hashed. So does a file `touch`, `mkdir`, `rm`, `chmod` or `chown` changes at a path built from a
+  value cigen can't see (`touch "$OUT"`, `rm -rf "$(cat list)"`), a glob outside the project (`rm -rf ~/.cache/*`), or
+  an install destination built from one (`DESTDIR=$X make install`): each may change something different on each
+  run. A literal `touch`, `chmod`, `mkdir`, `rm` or `git config` outside the project does the same on every run, so it
+  leaves the job skipping, and so do reads of system files, install prefixes (`./configure --prefix=/usr/local`) and
+  build output (`cargo build --target-dir /mnt/target`). In a container job `/__w/_temp`, the runner's temporary
+  directory there, is a temporary directory too (unreleased, on main). Such a path is read with
   `.`, `..` and repeated `/` resolved. A relative target with `..` is read from where the command runs (the step's
   `working-directory` and any `cd` before it), so `cp app ../build/app` from `server/` writes in the project
   (unreleased, on main); one in a function is refused, since a function may be called from anywhere. A symbolic link's

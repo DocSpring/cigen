@@ -108,10 +108,8 @@ impl Parser<'_> {
             None => text.to_string(),
         };
         // A temporary directory itself (`tar -C /tmp`) is its root.
-        if matches!(
-            absolute.as_str(),
-            "/tmp" | "$RUNNER_TEMP" | "${RUNNER_TEMP}"
-        ) {
+        let temporary_dirs = self.rules.temporary();
+        if (temporary_dirs.iter()).any(|dir| dir.strip_suffix('/') == Some(absolute.as_str())) {
             absolute.push('/');
         }
         let text = absolute.as_str();
@@ -130,8 +128,7 @@ impl Parser<'_> {
             let in_home = !name.contains('/') && !name.starts_with('.') && !name.is_empty();
             return (plain(rest) && in_home).then(|| format!("~/{name}"));
         }
-        let temporary = ["$RUNNER_TEMP/", "${RUNNER_TEMP}/", "/tmp/"]
-            .iter()
+        let temporary = (temporary_dirs.iter())
             .find_map(|temp| text.strip_prefix(temp).map(|rest| (temp, rest)));
         if let Some((temp, rest)) = temporary {
             return plain(rest)
@@ -175,9 +172,7 @@ impl Parser<'_> {
             (self.climbs.borrow_mut()).push((self.moves.len(), path.to_string()));
             return false;
         }
-        let temporary = ["/tmp/", "$RUNNER_TEMP/", "${RUNNER_TEMP}/"]
-            .iter()
-            .find_map(|temp| path.strip_prefix(temp));
+        let temporary = (self.rules.temporary().iter()).find_map(|temp| path.strip_prefix(temp));
         match temporary {
             Some(rest) => rest.split('/').any(|part| part.starts_with('.')),
             None if device(path) => false,

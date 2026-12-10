@@ -54,6 +54,7 @@ impl Parser<'_> {
             outside: std::mem::take(&mut self.outside),
             listed: std::mem::take(&mut self.listed),
             climbs: Default::default(),
+            values: Default::default(),
             links: std::mem::take(&mut self.links),
             made: std::mem::take(&mut self.made),
             unseen_write: self.unseen_write,
