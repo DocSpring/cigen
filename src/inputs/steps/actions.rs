@@ -30,6 +30,7 @@ impl Walk<'_> {
             self.files.insert(crate::pathspec::slash(&path));
         }
         self.action_runs_written(root, &relative, map)?;
+        self.notes_action_env_file(root, &relative);
         self.local_action_hooks(root, &relative)
     }
 
@@ -94,9 +95,11 @@ impl Walk<'_> {
         relative: &str,
         map: &Map<String, Value>,
     ) -> Result<()> {
+        // After a script wrote an environment file, any of its steps may run with a `PATH` cigen
+        // didn't see (#529).
         let (names, unnamed) = {
             let carried = self.outside_written.borrow();
-            (carried.names.clone(), carried.unnamed)
+            (carried.names.clone(), carried.unnamed || carried.env_file)
         };
         if names.is_empty() && !unnamed {
             return Ok(());

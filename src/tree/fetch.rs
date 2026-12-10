@@ -249,13 +249,11 @@ fn run(
         .map_err(|error| format!("git fetch didn't run: {error}"))?;
     let mut ids = oids.join("\n");
     ids.push('\n');
-    {
-        use std::io::Write;
-        let mut stdin = child.stdin.take().expect("stdin is piped");
-        // git reads every refspec before it fetches, so this can't wait on its output.
-        stdin
-            .write_all(ids.as_bytes())
-            .map_err(|error| format!("writing the object IDs to git fetch: {error}"))?;
+    let stdin = child.stdin.take().expect("stdin is piped");
+    if let Err(error) = feed(stdin, ids.as_bytes()) {
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err(error);
     }
     let output = child
         .wait_with_output()
@@ -271,29 +269,18 @@ fn run(
     Ok(Some(first.trim().to_string()))
 }
 
-#[cfg(test)]
-mod tests {
-    use super::https_scope;
-
-    #[test]
-    fn only_https_urls_get_a_scope_and_it_is_the_whole_url() {
-        assert_eq!(
-            https_scope("https://GitHub.com/acme/app.git").as_deref(),
-            Some("https://github.com/acme/app.git")
-        );
-        assert_eq!(
-            https_scope("https://x-access-token:abc@github.com:443/acme/app/").as_deref(),
-            Some("https://github.com/acme/app")
-        );
-        for url in [
-            "http://github.com/acme/app.git",
-            "git@github.com:acme/app.git",
-            "ssh://git@github.com/acme/app.git",
-            "file:///tmp/app.git",
-            "/tmp/app.git",
-            "https://",
-        ] {
-            assert_eq!(https_scope(url), None, "{url}");
+/// Writes the object IDs to git fetch's stdin, then closes it. git reads every refspec before it
+/// fetches, so this can't wait on its output. A git that ended before reading them (it failed at
+/// once) has closed the pipe: that's a failed fetch, whose error is on its stderr, so the token's
+/// try still follows, not an error of its own (#598).
+fn feed(mut stdin: impl std::io::Write, ids: &[u8]) -> Result<(), String> {
+    match stdin.write_all(ids) {
+        Err(error) if error.kind() != std::io::ErrorKind::BrokenPipe => {
+            Err(format!("writing the object IDs to git fetch: {error}"))
         }
+        _ => Ok(()),
     }
 }
+
+#[cfg(test)]
+mod tests;

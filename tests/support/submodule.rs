@@ -101,7 +101,12 @@ pub fn same_checked_out_or_not_and_changes_with_the_pin(
 }
 
 pub fn deinit(repo: &FixtureRepo) {
-    repo.git_output(&["submodule", "deinit", "--quiet", "--force", "e2e/assets"]);
+    deinit_path(repo, "e2e/assets");
+}
+
+/// Deinitialises the submodule at `path`: its directory is left empty.
+pub fn deinit_path(repo: &FixtureRepo, path: &str) {
+    repo.git_output(&["submodule", "deinit", "--quiet", "--force", path]);
 }
 
 /// `cigen hash --job e2e` in a copy of `repo`'s tree without `.git`, deinitialised first, as
