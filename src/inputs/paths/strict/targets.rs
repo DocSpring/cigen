@@ -177,8 +177,19 @@ impl Parser<'_> {
             Some(rest) => rest.split('/').any(|part| part.starts_with('.')),
             None if device(path) => false,
             None if path.starts_with("/etc/") => !super::system::harmless(path, content),
-            None if path.starts_with(['/', '~', '$']) => !super::written::data_file(path),
+            // A log or report directly in the home directory (`~/test.log`); one deeper may be a
+            // file a program reads unnamed (`~/.local/lib/…/entry_points.txt`, #602's review).
+            None if path.starts_with(['/', '~', '$']) => !home_data(path),
             None => false,
         }
     }
+}
+
+/// Whether `path` is a log's, a report's or data's directly in the home directory (`~/test.log`,
+/// `$HOME/test.log`).
+fn home_data(path: &str) -> bool {
+    ["~/", "$HOME/", "${HOME}/"]
+        .iter()
+        .find_map(|home| path.strip_prefix(home))
+        .is_some_and(|name| !name.contains('/') && super::written::data_file(name))
 }

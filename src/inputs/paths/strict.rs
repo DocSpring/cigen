@@ -23,6 +23,7 @@ mod nested;
 mod path_var;
 mod patterns;
 mod programs;
+mod project_text;
 mod refusals;
 mod restored;
 mod subshell;
@@ -167,6 +168,7 @@ fn read(
         piped: None,
         seen_output: None,
         piped_seen: false,
+        after_bar: false,
     };
     parser.list()?;
     if parser.index < parser.tokens.len() {
@@ -245,6 +247,8 @@ struct Parser<'a> {
     seen_output: Option<usize>,
     /// The pipe hands the command being read text cigen hashes (`seen_output`).
     piped_seen: bool,
+    /// The command being read comes after a `|`, so its standard input is a pipe.
+    after_bar: bool,
 }
 
 impl Parser<'_> {

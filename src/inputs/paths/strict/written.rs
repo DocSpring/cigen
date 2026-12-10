@@ -123,8 +123,8 @@ impl Parser<'_> {
         let unseen = |(_, path, content): &&(&Word, Option<String>, Option<&str>)| {
             content.is_none() && path.as_deref().is_some_and(super::system::any_content)
         };
-        let seen = name.is_some_and(|name| super::system::reads_project_text(name, args))
-            || (name == Some("tee") && self.piped_seen);
+        let seen = name.is_some_and(|name| self.reads_project_text(name, args, redirects))
+            || (name == Some("tee") && self.tee_reads_seen(redirects));
         if !seen && targets.iter().any(|target| unseen(&target)) {
             return Err((Why::UnseenContent, at));
         }

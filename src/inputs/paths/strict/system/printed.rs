@@ -64,22 +64,3 @@ fn printf(texts: &[&str]) -> Option<String> {
     // Left over arguments run the format again.
     args.is_empty().then_some(out)
 }
-
-/// Whether `name` with `args` prints only files the project holds, named literally
-/// (`cat ci/hosts`): text cigen hashes, though it doesn't read it.
-pub(in crate::inputs::paths::strict) fn reads_project_text(name: &str, args: &[Word]) -> bool {
-    let files: Vec<&Word> = args
-        .iter()
-        .filter(|word| !word.text.starts_with('-'))
-        .collect();
-    name == "cat"
-        && !files.is_empty()
-        && files.iter().all(|word| {
-            !word.expands
-                && !word.glob
-                && !word.braced
-                && word.expansions.is_empty()
-                && !word.text.starts_with(['/', '~'])
-                && !word.text.split('/').any(|part| part == "..")
-        })
-}

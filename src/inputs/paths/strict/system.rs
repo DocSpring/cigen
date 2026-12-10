@@ -18,7 +18,7 @@ mod keys;
 mod printed;
 
 use keys::Value;
-pub(super) use printed::{printed, reads_project_text};
+pub(super) use printed::printed;
 
 /// The file `text` names when it is one of the system files above, written plainly.
 pub(super) fn listed(text: &str) -> Option<String> {

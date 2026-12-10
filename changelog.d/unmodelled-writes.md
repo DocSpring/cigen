@@ -12,3 +12,6 @@
   `$PWD` and `$(mktemp -d)` are values cigen sees, as is a variable the step's leading assignments set to one
   (`T=$RUNNER_TEMP/x; rm -rf "$T"`). In a container job, `/__w/_temp` (the runner's temporary directory there) counts
   as a temporary directory.
+- A log, report or data file outside the project counts as a harmless write only directly in the home directory
+  (`~/test.log`), as the docs say. One deeper or elsewhere (`/usr/local/share/x/list.txt`,
+  `~/.local/lib/…/entry_points.txt`, which Python reads unnamed) makes the job always run.

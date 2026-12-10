@@ -461,6 +461,8 @@ file an inline `python -c` or `awk` program opens), list it.
 - Files that a named script mentions aren't followed.
 - Build output to a path built from a value cigen can't see (`go build -o "$OUT/x"`, `cargo build --target-dir "$X"`)
   leaves the job skipping, though it may land somewhere else on each run (#616).
+- A download outside the project by a tool cigen doesn't model (`aria2c -d /usr/local/bin URL`,
+  `http --download -o ~/.npmrc URL`) leaves the job skipping (#634).
 - A program written in a step's arguments is read only to tell what it may do: the files it opens
   aren't inputs unless you declare them. A `sed` script of filter commands, an `awk` program with no `system`, pipe or
   `@`, and a `python -c`, `ruby -e` or `node -p`/`-e` that only prints literals and names, with no option after the
@@ -616,7 +618,10 @@ file an inline `python -c` or `awk` program opens), list it.
   `$TMPDIR`, `$CARGO_HOME`, `$PWD` and `$(mktemp -d)`, and a variable the step's leading assignments set to such a
   value, before any other command (`T=$RUNNER_TEMP/x; rm -rf "$T"`), when nothing else in the step sets it. Text
   cigen can't see written into `/etc/hosts` or `/etc/apt/preferences.d/` counts too
-  (`echo "$ip db.local" | sudo tee -a /etc/hosts`); literal text there leaves the job skipping.
+  (`echo "$ip db.local" | sudo tee -a /etc/hosts`); literal text there leaves the job skipping, and so does the text
+  of project files `cat` names literally (`cat ci/hosts | sudo tee -a /etc/hosts`), unless `cat` also reads its input
+  (`-`, `/dev/stdin`, a pipe or a redirection into it), `tee` reads a redirection, or the job wrote one of the files
+  earlier (`curl -o ci/hosts URL`, in that step or another).
   A literal `touch`, `chmod`, `mkdir`, `rm` or `git config` outside the project does the same on every run, so it
   leaves the job skipping, and so do reads of system files, install prefixes (`./configure --prefix=/usr/local`) and
   build output (`cargo build --target-dir /mnt/target`). In a container job `/__w/_temp`, the runner's temporary

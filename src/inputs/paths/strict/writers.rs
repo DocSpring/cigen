@@ -186,7 +186,7 @@ impl Parser<'_> {
         self.record_written(Some(program), given, redirects, printed.as_deref(), at)?;
         // What it prints goes down a pipe unless a redirection takes it.
         let piped = !redirects.iter().any(|r| r.writes);
-        let seen = printed.is_some() || super::system::reads_project_text(program, given);
+        let seen = printed.is_some() || self.reads_project_text(program, given, redirects);
         self.seen_output = (piped && seen).then_some(self.index);
         self.printed = printed.filter(|_| piped).map(|text| (self.index, text));
         self.record_shell_text(name, rest, at)

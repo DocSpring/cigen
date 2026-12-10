@@ -2278,7 +2278,10 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
    expansion (`strict/values.rs`): an assignment in a branch, loop, function, pipe or the background, or after `&&` or
    `||`, and `read T`, `read -aT`, `for T`, `getopts ab T`, `printf -v T`, `export T` or a second `T=`, leave it unseen.
    awk's `>` inside its program is #610; text cigen can't see written into a system file any text may go into
-   (`echo "$ip db" | sudo tee -a /etc/hosts`, `system::any_content`) is refused as `UnseenContent`; build output to a
+   (`echo "$ip db" | sudo tee -a /etc/hosts`, `system::any_content`) is refused as `UnseenContent`, but for `cat` of
+   literal project files with no stdin, pipe or reading redirection on `cat` or `tee`, none of which the job wrote
+   earlier (`strict/project_text.rs`); a data file outside the project is a harmless write only directly in the home
+   directory (`~/test.log`, `targets::home_data`); build output to a
    path built from a value (`go build -o "$OUT/x"`) is #616. In a job that runs in a container on GitHub
    (`Job::runs_in_github_container`), `/__w/_temp` is `RUNNER_TEMP` and passes as a temporary directory
    (`Rules::temporary`).

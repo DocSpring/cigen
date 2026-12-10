@@ -186,3 +186,47 @@ fn text_cigen_cant_see_into_a_system_file_counts() {
         assert_eq!(refused(step), None, "{step}");
     }
 }
+
+#[test]
+fn project_text_counts_as_seen_only_when_it_is_the_files_alone() {
+    // #602's third review: stdin beside the files, a file the job rewrote, a redirection that reads.
+    for step in [
+        "echo \"$X\" | cat ci/hosts - >> /etc/hosts",
+        "echo \"$X\" | cat ci/hosts - | sudo tee -a /etc/hosts",
+        "echo \"$X\" | cat - ci/hosts >> /etc/hosts",
+        "echo \"$X\" | cat ci/hosts -- - >> /etc/hosts",
+        "curl -s https://example.com/h | cat ci/hosts - >> /etc/hosts",
+        "echo \"$X\" | cat ci/hosts - > /etc/apt/preferences.d/pin",
+        "cat ci/hosts /dev/stdin >> /etc/hosts",
+        "echo \"$X\" | cat ci/hosts >> /etc/hosts",
+        "cat ci/hosts < \"$X\" >> /etc/hosts",
+        "curl -sSLo ci/hosts https://example.com/h\ncat ci/hosts >> /etc/hosts",
+        "curl -sSL https://example.com/h > ci/hosts\ncat ci/hosts | sudo tee -a /etc/hosts",
+        "echo \"$X\" > ci/hosts\ncat ci/hosts >> /etc/hosts",
+        "cat ci/hosts | tee -a /etc/hosts < \"$X\"",
+        "cat ci/hosts | sudo tee -a /etc/hosts 0< /tmp/x",
+    ] {
+        assert!(refused(step).is_some(), "{step}");
+    }
+    for step in [
+        "cat ci/hosts | sudo tee -a /etc/hosts > /dev/null",
+        "cat -- ci/hosts >> /etc/hosts",
+        "cat ci/hosts ci/more-hosts >> /etc/hosts",
+    ] {
+        assert_eq!(refused(step), None, "{step}");
+    }
+}
+
+#[test]
+fn a_data_file_counts_as_harmless_only_directly_in_the_home_directory() {
+    for step in [
+        "curl -sSLo ~/.local/lib/python3.12/site-packages/x-1.dist-info/entry_points.txt https://example.com/e",
+        "curl -sSLo /usr/local/share/x/list.txt https://example.com/l",
+        "echo \"$X\" > /usr/local/share/x/list.txt",
+    ] {
+        assert!(refused(step).is_some(), "{step}");
+    }
+    for step in ["echo hi > ~/test.log", "make test > \"$HOME/test.log\""] {
+        assert_eq!(refused(step), None, "{step}");
+    }
+}
