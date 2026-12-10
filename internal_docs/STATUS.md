@@ -932,9 +932,13 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
     (`Expansion::github_job`). CircleCI: a `KACHE_CONFIG` file with the remote, read-only (and
     `KACHE_REMOTE_READONLY=1`) off `save_branch`. GitHub only (CircleCI refuses them, `Remote::github_only`): a remote
     value may be exactly `${{ vars.NAME }}` or `${{ secrets.NAME }}`, passed as written and hashed as the expression,
-    not its value (`expression`); `remote.access_key_secret`/`secret_key_secret` rename the key secrets, and
-    `manifest_key` (only with `remote`) sets kache-action's `manifest-key`, both in the hash only when set, so other
-    jobs hash as before (`src/modules/kache/remote_tests.rs`, `tests/module_kache_remote.rs`). No other remote stores,
+    not its value (`expression`); `remote.access_key_secret`/`secret_key_secret` rename the key secrets,
+    `remote.write_access_key_secret`/`write_secret_key_secret` (both or neither, each unlike its read name, and only
+    with a `write_environment`) name write keys of their own, each key rendered as one expression
+    `${{ secrets.<write> || secrets.<read> }}` so only the job naming the environment gets the write secret, and
+    `manifest_key` (only with `remote`) sets kache-action's `manifest-key`, all in the hash only when set, so other
+    jobs hash as before (`src/modules/kache/remote_tests.rs`, `write_keys_tests.rs`, `tests/module_kache_remote.rs`,
+    `tests/module_kache_write_keys.rs`). No other remote stores,
     and no Windows yet.
   - `ruby`: Ruby, a frozen `bundle install` and the gem cache. The version comes from `version:`, else `.ruby-version`
     or a `ruby` line in `.tool-versions` in `path` or the nearest folder above it; nightly builds (`head`, `ruby-head`,
@@ -1193,7 +1197,10 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
     - A job with steps may have in `github:` only the job keys GitHub's workflow syntax reference lists for one
       (`STEPS_JOB_KEYS` in `src/schema/github_job.rs`); any other is `unknown_github_job_key` (#536), since GitHub
       would refuse the whole file. A cigen key there (`checkout`, `inputs`, `image` and the rest) is told to move out,
-      and `with` or `secrets` that only a reusable-workflow caller takes (`tests/github_job_keys.rs`).
+      and `with` or `secrets` that only a reusable-workflow caller takes (`tests/github_job_keys.rs`). A
+      `github: { needs }` entry starting with `cigen_` (a job cigen adds: the gate, which needs every job, the planner,
+      the install job) is `unknown_need` (`github_job::generated_needs`, #578, `tests/github_needs_generated.rs`), as
+      the job-level `needs` refuses it; a CircleCI job block's `requires` is refused already (`job_keys.rs`).
     - A container job's `github: { container }` keys other than `image` are merged into the container `image:` gives
       (`job/container.rs`), with or without a `runs-on` of the job's own; a different `image` there is a config error.
     - GitHub's step groups (`parallel:`, `wait:`, `wait-all:`, `cancel:`) pass through, and `background` is a step key.
@@ -2333,9 +2340,10 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
 9. Resolved (PR #25): generated workflows had no way to install cigen outside cigen's own CI, where a job named
    `build_cigen` was special by name. They now install the release that generated them (`cigen_install`).
 10. Local `act` runs: the CI runner image (`scripts/build-ci-runner.sh`) installs the cigen release its Dockerfile's
-    `CIGEN_VERSION` names (0.2.1) with `install.sh`. With act's default image, jobs in a
-    `rust:latest` container can't run JavaScript actions (no Node), so the artifact download fails. On GitHub this works,
-    because the runner provides Node to container jobs. Used as act's `ubuntu-latest`, the image runs as its `runner`
+    `CIGEN_VERSION` names with `install.sh`, which `tests/ci_runner_version.rs` holds to `Cargo.toml`'s version (#576),
+    so a release can't leave it behind. With act's default image, jobs in a `rust:latest` container can't run JavaScript
+    actions (no Node), so the artifact download fails. On GitHub this works, because the runner provides Node to
+    container jobs. Used as act's `ubuntu-latest`, the image runs as its `runner`
     user, which can't write act's root-owned copy of the workspace, so `cigen_plan`'s artifact download fails too.
 11. Resolved (PR #12): steps kept only the keys cigen models, so `uses:` steps and `run:` strings lost their `name:`,
     and keys such as `if:`, `id:` and `shell:` were dropped (and left out of the job hash).
