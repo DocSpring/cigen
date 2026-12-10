@@ -124,13 +124,21 @@ fn by_default_it_caches_the_browsers_and_the_system_packages() {
         )
     );
     // The save key names the packages kept, so it changes when the mirror does.
-    let prune = command(find(&steps, "Prune Playwright's system packages"));
+    // Its prefix, the restore's, reaches the script through the step's `env` (#584).
+    let prune_step = find(&steps, "Prune Playwright's system packages");
+    let prune = command(prune_step);
     assert!(
-        prune.contains(
-            "echo \"key=playwright-debs-v2-${{ runner.arch }}-${{ steps.playwright_version.outputs.os }}-chromium_$names\""
-        ),
+        prune.contains("echo \"key=${CIGEN_DEBS_PREFIX}$names\""),
         "{prune}"
     );
+    let Step::Run(prune_run) = prune_step else {
+        panic!()
+    };
+    assert_eq!(
+        prune_run.env["CIGEN_DEBS_PREFIX"],
+        "playwright-debs-v2-${{ runner.arch }}-${{ steps.playwright_version.outputs.os }}-chromium_"
+    );
+    assert!(!prune.contains("${{"), "{prune}");
     let Step::Uses(save) = find(&steps, "Save Playwright's system packages") else {
         panic!()
     };

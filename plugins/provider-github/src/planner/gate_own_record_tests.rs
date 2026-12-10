@@ -61,11 +61,16 @@ fn the_planner_looks_an_own_record_job_up_by_prefix_and_hands_on_the_match() {
         Value::from("${{ steps.lookup_build.outputs.cache-matched-key }}")
     );
     assert!(plan["outputs"].get("matched_test").is_none());
-    let decide = named(&plan, "Plan the jobs")["run"].as_str().unwrap();
+    let decide_step = named(&plan, "Plan the jobs");
+    let decide = decide_step["run"].as_str().unwrap();
+    // `build` is the first planned job: its lookup reaches the script through `env` (#584).
     assert!(
-        decide
-            .contains("--hit \"build=${{ steps.lookup_build.outputs.cache-matched-key != '' }}\""),
+        decide.contains("--hit \"build=$CIGEN_PLANNED_0\""),
         "{decide}"
+    );
+    assert_eq!(
+        decide_step["env"]["CIGEN_PLANNED_0"],
+        Value::from("${{ steps.lookup_build.outputs.cache-matched-key != '' }}")
     );
     assert!(decide.contains("--restores test=build"), "{decide}");
 }

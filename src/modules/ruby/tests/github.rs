@@ -14,18 +14,31 @@ fn github_caches_the_gems_and_saves_only_on_the_default_branch_under_a_trusted_t
     // The version file is in `path`, so setup-ruby reads it and the workflow doesn't pin it.
     assert_eq!(before[0], format!("Set up Ruby: {SETUP_RUBY} {{}}"));
     assert!(
-        before[1].starts_with(
-            "Configure Bundler: echo \"BUNDLE_PATH=$PWD/vendor/bundle\" >> \"$GITHUB_ENV\""
-        ),
+        before[1].starts_with("Configure Bundler: {")
+            && before[1].contains("echo \"BUNDLE_PATH=$PWD/vendor/bundle\"")
+            && before[1].contains("} >> \"$GITHUB_ENV\""),
         "{}",
         before[1]
     );
-    assert!(before[1].contains("echo 'BUNDLE_FROZEN=true' >> \"$GITHUB_ENV\""));
+    assert!(before[1].contains("echo 'BUNDLE_FROZEN=true'"));
+    // Each file is written once (ShellCheck's SC2129, #584).
+    assert_eq!(
+        before[1].matches(">> \"$GITHUB_ENV\"").count(),
+        1,
+        "{}",
+        before[1]
+    );
+    assert_eq!(
+        before[1].matches(">> \"$GITHUB_OUTPUT\"").count(),
+        1,
+        "{}",
+        before[1]
+    );
     assert!(before[1].contains("echo \"ruby=$(ruby -e"), "{}", before[1]);
     assert!(before[1].contains("/etc/os-release"), "{}", before[1]);
     assert!(
         before[1].contains(
-            "echo \"groups=$({ printf '%s\\n' \"BUNDLE_WITHOUT=${BUNDLE_WITHOUT:-} BUNDLE_WITH=${BUNDLE_WITH:-} BUNDLE_ONLY=${BUNDLE_ONLY:-}\"; (cd . && cat \"${BUNDLE_APP_CONFIG:-.bundle}/config\") 2>/dev/null || true; } | cksum | cut -d ' ' -f 1)\" >> \"$GITHUB_OUTPUT\""
+            "echo \"groups=$({ printf '%s\\n' \"BUNDLE_WITHOUT=${BUNDLE_WITHOUT:-} BUNDLE_WITH=${BUNDLE_WITH:-} BUNDLE_ONLY=${BUNDLE_ONLY:-}\"; (cd . && cat \"${BUNDLE_APP_CONFIG:-.bundle}/config\") 2>/dev/null || true; } | cksum | cut -d ' ' -f 1)\""
         ),
         "the key names the groups the job's own env sets\n{}",
         before[1]
@@ -108,7 +121,7 @@ fn github_pins_a_version_setup_ruby_would_not_find() {
         )
     );
     assert!(
-        before[1].contains("echo 'BUNDLE_WITHOUT=development:test' >> \"$GITHUB_ENV\""),
+        before[1].contains("echo 'BUNDLE_WITHOUT=development:test'"),
         "{}",
         before[1]
     );

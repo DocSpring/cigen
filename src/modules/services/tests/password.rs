@@ -56,8 +56,21 @@ mod shells {
 
     /// The `$GITHUB_ENV` lines of `script`, run by `shell` (a container job's `sh`, which may be
     /// dash, or the runner's bash): the file's text.
+    /// The whole script runs, as the step does: its `env` gives the first service's host and
+    /// port, and `HOME` is the temporary directory too, for a client's config file.
     fn github_env(shell: &str, script: &str) -> String {
-        let (_dir, file) = written(shell, script, "printf '%s\\n' \"", "GITHUB_ENV");
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("env");
+        let status = Command::new(shell)
+            .arg("-c")
+            .arg(script)
+            .env("GITHUB_ENV", &file)
+            .env("HOME", dir.path())
+            .env("CIGEN_HOST_0", "db")
+            .env("CIGEN_PORT_0", "5432")
+            .status()
+            .unwrap();
+        assert!(status.success(), "{shell}: {script}");
         std::fs::read_to_string(file).unwrap()
     }
 

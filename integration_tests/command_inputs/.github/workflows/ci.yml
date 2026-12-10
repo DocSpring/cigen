@@ -55,6 +55,8 @@ jobs:
     - name: Plan the jobs
       id: decide
       env:
+        CIGEN_PLANNED_0: ${{ steps.lookup_cli.outputs.cache-hit }}
+        CIGEN_PLANNED_1: ${{ steps.lookup_image.outputs.cache-hit }}
         CIGEN_RUN_ATTEMPT: ${{ github.run_attempt }}
         CIGEN_FORCE: ${{ github.event.inputs.cigen_force }}
         CIGEN_EVENT: ${{ github.event_name }}
@@ -65,10 +67,10 @@ jobs:
           --force "$CIGEN_FORCE" \
           --event "$CIGEN_EVENT" \
           --github-job cli \
-          --hit "cli=${{ steps.lookup_cli.outputs.cache-hit }}" \
+          --hit "cli=$CIGEN_PLANNED_0" \
           --github-job image \
-          --hit "image=${{ steps.lookup_image.outputs.cache-hit }}" \
-          --always 'lint=`skip: in_job`' \
+          --hit "image=$CIGEN_PLANNED_1" \
+          --always "lint=\`skip: in_job\`" \
           --needs cli=image
       shell: bash
   cli:
