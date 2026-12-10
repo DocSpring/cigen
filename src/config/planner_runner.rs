@@ -10,9 +10,7 @@
 
 use super::code::ErrorCode;
 use super::error::ConfigError;
-use crate::schema::{
-    CigenConfig, DEFAULT_PLANNER_RUNNER, PlannerCheckout, PlannerConfig, SkipMode,
-};
+use crate::schema::{CigenConfig, PlannerCheckout, PlannerConfig, SkipMode};
 
 pub fn check(config: &CigenConfig) -> Vec<ConfigError> {
     let mut errors = Vec::new();
@@ -46,7 +44,7 @@ pub fn check(config: &CigenConfig) -> Vec<ConfigError> {
                     .suggest("GitHub Actions workflows with `skip: planner` and no `planner:` of their own use it, and on CircleCI the setup job uses its `checkout: sparse`: set `skip: planner` on a workflow, set `checkout: sparse`, or remove `planner:`."),
             );
         }
-        if circleci && !github && planner.runs_on.0 != [DEFAULT_PLANNER_RUNNER] {
+        if circleci && !github && planner.runs_on.is_some() {
             errors.push(
                 ConfigError::new(
                     ErrorCode::UnusedPlanner,
@@ -57,6 +55,11 @@ pub fn check(config: &CigenConfig) -> Vec<ConfigError> {
             );
         }
     }
+    let top_checkout = config
+        .planner
+        .as_ref()
+        .map(|planner| planner.checkout)
+        .unwrap_or_default();
     for (name, workflow) in &config.workflows {
         let Some(planner) = &workflow.planner else {
             continue;
@@ -73,6 +76,18 @@ pub fn check(config: &CigenConfig) -> Vec<ConfigError> {
                 )
                 .at(&["workflows", name, "planner"])
                 .suggest("Move `checkout: sparse` to a top-level `planner:`, and remove the workflow's `planner:`."),
+            );
+        } else if circleci && planner.checkout != top_checkout {
+            // One setup job plans every workflow on CircleCI, from the top-level `planner:`'s
+            // checkout; a workflow's own would apply on GitHub only, and read as if it applied
+            // to both.
+            errors.push(
+                ConfigError::new(
+                    ErrorCode::UnusedPlanner,
+                    format!("workflow `{name}` sets its planner's `checkout:`, but CircleCI's setup job plans every workflow from the top-level `planner:`'s"),
+                )
+                .at(&["workflows", name, "planner", "checkout"])
+                .suggest("Set `checkout:` in the top-level `planner:` only, so both providers check out the same way."),
             );
         } else if workflow.skip_mode() != SkipMode::Planner {
             errors.push(
@@ -92,7 +107,7 @@ pub fn check(config: &CigenConfig) -> Vec<ConfigError> {
 
 /// The first label the planner can't run on, as one error at `at`.
 fn check_labels(planner: &PlannerConfig, at: &[&str]) -> Option<ConfigError> {
-    planner.runs_on.0.iter().find_map(|label| {
+    planner.runner_labels().0.iter().find_map(|label| {
         let label = label.trim();
         let (message, fix) = if label.contains("${{") {
             (
@@ -154,7 +169,7 @@ impl CigenConfig {
             .or(self.planner.as_ref())
             .map_or_else(
                 || vec![crate::schema::DEFAULT_PLANNER_RUNNER.to_string()],
-                |planner| planner.runs_on.0.clone(),
+                |planner| planner.runner_labels().0,
             )
     }
 

@@ -123,6 +123,14 @@ fn on_circleci_the_top_level_planner_sets_the_setup_checkout() {
             "names a GitHub Actions runner",
         ),
         (
+            circleci(
+                "planner:\n  checkout: sparse\n  runs_on: ubuntu-latest\n",
+                "",
+            ),
+            "planner.runs_on",
+            "names a GitHub Actions runner",
+        ),
+        (
             circleci("", "    planner:\n      checkout: sparse\n"),
             "workflows.ci.planner",
             "one setup job plans every workflow",
@@ -141,5 +149,43 @@ fn on_circleci_the_top_level_planner_sets_the_setup_checkout() {
         assert_eq!(code, "unused_planner", "{config}");
         assert_eq!(path, at, "{config}");
         assert!(message.contains(says), "{message}");
+    }
+}
+
+/// With both providers, a workflow's planner may set its runner, but not a `checkout:` other
+/// than the top-level one: CircleCI's setup job reads only the top level's.
+#[test]
+fn with_both_providers_a_workflow_checkout_must_match_the_top_level() {
+    let both = |top: &str, workflow: &str| {
+        format!(
+            "provider: [github, circleci]\n{top}workflows:\n  ci:\n    skip: planner\n{workflow}    \
+             jobs:\n      test:\n        image: cimg/base:current\n        \
+             inputs: ['src/**']\n        steps:\n          - run: make test\n"
+        )
+    };
+    for config in [
+        both("", "    planner:\n      runs_on: ubuntu-24.04-arm\n"),
+        both(
+            "planner:\n  checkout: sparse\n",
+            "    planner:\n      checkout: sparse\n",
+        ),
+    ] {
+        let (ok, errors) = validate(&config);
+        assert!(ok, "{config}: {errors:?}");
+    }
+    for config in [
+        both("", "    planner:\n      checkout: sparse\n"),
+        both(
+            "planner:\n  checkout: sparse\n",
+            "    planner:\n      checkout: full\n",
+        ),
+    ] {
+        let (ok, errors) = validate(&config);
+        assert!(!ok, "{config}");
+        assert_eq!(errors.len(), 1, "{config}: {errors:?}");
+        let (code, path, message) = &errors[0];
+        assert_eq!(code, "unused_planner", "{config}");
+        assert_eq!(path, "workflows.ci.planner.checkout", "{config}");
+        assert!(message.contains("top-level"), "{message}");
     }
 }

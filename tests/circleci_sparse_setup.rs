@@ -4,9 +4,9 @@
 //! pass skips, and a change to a file the checkout left out runs the jobs that read it. Each
 //! job's own checkout stays whole.
 //!
-//! mockci's remote is a `file://` path, over which a blobless clone cut short by its depth can't
-//! fetch a blob later ("did not send all necessary objects"), while GitHub can; such a clone
-//! fails open, every job running. The histories here are shorter than the depth.
+//! mockci's remote is a `file://` path that allows filters and any object's ID in a fetch, as
+//! GitHub does, so blobs come by ID after a depth-limited blobless clone. A fetch that fails
+//! anyway fails open: the hash is used once and every job runs.
 
 mod support;
 
@@ -32,7 +32,7 @@ fn fixture(checkout: &str) -> FixtureRepo {
     repo
 }
 
-/// The whole history, so blobs can be fetched later over `file://`.
+/// The project's own fetch options, without the checkout command's depth.
 const DEEP: &str = "circleci:\n  checkout:\n    fetch_options: --no-tags\n";
 
 fn simulator(repo: &FixtureRepo) -> Simulator {
@@ -114,6 +114,31 @@ fn the_default_fetch_skips_a_pass_and_runs_a_change() {
     let first = repo.commit("initial");
     assert!(run_green(&mut sim, &first).ran("build"));
     assert!(!run_green(&mut sim, &first).ran("build"));
+    repo.write("src/build.sh", "echo building more\n");
+    let changed = repo.commit("a file only git has in the setup job");
+    assert!(run_green(&mut sim, &changed).ran("build"));
+}
+
+/// With the default `--depth 10` and a history longer than that, a file the job reads, last
+/// changed before the depth, is fetched by its blob's ID: a pass skips (a failed fetch would run
+/// the job), and a change runs it.
+#[test]
+fn the_default_fetch_reads_a_file_older_than_the_depth() {
+    let repo = fixture("");
+    let mut sim = simulator(&repo);
+    repo.commit("initial");
+    for n in 0..12 {
+        repo.write("README.md", &format!("# fixture {n}\n"));
+        repo.commit("an edit the job doesn't read");
+    }
+    let deep = repo.rev("HEAD");
+    assert_eq!(
+        repo.git_output(&["rev-list", "--count", "HEAD"]).trim(),
+        "13"
+    );
+    assert!(run_green(&mut sim, &deep).ran("build"));
+    let report = run_green(&mut sim, &deep);
+    assert!(!report.ran("build"), "a pass skips: {report}");
     repo.write("src/build.sh", "echo building more\n");
     let changed = repo.commit("a file only git has in the setup job");
     assert!(run_green(&mut sim, &changed).ran("build"));

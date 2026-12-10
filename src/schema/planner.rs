@@ -16,8 +16,9 @@ pub struct PlannerConfig {
     /// label (`ubuntu-24.04-arm`, a larger or third-party runner's) or a list of labels a
     /// self-hosted runner must all have (`[self-hosted, linux]`). A Linux runner; the default is
     /// `ubuntu-latest`.
-    #[serde(default)]
-    pub runs_on: RunnerLabels,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "RunnerLabels", extend("default" = "ubuntu-latest"))]
+    pub runs_on: Option<RunnerLabels>,
     /// How the planner checks the repository out: `full` (the default), or `sparse`, only the
     /// config's folder, `.cigen/` and `.github/cigen/` (`.circleci/` for CircleCI's setup job,
     /// which only the top-level `planner:` sets) with the root's files, as a blobless partial
@@ -26,6 +27,13 @@ pub struct PlannerConfig {
     /// than a few seconds: each fetch costs a round trip.
     #[serde(default, skip_serializing_if = "PlannerCheckout::is_full")]
     pub checkout: PlannerCheckout,
+}
+
+impl PlannerConfig {
+    /// The planner's runner labels: `runs_on`, else `ubuntu-latest`.
+    pub fn runner_labels(&self) -> RunnerLabels {
+        self.runs_on.clone().unwrap_or_default()
+    }
 }
 
 impl Default for RunnerLabels {
@@ -116,10 +124,12 @@ mod tests {
     #[test]
     fn one_label_or_a_list() {
         let parse = |yaml: &str| serde_yaml::from_str::<PlannerConfig>(yaml);
-        let one = parse("runs_on: ubuntu-24.04-arm").unwrap().runs_on;
+        let one = parse("runs_on: ubuntu-24.04-arm").unwrap().runner_labels();
         assert_eq!(one.0, ["ubuntu-24.04-arm"]);
         assert_eq!(one.to_yaml(), Value::from("ubuntu-24.04-arm"));
-        let many = parse("runs_on: [self-hosted, linux]").unwrap().runs_on;
+        let many = parse("runs_on: [self-hosted, linux]")
+            .unwrap()
+            .runner_labels();
         assert_eq!(many.0, ["self-hosted", "linux"]);
         assert!(many.to_yaml().is_sequence());
         for bad in [
@@ -144,7 +154,7 @@ mod tests {
         assert_eq!(plain.checkout, PlannerCheckout::Full);
         let sparse = parse("checkout: sparse").unwrap();
         assert_eq!(sparse.checkout, PlannerCheckout::Sparse);
-        assert_eq!(sparse.runs_on.0, [DEFAULT_PLANNER_RUNNER]);
+        assert_eq!(sparse.runner_labels().0, [DEFAULT_PLANNER_RUNNER]);
         assert!(parse("checkout: shallow").is_err());
     }
 }

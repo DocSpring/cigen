@@ -11,6 +11,7 @@ use std::collections::BTreeMap;
 mod commands;
 mod conditions;
 mod context;
+mod continuation;
 mod flag_gates;
 mod flag_steps;
 mod gate;

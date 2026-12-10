@@ -1304,8 +1304,11 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
     `schedules`. The setup job (`setup_job.rs`, on `cimg/base`; with a top-level `planner: { checkout: sparse }` its
     checkout is sparse and blobless, `sparse.rs`: a "Prepare a sparse checkout" step starts the repository with the
     config's folder, `.cigen/` and `.circleci/` in cone mode, then the shallow checkout command fetches with
-    `--filter=blob:none` added, and blobs come over the same remote with the checkout key,
-    `tests/circleci_sparse_setup.rs`; not yet checked on real CircleCI against GitHub over SSH) installs the cigen
+    `--filter=blob:none` added; the preparing step writes the published host keys of github.com,
+    bitbucket.org and gitlab.com, `known_hosts`, and `$CHECKOUT_KEY` as the repository's `core.sshCommand` key, so
+    blobs come over the same remote with the checkout key, `tests/circleci_sparse_setup.rs`; not yet checked on real
+    CircleCI: the SSH login with the checkout key, whether `cimg/base` ships its own known*hosts, blob fetches by ID
+    over SSH, and whether the working directory starts empty) installs the cigen
     release that generated the config, runs `cigen plan --hash-dir`, looks up each job's pass marker with `restore_cache`
     (`passes.rs`; with `pass_store: { url }`, `cigen plan --store-url` looks them all up in one request with the
     pipeline's V3 OIDC token instead, every job hands its hash to `cigen_gate` through the workspace, and the gate
@@ -1354,46 +1357,41 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
     no `parallelism` hashes itself before its steps (written with no newline, like `plan --hash-dir`'s, so both have one
     checksum), and after them saves its marker, a copy of that hash, under it, unless it's a fork build; plan counts a
     marker only if it holds the current hash. A job with `parallelism` records through a recorder job
-    (`recorder.rs`: `cigen_record_<job>`, `CIGEN_RECORDS: <job>` in its environment) that requires it, so it runs
-    only when every container succeeded; in the setup job's image it checks out, installs cigen, runs the job's hash
-    step and saves the marker (fork builds excepted). `cigen plan` leaves a recorder out with its job and never keeps
-    a job for it, and the gate doesn't check recorders. Pass keys name the branch
-    (`cigen-pass-v2-<job>-{{ checksum }}-branch:<branch>:`), and the setup job looks up its own branch's and then
-    `main`'s. Hash steps name the job's config id (`JobDefinition.config_id`) and file the hash under the name it runs
-    as (`cigen plan --job test:build/test`), so a job in a subdirectory or with `stage_prefix` skips. Each instance of a
-    cigen `matrix:` job passes its entry (`JobDefinition.matrix_entry`) to its hash step's `--matrix` and to the setup
-    job's `cigen plan --matrix <name>=<entry>`, so each has its own hash, key and pass. A job that uses pipeline values (`<< pipeline.* >>`) is hashed with them:
-    `pipeline_values.rs` scans what the provider generates for each job (its settings, workflow entry, steps and their
-    conditions, the checkout command and every command it reaches), and its hash step, recorder and the setup job's
-    `cigen plan` read each value it and its needs use from a quoted heredoc ended by a line holding `<< pipeline.id >>`
-    (`heredoc.rs`) and pass `--pipeline-value` and `--uses-pipeline-value`. A job using `pipeline.id` or
-    `pipeline.number`, a tag the scanner can't read, or anything from an orb whose orb isn't in
-    `circleci: { orbs_without_pipeline_values }` (any string or key in the job or a command it reaches that starts with
-    `<orb>/`: a step, a step parameter holding steps, an executor; each listed orb pinned to an exact version, or
-    generate fails) isn't planned; nor is one where a pipeline tag names a step (a bare step or a step's key, in any
-    `steps:` list, its own or a command's), an executor (`executor:` or its `name:`), or sits anywhere in the parameters
-    of a step that isn't built in (`BUILT_IN_STEPS`; a command may pass any parameter on as a step name) or in the
-    `default` of a parameter typed `executor` or `steps`, orbs or not, since which step
-    or executor runs is then picked per pipeline (`scan_tag_names`); and neither is a job that needs one, transitively. Uses are keyed by config id, so
-    each instance of a cigen `matrix:` job hashes the values every instance uses: an instance reruns when only another
-    instance's value changes (safe, never a skip). A value over about 128 KiB fails the steps that pass it ("argument
-    list too long"): the setup job's plan then runs every job, and the job's own hash step fails it loudly, never a
-    skip. Every workflow gets a gate (`gate.rs`: `cigen_gate`, or
-    `cigen_gate_<workflow>` with several workflows) that requires every job with `terminal` and fails unless each left
-    a marker in the workspace.
-    `setup_options.compile_*` and `cigen_install: { job }` are errors on CircleCI.
-    Strings YAML 1.1 would read as something else (`yes`, `1_000`, `1:20`) are single-quoted in both files
-    (`cigen::yaml11::quote_for_yaml11`), and `tests/circleci_yaml11.rs` checks every generated CircleCI fixture.
-    The shallow checkout (`shallow_checkout.yml`, with `checkout: { shallow: true }`) checks out `$CIRCLE_SHA1` or
-    fails; it never falls back to the branch's tip, and a tag that moved since the pipeline started fails too. A fork
-    pull request fetches `refs/pull/<number>/head` (`tests/circleci_shallow_checkout.rs`).
-    A job's `circleci:` block goes into the job (`job_keys.rs`): `environment` merges with `env:` (a clash is an
-    error), `context` and `serial-group` go on the workflow entry, an executor key with an `image` or `services` is
-    an error, and `steps`, `requires`, `name`, `matrix`, `filters`, `pre-steps`, `post-steps`, `override-with` and a
-    `type` other than `approval` are errors with the fix. A pipeline value in any of them goes into the job's hash, and a `parallelism`
-    that isn't a whole number from 1 is an error (`passes::parallelism`).
-    A `<<` that is neither `\<<` nor a `<< pipeline.* >>`, `<< parameters.* >>`, `<< matrix.* >>` or `<<include()>>` tag
-    is an error naming where it is (`tags.rs`): CircleCI would fail with "Unclosed '<<' tag".
+    (`recorder.rs`: `cigen_record*<job>`, `CIGEN*RECORDS: <job>`in its environment) that requires it, so it runs
+only when every container succeeded; in the setup job's image it checks out, installs cigen, runs the job's hash
+step and saves the marker (fork builds excepted).`cigen plan` leaves a recorder out with its job and never keeps
+a job for it, and the gate doesn't check recorders. Pass keys name the branch
+(`cigen-pass-v2-<job>-{{ checksum }}-branch:<branch>:`), and the setup job looks up its own branch's and then
+`main`'s. Hash steps name the job's config id (`JobDefinition.config_id`) and file the hash under the name it runs
+as (`cigen plan --job test:build/test`), so a job in a subdirectory or with `stage_prefix`skips. Each instance of a
+cigen`matrix:` job passes its entry (`JobDefinition.matrix_entry`) to its hash step's `--matrix`and to the setup
+job's`cigen plan --matrix <name>=<entry>`, so each has its own hash, key and pass. A job that uses pipeline values (`<< pipeline.\* >>`) is hashed with them:
+`pipeline_values.rs`scans what the provider generates for each job (its settings, workflow entry, steps and their
+conditions, the checkout command and every command it reaches), and its hash step, recorder and the setup job's`cigen plan`read each value it and its needs use from a quoted heredoc ended by a line holding`<< pipeline.id >>`
+(`heredoc.rs`) and pass `--pipeline-value`and`--uses-pipeline-value`. A job using `pipeline.id`or`pipeline.number`, a tag the scanner can't read, or anything from an orb whose orb isn't in
+`circleci: { orbs_without_pipeline_values }`(any string or key in the job or a command it reaches that starts with`<orb>/`: a step, a step parameter holding steps, an executor; each listed orb pinned to an exact version, or
+generate fails) isn't planned; nor is one where a pipeline tag names a step (a bare step or a step's key, in any
+`steps:` list, its own or a command's), an executor (`executor:`or its`name:`), or sits anywhere in the parameters
+of a step that isn't built in (`BUILT_IN_STEPS`; a command may pass any parameter on as a step name) or in the
+`default`of a parameter typed`executor`or`steps`, orbs or not, since which step
+or executor runs is then picked per pipeline (`scan_tag_names`); and neither is a job that needs one, transitively. Uses are keyed by config id, so
+each instance of a cigen `matrix:` job hashes the values every instance uses: an instance reruns when only another
+instance's value changes (safe, never a skip). A value over about 128 KiB fails the steps that pass it ("argument
+list too long"): the setup job's plan then runs every job, and the job's own hash step fails it loudly, never a
+skip. Every workflow gets a gate (`gate.rs`: `cigen_gate`, or
+`cigen_gate*<workflow>`with several workflows) that requires every job with`terminal`and fails unless each left
+a marker in the workspace.`setup*options.compile*_`and`cigen_install: { job }` are errors on CircleCI.
+Strings YAML 1.1 would read as something else (`yes`, `1_000`, `1:20`) are single-quoted in both files
+(`cigen::yaml11::quote_for_yaml11`), and `tests/circleci_yaml11.rs` checks every generated CircleCI fixture.
+The shallow checkout (`shallow_checkout.yml`, with `checkout: { shallow: true }`) checks out `$CIRCLE_SHA1`or
+fails; it never falls back to the branch's tip, and a tag that moved since the pipeline started fails too. A fork
+pull request fetches`refs/pull/<number>/head` (`tests/circleci_shallow_checkout.rs`).
+A job's `circleci:` block goes into the job (`job_keys.rs`): `environment`merges with`env:`(a clash is an
+error),`context`and`serial-group`go on the workflow entry, an executor key with an`image`or`services`is
+an error, and`steps`, `requires`, `name`, `matrix`, `filters`, `pre-steps`, `post-steps`, `override-with`and a`type`other than`approval`are errors with the fix. A pipeline value in any of them goes into the job's hash, and a`parallelism`
+that isn't a whole number from 1 is an error (`passes::parallelism`).
+A `<<`that is neither`\<<`nor a`<< pipeline._ >>`, `<< parameters._ >>`, `<< matrix._ >>`or`<<include()>>` tag
+is an error naming where it is (`tags.rs`): CircleCI would fail with "Unclosed '<<' tag".
 - **Output is deterministic**: all maps are ordered, and the golden tests check it.
 - **Releases** (`.github/workflows/release.yml`, from `.cigen/workflows/release/`): a `v*` tag builds
   `cigen-<target>.tar.gz` for `x86_64-unknown-linux-musl`, `aarch64-unknown-linux-musl`, `x86_64-apple-darwin`,

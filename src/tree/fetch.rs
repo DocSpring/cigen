@@ -60,6 +60,11 @@ pub fn fetch(top: &Path, oids: &[String]) -> Result<(), String> {
     result
 }
 
+/// Whether cigen runs in a CircleCI job, which sets `CIRCLECI=true`.
+fn on_circleci() -> bool {
+    std::env::var("CIRCLECI").is_ok_and(|value| value == "true")
+}
+
 fn attempt(top: &Path, remote: &str, oids: &[&str]) -> Result<(), String> {
     let first = run(top, remote, oids, None)?;
     let Some(failed) = first else {
@@ -69,11 +74,20 @@ fn attempt(top: &Path, remote: &str, oids: &[&str]) -> Result<(), String> {
         .ok()
         .filter(|token| !token.is_empty());
     let Some(token) = token else {
-        return Err(format!(
-            "fetching its blob from `{remote}` failed ({failed}); if the checkout left no \
-             credentials (`persist-credentials: false`), set `{TOKEN_VAR}` to a token that can read \
-             the repository"
-        ));
+        return Err(if on_circleci() {
+            format!(
+                "fetching its blob from `{remote}` failed ({failed}); on CircleCI the sparse setup \
+                 checkout fetches with the project's checkout key (`$CHECKOUT_KEY`): check the \
+                 project has one that can read the repository (Project Settings, SSH Keys), or, \
+                 for an https:// remote, set `{TOKEN_VAR}` to a token that can read it"
+            )
+        } else {
+            format!(
+                "fetching its blob from `{remote}` failed ({failed}); if the checkout left no \
+                 credentials (`persist-credentials: false`), set `{TOKEN_VAR}` to a token that can \
+                 read the repository"
+            )
+        });
     };
     let url = remote_url(top, remote)?;
     let Some(scope) = https_scope(&url) else {
