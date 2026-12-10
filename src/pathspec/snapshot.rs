@@ -34,6 +34,8 @@ struct Memo {
     tops: BTreeMap<PathBuf, Option<PathBuf>>,
     /// Each repository's listing for `crate::tree`, by its top level.
     listings: BTreeMap<PathBuf, Arc<crate::tree::Listing>>,
+    /// What other modules keep while the files can't change ([`memo`]), by name.
+    others: BTreeMap<&'static str, Box<dyn std::any::Any>>,
 }
 
 thread_local! {
@@ -83,6 +85,23 @@ impl Drop for Snapshot {
             MEMO.with(|memo| *memo.borrow_mut() = None);
         }
     }
+}
+
+/// Runs `use_it` on this snapshot's `T` kept under `name` (empty at first): a memo another
+/// module keeps only while the files can't change, forgotten with the snapshot (a replay's next
+/// checkout). `None` outside a snapshot. `use_it` mustn't read the tree: it runs while the
+/// snapshot's memo is borrowed.
+pub(crate) fn memo<T: Default + 'static, R>(
+    name: &'static str,
+    use_it: impl FnOnce(&mut T) -> R,
+) -> Option<R> {
+    MEMO.with(|memo| {
+        let mut memo = memo.borrow_mut();
+        let slot = (memo.as_mut()?.others)
+            .entry(name)
+            .or_insert_with(|| Box::new(T::default()));
+        slot.downcast_mut::<T>().map(use_it)
+    })
 }
 
 /// How many listings have read git on this thread.
