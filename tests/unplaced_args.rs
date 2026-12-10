@@ -67,7 +67,7 @@ fn a_value_that_only_fills_in_an_argument_doesnt_move_the_step() {
         "FOO=\"$BAR\" ruby -v",
         "psql -c \"select 1\"",
         "bundle install --jobs 4",
-        "mkdir -p \"$RUNNER_TEMP/nssdb\"",
+        "mkdir -p \"$HOME/.pki/nssdb\"",
     ] {
         skippable(step);
     }

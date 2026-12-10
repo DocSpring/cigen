@@ -2166,7 +2166,8 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
    `strict/unmodelled.rs`): an operand, or the value of `--opt=value` or `KEY=value`, that climbs out goes to the step
    walk, and an absolute or home one is checked by `outside_write`. Left out are the programs `writers` and `written`
    read themselves (copies, links, moves, archives, compressors, downloads, `tee`, `dd`, `sed`), those that only read,
-   print, test or move (`unmodelled::READS_ONLY`), shells running a script, a word with `:` (`-v /src:/src`), and a
+   print, test or move (`unmodelled::READS_ONLY`), a `mkdir` with no option but `-p` and `-v` (an empty folder
+   carries no content; `-m` counts), shells running a script, a word with `:` (`-v /src:/src`), and a
    device (`/dev/zero`; `/dev/shm` counts). A path cigen can't name (`"$OUT"`) is left to the rules for values
    (`tests/unmodelled_writes.rs`).
    A symbolic link's text is placed from the link's directory, or from both readings of a destination that may be a

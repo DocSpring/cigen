@@ -107,7 +107,7 @@ impl Parser<'_> {
         modelled: bool,
         at: usize,
     ) -> Result<(), Refusal> {
-        if modelled || READS_ONLY.contains(&program) {
+        if modelled || READS_ONLY.contains(&program) || empty_folder(program, args) {
             return Ok(());
         }
         for word in args {
@@ -149,6 +149,22 @@ impl Parser<'_> {
             !text.contains(['`', '*', '?', '[', '{', '\\']) && (home || !text.contains('$'));
         (text.starts_with('/') || home) && plain && self.outside_write(word, Some(text), None)
     }
+}
+
+/// Whether `program` with `args` only makes empty folders: `mkdir` with no option but `-p` and
+/// `-v` (`mkdir -p ~/.ssh`). An empty folder carries no content, and a file written into it
+/// later is a write of its own. `-m` and `--mode` change what may run there, so they count.
+fn empty_folder(program: &str, args: &[Word]) -> bool {
+    program == "mkdir"
+        && args.iter().all(|word| {
+            let text = word.text.as_str();
+            match text.strip_prefix("--") {
+                Some(long) => matches!(long, "" | "parents" | "verbose"),
+                None => text.strip_prefix('-').is_none_or(|letters| {
+                    !letters.is_empty() && letters.chars().all(|c| matches!(c, 'p' | 'v'))
+                }),
+            }
+        })
 }
 
 /// Whether `c` may stand in an option's or a variable's name.

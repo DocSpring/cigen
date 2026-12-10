@@ -511,9 +511,10 @@ file an inline `python -c` or `awk` program opens), list it.
   directory, a dotfile or folder in the home directory, a target built from a variable or a relative path that climbs
   out of the checkout) makes the job always run, even
   as a step's last command, since a later step may run what it wrote. That holds for any program, not only copies and
-  redirections: a path that `mkdir`, `touch`, `chmod`, `rm`, `chown` or any other program names counts as one it may
-  write (`cd a/b && mkdir -p ../../../y`, `chmod +x ~/.local/bin/x`), unless the program only reads, prints or tests
-  what it names (`cat`, `ls`, `grep`, `test`) (unreleased, on main). Such a path is read with
+  redirections: a path that `touch`, `chmod`, `rm`, `chown` or any other program names counts as one it may write
+  (`cd a/b && touch ../../../y`, `chmod +x ~/.local/bin/x`), unless the program only reads, prints or tests what it
+  names (`cat`, `ls`, `grep`, `test`), or it's a plain `mkdir` (`-p`, `-v`), whose folders are empty (unreleased, on
+  main). Such a path is read with
   `.`, `..` and repeated `/` resolved. A relative target with `..` is read from where the command runs (the step's
   `working-directory` and any `cd` before it), so `cp app ../build/app` from `server/` writes in the project
   (unreleased, on main); one in a function is refused, since a function may be called from anywhere. A symbolic link's
