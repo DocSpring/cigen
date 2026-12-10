@@ -1,8 +1,8 @@
 ---
 title: Vendure
 description:
-  Vendure's CI never runs its dashboard browser tests on a core change, though they run against core. cigen ran them on
-  62 such commits, and still used about 17% fewer job-minutes.
+  Vendure's CI doesn't run its dashboard browser tests when only core changes, though they run against core. cigen ran
+  them on 62 such commits, and still used about 17% fewer job-minutes.
 project: vendurehq/vendure
 repository: https://github.com/vendurehq/vendure
 commit: be5496848310c87dfd7fcdd10332d18879814a30
@@ -60,7 +60,8 @@ The dashboard's e2e suite is Playwright, in four shards. Its
 [global setup](https://github.com/vendurehq/vendure/blob/be5496848/packages/dashboard/e2e/global-setup.ts) imports
 `@vendure/core` and `@vendure/testing` and starts a Vendure server with `createTestEnvironment`, built from the commit
 under test, and the tests drive the dashboard against it: signing in and out, expired sessions, products, orders. A
-change to core changes the server those tests run against. Vendure's gate doesn't run them for a core change.
+change to core changes the server those tests run against. Vendure's gate runs them only if a dashboard or workflow file
+changes too.
 
 [9596ae26e5](https://github.com/vendurehq/vendure/commit/9596ae26e5), "fix(core): end the session a password reset was
 sent from" (7 December 2026), changed `administrator.service.ts`, `session.service.ts` and `user.service.ts` in core,
@@ -84,7 +85,7 @@ dashboard and what core's e2e reads, so it ran on all three.
 
 None of these commits is known to have broken a dashboard test. In the window, Vendure's dashboard e2e tests failed,
 other than flakes, only once, and that was a problem in a dashboard test. What the gate misses is coverage: tests of
-core code that never run when that core code changes.
+core code that don't run when only that core code changes.
 
 Across the window, that's 71 commits where cigen ran the dashboard e2e tests and Vendure's gate didn't, 62 of them
 changes to core, for 284 shard runs and about 1,120 job-minutes. cigen also ran the dashboard's lint and i18n checks on
