@@ -33,6 +33,20 @@ pub fn evaluate(loader: &Loader, entries: &[String]) -> Result<(Vec<Registration
 }
 
 fn run(loader: &Loader, entry: &str, registrations: &Registrations) -> Result<u64, Failure> {
+    run_entry(loader, entry, registrations).map_err(|mut failure| {
+        // A helper's error is the helper's, not the `load()` that passed it on. One without a
+        // span (the tick budget's) belongs to the file being evaluated.
+        if let Some((file, line)) = loader.failed_in() {
+            failure.file = Some(file);
+            failure.line = line;
+        } else if failure.file.is_none() {
+            failure.file = Some(entry.to_string());
+        }
+        failure
+    })
+}
+
+fn run_entry(loader: &Loader, entry: &str, registrations: &Registrations) -> Result<u64, Failure> {
     let ast = loader.parse(entry).map_err(error::failure)?;
     let at = At {
         loader,

@@ -15,7 +15,7 @@ curl -fsSL https://cigen.dev/install.sh | sh
 The script downloads the latest release for your OS and architecture, checks it against the release's SHA-256, and
 installs four binaries into `~/.local/bin`: `cigen`, its two provider plugins, `cigen-provider-github` and
 `cigen-provider-circleci`, and `cigen-starlark`, which evaluates `.star` config files. cigen runs each as a separate
-binary and looks for them next to its own, so keep the four together. cigen runs only the `cigen-starlark` of its own
+binary and looks for them next to its own, so install the four together. cigen runs only the `cigen-starlark` of its own
 version. If `~/.local/bin` isn't on your `PATH`, the script says so and prints the line to add.
 
 On Windows, run the same command in Git Bash (it comes with
@@ -74,7 +74,7 @@ cargo install --locked --git https://github.com/DocSpring/cigen cigen-starlark
 ```
 
 `cigen-starlark` is a crate of its own, outside cigen's workspace, so it installs in a second command. cargo puts the
-binaries in `~/.cargo/bin`. To keep the providers and `cigen-starlark` somewhere other than beside `cigen`, set
+binaries in `~/.cargo/bin`. To put the providers and `cigen-starlark` somewhere other than beside `cigen`, set
 `CIGEN_PLUGIN_DIR` to their directory.
 
 Generated workflows install the cigen release whose version generated them (see

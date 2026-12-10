@@ -28,14 +28,22 @@ pub(super) fn exists(project: &Path, path: &str) -> Result<bool> {
     tracked(project, &relative(path)?, path)
 }
 
+/// The tracked files `pattern` matches that `repo.read` reads: links are left out, as `read`
+/// refuses them.
 pub(super) fn glob(project: &Path, pattern: &str) -> Result<Vec<String>> {
+    if Path::new(pattern).has_root() || pattern.starts_with('/') {
+        bail!("`repo.glob(\"{pattern}\")` is absolute: name a pattern from the project's top");
+    }
     crate::pathspec::check_pattern(pattern)?;
     let files =
         crate::pathspec::list_tracked(project, pattern)?.with_context(|| outside_git(project))?;
-    Ok(files
-        .iter()
-        .map(|file| crate::pathspec::slash(file))
-        .collect())
+    let mut found = Vec::with_capacity(files.len());
+    for file in &files {
+        if !tree::is_link(project, file)? {
+            found.push(crate::pathspec::slash(file));
+        }
+    }
+    Ok(found)
 }
 
 /// Whether git tracks a file (not a link) at `rel`.

@@ -39,7 +39,8 @@ pub(super) enum FromEvaluator {
 #[derive(Debug, Deserialize)]
 pub(super) struct Registration {
     pub path: Vec<String>,
-    pub value: serde_json::Value,
+    /// Straight into YAML's value, so a dict's keys come in the order they were written
+    pub value: serde_yaml::Value,
     pub file: String,
     pub line: Option<usize>,
 }
@@ -57,6 +58,17 @@ pub(super) struct Failure {
 #[serde(rename_all = "snake_case")]
 pub(super) enum ToEvaluator<'a> {
     Evaluate { entries: &'a [String] },
-    Ok(serde_json::Value),
+    Ok(Answer),
     Error(String),
+}
+
+/// The value of an `ok` answer, as the request's kind has it.
+#[derive(Debug, Serialize)]
+#[serde(untagged)]
+pub(super) enum Answer {
+    Text(String),
+    Bool(bool),
+    Paths(Vec<String>),
+    /// `yaml.decode`'s, whose mappings go out in the order they were written
+    Yaml(serde_yaml::Value),
 }

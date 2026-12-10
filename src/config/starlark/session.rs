@@ -1,34 +1,49 @@
 //! One run of `cigen-starlark`: the version check, then its requests answered until it's done.
+//! Every request is recorded ([`Reads`]), so cigen knows what the config was built from.
 
-use super::protocol::{FromEvaluator, PROTOCOL, ToEvaluator};
-use super::{Registration, repo};
+use super::protocol::{Answer, FromEvaluator, PROTOCOL, ToEvaluator};
+use super::{Evaluation, Reads, Registration, repo};
 use crate::config::code::ErrorCode;
 use crate::config::error::ConfigError;
 use anyhow::{Context, Result, bail};
+use sha2::{Digest, Sha256};
 use std::io::{BufRead, BufReader, Write};
-use std::path::{Component, Path};
-use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+use std::path::{Component, Path, PathBuf};
+use std::process::{Child, ChildStdin, Command, Stdio};
+use std::sync::mpsc::{Receiver, RecvTimeoutError};
+use std::time::Duration;
 
 pub(super) fn run(
     binary: &Path,
     dir: &Path,
     entries: &[String],
-) -> Result<Vec<Registration>, ConfigError> {
+    timeout: Duration,
+) -> Result<Evaluation, ConfigError> {
     let fail = |message: String| ConfigError::new(ErrorCode::StarlarkError, message);
-    // stderr is cigen's, for `print`.
-    let mut child = Command::new(binary)
+    // stderr is cigen's, for `print`. The environment is the platform's minimum: the
+    // evaluator reads nothing from it, and cigen's may hold secrets.
+    let mut command = Command::new(binary);
+    command
+        .env_clear()
         .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
+        .stdout(Stdio::piped());
+    if cfg!(windows) {
+        // Windows' own libraries need it to start a process.
+        if let Some(root) = std::env::var_os("SYSTEMROOT") {
+            command.env("SYSTEMROOT", root);
+        }
+    }
+    let mut child = command
         .spawn()
         .map_err(|error| fail(format!("can't start {}: {error}", binary.display())))?;
-    let result = converse(&mut child, binary, dir, entries);
+    let result = converse(&mut child, binary, dir, entries, timeout);
     drop(child.stdin.take());
     if result.is_err() {
         let _ = child.kill();
     }
     let status = child.wait();
     match result {
-        Ok(registrations) => Ok(registrations),
+        Ok(evaluation) => Ok(evaluation),
         Err(Stop::Config(error)) => Err(error),
         Err(Stop::Pipe(error)) => {
             let status = status.map_or_else(|error| error.to_string(), |s| s.to_string());
@@ -41,7 +56,7 @@ pub(super) fn run(
 }
 
 enum Stop {
-    /// What the `.star` files did wrong, or a version cigen refuses
+    /// What the `.star` files did wrong, or an evaluator cigen refuses
     Config(ConfigError),
     /// The pipe broke, or the evaluator sent something cigen can't read
     Pipe(anyhow::Error),
@@ -55,7 +70,9 @@ impl From<anyhow::Error> for Stop {
 
 struct Pipe {
     input: ChildStdin,
-    output: BufReader<ChildStdout>,
+    /// The evaluator's lines, read on a thread of their own so a wait can time out
+    lines: Receiver<std::io::Result<String>>,
+    timeout: Duration,
 }
 
 impl Pipe {
@@ -66,16 +83,60 @@ impl Pipe {
         Ok(())
     }
 
-    fn receive(&mut self) -> Result<FromEvaluator> {
-        let mut line = String::new();
-        if self.output.read_line(&mut line)? == 0 {
-            bail!("it closed its output");
-        }
-        serde_json::from_str(&line).with_context(|| {
-            let shown: String = line.trim_end().chars().take(200).collect();
-            format!("it sent `{shown}`, which isn't a cigen-starlark message")
-        })
+    fn receive(&mut self) -> Result<FromEvaluator, Stop> {
+        let line = match self.lines.recv_timeout(self.timeout) {
+            Ok(line) => line.context("can't read its output")?,
+            Err(RecvTimeoutError::Disconnected) => {
+                return Err(anyhow::anyhow!("it closed its output").into());
+            }
+            Err(RecvTimeoutError::Timeout) => {
+                return Err(Stop::Config(
+                    ConfigError::new(
+                        ErrorCode::StarlarkError,
+                        format!(
+                            "cigen-starlark sent nothing for {} seconds, so cigen stopped it",
+                            self.timeout.as_secs()
+                        ),
+                    )
+                    .suggest(
+                        "Evaluating `.star` files takes well under a second; one that takes this \
+                         long is stuck. Run it again, and if it stops here again, report it with \
+                         the `.star` files.",
+                    ),
+                ));
+            }
+        };
+        serde_json::from_str(&line)
+            .with_context(|| {
+                let shown: String = line.trim_end().chars().take(200).collect();
+                format!("it sent `{shown}`, which isn't a cigen-starlark message")
+            })
+            .map_err(Stop::from)
     }
+}
+
+/// The child's output, a line at a time, on a channel.
+fn lines(child: &mut Child) -> Result<Receiver<std::io::Result<String>>> {
+    let mut output = BufReader::new(child.stdout.take().context("no stdout")?);
+    let (send, receive) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        loop {
+            let mut line = String::new();
+            match output.read_line(&mut line) {
+                Ok(0) => break,
+                Ok(_) => {
+                    if send.send(Ok(line)).is_err() {
+                        break;
+                    }
+                }
+                Err(error) => {
+                    let _ = send.send(Err(error));
+                    break;
+                }
+            }
+        }
+    });
+    Ok(receive)
 }
 
 fn converse(
@@ -83,10 +144,12 @@ fn converse(
     binary: &Path,
     dir: &Path,
     entries: &[String],
-) -> Result<Vec<Registration>, Stop> {
+    timeout: Duration,
+) -> Result<Evaluation, Stop> {
     let mut pipe = Pipe {
         input: child.stdin.take().context("no stdin")?,
-        output: BufReader::new(child.stdout.take().context("no stdout")?),
+        lines: lines(child)?,
+        timeout,
     };
     check_hello(pipe.receive()?, binary)?;
     pipe.send(&ToEvaluator::Evaluate { entries })?;
@@ -94,22 +157,39 @@ fn converse(
         Some(parent) if !parent.as_os_str().is_empty() => parent,
         _ => Path::new("."),
     };
+    let mut reads = Reads::default();
     loop {
         let answer = match pipe.receive()? {
-            FromEvaluator::ReadStar { file } => star_file(dir, &file).map(Into::into),
-            FromEvaluator::RepoRead { path } => repo::read(project, &path).map(Into::into),
-            FromEvaluator::RepoExists { path } => repo::exists(project, &path).map(Into::into),
-            FromEvaluator::RepoGlob { pattern } => repo::glob(project, &pattern).map(Into::into),
-            FromEvaluator::YamlDecode { text } => yaml_decode(&text),
+            FromEvaluator::ReadStar { file } => star_file(dir, &file).map(|text| {
+                reads.star_files.insert(file, digest(&text));
+                Answer::Text(text)
+            }),
+            FromEvaluator::RepoRead { path } => repo::read(project, &path).map(|text| {
+                reads.files.insert(path, digest(&text));
+                Answer::Text(text)
+            }),
+            FromEvaluator::RepoExists { path } => repo::exists(project, &path).map(|found| {
+                reads.exists.insert(path, found);
+                Answer::Bool(found)
+            }),
+            FromEvaluator::RepoGlob { pattern } => repo::glob(project, &pattern).map(|files| {
+                reads.globs.insert(pattern, files.clone());
+                Answer::Paths(files)
+            }),
+            FromEvaluator::YamlDecode { text } => yaml_decode(&text).map(Answer::Yaml),
             FromEvaluator::Done {
                 registrations,
                 ticks,
             } => {
                 tracing::debug!(ticks, "evaluated the .star files of {}", dir.display());
-                return registrations
+                let registrations = registrations
                     .into_iter()
-                    .map(|registration| registration_from(dir, registration).map_err(Stop::from))
-                    .collect();
+                    .map(|registration| registration_from(dir, registration))
+                    .collect::<Result<_>>()?;
+                return Ok(Evaluation {
+                    registrations,
+                    reads,
+                });
             }
             FromEvaluator::Failed(failure) => {
                 let mut error = ConfigError::new(ErrorCode::StarlarkError, failure.message);
@@ -135,6 +215,10 @@ fn converse(
     }
 }
 
+fn digest(text: &str) -> String {
+    hex::encode(Sha256::digest(text.as_bytes()))
+}
+
 /// The evaluator's first message: refused unless it's the same protocol and version as cigen.
 fn check_hello(hello: FromEvaluator, binary: &Path) -> Result<(), Stop> {
     let ours = env!("CARGO_PKG_VERSION");
@@ -144,24 +228,30 @@ fn check_hello(hello: FromEvaluator, binary: &Path) -> Result<(), Stop> {
     if protocol == PROTOCOL && version == ours {
         return Ok(());
     }
-    Err(Stop::Config(
-        ConfigError::new(
-            ErrorCode::StarlarkError,
-            format!(
-                "{} is cigen-starlark {version}, and this is cigen {ours}: the two ship \
-                 together, and cigen runs only its own version",
-                binary.display()
-            ),
+    let message = if version == ours {
+        format!(
+            "{} is cigen-starlark {version} speaking protocol {protocol}, and cigen {ours} speaks \
+             protocol {PROTOCOL}: the two ship together, so one of them was built from other source",
+            binary.display()
         )
-        .suggest(format!(
+    } else {
+        format!(
+            "{} is cigen-starlark {version}, and this is cigen {ours}: the two ship together, \
+             and cigen runs only its own version",
+            binary.display()
+        )
+    };
+    Err(Stop::Config(
+        ConfigError::new(ErrorCode::StarlarkError, message).suggest(format!(
             "Reinstall cigen {ours} from its release archive (install.sh installs both), or set \
              CIGEN_PLUGIN_DIR to the directory holding cigen-starlark {ours}."
         )),
     ))
 }
 
-/// The text of the `.star` file at `file` (from `dir`, `/` between parts), read through no link.
-fn star_file(dir: &Path, file: &str) -> Result<String> {
+/// `file` (from `dir`, `/` between parts) as a path under `dir`: a `.star` file, with no part
+/// that leaves it.
+fn star_path(dir: &Path, file: &str) -> Result<PathBuf> {
     if !file.ends_with(".star") {
         bail!("`{file}` isn't a `.star` file");
     }
@@ -170,6 +260,16 @@ fn star_file(dir: &Path, file: &str) -> Result<String> {
         let Component::Normal(part) = component else {
             bail!("`{file}` isn't a path inside {}", dir.display());
         };
+        path.push(part);
+    }
+    Ok(path)
+}
+
+/// The text of the `.star` file at `file`, read through no link.
+fn star_file(dir: &Path, file: &str) -> Result<String> {
+    let full = star_path(dir, file)?;
+    let mut path = dir.to_path_buf();
+    for part in full.strip_prefix(dir).unwrap_or(&full).components() {
         path.push(part);
         if path.symlink_metadata().is_ok_and(|meta| meta.is_symlink()) {
             bail!(
@@ -184,18 +284,27 @@ fn star_file(dir: &Path, file: &str) -> Result<String> {
     std::fs::read_to_string(&path).with_context(|| format!("can't read {}", path.display()))
 }
 
-/// `text` read the way cigen reads a `.yml` config file.
-fn yaml_decode(text: &str) -> Result<serde_json::Value> {
+/// `text` read the way cigen reads a `.yml` config file: the same parser and settings, so
+/// duplicate keys are refused as they are there.
+fn yaml_decode(text: &str) -> Result<serde_yaml::Value> {
     let value = crate::config::layout::parse_yaml(text, Path::new("yaml.decode"))
         .map_err(|error| anyhow::anyhow!("{}", error.message))?;
-    serde_json::to_value(&value).context("`yaml.decode`: cigen reads only string keys")
+    // The evaluator reads JSON: only string keys go.
+    serde_json::to_string(&value).context("`yaml.decode`: cigen reads only string keys")?;
+    Ok(value)
 }
 
 fn registration_from(dir: &Path, wire: super::protocol::Registration) -> Result<Registration> {
+    let file = star_path(dir, &wire.file).with_context(|| {
+        format!(
+            "it registered `{}` from outside the config",
+            wire.path.join(".")
+        )
+    })?;
     Ok(Registration {
         path: wire.path,
-        value: serde_yaml::to_value(&wire.value)?,
-        file: dir.join(wire.file),
+        value: wire.value,
+        file,
         line: wire.line,
     })
 }

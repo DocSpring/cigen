@@ -5,7 +5,7 @@
 
 mod support;
 
-use cigen::config::starlark::{Registration, evaluate_with};
+use cigen::config::starlark::{Evaluation, Registration, evaluate_with, evaluate_within};
 use cigen::config::{ConfigError, ErrorCode};
 use std::path::{Path, PathBuf};
 use support::fixture_repo::FixtureRepo;
@@ -14,8 +14,12 @@ fn binary() -> PathBuf {
     support::plugin_dir().join(cigen::plugin::starlark_binary())
 }
 
-fn evaluate(repo: &FixtureRepo) -> Result<Vec<Registration>, ConfigError> {
+fn evaluation(repo: &FixtureRepo) -> Result<Evaluation, ConfigError> {
     evaluate_with(&repo.path().join(".cigen"), &binary())
+}
+
+fn evaluate(repo: &FixtureRepo) -> Result<Vec<Registration>, ConfigError> {
+    evaluation(repo).map(|evaluation| evaluation.registrations)
 }
 
 fn failure(repo: &FixtureRepo) -> ConfigError {
@@ -90,9 +94,8 @@ def shard_job(name, retries = 2):
 #[test]
 fn a_config_without_star_files_needs_no_evaluator() {
     let repo = project();
-    let registrations =
-        evaluate_with(&repo.path().join(".cigen"), Path::new("/nonexistent")).unwrap();
-    assert!(registrations.is_empty());
+    let evaluation = evaluate_with(&repo.path().join(".cigen"), Path::new("/nonexistent")).unwrap();
+    assert_eq!(evaluation, Evaluation::default());
 }
 
 #[test]
@@ -236,11 +239,27 @@ fn a_loop_past_the_tick_budget_says_what_to_look_for() {
     let repo = project();
     repo.write(".cigen/jobs.star", "for i in range(100000000):\n    pass\n");
     let error = failure(&repo);
+    assert_eq!(error.file, Some(repo.path().join(".cigen/jobs.star")));
     assert!(
         error.suggestion.unwrap().contains("1000000 ticks"),
         "{}",
         error.message
     );
+
+    // In a helper's top level, the error is the helper's.
+    repo.write(".cigen/jobs.star", r#"load("//lib/slow.star", "x")"#)
+        .write(
+            ".cigen/lib/slow.star",
+            "x = 0\nfor i in range(100000000):\n    pass\n",
+        );
+    let error = failure(&repo);
+    assert_eq!(error.file, Some(repo.path().join(".cigen/lib/slow.star")));
+
+    // An error with a line in a helper's top level is at that line, not at the `load()`.
+    repo.write(".cigen/lib/slow.star", "x = 0\nfail(\"no shards\")\n");
+    let error = failure(&repo);
+    assert_eq!(error.file, Some(repo.path().join(".cigen/lib/slow.star")));
+    assert_eq!(error.line.map(|line| line.get()), Some(2), "{error}");
 }
 
 /// `print` goes to stderr, outside the protocol on stdout.
@@ -252,4 +271,213 @@ fn print_leaves_the_protocol_alone() {
         "print('{\"done\": {}}')\ncigen.command(\"a\", run = \"true\")\n",
     );
     assert_eq!(evaluate(&repo).unwrap().len(), 1);
+}
+
+/// The keys of the mapping `value`, in order.
+fn keys(value: &serde_yaml::Value) -> Vec<&str> {
+    value
+        .as_mapping()
+        .unwrap()
+        .keys()
+        .map(|key| key.as_str().unwrap())
+        .collect()
+}
+
+/// A dict's keys reach the config in the order they were written, as a YAML file's do, and so
+/// do `yaml.decode`'s and a call's keyword arguments.
+#[test]
+fn keys_stay_in_the_order_they_were_written() {
+    let repo = project();
+    repo.write("suite/env.yml", "ZEBRA: 1\nAPPLE: 2\nMANGO: 3\n")
+        .write(
+            ".cigen/jobs.star",
+            r#"
+cigen.job("ci", "test", steps = [{"run": "true"}], image = "node:latest",
+          env = {"Z": "1", "A": "2", "M": "3"},
+          variables = yaml.decode(repo.read("suite/env.yml")))
+"#,
+        );
+    repo.commit("star");
+    let job = &evaluate(&repo).unwrap()[0].value;
+    assert_eq!(keys(job), ["steps", "image", "env", "variables"]);
+    assert_eq!(keys(&job["env"]), ["Z", "A", "M"]);
+    assert_eq!(keys(&job["variables"]), ["ZEBRA", "APPLE", "MANGO"]);
+}
+
+/// cigen records what the config was built from: every `.star` file and every answer.
+#[test]
+fn every_read_is_recorded() {
+    let repo = project();
+    repo.write(
+        ".cigen/jobs.star",
+        r#"
+load("//lib/x.star", "x")
+cigen.command("a", run = repo.read("suite/shards.txt"),
+              found = [repo.exists("suite/none.txt")], files = repo.glob("suite/*"))
+"#,
+    )
+    .write(".cigen/lib/x.star", "x = 1\n");
+    repo.commit("star");
+    let reads = evaluation(&repo).unwrap().reads;
+    let sha = |text: &str| {
+        use sha2::Digest;
+        hex::encode(sha2::Sha256::digest(text.as_bytes()))
+    };
+    assert_eq!(
+        reads.star_files.keys().collect::<Vec<_>>(),
+        ["jobs.star", "lib/x.star"]
+    );
+    assert_eq!(reads.star_files["lib/x.star"], sha("x = 1\n"));
+    assert_eq!(reads.files["suite/shards.txt"], sha("unit\nfeature\n"));
+    assert!(!reads.exists["suite/none.txt"]);
+    assert_eq!(reads.globs["suite/*"], ["suite/shards.txt"]);
+}
+
+/// A value nested past the limit is an error at its key, well before the pipe's JSON limit.
+#[test]
+fn a_value_nested_too_deep_is_refused_at_its_key() {
+    let repo = project();
+    repo.write(
+        ".cigen/jobs.star",
+        "v = []\nfor i in range(200):\n    v = [v]\ncigen.command(\"a\", run = \"true\", deep = v)\n",
+    );
+    let error = failure(&repo);
+    assert!(
+        error.message.contains("`commands.a.deep[0][0]")
+            && error.message.contains("more than 64 deep"),
+        "{error}"
+    );
+    assert_eq!(error.file, Some(repo.path().join(".cigen/jobs.star")));
+}
+
+#[test]
+fn yaml_decode_refuses_duplicate_keys_as_config_files_do() {
+    let repo = project();
+    repo.write("suite/dup.yml", "image: a\nimage: b\n").write(
+        ".cigen/jobs.star",
+        r#"yaml.decode(repo.read("suite/dup.yml"))"#,
+    );
+    repo.commit("star");
+    let error = failure(&repo);
+    assert!(error.message.contains("image"), "{error}");
+}
+
+/// `repo.glob` refuses what `repo.read` refuses: an absolute pattern, and links.
+#[cfg(unix)]
+#[test]
+fn glob_lists_only_what_read_reads() {
+    let repo = project();
+    std::os::unix::fs::symlink("shards.txt", repo.path().join("suite/link.txt")).unwrap();
+    repo.write(
+        ".cigen/jobs.star",
+        r#"cigen.command("a", run = " ".join(repo.glob("suite/**")))"#,
+    );
+    repo.commit("star");
+    assert_eq!(
+        evaluate(&repo).unwrap()[0].value,
+        yaml("run: suite/shards.txt\n")
+    );
+
+    repo.write(".cigen/jobs.star", r#"repo.glob("/etc/*")"#);
+    let error = failure(&repo);
+    assert!(error.message.contains("is absolute"), "{error}");
+}
+
+#[cfg(unix)]
+#[test]
+fn an_entry_that_is_a_link_is_refused_as_one() {
+    let repo = project();
+    repo.write("shared/jobs.star", "");
+    std::os::unix::fs::symlink(
+        repo.path().join("shared/jobs.star"),
+        repo.path().join(".cigen/jobs.star"),
+    )
+    .unwrap();
+    let error = failure(&repo);
+    assert!(error.message.contains("entry is a link"), "{error}");
+    assert_eq!(error.file, Some(repo.path().join(".cigen/jobs.star")));
+}
+
+/// A stand-in evaluator: a shell script that says `hello` as cigen `ours` would, then runs
+/// `then`.
+#[cfg(unix)]
+fn fake(repo: &FixtureRepo, protocol: u32, then: &str) -> PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    repo.write(".cigen/jobs.star", "");
+    let fake = repo.path().join("cigen-starlark");
+    std::fs::write(
+        &fake,
+        format!(
+            "#!/bin/sh\necho '{{\"hello\":{{\"protocol\":{protocol},\"version\":\"{}\"}}}}'\n{then}\n",
+            env!("CARGO_PKG_VERSION")
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+    fake
+}
+
+#[cfg(unix)]
+#[test]
+fn another_protocol_is_refused_by_number() {
+    let repo = project();
+    let fake = fake(&repo, 99, "cat >/dev/null");
+    let error = evaluate_with(&repo.path().join(".cigen"), &fake).unwrap_err();
+    assert!(
+        error.message.contains("speaking protocol 99")
+            && error.message.contains("speaks protocol 1"),
+        "{error}"
+    );
+}
+
+/// The evaluator starts with an empty environment: cigen's may hold secrets.
+#[cfg(unix)]
+#[test]
+fn the_evaluator_gets_no_environment() {
+    let repo = project();
+    let fake = fake(
+        &repo,
+        1,
+        r#"read line
+printf '{"failed":{"message":"%s"}}\n' "$(env | cut -d= -f1 | tr '\n' ' ')""#,
+    );
+    let error = evaluate_with(&repo.path().join(".cigen"), &fake).unwrap_err();
+    assert!(
+        !error.message.contains("HOME") && !error.message.contains("CARGO"),
+        "{error}"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn an_evaluator_that_stops_answering_is_stopped() {
+    let repo = project();
+    let fake = fake(&repo, 1, "sleep 30");
+    let started = std::time::Instant::now();
+    let error = evaluate_within(
+        &repo.path().join(".cigen"),
+        &fake,
+        std::time::Duration::from_secs(1),
+    )
+    .unwrap_err();
+    assert!(started.elapsed().as_secs() < 10);
+    assert!(
+        error.message.contains("sent nothing for 1 seconds"),
+        "{error}"
+    );
+}
+
+/// What an evaluator registers comes from the config's `.star` files, never elsewhere.
+#[cfg(unix)]
+#[test]
+fn a_registration_from_outside_the_config_is_refused() {
+    let repo = project();
+    let fake = fake(
+        &repo,
+        1,
+        r#"read line
+echo '{"done":{"registrations":[{"path":["commands","a"],"value":{},"file":"../../etc/x.star","line":1}],"ticks":0}}'"#,
+    );
+    let error = evaluate_with(&repo.path().join(".cigen"), &fake).unwrap_err();
+    assert!(error.message.contains("from outside the config"), "{error}");
 }

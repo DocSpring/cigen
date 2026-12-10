@@ -24,6 +24,10 @@ pub struct Loader {
     modules: RefCell<BTreeMap<String, FrozenModule>>,
     /// The files being loaded, outermost first
     loading: RefCell<Vec<String>>,
+    /// The innermost helper whose evaluation failed, and the line, if the error has one. A load
+    /// passes a helper's error on at the `load()` line of the file that loaded it, so this is
+    /// where it really happened (the tick budget's error has no line at all).
+    failed_in: RefCell<Option<(String, Option<usize>)>>,
 }
 
 /// The [`FileLoader`] for one file, which resolves its relative loads.
@@ -46,6 +50,7 @@ impl Loader {
             globals: builtins::globals(),
             modules: RefCell::default(),
             loading: RefCell::default(),
+            failed_in: RefCell::default(),
         }
     }
 
@@ -65,6 +70,11 @@ impl Loader {
             enable_keyword_only_arguments: true,
             ..Dialect::Standard
         }
+    }
+
+    /// The helper that failed and the line, if the failure came from one (not the entry).
+    pub fn failed_in(&self) -> Option<(String, Option<usize>)> {
+        self.failed_in.borrow_mut().take()
     }
 
     pub fn parse(&self, file: &str) -> starlark::Result<AstModule> {
@@ -99,7 +109,21 @@ impl Loader {
     }
 
     fn evaluate_helper(&self, path: &str) -> starlark::Result<FrozenModule> {
+        // A helper that can't be read or parsed is the loading file's error, at its `load()`.
         let ast = self.parse(path)?;
+        self.run_helper(path, ast).inspect_err(|error| {
+            // The innermost helper that failed records itself first.
+            self.failed_in.borrow_mut().get_or_insert_with(|| {
+                let line = error
+                    .span()
+                    .filter(|span| span.filename() == path)
+                    .map(|span| span.resolve_span().begin.line + 1);
+                (path.to_string(), line)
+            });
+        })
+    }
+
+    fn run_helper(&self, path: &str, ast: AstModule) -> starlark::Result<FrozenModule> {
         Module::with_temp_heap(|module| {
             {
                 let at = At {
