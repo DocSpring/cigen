@@ -24,8 +24,9 @@ with cigen 0.3.0. What we found:
   cigen config, 10 are left to maintain; cigen writes the checkout and the rest, each pinned.
 - **The generated clients stay covered.** Every commit that changed `schema.yml` (47 commits) or a generated client (55,
   12 and 13 for TypeScript, Go and Rust) ran every web, outpost and generator job that reads it.
-- **No change to authentik's repository.** Every difference from authentik's CI is in the cigen config. The generated
-  workflow hasn't run on GitHub Actions yet; this was a replay.
+- **No change to authentik's repository, and it runs on GitHub Actions.** Every difference from authentik's CI is in the
+  cigen config. On a public fork, with cigen 0.4.0, every generated workflow passed, and a commit that changed nothing
+  skipped 46 of CI - Main's 120 jobs.
 - **About 29% fewer job-minutes.** Over 1,500 commits, cigen skipped 42.7% of job runs and job-minutes came out 29.3%
   lower, with no false skip.
 
@@ -226,6 +227,27 @@ push, so it's a large share of what's left.
 The Go outposts need the Python server's migrations for their tests, so a Python change reruns the outpost tests, and
 the outpost builds that need them. That chain costs about 0.4% of the minutes.
 
+## On GitHub Actions
+
+After the replay, we generated authentik's CI with cigen 0.4.0 on a public fork,
+[cigen-dev/authentik](https://github.com/cigen-dev/authentik/actions). That run covers more than the replay: CI - Main,
+Outpost, Web and Docs in full, with the container builds, the e2e tests and publishing passed through unchanged. One
+config of 935 code lines generates all four, in place of 1,196 in five files, and the action refs written by hand go
+from 107 to 49.
+
+- **Every workflow passed,** on push and on pull requests. The push run of CI - Main needed its failed jobs rerun twice,
+  both times for runner flakes in jobs passed through unchanged: an apt index without Ubuntu's lists, and the Selenium
+  e2e tests.
+- **A commit that changed nothing ran only what has no inputs.** On a pull request with an empty commit, CI - Main
+  skipped 46 of its 120 jobs, Outpost 8 of 10, Docs 3 of 9 and Web 3 of 5, and every workflow's `cigen_gate` passed.
+  What still ran has no inputs by design: the container builds, the e2e tests and publishing.
+- **CI - Main took 29% fewer job-minutes on that commit:** 538 against 758 for the
+  [full run](https://github.com/cigen-dev/authentik/actions/runs/48390633986), measured from each job's start and end
+  times ([run](https://github.com/cigen-dev/authentik/actions/runs/48410044734)).
+- **The required checks change name.** authentik requires four checks, `ci-core-mark` and three more. Under cigen each
+  becomes the workflow's gate, `cigen_gate_<workflow>`, so branch protection would need the new names
+  ([#577](https://github.com/DocSpring/cigen/issues/577) asks for a way to report under an existing name).
+
 ## How we checked it
 
 The first full replay had two false skips, and both were mistakes in our inputs:
@@ -246,10 +268,10 @@ them by reading. Since 0.4.0, `cigen validate`
 
 ## Limits
 
-- **It's a replay, not live CI.** `cigen replay` decides each job's run or skip from git history, assuming every run
-  passed, on the first-parent history of `main`. The generated workflow hasn't run on GitHub Actions, and authentik's
-  20-shard test jobs would lose a pass to any flaky shard, which a replay can't see. GitHub's 10 GB cache limit isn't
-  modelled either.
+- **The figures come from a replay.** `cigen replay` decides each job's run or skip from git history, assuming every run
+  passed, on the first-parent history of `main`. The fork run checks that the generated workflows pass and skip on
+  GitHub Actions, on two commits, not over a history. authentik's 20-shard test jobs would lose a pass to any flaky
+  shard, which a replay can't see. GitHub's 10 GB cache limit isn't modelled either.
 - **Image tags move.** The test jobs run Postgres by tag (`14-alpine`, `16`, `18-alpine`), and in CI a job's key covers
   the digest its tag points to, so each move of a tag reruns the jobs on it once. No registry records a tag's past
   digests, so the replay held the tags fixed, and we added the moves afterwards from
@@ -257,9 +279,9 @@ them by reading. Since 0.4.0, `cigen validate`
   in the window, touching 34 of the 1,500 commits. That takes the skips from 43.0% to 42.7%. Replay's most cautious
   mode, which runs every job on a tagged image on every commit, gives 17.8%; real CI doesn't do that, because it hashes
   the digest. The S3 stand-in's `latest` tag didn't move in the window.
-- **We left out the jobs that need authentik's secrets:** the container image builds and the tests that use those images
-  (`test-e2e`, `test-e2e-web`, `test-container`), publishing, the pull-request comment, the docs container, the API docs
-  deploy and the Codecov uploads.
+- **The replay left out the jobs that need authentik's secrets:** the container image builds and the tests that use
+  those images (`test-e2e`, `test-e2e-web`, `test-container`), publishing, the pull-request comment, the docs container,
+  the API docs deploy and the Codecov uploads.
 - **The config differs from authentik's CI in five places,** all in `cigen.yml`. Three were workarounds for cigen 0.3.0,
   and 0.4.0 fixes them; the replay used the 0.3.0 config.
   - A test database password without URL-unsafe characters, because the 0.3.0 services module refused one. 0.4.0
@@ -293,3 +315,5 @@ existing workflow to a cigen config.
   tag, and the jobs that need them, at the first commit after it.
 - **Correctness:** every skip was checked against the commit's changed files and what the job reads, and every commit
   that changed the schema or a generated client was checked for the jobs that read it.
+- **The fork run:** cigen 0.4.0 on cigen-dev/authentik, 10 December 2026; job-minutes from each job's start and end
+  times, not billing.
