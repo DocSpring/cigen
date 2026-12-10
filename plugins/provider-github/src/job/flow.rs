@@ -4,7 +4,7 @@ use crate::context::Context;
 use crate::planner::Planning;
 use crate::runs_on::RunsOn;
 use crate::scripts::StepScripts;
-use crate::skip::{Matrix, SkipFlow, build_skip_flow};
+use crate::skip::{FlowFlags, Matrix, SkipFlow, build_skip_flow};
 use cigen::planning::condition::{configured_condition, decides_itself};
 use cigen::plugin::protocol::JobDefinition;
 
@@ -32,11 +32,15 @@ impl Flow<'_> {
             &job.modules_digest,
             self.matrix,
             self.runs_on,
-            // An entry hashes with the plan's action commits: it checks them before recording.
-            self.planned_matrix
-                && self
-                    .planning
-                    .is_some_and(|planning| planning.resolves_action_refs(job)),
+            FlowFlags {
+                // An entry hashes with the plan's action commits: it checks them before recording.
+                checked: self.planned_matrix
+                    && self
+                        .planning
+                        .is_some_and(|planning| planning.resolves_action_refs(job)),
+                // Its command inputs with `name:` reach its steps through `$GITHUB_ENV`.
+                export_env: job.command_env,
+            },
         );
         if configured_condition(job)?.is_some_and(|own| decides_itself(&own)) {
             let behind_one = crate::artifacts::needs_of(job, self.jobs)

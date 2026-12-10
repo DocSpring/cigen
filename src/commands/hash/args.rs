@@ -78,6 +78,13 @@ pub struct HashArgs {
     #[arg(long = "rust-channels", requires = "job")]
     pub rust_channels: Option<String>,
 
+    /// Give the job's later steps each of its command inputs with `name:` as that environment
+    /// variable, holding the output its hash covers less one trailing newline (empty when the
+    /// command failed): `github` appends them to `$GITHUB_ENV`, `bash` exports them in
+    /// `$BASH_ENV` (CircleCI)
+    #[arg(long = "export-env", value_enum, requires = "job")]
+    pub export_env: Option<super::export_env::ExportEnv>,
+
     /// Write the checksum each of the job's own Rust channels resolved to here, as JSON, for
     /// `cigen check-toolchains` to compare with the toolchains the job installs
     #[arg(long = "toolchains", value_name = "FILE", requires = "job")]
