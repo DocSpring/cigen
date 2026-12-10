@@ -29,6 +29,21 @@ use std::collections::BTreeMap;
 /// this, then the job's id.
 pub const STAND_IN_PREFIX: &str = "cigen_skipped_";
 
+/// The keys of a job's rendered GitHub job that its stand-in takes too: where and how it runs,
+/// with what, and GitHub's own matrix (`strategy`), so a stand-in that reads `matrix` runs once
+/// for each of the job's instances. The job's `if` holds for the stand-in as well (#585).
+pub const STAND_IN_JOB_KEYS: &[&str] = &[
+    "strategy",
+    "runs-on",
+    "container",
+    "env",
+    "environment",
+    "permissions",
+    "defaults",
+    "timeout-minutes",
+    "continue-on-error",
+];
+
 /// Job `id`'s pass key, `cigen/<scheme>/<generation>/<job>/<hash>`, where the planner looks
 /// its pass up and records it. The hash covers the job's runner, so the key needs no OS part. A
 /// job that runs GitHub's own matrix records one pass for all its entries under its unit hash,

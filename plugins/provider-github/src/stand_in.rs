@@ -16,20 +16,9 @@ use crate::planner::PLAN_JOB;
 use crate::setup::build_checkout_step;
 use crate::user_steps::render_steps;
 use anyhow::{Context as _, Result};
+use cigen::planning::condition::configured_condition;
 use cigen::plugin::protocol::JobDefinition;
 use serde_yaml::{Mapping, Value};
-
-/// The keys of the rendered job the stand-in job keeps: where and how it runs, with what.
-const KEPT: &[&str] = &[
-    "runs-on",
-    "container",
-    "env",
-    "environment",
-    "permissions",
-    "defaults",
-    "timeout-minutes",
-    "continue-on-error",
-];
 
 pub(crate) fn name(job_id: &str) -> String {
     format!("{}{job_id}", cigen::planning::STAND_IN_PREFIX)
@@ -63,14 +52,18 @@ pub(crate) fn planned_job(
         "needs".into(),
         Value::Sequence(vec![Value::String(PLAN_JOB.into())]),
     );
+    // The job's own `if` holds for its stand-in too: a deploy that runs only on a push has a
+    // stand-in that runs only on a push, never on a pull request with the job's secrets.
+    let skipped = format!("needs.{PLAN_JOB}.outputs.plan_{} == 'skip'", job.id);
+    let condition = match configured_condition(job)? {
+        Some(own) => format!("{skipped} && ({own})"),
+        None => skipped,
+    };
     stand_in.insert(
         "if".into(),
-        Value::String(format!(
-            "${{{{ needs.{PLAN_JOB}.outputs.plan_{} == 'skip' }}}}",
-            job.id
-        )),
+        Value::String(format!("${{{{ {condition} }}}}")),
     );
-    for key in KEPT {
+    for key in cigen::planning::STAND_IN_JOB_KEYS {
         if let Some(value) = rendered.get(*key) {
             stand_in.insert((*key).into(), value.clone());
         }

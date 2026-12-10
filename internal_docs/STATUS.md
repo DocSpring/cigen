@@ -358,18 +358,22 @@ What the code does today, checked against the code in December 2026. Where cigen
 - **Stand-ins** (`when_skipped:`, `src/schema/when_skipped.rs`, #545, GitHub only): steps that run in a job's place
   when it skips, with `checkout: true` to check out first (off by default). Under the planner the provider adds
   `cigen_skipped_<job>` (`plugins/provider-github/src/stand_in.rs`) beside each planned job that has one: it needs only
-  `cigen_plan`, runs when `plan_<job> == 'skip'`, and copies the rendered job's `runs-on`, `container`, `env`,
-  `environment`, `permissions`, `defaults`, `timeout-minutes` and `continue-on-error`, not its services, outputs,
-  matrix or concurrency. The gate needs it and judges it under the rule `stand_in` (`src/gate.rs`): a skip is explained
-  only when its job's plan isn't `skip`, so a failed stand-in, or one that skipped with its job, fails the gate. It has
-  no hash, records no pass and saves no cache; its steps are left out of the job's hash (`hasher/job_json.rs`). A job
-  that checks its own pass (`skip: in_job`, or a Windows job under the planner) runs the steps itself, after its own,
-  under its skip step's condition; one with no skip flow there is a generate error. The planner takes `--stand-in
-<job>` and names the stand-in in its summary; `cigen explain` names the job that runs the steps (`stand_in` in
-  `--format json`; it says `cigen_skipped_<job>` for a Windows job under the planner too, where the job runs them).
-  `cigen validate` refuses it (`invalid_when_skipped`, `src/config/when_skipped.rs`) on a job with no `inputs` or with
-  `always_run`, with no steps, with steps whose text holds `needs.`, `needs[` or `toJSON(needs)` or
-  `actions/download-artifact`, and in a config that generates for CircleCI, which has none yet (#573).
+  `cigen_plan`, runs when `plan_<job> == 'skip'` and the job's own `if` holds, and copies the rendered job's keys in
+  `cigen::planning::STAND_IN_JOB_KEYS` (`strategy`, `runs-on`, `container`, `env`, `environment`, `permissions`,
+  `defaults`, `timeout-minutes`, `continue-on-error`), not its services, outputs or concurrency. The gate needs it and
+  judges it under the rule `stand_in` (`src/gate.rs`): a skip is explained only when its job's plan isn't `skip`, so a
+  failed stand-in, or one that skipped with its job, fails the gate; a stand-in whose job has an `if` the gate judges
+  under `if` is judged under `if` too, since that `if` may skip it. It has no hash, records no pass and saves no
+  cache; its steps are left out of the job's hash (`hasher/job_json.rs`). A job that checks its own pass (`skip:
+in_job`, or any job the planner leaves out) runs the steps itself, after its own, under its skip step's condition;
+  one with no skip flow there is a generate error. The planner takes `--stand-in <job>` and names the stand-in in its
+  summary; `cigen explain` names the job that runs the steps (`stand_in` in `--format json`), deciding as the
+  generator does (`workflow_planning`). `cigen validate` refuses it (`invalid_when_skipped`,
+  `src/config/when_skipped/`) on a job with no `inputs` or with `always_run`, with no steps, and when the expressions in
+  its steps, the commands they call or the job keys it takes (and the job's `if`) read `needs` or a step it doesn't
+  set, or its steps download artifacts (`download-artifact`, `gh run download`) or use a local action, all lowercased;
+  and in a config that generates for CircleCI, which has none yet (#573). The step checks (`always_run` on a step,
+  `vouch`, reserved artifact names) cover its steps too.
 - **Order-only needs** (`after:`, `src/schema/job.rs`): jobs that must succeed first and give the job nothing it uses.
   Loading adds them to `needs` (`src/config/lower.rs` `merge_after`), so generation, the hash, the skip flow and every
   generated condition treat them as needs; validation refuses an id in both lists (`needs_and_after`), the job itself

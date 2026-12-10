@@ -193,3 +193,35 @@ fn explain_names_the_stand_in() {
         assert!(text_out.contains(text), "{text_out}");
     }
 }
+
+/// A job the planner leaves to check its own pass, for any reason (here a runner it can't
+/// resolve), runs its stand-in's steps itself, and explain says so, as the generator does (#585).
+#[test]
+fn explain_follows_the_planner_for_a_job_it_leaves_out() {
+    let repo = FixtureRepo::new();
+    repo.write(
+        "cigen.yml",
+        &config(
+            "",
+            &format!(
+                "{INPUTS}        github:\n          runs-on: \"${{{{ fromJSON('[\\\"self-hosted\\\"]') }}}}\"\n{STAND_IN}"
+            ),
+        ),
+    );
+    let output = support::cigen()
+        .current_dir(repo.path())
+        .args(["explain", "lint", "--format", "json"])
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let json: Json = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(json["stand_in"], "lint", "{json}");
+    let generated = support::cigen()
+        .current_dir(repo.path())
+        .args(["generate"])
+        .output()
+        .unwrap();
+    assert!(generated.status.success(), "{generated:?}");
+    let workflow = std::fs::read_to_string(repo.path().join(".github/workflows/ci.yml")).unwrap();
+    assert!(!workflow.contains("cigen_skipped_lint:"), "{workflow}");
+}

@@ -206,7 +206,10 @@ fn check_step(planning: &Planning, installs: &[String]) -> Result<Mapping> {
         );
         script.push_str(&format!(
             " \\\n  --job {}",
-            shell_quote(&format!("{stand_in}={}", cigen::gate::SkipRule::StandIn))
+            shell_quote(&format!(
+                "{stand_in}={}",
+                stand_in_rule(rules[job.id.as_str()].rule)
+            ))
         ));
     }
     script.push('\n');
@@ -216,6 +219,16 @@ fn check_step(planning: &Planning, installs: &[String]) -> Result<Mapping> {
     check.insert("env".into(), Value::Mapping(env));
     check.insert("run".into(), Value::String(script));
     Ok(check)
+}
+
+/// A stand-in's rule: its job's own `if` holds for it too, so when that `if` may be false, any
+/// skip is explained (`if`); otherwise only one where the plan didn't skip its job (`stand_in`).
+fn stand_in_rule(job_rule: cigen::gate::SkipRule) -> cigen::gate::SkipRule {
+    if job_rule == cigen::gate::SkipRule::If {
+        cigen::gate::SkipRule::If
+    } else {
+        cigen::gate::SkipRule::StandIn
+    }
 }
 
 #[path = "gate_records.rs"]

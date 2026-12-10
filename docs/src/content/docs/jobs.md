@@ -431,24 +431,32 @@ workflows:
 ```
 
 Under the [planner](/docs/skipping/#the-planner), the steps run in a job of their own, `cigen_skipped_test`, which
-waits only for `cigen_plan` and runs exactly when the plan skips `test`, on `main` after a merge queue too. It runs on
-the job's runner and container, with its `env`, `environment`, `permissions`, `defaults`, `timeout-minutes` and
-`continue-on-error`, but not its services, outputs or matrix. With `checkout: true` it checks the repository out
-first; by default it has no checkout, as most stand-ins only post a status. The gate needs it: a stand-in that fails
-fails the gate, and so does one that skipped while the plan skipped its job. It never records a pass and saves
-nothing, and its steps aren't in the job's hash, so changing them doesn't run the job.
+waits only for `cigen_plan` and runs exactly when the plan skips `test`, on `main` after a merge queue too. The job's
+own `if` holds for it as well: a job that runs only on a push has a stand-in that runs only on a push. It runs on the
+job's runner and container, with its `env`, `environment`, `permissions`, `defaults`, `timeout-minutes`,
+`continue-on-error` and GitHub's own matrix (`strategy`, so a stand-in that reads `matrix` runs once for each
+instance), but not its services or outputs. With `checkout: true` it checks the repository out first; by default it
+has no checkout, as most stand-ins only post a status. The gate needs it: a stand-in that fails fails the gate, unless
+the job sets `continue-on-error`, which the stand-in takes too, and a stand-in that skipped while the plan skipped its
+job fails the gate unless the job's own `if` was false. It never records a pass and saves nothing, and its steps
+aren't in the job's hash, so changing them doesn't run the job.
 
-Under `skip: in_job`, and for a job the planner leaves to check its own pass (a Windows job), the steps run in the job
-itself, after its own steps, only when it skipped on a pass.
+Under `skip: in_job`, and for any job the planner leaves to check its own pass (a Windows job, or one whose runner is
+an expression cigen can't resolve; `cigen plan` says why), the steps run in the job itself, after its own steps, only
+when it skipped on a pass.
 
 **The stand-in has the job's secrets.** It runs with the job's environment and secrets on every commit where the job
 skips, pull requests included, so it needs the same care as the job: whatever the job could do with them, its
 stand-in can.
 
 `cigen validate` refuses a stand-in (`invalid_when_skipped`) on a job that never skips (one with no `inputs`, or with
-`always_run`), one with no steps, one whose steps read the `needs` context or download artifacts (the job didn't run,
-and the stand-in waits for no job but the planner), and any in a config that generates for CircleCI, which has no
-stand-in yet. `cigen explain <job>` names the job that runs the stand-in, and the planner's summary names it beside
+`always_run`), one with no steps, and one that reads the `needs` context, reads a step of the job's own
+(`steps.<id>` that no stand-in step sets), downloads artifacts (`actions/download-artifact` or `gh run download`) or
+uses a local action, whose steps cigen can't check (the job didn't run, and the stand-in waits for no job but the
+planner). It checks the stand-in's steps, the commands they call, and the job keys the stand-in takes (`env`, `if`,
+`runs-on` and the rest), in any case, so `${{ NEEDS.build.result }}` is refused too. It refuses any stand-in in a
+config that generates for CircleCI, which has no stand-in yet, and holds the stand-in's steps to the same step checks
+as the job's own (no `always_run` on a step, no artifact named as cigen's own). `cigen explain <job>` names the job that runs the stand-in, and the planner's summary names it beside
 each job the plan skips.
 
 ## Templates
