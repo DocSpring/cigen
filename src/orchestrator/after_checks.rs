@@ -23,7 +23,8 @@ pub use restores::restored_needs;
 use scan::{CacheUse, Uses};
 
 /// Refuses every `after` edge in the expanded `config` (one job per instance, modules expanded
-/// for `provider`) across which the dependent consumes something.
+/// for `provider`) across which the dependent consumes something, and on GitHub Actions a
+/// `gate_name` a job may report a check under (`config::gate_name::collisions`).
 pub fn check(config: &CigenConfig, provider: &str) -> Result<()> {
     let mut errors = BTreeMap::new();
     for (dependent_id, dependent) in &config.jobs {
@@ -69,6 +70,12 @@ pub fn check(config: &CigenConfig, provider: &str) -> Result<()> {
                     ));
                 errors.entry(message).or_insert(error);
             }
+        }
+    }
+    // A gate name another check could report under, by the ids jobs are generated as (#577).
+    if provider == "github" {
+        for error in crate::config::gate_name::collisions(config) {
+            errors.entry(error.to_string()).or_insert(error);
         }
     }
     if errors.is_empty() {

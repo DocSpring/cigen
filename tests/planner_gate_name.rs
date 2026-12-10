@@ -1,5 +1,5 @@
 //! `planner: { gate_name }` (#577): the gate reports its check under a name the workflow gives,
-//! so a project that already requires a check by name keeps it, and branch protection needs no
+//! so a project that already requires a check by name can point that rule at the gate, and branch protection needs no
 //! change. And `planner:` resolves key by key: a workflow's own block sets only the keys it
 //! names, and the rest come from the top level.
 
@@ -35,7 +35,7 @@ fn steps_text(workflow: &Value, job: &str) -> String {
 }
 
 #[test]
-fn the_gate_reports_under_its_gate_name_and_keeps_its_id() {
+fn the_gate_reports_under_its_gate_name_and_its_id_stays() {
     let (workflow, text) = generated(&config(
         "",
         "    planner:\n      gate_name: ci-required\n",
@@ -174,11 +174,11 @@ fn a_gate_name_that_cant_name_one_gates_check_is_refused() {
     refused(
         &with_job,
         "workflows.ci.planner.gate_name",
-        "job `ci-required` reports its check",
+        "job `ci-required` can report a check under too",
     );
     refused(
         &config("", named, "        github: { name: ci-required }\n", ""),
         "workflows.ci.planner.gate_name",
-        "job `test` reports its check",
+        "job `test` can report a check under too",
     );
 }

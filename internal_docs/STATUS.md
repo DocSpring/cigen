@@ -134,7 +134,8 @@ What the code does today, checked against the code in December 2026. Where cigen
   `cigen_passed` step (`if: success()`); an unplanned job that needs a planned one, directly or not, gets the same
   condition without the plan (GitHub's implicit `success()` covers every ancestor, so a failed planner would skip it);
   and `cigen_gate` (on the planner's runner, `if: always()`, needing every job and `cigen_plan`; its job `name:` is the
-  workflow's `planner: { gate_name }` when set, checked in `src/config/gate_name.rs`, so a project's existing required
+  workflow's `planner: { gate_name }` when set, checked in `src/config/gate_name/` against every check name a job of any workflow is generated with, case ignored,
+  `collisions.rs` from `orchestrator::after_checks::check`, with `cigen_` reserved, so a project's existing required
   check can name it; a workflow's `planner:` resolves key by key over the top level's) runs
   `cigen gate-check` (`src/commands/gate_check.rs`), which fails on any job that failed or was cancelled
   (a cancel turns jobs that hadn't started into `cancelled`, as observed on GitHub) or skipped against its skip rule

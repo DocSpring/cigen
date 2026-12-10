@@ -18,20 +18,52 @@ pub struct PlannerConfig {
     /// label (`ubuntu-24.04-arm`, a larger or third-party runner's) or a list of labels a
     /// self-hosted runner must all have (`[self-hosted, linux]`). A Linux runner; the default is
     /// `ubuntu-latest`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "not_null"
+    )]
+    #[schemars(with = "RunnerLabels", extend("default" = DEFAULT_PLANNER_RUNNER))]
     pub runs_on: Option<RunnerLabels>,
     /// How the planner checks the repository out: `full` (the default), or `sparse`, only the
     /// config's folder, `.cigen/` and `.github/cigen/` with the root's files, as a blobless partial
     /// clone. cigen then reads every other file it hashes from git, fetching its blob, so the
     /// hashes are a full checkout's. Worth it for a repository whose full checkout takes longer
     /// than a few seconds: each fetch costs a round trip.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "not_null"
+    )]
+    #[schemars(with = "PlannerCheckout", extend("default" = "full"))]
     pub checkout: Option<PlannerCheckout>,
     /// On a workflow only: the name the gate reports its check under (GitHub's job `name:`), such
     /// as the name of the required check the gate replaces, so branch protection needs no change.
     /// The job's id stays `cigen_gate` (`cigen_gate_<workflow>` beside other planned workflows).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "not_null"
+    )]
+    #[schemars(with = "String")]
     pub gate_name: Option<String>,
+}
+
+/// A key that's present has a value: `runs_on:` with nothing after it is a mistake, not the
+/// default (leave the key out for that).
+fn not_null<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    // serde_yaml reads `null` into a string as the text "null", so read the value as optional
+    // and refuse the missing one.
+    match Option::<T>::deserialize(deserializer)? {
+        Some(value) => Ok(Some(value)),
+        None => Err(serde::de::Error::custom(
+            "needs a value: leave the key out for the default",
+        )),
+    }
 }
 
 impl Default for RunnerLabels {
@@ -150,6 +182,14 @@ mod tests {
         assert_eq!(sparse.checkout, Some(PlannerCheckout::Sparse));
         assert_eq!(sparse.runs_on, None);
         assert!(parse("checkout: shallow").is_err());
+        for null in [
+            "runs_on: null",
+            "runs_on:",
+            "checkout: ~",
+            "gate_name: null",
+        ] {
+            assert!(parse(null).is_err(), "{null}");
+        }
         assert_eq!(
             parse("gate_name: ci-required")
                 .unwrap()

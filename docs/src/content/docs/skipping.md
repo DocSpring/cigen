@@ -260,7 +260,9 @@ checks, as cigen's docs deploy does, should wait for `cigen_gate` too. With more
 `skip: planner`, each gate is named `cigen_gate_<workflow>` (`cigen_gate_ci`), so each workflow has its own check;
 adding a second planned workflow renames the first one's gate, so update the required checks with it.
 
-**Keeping a required check's name** (unreleased, on main). Branch protection and rulesets require a check by its name.
+#### A required check's name
+
+(unreleased, on main) Branch protection and rulesets require a check by its name.
 A project that already requires one, such as a job that `needs` the others and checks their results, would otherwise
 have to change its required checks at the moment the new workflow merges. Give the workflow's gate that name instead,
 and drop the old job:
@@ -281,9 +283,13 @@ workflows:
 ```
 
 The gate's job is still `cigen_gate` (or `cigen_gate_<workflow>`), and it reports its check as `ci-required`, GitHub's
-job `name:`, so a renamed gate (above) leaves the check's name as it was. `cigen validate` refuses a `gate_name`
-(`invalid_gate_name`) at the top level, one that's an expression, one two workflows share, and one another job of the
-workflow reports under (by its id or its `name:`): any of those could pass the required check in the gate's place.
+job `name:`, so a renamed gate (above) leaves the check's name as it was. A required check matches by name in every
+workflow of the repository, ignoring case, so `cigen validate` refuses (`invalid_gate_name`) a `gate_name` at the top
+level, an expression, one with spaces at either end or a line break, one that starts with `cigen_` (the jobs cigen
+adds, such as another workflow's `cigen_gate_<workflow>`), one two workflows share, and one any job of any workflow
+can report a check under: its generated id (a staged job's `lint` or `check_lint`, each instance of a `matrix:`), its
+`name:` (a `${{ }}` in it matches anything), its GitHub matrix's checks (`<name> (…)`) or its `when_skipped`
+stand-in's (`<name> (skipped)`). Any of those could pass the required check in the gate's place.
 
 The gate records the passes, not each job, because the Actions cache files an entry under a version that includes its
 compression method: zstd when the runner has it, gzip when it doesn't. A marker a job saved from a container without

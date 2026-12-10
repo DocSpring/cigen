@@ -50,7 +50,7 @@ pub fn check(config: &CigenConfig) -> Vec<ConfigError> {
             errors.push(
                 ConfigError::new(ErrorCode::UnusedPlanner, "no workflow uses the top-level `planner:`")
                     .at(&["planner"])
-                    .suggest("Only GitHub Actions workflows with `skip: planner` and no `planner:` of their own use it: set `skip: planner` on a workflow, or remove `planner:`."),
+                    .suggest("Only GitHub Actions workflows with `skip: planner` use it, for each key their own `planner:` leaves out: set `skip: planner` on a workflow, or remove the top-level `planner:` (or the keys every workflow sets itself)."),
             );
         }
     }

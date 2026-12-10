@@ -2,8 +2,12 @@
 
 - A workflow's `planner: { gate_name }` names the check its gate reports under (GitHub's job `name:`), such as the
   required check it replaces, so branch protection needs no change when a project adopts `skip: planner`. The job's id
-  stays `cigen_gate`. `cigen validate` refuses one at the top level, an expression, one two workflows share, and one
-  another job of the workflow reports under (`invalid_gate_name`).
+  stays `cigen_gate`. A required check matches by name in every workflow, ignoring case, so `cigen validate` refuses
+  (`invalid_gate_name`) one at the top level, an expression, one with spaces at an end or a control character, one
+  starting with `cigen_`, one two workflows share, and one any job of any workflow can report a check under: its
+  generated id, its `name:` (`${{ }}` matching anything), its GitHub matrix's `<name> (…)` checks or its stand-in's
+  `<name> (skipped)`.
+- A `planner:` key with no value (`runs_on:`, `checkout: null`) is refused rather than read as the default.
 
 ### Upgrading
 
