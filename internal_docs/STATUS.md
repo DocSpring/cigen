@@ -1741,6 +1741,11 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
   uploads nothing, which needs the planned producer: it records and the same commit skips all three (under #278 it
   never recorded, and the next push failed its download), and a change to the downloader alone runs the producer too
   (`decide::running` closes the plan through the left-out job), so the download finds its artifact.
+- `tests/planned_matrix_producer.rs` (#608): a planned build job that runs GitHub's own matrix and uploads an
+  artifact, and a planned job that downloads it: a commit that changes only the downloader's inputs runs both, and
+  every entry of the build runs its steps rather than skipping on its pass (`job::flow::no_downloader_runs` sets the
+  entries' lookup `if` to each downloader's plan being `skip`), so the download finds its artifact; a commit neither
+  reads skips both.
 - `tests/planner_in_job_producer.rs` (issue #273): a planned downloader whose producer checks its own pass in the job
   (`skip: in_job`) never records, with the Actions cache and the pass store: when only its input changes, the producer
   skips its steps and uploads nothing, the downloader's `continue-on-error` download lets it pass on nothing, and the
