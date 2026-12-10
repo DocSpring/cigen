@@ -23,6 +23,7 @@ mod lex;
 mod nested;
 mod path_var;
 mod patterns;
+mod piped;
 mod programs;
 mod proven;
 mod refusals;

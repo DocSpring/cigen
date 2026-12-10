@@ -471,8 +471,9 @@ file an inline `python -c` or `awk` program opens), list it.
   program into a script file the step names.
 - A checksum check reads the files its checklist names, which cigen doesn't hash, so one from a file
   (`sha256sum -c vendor/SHA256SUMS`, `-c < vendor/SHA256SUMS`, `{ sha256sum -c; } < vendor/SHA256SUMS`), through a
-  wrapper or not, makes the job always run (unreleased, on main). Write the sums into the step for files it downloads
-  and pipe them in, or vouch for the step.
+  wrapper, `!` or not, in any spelling (`--ch`, `cksum -a sha256 -c`), makes the job always run (unreleased, on main).
+  Write the sums into the step for files it downloads and pipe them in, or vouch for the step. Other checkers
+  (`rhash -c`, `sha3sum -c`, `gpg --verify` of a detached signature) still leave the job skipping (#637).
 - A committed symbolic link named like a log (`ci.log` pointing at `Makefile`) lets a step write through it to a file
   a program reads, and cigen takes the write for a log.
 - A job whose steps may change directory in a way cigen can't follow exactly always runs, and `cigen generate` warns

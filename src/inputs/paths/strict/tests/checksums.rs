@@ -17,6 +17,16 @@ fn a_checklist_from_a_file_refuses() {
         "sha256sum -c -- -SUMS",
         "sha256sum -c",
         "if sha256sum -c vendor/SHA256SUMS; then echo ok; fi",
+        // #633's review: `!` hands the check no pipe; GNU long-option prefixes; coreutils 9's cksum.
+        "if ! sha256sum -c; then exit 1; fi < vendor/SHA256SUMS",
+        "{ ! sha256sum -c; } < vendor/SHA256SUMS",
+        "! sha256sum -c vendor/SHA256SUMS",
+        "sha256sum --ch vendor/SHA256SUMS",
+        "sha256sum --c vendor/SHA256SUMS",
+        "sha256sum --check vendor/SHA256SUMS",
+        "cksum -c vendor/SHA256SUMS",
+        "cksum -a sha256 --check vendor/SHA256SUMS",
+        "cksum --algorithm=sha256 -c < vendor/SHA256SUMS",
     ] {
         let why = refused(step);
         assert!(
@@ -34,6 +44,20 @@ fn computing_a_sum_still_reads() {
         "sha256sum vendor/tool.bin > /tmp/sum.txt",
         "md5sum -b x",
     ] {
+        assert_eq!(refused(step), None, "{step}");
+    }
+}
+
+#[test]
+fn a_piped_checklist_in_other_spellings_still_reads() {
+    for step in [
+        "echo \"abc  /tmp/t\" | sha256sum --ch",
+        "echo \"abc  /tmp/t\" | cksum -a sha256 -c",
+        "echo \"abc  /tmp/t\" | cksum --al sha256 --check",
+    ] {
+        assert_eq!(refused(step), None, "{step}");
+    }
+    for step in ["cksum vendor/tool.bin", "cksum -a sha256 vendor/tool.bin"] {
         assert_eq!(refused(step), None, "{step}");
     }
 }

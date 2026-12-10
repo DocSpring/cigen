@@ -19,7 +19,14 @@ pub(super) const CHECKSUMS: &[&str] = &[
     "md5sum",
     "b2sum",
     "shasum",
+    "cksum",
 ];
+
+/// Whether `text` is `long` or a prefix of it GNU takes for it (`--ch` for `--check`): any
+/// prefix past `--`, read widely, since a wider match only refuses more.
+fn long(text: &str, long: &str) -> bool {
+    text.len() > 2 && text.starts_with("--") && long.starts_with(text)
+}
 
 /// Refuses `name` with `args` and `redirects`, run itself or through a wrapper, when it checks a
 /// checklist cigen can't follow: any check but one after a pipe that reads only the pipe.
@@ -44,7 +51,7 @@ pub(super) fn check(
 pub(super) fn checks(args: &[Word]) -> bool {
     args.iter().any(|word| {
         let text = word.text.as_str();
-        text == "--check"
+        long(text, "--check")
             || (text.starts_with('-') && !text.starts_with("--") && text.contains('c'))
     })
 }
@@ -57,7 +64,7 @@ pub(super) fn stdin_only(args: &[Word]) -> bool {
     while let Some(text) = words.next() {
         if !ended && text == "--" {
             ended = true;
-        } else if !ended && matches!(text, "-a" | "--algorithm") {
+        } else if !ended && (text == "-a" || long(text, "--algorithm")) {
             words.next();
         } else if text != "-" && (ended || !text.starts_with('-')) {
             return false;
