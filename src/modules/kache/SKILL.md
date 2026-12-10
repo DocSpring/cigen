@@ -34,6 +34,9 @@ jobs:
 - On GitHub, a remote value can be exactly `${{ vars.NAME }}` or `${{ secrets.NAME }}`, nothing longer. Secrets under
   other names go in `remote.access_key_secret` and `remote.secret_key_secret`; `manifest_key` (only with `remote`)
   sets kache-action's `manifest-key`, one per kind of build. CircleCI refuses all of these.
+- Write keys named differently from the read keys: set both `remote.write_access_key_secret` and
+  `remote.write_secret_key_secret`. Those secrets go **only** in the write environment, never in repository secrets,
+  or every ref can write. CircleCI refuses them too.
 
 Parameters: `version`, `save_branch`, `remote`, `write_environment`, `manifest_key`. An unknown parameter is an error
 that names the closest one.

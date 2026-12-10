@@ -28,6 +28,7 @@ mod step_parse;
 mod template;
 mod triggers;
 mod vendor_labels;
+mod when_skipped;
 mod workflow;
 
 pub use act::ActConfig;
@@ -38,7 +39,7 @@ pub use flags::{FlagConfig, FlagEffect};
 pub use github_job::is_reusable_caller;
 pub use github_matrix::matrix_entries;
 pub use github_runner::is_container_image;
-pub use inputs::{Excluding, GroupGlob, InputList};
+pub use inputs::{CommandInput, Excluding, GroupGlob, InputList};
 pub use install::CigenInstall;
 pub use job::{Job, JobMatrix, MatrixScalar};
 pub use module_use::ModuleUse;
@@ -55,6 +56,7 @@ pub use step::{
 };
 pub use template::{JobTemplate, Replaced, TemplateOrigin, added_by};
 pub use triggers::{PullRequests, Schedule, Triggers};
+pub use when_skipped::WhenSkipped;
 pub use workflow::{
     SkipMode, StageDefinition, WorkflowCondition, WorkflowConditionKind, WorkflowConfig,
 };

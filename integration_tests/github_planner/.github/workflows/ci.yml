@@ -151,6 +151,14 @@ jobs:
     - name: Plan the jobs
       id: decide
       env:
+        CIGEN_QUEUE_RUN: ${{ steps.cigen_queue.outputs.run_id }}
+        CIGEN_PLANNED_0: ${{ steps.lookup_build.outputs.cache-hit }}
+        CIGEN_PLANNED_1: ${{ steps.lookup_package.outputs.cache-hit }}
+        CIGEN_PLANNED_2: ${{ steps.lookup_platforms.outputs.cache-hit }}
+        CIGEN_PLANNED_3: ${{ steps.lookup_test.outputs.cache-hit }}
+        CIGEN_PLANNED_4: ${{ steps.lookup_toolchains-beta.outputs.cache-hit }}
+        CIGEN_PLANNED_5: ${{ steps.lookup_toolchains-stable.outputs.cache-hit }}
+        CIGEN_PLANNED_6: ${{ steps.lookup_web.outputs.cache-hit }}
         CIGEN_RUN_ATTEMPT: ${{ github.run_attempt }}
         CIGEN_FORCE: ${{ github.event.inputs.cigen_force }}
         CIGEN_EVENT: ${{ github.event_name }}
@@ -160,23 +168,23 @@ jobs:
           --run-attempt "$CIGEN_RUN_ATTEMPT" \
           --force "$CIGEN_FORCE" \
           --event "$CIGEN_EVENT" \
-          --queue-passes "${{ runner.temp }}/cigen-queue/passes" \
-          --queue-run "${{ steps.cigen_queue.outputs.run_id }}" \
+          --queue-passes "$RUNNER_TEMP/cigen-queue/passes" \
+          --queue-run "$CIGEN_QUEUE_RUN" \
           --github-job build \
-          --hit "build=${{ steps.lookup_build.outputs.cache-hit }}" \
+          --hit "build=$CIGEN_PLANNED_0" \
           --github-job package \
-          --hit "package=${{ steps.lookup_package.outputs.cache-hit }}" \
+          --hit "package=$CIGEN_PLANNED_1" \
           --github-job platforms \
-          --hit "platforms=${{ steps.lookup_platforms.outputs.cache-hit }}" \
+          --hit "platforms=$CIGEN_PLANNED_2" \
           --github-job test \
-          --hit "test=${{ steps.lookup_test.outputs.cache-hit }}" \
+          --hit "test=$CIGEN_PLANNED_3" \
           --github-job toolchains-beta \
-          --hit "toolchains-beta=${{ steps.lookup_toolchains-beta.outputs.cache-hit }}" \
+          --hit "toolchains-beta=$CIGEN_PLANNED_4" \
           --github-job toolchains-stable \
-          --hit "toolchains-stable=${{ steps.lookup_toolchains-stable.outputs.cache-hit }}" \
+          --hit "toolchains-stable=$CIGEN_PLANNED_5" \
           --github-job web \
-          --hit "web=${{ steps.lookup_web.outputs.cache-hit }}" \
-          --always 'lint=`skip: in_job`' \
+          --hit "web=$CIGEN_PLANNED_6" \
+          --always "lint=\`skip: in_job\`" \
           --always 'notify=it has no inputs to check' \
           --always 'release=it has no inputs to check' \
           --needs notify=test \
@@ -285,7 +293,7 @@ jobs:
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         persist-credentials: false
-    - run: echo done
+    - run: echo notified
     if: ${{ !cancelled() && (needs.test.result == 'success' || needs.cigen_plan.outputs.plan_test == 'skip') }}
   package:
     runs-on: ubuntu-latest

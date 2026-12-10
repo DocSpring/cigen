@@ -10,9 +10,9 @@
 //!
 //! The host is `127.0.0.1`, not `localhost`, which the MySQL client takes to mean its socket.
 use super::{Configured, Services, durability};
-use crate::modules::steps::run;
+use crate::modules::steps::{run, run_with_env};
 use crate::modules::{Expansion, Service};
-use anyhow::{Context as _, Result, bail};
+use anyhow::{Result, bail};
 use std::collections::BTreeMap;
 
 /// How long a service gets to become ready: GitHub's retries times its interval, and the
@@ -24,8 +24,12 @@ const WAIT_SECONDS: u32 = HEALTH_RETRIES * HEALTH_INTERVAL_SECONDS;
 impl Services {
     pub(super) fn github(&self) -> Result<Expansion> {
         let mut services = BTreeMap::new();
+        // Each service's host and port reach the script through the step's `env`, and every
+        // variable goes to `$GITHUB_ENV` in one write (ShellCheck's SC2129, #584).
+        let mut env = BTreeMap::new();
+        let mut exports = String::new();
         let mut script = String::new();
-        for service in &self.services {
+        for (index, service) in self.services.iter().enumerate() {
             let (name, port) = (&service.name, service.kind.port);
             services.insert(
                 name.clone(),
@@ -41,37 +45,46 @@ impl Services {
                     credentials: service.credentials.clone(),
                     options: Some(format!(
                         "--health-cmd \"{}\" --health-interval {HEALTH_INTERVAL_SECONDS}s --health-timeout 5s --health-retries {HEALTH_RETRIES}",
-                        durability::github_health(service, self.durable)
-                            .with_context(|| format!("`{}`", service.kind.name))?
+                        service.kind.health
                     )),
-                    command: Vec::new(),
+                    command: durability::github_command(service.kind, self.durable),
                 },
             );
             if !service.variables {
                 continue;
             }
-            script.push_str(&format!(
-                "host=${{{{ job.container.id && '{name}' || '127.0.0.1' }}}}\n\
-                 port=${{{{ job.container.id && '{port}' || job.services.{name}.ports['{port}'] }}}}\n"
-            ));
-            for (key, value) in self.exports(service, "$host", "$port", &double_quoted)? {
+            let (host_var, port_var) =
+                (format!("CIGEN_HOST_{index}"), format!("CIGEN_PORT_{index}"));
+            env.insert(
+                host_var.clone(),
+                format!("${{{{ job.container.id && '{name}' || '127.0.0.1' }}}}"),
+            );
+            env.insert(
+                port_var.clone(),
+                format!(
+                    "${{{{ job.container.id && '{port}' || job.services.{name}.ports['{port}'] }}}}"
+                ),
+            );
+            let (host, port) = (format!("${{{host_var}}}"), format!("${{{port_var}}}"));
+            for (key, value) in self.exports(service, &host, &port, &double_quoted)? {
                 // `printf`, not `echo`: a container job's `sh` may be dash, whose `echo`
                 // expands backslashes (`\n` would end the line and start another).
-                script.push_str(&format!(
-                    "printf '%s\\n' \"{key}={value}\" >> \"$GITHUB_ENV\"\n"
-                ));
+                exports.push_str(&format!("  printf '%s\\n' \"{key}={value}\"\n"));
             }
             if let Some((file, contents)) =
-                service.kind.client_config(&service.env, "$host", "$port")?
+                service.kind.client_config(&service.env, &host, &port)?
             {
                 script.push_str(&write_home_file(file, &contents));
             }
+        }
+        if !exports.is_empty() {
+            script = format!("{{\n{exports}}} >> \"$GITHUB_ENV\"\n{script}");
         }
         // With `variables: false` on every service there's nothing to set.
         let before = if script.is_empty() {
             Vec::new()
         } else {
-            vec![run("Connect to the job's services", script)]
+            vec![run_with_env("Connect to the job's services", env, script)]
         };
         Ok(Expansion {
             before,

@@ -95,7 +95,10 @@ fn pass_key(name: &str, hash: &str) -> String {
     cigen::planning::pass_key(name, &format!("${{{{ {hash} }}}}"))
 }
 
-/// Quotes `value` for a POSIX shell when it holds anything but plain word characters.
+/// Quotes `value` for a POSIX shell when it holds anything but plain word characters: in single
+/// quotes, or, when it holds a `` ` `` or `$` (a reason that names a key, `` `skip: in_job` ``), in
+/// double quotes with those escaped. ShellCheck reads either inside single quotes as an expansion
+/// that won't happen (SC2016, #584), though the text is meant literally.
 pub(crate) fn shell_quote(value: &str) -> String {
     let plain = !value.is_empty()
         && value
@@ -103,6 +106,16 @@ pub(crate) fn shell_quote(value: &str) -> String {
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.' | '/' | ':' | '='));
     if plain {
         value.to_string()
+    } else if value.contains(['`', '$']) {
+        let mut quoted = String::from("\"");
+        for c in value.chars() {
+            if matches!(c, '\\' | '"' | '$' | '`') {
+                quoted.push('\\');
+            }
+            quoted.push(c);
+        }
+        quoted.push('"');
+        quoted
     } else {
         format!("'{}'", value.replace('\'', r"'\''"))
     }
@@ -186,5 +199,36 @@ impl<'a> Planning<'a> {
         let mut job = gate::render(self, context)?;
         bash_steps(&mut job);
         Ok(job)
+    }
+}
+
+#[cfg(test)]
+mod quote_tests {
+    use super::shell_quote;
+
+    /// Each value reaches the command as written, whichever quotes it takes.
+    #[test]
+    fn a_quoted_value_reaches_the_shell_as_written() {
+        for value in [
+            "plain",
+            "it has no inputs to check",
+            "lint=`skip: in_job`",
+            "a $HOME and ${x} and $(id) and `id`",
+            "quotes ' and \" and \\ too",
+            "",
+        ] {
+            let quoted = shell_quote(value);
+            let output = std::process::Command::new("sh")
+                .args(["-c", &format!("printf %s {quoted}")])
+                .output()
+                .unwrap();
+            assert_eq!(String::from_utf8(output.stdout).unwrap(), value, "{quoted}");
+        }
+    }
+
+    #[test]
+    fn a_backtick_takes_double_quotes() {
+        assert_eq!(shell_quote("a=`b`"), "\"a=\\`b\\`\"");
+        assert_eq!(shell_quote("a b"), "'a b'");
     }
 }

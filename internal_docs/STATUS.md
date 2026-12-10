@@ -355,6 +355,25 @@ What the code does today, checked against the code in December 2026. Where cigen
   planner's rule in `src/replay/planner.rs` (below) lists per job the running jobs it ran for (`ran_for`) and, since
   the plan's `runs_if` leaves `after` edges out, the running jobs with it in their `after` while it skipped
   (`skipped_while`).
+- **Stand-ins** (`when_skipped:`, `src/schema/when_skipped.rs`, #545, GitHub only): steps that run in a job's place
+  when it skips, with `checkout: true` to check out first (off by default). Under the planner the provider adds
+  `cigen_skipped_<job>` (`plugins/provider-github/src/stand_in.rs`) beside each planned job that has one: it needs only
+  `cigen_plan`, runs when `plan_<job> == 'skip'` and the job's own `if` holds, and copies the rendered job's keys in
+  `cigen::planning::STAND_IN_JOB_KEYS` (`strategy`, `runs-on`, `container`, `env`, `environment`, `permissions`,
+  `defaults`, `timeout-minutes`, `continue-on-error`), not its services, outputs or concurrency. The gate needs it and
+  judges it under the rule `stand_in` (`src/gate.rs`): a skip is explained only when its job's plan isn't `skip`, so a
+  failed stand-in, or one that skipped with its job, fails the gate; a stand-in whose job has an `if` the gate judges
+  under `if` is judged under `if` too, since that `if` may skip it. It has no hash, records no pass and saves no
+  cache; its steps are left out of the job's hash (`hasher/job_json.rs`). A job that checks its own pass (`skip:
+in_job`, or any job the planner leaves out) runs the steps itself, after its own, under its skip step's condition;
+  one with no skip flow there is a generate error. The planner takes `--stand-in <job>` and names the stand-in in its
+  summary; `cigen explain` names the job that runs the steps (`stand_in` in `--format json`), deciding as the
+  generator does (`workflow_planning`). `cigen validate` refuses it (`invalid_when_skipped`,
+  `src/config/when_skipped/`) on a job with no `inputs` or with `always_run`, with no steps, and when the expressions in
+  its steps, the commands they call or the job keys it takes (and the job's `if`) read `needs` or a step it doesn't
+  set, or its steps download artifacts (`download-artifact`, `gh run download`) or use a local action, all lowercased;
+  and in a config that generates for CircleCI, which has none yet (#573). The step checks (`always_run` on a step,
+  `vouch`, reserved artifact names) cover its steps too.
 - **Order-only needs** (`after:`, `src/schema/job.rs`): jobs that must succeed first and give the job nothing it uses.
   Loading adds them to `needs` (`src/config/lower.rs` `merge_after`), so generation, the hash, the skip flow and every
   generated condition treat them as needs; validation refuses an id in both lists (`needs_and_after`), the job itself
@@ -552,6 +571,32 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
   failed fetch warns and hashes a value used once, so the job runs. Exact versions (`1.80.1`, `nightly-2026-12-01`,
   `22.11.0`) aren't fetched. On CircleCI Node comes from the image, whose exact tag is hashed already, so Node isn't
   resolved there.
+  Command inputs (#242, unreleased, on main; `src/schema/inputs/command.rs`, `src/hashing/command/`): an `inputs` or
+  input group entry `{ command, name?, timeout? }` (1 to 60 s, default 5) runs as
+  `bash --noprofile --norc -eo pipefail -c` from the project root, stdin closed, once per process per command text and
+  timeout (`command::key`, also the hand-off's key), and the hash covers the text, `name`, timeout and the SHA-256 of
+  stdout's exact bytes (`hasher/commands.rs`). A non-zero exit, empty output, a timeout (the process group is killed,
+  `kill -s KILL -- -<pgid>`), more than 1 MiB (64 KiB for a named one, which travels through GitHub's job outputs), a
+  command that can't start, or a named output that isn't UTF-8 without NUL hashes a value used once, with a warning.
+  `config/command_inputs.rs` refuses a duplicate `name`, a `name` the job's `env:` sets, and a job on a Windows runner
+  (GitHub's platforms or a CircleCI Windows executor); the entry refuses an empty command, `${{`, a CircleCI
+  `<< pipeline.*|parameters.*|matrix.* >>`, a bad or `CIGEN_`/`GITHUB_`/`RUNNER_` name, `NODE_OPTIONS` or `CI` (GitHub's
+  runner won't set them), a name for which `strict::variable_changes_commands` holds (`PATH`, `BASH_ENV`, `LD_PRELOAD`,
+  `CC` and the rest: the output could name an unhashed project file), and unknown keys. The plan hands each job what its closure's commands printed
+  (`command_outputs_<job>` on GitHub, `.command-outputs/<job>.json` to `CIGEN_COMMAND_OUTPUTS` in the CircleCI
+  continuation), as digest, length, the output only for a named input, or the plan's failure; the job hashes that
+  without running the command (`JobDefinition.command_inputs`, `Planning::hashes_commands`).
+  `cigen hash --export-env github|bash` (`JobDefinition.command_env`) writes each named output less one trailing
+  newline, empty on failure, to `$GITHUB_ENV` or `$BASH_ENV`; a job with no skip flow gets no variable. `explain` and
+  the plan's step summary show the exit, digest, length and time, never the output; a named output still shows in the
+  job's log (the hash step's env header with `CIGEN_COMMAND_OUTPUTS`, and every later step's), in
+  `$GITHUB_ENV`/`$BASH_ENV` and in CircleCI's continuation `environment`, escaped there as `\<<`
+  (`plan_circleci/channels.rs`). Replay never runs one: `Source::AsOf` gives a value used once unless
+  `--assume-fixed-commands`; `Source::Fixed` (and `--no-resolve`, validate, unclaimed) a fixed value.
+  `CIGEN_COMMAND_OUTPUTS_FILE` stands in for running them. `orchestrator/command_env.rs` refuses a `name:` on a job with
+  no skip flow on a provider (no hash step sets it), in `generate` and `validate`. `cigen validate` warns
+  (`command_reads_job_env`, `config/command_inputs/env.rs`, textual `$NAME`/ `${NAME}`) when a planned job's command
+  names a variable only its `env:`, `github:` `env:` or `circleci:` `environment:` sets.
 - **Pinned actions** (#32 part 1, `src/actions/`): every action cigen writes (the checkout, the skip cache's restore and
   save, the planner's lookup and the gate's save, the `cigen-bin` download, and the modules' setup-node, pnpm,
   setup-ruby, rust-cache, kache and `actions/cache` steps) comes from one table, `src/actions/action.yml`, a composite
@@ -891,21 +936,17 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
     `mysqladmin`, so a MariaDB `image` gets healthy too (checked by hand against mysql 8.0, 8.4 and latest, mariadb
     10.6, 10.11, 11.4 and latest). Unless `durable: true` (#494, `services/durability.rs`), each server's flush on
     every commit is off: Postgres `fsync`, `synchronous_commit` and `full_page_writes`, MySQL
-    `innodb_flush_log_at_trx_commit = 0` and `sync_binlog = 0`, Redis `save ''` and `appendonly no`. CircleCI gets
-    them as the image's `command` (flags alone for Postgres and MySQL, which their entrypoints, official and `cimg`,
-    pass to the server; MySQL also gets `--innodb-doublewrite=OFF`; Redis's starts with `redis-server`, since
-    `cimg/redis` has no entrypoint and would run `--save` as a program). GitHub's services take no command and none of
-    the servers reads these from its environment (`POSTGRES_INITDB_ARGS` reaches only `initdb`, whose `--set` is
-    Postgres 16+), so the health check runs them once the server is ready (`ALTER SYSTEM` + `pg_reload_conf()` over the
-    socket as `POSTGRES_USER` with `PGPASSWORD=$POSTGRES_PASSWORD`; `SET GLOBAL` as root with
-    `MYSQL_PWD=${MARIADB_ROOT_PASSWORD:-$MYSQL_ROOT_PASSWORD}`, read in the container, so any root password works and a
-    random or hashed one is an error; `CONFIG SET`, each reply checked, which a Redis image that asks for a password
-    refuses unless its `env` sets `REDISCLI_AUTH`) and touches `/tmp/cigen-durability-off`, so later checks only check
-    readiness; a failed statement fails the check. Doublewrite stays on there (not dynamic in MySQL or MariaDB before
-    11.0.6). Checked by hand against postgres 13, 17 and latest, mysql 8.0, 8.4 and latest, mariadb 10.6, 11.4 and
-    latest, redis 7.4 and latest, both routes; the GitHub route also on a hosted runner
-    (cigen-dev/services-durability-probe: postgres 17, mysql 8.4 and latest with an empty root password, mariadb 11.4
-    with symbols in `MARIADB_ROOT_PASSWORD`, redis 7.4, valkey 9). No tmpfs data directory: Postgres 18 moved `PGDATA`,
+    `innodb_flush_log_at_trx_commit = 0` and `sync_binlog = 0`, Redis `save ''` and `appendonly no`. Both providers
+    start each server with them as the service's `command` (#541; a list on CircleCI, one string on GitHub, whose runner
+    splits it at spaces and reads `""` as an empty argument and `''` as two quote characters): flags alone for Postgres
+    and MySQL, which their entrypoints, official and `cimg`, pass to the server; MySQL also gets
+    `--innodb-doublewrite=OFF`; Redis's starts with `redis-server`, since `cimg/redis` has no entrypoint and would run
+    `--save` as a program, and the official Redis and Valkey images run it too. Start flags need no login, so any root
+    password works, and GitHub's health check only checks readiness. Checked on a hosted runner with a hand-written
+    workflow (cigen-dev/services-durability-probe, branch `command-541`: postgres 17; mysql 8.4 with a random root
+    password and mysql latest; mariadb 11.4 with a hashed root password; redis 7.4 and valkey 9, with and without the
+    server's name), each reading its settings back. Until #541 the GitHub health check changed them at run time, which
+    left doublewrite on and refused a random or hashed root password. No tmpfs data directory: Postgres 18 moved `PGDATA`,
     and with no flushes writes stay in the page cache. The speedup isn't measured on a real project yet. A module's
     service belongs to its job: one that another job (another entry of a `matrix:`, with a matrix value as the version)
     or the top-level `services` defines differently is kept under `<name>@<job>` in the config's `services` and rendered
@@ -944,12 +985,20 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
     (`Expansion::github_job`). CircleCI: a `KACHE_CONFIG` file with the remote, read-only (and
     `KACHE_REMOTE_READONLY=1`) off `save_branch`. GitHub only (CircleCI refuses them, `Remote::github_only`): a remote
     value may be exactly `${{ vars.NAME }}` or `${{ secrets.NAME }}`, passed as written and hashed as the expression,
-    not its value (`expression`); `remote.access_key_secret`/`secret_key_secret` rename the key secrets, and
-    `manifest_key` (only with `remote`) sets kache-action's `manifest-key`, both in the hash only when set, so other
-    jobs hash as before (`src/modules/kache/remote_tests.rs`, `tests/module_kache_remote.rs`). No other remote stores,
+    not its value (`expression`); `remote.access_key_secret`/`secret_key_secret` rename the key secrets,
+    `remote.write_access_key_secret`/`write_secret_key_secret` (both or neither, each unlike its read name, and only
+    with a `write_environment`) name write keys of their own, each key rendered as one expression
+    `${{ secrets.<write> || secrets.<read> }}` so only the job naming the environment gets the write secret, and
+    `manifest_key` (only with `remote`) sets kache-action's `manifest-key`, all in the hash only when set, so other
+    jobs hash as before (`src/modules/kache/remote_tests.rs`, `write_keys_tests.rs`, `tests/module_kache_remote.rs`,
+    `tests/module_kache_write_keys.rs`). No other remote stores,
     and no Windows yet.
   - `ruby`: Ruby, a frozen `bundle install` and the gem cache. The version comes from `version:`, else `.ruby-version`
-    or a `ruby` line in `.tool-versions` in `path` or the nearest folder above it; nightly builds (`head`, `ruby-head`,
+    or a `ruby` line in `.tool-versions` in `path` or the nearest folder above it (both in one folder when they name
+    the same Ruby, a `ruby-` prefix aside: setup-ruby reads `.ruby-version`, both are inputs, `Version::File::also`;
+    two that disagree fail naming both, #593, `tests/module_ruby_version_files.rs`; `version:` beside them must name
+    the same version, trimmed and a `ruby-` prefix aside, or it fails naming each value: setup-ruby gets `version:`,
+    every file is an input, `Version::Given::files`, as in the node module); nightly builds (`head`, `ruby-head`,
     `debug`, …) and `system` are refused, since they change under one name. Gems go to `<path>/vendor/bundle`, cached
     under a key with the Ruby that runs, the OS release, the Bundler groups and the lockfile, saved right after the
     install, after `bundle clean`. The groups are `without`, `with` and `only` (`BUNDLE_WITHOUT`, `BUNDLE_WITH`,
@@ -1205,7 +1254,10 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
     - A job with steps may have in `github:` only the job keys GitHub's workflow syntax reference lists for one
       (`STEPS_JOB_KEYS` in `src/schema/github_job.rs`); any other is `unknown_github_job_key` (#536), since GitHub
       would refuse the whole file. A cigen key there (`checkout`, `inputs`, `image` and the rest) is told to move out,
-      and `with` or `secrets` that only a reusable-workflow caller takes (`tests/github_job_keys.rs`).
+      and `with` or `secrets` that only a reusable-workflow caller takes (`tests/github_job_keys.rs`). A
+      `github: { needs }` entry starting with `cigen_` (a job cigen adds: the gate, which needs every job, the planner,
+      the install job) is `unknown_need` (`github_job::generated_needs`, #578, `tests/github_needs_generated.rs`), as
+      the job-level `needs` refuses it; a CircleCI job block's `requires` is refused already (`job_keys.rs`).
     - A container job's `github: { container }` keys other than `image` are merged into the container `image:` gives
       (`job/container.rs`), with or without a `runs-on` of the job's own; a different `image` there is a config error.
     - GitHub's step groups (`parallel:`, `wait:`, `wait-all:`, `cancel:`) pass through, and `background` is a step key.
@@ -1952,6 +2004,16 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
   `127.0.0.1` and the published ports on the runner, and for the services' names and own ports in a container job, and
   reruns in mockci when a version, an image (a digest), a name, the environment or the list of services changes.
   `tests/mockci_services.rs`: mockci's `job` context for service containers.
+- `tests/command_inputs.rs`, `tests/command_inputs_planned.rs`, `tests/command_inputs_circleci.rs`: in mockci, a new
+  command output reruns the job and the same one skips; the steps get the output less one newline; a non-zero exit, no
+  output, a timeout and over 1 MiB each run the job every time with an empty variable; under the GitHub planner and
+  CircleCI's setup job the job hashes and uses the plan's output though its own run would differ, and a failure in the
+  plan runs the job. `tests/command_inputs_hash.rs`: output, `name` and timeout edits move the hash, `explain` shows the
+  digest not the output, and replay runs such a job on every commit unless `--assume-fixed-commands`. Unit tests in
+  `src/hashing/command/tests.rs` (process-group kill, hand-off), `src/schema/inputs/command/tests.rs` (each refused
+  form) and `src/config/command_inputs/tests.rs` (names, Windows). The same command with two timeouts runs apart
+  (`each_timeout_is_its_own_run` in mockci, `each_timeout_runs_the_command_on_its_own`); a named output over 64 KiB runs
+  the job; `cigen validate` lists `command_reads_job_env` (`command_inputs_hash.rs`, `command_inputs/env.rs`).
 - `tests/floating_toolchains.rs`: with a `file://` dist server, a new release of a job's floating Rust channel (the
   default `stable`, `toolchain:` or the toolchain file's `1.80`) changes its hash and reruns it in mockci; a failed
   fetch gives a hash used once; an exact version isn't fetched; `explain` and `hash` agree; replay reruns after a
@@ -1988,6 +2050,19 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
   purpose), the workflows with actionlint and the scripts in `.github/` with `biome lint` (not `docs/` yet, which has
   lint errors of its own), and the docs build checks every link inside the built site, anchors
   included, with lychee offline; `scripts/tool` pins all three.
+- `tests/generated_workflows_lint.rs` (#584) lints every committed fixture's GitHub workflows with the actionlint,
+  ShellCheck and zizmor that `scripts/tool` pins (`scripts/tool path <tool>` prints a pinned tool's folder, so the
+  test puts ShellCheck on actionlint's `PATH`). actionlint fails on any finding but `unexpected key "command"` or
+  `"entrypoint"` for a services section (released actionlint 1.7.12 doesn't know them; rhysd/actionlint PR 645 is
+  merged, unreleased); zizmor fails on any `template-injection`, and its other findings, which judge a fixture's own
+  config (no `permissions:`, an image by tag), are left alone. Each fixture's workflows are copied into a repository of
+  their own, with a stand-in for any local reusable workflow they call that the fixture lacks. So a generated `run:`
+  takes every `${{ }}` value through its step's `env:`: the planner's queue run (`CIGEN_QUEUE_RUN`, with the passes
+  file under `$RUNNER_TEMP`) and each planned job's lookup or hash (`CIGEN_PLANNED_<n>`, by the job's place in the
+  plan), the services step's host and port (`CIGEN_HOST_<n>`, `CIGEN_PORT_<n>`) and the Playwright prune step's key
+  prefix (`CIGEN_DEBS_PREFIX`). The services and Ruby steps write `$GITHUB_ENV` and `$GITHUB_OUTPUT` once each, in a
+  `{ …; }` group; `shell_quote` uses double quotes, with `` ` ``, `$`, `"` and `\` escaped, for a value holding a
+  backtick or `$` (a plan reason naming a key).
 
 ## Known problems
 
@@ -2166,10 +2241,29 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
    (`written::data_file`) directly in the home directory, never a dotfile or a file in a folder of the home directory
    (`~/.bashrc`, `~/.config/**`, `~/.local/bin`, `~/bin`, `~/ws/target`); every other target, one cigen can't name
    included (built from a variable, or a relative path that climbs out of the checkout, `../../../.gitconfig`), is
-   refused. Each name written there is carried into the job's later steps (`strict/carried.rs`,
-   `strict_moves_after`), and so is each file the step wrote in the project, a download's output and a copy's
-   destination included (#500, `strict/carried/across.rs`). A writer whose files cigen can't list (a download named
-   by its URL, a git work-tree command, an extraction, a directory copy, a name it can't see or a token, a copy found
+   refused. A relative target whose `..` climbs above the command's directory (`cp a ../build/app`, `> ../x.log`) is
+   kept by `targets::named` and placed by the step walk (#551): `outside_write` records it with the index of the move
+   its command pushes (`Carried::climbs`; a piped command's and a compound's are moved to the command that stays,
+   `climbs_to`), and `steps/follow.rs` refuses the step when it leaves the project from a place that command runs in.
+   A climb in a function, or in nested text (`sh -c`, `$(…)`) whose moves change directory, is refused where it stands.
+   A symbolic link's text is placed from the link's directory, or from both readings of a destination that may be a
+   directory (`strict/writers/links.rs`); `ln -r` and hard links read theirs from the command's directory. Each placed
+   text (`a/b/up/../outdir`) goes to the step walk's "`..` after a symbolic link" check with the step's words
+   (`Carried::links`), so a destination or `-t` folder through a link (`a/b/up -> ../..`) is never joined lexically.
+   Each link a step makes (`writers/links.rs::made`: the destination, or `-t` folder and name, under both readings) is
+   kept as a project path, read from each directory the step may be in, in `Carried::made_links`; a path that goes on
+   through one, in that step or a later one, is refused (`steps/through_links.rs`, `pops_a_link`), and so is a link
+   text through one an earlier step made. A `cp`, `mv`, `rsync` or hard `ln` is recorded too (`Made::Copy`,
+   `writers/copies.rs`, #580): where each source lands becomes a link when the source is one (the job's, or the
+   checkout's by `tree::is_link`; a failed question counts), and each link under a source folder, the job's or the
+   checkout's (`tree::links_under`, from the index, so sparse-safe), lands under the destination, under both readings of
+   a destination that may be a folder. Made links are stored and matched lowercased, as a disk that ignores case reads
+   them. A source under a tracked link or a submodule, or one holding a submodule, counts as holding links, since the
+   index can't list them by its name (`tests/copied_links.rs`).
+   Each name written there is carried into the job's later steps (`strict/carried.rs`, `strict_moves_after`), and so is
+   each file the step wrote in the project, a download's output and a copy's destination included (#500,
+   `strict/carried/across.rs`). A writer whose files cigen can't list (a download named by its URL, a git work-tree
+   command, an extraction, a directory copy, a name it can't see or a token, a copy found
    inside another command) carries `Carried::unnamed`, after which a later step may run nothing
    (`Why::AfterUnnamedStep`); a local composite action whose `run:` steps name a carried file, or any after an unnamed
    write, makes the job unhashable (`steps/actions.rs`; `tests/written_across_steps*.rs`). Outside the project, a copy's
@@ -2319,9 +2413,10 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
 9. Resolved (PR #25): generated workflows had no way to install cigen outside cigen's own CI, where a job named
    `build_cigen` was special by name. They now install the release that generated them (`cigen_install`).
 10. Local `act` runs: the CI runner image (`scripts/build-ci-runner.sh`) installs the cigen release its Dockerfile's
-    `CIGEN_VERSION` names (0.2.1) with `install.sh`. With act's default image, jobs in a
-    `rust:latest` container can't run JavaScript actions (no Node), so the artifact download fails. On GitHub this works,
-    because the runner provides Node to container jobs. Used as act's `ubuntu-latest`, the image runs as its `runner`
+    `CIGEN_VERSION` names with `install.sh`, which `tests/ci_runner_version.rs` holds to `Cargo.toml`'s version (#576),
+    so a release can't leave it behind. With act's default image, jobs in a `rust:latest` container can't run JavaScript
+    actions (no Node), so the artifact download fails. On GitHub this works, because the runner provides Node to
+    container jobs. Used as act's `ubuntu-latest`, the image runs as its `runner`
     user, which can't write act's root-owned copy of the workspace, so `cigen_plan`'s artifact download fails too.
 11. Resolved (PR #12): steps kept only the keys cigen models, so `uses:` steps and `run:` strings lost their `name:`,
     and keys such as `if:`, `id:` and `shell:` were dropped (and left out of the job hash).

@@ -2,6 +2,7 @@ const NONE: Moved<'static> = Moved {
     image_tags: &[],
     rust_channel: false,
     action_ref: false,
+    command: false,
 };
 
 use super::{
@@ -55,6 +56,7 @@ fn a_job_the_planner_didnt_plan_says_why_and_blames_nothing_else() {
         image_tags: &["rust:latest".to_string()],
         rust_channel: true,
         action_ref: false,
+        command: false,
     };
     let notice = |expect: &str| expect_warning("test", Some(expect), "abc", &moved).unwrap();
     assert_eq!(
@@ -77,6 +79,7 @@ fn a_job_in_an_image_tag_says_the_tag_may_have_moved() {
         image_tags: &tags,
         rust_channel: false,
         action_ref: false,
+        command: false,
     };
     let warning = expect_warning("test", Some("def"), "abc", &moved).unwrap();
     assert!(
@@ -92,6 +95,7 @@ fn a_rust_channel_the_job_resolved_itself_isnt_called_a_bug() {
         image_tags: &[],
         rust_channel: true,
         action_ref: false,
+        command: false,
     };
     let warning = expect_warning("test", Some("def"), "abc", &moved).unwrap();
     assert!(
@@ -121,6 +125,7 @@ fn an_action_ref_the_job_resolved_itself_isnt_called_a_bug() {
         image_tags: &[],
         rust_channel: false,
         action_ref: true,
+        command: false,
     };
     let warning = expect_warning("test", Some("def"), "abc", &moved).unwrap();
     assert!(

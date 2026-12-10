@@ -131,6 +131,31 @@
         "path"
       ]
     },
+    "CommandInput": {
+      "description": "`{ command: <text>, name: <ENV_NAME>?, timeout: <secs>? }`: cigen runs the command when it\nhashes the job (with the planner, in the plan), and hashes what it prints.",
+      "type": "object",
+      "properties": {
+        "command": {
+          "description": "The command, run as `bash --noprofile --norc -eo pipefail -c '<command>'` from the\nproject's root with stdin closed. Its stdout, exactly as printed, goes into the hash. A\nfailure (a non-zero exit, no output, a timeout, more than 1 MiB of output, or 64 KiB\nwith `name`) makes the job run. `${{ … }}` and `<< … >>` are refused: cigen runs the text itself, so the CI provider\nnever fills them in.",
+          "type": "string"
+        },
+        "name": {
+          "description": "The environment variable the job's steps get the hashed output in, with one trailing\nnewline removed, so the build uses the value its hash covers. Not `CIGEN_*`, `GITHUB_*`,\n`RUNNER_*`, `NODE_OPTIONS` or `CI`, nor a variable that changes which programs or scripts\nlater steps run (`PATH`, `BASH_ENV`, `LD_PRELOAD`, `CC` and their kin), and unique in the\njob. The output may then be at most 64 KiB: it travels through the plan's job outputs.\nOnly a job that can skip gets it.",
+          "type": "string"
+        },
+        "timeout": {
+          "description": "Seconds the command may take, from 1 to 60 (default 5). After that its process group is\nkilled, and the job runs.",
+          "type": "integer",
+          "format": "uint64",
+          "maximum": 60,
+          "minimum": 1
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "command"
+      ]
+    },
     "EnvValue": {
       "description": "An `env` value as the schema allows it: text, a number or a boolean.",
       "anyOf": [
@@ -162,10 +187,10 @@
           }
         },
         "include": {
-          "description": "Globs and `@group` references, as in the list form.",
+          "description": "Globs, `@group` references and command inputs, as in the list form.",
           "type": "array",
           "items": {
-            "type": "string"
+            "$ref": "#/$defs/InputEntry"
           }
         }
       },
@@ -174,8 +199,19 @@
         "include"
       ]
     },
+    "InputEntry": {
+      "description": "A glob, an `@group` reference, or a command input.",
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "$ref": "#/$defs/CommandInput"
+        }
+      ]
+    },
     "InputList": {
-      "description": "A glob, a list of globs and `@group` references, or a mapping of `include` and `exclude`.",
+      "description": "A glob, a list of globs, `@group` references and command inputs, a mapping of `include`\nand `exclude`, or one command input.",
       "anyOf": [
         {
           "type": "string"
@@ -183,11 +219,14 @@
         {
           "type": "array",
           "items": {
-            "type": "string"
+            "$ref": "#/$defs/InputEntry"
           }
         },
         {
           "$ref": "#/$defs/IncludeExclude"
+        },
+        {
+          "$ref": "#/$defs/CommandInput"
         }
       ]
     },
@@ -332,6 +371,17 @@
             "type": "string"
           },
           "minItems": 1
+        },
+        "when_skipped": {
+          "description": "Steps that run in the job's place when it skips (GitHub Actions): `{ checkout, steps }`.\nThey aren't in the job's hash, and never record a pass",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WhenSkipped"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "additionalProperties": false
@@ -475,7 +525,7 @@
                   "description": "GitHub, with `remote`: kache-action's `manifest-key`, the name of the manifest of what the job compiled, which the next run prefetches; it also turns on kache-action's sharded prefetch and upload (default: none: kache-action's own)"
                 },
                 "remote": {
-                  "description": "an S3-compatible bucket kache shares compiles through: `bucket`, and optionally `region` (`us-east-1`), `endpoint` (`https://` only) and `prefix` (`artifacts`); on GitHub each may be `${{ vars.NAME }}` or `${{ secrets.NAME }}`, and `access_key_secret` and `secret_key_secret` name the secrets holding the keys (`KACHE_S3_ACCESS_KEY`, `KACHE_S3_SECRET_KEY`) (default: none: the store is kept in the CI provider's cache)"
+                  "description": "an S3-compatible bucket kache shares compiles through: `bucket`, and optionally `region` (`us-east-1`), `endpoint` (`https://` only) and `prefix` (`artifacts`); on GitHub each may be `${{ vars.NAME }}` or `${{ secrets.NAME }}`, and `access_key_secret` and `secret_key_secret` name the secrets holding the keys (`KACHE_S3_ACCESS_KEY`, `KACHE_S3_SECRET_KEY`), and `write_access_key_secret` and `write_secret_key_secret`, together, the write keys' secrets in `write_environment` when they have names of their own (default: none: the store is kept in the CI provider's cache)"
                 },
                 "save_branch": {
                   "description": "the only branch that saves the kache store; other branches read it (default: the repository's default branch on GitHub, `main` on CircleCI)"
@@ -605,7 +655,7 @@
                   "description": "on GitHub, the only branch that saves the gem cache, which other branches restore; on CircleCI, the only branch whose saved gems other branches restore. `\"*\"`: every branch saves (GitHub only) (default: the repository's default branch on GitHub, `main` on CircleCI)"
                 },
                 "version": {
-                  "description": "a Ruby version (`3.4.1`, `3.4`, `jruby-9.4`), or `preinstalled` for the Ruby the image or runner already has (default: what `.ruby-version` or `.tool-versions` in `path` or the nearest folder above it says, else an error)"
+                  "description": "a Ruby version (`3.4.1`, `3.4`, `jruby-9.4`), or `preinstalled` for the Ruby the image or runner already has; version files beside it must name the same version (default: what `.ruby-version` or `.tool-versions` in `path` or the nearest folder above it says, else an error)"
                 },
                 "with": {
                   "description": "optional Bundler groups to install too (`BUNDLE_WITH`), such as `[pam_authentication]` (default: `[]`)"
@@ -1094,6 +1144,27 @@
       "additionalProperties": true,
       "required": [
         "uses"
+      ]
+    },
+    "WhenSkipped": {
+      "description": "The stand-in for a job its skip flow skips.",
+      "type": "object",
+      "properties": {
+        "checkout": {
+          "description": "Check the repository out first. Off by default: most stand-ins only post a status.",
+          "type": "boolean"
+        },
+        "steps": {
+          "description": "The steps, as a job's steps are written",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Step"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "steps"
       ]
     },
     "WorkflowCondition": {

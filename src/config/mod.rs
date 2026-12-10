@@ -4,6 +4,7 @@
 mod always_run;
 mod artifacts;
 mod code;
+pub mod command_inputs;
 mod error;
 pub mod flags;
 mod inline_commands;
@@ -23,6 +24,7 @@ pub mod templates;
 pub mod triggers;
 pub mod unmatched_inputs;
 mod vouch;
+mod when_skipped;
 mod workflow_runner;
 
 pub use code::ErrorCode;

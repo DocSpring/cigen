@@ -272,7 +272,7 @@ jobs:
         command: |
           set -eu
           mkdir -p "${MOCKCI_TMP:-/tmp}/cigen/hashes"
-          hash=$(cigen hash --job migrate --modules-digest 126c50eb0548d746 --matrix '{"postgres":"16"}' --toolchains "${MOCKCI_TMP:-/tmp}/cigen/toolchains/migrate-16.json")
+          hash=$(cigen hash --job migrate --modules-digest eb25c59fe3354d9d --matrix '{"postgres":"16"}' --toolchains "${MOCKCI_TMP:-/tmp}/cigen/toolchains/migrate-16.json")
           printf '%s' "$hash" > "${MOCKCI_TMP:-/tmp}/cigen/hashes/migrate-16"
           echo "Hash: $hash"
     - run:
@@ -406,7 +406,7 @@ jobs:
         command: |
           set -eu
           mkdir -p "${MOCKCI_TMP:-/tmp}/cigen/hashes"
-          hash=$(cigen hash --job migrate --modules-digest 7276cc4edc5a40b6 --matrix '{"postgres":"17"}' --toolchains "${MOCKCI_TMP:-/tmp}/cigen/toolchains/migrate-17.json")
+          hash=$(cigen hash --job migrate --modules-digest 3451724d27afa954 --matrix '{"postgres":"17"}' --toolchains "${MOCKCI_TMP:-/tmp}/cigen/toolchains/migrate-17.json")
           printf '%s' "$hash" > "${MOCKCI_TMP:-/tmp}/cigen/hashes/migrate-17"
           echo "Hash: $hash"
     - run:
@@ -538,7 +538,7 @@ jobs:
         command: |
           set -eu
           mkdir -p "${MOCKCI_TMP:-/tmp}/cigen/hashes"
-          hash=$(cigen hash --job mysql --modules-digest 6adfa4d97c9422e0 --toolchains "${MOCKCI_TMP:-/tmp}/cigen/toolchains/mysql.json")
+          hash=$(cigen hash --job mysql --modules-digest 8d1b355f9494931a --toolchains "${MOCKCI_TMP:-/tmp}/cigen/toolchains/mysql.json")
           printf '%s' "$hash" > "${MOCKCI_TMP:-/tmp}/cigen/hashes/mysql"
           echo "Hash: $hash"
     - run:
@@ -677,7 +677,7 @@ jobs:
         command: |
           set -eu
           mkdir -p "${MOCKCI_TMP:-/tmp}/cigen/hashes"
-          hash=$(cigen hash --job test --modules-digest 9e28002e0df57657 --toolchains "${MOCKCI_TMP:-/tmp}/cigen/toolchains/test.json")
+          hash=$(cigen hash --job test --modules-digest 7f59697ba7a2a98a --toolchains "${MOCKCI_TMP:-/tmp}/cigen/toolchains/test.json")
           printf '%s' "$hash" > "${MOCKCI_TMP:-/tmp}/cigen/hashes/test"
           echo "Hash: $hash"
     - run:

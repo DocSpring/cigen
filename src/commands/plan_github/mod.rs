@@ -6,8 +6,9 @@
 //!   resolved to as `node_releases_<name>`, which the job's hash step takes
 //!   (`cigen hash --node-releases`), so it installs the release the plan hashed, and the
 //!   manifests its Rust channels resolved to as `rust_channels_<name>`, and the commits its
-//!   actions' tags and branches resolved to as `action_refs_<name>`, which it hashes without
-//!   fetching them (`CIGEN_RUST_CHANNELS`, `CIGEN_ACTION_REFS`);
+//!   actions' tags and branches resolved to as `action_refs_<name>`, and what its command
+//!   inputs printed as `command_outputs_<name>`, which it hashes without fetching or running
+//!   them (`CIGEN_RUST_CHANNELS`, `CIGEN_ACTION_REFS`, `CIGEN_COMMAND_OUTPUTS`);
 //! - `--github-decide` reads the lookups' `cache-hit` outputs and writes `plan_<name>=run|skip`
 //!   for every planned job at once, with the reasons in the step summary.
 //!
@@ -27,7 +28,7 @@ use anyhow::{Result, bail};
 use clap::Args;
 use decide::decide;
 use lookups::lookups;
-use outputs::{handed, summarize, write_outputs};
+use outputs::{handed, summarize, summarize_commands, write_outputs};
 use pairs::pairs;
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -96,6 +97,10 @@ pub struct GithubPlanArgs {
     /// The key generation (`pass_store.generation`), for `--store-url`
     #[arg(long = "generation", default_value_t = 0)]
     pub generation: u32,
+
+    /// A planned job with a stand-in (`when_skipped:`), which the plan's summary names
+    #[arg(long = "stand-in", value_name = "NAME", requires = "github_decide")]
+    pub stand_ins: Vec<String>,
 
     /// A job the planner doesn't plan, which always runs: `<name>=<reason>`
     #[arg(long = "always", value_name = "NAME=REASON")]
@@ -167,6 +172,7 @@ pub fn run(
 ) -> Result<()> {
     if args.github_hashes {
         let outputs = hashes(args, runs_on, base_dir, config)?;
+        summarize_commands(&cigen::hashing::command::command_summary());
         queue::write_hashes(&outputs);
         write_outputs(&outputs)
     } else if args.github_queue_run {
@@ -174,7 +180,7 @@ pub fn run(
     } else {
         let lookups = lookups(args)?;
         let plan = decide(&lookups);
-        summarize(&plan);
+        summarize(&plan, &args.stand_ins);
         let mut outputs: Vec<(String, String)> = plan
             .iter()
             .map(|(job, decision)| {

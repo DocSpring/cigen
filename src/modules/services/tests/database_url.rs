@@ -21,7 +21,8 @@ fn database_url_names_the_variable_the_url_goes_in() {
     let module = services("{mysql: \"8.4\", database_url: TEST_DATABASE_URL}", "").unwrap();
     let connect = script(&module.expand("github").unwrap().before[0]).to_string();
     assert!(
-        connect.contains("TEST_DATABASE_URL=mysql://root:mysql@$host:$port/test"),
+        connect
+            .contains("TEST_DATABASE_URL=mysql://root:mysql@${CIGEN_HOST_0}:${CIGEN_PORT_0}/test"),
         "{connect}"
     );
     assert!(!connect.contains("\"DATABASE_URL="), "{connect}");

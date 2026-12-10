@@ -113,6 +113,17 @@ pub fn image_digests_url() -> String {
     )
 }
 
+/// The stand-in for running command inputs, as a `file://` URL: one fixed output for every
+/// command, so a fixture's commands (`gh`, `date`) never run in a test.
+pub fn command_outputs_url() -> String {
+    format!(
+        "file://{}",
+        repo_root()
+            .join("tests/fixtures/command-outputs.json")
+            .display()
+    )
+}
+
 /// The stand-in for every server an action's tag or branch resolves on, as a `file://` URL:
 /// one fixed commit for every ref, so a test's actions never move unless it writes its own.
 pub fn action_refs_url() -> String {
@@ -133,16 +144,20 @@ pub fn node_dist_url() -> String {
 }
 
 /// A `cigen` command that finds freshly built provider binaries, and resolves floating
-/// toolchains, images and action refs from `rust_dist_url()`, `node_dist_url()`,
-/// `image_digests_url()` and `action_refs_url()` (a test can set `CIGEN_RUST_DIST_URL`,
-/// `CIGEN_NODE_DIST_URL`, `CIGEN_IMAGE_DIGESTS` or `CIGEN_ACTION_REFS_FILE` again).
+/// toolchains, images, action refs and command inputs from `rust_dist_url()`,
+/// `node_dist_url()`, `image_digests_url()`, `action_refs_url()` and `command_outputs_url()`
+/// (a test can set `CIGEN_RUST_DIST_URL`, `CIGEN_NODE_DIST_URL`, `CIGEN_IMAGE_DIGESTS`,
+/// `CIGEN_ACTION_REFS_FILE` or `CIGEN_COMMAND_OUTPUTS_FILE` again, or remove the last to run
+/// the commands). A command input in a golden fixture (`gh release view`) then gives the same
+/// output in every test and on every machine, as the generated steps' `run_step` gives it.
 pub fn cigen() -> Command {
     let mut cmd = Command::cargo_bin("cigen").expect("cigen binary not found");
     cmd.env("CIGEN_PLUGIN_DIR", plugin_dir())
         .env("CIGEN_RUST_DIST_URL", rust_dist_url())
         .env("CIGEN_NODE_DIST_URL", node_dist_url())
         .env("CIGEN_IMAGE_DIGESTS", image_digests_url())
-        .env("CIGEN_ACTION_REFS_FILE", action_refs_url());
+        .env("CIGEN_ACTION_REFS_FILE", action_refs_url())
+        .env("CIGEN_COMMAND_OUTPUTS_FILE", command_outputs_url());
     for name in inherited_to_drop(&[]) {
         cmd.env_remove(name);
     }

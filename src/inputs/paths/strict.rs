@@ -32,6 +32,7 @@ mod unwrap;
 mod vouched;
 mod why;
 mod windows;
+mod wording;
 mod wrapped;
 mod wrappers;
 mod writers;
@@ -44,55 +45,28 @@ use super::moves::{
 };
 use lex::{Kind, Token};
 
+pub(in crate::inputs) use carried::Carried;
 pub(in crate::inputs) use env_files::mentions as mentions_env_file;
 pub(in crate::inputs) use lex::numbers_replaced;
 pub(in crate::inputs) use refusals::after_vouched_write;
 pub(crate) use refusals::{after_vouched, refusal_hint};
 pub(in crate::inputs) use restored::restored_prefix;
 pub(in crate::inputs) use vouched::{changes_later_steps, writes_settings};
+pub(in crate::inputs) use wording::climbs_out;
+use wording::numbered;
+pub(in crate::inputs) use writers::Made;
 
 /// The variable that turns GitHub's old workflow commands (`::set-env`, `::add-path`) back on, so
 /// any step's output can change later steps' `PATH` and environment (#532).
 pub(in crate::inputs) const UNSECURE_COMMANDS: &str = "ACTIONS_ALLOW_UNSECURE_COMMANDS";
 pub(in crate::inputs) use wrappers::exported_safe as wrapper_safe;
 
-/// What the steps read so far left for the ones after them: the names of files they wrote,
-/// outside the project or in it (`carried`, #500), and the temporary directories a cache or an
-/// artifact restored into (`restored`).
-#[derive(Default)]
-pub(in crate::inputs) struct Carried {
-    pub names: Vec<String>,
-    pub restored: Vec<String>,
-    /// An earlier step wrote a file cigen can't name (`curl -o "$OUT"`): every later step reads
-    /// as one after a write it can't follow, as within one step (#500).
-    pub unnamed: bool,
-    /// An earlier step may have installed git hooks (`pre-commit install`, `npm ci` running
-    /// husky): a later git command that runs hooks runs what cigen didn't see (#533).
-    pub hooks: bool,
-    /// The globs a `compgen -G` in the step lists, top-level or in a substitution: the step
-    /// walk takes them as the step's inputs (`steps::text`).
-    pub listed: Vec<String>,
-    /// A vouched step before this one couldn't be read (`vouched`): what it wrote outside the
-    /// project is unknown, so every path outside it counts as one an earlier step wrote.
-    pub unknown: bool,
-    /// That step may have written project files too: later steps are refused as after it
-    /// (`AfterVouchedWrite`), not after an unnamed write.
-    pub vouched_write: bool,
-    /// That step also named a file that sets later steps' environment (`$GITHUB_ENV`): every
-    /// later step is refused, since cigen can't tell what runs in it.
-    pub unknown_env: bool,
-    /// A file an earlier step named mentions `$GITHUB_PATH`, `$GITHUB_ENV` or `$BASH_ENV`: a
-    /// script it ran may have changed later steps' `PATH` or environment where cigen can't read
-    /// it, so every later step reads as after an unseen write (#523).
-    pub env_file: bool,
-}
-
 /// Whether setting the variable `name` may change what a later command runs or where it looks:
 /// `PATH`, a variable `cd` reads (`CDPATH`), one that runs a script at startup (`BASH_ENV`,
 /// `ENV`), one the runner sets (`GITHUB_WORKSPACE`), an environment file (`GITHUB_ENV`), or one
 /// that names a program another runs (`LD_PRELOAD`, `RUSTC_WRAPPER`). A plain step may set none
 /// of them to an unknown value; a local action's input in a step's `env:` may set none at all.
-pub(in crate::inputs) fn variable_changes_commands(name: &str) -> bool {
+pub(crate) fn variable_changes_commands(name: &str) -> bool {
     name == "PATH"
         || checks::DIRECTORY_VARIABLES.contains(&name)
         || checks::STARTUP_VARIABLES.contains(&name)
@@ -129,42 +103,6 @@ pub(in crate::inputs) fn strict_moves_after(
             "{what} (`{}`)",
             numbered(text, at)
         ))],
-    }
-}
-
-/// The line of `text` holding byte `at`, with each template `guard::normalize` read as a
-/// variable numbered in the order the step holds them (`<<#2>>`), for
-/// [`crate::inputs::paths::templates_restored`] to put the original back.
-fn numbered(text: &str, at: usize) -> String {
-    let at = at.min(text.len());
-    let start = text[..at].rfind('\n').map_or(0, |index| index + 1);
-    let mut index = text[..start].matches(TEMPLATE).count();
-    let mut line = line_at(text, at);
-    while let Some(found) = line.find(TEMPLATE) {
-        line.replace_range(found..found + TEMPLATE.len(), &format!("<<#{index}>>"));
-        index += 1;
-    }
-    line
-}
-
-/// What `guard::normalize` puts in for a template.
-const TEMPLATE: &str = "${CIGEN_TEMPLATE}";
-
-/// The line of `text` holding byte `at`, its blanks collapsed, cut short past 60 characters.
-fn line_at(text: &str, at: usize) -> String {
-    const LONGEST: usize = 60;
-    let at = at.min(text.len());
-    let start = text[..at].rfind('\n').map_or(0, |index| index + 1);
-    let end = text[at..].find('\n').map_or(text.len(), |index| at + index);
-    let line = text[start..end]
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ");
-    if line.chars().count() > LONGEST {
-        let cut: String = line.chars().take(LONGEST).collect();
-        format!("{}…", cut.trim_end())
-    } else {
-        line
     }
 }
 
@@ -209,6 +147,9 @@ fn read(
         restored: &outside.restored,
         outside: Vec::new(),
         listed: Vec::new(),
+        climbs: Default::default(),
+        links: Vec::new(),
+        made: Vec::new(),
         unseen_write: (outside.vouched_write.then_some(Why::AfterVouchedWrite))
             .or(outside.unnamed.then_some(Why::AfterUnnamedStep))
             .or(outside.env_file.then_some(Why::AfterScriptEnv)),
@@ -226,6 +167,9 @@ fn read(
         return Err((Why::OutOfPlace, parser.at()));
     }
     outside.listed.extend(parser.listed);
+    outside.climbs.extend(parser.climbs.into_inner());
+    outside.links.extend(parser.links);
+    outside.made.extend(parser.made);
     outside.unnamed |= parser.unnamed_write;
     outside.hooks |= parser.hooks;
     // A file written in the project is carried too: a later step that runs it (`sh out.sh`
@@ -258,6 +202,12 @@ struct Parser<'a> {
     outside: Vec<String>,
     /// The globs each `compgen -G` lists (`Carried::listed`)
     listed: Vec<String>,
+    /// The write targets that climb above the step's directory (`Carried::climbs`)
+    climbs: std::cell::RefCell<Vec<(usize, String)>>,
+    /// Where the step's symbolic links lead (`Carried::links`)
+    links: Vec<String>,
+    /// The links the step makes (`Carried::made`)
+    made: Vec<Made>,
     /// A write cigen can't follow (`written`): to a target it can't see, or to a file a program
     /// reads without being told. After one, only a command that runs nothing may follow.
     unseen_write: Option<Why>,

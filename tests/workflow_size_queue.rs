@@ -55,16 +55,16 @@ fn a_planned_job_costs_no_more_under_a_merge_queue() {
     );
 }
 
-/// 153 planned jobs fit without a queue and 155 with one; one more is refused and nothing is
+/// 151 planned jobs fit without a queue and 153 with one; one more is refused and nothing is
 /// written.
 #[test]
 fn a_planner_workflow_over_the_limit_is_refused_and_not_written() {
-    for (jobs, on) in [(153, WITHOUT_QUEUE), (155, "")] {
+    for (jobs, on) in [(151, WITHOUT_QUEUE), (153, "")] {
         let (output, written) = generate(jobs, on);
         assert!(output.status.success(), "{jobs}: {output:?}");
         assert!(written.is_some_and(|bytes| bytes <= cigen::workflow_size::LIMIT));
     }
-    for (jobs, on) in [(154, WITHOUT_QUEUE), (156, "")] {
+    for (jobs, on) in [(152, WITHOUT_QUEUE), (154, "")] {
         let (output, written) = generate(jobs, on);
         assert!(!output.status.success(), "{output:?}");
         assert_eq!(written, None, "nothing written");

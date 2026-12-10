@@ -19,7 +19,8 @@ jobs:
           POSTGRES_PASSWORD: postgres
         ports:
         - '5432'
-        options: --health-cmd "pg_isready -h 127.0.0.1 -p 5432 && { [ -f /tmp/cigen-durability-off ] || { PGPASSWORD=$POSTGRES_PASSWORD psql -q -v ON_ERROR_STOP=1 -U postgres -d postgres -c 'ALTER SYSTEM SET fsync = off' -c 'ALTER SYSTEM SET synchronous_commit = off' -c 'ALTER SYSTEM SET full_page_writes = off' -c 'SELECT pg_reload_conf()' >/dev/null && touch /tmp/cigen-durability-off; }; }" --health-interval 2s --health-timeout 5s --health-retries 30
+        options: --health-cmd "pg_isready -h 127.0.0.1 -p 5432" --health-interval 2s --health-timeout 5s --health-retries 30
+        command: -c fsync=off -c synchronous_commit=off -c full_page_writes=off
     steps:
     - name: Checkout repository
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -36,7 +37,7 @@ jobs:
         cigen hash \
           --job migrate \
           --base-dir . \
-          --modules-digest 126c50eb0548d746 \
+          --modules-digest eb25c59fe3354d9d \
           --matrix "$CIGEN_MATRIX" \
           --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json" \
           --output job_hash \
@@ -55,14 +56,17 @@ jobs:
       run: echo 'Job cache hit; skipping remaining steps.' && exit 0
     - name: Connect to the job's services
       run: |
-        host=${{ job.container.id && 'postgres' || '127.0.0.1' }}
-        port=${{ job.container.id && '5432' || job.services.postgres.ports['5432'] }}
-        printf '%s\n' "PGHOST=$host" >> "$GITHUB_ENV"
-        printf '%s\n' "PGPORT=$port" >> "$GITHUB_ENV"
-        printf '%s\n' "PGUSER=postgres" >> "$GITHUB_ENV"
-        printf '%s\n' "PGPASSWORD=postgres" >> "$GITHUB_ENV"
-        printf '%s\n' "PGDATABASE=postgres" >> "$GITHUB_ENV"
-        printf '%s\n' "DATABASE_URL=postgres://postgres:postgres@$host:$port/postgres" >> "$GITHUB_ENV"
+        {
+          printf '%s\n' "PGHOST=${CIGEN_HOST_0}"
+          printf '%s\n' "PGPORT=${CIGEN_PORT_0}"
+          printf '%s\n' "PGUSER=postgres"
+          printf '%s\n' "PGPASSWORD=postgres"
+          printf '%s\n' "PGDATABASE=postgres"
+          printf '%s\n' "DATABASE_URL=postgres://postgres:postgres@${CIGEN_HOST_0}:${CIGEN_PORT_0}/postgres"
+        } >> "$GITHUB_ENV"
+      env:
+        CIGEN_HOST_0: ${{ job.container.id && 'postgres' || '127.0.0.1' }}
+        CIGEN_PORT_0: ${{ job.container.id && '5432' || job.services.postgres.ports['5432'] }}
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
     - run: psql -v ON_ERROR_STOP=1 -c 'create table users (id serial primary key)'
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
@@ -94,7 +98,8 @@ jobs:
           POSTGRES_PASSWORD: postgres
         ports:
         - '5432'
-        options: --health-cmd "pg_isready -h 127.0.0.1 -p 5432 && { [ -f /tmp/cigen-durability-off ] || { PGPASSWORD=$POSTGRES_PASSWORD psql -q -v ON_ERROR_STOP=1 -U postgres -d postgres -c 'ALTER SYSTEM SET fsync = off' -c 'ALTER SYSTEM SET synchronous_commit = off' -c 'ALTER SYSTEM SET full_page_writes = off' -c 'SELECT pg_reload_conf()' >/dev/null && touch /tmp/cigen-durability-off; }; }" --health-interval 2s --health-timeout 5s --health-retries 30
+        options: --health-cmd "pg_isready -h 127.0.0.1 -p 5432" --health-interval 2s --health-timeout 5s --health-retries 30
+        command: -c fsync=off -c synchronous_commit=off -c full_page_writes=off
     steps:
     - name: Checkout repository
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -111,7 +116,7 @@ jobs:
         cigen hash \
           --job migrate \
           --base-dir . \
-          --modules-digest 7276cc4edc5a40b6 \
+          --modules-digest 3451724d27afa954 \
           --matrix "$CIGEN_MATRIX" \
           --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json" \
           --output job_hash \
@@ -130,14 +135,17 @@ jobs:
       run: echo 'Job cache hit; skipping remaining steps.' && exit 0
     - name: Connect to the job's services
       run: |
-        host=${{ job.container.id && 'postgres' || '127.0.0.1' }}
-        port=${{ job.container.id && '5432' || job.services.postgres.ports['5432'] }}
-        printf '%s\n' "PGHOST=$host" >> "$GITHUB_ENV"
-        printf '%s\n' "PGPORT=$port" >> "$GITHUB_ENV"
-        printf '%s\n' "PGUSER=postgres" >> "$GITHUB_ENV"
-        printf '%s\n' "PGPASSWORD=postgres" >> "$GITHUB_ENV"
-        printf '%s\n' "PGDATABASE=postgres" >> "$GITHUB_ENV"
-        printf '%s\n' "DATABASE_URL=postgres://postgres:postgres@$host:$port/postgres" >> "$GITHUB_ENV"
+        {
+          printf '%s\n' "PGHOST=${CIGEN_HOST_0}"
+          printf '%s\n' "PGPORT=${CIGEN_PORT_0}"
+          printf '%s\n' "PGUSER=postgres"
+          printf '%s\n' "PGPASSWORD=postgres"
+          printf '%s\n' "PGDATABASE=postgres"
+          printf '%s\n' "DATABASE_URL=postgres://postgres:postgres@${CIGEN_HOST_0}:${CIGEN_PORT_0}/postgres"
+        } >> "$GITHUB_ENV"
+      env:
+        CIGEN_HOST_0: ${{ job.container.id && 'postgres' || '127.0.0.1' }}
+        CIGEN_PORT_0: ${{ job.container.id && '5432' || job.services.postgres.ports['5432'] }}
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
     - run: psql -v ON_ERROR_STOP=1 -c 'create table users (id serial primary key)'
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
@@ -170,7 +178,8 @@ jobs:
           MYSQL_ROOT_PASSWORD: mysql
         ports:
         - '3306'
-        options: --health-cmd "{ mariadb-admin ping -h 127.0.0.1 -P 3306 --silent || mysqladmin ping -h 127.0.0.1 -P 3306 --silent; } && { [ -f /tmp/cigen-durability-off ] || { client=$(command -v mariadb || command -v mysql) && MYSQL_PWD=${MARIADB_ROOT_PASSWORD:-$MYSQL_ROOT_PASSWORD} $client -uroot -e 'SET GLOBAL innodb_flush_log_at_trx_commit = 0, GLOBAL sync_binlog = 0' && touch /tmp/cigen-durability-off; }; }" --health-interval 2s --health-timeout 5s --health-retries 30
+        options: --health-cmd "mariadb-admin ping -h 127.0.0.1 -P 3306 --silent || mysqladmin ping -h 127.0.0.1 -P 3306 --silent" --health-interval 2s --health-timeout 5s --health-retries 30
+        command: --innodb-flush-log-at-trx-commit=0 --sync-binlog=0 --innodb-doublewrite=OFF
     steps:
     - name: Checkout repository
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -187,7 +196,7 @@ jobs:
         cigen hash \
           --job mysql \
           --base-dir . \
-          --modules-digest 6adfa4d97c9422e0 \
+          --modules-digest 8d1b355f9494931a \
           --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json" \
           --output job_hash \
           --cache "${RUNNER_TEMP:-/tmp}/cigen/file-hashes.json"
@@ -203,12 +212,15 @@ jobs:
       run: echo 'Job cache hit; skipping remaining steps.' && exit 0
     - name: Connect to the job's services
       run: |
-        host=${{ job.container.id && 'mysql' || '127.0.0.1' }}
-        port=${{ job.container.id && '3306' || job.services.mysql.ports['3306'] }}
-        printf '%s\n' "MYSQL_HOST=$host" >> "$GITHUB_ENV"
-        printf '%s\n' "MYSQL_TCP_PORT=$port" >> "$GITHUB_ENV"
-        printf '%s\n' "DATABASE_URL=mysql://root:mysql@$host:$port/app_test" >> "$GITHUB_ENV"
-        printf '%s\n' "[client]" "user=root" "password=mysql" "host=$host" "port=$port" "[mysql]" "database=app_test" > "$HOME/.my.cnf"
+        {
+          printf '%s\n' "MYSQL_HOST=${CIGEN_HOST_0}"
+          printf '%s\n' "MYSQL_TCP_PORT=${CIGEN_PORT_0}"
+          printf '%s\n' "DATABASE_URL=mysql://root:mysql@${CIGEN_HOST_0}:${CIGEN_PORT_0}/app_test"
+        } >> "$GITHUB_ENV"
+        printf '%s\n' "[client]" "user=root" "password=mysql" "host=${CIGEN_HOST_0}" "port=${CIGEN_PORT_0}" "[mysql]" "database=app_test" > "$HOME/.my.cnf"
+      env:
+        CIGEN_HOST_0: ${{ job.container.id && 'mysql' || '127.0.0.1' }}
+        CIGEN_PORT_0: ${{ job.container.id && '3306' || job.services.mysql.ports['3306'] }}
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
     - run: mysql -e 'select 1'
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
@@ -240,12 +252,14 @@ jobs:
           POSTGRES_PASSWORD: postgres
         ports:
         - '5432'
-        options: --health-cmd "pg_isready -h 127.0.0.1 -p 5432 && { [ -f /tmp/cigen-durability-off ] || { PGPASSWORD=$POSTGRES_PASSWORD psql -q -v ON_ERROR_STOP=1 -U postgres -d postgres -c 'ALTER SYSTEM SET fsync = off' -c 'ALTER SYSTEM SET synchronous_commit = off' -c 'ALTER SYSTEM SET full_page_writes = off' -c 'SELECT pg_reload_conf()' >/dev/null && touch /tmp/cigen-durability-off; }; }" --health-interval 2s --health-timeout 5s --health-retries 30
+        options: --health-cmd "pg_isready -h 127.0.0.1 -p 5432" --health-interval 2s --health-timeout 5s --health-retries 30
+        command: -c fsync=off -c synchronous_commit=off -c full_page_writes=off
       redis:
         image: redis:7.4
         ports:
         - '6379'
-        options: --health-cmd "redis-cli -h 127.0.0.1 -p 6379 ping && { [ -f /tmp/cigen-durability-off ] || { redis-cli -h 127.0.0.1 -p 6379 config set save '' | grep -qx OK && redis-cli -h 127.0.0.1 -p 6379 config set appendonly no | grep -qx OK && touch /tmp/cigen-durability-off; }; }" --health-interval 2s --health-timeout 5s --health-retries 30
+        options: --health-cmd "redis-cli -h 127.0.0.1 -p 6379 ping" --health-interval 2s --health-timeout 5s --health-retries 30
+        command: redis-server --save "" --appendonly no
     steps:
     - name: Checkout repository
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -262,7 +276,7 @@ jobs:
         cigen hash \
           --job test \
           --base-dir . \
-          --modules-digest 9e28002e0df57657 \
+          --modules-digest 7f59697ba7a2a98a \
           --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json" \
           --output job_hash \
           --cache "${RUNNER_TEMP:-/tmp}/cigen/file-hashes.json"
@@ -278,19 +292,22 @@ jobs:
       run: echo 'Job cache hit; skipping remaining steps.' && exit 0
     - name: Connect to the job's services
       run: |
-        host=${{ job.container.id && 'postgres' || '127.0.0.1' }}
-        port=${{ job.container.id && '5432' || job.services.postgres.ports['5432'] }}
-        printf '%s\n' "PGHOST=$host" >> "$GITHUB_ENV"
-        printf '%s\n' "PGPORT=$port" >> "$GITHUB_ENV"
-        printf '%s\n' "PGUSER=postgres" >> "$GITHUB_ENV"
-        printf '%s\n' "PGPASSWORD=postgres" >> "$GITHUB_ENV"
-        printf '%s\n' "PGDATABASE=postgres" >> "$GITHUB_ENV"
-        printf '%s\n' "DATABASE_URL=postgres://postgres:postgres@$host:$port/postgres" >> "$GITHUB_ENV"
-        host=${{ job.container.id && 'redis' || '127.0.0.1' }}
-        port=${{ job.container.id && '6379' || job.services.redis.ports['6379'] }}
-        printf '%s\n' "REDIS_HOST=$host" >> "$GITHUB_ENV"
-        printf '%s\n' "REDIS_PORT=$port" >> "$GITHUB_ENV"
-        printf '%s\n' "REDIS_URL=redis://$host:$port" >> "$GITHUB_ENV"
+        {
+          printf '%s\n' "PGHOST=${CIGEN_HOST_0}"
+          printf '%s\n' "PGPORT=${CIGEN_PORT_0}"
+          printf '%s\n' "PGUSER=postgres"
+          printf '%s\n' "PGPASSWORD=postgres"
+          printf '%s\n' "PGDATABASE=postgres"
+          printf '%s\n' "DATABASE_URL=postgres://postgres:postgres@${CIGEN_HOST_0}:${CIGEN_PORT_0}/postgres"
+          printf '%s\n' "REDIS_HOST=${CIGEN_HOST_1}"
+          printf '%s\n' "REDIS_PORT=${CIGEN_PORT_1}"
+          printf '%s\n' "REDIS_URL=redis://${CIGEN_HOST_1}:${CIGEN_PORT_1}"
+        } >> "$GITHUB_ENV"
+      env:
+        CIGEN_HOST_0: ${{ job.container.id && 'postgres' || '127.0.0.1' }}
+        CIGEN_HOST_1: ${{ job.container.id && 'redis' || '127.0.0.1' }}
+        CIGEN_PORT_0: ${{ job.container.id && '5432' || job.services.postgres.ports['5432'] }}
+        CIGEN_PORT_1: ${{ job.container.id && '6379' || job.services.redis.ports['6379'] }}
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
     - run: psql -c 'select 1' && sh src/ping-redis.sh
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
