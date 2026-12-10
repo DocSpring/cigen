@@ -93,20 +93,15 @@ fn an_action_named_in_another_case_warns_too() {
     assert!(stderr_of(&config).contains(CODE));
 }
 
-/// A GitHub matrix the planner plans as one unit still checks each entry's own pass when the plan
-/// runs it, so a job that downloads from it may get nothing: it warns, pointing to a cigen
-/// `matrix:`.
+/// A GitHub matrix the planner plans as one unit runs every entry's steps when a job that
+/// downloads from it runs (#608, `tests/planned_matrix_producer.rs`), so it doesn't warn.
 #[test]
-fn under_the_planner_a_planned_github_matrix_warns() {
+fn under_the_planner_a_planned_github_matrix_doesnt_warn() {
     let extra = "        github:\n          strategy:\n            matrix:\n              rust: [stable, beta]\n";
     let config = config("    skip: planner\n", false).replace(
         "inputs: ['src/**']\n",
         &format!("inputs: ['src/**']\n{extra}"),
     );
     let stderr = stderr_of(&config);
-    assert!(
-        stderr.contains("`build`, which it needs, runs GitHub's own matrix")
-            && stderr.contains("cigen `matrix:`"),
-        "{stderr}"
-    );
+    assert!(!stderr.contains(CODE), "{stderr}");
 }

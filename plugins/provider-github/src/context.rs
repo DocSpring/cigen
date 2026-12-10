@@ -47,6 +47,9 @@ pub(crate) struct Context<'a> {
     /// The folders of each workflow's sparse planner checkout (`planner: { checkout: sparse }`,
     /// `planner::sparse`), by workflow; a workflow whose planner checks out in full isn't here.
     pub(crate) planner_sparse: BTreeMap<String, Vec<String>>,
+    /// Each workflow's `planner: { gate_name }`, the check its gate reports under; a workflow
+    /// without one isn't here (#577).
+    pub(crate) gate_names: BTreeMap<String, String>,
 }
 
 /// `pass_store:` from the config.
@@ -80,8 +83,9 @@ impl PassStore {
         if let Some(s3) = &self.s3 {
             args.push_str(&format!(" --s3-region {}", shell_quote(&s3.region)));
             // A number GitHub fills in; passes live under it, so repositories sharing a bucket
-            // never read each other's.
-            args.push_str(" --s3-repository \"${{ github.repository_id }}\"");
+            // never read each other's. The runner's own variable, never a `${{ }}` pasted into
+            // the script (#584).
+            args.push_str(" --s3-repository \"$GITHUB_REPOSITORY_ID\"");
             if let Some(endpoint) = &s3.endpoint {
                 args.push_str(&format!(" --s3-endpoint {}", shell_quote(endpoint)));
             }
@@ -174,6 +178,12 @@ impl<'a> Context<'a> {
             services,
             workflow_defaults: raw,
             config_flag: cigen_flags(&schema.config_file, &schema.base_dir)?,
+            gate_names: schema
+                .workflows
+                .iter()
+                .filter(|workflow| !workflow.planner_gate_name.is_empty())
+                .map(|workflow| (workflow.id.clone(), workflow.planner_gate_name.clone()))
+                .collect(),
             planner_sparse: schema
                 .workflows
                 .iter()

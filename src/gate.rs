@@ -47,6 +47,9 @@ pub enum SkipRule {
     Plan,
     /// A job the planner leaves out: nothing of its own explains a skip.
     Never,
+    /// A planned job's stand-in (`when_skipped:`, #545), which runs exactly when the job's plan
+    /// is `skip`: any other plan, or none, explains a skip; a `skip` plan doesn't.
+    StandIn,
 }
 
 impl SkipRule {
@@ -55,6 +58,7 @@ impl SkipRule {
             Self::If => "if",
             Self::Plan => "plan",
             Self::Never => "never",
+            Self::StandIn => "stand_in",
         }
     }
 }
@@ -73,7 +77,10 @@ impl FromStr for SkipRule {
             "if" => Self::If,
             "plan" => Self::Plan,
             "never" => Self::Never,
-            other => bail!("unknown skip rule `{other}`: expected `if`, `plan` or `never`"),
+            "stand_in" => Self::StandIn,
+            other => {
+                bail!("unknown skip rule `{other}`: expected `if`, `plan`, `never` or `stand_in`")
+            }
         })
     }
 }
@@ -293,6 +300,9 @@ fn why<'a>(
         Why::Condition
     } else if job.rule.rule == SkipRule::Plan && job.plan.eq_ignore_ascii_case("skip") {
         Why::Plan
+    } else if job.rule.rule == SkipRule::StandIn && !job.plan.eq_ignore_ascii_case("skip") {
+        // Its job ran (or there was no plan), so it had nothing to stand in for. No job needs it.
+        Why::Plan
     } else if reads_the_failed_planner(job, by_name, planner) {
         Why::Failure
     } else {
@@ -388,6 +398,12 @@ pub fn judge(jobs: &[JobOutcome], planner: &str) -> Vec<String> {
 
 fn unexplained(job: &JobOutcome) -> String {
     let name = &job.name;
+    if job.rule.rule == SkipRule::StandIn {
+        return format!(
+            "`{name}` was skipped, but it should have run: it stands in for a job the plan \
+             skipped, and reports in that job's place"
+        );
+    }
     let why = match job.rule.rule {
         SkipRule::Plan => format!(
             "the plan for it was {}",

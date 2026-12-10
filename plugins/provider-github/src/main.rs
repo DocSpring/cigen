@@ -17,6 +17,7 @@ mod scripts;
 mod services;
 mod setup;
 mod skip;
+mod stand_in;
 mod state_paths;
 mod steps;
 mod user_steps;

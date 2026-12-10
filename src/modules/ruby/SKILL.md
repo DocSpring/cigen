@@ -16,9 +16,10 @@ jobs:
       - run: bundle exec rspec
 ```
 
-- Pin Ruby in `.ruby-version` (or a `ruby` line in `.tool-versions`) rather than with `version:`; setting both is an
-  error. On CircleCI, Ruby comes from the job's image: use a `cimg/ruby` image whose tag is an exact version within
-  the pin (`cimg/ruby:3.4.1`, never `cimg/ruby:3.4`), or `version: preinstalled`.
+- Pin Ruby in `.ruby-version` (or a `ruby` line in `.tool-versions`) rather than with `version:`. `.ruby-version`,
+  `.tool-versions` and `version:` together are fine when they all name the same Ruby; a mismatch is an error. On
+  CircleCI, Ruby comes from the job's image: use a `cimg/ruby` image whose tag is an exact version within the pin
+  (`cimg/ruby:3.4.1`, never `cimg/ruby:3.4`), or `version: preinstalled`.
 - Nightly builds (`head`, `ruby-head`) and `system` are refused: they change under one name. Run nightly Ruby in a job
   without the module, and use `version: preinstalled` for the image's Ruby.
 - The module runs `bundle install` with the lockfile frozen. Don't add an install step; set `install: false` and

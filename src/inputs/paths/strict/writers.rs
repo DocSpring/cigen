@@ -182,9 +182,9 @@ impl Parser<'_> {
         };
         self.record_written(Some(program), given, redirects, printed.as_deref(), at)?;
         // What it prints goes down a pipe unless a redirection takes it.
-        self.printed = printed
-            .filter(|_| !redirects.iter().any(|r| r.writes))
-            .map(|text| (self.index, text));
+        let piped = !redirects.iter().any(|r| r.writes);
+        self.checklist = (piped && super::proven::checklist(program, given)).then_some(self.index);
+        self.printed = printed.filter(|_| piped).map(|text| (self.index, text));
         self.record_shell_text(name, rest, at)
     }
 

@@ -9,6 +9,7 @@ mod background;
 mod built;
 mod carried;
 mod checks;
+mod checksums;
 mod compound;
 mod env_files;
 mod expansions;
@@ -22,7 +23,9 @@ mod lex;
 mod nested;
 mod path_var;
 mod patterns;
+mod piped;
 mod programs;
+mod proven;
 mod refusals;
 mod restored;
 mod subshell;
@@ -163,6 +166,8 @@ fn read(
         exported: Vec::new(),
         printed: None,
         piped: None,
+        checklist: None,
+        piped_checklist: false,
     };
     parser.list()?;
     if parser.index < parser.tokens.len() {
@@ -244,6 +249,11 @@ struct Parser<'a> {
     printed: Option<(usize, String)>,
     /// What the pipe hands the command being read, when cigen saw all of it.
     piped: Option<String>,
+    /// The token after the last plain command when it printed a checklist of files outside the
+    /// project (`proven::checklist`), as `printed`.
+    checklist: Option<usize>,
+    /// The pipe hands the command being read such a checklist.
+    piped_checklist: bool,
 }
 
 impl Parser<'_> {

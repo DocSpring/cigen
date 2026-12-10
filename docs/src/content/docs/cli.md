@@ -143,6 +143,7 @@ option, a missing argument) isn't JSON: it exits 2 with the usage error on stder
 | `no_planner`                 | `skip: planner` where there's no planner                                                                                                                                         |
 | `invalid_planner_runner`     | A `planner: { runs_on }` the planner can't run on (Windows, macOS, an expression, an image)                                                                                      |
 | `unused_planner`             | A `planner:` no workflow uses                                                                                                                                                    |
+| `invalid_gate_name`          | A `planner: { gate_name }` that can't name the gate's check (at the top level, an expression, shared by two workflows, another job's name)                                       |
 | `unused_act`                 | An `act:` in a config that generates no GitHub Actions workflow                                                                                                                  |
 | `invalid_workflow_runner`    | A workflow `runs_on` that names a container image, or that GitHub Actions doesn't run                                                                                            |
 | `invalid_triggers`           | A workflow `triggers:` with a bad pattern or cron, set with a GitHub `on:`, or on CircleCI                                                                                       |
@@ -157,6 +158,7 @@ option, a missing argument) isn't JSON: it exits 2 with the usage error on stder
 | `invalid_flag`               | A commit flag or `run_if_flag` that isn't valid (two flags with one `subject`, `run_if_flag: []`), or flags on GitHub Actions                                                    |
 | `invalid_template`           | A [job template](/docs/jobs/#templates) or `extends:` that isn't valid                                                                                                           |
 | `invalid_artifacts`          | A job's [`artifacts`](/docs/jobs/) with `retention`, outside the checkout or in `.git`, a glob, beside a `pass_store` or on a matrix job, or an upload named `cigen-outputs-...` |
+| `invalid_when_skipped`       | A job's `when_skipped` that never runs or takes what the job makes: no `inputs`, no steps, `needs` read, a download, CircleCI (unreleased, on main)                              |
 | `provider_error`             | A provider plugin's own error, with its code in `provider_code`                                                                                                                  |
 | `error`                      | Any other failure                                                                                                                                                                |
 

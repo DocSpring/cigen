@@ -56,6 +56,15 @@ impl SkipFlow {
         }
     }
 
+    /// Looks up its pass only when `condition` holds too: when it doesn't, the restore step
+    /// doesn't run, nothing is a hit, and the job runs every step.
+    pub(crate) fn look_up_only_when(&mut self, condition: &str) {
+        self.restore_step.insert(
+            "if".into(),
+            Value::String(format!("${{{{ env.ACT != 'true' && {condition} }}}}")),
+        );
+    }
+
     /// For such a job when another job whose `if` decides for itself is among the jobs it waits
     /// for: that one can succeed after a failure behind it, which the job can't see (`needs`
     /// names only its direct needs), so it never records.

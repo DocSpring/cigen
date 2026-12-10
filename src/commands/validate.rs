@@ -70,7 +70,8 @@ pub fn validate_command(args: ValidateArgs) -> Result<bool> {
             if refused.is_empty() {
                 Ok((path, config))
             } else {
-                Err(ConfigErrors(refused))
+                let file = config_path.as_deref().unwrap_or(path);
+                Err(cigen::config::located(file, ConfigErrors(refused)))
             }
         })
         .and_then(|(path, config)| {
