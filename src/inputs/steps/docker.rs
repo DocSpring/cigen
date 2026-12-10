@@ -15,6 +15,7 @@ use serde_json::{Map, Value};
 use std::collections::BTreeSet;
 use std::path::Path;
 
+mod mounts;
 mod parse;
 pub(super) use parse::{Build, builds};
 

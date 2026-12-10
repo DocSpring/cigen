@@ -361,6 +361,16 @@ On top of the job's `inputs`, a job's hash covers:
   hashed by the name its `FROM` gives: pin a digest. Remote content a Dockerfile fetches (`ADD` with a URL or a Git address)
   isn't hashed either. A build cigen doesn't see isn't followed: one in a local action (beyond the action's directory),
   in a script a step runs (beyond the script itself), inside `sh -c '…'` or `bash -c "…"`, and `buildah bud`.
+- **Containers given part of the project** (unreleased, on main). A container started with a bind mount of a project
+  folder runs whatever it finds there (`docker run -v "$GITHUB_WORKSPACE:/w" img /w/ci/test.sh`), so every file under
+  the mounted folder or file is in the hash, as a build context's are. cigen reads `docker run` and `docker create`
+  (`container run|create`, or `podman`) wherever `docker` stands in a script's command, with `-v`, `--volume` and
+  `--mount type=bind`, from each directory the step may be in: `$GITHUB_WORKSPACE`, `${{ github.workspace }}` and `.`
+  are the whole project, `$PWD` is the step's folder. Named and anonymous volumes and folders outside the project
+  (`/tmp`, `$RUNNER_TEMP`, `$HOME`) hold nothing of the commit's. The job always runs when cigen can't place a mount's
+  source (a variable, `--volumes-from`, a path that climbs out of the project). Compose doesn't count yet:
+  `docker compose run` or `up` mounts what its compose file names, which cigen doesn't read, so a job whose compose
+  service runs a project script or init file can skip when that file changes. Declare those files in `inputs`.
 - **Actions from the repository.** A local action, `uses: ./path` (from the workspace) or `uses: $/path` (the workflow's
   own repository at the running commit), both resolved from the repository's root, brings every file in its directory,
   symbolic links included (hashed by where they point and what they reach, a file or a whole directory), and what its

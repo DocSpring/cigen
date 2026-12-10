@@ -515,7 +515,11 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
   `.dockerignore` isn't read, a Dockerfile's own `<Dockerfile>.dockerignore` is hashed; `docker buildx bake`, compose
   builds, `--build-context` and `build-contexts`, a context or Dockerfile cigen can't place or that isn't in the
   project, and a build it can't parse make the job unhashable: `src/inputs/steps/docker.rs`, #546; a quoted variable
-  in a tag, build argument and the like is allowed by the strict reader, `strict/programs.rs`, #552),
+  in a tag, build argument and the like is allowed by the strict reader, `strict/programs.rs`, #552), every file under
+  a project folder or file a container is given (`docker|podman run|create` or `container run|create` with `-v`,
+  `--volume` or `--mount type=bind`; named and anonymous volumes and folders outside the project are left out, and a
+  source cigen can't place, `--volumes-from` or one that climbs out of the project makes the job unhashable:
+  `src/inputs/steps/docker/mounts.rs`, #619),
   toolchain pins, lockfiles and `package.json` `packageManager`, every tracked `package.json` (its
   scripts are what `npm run` runs; `src/inputs/packages.rs`), plus each module's resolved parameters, its steps for
   every provider the config names, and the files it contributes. Each rule includes too much rather than too little.
@@ -1901,6 +1905,11 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
   a `docker buildx build .` (the whole project), a `--file=` Dockerfile, or `docker/build-push-action`'s `context`
   (given, missing, or `{{defaultContext}}:img`) makes the job run in mockci, and a file outside the context doesn't;
   `docker buildx bake` and the action's `build-contexts` run every time.
+- `tests/docker_run_mounts.rs`: editing a script inside a project folder a container is given (`-v`, `--volume=`,
+  `--mount`, `-itv`, `$GITHUB_WORKSPACE`, `${{ github.workspace }}`, `./app`, `$PWD`, a mounted file, `podman`,
+  `container create`) changes the job's hash or makes it unhashable, never leaves it; an image-only run, a mount
+  outside the project, a named or anonymous volume and a tmpfs leave it; a variable source, `--volumes-from` and a
+  climb out of the project make it unhashable.
 - `tests/working_directory_inputs.rs`: editing a script a step runs from its `working-directory` (with `..` too, and
   written from `${{ github.workspace }}` or `$GITHUB_WORKSPACE`), a job's, workflow's or the top-level
   `defaults.run.working-directory`, or after a `cd` (several in a row, on one line or several, with a flag) makes the
@@ -2807,6 +2816,10 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
     project root, and tracked ones under `path` (`node/yarnrc.rs`, `node/corepack_scope.rs`), but not above the
     checkout, nor untracked ones a step writes under `path` before Yarn runs. A hosted runner's fresh checkout has none
     of these; a self-hosted runner's home folder or work folder can (#594).
+64. **Compose mounts aren't read.** `docker compose run` or `up` (and `docker-compose`) mounts what its compose file
+    names, which cigen doesn't read, so a job whose compose service bind-mounts a project folder or file (an init
+    script, `./init.sql`) can skip when that file changes: a false skip. `docker run` and `create` mounts are read
+    (`steps/docker/mounts.rs`, #619). Until the compose file is read, declare those files in `inputs`.
 
 ## Next
 
