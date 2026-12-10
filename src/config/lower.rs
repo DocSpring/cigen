@@ -209,7 +209,7 @@ pub fn lower(document: &Document) -> Result<CigenConfig, ConfigErrors> {
 }
 
 /// Fills in the file an error is in from its key path, when the error didn't say.
-fn locate(error: ConfigError, document: &Document) -> ConfigError {
+pub(super) fn locate(error: ConfigError, document: &Document) -> ConfigError {
     if error.file.is_some() {
         return error;
     }

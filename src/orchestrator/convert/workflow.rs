@@ -27,6 +27,7 @@ pub(super) fn workflow_to_proto(
             .collect(),
         planner_runs_on: config.planner_runs_on(id),
         planner_sparse_checkout: config.planner_sparse_checkout(id),
+        planner_gate_name: config.planner_gate_name(id).unwrap_or_default(),
         triggers_yaml: workflow
             .triggers
             .as_ref()
