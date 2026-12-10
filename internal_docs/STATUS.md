@@ -1325,8 +1325,15 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
     `gate_without_pull_requests` warning, naming `cigen_gate_<workflow>` when there are several workflows, unless its
     `pushes` is `'**'`. An unknown `scheduled_pipeline_signal`, and under `pipeline.schedule.name` a schedule name with
     `<<`, `>>` or a quote (CircleCI pastes the name into the `when` raw), are `invalid_triggers` for a workflow with
-    `schedules`. The setup job (`setup_job.rs`, on `cimg/base`) installs the cigen release that
-    generated the config, runs `cigen plan --hash-dir`, looks up each job's pass marker with `restore_cache`
+    `schedules`. The setup job (`setup_job.rs`, on `cimg/base`; with a top-level `planner: { checkout: sparse }` its
+    checkout is sparse and blobless, `sparse.rs`: a "Prepare a sparse checkout" step starts the repository with the
+    config's folder, `.cigen/` and `.circleci/` in cone mode, then the shallow checkout command fetches with
+    `--filter=blob:none` added; the preparing step writes the published host keys of github.com,
+    bitbucket.org and gitlab.com, `known_hosts`, and `$CHECKOUT_KEY` as the repository's `core.sshCommand` key, so
+    blobs come over the same remote with the checkout key, `tests/circleci_sparse_setup.rs`; not yet checked on real
+    CircleCI: the SSH login with the checkout key, whether `cimg/base` ships its own `known_hosts`, blob fetches by ID
+    over SSH, and whether the working directory starts empty) installs the cigen
+    release that generated the config, runs `cigen plan --hash-dir`, looks up each job's pass marker with `restore_cache`
     (`passes.rs`; with `pass_store: { url }`, `cigen plan --store-url` looks them all up in one request with the
     pipeline's V3 OIDC token instead, every job hands its hash to `cigen_gate` through the workspace, and the gate
     records the jobs whose containers all passed with one hash: `store.rs`, no recorder jobs), and continues with the
