@@ -434,6 +434,42 @@ On top of the job's `inputs`, a job's hash covers:
   - files a `build.rs` reads (`std::fs::read`, a `cargo:rerun-if-changed` path), and a module outside the inputs
     named by `#[path]`.
 
+- **Files Ruby and shell scripts load** (unreleased, on main). A Ruby or shell script a step runs, or one the job's
+  `inputs` name on its own (not through a glob), may load others: `require_relative "lib/format"`,
+  `. "$(dirname "$0")/common.sh"`. cigen reads each such script and adds the files it loads that the job doesn't hash
+  already, and reads those in turn, so an edit to a helper reruns every job whose scripts load it, however deep. A
+  file under a glob in `inputs` is an input already, and so, mostly, are the files it loads, so it isn't read: reading
+  them all would read a project's whole tree on every hash. A file is read when its name ends in `.rb`, `.rake`, `.sh`
+  or `.bash`, or when it has no extension and a `#!` line naming `ruby`, `sh`, `bash`, `dash`, `zsh` or `ksh`.
+  `cigen explain` names each one as "loaded by" the file that loads it.
+
+  In Ruby, cigen reads `require_relative`, `require`, `load` and `autoload :Name,` with:
+  - a literal path: `require_relative` from the file's directory (adding `.rb`), and `load` or a `require` of a path
+    starting `./` or `../` from the working directory;
+  - a path from the file's own place: `File.expand_path("…", __dir__)` (or `__FILE__`), `File.join(__dir__, "…")`,
+    `__dir__ + "/…"` and `"#{__dir__}/…"`, each with `File.dirname(__FILE__)` in place of `__dir__` too.
+
+  A `require_relative` whose path cigen can't work out (`require_relative "#{name}/x"`, `require_relative path`) can
+  only name a project file, so it makes the job's hash a value used once: the job runs, with a warning.
+
+  In shell, it reads `.` and `source` where a command starts, with a literal path (from the working directory) or one
+  that starts with the script's directory: `$(dirname "$0")`, `${0%/*}`, the `BASH_SOURCE` forms of those,
+  `$(dirname "$(realpath "$0")")` and the `readlink -f` form, any of them in `$(cd … && pwd)` or `$(realpath …)`, and a
+  variable the script assigned one of those (`ROOT="$(cd "$(dirname "$0")/.." && pwd)"`, then
+  `. "$ROOT/lib/env.sh"`). In a file another script sources, `$0` is still that script, so both directories count.
+
+  A path from the working directory counts from the project root and from each directory down to the script's own,
+  since a step's `working-directory` is almost always one of them. Wherever a load could find its file in more than
+  one place, every place that has it counts. A load that climbs out of the project with `..` into the repository round
+  it (a project in `app/` sourcing `../shared/lib.sh`) counts too, as a link's target does.
+
+  A load cigen can't resolve otherwise adds nothing, as before: list its file in the job's `inputs`. That covers a
+  plain `require` (it goes through the load path and gems), a path built at run time (a variable cigen didn't see
+  assigned, one assigned in the script that sourced this one, `File.join` of anything but the file's place), a glob,
+  and a path outside the repository (`$HOME/.cargo/env`, `/etc/os-release`). A script that a script runs
+  (`bash "$(dirname "$0")/x.sh"`, Ruby's `system`), and the files a `Rakefile`, `Gemfile`, `config.ru` or `.gemspec`
+  loads, aren't followed either ([#641](https://github.com/DocSpring/cigen/issues/641)).
+
 - **Toolchain pins** in the project root: `rust-toolchain.toml`, `rust-toolchain`, `.ruby-version`, `.node-version`,
   `.nvmrc`, `.python-version`, `.go-version`, `.java-version`, `.terraform-version`, `.tool-versions`, `mise.toml`,
   `.mise.toml`, and `package.json`'s `packageManager`.
@@ -458,7 +494,8 @@ something it can't follow, but no reader of shell finds every route to a file. T
 contract. If a job depends on a file that no step names (one a script reads, a config file a tool finds by itself, a
 file an inline `python -c` or `awk` program opens), list it.
 
-- Files that a named script mentions aren't followed.
+- Files that a named script reads aren't followed, apart from the Ruby and shell loads above, and neither are the
+  scripts it runs.
 - Build output to a path built from a value cigen can't see (`go build -o "$OUT/x"`, `cargo build --target-dir "$X"`)
   leaves the job skipping, though it may land somewhere else on each run (#616).
 - A download outside the project by a tool cigen doesn't model (`aria2c -d /usr/local/bin URL`,
@@ -825,12 +862,45 @@ file an inline `python -c` or `awk` program opens), list it.
 - A `cd` in a script the step runs isn't seen.
 - Inline interpreter code that builds a script's path (`python3 -c "import os; os.system('sh tools/' + 'x.sh')"`,
   `node -e`, `perl -e`) isn't seen. Put such logic in a script file the step names. A file one step writes in the
-  project (a redirection, `tee`, a download's output, a copy to a named file) and a later step of the job runs, there
-  or in a local composite action, makes the job always run. So does any later command that may
-  run something after a step that writes files cigen can't list: a download named by its URL (`wget URL`,
-  `curl -O`), `git clone`, `checkout` or `pull`, an extraction, a directory copy, or a name it can't see
-  (`curl -o "$OUT"`). Some writes go uncounted even within one step (`gh release download`, `pip download`, a cache
-  restored into the project, #512), and a file a later step's program reads without naming it isn't seen.
+  project (a redirection, `tee`, a download's output, a copy to a named file) and a later step of the job runs, there or
+  in a local composite action, makes the job always run. So does any later command that may run something after a step
+  that writes files cigen can't list: a download named by its URL (`wget URL`, `curl -O`), `git clone`, `checkout` or
+  `pull`, an extraction, a directory copy, or a name it can't see (`curl -o "$OUT"`), a download, checkout or install
+  whose files its source names (`gh release download`, `gh run download`, `gh repo clone`, `gh repo fork --clone`,
+  `gh pr checkout`, `pip download`, `pip install -t`, `aria2c`, `http --download`, `curl -K`, `svn checkout`,
+  `svn switch`, `hg clone`, `hg pull`, `cargo vendor`, `cargo install --root`, `go get`, `go mod vendor`,
+  `go work vendor`, `apt-get download`, `cmake --install --prefix`, `make install DESTDIR=`; a subcommand counts after
+  global options too, `svn --username u checkout`, and a short option in a cluster, `pip install -qt`), or an artifact
+  no needed job uploads (below) (unreleased, on main). A build tool after an earlier step wrote a file it reads without
+  being told (`make` after a `Makefile`, `go` after a `.go` file, `cargo` after a `.rs` file) makes the job always run
+  too (unreleased, on main). A file a later step's program reads without naming it isn't seen.
+- A cache is taken as given: cigen doesn't check what `actions/cache` restores into the project (`node_modules`,
+  `.venv`, `target`), because its key is yours to build from what the job reads, as cigen's own modules build theirs. A
+  key that leaves out a file the cached files depend on can restore stale files into a job that skips. An artifact
+  `actions/download-artifact` downloads by a `name:` that a job this one needs (directly or through other jobs)
+  uploads with `actions/upload-artifact`, with none of `run-id`, `repository`, `github-token` or `pattern`, comes from a
+  job whose hash is in this one's (unreleased, on main). Names are compared as the names they become: each
+  `${{ matrix.<key> }}` is put in from each combination GitHub runs the job with (its lists, less `exclude`, with
+  `include` as GitHub adds it; a key a combination lacks reads as empty), in the uploading job and in this one, and
+  `${{ github.sha }}`, `run_id`, `run_number` and `run_attempt` match only themselves. A name with any other expression
+  (`env`, `inputs`, a matrix from an expression) isn't known. Matrix keys match without case (a matrix or an `include`
+  or `exclude` entry spelling one key two ways isn't known), and values compare as GitHub's `==` does (strings without
+  case, numbers and booleans as numbers). A job this one doesn't need that uploads a name the download may take (in any
+  letter case, any version, with or without `overwrite`, or a name cigen can't expand) makes it unknown too: a needed
+  job may upload nothing (skipped, or its upload skipped by an `if:`), and that job's artifact is then the one
+  downloaded. An upload counts by `actions/upload-artifact` (owner and repository in any case, and its sub-actions such
+  as `merge`) and `actions/upload-pages-artifact`, and by any local action or sub-action whose default name cigen
+  doesn't know, which may upload any name whatever its inputs. Another job's name using a key some combination lacks may
+  be any name too. Another job's name that uses a matrix with `include`, `exclude` or a value that isn't a string (a
+  number, a boolean) may be any name, since GitHub compares and spells those by its own rules (a float `1.0` names
+  `-1`). A remote action that uploads by itself, or `actions/github-script` calling `@actions/artifact`, isn't seen.
+  With no such job, a missing upload only fails the download. When the needed upload's `path:` is one archive
+  (`dist/app.tar.gz`), a later `tar` or `unzip`
+  from the project's root that reads only that archive where the download put it (`tar xzf app.tar.gz` after
+  `path: ./`) stays readable, unless another command named the archive first (`az storage blob download -f
+app.tar.gz`). Any other artifact (from another run or repository, by a pattern, with no name, or a name no needed job
+  uploads), any other archive, and one a third-party action downloads (`dawidd6/action-download-artifact`) is a write
+  cigen can't list.
 - A program can still run a script through a variable cigen doesn't list whose value names it without a script's
   extension (`TOOL=tools/check`), or a source file the step writes and then builds. A configuration file one step
   writes and a later step's program reads without naming it isn't seen either (above). A `PATH` directory

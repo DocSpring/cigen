@@ -8,6 +8,44 @@ use super::super::lex::Word;
 use super::super::writers::outputs;
 
 impl Parser<'_> {
+    /// Whether `name` with `args` extracts only archives a same-run artifact put in the project
+    /// (`tar xzf app.tar.gz` after `actions/download-artifact` of `name: app`, which a needed job
+    /// uploads as `path: dist/app.tar.gz`): their files are a needed job's, whose hash is in this
+    /// one's (#512, #579). Only from the root: the step starts there (`text.rs` hands no
+    /// artifacts to a step that doesn't) and hasn't changed directory. One a step of this job
+    /// wrote is refused already, as a written file a command reads, and one another command
+    /// named isn't trusted (`taint_artifacts`).
+    fn extracts_artifact(&self, name: &str, args: &[Word]) -> bool {
+        let texts: Vec<&str> = args.iter().map(|word| word.text.as_str()).collect();
+        let Some(archives) = super::archives::archives(name, &texts) else {
+            return false;
+        };
+        !self.moves.iter().any(|step| step.changes_directory())
+            && (archives.iter()).all(|archive| {
+                let archive = archive.trim_start_matches("./");
+                self.artifacts.iter().any(|known| known == archive)
+                    && !self.tainted.iter().any(|known| known == archive)
+            })
+    }
+
+    /// Notes each same-run archive that `name` with `args` names other than to extract it: the
+    /// command may have replaced it (`az storage blob download -f app.tar.gz`), so it's no
+    /// longer trusted (#579).
+    pub(in crate::inputs::paths::strict) fn taint_artifacts(&mut self, name: &str, args: &[Word]) {
+        if self.artifacts.is_empty() || self.extracts_artifact(name, args) {
+            return;
+        }
+        let words = std::iter::once(name).chain(args.iter().map(|word| word.text.as_str()));
+        for word in words {
+            let word = word.trim_start_matches("./");
+            if self.artifacts.iter().any(|known| known == word)
+                && !self.tainted.iter().any(|known| known == word)
+            {
+                self.tainted.push(word.to_string());
+            }
+        }
+    }
+
     /// Notes what the writer `name` with `args` leaves later steps: the names it writes, and
     /// whether it may write a file cigen can't name, after which they may run nothing. A writer
     /// found among another command's words (`flock l cp …`, `aws s3 cp …`) isn't `direct`: what
@@ -24,7 +62,7 @@ impl Parser<'_> {
             return;
         }
         let named = writes_to(name, args);
-        self.unnamed_write |= writes_unnamed(name, args)
+        self.unnamed_write |= (writes_unnamed(name, args) && !self.extracts_artifact(name, args))
             || named.iter().any(|(word, text)| {
                 !super::super::written::runner_target(word)
                     && (self.named(word, text).is_none()
@@ -112,6 +150,9 @@ fn writes_to<'a>(name: &str, args: &'a [Word]) -> Vec<(&'a Word, &'a str)> {
 /// decompression, `split` and `patch`, and a copy of a directory (`cp -r`, `rsync -a`, a `mv`
 /// or `ln` of a source with no extension or ending in `/`).
 fn writes_unnamed(name: &str, args: &[Word]) -> bool {
+    if super::super::writers::downloads::fetches(name, args) {
+        return true;
+    }
     let cluster = |letters: &str| {
         args.iter().any(|word| {
             (word.text.strip_prefix('-')).is_some_and(|rest| {
@@ -125,8 +166,7 @@ fn writes_unnamed(name: &str, args: &[Word]) -> bool {
     };
     match name {
         "curl" => cluster("O") || long(&["--remote-name"]),
-        // A folder's files take the assets' or the artifact's names.
-        "gh" => outputs(args, "--output", 'O').next().is_none(),
+        // A folder's files take the artifact's names.
         "oras" => true,
         "wget" => writes_to(name, args).is_empty() || cluster("P") || long(&["--directory-prefix"]),
         "cp" | "scp" | "install" => cluster("rRa") || long(&["--recursive", "--archive"]),
@@ -150,6 +190,9 @@ fn writes_unnamed(name: &str, args: &[Word]) -> bool {
         _ => matches!(
             name,
             "git"
+                | "gh"
+                | "pip"
+                | "pip3"
                 | "tar"
                 | "bsdtar"
                 | "gtar"
@@ -166,6 +209,27 @@ fn writes_unnamed(name: &str, args: &[Word]) -> bool {
                 | "unzstd"
         ),
     }
+}
+
+/// Whether the build tool `name` reads, without being told, a file an earlier step of the job
+/// wrote (`carried`): `make` a `Makefile`, `go` a `.go` file, `cargo` a `Cargo.toml` (#512).
+pub(in crate::inputs::paths::strict) fn reads_carried(name: &str, carried: &[String]) -> bool {
+    let reads = |file: &str| match name {
+        "make" | "gmake" => {
+            matches!(file, "Makefile" | "makefile" | "GNUmakefile") || file.ends_with(".mk")
+        }
+        "cmake" => file == "CMakeLists.txt" || file.ends_with(".cmake"),
+        "ninja" => file == "build.ninja",
+        "just" => matches!(file, "justfile" | "Justfile" | ".justfile"),
+        "task" => matches!(file, "Taskfile.yml" | "Taskfile.yaml"),
+        "rake" => matches!(file, "Rakefile" | "rakefile") || file.ends_with(".rake"),
+        "go" => matches!(file, "go.mod" | "go.sum" | "go.work") || file.ends_with(".go"),
+        "cargo" => {
+            matches!(file, "Cargo.toml" | "Cargo.lock" | "build.rs") || file.ends_with(".rs")
+        }
+        _ => false,
+    };
+    carried.iter().any(|file| reads(file))
 }
 
 /// Whether a source of the copy, move or link `name` with `args` names a directory: one ending in

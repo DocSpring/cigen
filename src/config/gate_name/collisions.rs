@@ -20,6 +20,9 @@ enum Check {
     Prefix(String),
     /// Any name the pattern matches (a name with `${{ }}` in it).
     Pattern(Regex),
+    /// Any name that reads as this number (`name: 1e3`: GitHub shows "1000", and "1000.0" names
+    /// the same number).
+    Number(f64),
 }
 
 impl Check {
@@ -28,6 +31,10 @@ impl Check {
             Self::Exact(exact) => name == exact,
             Self::Prefix(prefix) => name.starts_with(prefix.as_str()),
             Self::Pattern(pattern) => pattern.is_match(name),
+            Self::Number(number) => name
+                .trim()
+                .parse::<f64>()
+                .is_ok_and(|parsed| parsed == *number),
         }
     }
 }
@@ -53,15 +60,29 @@ fn named(name: &str) -> Check {
     Regex::new(&pattern).map_or(Check::Prefix(String::new()), Check::Pattern)
 }
 
+/// A number as GitHub's runner writes a job's `name:` (.NET's general format): a whole number
+/// without a fraction, anything else as written.
+fn shown_number(number: f64) -> String {
+    if number.is_finite() && number.fract() == 0.0 && number.abs() < 1e15 {
+        format!("{}", number as i64)
+    } else {
+        number.to_string()
+    }
+}
+
 /// The check names job `id` may report under, each with what it is, for the message.
 fn checks(id: &str, job: &Job) -> Vec<(Check, String)> {
     let github = job.github.as_ref();
-    // GitHub reads `name: 2024` or `name: true` as that text.
+    // GitHub reads `name: 2024` or `name: true` as text: a number as .NET writes it (`1.0` as
+    // "1", `1e3` as "1000").
+    let number = github
+        .and_then(|github| github.get("name"))
+        .and_then(serde_yaml::Value::as_f64);
     let name = github
         .and_then(|github| github.get("name"))
         .and_then(|value| match value {
             serde_yaml::Value::String(text) => Some(text.clone()),
-            serde_yaml::Value::Number(number) => Some(number.to_string()),
+            serde_yaml::Value::Number(_) => number.map(shown_number),
             serde_yaml::Value::Bool(flag) => Some(flag.to_string()),
             _ => None,
         });
@@ -74,6 +95,12 @@ fn checks(id: &str, job: &Job) -> Vec<(Check, String)> {
     let mut found = vec![(named(id), format!("job id `{id}`"))];
     if let Some(name) = name {
         found.push((named(name), format!("`name: {name}`")));
+    }
+    if let Some(number) = number {
+        found.push((
+            Check::Number(number),
+            format!("`name: {}`", shown_number(number)),
+        ));
     }
     if matrix {
         found.push((

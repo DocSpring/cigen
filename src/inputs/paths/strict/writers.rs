@@ -10,6 +10,7 @@
 //! refused, as after a write ([`super::written`]).
 
 mod copies;
+pub(super) mod downloads;
 mod fetches;
 mod links;
 
@@ -56,6 +57,8 @@ impl Parser<'_> {
         options::check(name, args, at)?;
         let writes = match name {
             "git" => self.git_writes(args, at)?.then_some(WROTE),
+            // Downloads, checkouts and installs whose files the source names (#512).
+            name if downloads::fetches(name, args) => Some(WROTE),
             // To stdout (`curl -s URL | jq`) or a device (`-o /dev/null`) it writes nothing.
             "curl" => downloads(args, "--output", 'o', 'O', "--remote-name").then_some(WROTE),
             "wget" => (!args.iter().any(|word| word.text == "--spider")
@@ -73,8 +76,7 @@ impl Parser<'_> {
                         || (index == 0 && !text.starts_with('-') && text.contains('x'))
                 })
                 .then_some(WROTE),
-            // Into the project too (`gh run download -n hosts -D ci`), as outside it (`fetches`).
-            "gh" if gh_downloads(args) => Some(WROTE),
+            // Into the project too (`oras pull … -o ci`), as outside it (`fetches`).
             "oras" if args.first().is_some_and(|word| word.text == "pull") => Some(WROTE),
             name if WRITERS.contains(&name) => Some(WROTE),
             name if COMPRESSORS.contains(&name) => (!args.iter().any(|word| {
@@ -240,12 +242,6 @@ fn downloads(args: &[Word], long: &str, short: char, remote: char, remote_long: 
             || (text.starts_with('-') && !text.starts_with("--") && text.contains(remote))
     });
     remote_named || outputs(args, long, short).any(|target| !harmless_output(target))
-}
-
-/// Whether `gh` with `args` downloads a release's assets or a run's artifacts.
-fn gh_downloads(args: &[Word]) -> bool {
-    let texts: Vec<&str> = args.iter().take(2).map(|word| word.text.as_str()).collect();
-    matches!(texts[..], ["release" | "run", "download"])
 }
 
 /// Whether `wget` with `args` writes a file: it does unless every output option names a device
