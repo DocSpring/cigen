@@ -485,7 +485,18 @@ file an inline `python -c` or `awk` program opens), list it.
   `set` with `-e`, `-u`, `-x`, `-v` or `-o pipefail` and with positional parameters after `--` that don't expand
   (`set -- tests/*.rs`; `$1` is then a value cigen can't see, as any variable is), `exit`, and
   `cd`, `pushd` and `popd` with literal arguments. Loops, `case`, `{ }` groups, functions and a list sent to the
-  background are read too, but only when nothing inside them changes directory or sets an option. A write to
+  background are read too, but only when nothing inside them changes directory or sets an option. A few common forms
+  are read because what they do is proven (unreleased, on main): a checksum check of downloaded files after `echo`
+  (`echo "<sum>  $RUNNER_TEMP/tool.tgz" | sha256sum -c`, and `shasum -a 256 -c`), when every file the checklist names
+  is under `$RUNNER_TEMP` or `/tmp`; a lookup through `command` (`command -v tmux`); and `$RUNNER_TEMP` at the start
+  of an argument to a script the project holds, named literally and holding no glob
+  (`scripts/collect "$RUNNER_TEMP/out"`). `sha256sum -c` reads the files its checklist names, so a checklist from a
+  file, or one naming a file in the project or under `$HOME` (where GitHub-hosted runners check the project out),
+  still makes the job always run, as do a download and its check in one
+  step (`curl -o "$RUNNER_TEMP/t" URL && echo "<sum>  $RUNNER_TEMP/t" | sha256sum -c`: the download refuses first),
+  `sha256sum` without `-c` before a command that runs what it reads, `command ls`, a script named by a variable, a
+  glob, any other variable, and `docker run -v "$PWD/…"`, whose container may run project scripts cigen doesn't hash.
+  A write to
   `$GITHUB_ENV` or `$BASH_ENV` is read only as
   `echo NAME=value >> "$GITHUB_ENV"` (on `$BASH_ENV`, `export NAME=value` too), where the value's only expansions are
   `$PWD`, `$GITHUB_WORKSPACE`, `$HOME` and `$RUNNER_TEMP`, and NAME isn't one that changes how a later script starts or

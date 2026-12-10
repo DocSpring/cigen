@@ -65,6 +65,8 @@ impl Parser<'_> {
             exported: std::mem::take(&mut self.exported),
             printed: None,
             piped: None,
+            checklist: None,
+            piped_checklist: false,
         };
         let read = nested.list().and_then(|()| {
             if nested.index < nested.tokens.len() {
