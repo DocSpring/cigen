@@ -122,6 +122,7 @@ reasons! {
     MoveInPipe => "a move, `set` or `exit` in a pipeline or after `!`",
     ParameterOperator => "a parameter expansion with an operator",
     BuiltPath => "a path built from a variable",
+    UnseenContent => "a write of text cigen can't see to a file outside the project, which may differ on each run",
     UnseenTarget => "a file changed at a path built from a value cigen can't see, which may name another file on each run",
     DownloadOutside => "a download to a file outside the project, whose content may differ on each run",
     EditOutside => "an in-place edit of a file outside the project, whose copy on the runner cigen doesn't hash",

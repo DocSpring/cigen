@@ -30,6 +30,7 @@ mod system;
 mod targets;
 mod unmodelled;
 mod unwrap;
+mod values;
 mod vouched;
 mod why;
 mod windows;
@@ -49,7 +50,7 @@ use lex::{Kind, Token};
 pub(in crate::inputs) use env_files::mentions as mentions_env_file;
 pub(in crate::inputs) use lex::numbers_replaced;
 pub(in crate::inputs) use refusals::after_vouched_write;
-pub(crate) use refusals::{after_vouched, refusal_hint};
+pub(crate) use refusals::{after_vouched, leaves_outside, refusal_hint};
 pub(in crate::inputs) use restored::restored_prefix;
 pub(in crate::inputs) use vouched::{changes_later_steps, writes_settings};
 pub(in crate::inputs) use wording::climbs_out;
@@ -176,6 +177,7 @@ fn read(
     if windows {
         windows::single_plain_command(&tokens)?;
     }
+    let values = values::leading(&tokens, rules);
     let mut parser = Parser {
         tokens,
         index: 0,
@@ -190,7 +192,7 @@ fn read(
         outside: Vec::new(),
         listed: Vec::new(),
         climbs: Default::default(),
-        values: Default::default(),
+        values,
         links: Vec::new(),
         made: Vec::new(),
         unseen_write: (outside.vouched_write.then_some(Why::AfterVouchedWrite))
@@ -204,6 +206,8 @@ fn read(
         exported: Vec::new(),
         printed: None,
         piped: None,
+        seen_output: None,
+        piped_seen: false,
     };
     parser.list()?;
     if parser.index < parser.tokens.len() {
@@ -245,9 +249,8 @@ struct Parser<'a> {
     outside: Vec<String>,
     /// The globs each `compgen -G` lists (`Carried::listed`)
     listed: Vec<String>,
-    /// Whether each name the step assigns holds a value cigen sees (`unmodelled`, #564). A name
-    /// once given one it can't see stays unseen for the rest of the step.
-    values: std::collections::BTreeMap<String, bool>,
+    /// The names the step's leading assignments give a value cigen sees (`values`, #564)
+    values: std::collections::BTreeSet<String>,
     /// The write targets that climb above the step's directory (`Carried::climbs`)
     climbs: std::cell::RefCell<Vec<(usize, String)>>,
     /// Where the step's symbolic links lead (`Carried::links`)
@@ -278,6 +281,11 @@ struct Parser<'a> {
     printed: Option<(usize, String)>,
     /// What the pipe hands the command being read, when cigen saw all of it.
     piped: Option<String>,
+    /// The token after the last plain command when what it printed is text cigen hashes, though
+    /// it may not read it (`cat ci/hosts`), as `printed`.
+    seen_output: Option<usize>,
+    /// The pipe hands the command being read text cigen hashes (`seen_output`).
+    piped_seen: bool,
 }
 
 impl Parser<'_> {

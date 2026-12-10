@@ -1,8 +1,14 @@
 ### Skipping
 
-- A write outside the project whose result can differ between runs with the same hash makes the job always run
-  (#564): a download to, or `sed -i` of, a file outside it (`curl -o ~/.npmrc URL`, `sed -i … /etc/…`), and a file
+- A write outside the project whose result can differ between runs with the same hash makes the job always run (#564).
+  That's a download into a file or folder outside it (`curl -o ~/.npmrc URL`, `wget -P /usr/local/bin URL`,
+  `gh release download -D ~/.local/bin`, `git clone URL /opt/x`), an in-place edit of a file there (`sed -i … /etc/…`,
+  `xxd -r`), text cigen can't see written into `/etc/hosts` (`echo "$ip db" | sudo tee -a /etc/hosts`), and a file
   `touch`, `mkdir`, `rm`, `chmod` or `chown` changes at a path built from a value cigen can't see (`touch "$OUT"`, a
-  glob outside the project, `DESTDIR=$X make install`). These skipped before. A literal one does the same on every
-  run, so it still skips. In a container job, `/__w/_temp` (the runner's temporary directory there) counts as a
-  temporary directory.
+  glob outside the project). So is an assignment before a program that may name where it writes, built from such a
+  value (`DESTDIR=$X make install`, `PIP_TARGET=$X pip install x`): a name holding `DIR`, `PATH`, `ROOT`, `PREFIX`,
+  `TARGET`, `DEST`, `HOME`, `BIN` or the like, or a value holding a `/`. These skipped before. A literal one does the
+  same on every run, so it still skips. `$HOME`, `$RUNNER_TEMP`, `$RUNNER_TOOL_CACHE`, `$TMPDIR`, `$CARGO_HOME`,
+  `$PWD` and `$(mktemp -d)` are values cigen sees, as is a variable the step's leading assignments set to one
+  (`T=$RUNNER_TEMP/x; rm -rf "$T"`). In a container job, `/__w/_temp` (the runner's temporary directory there) counts
+  as a temporary directory.

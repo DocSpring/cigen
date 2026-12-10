@@ -18,6 +18,18 @@ pub(crate) fn refusal_hint(entry: &str) -> Option<&'static str> {
     refused(entry).map(Why::hint)
 }
 
+/// Whether an entry `strict_moves` gave is a write outside the project whose result can change
+/// (#564): what it leaves, not which scripts it runs, is what cigen can't tell.
+pub(crate) fn leaves_outside(entry: &str) -> bool {
+    let outside = [
+        Why::DownloadOutside,
+        Why::EditOutside,
+        Why::UnseenTarget,
+        Why::UnseenContent,
+    ];
+    refused(entry).is_some_and(|why| outside.contains(&why))
+}
+
 /// Whether an entry `strict_moves` gave is a step after a vouched one, whose hint says to vouch.
 pub(crate) fn after_vouched(entry: &str) -> bool {
     let after = [

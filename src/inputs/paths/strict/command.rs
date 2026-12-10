@@ -133,7 +133,6 @@ impl Parser<'_> {
             {
                 return Err((Why::Unseen, at));
             }
-            self.record_values(&words);
             self.check_exports(&words, at)?;
             self.check_substitutions(&words, &redirects, at)?;
             self.check_background_write(None, &[], &redirects, at)?;

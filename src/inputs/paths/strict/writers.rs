@@ -9,6 +9,7 @@
 //! ([`GIT_SAFE_KEYS`]). After any other, every later command but one that runs nothing is
 //! refused, as after a write ([`super::written`]).
 
+mod fetches;
 mod links;
 mod options;
 
@@ -94,18 +95,14 @@ impl Parser<'_> {
                 Some(Inline::Filter) | None => None,
             },
         };
+        // A download to, or an edit of, a file outside the project leaves what cigen didn't see
+        // there: the runner image's copy of an edited file isn't hashed (#564).
+        if let Some(why) = self.fetches_outside(name, args) {
+            return Err((why, at));
+        }
         let Some(why) = writes else {
             return Ok(());
         };
-        // A download to, or an edit of, a file outside the project leaves what cigen didn't see
-        // there: the runner image's copy of an edited file isn't hashed (#564).
-        if self.edits_outside(name, args) {
-            let why = match name {
-                "curl" | "wget" => Why::DownloadOutside,
-                _ => Why::EditOutside,
-            };
-            return Err((why, at));
-        }
         if self.background {
             return Err((Why::BackgroundWrite, at));
         }
@@ -182,9 +179,10 @@ impl Parser<'_> {
         };
         self.record_written(Some(program), given, redirects, printed.as_deref(), at)?;
         // What it prints goes down a pipe unless a redirection takes it.
-        self.printed = printed
-            .filter(|_| !redirects.iter().any(|r| r.writes))
-            .map(|text| (self.index, text));
+        let piped = !redirects.iter().any(|r| r.writes);
+        let seen = printed.is_some() || super::system::reads_project_text(program, given);
+        self.seen_output = (piped && seen).then_some(self.index);
+        self.printed = printed.filter(|_| piped).map(|text| (self.index, text));
         self.record_shell_text(name, rest, at)
     }
 
@@ -198,61 +196,6 @@ impl Parser<'_> {
     }
 }
 
-impl Parser<'_> {
-    /// Whether the download or in-place edit `name` with `args` writes a file outside the project
-    /// (`curl -o ~/.npmrc`, `wget -O /etc/…`, `sed -i … /etc/…`), by `outside_write`'s rule.
-    fn edits_outside(&self, name: &str, args: &[Word]) -> bool {
-        let targets: Vec<&str> = match name {
-            "curl" => outputs(args, "--output", 'o').collect(),
-            "wget" => outputs(args, "--output-document", 'O').collect(),
-            "sed" | "gsed" => sed_files(args),
-            _ => return false,
-        };
-        targets.into_iter().any(|target| {
-            let Some(word) = args.iter().find(|word| word.text.ends_with(target)) else {
-                return false;
-            };
-            let text = target.trim_matches(['"', '\'']);
-            let path = self
-                .named(word, text)
-                .or_else(|| text.starts_with(['/', '~']).then(|| text.to_string()));
-            !harmless_output(text)
-                && path.is_some()
-                && self.outside_write(word, path.as_deref(), None)
-        })
-    }
-}
-
-/// The files `sed` with `args` edits in place: none without `-i`; otherwise each operand but
-/// the script (the first, unless `-e` or `-f` gives it).
-fn sed_files(args: &[Word]) -> Vec<&str> {
-    let in_place = args.iter().any(|word| {
-        word.text.starts_with("--in-place")
-            || cluster(&word.text).is_some_and(|letters| letters.contains('i'))
-    });
-    if !in_place {
-        return Vec::new();
-    }
-    let mut operands = Vec::new();
-    let mut script_given = false;
-    let mut words = args.iter();
-    while let Some(word) = words.next() {
-        let text = word.text.as_str();
-        if matches!(text, "-e" | "-f" | "--expression" | "--file" | "-l") {
-            script_given |= text != "-l";
-            words.next();
-        } else if text.starts_with("--expression=") || text.starts_with("--file=") {
-            script_given = true;
-        } else if !text.starts_with('-') || text == "-" {
-            operands.push(text);
-        }
-    }
-    if !script_given && !operands.is_empty() {
-        operands.remove(0);
-    }
-    operands
-}
-
 /// Whether `name` copies, links, moves or extracts files, whose targets `record_writer` reads.
 fn copies(name: &str) -> bool {
     WRITERS.contains(&name)
@@ -261,7 +204,7 @@ fn copies(name: &str) -> bool {
 }
 
 /// The letters of a cluster of short options (`-Ei` holds `E` and `i`).
-fn cluster(text: &str) -> Option<&str> {
+pub(super) fn cluster(text: &str) -> Option<&str> {
     text.strip_prefix('-')
         .filter(|letters| !letters.is_empty() && !letters.starts_with('-'))
 }
@@ -294,7 +237,11 @@ fn downloads_always(args: &[Word], long: &str, short: char) -> bool {
 
 /// The files output options name: `--output FILE`, `--output=FILE`, `-o FILE`, `-oFILE` and a
 /// cluster ending in the option (`-fsSo FILE`).
-fn outputs<'a>(args: &'a [Word], long: &'a str, short: char) -> impl Iterator<Item = &'a str> {
+pub(super) fn outputs<'a>(
+    args: &'a [Word],
+    long: &'a str,
+    short: char,
+) -> impl Iterator<Item = &'a str> {
     args.iter().enumerate().filter_map(move |(index, word)| {
         let text = word.text.as_str();
         let next = || args.get(index + 1).map_or("", |word| word.text.as_str());
@@ -317,7 +264,7 @@ fn outputs<'a>(args: &'a [Word], long: &'a str, short: char) -> impl Iterator<It
 }
 
 /// An output that writes no file: stdout (`-`) or a device.
-fn harmless_output(target: &str) -> bool {
+pub(super) fn harmless_output(target: &str) -> bool {
     let target = target.trim_matches(['"', '\'']);
     target == "-" || super::targets::device(target)
 }

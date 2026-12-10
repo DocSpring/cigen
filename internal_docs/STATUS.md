@@ -2163,17 +2163,26 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
    `climbs_to`), and `steps/follow.rs` refuses the step when it leaves the project from a place that command runs in.
    A climb in a function, or in nested text (`sh -c`, `$(…)`) whose moves change directory, is refused where it stands.
    A skip is stale only when what a step leaves can differ between runs with the same hash (#564, ruling on #602). A
-   download to, or `sed -i` of, a file outside the project is refused (`writers::edits_outside`, by `outside_write`;
-   `DownloadOutside`, `EditOutside`): the runner image's copy of an edited file isn't hashed. A program that changes
-   files and runs none (`rm`, `mkdir`, `touch`, `chmod`, `chown` and the like, `unmodelled::CHANGES_FILES`) is refused
-   when a path it names holds a value cigen can't see (a variable other than `$HOME`, `$RUNNER_TEMP`, `$PWD` or the
-   workspace, or a substitution) or is a glob outside the project (`UnseenTarget`), and so is an assignment before a
-   program that names an install destination (`DESTDIR`, `PREFIX`, `GOBIN`, `*INSTALL_ROOT`, `*INSTALL_DIR`,
-   `*INSTALL_PREFIX`) from such a value. A literal one does the same on every run wherever it leads, `..` or not, so it
-   isn't refused; nor are reads, install prefixes and build output, whose content the build makes
-   (`tests/unmodelled_writes.rs`). A variable the step itself assigns a value cigen sees
-   (`T=$RUNNER_TEMP/x.json; rm -f "$T"`) counts as seen (`Parser::values`); one assigned an unseen value anywhere in the
-   step stays unseen. awk's `>` inside its program is #610. In a job that runs in a container on GitHub
+   download into a file or folder outside the project, or an in-place edit of one, is refused
+   (`strict/writers/fetches.rs`, by `outside_write`; `DownloadOutside`, `EditOutside`): `curl -o`/`--output-dir`,
+   `wget -O`/`-P`, `gh release download -O`/`-D`, `gh run download -D`, `git clone`, `svn checkout`, `oras pull -o`,
+   `sed -i` and `xxd -r`, with `$HOME` or `${HOME}` read as `~`. The runner image's copy of an edited file isn't hashed.
+   A program that changes files and runs none (`rm`, `mkdir`, `touch`, `chmod`, `chown` and the like,
+   `unmodelled::CHANGES_FILES`) is refused when a path it names holds a value cigen can't see or is a glob outside the
+   project (`UnseenTarget`). So is an assignment before a program whose name holds a path part
+   (`unmodelled::PLACE_PARTS`: `DIR`, `PATH`, `ROOT`, `PREFIX`, `TARGET`, `DEST`, `HOME`, `BIN` and the like) or whose
+   value holds a `/`, from such a value; a search list that adds to itself (`PATH=/usr/local/go/bin:$PATH`) holds what
+   it held. Seen values (`unmodelled::SEEN`, matched by whole name) are `$HOME`, `$RUNNER_TEMP`, `$RUNNER_TOOL_CACHE`,
+   `$TMPDIR`, `$CARGO_HOME`, `$PWD`, the workspace, `$(pwd)` and `$(mktemp)` or `$(mktemp -d)`. A literal one does the
+   same on every run wherever it leads, `..` or not, so it isn't refused; nor are reads, install prefixes and build
+   output, whose content the build makes (`tests/unmodelled_writes.rs`). A variable counts as seen only when the step's
+   leading run of plain assignments or `export NAME=value`, before any other command and joined by `;` or newlines,
+   gives it a seen value (`T=$RUNNER_TEMP/x.json; rm -f "$T"`) and no other word in the step names it outside an
+   expansion (`strict/values.rs`): an assignment in a branch, loop, function, pipe or the background, or after `&&` or
+   `||`, and `read T`, `read -aT`, `for T`, `getopts ab T`, `printf -v T`, `export T` or a second `T=`, leave it unseen.
+   awk's `>` inside its program is #610; text cigen can't see written into a system file any text may go into
+   (`echo "$ip db" | sudo tee -a /etc/hosts`, `system::any_content`) is refused as `UnseenContent`; build output to a
+   path built from a value (`go build -o "$OUT/x"`) is #616. In a job that runs in a container on GitHub
    (`Job::runs_in_github_container`), `/__w/_temp` is `RUNNER_TEMP` and passes as a temporary directory
    (`Rules::temporary`).
    A symbolic link's text is placed from the link's directory, or from both readings of a destination that may be a

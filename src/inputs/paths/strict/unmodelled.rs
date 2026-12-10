@@ -8,8 +8,10 @@
 //! value is read; other programs refuse one already (`Why::Unseen`). A download to, or an edit of,
 //! a file outside the project counts in `writers` (`edits_outside`).
 
+use std::collections::BTreeSet;
+
 use super::lex::Word;
-use super::{Parser, Refusal};
+use super::{Parser, Refusal, Rules};
 use crate::inputs::paths::ROOT;
 use crate::inputs::paths::strict::why::Why;
 
@@ -20,23 +22,35 @@ const CHANGES_FILES: &[&str] = &[
 ];
 
 /// Variables cigen knows the value of where a path starts: the home directory, the runner's
-/// temporary directory and the directory the command runs in.
+/// temporary directories, its tool cache, Cargo's home and the directory the command runs in.
 const SEEN: &[&str] = &[
-    "${HOME}",
-    "$HOME",
-    "${RUNNER_TEMP}",
-    "$RUNNER_TEMP",
-    "${PWD}",
-    "$PWD",
-    "$(pwd)",
-    "`pwd`",
+    "HOME",
+    "RUNNER_TEMP",
+    "RUNNER_TOOL_CACHE",
+    "TMPDIR",
+    "CARGO_HOME",
+    "PWD",
 ];
 
-/// Variables that name where a program installs what it builds (`DESTDIR`, `PREFIX`, `GOBIN`),
-/// and endings that do (`CARGO_INSTALL_ROOT`, `PIP_INSTALL_DIR`). A name that only reads
-/// (`MODEL_DIR`) isn't one.
-const PLACES: &[&str] = &["DESTDIR", "PREFIX", "GOBIN"];
-const PLACE_ENDINGS: &[&str] = &["INSTALL_ROOT", "INSTALL_DIR", "INSTALL_PREFIX"];
+/// Commands whose output cigen knows the kind of: the current directory, a new temporary file or
+/// folder (a fresh name on every run that nothing else uses) and pip's cache.
+const SEEN_OUTPUT: &[&str] = &[
+    "$(pwd)",
+    "`pwd`",
+    "$(mktemp)",
+    "$(mktemp -d)",
+    "`mktemp`",
+    "`mktemp -d`",
+    "$(pip cache dir)",
+    "$(pip3 cache dir)",
+];
+
+/// Parts of a variable's name that say it holds a path (`DESTDIR`, `PIP_TARGET`, `BINDIR`,
+/// `INSTALL_PATH`, `CARGO_INSTALL_ROOT`): a program may write where one points.
+const PLACE_PARTS: &[&str] = &[
+    "DIR", "PATH", "ROOT", "PREFIX", "TARGET", "DEST", "HOME", "BIN", "LOCATION", "FOLDER", "OUT",
+    "PLACE", "CACHE",
+];
 
 impl Parser<'_> {
     /// Refuses the command `program` with `args` when it changes a file at a path cigen can't
@@ -60,17 +74,28 @@ impl Parser<'_> {
         Ok(())
     }
 
-    /// Refuses an assignment before a program that names where it writes (`DESTDIR=$X make
-    /// install`) when its value is one cigen can't see.
+    /// Refuses an assignment before a program that may name where it writes when its value is
+    /// one cigen can't see (`DESTDIR=$X make install`, `PIP_TARGET=$X pip install x`): one
+    /// whose name says it holds a path ([`PLACE_PARTS`]), or whose value holds a `/`.
     pub(super) fn record_place_assignments(
         &self,
         assignments: &[Word],
         at: usize,
     ) -> Result<(), Refusal> {
         let unseen = assignments.iter().any(|word| {
-            let name = word.text.split('=').next().unwrap_or_default();
-            (PLACES.contains(&name) || PLACE_ENDINGS.iter().any(|ending| name.ends_with(ending)))
+            let (name, value) = word.text.split_once('=').unwrap_or_default();
+            let upper = name.to_ascii_uppercase();
+            // A search list that adds to itself (`PATH=/usr/local/go/bin:$PATH`) holds what it held.
+            let added = (value.split(':'))
+                .filter(|part| {
+                    ![format!("${name}"), format!("${{{name}}}")].contains(&part.to_string())
+                })
+                .collect::<Vec<_>>()
+                .join(":");
+            (PLACE_PARTS.iter().any(|part| upper.contains(part))
+                || outside_commands(&added).contains('/'))
                 && self.unseen_path(word)
+                && unseen_text(&added, self.rules, &self.values)
         });
         if unseen {
             return Err((Why::UnseenTarget, at));
@@ -78,35 +103,9 @@ impl Parser<'_> {
         Ok(())
     }
 
-    /// Records whether each name `assignments` give a value holds one cigen sees.
-    pub(super) fn record_values(&mut self, assignments: &[Word]) {
-        for word in assignments.iter().filter(|word| word.assignment) {
-            let Some((name, _)) = word.text.split_once('=') else {
-                continue;
-            };
-            let seen = !self.unseen_path(word);
-            let entry = self.values.entry(name.to_string()).or_insert(seen);
-            *entry &= seen;
-        }
-    }
-
-    /// Whether `word` holds a value cigen can't see: a variable other than [`SEEN`], the
-    /// workspace or one the step gave a value cigen sees, or a command's output.
+    /// Whether `word` holds a value cigen can't see (`unseen_value`).
     fn unseen_path(&self, word: &Word) -> bool {
-        if !word.expands && !word.text.contains('`') {
-            return false;
-        }
-        if super::expansions::token_only(word) {
-            return false;
-        }
-        let mut text = self.rules.rooted(word.text.trim_matches(['"', '\'']));
-        for seen in SEEN.iter().chain([&ROOT]) {
-            text = text.replace(seen, "");
-        }
-        for (name, _) in self.values.iter().filter(|(_, seen)| **seen) {
-            text = without_variable(&text, name);
-        }
-        text.contains(['$', '`'])
+        unseen_value(word, self.rules, &self.values)
     }
 
     /// Whether `word` is a glob outside the project: it matches whatever is there on the runner.
@@ -117,6 +116,54 @@ impl Parser<'_> {
             || text.starts_with("${HOME}");
         word.glob && outside && !(self.rules.temporary().iter()).any(|temp| text.starts_with(temp))
     }
+}
+
+/// Whether `word` holds a value cigen can't see: a variable other than [`SEEN`], the workspace
+/// or one of `known` (`values::leading`), or a command's output.
+pub(super) fn unseen_value(word: &Word, rules: &Rules, known: &BTreeSet<String>) -> bool {
+    if !word.expands && !word.text.contains('`') {
+        return false;
+    }
+    if super::expansions::token_only(word) {
+        return false;
+    }
+    unseen_text(&word.text, rules, known)
+}
+
+/// Whether `text` holds a value cigen can't see (`unseen_value`), read as text.
+fn unseen_text(text: &str, rules: &Rules, known: &BTreeSet<String>) -> bool {
+    let mut text = rules.rooted(text.trim_matches(['"', '\'']));
+    for seen in SEEN_OUTPUT.iter().chain([&ROOT]) {
+        text = text.replace(seen, "");
+    }
+    for name in SEEN.iter().copied().chain(known.iter().map(String::as_str)) {
+        text = without_variable(&text, name);
+    }
+    text.contains(['$', '`'])
+}
+
+/// `text` without the commands its substitutions run (`$(…)`, `` `…` ``): a `/` there is the
+/// command's, not the value's (`n=$(compgen -G 'tools/x*' | wc -l)`).
+fn outside_commands(text: &str) -> String {
+    let mut out = String::new();
+    let mut depth = 0usize;
+    let mut backtick = false;
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '`' {
+            backtick = !backtick;
+        } else if c == '$' && chars.peek() == Some(&'(') && !backtick {
+            chars.next();
+            depth += 1;
+        } else if c == '(' && depth > 0 {
+            depth += 1;
+        } else if c == ')' && depth > 0 {
+            depth -= 1;
+        } else if depth == 0 && !backtick {
+            out.push(c);
+        }
+    }
+    out
 }
 
 /// `text` with every use of the variable `name` (`$NAME`, `${NAME}`) taken out.

@@ -40,6 +40,7 @@ impl Parser<'_> {
     /// The functions it defines stay there: it runs in a subshell or another shell.
     pub(super) fn record_text(&mut self, script: &str, at: usize) -> Result<(), Refusal> {
         let tokens = super::lex::tokens(script, self.windows).map_err(|(why, _)| (why, at))?;
+        let values = super::values::leading(&tokens, self.rules);
         let mut nested = super::Parser {
             tokens,
             index: 0,
@@ -54,7 +55,7 @@ impl Parser<'_> {
             outside: std::mem::take(&mut self.outside),
             listed: std::mem::take(&mut self.listed),
             climbs: Default::default(),
-            values: Default::default(),
+            values,
             links: std::mem::take(&mut self.links),
             made: std::mem::take(&mut self.made),
             unseen_write: self.unseen_write,
@@ -66,6 +67,8 @@ impl Parser<'_> {
             exported: std::mem::take(&mut self.exported),
             printed: None,
             piped: None,
+            seen_output: None,
+            piped_seen: false,
         };
         let read = nested.list().and_then(|()| {
             if nested.index < nested.tokens.len() {

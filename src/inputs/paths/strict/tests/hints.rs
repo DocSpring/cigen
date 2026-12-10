@@ -109,6 +109,7 @@ fn refused_line(why: Why) -> (bool, &'static str) {
         Why::ParameterOperator => (false, "echo ${X:=y}"),
         Why::BuiltPath => (false, "sh $D/build.sh"),
         Why::UnseenTarget => (false, "rm -rf \"$OUT\""),
+        Why::UnseenContent => (false, "echo \"$X\" >> /etc/hosts"),
         Why::DownloadOutside => (false, "curl -sSLo ~/.npmrc https://example.com/x"),
         Why::EditOutside => (false, "sed -i s/a/b/ /etc/apt/apt.conf.d/99x"),
         Why::PipeBesideMove => (false, "cd a | cat"),

@@ -19,7 +19,7 @@ pub(super) use strict::{
     mentions_env_file, restored_prefix, strict_moves_after, variable_changes_commands,
     wrapper_safe, writes_settings,
 };
-pub(crate) use strict::{after_vouched, refusal_hint};
+pub(crate) use strict::{after_vouched, leaves_outside, refusal_hint};
 pub(super) use strict::{text_installs_hooks, text_runs_git};
 
 /// Stands for the project root at the start of a path: the workspace written as an expression

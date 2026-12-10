@@ -18,7 +18,7 @@ mod keys;
 mod printed;
 
 use keys::Value;
-pub(super) use printed::printed;
+pub(super) use printed::{printed, reads_project_text};
 
 /// The file `text` names when it is one of the system files above, written plainly.
 pub(super) fn listed(text: &str) -> Option<String> {
@@ -47,7 +47,7 @@ pub(super) fn listed(text: &str) -> Option<String> {
 /// Whether writing `content` (None: content cigen didn't see) to the system file `path` leaves
 /// every program alone.
 pub(super) fn harmless(path: &str, content: Option<&str>) -> bool {
-    if path == "/etc/hosts" || path.starts_with("/etc/apt/preferences.d/") {
+    if any_content(path) {
         return true;
     }
     let Some(content) = content else {
@@ -64,6 +64,12 @@ pub(super) fn harmless(path: &str, content: Option<&str>) -> bool {
     } else {
         false
     }
+}
+
+/// Whether `path` is a system file any text may go into: what goes there doesn't run, but what
+/// it leaves differs between runs when cigen can't see the text (#564).
+pub(super) fn any_content(path: &str) -> bool {
+    path == "/etc/hosts" || path.starts_with("/etc/apt/preferences.d/")
 }
 
 /// Whether `value` is a plain word: letters, digits, `-` and `_`.

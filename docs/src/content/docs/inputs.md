@@ -367,6 +367,8 @@ contract. If a job depends on a file that no step names (one a script reads, a c
 file an inline `python -c` or `awk` program opens), list it.
 
 - Files that a named script mentions aren't followed.
+- Build output to a path built from a value cigen can't see (`go build -o "$OUT/x"`, `cargo build --target-dir "$X"`)
+  leaves the job skipping, though it may land somewhere else on each run (#616).
 - A program written in a step's arguments is read only to tell what it may do: the files it opens
   aren't inputs unless you declare them. A `sed` script of filter commands, an `awk` program with no `system`, pipe or
   `@`, and a `python -c`, `ruby -e` or `node -p`/`-e` that only prints literals and names, with no option after the
@@ -511,11 +513,19 @@ file an inline `python -c` or `awk` program opens), list it.
   directory, a dotfile or folder in the home directory, a target built from a variable or a relative path that climbs
   out of the checkout) makes the job always run, even
   as a step's last command, since a later step may run what it wrote. A download to, or an in-place edit of, a file
-  outside the project counts the same way (`curl -o ~/.npmrc URL`, `sed -i … /etc/…`), since the runner's copy of
-  that file isn't hashed. So does a file `touch`, `mkdir`, `rm`, `chmod` or `chown` changes at a path built from a
-  value cigen can't see (`touch "$OUT"`, `rm -rf "$(cat list)"`), a glob outside the project (`rm -rf ~/.cache/*`), or
-  an install destination built from one (`DESTDIR=$X make install`): each may change something different on each
-  run. A literal `touch`, `chmod`, `mkdir`, `rm` or `git config` outside the project does the same on every run, so it
+  outside the project counts the same way (`curl -o ~/.npmrc URL`, `wget -P /usr/local/bin URL`,
+  `gh release download -D ~/.local/bin`, `git clone URL /opt/x`, `sed -i … /etc/…`, `xxd -r`), since what's
+  downloaded can change and the runner's copy of an edited file isn't hashed. So does a file `touch`, `mkdir`, `rm`,
+  `chmod` or `chown` changes at a path built from a value cigen can't see (`touch "$OUT"`, `rm -rf "$(cat list)"`), a
+  glob outside the project (`rm -rf ~/.cache/*`), or an assignment before a program that may name where it writes,
+  built from such a value (`DESTDIR=$X make install`, `PIP_TARGET=$X pip install x`, `MODEL_DIR="$(…)" bin/rake`): a
+  name holding `DIR`, `PATH`, `ROOT`, `PREFIX`, `TARGET`, `DEST`, `HOME`, `BIN` or the like, or a value holding a
+  `/`. Each may change something different on each run. cigen sees `$HOME`, `$RUNNER_TEMP`, `$RUNNER_TOOL_CACHE`,
+  `$TMPDIR`, `$CARGO_HOME`, `$PWD` and `$(mktemp -d)`, and a variable the step's leading assignments set to such a
+  value, before any other command (`T=$RUNNER_TEMP/x; rm -rf "$T"`), when nothing else in the step sets it. Text
+  cigen can't see written into `/etc/hosts` or `/etc/apt/preferences.d/` counts too
+  (`echo "$ip db.local" | sudo tee -a /etc/hosts`); literal text there leaves the job skipping.
+  A literal `touch`, `chmod`, `mkdir`, `rm` or `git config` outside the project does the same on every run, so it
   leaves the job skipping, and so do reads of system files, install prefixes (`./configure --prefix=/usr/local`) and
   build output (`cargo build --target-dir /mnt/target`). In a container job `/__w/_temp`, the runner's temporary
   directory there, is a temporary directory too (unreleased, on main). Such a path is read with

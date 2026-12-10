@@ -210,6 +210,10 @@ impl Why {
                 "Write the file whole from text cigen reads, or commit it and copy it into place, as in \
                  `printf 'registry=https://registry.npmjs.org/\\n' > .npmrc`."
             }
+            Why::UnseenContent => {
+                "Write literal text, or text from a file the project holds, as in \
+                 `echo '127.0.0.1 db.local' | sudo tee -a /etc/hosts`."
+            }
             Why::UnseenTarget => {
                 "Write the path out, or one under `$HOME` or `$RUNNER_TEMP`: a variable, a command's output or a \
                  glob outside the project may name a different file on each run, as in `rm -rf ~/.cache/pip`."

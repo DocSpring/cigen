@@ -118,6 +118,16 @@ impl Parser<'_> {
             .into_iter()
             .map(|(word, text, content)| (word, self.named(word, text), content))
             .collect();
+        // Text cigen didn't see all of, into a system file any text may go into
+        // (`echo "$ip db" | sudo tee -a /etc/hosts`): what it leaves differs between runs (#564).
+        let unseen = |(_, path, content): &&(&Word, Option<String>, Option<&str>)| {
+            content.is_none() && path.as_deref().is_some_and(super::system::any_content)
+        };
+        let seen = name.is_some_and(|name| super::system::reads_project_text(name, args))
+            || (name == Some("tee") && self.piped_seen);
+        if !seen && targets.iter().any(|target| unseen(&target)) {
+            return Err((Why::UnseenContent, at));
+        }
         // A write outside the project that a program may run or read later, in this step or
         // another: refused where it stands, even as the step's last command.
         if (targets.iter())
