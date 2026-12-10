@@ -534,7 +534,7 @@ workflows:
 
 | Parameter     | Default                                                                                               | Meaning                                                                                                                                                                                          |
 | ------------- | ----------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `version`     | what `.ruby-version` or `.tool-versions` in `path` or the nearest folder above it says, else an error | a Ruby version (`3.4.1`, `3.4`, `jruby-9.4`), or `preinstalled` for the Ruby the image or runner already has                                                                                     |
+| `version`     | what `.ruby-version` or `.tool-versions` in `path` or the nearest folder above it says, else an error | a Ruby version (`3.4.1`, `3.4`, `jruby-9.4`), or `preinstalled` for the Ruby the image or runner already has; version files beside it must name the same version                                 |
 | `install`     | `true`                                                                                                | run `bundle install` with the lockfile frozen                                                                                                                                                    |
 | `cache`       | `true`                                                                                                | cache the installed gems                                                                                                                                                                         |
 | `without`     | `[]`                                                                                                  | Bundler groups to leave out (`BUNDLE_WITHOUT`), such as `[development]`                                                                                                                          |
@@ -545,8 +545,9 @@ workflows:
 
 Ruby's version comes from `.ruby-version` or a `ruby` line in `.tool-versions` beside the `Gemfile`, else in the
 nearest folder above it. A project may hold both files when they name the same Ruby (unreleased, on main), as rbenv
-reads one and asdf or mise the other; both are hashed, and two that disagree are an error naming both. A version file
-and `version:` together are an error.
+reads one and asdf or mise the other; both are hashed, and two that disagree are an error naming both. `version:` may
+sit beside them when they all name the same version (unreleased, on main), a `ruby-` prefix aside; every file is
+hashed, and a mismatch is an error naming each value.
 
 The gems go to `vendor/bundle`, cached under a key that names the Ruby that runs, the OS release, the Bundler groups and
 the lockfile, so gems built for one Ruby never load in another, and gems installed for one set of groups never restore

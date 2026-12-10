@@ -23,10 +23,6 @@ fn nightly_builds_are_refused_wherever_they_are_pinned() {
 
 #[test]
 fn version_pins_are_checked() {
-    let dir = project(APP);
-    let message = error(ruby("{ version: 3.4.1 }", &dir));
-    assert!(message.contains("both pin Ruby"), "{message}");
-
     let dir = project(&[APP[0], APP[1]]);
     let message = error(ruby("{}", &dir));
     assert!(message.contains("nothing pins Ruby"), "{message}");
@@ -228,23 +224,4 @@ fn version_files_that_disagree_fail_naming_both() {
         "`.ruby-version` pins Ruby `4.0.10` but `.tool-versions` pins `3.4.1`; setup-ruby reads \
          `.ruby-version`, so change the `ruby` line in `.tool-versions` to `ruby 4.0.10` (or delete that line)"
     );
-}
-
-/// As in the node module, `version:` and a version file both pin Ruby, so the two together are
-/// an error, whether one file or two that agree.
-#[test]
-fn version_with_version_files_fails_naming_them() {
-    let dir = project(&[
-        APP[0],
-        APP[1],
-        (".ruby-version", "4.0.10\n"),
-        (".tool-versions", "ruby 4.0.10\n"),
-    ]);
-    assert_eq!(
-        error(ruby("{ version: 4.0.10 }", &dir)),
-        "`version: 4.0.10`, `.ruby-version` and `.tool-versions` all pin Ruby; remove `version:`, or both \
-         files' pins"
-    );
-    let module = ruby("{ version: preinstalled }", &dir).unwrap();
-    assert_eq!(module.resolved()["version"], "preinstalled");
 }

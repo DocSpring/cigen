@@ -939,8 +939,9 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
   - `ruby`: Ruby, a frozen `bundle install` and the gem cache. The version comes from `version:`, else `.ruby-version`
     or a `ruby` line in `.tool-versions` in `path` or the nearest folder above it (both in one folder when they name
     the same Ruby, a `ruby-` prefix aside: setup-ruby reads `.ruby-version`, both are inputs, `Version::File::also`;
-    two that disagree fail naming both, #593, `tests/module_ruby_version_files.rs`; a file and `version:` fail, as in
-    the node module); nightly builds (`head`, `ruby-head`,
+    two that disagree fail naming both, #593, `tests/module_ruby_version_files.rs`; `version:` beside them must name
+    the same version, trimmed and a `ruby-` prefix aside, or it fails naming each value: setup-ruby gets `version:`,
+    every file is an input, `Version::Given::files`, as in the node module); nightly builds (`head`, `ruby-head`,
     `debug`, …) and `system` are refused, since they change under one name. Gems go to `<path>/vendor/bundle`, cached
     under a key with the Ruby that runs, the OS release, the Bundler groups and the lockfile, saved right after the
     install, after `bundle clean`. The groups are `without`, `with` and `only` (`BUNDLE_WITHOUT`, `BUNDLE_WITH`,

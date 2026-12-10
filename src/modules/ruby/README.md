@@ -15,7 +15,7 @@ jobs:
 
 | Parameter     | Default                                                                                               | Meaning                                                                                                                                                                                          |
 | ------------- | ----------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `version`     | what `.ruby-version` or `.tool-versions` in `path` or the nearest folder above it says, else an error | a Ruby version (`3.4.1`, `3.4`, `jruby-9.4`), or `preinstalled` for the Ruby the image or runner already has                                                                                     |
+| `version`     | what `.ruby-version` or `.tool-versions` in `path` or the nearest folder above it says, else an error | a Ruby version (`3.4.1`, `3.4`, `jruby-9.4`), or `preinstalled` for the Ruby the image or runner already has; version files beside it must name the same version                                 |
 | `install`     | `true`                                                                                                | run `bundle install` with the lockfile frozen                                                                                                                                                    |
 | `cache`       | `true`                                                                                                | cache the installed gems                                                                                                                                                                         |
 | `without`     | `[]`                                                                                                  | Bundler groups to leave out (`BUNDLE_WITHOUT`), such as `[development]`                                                                                                                          |
@@ -27,9 +27,11 @@ jobs:
 - The version file is `.ruby-version` (its first line), or the `ruby` line of `.tool-versions`, in `path`, else in the
   nearest folder above it, up to the root. Both in one directory are fine when they name the same Ruby (a `ruby-`
   prefix aside): setup-ruby reads `.ruby-version`, and both are hashed. When they disagree, it's an error naming both
-  files and versions and the `ruby` line to change. A file and `version:` are an error, as in the node module: remove
-  `version:` and the files pin Ruby. `version: preinstalled` ignores them. `system` is an error: it's whatever Ruby the
-  machine has.
+  files and versions and the `ruby` line to change.
+- `version:` beside version files is fine when they all name the same version, trimmed and with a `ruby-` prefix aside
+  (`4.0` doesn't match `4.0.10`): setup-ruby gets `version:`'s value, as without files, and every file is hashed. A
+  mismatch is an error naming `version:`'s value and each file's. `version: preinstalled` ignores the files. `system`
+  is an error: it's whatever Ruby the machine has.
 - A nightly build (`head`, `ruby-head`, `jruby-head`, `debug`, `asan` and the rest of what setup-ruby builds every day)
   is an error: it changes under the same name, so cigen would skip a job that fails on today's build. Run nightly Ruby
   in a job without the module.

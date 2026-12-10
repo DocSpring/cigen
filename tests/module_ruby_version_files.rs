@@ -2,6 +2,7 @@
 //! (asdf, mise) side by side. When they name the same Ruby, the ruby module accepts both and
 //! hashes both, so a change to either reruns the job; when they disagree, it fails naming both.
 //! The files sit in `api/`, away from the root's toolchain pins, so only the module hashes them.
+//! `version:` beside them must name the same Ruby, and every file is hashed then too.
 
 mod support;
 
@@ -73,4 +74,79 @@ fn files_that_disagree_fail_naming_both() {
     ] {
         assert!(stderr.contains(expected), "{expected}\n{stderr}");
     }
+}
+
+/// A CircleCI job whose ruby module sets `version:` beside the version files in `api/`. An exact
+/// image, so the hash needs no network, and a step that doesn't name `api`, so only the module
+/// makes the version files inputs.
+fn given(version: &str) -> String {
+    format!(
+        "image: cimg/ruby:3.4.1\nmodules:\n  - ruby: {{ path: api, version: '{version}' }}\n\
+         inputs: \"lib/**\"\nsteps:\n  - run:\n      name: Run tests\n      command: echo tested\n"
+    )
+}
+
+fn hash(repo: &FixtureRepo) -> std::process::Output {
+    support::cigen()
+        .current_dir(repo.path())
+        .args(["hash", "--job", "test"])
+        .output()
+        .unwrap()
+}
+
+fn hashed(repo: &FixtureRepo) -> String {
+    let output = hash(repo);
+    assert!(output.status.success(), "{output:?}");
+    String::from_utf8(output.stdout).unwrap()
+}
+
+/// Writes `contents` to `path` and returns the new hash, which must differ from `before`.
+fn moves(repo: &FixtureRepo, before: &str, path: &str, contents: &str) -> String {
+    repo.write(path, contents);
+    let after = hashed(repo);
+    assert_ne!(before, after, "a change to {path} must move the hash");
+    after
+}
+
+#[test]
+fn version_beside_matching_files_hashes_every_file_and_a_mismatch_fails() {
+    let repo = repo("3.4\n", "ruby 3.4\n");
+    repo.write(".cigen/config.yml", "provider: circleci\n")
+        .write(".cigen/workflows/ci/jobs/test.yml", &given("3.4"));
+    repo.commit("initial");
+    let before = hashed(&repo);
+    assert_eq!(
+        before,
+        hashed(&repo),
+        "the hash is stable while nothing changes"
+    );
+    // Edits that leave every pin at `3.4`: only the module's inputs can move the hash.
+    let before = moves(
+        &repo,
+        &before,
+        "api/.tool-versions",
+        "ruby 3.4 # for asdf\n",
+    );
+    let before = moves(&repo, &before, "api/.ruby-version", "3.4 \n");
+    // All three to a new matching version.
+    repo.write(".cigen/workflows/ci/jobs/test.yml", &given("3.4.1"))
+        .write("api/.ruby-version", "ruby-3.4.1\n");
+    moves(
+        &repo,
+        &before,
+        "api/.tool-versions",
+        "ruby 3.4.1 # for asdf\n",
+    );
+    // One file out of line.
+    repo.write("api/.ruby-version", "3.4\n");
+    let output = hash(&repo);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success(), "{stderr}");
+    assert!(
+        stderr.contains(
+            "`version: 3.4.1` doesn't match Ruby's version files: `api/.ruby-version` pins `3.4`, \
+             `api/.tool-versions` pins `3.4.1`"
+        ),
+        "{stderr}"
+    );
 }
