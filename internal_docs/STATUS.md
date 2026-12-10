@@ -108,7 +108,7 @@ What the code does today, checked against the code in December 2026. Where cigen
   `pass_store: { s3: { bucket, region, endpoint?, prefix?, trusted_branches?, write_environment? } }` keeps the
   passes in an S3-compatible bucket instead (`src/store/s3.rs`, rusty-s3 presigning; config checks give
   `invalid_pass_store`), one object per pass under `<prefix><repository id>/` (`--s3-repository`, from
-  `github.repository_id`), so repositories sharing a bucket never read each other's. The planner reads with the repository secrets `CIGEN_S3_ACCESS_KEY_ID` and
+  the runner's `$GITHUB_REPOSITORY_ID`), so repositories sharing a bucket never read each other's. The planner reads with the repository secrets `CIGEN_S3_ACCESS_KEY_ID` and
   `CIGEN_S3_SECRET_ACCESS_KEY` (as `AWS_*`; no OIDC token, 8 GETs at a time). A pass is a 200 whose JSON names the key
   asked for; 404 and 403 are misses, every key refused fails the lookup with a warning naming `s3:GetObject`, and any
   other answer fails it. The gate names the write environment (`cigen-pass-write` by default, with
