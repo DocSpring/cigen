@@ -158,3 +158,50 @@ fn a_binary_s_text_before_its_first_nul_is_text() {
     let latin1 = b"# calf\xe9\nt:\n\tcd \"$D\" && make s\n".to_vec();
     assert!(always_runs("make t", &[], &[("Makefile", latin1)]));
 }
+
+/// Round 10: a binary file's clean lines are read as text wherever they sit (a NUL first, a NUL
+/// on an earlier line), and a UTF-16LE script with a BOM is read as UTF-16.
+#[test]
+fn a_binary_file_s_clean_lines_are_text() {
+    let first = b"\x00#!/bin/sh\ncd \"$D\" && make s\n".to_vec();
+    assert!(always_runs(
+        "sh tools/install.sh",
+        &[],
+        &[("tools/install.sh", first)]
+    ));
+    let colon = b"#!/bin/sh\n: \x00\ncd \"$D\" && make s\n".to_vec();
+    assert!(always_runs(
+        "sh tools/install.sh",
+        &[],
+        &[("tools/install.sh", colon)]
+    ));
+    let mut utf16 = vec![0xff, 0xfe];
+    utf16.extend(
+        "cd \"$D\" && make s\r\n"
+            .encode_utf16()
+            .flat_map(u16::to_le_bytes),
+    );
+    assert!(always_runs(
+        "sh tools/install.sh",
+        &[],
+        &[("tools/install.sh", utf16)]
+    ));
+}
+
+/// Round 11: the shape of cigen's own `scripts/tool`, a computed `tar -C` into a temporary
+/// folder, leaves the job skipping; the same after a `PATH` change always runs.
+#[test]
+fn an_extractor_s_destination_leaves_the_job_skipping() {
+    let tool = "work=$(mktemp -d)\nmkdir -p \"$work/unpacked\"\ntar -xzf \"$work/a.tar.gz\" -C \"$work/unpacked\"\n";
+    assert!(!always_runs(
+        "sh tools/install.sh",
+        &[],
+        &[("tools/install.sh", tool.as_bytes().to_vec())]
+    ));
+    let path = format!("PATH=\"$PWD/bin:$PATH\"\n{tool}");
+    assert!(always_runs(
+        "sh tools/install.sh",
+        &[],
+        &[("tools/install.sh", path.into_bytes())]
+    ));
+}

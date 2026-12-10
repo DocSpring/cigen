@@ -47,10 +47,9 @@ fn a_literal_option_moves_for_any_program() {
 }
 
 #[test]
-fn a_computed_option_refuses_but_for_a_known_non_mover() {
-    assert!(found("tar -xzf a.tgz -C $(TMP)").is_empty());
-    assert!(found("$(PROMU) build --prefix $(PREFIX)").is_empty());
+fn a_computed_option_refuses() {
     for text in [
+        "$(PROMU) build --prefix $(PREFIX)",
         "make -C $(SUB)",
         "uv --directory \"$D\" run x",
         "env --chdir=$D sh b.sh",
@@ -92,7 +91,7 @@ fn a_computed_move_is_none() {
     }
 }
 
-/// #556 round 7: a computed option value refuses for any program but a known non-mover, and
+/// #556 round 7: a computed option value refuses for any program (round 10: none is exempt), and
 /// `$PWD` and `$INIT_CWD` are trusted only where they hold where the command runs.
 #[test]
 fn a_computed_value_refuses_off_the_list_and_here_only_in_context() {
@@ -114,6 +113,9 @@ fn a_computed_value_refuses_off_the_list_and_here_only_in_context() {
         "cmake --install . --prefix \"$P\"",
         "start-stop-daemon --chdir \"$D\" --name install --exec /bin/sh",
         "FOO=1 sudo -u ci start-stop-daemon --chdir \"$D\" --name tar",
+        // No program's own option is exempt (round 10), but an extractor's destination.
+        "$(PROMU) build --prefix $(PREFIX)",
+        "timeout -s KILL 5m nice -n 5 rsync -a --chdir=\"$D\" a b",
     ] {
         assert_eq!(moves(text, false, false), None, "{text}");
     }
@@ -122,10 +124,6 @@ fn a_computed_value_refuses_off_the_list_and_here_only_in_context() {
         None
     );
     for text in [
-        "tar -xzf a.tgz -C \"$T\"",
-        "$(PROMU) build --prefix $(PREFIX)",
-        "FOO=1 sudo -u ci tar -C \"$T\" -xf a.tar",
-        "timeout -s KILL 5m nice -n 5 rsync -a --chdir=\"$D\" a b",
         "npm install --global --prefix \"$RUNNER_TEMP/corepack\" corepack",
         "yarn global add x --prefix=\"$P\"",
     ] {
@@ -140,8 +138,10 @@ fn a_computed_value_refuses_off_the_list_and_here_only_in_context() {
     assert_eq!(moves(prose, false, false), Some(vec!["libidn".to_string()]));
     assert_eq!(moves("make -C `pwd`/sub", false, false), None);
     assert_eq!(moves("make -C `pwd", false, false), None);
-    // A binary file's reading: a computed target is dropped, a literal one counts.
-    assert_eq!(moves("x -C$Q y", false, true), Some(Vec::new()));
+    // A binary file's reading: a computed target among control bytes is dropped, one on a clean
+    // line refuses, a literal one counts.
+    assert_eq!(moves("\u{1}x -C$Q y", false, true), Some(Vec::new()));
+    assert_eq!(moves("x -C$Q y", false, true), None);
     assert_eq!(moves("x -C$Q y", false, false), None);
     assert_eq!(moves("\u{1f}cd\u{1e}`x", false, true), Some(Vec::new()));
     assert_eq!(moves("cd sub", false, true), Some(vec!["sub".to_string()]));
@@ -184,10 +184,76 @@ fn round_nine_holes_refuse() {
         assert_eq!(moves(text, false, false), Some(Vec::new()), "{text}");
     }
     // A binary: its text before the first NUL is text, the rest a binary's.
-    assert_eq!(moves("cd \"$D\"\0\u{ff}cd \"$E\"", false, true), None);
+    assert_eq!(moves("cd \"$D\"\n\0\u{ff}cd \"$E\"", false, true), None);
     assert_eq!(moves("\u{89}PNG\0cd `x", false, true), Some(Vec::new()));
     assert_eq!(
         moves("cd sub\0cd \"$E\"", false, true),
         Some(vec!["sub".to_string()])
     );
+}
+
+/// #556 round 10: no program's computed option value is exempt, a backquote opening inside the
+/// value's word is computed, and in a binary file only a command holding control characters or
+/// U+FFFD is noise.
+#[test]
+fn round_ten_holes_refuse() {
+    for text in ["rsync --chdir \"$D\" a b", "cd sub` echo /inner`"] {
+        assert_eq!(moves(text, false, false), None, "{text}");
+    }
+    assert_eq!(
+        moves("x=`make -C sub`", false, false),
+        Some(vec!["sub".to_string()])
+    );
+    for text in [
+        "\0#!/bin/sh\ncd \"$D\"\nmake s",
+        "#!/bin/sh\n: \0\ncd \"$D\"",
+        "#!/bin/sh\ncd \"$D\"",
+    ] {
+        assert_eq!(moves(text, false, true), None, "{text:?}");
+    }
+    assert_eq!(moves("\u{1}\u{2}cd `x\u{3}", false, true), Some(Vec::new()));
+    assert_eq!(moves("IHDR\u{fffd} -C$(x", false, true), Some(Vec::new()));
+    assert_eq!(moves("IHDR -C$(x", false, true), None);
+    // Control bytes in a text file aren't noise: an escape before a computed `cd` still refuses.
+    assert_eq!(
+        moves("printf '\u{1b}[1m'; cd \"$D\"\u{7}", false, false),
+        None
+    );
+}
+
+/// #556 round 11: an archive extractor's `-C`/`--directory`, bare or by a system path, is where
+/// it unpacks; anything that can make the name another program turns that off for the text.
+#[test]
+fn an_extractor_s_destination_is_exempt_only_when_the_name_is_the_system_s() {
+    for text in [
+        "tar -xzf \"$work/archive.tar.gz\" -C \"$work/unpacked\"",
+        "tar -xzf a.tgz -C $(TMP)",
+        "FOO=1 sudo -u ci tar -C \"$T\" -xf a.tar",
+        "/usr/bin/tar --directory=\"$T\" -xf a.tar",
+        "bsdtar -xf a.tar -C\"$T\"",
+        // A `PATH` change after it, outside a loop, or in a comment.
+        "tar -C \"$D\" -xf a.tar\nPATH=\"$PWD/bin:$PATH\"\nexport PATH",
+        "# PATH=bin:$PATH\ntar -C \"$D\" -xf a.tar",
+    ] {
+        assert_eq!(moves(text, false, false), Some(Vec::new()), "{text}");
+    }
+    for text in [
+        "tar() { start-stop-daemon \"$@\"; }\ntar -C \"$D\" x",
+        "function tar { make \"$@\"; }\ntar -C \"$D\"",
+        "alias tar=make\ntar -C \"$D\"",
+        "eval \"$DEF\"\ntar -C \"$D\"",
+        "source ./defs.sh\ntar -C \"$D\"",
+        ". ./defs.sh\ntar -C \"$D\"",
+        "PATH=\"$PWD/bin:$PATH\"\ntar -C \"$D\"",
+        "export PATH\ntar -C \"$D\"",
+        "echo bin >> \"$GITHUB_PATH\"\ntar -C \"$D\"",
+        "./tar -C \"$D\"",
+        "for f in a b; do\n  tar -C \"$D\" -xf \"$f\"\n  PATH=\"bin:$PATH\"\ndone",
+        "PATH=bin:$PATH tar -C \"$D\" -xf a.tar",
+        "bin/tar -C \"$D\"",
+        "env -C \"$D\" tar -xf a.tar",
+        "tar --to-command=x --chdir \"$D\"",
+    ] {
+        assert_eq!(moves(text, false, false), None, "{text}");
+    }
 }

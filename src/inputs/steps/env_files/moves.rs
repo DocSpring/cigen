@@ -11,8 +11,11 @@
 //! variable holds may come from the job's environment, a sourced file, `read`, a loop or make's
 //! command line. `$PWD` and make's `$(CURDIR)` are where the command runs, and so is npm's
 //! `$INIT_CWD` in a `package.json` script, unless the text assigns one of them. A computed
-//! option value counts as a write for any program but one known to take the option for
-//! something else (`tar -C $(TMP)`, `cmake --prefix "$P"`). A literal absolute move (`cd
+//! option value counts as a write for any program (a list of programs that take the option for
+//! something else was fooled by functions and aliases of those names, #556 round 10), but for a
+//! global install's `--prefix` and an archive extractor's destination (`tar -C "$T"`, by the
+//! system's `tar` alone: no function, alias, `eval`, `source` or earlier `PATH` change in the
+//! text). A literal absolute move (`cd
 //! /home/runner/work/r/r/sub`) isn't followed: it leads outside the project's paths as cigen
 //! reads them.
 
@@ -33,27 +36,48 @@ const OPTIONS: &[&str] = &[
     "--cd",
 ];
 
-/// Programs known to take those options for something other than where they run (an archive's
-/// or a copy's destination, an install prefix): a computed value for the command's own program
-/// doesn't refuse. Any other program's does (#556 round 7: `start-stop-daemon --chdir "$D"`),
-/// and so does a wrapper's before it (`env -C "$D" tar`, `sudo -D "$D"`).
-const NOT_MOVERS: &[&str] = &[
-    "tar",
-    "gtar",
-    "bsdtar",
-    "unzip",
-    "zip",
-    "cp",
-    "mv",
-    "rsync",
-    "scp",
-    "install",
-    "ln",
-    "pip",
-    "pip3",
-    "configure",
-    "promu",
+/// Archive extractors: their `-C`/`--directory` names where they unpack, and they read only the
+/// archive, never a task runner's files or a script there. Matched bare or by a system path.
+const EXTRACTORS: &[&str] = &["tar", "gtar", "bsdtar"];
+
+/// Where a system program lives: an extractor named by any other path may be the project's own.
+const SYSTEM_DIRS: &[&str] = &[
+    "/bin/",
+    "/usr/bin/",
+    "/usr/local/bin/",
+    "/sbin/",
+    "/usr/sbin/",
 ];
+
+/// What may make a name other than the system's program, which turns the extractors' exemption
+/// off for the whole text: a function or alias, or `eval`, `source` or `.` of another file.
+static REDEFINES: Lazy<Regex> = Lazy::new(|| {
+    Regex::new(
+        r"(?m)(?:^|[\s;&|({`])(?:function\s|alias\s|eval\s|source\s|\.\s)|[A-Za-z0-9_.:-]\s*\(\s*\)",
+    )
+    .expect("a valid regex")
+});
+
+/// A change to `PATH` (an assignment, `export PATH`, a `$GITHUB_PATH` write), which may put a
+/// project's own `tar` first for the commands after it.
+static PATH_CHANGE: Lazy<Regex> = Lazy::new(|| {
+    Regex::new(r"(?:^|[^A-Za-z0-9_])PATH\s*(?:\+?=|:=)|export\s+PATH\b|GITHUB_PATH")
+        .expect("a valid regex")
+});
+
+/// A loop, in which a command later in the text may run before an earlier one again.
+static LOOP: Lazy<Regex> = Lazy::new(|| {
+    Regex::new(
+        r"(?m)(?:^|[\s;&|(])for\s+[A-Za-z_][A-Za-z0-9_]*\s*(?:\sin\b|;|\n|do\b)|(?:^\s*|[;&|(]\s*|\b(?:do|then|else)\s+)(?:while|until)\s",
+    )
+    .expect("a valid regex")
+});
+
+/// Whether `at` in `text` is inside a shell comment (after a `#` that starts a word).
+fn in_comment(text: &str, at: usize) -> bool {
+    let line = &text[text[..at].rfind('\n').map_or(0, |start| start + 1)..at];
+    line.trim_start().starts_with('#') || line.contains(" #") || line.contains("\t#")
+}
 
 /// Programs that run the command after them (and their options): the command's own program is
 /// the first word after them.
@@ -78,15 +102,6 @@ const INSTALLS: &[&str] = &[
     "link",
 ];
 
-/// A shell function or alias definition: the name it defines (`cp() {`, `function tar`,
-/// `alias install=`), which then isn't the program of that name.
-static DEFINES: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(
-        r"(?m)(?:^|[\s;&|({])(?:function\s+([A-Za-z0-9_.:-]+)|([A-Za-z0-9_.:-]+)\s*\(\s*\)|alias\s+([A-Za-z0-9_.:-]+)=)",
-    )
-    .expect("a valid regex")
-});
-
 /// A text that assigns one of the names [`HERE`] reads makes it a variable like any other.
 static ASSIGNS_HERE: Lazy<Regex> = Lazy::new(|| {
     Regex::new(r"(?:^|[^A-Za-z0-9_])(?:PWD|INIT_CWD|CURDIR)\s*(?:::=|:=|\?=|\+=|=)")
@@ -106,25 +121,10 @@ const NPM_HERE: &[&str] = &["${INIT_CWD}", "$INIT_CWD"];
 /// computed (`cd "$D"`, `cd "$(git rev-parse --show-toplevel)"`, `` cd `pwd` ``, `make -C $(D)`,
 /// `cd ~/sub`). `npm`: the text is a `package.json`'s, where `$INIT_CWD` is set. `binary`: the
 /// text is a reading of a binary file's bytes (not UTF-8 and holding a NUL), where a computed
-/// target is more often bytes that look like one (`-C…$` in a compressed file, `cd` and a
-/// backquote between control bytes in a PNG) and is dropped; literal moves count.
+/// target in a command holding control characters or U+FFFD is more often bytes that look like
+/// one (`-C…$` in a compressed file, `cd` and a backquote between control bytes in a PNG) and
+/// is dropped; a computed target on a clean line refuses, and literal moves count.
 pub(super) fn moves(text: &str, npm: bool, binary: bool) -> Option<Vec<String>> {
-    // A binary file's text before its first NUL (a makeself installer's shell header) is text.
-    if binary && let Some((head, rest)) = text.split_once('\0') {
-        let mut found = moves(head, npm, false)?;
-        found.extend(moves_in(rest, npm, true)?);
-        return Some(found);
-    }
-    moves_in(text, npm, binary)
-}
-
-/// [`moves`] for one reading.
-fn moves_in(text: &str, npm: bool, binary: bool) -> Option<Vec<String>> {
-    // Names the text defines as a function or an alias: never the listed program of that name.
-    let defined: Vec<String> = (DEFINES.captures_iter(text))
-        .filter_map(|found| (1..=3).find_map(|at| found.get(at)))
-        .map(|name| name.as_str().to_lowercase())
-        .collect();
     let mut here: Vec<&str> = HERE.to_vec();
     if npm {
         here.extend(NPM_HERE);
@@ -135,8 +135,37 @@ fn moves_in(text: &str, npm: bool, binary: bool) -> Option<Vec<String>> {
     let bare = |word: &str| word.trim_matches(AROUND).to_string();
     // Compact JSON (`{"scripts":{"s":"cd sub"}}`, a deno.json's tasks): each value starts a word.
     let text = text.replace("\":", "\": ").replace(",\"", ", \"");
+    // What may make a name another program, read only when an extractor is found: whether the
+    // text redefines names, where it changes `PATH`, and whether it loops.
+    let redefining = std::cell::OnceCell::new();
+    let redefines = || {
+        redefining.get_or_init(|| {
+            let changes: Vec<usize> = (PATH_CHANGE.find_iter(&text))
+                .map(|found| found.start())
+                .filter(|at| !in_comment(&text, *at))
+                .collect();
+            let looped = (LOOP.find_iter(&text)).any(|found| !in_comment(&text, found.start()));
+            (REDEFINES.is_match(&text), changes, looped)
+        })
+    };
     let mut found = Vec::new();
-    for command in text.split(|c: char| ";&|\n\0\u{feff}\u{fffd}".contains(c)) {
+    for command in text.split(|c: char| ";&|\n\u{feff}".contains(c)) {
+        // Where the command ends in the text: a `PATH` change after it, outside a loop, can't
+        // change which program it runs.
+        let end = command.as_ptr() as usize - text.as_ptr() as usize + command.len();
+        let path_changed = || {
+            let (_, changes, looped) = redefines();
+            if *looped {
+                !changes.is_empty()
+            } else {
+                changes.iter().any(|at| *at < end)
+            }
+        };
+        // Noise: a binary file's bytes rather than a command.
+        let noise = binary
+            && (command.chars())
+                .any(|c| c == '\u{fffd}' || (c.is_control() && !matches!(c, '\t' | '\r')));
+        let command = command.replace('\0', " ");
         let words: Vec<&str> = (command.split_whitespace())
             .filter(|word| !word.is_empty())
             .collect();
@@ -152,12 +181,8 @@ fn moves_in(text: &str, npm: bool, binary: bool) -> Option<Vec<String>> {
         let own_at = own_program(&words).unwrap_or(words.len());
         let own = words.get(own_at).map(program);
         let cmake = own.as_deref() == Some("cmake");
-        let not_mover = (own.as_deref()).is_some_and(|own| {
-            NOT_MOVERS.contains(&own) && !defined.iter().any(|name| name == own)
-        });
         // `npm install --global --prefix "$P" pkg`: a global install's location, not a directory
-        // to run in.
-        // npm's `install` and the like with `-g` or `--global` (pnpm's and bun's too), or
+        // to run in. npm's `install` and the like with `-g` or `--global` (pnpm's and bun's too), or
         // `yarn global add`: the command after the program decides.
         let after = (words.get(own_at + 1..).unwrap_or_default().iter())
             .map(|word| bare(word))
@@ -170,44 +195,64 @@ fn moves_in(text: &str, npm: bool, binary: bool) -> Option<Vec<String>> {
             Some("yarn") => after.as_deref() == Some("global"),
             _ => false,
         };
-        // A computed option value refuses but for a non-mover's own option, a global install's
-        // `--prefix`, or in a binary file.
+        // An archive extractor's own destination, when nothing in the text can make the name
+        // another program (#556 round 11).
+        let extractor = words.get(own_at).is_some_and(|word| {
+            let word = bare(word);
+            let (dir, name) = word.rsplit_once('/').unwrap_or(("", word.as_str()));
+            EXTRACTORS.contains(&name)
+                && (dir.is_empty() || SYSTEM_DIRS.contains(&format!("{dir}/").as_str()))
+        }) && !redefines().0
+            && !path_changed();
+        // A computed option value refuses but for a global install's `--prefix`, an
+        // extractor's destination, or in noise.
         let mover = |at: usize, word: &str| {
-            !binary
-                && (at < own_at || !not_mover)
+            !noise
                 && !(global && (word == "--prefix" || word.starts_with("--prefix=")))
+                && !(extractor
+                    && at > own_at
+                    && (word.starts_with("-C")
+                        || word == "--directory"
+                        || word.starts_with("--directory=")))
         };
+        // Backquotes before each word, counted once: whether a substitution is open there.
+        let mut before = Vec::with_capacity(words.len() + 1);
+        before.push(0usize);
+        for word in &words {
+            before.push(before.last().copied().unwrap_or_default() + word.matches('`').count());
+        }
+        let opened = |at: usize| before.get(at).is_some_and(|count| count % 2 == 1);
         for (at, word) in words.iter().enumerate() {
             let word = bare(word);
             let next = || words.get(at + 1).map(|next| next.to_string());
             let (value, refuses) =
                 if cmake && word == "chdir" && at > 0 && bare(words[at - 1]) == "-E" {
                     // `cmake -E chdir <dir> <command>` runs the command in that directory.
-                    (next(), !binary)
+                    (next().map(|next| (at + 1, next)), !noise)
                 } else if MOVES.contains(&word.as_str()) {
                     // `cd -P sub`, `cd -- sub`, `pushd -n sub`: the operand comes after the options.
-                    let operand = (words[at + 1..].iter())
-                        .find(|next| !next.starts_with('-') || **next == "-")
-                        .map(|next| next.to_string());
-                    (operand, !binary)
+                    let operand = (words.iter().enumerate().skip(at + 1))
+                        .find(|(_, next)| !next.starts_with('-') || **next == "-")
+                        .map(|(at, next)| (at, next.to_string()));
+                    (operand, !noise)
                 } else if OPTIONS.contains(&word.as_str()) || (sudo && word == "-D") {
-                    (next(), mover(at, &word))
+                    (next().map(|next| (at + 1, next)), mover(at, &word))
                 } else if let Some((flag, value)) = word.split_once('=')
                     && OPTIONS.contains(&flag)
                 {
-                    (Some(value.to_string()), mover(at, &word))
+                    (Some((at, value.to_string())), mover(at, &word))
                 } else if let Some(value) = (word.strip_prefix("-C"))
                     .or_else(|| word.strip_prefix("-D").filter(|_| sudo))
                     .filter(|value| !value.is_empty())
                 {
-                    (Some(value.to_string()), mover(at, &word))
+                    (Some((at, value.to_string())), mover(at, &word))
                 } else {
                     (None, false)
                 };
-            let Some(value) = value else {
+            let Some((value_at, value)) = value else {
                 continue;
             };
-            match target(&value, &here) {
+            match target(&value, &here, opened(value_at)) {
                 Some(value) if !value.is_empty() && !value.starts_with('-') => found.push(value),
                 Some(_) => {}
                 None if refuses => return None,
@@ -257,12 +302,13 @@ fn own_program(words: &[&str]) -> Option<usize> {
 
 /// The directory `value` names, its quotes and escapes taken out (`"su"b` is `sub`), and
 /// where the command runs put in for `$PWD` and its kind. `None` when anything else in it is
-/// computed.
-fn target(value: &str, heres: &[&str]) -> Option<String> {
+/// computed. `opened`: a backquote substitution opened before the value's word.
+fn target(value: &str, heres: &[&str], opened: bool) -> Option<String> {
     let mut value = value.trim_matches(AROUND).to_string();
     // A lone closing backquote ends the substitution the command sits in (`` `make -C sub` ``,
-    // `` `brew --prefix libidn)` ``): it isn't part of the value.
-    if value.len() > 1 && value.ends_with('`') && value.matches('`').count() == 1 {
+    // `` `brew --prefix libidn)` ``): it isn't part of the value. One that opens in the word
+    // (`` cd sub` echo /inner` ``) starts a substitution: computed.
+    if opened && value.len() > 1 && value.ends_with('`') && value.matches('`').count() == 1 {
         value = value.trim_end_matches('`').trim_matches(AROUND).to_string();
     }
     // A home directory (`~/sub`, `~user`): outside the project, where its files lead isn't known.
