@@ -7,6 +7,7 @@ mod code;
 pub mod command_inputs;
 mod error;
 pub mod flags;
+pub mod gate_name;
 mod inline_commands;
 mod input_matches;
 mod layout;
@@ -87,6 +88,21 @@ fn own_project(path: &Path) -> &Path {
 pub fn load_for(path: &Path, project_dir: &Path) -> Result<CigenConfig, ConfigErrors> {
     let document = read(path)?;
     check(&document, project_dir, true)
+}
+
+/// `errors` found after loading the config at `path` (on the expanded config, `orchestrator::
+/// after_checks`), each in the file that defines the key it's at, as loading's own errors are.
+pub fn located(path: &Path, errors: ConfigErrors) -> ConfigErrors {
+    match read(path) {
+        Ok(document) => ConfigErrors(
+            errors
+                .0
+                .into_iter()
+                .map(|error| lower::locate(error, &document))
+                .collect(),
+        ),
+        Err(_) => errors,
+    }
 }
 
 /// [`load_for`] for `cigen hash`, which checks the inputs of each job it hashes as it lists them,
