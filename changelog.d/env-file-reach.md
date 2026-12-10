@@ -13,7 +13,11 @@
   PowerShell script, a compiled helper, a `.pyc`). An image or fixture that holds none of the names leaves the job
   skipping. Compressed files (`.jar`, `.zip`, `.gz`) aren't searched.
 - A nested script's names and task runners are looked up where the step runs it too: after
-  `cd sub && sh ../tools/a.sh`, `make` in `a.sh` reads `sub/Makefile` (#529).
+  `cd sub && sh ../tools/a.sh`, `make` in `a.sh` reads `sub/Makefile` (#529). So are those of every file reached
+  after a nested file moves (`cd sub; sh ../tools/b.sh` in a script, a `Makefile` recipe or a `package.json` script,
+  `make -C sub`, `npm --prefix sub`), all the way down.
+- A file inside a submodule that a step or a nested script runs makes the job always run (#529): cigen doesn't read
+  inside a submodule.
 - `PERLLIB`, perl's older name for `PERL5LIB`, is read as a library path, and `PERL_USE_UNSAFE_INC`, which puts `.` in
   perl's `@INC`, makes the job always run, in a step's environment, inline or written to `$GITHUB_ENV` (#529).
 

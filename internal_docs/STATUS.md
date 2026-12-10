@@ -2060,8 +2060,11 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
    alignments (`env_files/bytes.rs`), each reading searched and followed, a word looked up only when its last part is a
    part of a listed path (`cache::names`), and a non-UTF-8 file counts when named (`tests/env_file_bytes.rs`,
    `tests/env_file_views.rs`); a nested script's names and runners resolve from its own directory, the root and each
-   directory the step runs in, which key the facts held per snapshot (`env_files/cache.rs`); compressed files and UTF-32
-   aren't searched, names match case-sensitively (#570); it misses a built name, a glob, an interpreter's import by
+   directory the step runs in, which key the facts held per snapshot (`env_files/cache.rs`), and a directory a file it
+   reads moves into (`cd`, `pushd`, `-C`, `--directory`, `--prefix`, `--cwd`, `--dir`: `env_files/moves.rs`) joins them,
+   the search starting again until none is new; a file inside a submodule counts as a write
+   (`tests/env_file_chains.rs`); compressed files and UTF-32 aren't searched, names match case-sensitively (#570); it
+   misses a built name, a glob, an interpreter's import by
    name, the runners the docs list and their own reach: `$(MAKE) -C`, make's glob `include`, a Rakefile's `Dir[]`,
    just's `mod`, workspace runs, #570), a change to `PATH` or a `$GITHUB_PATH` line that may name a project directory
    (only runner directories and absolute paths under a system or home directory may join it, read with `.` and `//`

@@ -24,6 +24,8 @@ pub(super) struct Facts {
     pub writes: bool,
     /// The project files it names or whose task runner it runs, to follow.
     pub next: Vec<String>,
+    /// The project directories it moves into (`moves.rs`), which the search then resolves from.
+    pub dirs: Vec<String>,
 }
 
 /// The project's root, the step's directories (joined by newlines) and the file.

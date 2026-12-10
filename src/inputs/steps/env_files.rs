@@ -6,7 +6,9 @@
 
 mod bytes;
 mod cache;
+mod moves;
 mod own_dirs;
+mod runners;
 mod scan;
 
 use super::Walk;
