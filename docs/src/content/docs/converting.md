@@ -207,7 +207,9 @@ shows what a job's hash covers, file by file.
 With `skip: planner`, cigen adds `cigen_gate`, which runs last, needs every job, and fails when a job failed or didn't
 run when it should have ([the planner](/docs/skipping/#the-planner)). In branch protection, require `cigen_gate`
 (`cigen_gate_<workflow>` when several workflows use the planner) in place of each job's check. A job that skips shows as
-skipped in the checks list, and the gate passes for it.
+skipped in the checks list, and the gate passes for it. A project that already requires one check, such as an old gate
+job's, can give the gate that name with `planner: { gate_name }` (unreleased, on main) and change nothing in branch
+protection ([a required check's name](/docs/skipping/#a-required-checks-name)).
 
 Merge the old workflows' required checks into the gate before you delete them: a required check that no workflow reports
 any more blocks every pull request.

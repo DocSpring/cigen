@@ -158,7 +158,7 @@ steps:
 | `templates`     | Settings several jobs share, which a job takes with `extends`. See [jobs](/docs/jobs/#templates).                                                                                                                                   |
 | `cigen_install` | How jobs that skip get cigen. See [skipping](/docs/skipping/#installing-cigen-on-the-runner).                                                                                                                                       |
 | `pass_store`    | Where `skip: planner` workflows keep their passes: an HTTP pass-record store (`url`), or an S3-compatible bucket (`s3`, GitHub Actions only). CircleCI pipelines use `url` too. See [skipping](/docs/skipping/#an-http-pass-store). |
-| `planner`       | The runner of every `skip: planner` workflow's planner and gate: `{ runs_on: <label or labels> }`. See [skipping](/docs/skipping/#the-planners-runner).                                                                             |
+| `planner`       | The settings of every `skip: planner` workflow's planner and gate: `{ runs_on: <label or labels>, checkout: sparse }`. See [skipping](/docs/skipping/#the-planners-runner).                                                         |
 | `act`           | `{ node: true }` gives GitHub jobs that use certain JavaScript actions a step that installs Node, run only under [`act`](#running-locally-with-act). See there for which jobs. Off by default.                                      |
 | `flags`         | CircleCI only: commit flags, a text in the built commit's subject that makes more run. See [commit flags](#commit-flags).                                                                                                           |
 | `workflows`     | Workflows by name. Each holds its settings and its `jobs`.                                                                                                                                                                          |
@@ -253,17 +253,17 @@ GitHub Actions doesn't read commit flags yet: `flags` or `run_if_flag` in a GitH
 
 Everything under `workflows.<name>` other than `jobs`:
 
-| Key                      | What it is                                                                                                                                                      |
-| ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `triggers`               | What starts the workflow: `pushes`, `tags`, `pull_requests`, `schedules` and `manual`. See [triggers](#triggers).                                               |
-| `github`                 | GitHub workflow keys, such as `on`, `permissions` and `concurrency`.                                                                                            |
-| `circleci`               | CircleCI workflow keys.                                                                                                                                         |
-| `run_when`               | CircleCI only: conditions on pipeline parameters (`parameter`, `equals`) that decide whether the workflow runs.                                                 |
-| `stage_prefix`           | `true` to name generated jobs after their full id: `build/compile` becomes `build_compile`. By default it's `compile`.                                          |
-| `stage_prefix_separator` | What replaces the slash when `stage_prefix` is on. Default `_`.                                                                                                 |
-| `skip`                   | GitHub only: `in_job` (the default) or `planner`. See [skipping](/docs/skipping/#the-planner). From 0.2.1.                                                      |
-| `planner`                | With `skip: planner`, the runner of the workflow's planner and gate, in place of the top-level `planner:`. See [skipping](/docs/skipping/#the-planners-runner). |
-| `runs_on`                | GitHub only: the runner of each job that names none of its own, in place of `ubuntu-latest`. See [jobs](/docs/jobs/#a-workflows-runner).                        |
+| Key                      | What it is                                                                                                                                                                                                                                                   |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `triggers`               | What starts the workflow: `pushes`, `tags`, `pull_requests`, `schedules` and `manual`. See [triggers](#triggers).                                                                                                                                            |
+| `github`                 | GitHub workflow keys, such as `on`, `permissions` and `concurrency`.                                                                                                                                                                                         |
+| `circleci`               | CircleCI workflow keys.                                                                                                                                                                                                                                      |
+| `run_when`               | CircleCI only: conditions on pipeline parameters (`parameter`, `equals`) that decide whether the workflow runs.                                                                                                                                              |
+| `stage_prefix`           | `true` to name generated jobs after their full id: `build/compile` becomes `build_compile`. By default it's `compile`.                                                                                                                                       |
+| `stage_prefix_separator` | What replaces the slash when `stage_prefix` is on. Default `_`.                                                                                                                                                                                              |
+| `skip`                   | GitHub only: `in_job` (the default) or `planner`. See [skipping](/docs/skipping/#the-planner). From 0.2.1.                                                                                                                                                   |
+| `planner`                | With `skip: planner`, the workflow's own planner settings: each key it sets (`runs_on`, `checkout`) wins over the top-level `planner:`'s, and `gate_name` names the gate's check (unreleased, on main). See [skipping](/docs/skipping/#the-planners-runner). |
+| `runs_on`                | GitHub only: the runner of each job that names none of its own, in place of `ubuntu-latest`. See [jobs](/docs/jobs/#a-workflows-runner).                                                                                                                     |
 
 A GitHub workflow without an `on:` runs on pull requests and on pushes to `main`.
 

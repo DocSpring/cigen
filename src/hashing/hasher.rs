@@ -16,12 +16,14 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 mod action_pins;
+mod beyond;
 mod commands;
 mod compiled_in;
 mod declared;
 mod derive;
 mod floating_pins;
 mod job_json;
+mod loaded;
 mod needed;
 mod tolerating;
 
@@ -58,6 +60,8 @@ pub(super) struct JobHasher<'a, 'f> {
     generated_needs: Option<BTreeMap<String, std::collections::BTreeSet<String>>>,
     /// What each Rust source compiles in, read once per run (`compiled_in`)
     scans: compiled_in::Scans,
+    /// What each Ruby or shell file loads, read once per run (`loaded`)
+    loads: loaded::Scans,
 }
 
 impl<'a, 'f> JobHasher<'a, 'f> {
@@ -76,6 +80,7 @@ impl<'a, 'f> JobHasher<'a, 'f> {
             used_once: Default::default(),
             generated_needs: None,
             scans: Default::default(),
+            loads: Default::default(),
         }
     }
 
@@ -209,13 +214,15 @@ impl<'a, 'f> JobHasher<'a, 'f> {
             self.tolerating(|this| this.declared_inputs(job_id, &job.inputs, &mut hasher));
         let declared = declared?;
         unreadable.extend(more);
-        // What its Rust sources compile in from beyond those files (#554).
-        let (compiled, more) = self.tolerating(|this| {
-            this.compiled_in(&declared, &derived_patterns, &derived.files, &mut hasher)
-        });
-        let compiled = compiled?;
+        // What its Rust sources compile in and its scripts load, beyond those files.
+        let (beyond, more) = self.beyond_inputs(
+            &declared,
+            &derived_patterns,
+            &derived.files,
+            job,
+            &mut hasher,
+        )?;
         unreadable.extend(more);
-        unreadable.extend(compiled.outside);
         let unreadable: Vec<FloatingPin> = unreadable
             .into_iter()
             .map(FloatingPin::unhashable)
@@ -256,7 +263,7 @@ impl<'a, 'f> JobHasher<'a, 'f> {
             derived: DerivedInputs {
                 config: derived.config.into_iter().map(|(label, _)| label).collect(),
                 files: (derived.files.into_iter().map(DerivedFile::new))
-                    .chain(compiled.files)
+                    .chain(beyond)
                     .collect(),
                 patterns: derived_patterns,
                 toolchains: derived.narrowing.reported(),

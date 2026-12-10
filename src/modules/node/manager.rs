@@ -43,6 +43,9 @@ impl Manager {
 pub struct PackageManager {
     pub manager: Manager,
     pub version: Option<String>,
+    /// The `.tool-versions` that pins Yarn 1 when `packageManager` doesn't (`yarn1.rs`): Corepack
+    /// installs that version, and the file is an input.
+    pub pinned_by: Option<String>,
 }
 
 impl PackageManager {
@@ -81,20 +84,30 @@ pub fn detect(root: &Path, path: &str, given: Option<&str>) -> Result<PackageMan
         (None, Some(manager)) => PackageManager {
             manager,
             version: None,
+            pinned_by: None,
         },
         (None, None) => PackageManager {
             manager: from_lockfiles(root, path)?,
             version: None,
+            pinned_by: None,
         },
     };
+    if found.manager == Manager::Yarn && found.version.is_none() {
+        return super::yarn1::without_package_manager(root, path, &package_json);
+    }
     if found.manager != Manager::Npm && found.version.is_none() {
-        bail!(
-            "{} needs a version in `packageManager` in `{package_json}`, such as `\"packageManager\": \"{}@<version>\"` (Corepack's convention)",
-            found.manager.name(),
-            found.manager.name()
-        );
+        return Err(needs_package_manager(found.manager, &package_json));
     }
     Ok(found)
+}
+
+/// pnpm and Yarn 2+ install the version `packageManager` names, through Corepack.
+pub(super) fn needs_package_manager(manager: Manager, package_json: &str) -> anyhow::Error {
+    anyhow::anyhow!(
+        "{} needs a version in `packageManager` in `{package_json}`, such as `\"packageManager\": \"{}@<version>\"` (Corepack's convention)",
+        manager.name(),
+        manager.name()
+    )
 }
 
 /// `pnpm@9.15.0+sha512.…` → pnpm, `9.15.0`.
@@ -109,6 +122,7 @@ fn parse_spec(spec: &str, package_json: &str) -> Result<PackageManager> {
     Ok(PackageManager {
         manager: Manager::parse(name)?,
         version: Some(version.to_string()),
+        pinned_by: None,
     })
 }
 

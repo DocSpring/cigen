@@ -57,7 +57,63 @@ impl Flow<'_> {
                 flow.record_only_when_needs_succeeded();
             }
         }
+        if self.planned_matrix
+            && let Some(planning) = self.planning
+            && let Some(condition) = no_downloader_runs(job, self.jobs, planning)
+        {
+            flow.look_up_only_when(&condition);
+        }
         crate::producers::guard_record(&mut flow, job, self.jobs, self.planning);
         Ok(flow)
     }
+}
+
+/// For an entry of a planned GitHub matrix, the condition under which no job that downloads
+/// artifacts from it (directly or through other jobs) runs, so the entry may skip its steps on
+/// its own pass: each planned downloader's plan is `skip` (a planned job runs on any other value,
+/// an empty one included). An unplanned downloader may run on
+/// any commit, so its producer never looks up (`false`). `None` when nothing downloads from it
+/// or it uploads nothing. Every downloading job that needs it, directly or through other jobs,
+/// counts, whatever artifact it takes: safe, at the cost of running the entries in full for a
+/// downloader that takes another job's artifact.
+/// The plan runs a planned matrix because a downloader needs it; an entry that skipped its steps
+/// would upload nothing, and the downloader would fail (#608).
+fn no_downloader_runs(
+    job: &JobDefinition,
+    jobs: &[JobDefinition],
+    planning: &Planning<'_>,
+) -> Option<String> {
+    if !cigen::planning::producers::may_upload(job) {
+        return None;
+    }
+    // A job with a step cigen expands (a command) may download where cigen doesn't see, as
+    // `planning::producers` reads it (#617 review).
+    let downloaders: Vec<&JobDefinition> = (jobs.iter())
+        .filter(|other| {
+            cigen::planning::downloads_artifacts(other)
+                || cigen::planning::may_pass_on_nothing(other)
+        })
+        .filter(|other| {
+            (crate::artifacts::needs_of(other, jobs).iter()).any(|need| need.id == job.id)
+        })
+        .collect();
+    if downloaders.is_empty() {
+        return None;
+    }
+    if downloaders
+        .iter()
+        .any(|other| !planning.is_planned(&other.id))
+    {
+        return Some("false".to_string());
+    }
+    let clauses: Vec<String> = (downloaders.iter())
+        .map(|other| {
+            format!(
+                "needs.{}.outputs.plan_{} == 'skip'",
+                crate::planner::PLAN_JOB,
+                other.id
+            )
+        })
+        .collect();
+    Some(clauses.join(" && "))
 }

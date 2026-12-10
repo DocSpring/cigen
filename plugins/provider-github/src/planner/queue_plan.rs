@@ -1,6 +1,6 @@
 //! The plan job's side of the merge queue (`queue.rs`): the steps that find the merge group run
 //! and download its passes, and the plan step's arguments that read them.
-use super::{DIR, FIND_STEP, ON_MAIN};
+use super::{DIR_NAME, FIND_STEP, ON_MAIN, dir};
 use crate::context::Context;
 use serde_yaml::{Mapping, Value};
 
@@ -27,7 +27,7 @@ pub(in crate::planner) fn plan_steps(context: &Context) -> Vec<Value> {
         "name".into(),
         Value::String(format!("${{{{ steps.{FIND_STEP}.outputs.artifact }}}}")),
     );
-    with.insert("path".into(), DIR.into());
+    with.insert("path".into(), dir().into());
     with.insert(
         "run-id".into(),
         Value::String(format!("${{{{ steps.{FIND_STEP}.outputs.run_id }}}}")),
@@ -63,7 +63,7 @@ pub(in crate::planner) fn decide_args(context: &Context, env: &mut Mapping) -> V
         Value::String(format!("${{{{ steps.{FIND_STEP}.outputs.run_id }}}}")),
     );
     vec![
-        "--queue-passes \"$RUNNER_TEMP/cigen-queue/passes\"".to_string(),
+        format!("--queue-passes \"$RUNNER_TEMP/{DIR_NAME}/passes\""),
         "--queue-run \"$CIGEN_QUEUE_RUN\"".to_string(),
     ]
 }

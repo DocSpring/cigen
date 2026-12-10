@@ -125,7 +125,7 @@ fn normalised(path: &Path) -> Option<String> {
 
 /// The top level of the repository `dir` is in, resolved (remembered inside a snapshot), or
 /// `None` outside one.
-pub(super) fn repository_top(dir: &Path) -> Result<Option<PathBuf>> {
+pub fn repository_top(dir: &Path) -> Result<Option<PathBuf>> {
     crate::pathspec::snapshot_top(dir, || top_level(dir))
 }
 

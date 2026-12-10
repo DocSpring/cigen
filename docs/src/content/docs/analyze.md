@@ -190,6 +190,34 @@ finding, for a CI job. `--write-baseline --prune` drops entries no finding match
 entry keeps its rule's `version`, so a rule whose logic changes reports its findings as new once. Add a `reason:` to an
 entry to say why it's accepted; rewriting the baseline keeps it.
 
+## Running it on a schedule
+
+This is optional, and most projects don't need it: running `cigen analyze` when you upgrade cigen finds the same new
+suggestions. But the rules grow with each release, so a project that has fixed or accepted every finding can check for
+new ones now and then, with a workflow of its own. Installed fresh each time, cigen is the latest release, and
+`--fail-on-new` fails the run only when there's a finding the baseline doesn't accept; the log lists it.
+
+```yaml
+# fragment
+# .github/workflows/analyze.yml
+name: cigen analyze
+on:
+  schedule:
+    - cron: '0 6 * * 1'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  analyze:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@<sha>
+        with:
+          persist-credentials: false
+      - run: curl -fsSL https://cigen.dev/install.sh | sh
+      - run: '"$HOME/.local/bin/cigen" analyze --fail-on-new'
+```
+
 ## Limits
 
 - Only GitHub Actions workflows are read, from the files on disk (not git's index). A file is unreadable when it's a

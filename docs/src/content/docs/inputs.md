@@ -434,6 +434,42 @@ On top of the job's `inputs`, a job's hash covers:
   - files a `build.rs` reads (`std::fs::read`, a `cargo:rerun-if-changed` path), and a module outside the inputs
     named by `#[path]`.
 
+- **Files Ruby and shell scripts load** (unreleased, on main). A Ruby or shell script a step runs, or one the job's
+  `inputs` name on its own (not through a glob), may load others: `require_relative "lib/format"`,
+  `. "$(dirname "$0")/common.sh"`. cigen reads each such script and adds the files it loads that the job doesn't hash
+  already, and reads those in turn, so an edit to a helper reruns every job whose scripts load it, however deep. A
+  file under a glob in `inputs` is an input already, and so, mostly, are the files it loads, so it isn't read: reading
+  them all would read a project's whole tree on every hash. A file is read when its name ends in `.rb`, `.rake`, `.sh`
+  or `.bash`, or when it has no extension and a `#!` line naming `ruby`, `sh`, `bash`, `dash`, `zsh` or `ksh`.
+  `cigen explain` names each one as "loaded by" the file that loads it.
+
+  In Ruby, cigen reads `require_relative`, `require`, `load` and `autoload :Name,` with:
+  - a literal path: `require_relative` from the file's directory (adding `.rb`), and `load` or a `require` of a path
+    starting `./` or `../` from the working directory;
+  - a path from the file's own place: `File.expand_path("…", __dir__)` (or `__FILE__`), `File.join(__dir__, "…")`,
+    `__dir__ + "/…"` and `"#{__dir__}/…"`, each with `File.dirname(__FILE__)` in place of `__dir__` too.
+
+  A `require_relative` whose path cigen can't work out (`require_relative "#{name}/x"`, `require_relative path`) can
+  only name a project file, so it makes the job's hash a value used once: the job runs, with a warning.
+
+  In shell, it reads `.` and `source` where a command starts, with a literal path (from the working directory) or one
+  that starts with the script's directory: `$(dirname "$0")`, `${0%/*}`, the `BASH_SOURCE` forms of those,
+  `$(dirname "$(realpath "$0")")` and the `readlink -f` form, any of them in `$(cd … && pwd)` or `$(realpath …)`, and a
+  variable the script assigned one of those (`ROOT="$(cd "$(dirname "$0")/.." && pwd)"`, then
+  `. "$ROOT/lib/env.sh"`). In a file another script sources, `$0` is still that script, so both directories count.
+
+  A path from the working directory counts from the project root and from each directory down to the script's own,
+  since a step's `working-directory` is almost always one of them. Wherever a load could find its file in more than
+  one place, every place that has it counts. A load that climbs out of the project with `..` into the repository round
+  it (a project in `app/` sourcing `../shared/lib.sh`) counts too, as a link's target does.
+
+  A load cigen can't resolve otherwise adds nothing, as before: list its file in the job's `inputs`. That covers a
+  plain `require` (it goes through the load path and gems), a path built at run time (a variable cigen didn't see
+  assigned, one assigned in the script that sourced this one, `File.join` of anything but the file's place), a glob,
+  and a path outside the repository (`$HOME/.cargo/env`, `/etc/os-release`). A script that a script runs
+  (`bash "$(dirname "$0")/x.sh"`, Ruby's `system`), and the files a `Rakefile`, `Gemfile`, `config.ru` or `.gemspec`
+  loads, aren't followed either ([#641](https://github.com/DocSpring/cigen/issues/641)).
+
 - **Toolchain pins** in the project root: `rust-toolchain.toml`, `rust-toolchain`, `.ruby-version`, `.node-version`,
   `.nvmrc`, `.python-version`, `.go-version`, `.java-version`, `.terraform-version`, `.tool-versions`, `mise.toml`,
   `.mise.toml`, and `package.json`'s `packageManager`.
@@ -478,7 +514,8 @@ a config's command runs. A remote hook (`repo: https://github.com/pre-commit/pre
 text: a new `rev:` changes the hash, but what a `rev:` that names a branch points to is taken as given. Any other remote
 action that runs a hook runner reads project files cigen doesn't see.
 
-- Files that a named script mentions aren't followed.
+- Files that a named script reads aren't followed, apart from the Ruby and shell loads above, and neither are the
+  scripts it runs.
 - A program written in a step's arguments is read only to tell what it may do: the files it opens
   aren't inputs unless you declare them. A `sed` script of filter commands, an `awk` program with no `system`, pipe or
   `@`, and a `python -c`, `ruby -e` or `node -p`/`-e` that only prints literals and names, with no option after the
@@ -489,6 +526,11 @@ action that runs a hook runner reads project files cigen doesn't see.
   makes the job always run. Any other (`python -c 'import os; …'`, `perl -e`, `php8.3 -r`, `sed 's/a/b/e'`,
   `node -p 1 -r ./tools`, `osascript -e`, `pwsh -c`) may run a script cigen never sees, so the job always runs: move the
   program into a script file the step names.
+- A checksum check reads the files its checklist names, which cigen doesn't hash, so one from a file
+  (`sha256sum -c vendor/SHA256SUMS`, `-c < vendor/SHA256SUMS`, `{ sha256sum -c; } < vendor/SHA256SUMS`), through a
+  wrapper, `!` or not, in any spelling (`--ch`, `cksum -a sha256 -c`), makes the job always run (unreleased, on main).
+  Write the sums into the step for files it downloads and pipe them in, or vouch for the step. Other checkers
+  (`rhash -c`, `sha3sum -c`, `gpg --verify` of a detached signature) still leave the job skipping (#637).
 - A committed symbolic link named like a log (`ci.log` pointing at `Makefile`) lets a step write through it to a file
   a program reads, and cigen takes the write for a log.
 - A job whose steps may change directory in a way cigen can't follow exactly always runs, and `cigen generate` warns
@@ -505,7 +547,18 @@ action that runs a hook runner reads project files cigen doesn't see.
   `set` with `-e`, `-u`, `-x`, `-v` or `-o pipefail` and with positional parameters after `--` that don't expand
   (`set -- tests/*.rs`; `$1` is then a value cigen can't see, as any variable is), `exit`, and
   `cd`, `pushd` and `popd` with literal arguments. Loops, `case`, `{ }` groups, functions and a list sent to the
-  background are read too, but only when nothing inside them changes directory or sets an option. A write to
+  background are read too, but only when nothing inside them changes directory or sets an option. A few common forms
+  are read because what they do is proven (unreleased, on main): a checksum check of downloaded files after `echo`
+  (`echo "<sum>  $RUNNER_TEMP/tool.tgz" | sha256sum -c`, and `shasum -a 256 -c`), when every file the checklist names
+  is under `$RUNNER_TEMP` or `/tmp`; a lookup through `command` (`command -v tmux`); and `$RUNNER_TEMP` at the start
+  of an argument to a script the project holds, named literally and holding no glob
+  (`scripts/collect "$RUNNER_TEMP/out"`). `sha256sum -c` reads the files its checklist names, so a checklist from a
+  file, or one naming a file in the project or under `$HOME` (where GitHub-hosted runners check the project out),
+  still makes the job always run, as do a download and its check in one
+  step (`curl -o "$RUNNER_TEMP/t" URL && echo "<sum>  $RUNNER_TEMP/t" | sha256sum -c`: the download refuses first),
+  `sha256sum` without `-c` before a command that runs what it reads, `command ls`, a script named by a variable, a
+  glob, any other variable, and `docker run -v "$PWD/…"`, whose container may run project scripts cigen doesn't hash.
+  A write to
   `$GITHUB_ENV` or `$BASH_ENV` is read only as
   `echo NAME=value >> "$GITHUB_ENV"` (on `$BASH_ENV`, `export NAME=value` too), where the value's only expansions are
   `$PWD`, `$GITHUB_WORKSPACE`, `$HOME` and `$RUNNER_TEMP`, and NAME isn't one that changes how a later script starts or
@@ -802,12 +855,45 @@ action that runs a hook runner reads project files cigen doesn't see.
 - A `cd` in a script the step runs isn't seen.
 - Inline interpreter code that builds a script's path (`python3 -c "import os; os.system('sh tools/' + 'x.sh')"`,
   `node -e`, `perl -e`) isn't seen. Put such logic in a script file the step names. A file one step writes in the
-  project (a redirection, `tee`, a download's output, a copy to a named file) and a later step of the job runs, there
-  or in a local composite action, makes the job always run. So does any later command that may
-  run something after a step that writes files cigen can't list: a download named by its URL (`wget URL`,
-  `curl -O`), `git clone`, `checkout` or `pull`, an extraction, a directory copy, or a name it can't see
-  (`curl -o "$OUT"`). Some writes go uncounted even within one step (`gh release download`, `pip download`, a cache
-  restored into the project, #512), and a file a later step's program reads without naming it isn't seen.
+  project (a redirection, `tee`, a download's output, a copy to a named file) and a later step of the job runs, there or
+  in a local composite action, makes the job always run. So does any later command that may run something after a step
+  that writes files cigen can't list: a download named by its URL (`wget URL`, `curl -O`), `git clone`, `checkout` or
+  `pull`, an extraction, a directory copy, or a name it can't see (`curl -o "$OUT"`), a download, checkout or install
+  whose files its source names (`gh release download`, `gh run download`, `gh repo clone`, `gh repo fork --clone`,
+  `gh pr checkout`, `pip download`, `pip install -t`, `aria2c`, `http --download`, `curl -K`, `svn checkout`,
+  `svn switch`, `hg clone`, `hg pull`, `cargo vendor`, `cargo install --root`, `go get`, `go mod vendor`,
+  `go work vendor`, `apt-get download`, `cmake --install --prefix`, `make install DESTDIR=`; a subcommand counts after
+  global options too, `svn --username u checkout`, and a short option in a cluster, `pip install -qt`), or an artifact
+  no needed job uploads (below) (unreleased, on main). A build tool after an earlier step wrote a file it reads without
+  being told (`make` after a `Makefile`, `go` after a `.go` file, `cargo` after a `.rs` file) makes the job always run
+  too (unreleased, on main). A file a later step's program reads without naming it isn't seen.
+- A cache is taken as given: cigen doesn't check what `actions/cache` restores into the project (`node_modules`,
+  `.venv`, `target`), because its key is yours to build from what the job reads, as cigen's own modules build theirs. A
+  key that leaves out a file the cached files depend on can restore stale files into a job that skips. An artifact
+  `actions/download-artifact` downloads by a `name:` that a job this one needs (directly or through other jobs)
+  uploads with `actions/upload-artifact`, with none of `run-id`, `repository`, `github-token` or `pattern`, comes from a
+  job whose hash is in this one's (unreleased, on main). Names are compared as the names they become: each
+  `${{ matrix.<key> }}` is put in from each combination GitHub runs the job with (its lists, less `exclude`, with
+  `include` as GitHub adds it; a key a combination lacks reads as empty), in the uploading job and in this one, and
+  `${{ github.sha }}`, `run_id`, `run_number` and `run_attempt` match only themselves. A name with any other expression
+  (`env`, `inputs`, a matrix from an expression) isn't known. Matrix keys match without case (a matrix or an `include`
+  or `exclude` entry spelling one key two ways isn't known), and values compare as GitHub's `==` does (strings without
+  case, numbers and booleans as numbers). A job this one doesn't need that uploads a name the download may take (in any
+  letter case, any version, with or without `overwrite`, or a name cigen can't expand) makes it unknown too: a needed
+  job may upload nothing (skipped, or its upload skipped by an `if:`), and that job's artifact is then the one
+  downloaded. An upload counts by `actions/upload-artifact` (owner and repository in any case, and its sub-actions such
+  as `merge`) and `actions/upload-pages-artifact`, and by any local action or sub-action whose default name cigen
+  doesn't know, which may upload any name whatever its inputs. Another job's name using a key some combination lacks may
+  be any name too. Another job's name that uses a matrix with `include`, `exclude` or a value that isn't a string (a
+  number, a boolean) may be any name, since GitHub compares and spells those by its own rules (a float `1.0` names
+  `-1`). A remote action that uploads by itself, or `actions/github-script` calling `@actions/artifact`, isn't seen.
+  With no such job, a missing upload only fails the download. When the needed upload's `path:` is one archive
+  (`dist/app.tar.gz`), a later `tar` or `unzip`
+  from the project's root that reads only that archive where the download put it (`tar xzf app.tar.gz` after
+  `path: ./`) stays readable, unless another command named the archive first (`az storage blob download -f
+app.tar.gz`). Any other artifact (from another run or repository, by a pattern, with no name, or a name no needed job
+  uploads), any other archive, and one a third-party action downloads (`dawidd6/action-download-artifact`) is a write
+  cigen can't list.
 - A program can still run a script through a variable cigen doesn't list whose value names it without a script's
   extension (`TOOL=tools/check`), or a source file the step writes and then builds. A configuration file one step
   writes and a later step's program reads without naming it isn't seen either (above). A `PATH` directory

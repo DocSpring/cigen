@@ -123,6 +123,8 @@ message WorkflowDefinition {
   string triggers_yaml = 5;
   // `planner: { checkout: sparse }`: the planner checks out sparse and blobless
   bool planner_sparse_checkout = 6;
+  // `planner: { gate_name }`: the gate's job `name:`, the check it reports under; empty for its id
+  string planner_gate_name = 7;
 }
 
 message WorkflowCondition {
