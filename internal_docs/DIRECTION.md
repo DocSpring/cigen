@@ -27,9 +27,9 @@ optimisation at a time.
 3. **A best-practices linter for CI.** `cigen analyze` inspects a repository and its existing CI (whether or not it
    uses cigen) and reports which optimisations it has and which it's missing: the ones cigen does out of the box, and
    others it can only recommend. It's written for a coding agent first: an agent runs it, reads every suggestion with
-   the exact change to make, and applies them itself (text for people, `--format json` for agents). A generated CI
-   job runs it on a schedule with the latest cigen and reports new suggestions (an issue, a comment or a failing
-   check, as configured), like a linter whose findings are missing best practices, not missing keys or formatting.
+   the exact change to make, and applies them itself (text for people, `--format json` for agents). A project can run
+   it on a schedule if it wants new suggestions as the rules grow: an optional tip in the analyze docs, not a job cigen
+   generates for everyone. It's like a linter whose findings are missing best practices, not missing keys or formatting.
    The detection heuristics and the suggestions are data in this repository, one rule per file, so the community can
    add and fix them with pull requests.
 4. **Built for agents.** Locally, agents get answers in a second without pushing: `cigen plan`, `cigen explain <job>`,
