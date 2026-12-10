@@ -257,3 +257,38 @@ fn an_extractor_s_destination_is_exempt_only_when_the_name_is_the_system_s() {
         assert_eq!(moves(text, false, false), None, "{text}");
     }
 }
+
+/// #556 round 11's review: `hash -p` and `enable` redefine, any bare `PATH` word changes it, a
+/// loop after `!` or `time` is a loop, an escaped or single-quoted backquote opens nothing, and a
+/// binary's comment isn't noise for the command before it.
+#[test]
+fn round_eleven_holes_refuse() {
+    for text in [
+        "hash -p \"$PWD/bin/tar\" tar\ntar -C \"$D\" -xf a.tar",
+        "enable -f ./x.so tar\ntar -C \"$D\" -xf a.tar",
+        "read PATH < f\ntar -C \"$D\" -xf a.tar",
+        "IFS= read -r PATH\ntar -C \"$D\" -xf a.tar",
+        "printf -v PATH %s bin\ntar -C \"$D\" -xf a.tar",
+        "declare PATH=bin\ntar -C \"$D\" -xf a.tar",
+        "! while true; do\n  tar -C \"$D\" -xf a.tar\n  PATH=bin\ndone",
+        "time while true; do tar -C \"$D\" -xf a.tar; PATH=bin; done",
+        "A=\\` cd sub` echo /inner`",
+        "echo '`' cd sub` echo /inner`",
+    ] {
+        assert_eq!(moves(text, false, false), None, "{text}");
+    }
+    for text in [
+        "echo \"$PATH\" \"${PATH}\"\ntar -C \"$D\" -xf a.tar",
+        "echo \"no pinned $tool for $(uname -s)\"\ntar -C \"$D\" -xf a.tar\nPATH=\"x:$PATH\"",
+    ] {
+        assert_eq!(moves(text, false, false), Some(Vec::new()), "{text}");
+    }
+    assert_eq!(
+        moves("x=\"it's\" `make -C sub`", false, false),
+        Some(vec!["sub".to_string()])
+    );
+    for text in ["cd \"$D\" # \u{1b}[32m", "cd \"$D\" # \u{7}"] {
+        assert_eq!(moves(text, false, true), None, "{text:?}");
+    }
+    assert_eq!(moves("\u{1}cd \"$D\" # x", false, true), Some(Vec::new()));
+}

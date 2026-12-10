@@ -104,6 +104,8 @@ impl<'r> Scan<'r> {
     /// often an image or a fixture, `spec/fixtures/files/a.png`) only when its bytes hold one
     /// of the names.
     fn reached(&mut self, relative: &str, named: bool) -> bool {
+        // A documentation file named by a text that can't run text is read for its code alone
+        // (`docs.rs`), under a key of its own (`docs::CODE_ONLY`), apart from the file whole.
         if !self.seen.insert(relative.to_string()) {
             return false;
         }
@@ -126,6 +128,9 @@ impl<'r> Scan<'r> {
     /// way its bytes read as text (`views`) searched and its names gathered.
     fn facts(&self, relative: &str) -> Arc<Facts> {
         cache::facts(self.root, &self.context, relative, || {
+            let (relative, code_only) = relative
+                .strip_suffix(docs::CODE_ONLY)
+                .map_or((relative, false), |path| (path, true));
             if self.in_submodule(relative) {
                 return Facts {
                     writes: true,
@@ -149,7 +154,12 @@ impl<'r> Scan<'r> {
             // or in Latin-1 isn't one.
             let binary = not_utf8 && bytes.contains(&0);
             let npm = relative == "package.json" || relative.ends_with("/package.json");
-            let views = views(&bytes);
+            let mut views = views(&bytes);
+            if code_only {
+                views = (views.iter())
+                    .map(|text| docs::code(relative, text))
+                    .collect();
+            }
             let refused = Facts {
                 not_utf8,
                 writes: true,
@@ -165,7 +175,7 @@ impl<'r> Scan<'r> {
                 let Some(files) = self.links(dir, text, true) else {
                     return refused;
                 };
-                next.extend(files);
+                next.extend(docs::marked(text, files));
                 // A move to a computed directory: where its files lead isn't known.
                 let Some(moved) = self.moves(dir, text, npm, binary) else {
                     return refused;
@@ -201,9 +211,10 @@ impl<'r> Scan<'r> {
         self.moved.extend(moves);
         self.until_settled(|scan| match scan.links(dir, text, nested) {
             None => true,
-            Some(next) => next.iter().any(|file| scan.reached(file, false)),
+            Some(next) => (docs::marked(text, next).iter()).any(|file| scan.reached(file, false)),
         })
     }
 }
 
+mod docs;
 mod reach;

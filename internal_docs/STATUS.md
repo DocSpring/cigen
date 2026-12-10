@@ -2177,15 +2177,16 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
    `cd` target refuses but `$PWD` and `$(CURDIR)`, and `$INIT_CWD` in a `package.json`, unless the text assigns one; a
    literal option value counts for any program, a computed one refuses for any program (no non-mover list: functions or
    aliases fooled it, #556 round 10) but an archive extractor's `-C`/`--directory` (`tar`, `gtar`, `bsdtar`, bare or a
-   system path, with no function, alias, `eval`, `source` or earlier or looped `PATH` change in the text, round 11), or
-   `--prefix` of npm's `install` and the like with `-g` or of `yarn global`; `cmake -E chdir` moves; a trailing
-   backquote is stripped only when a substitution opened before the word; in a binary file a computed target is dropped
-   only in a command holding control bytes or U+FFFD, literal moves followed; options before a `cd` operand are
-   skipped); a file inside a submodule, as written or through a tracked link, counts as a write
-   (`tests/env_file_chains.rs`); an interpreter's own move (`os.chdir`, `process.chdir`) isn't seen; compressed files
-   and UTF-32 aren't searched, names match case-sensitively (#570); it
-   misses a built name, a glob, an
-   interpreter's import by
+   system path, with no function, alias, `eval`, `source`, `.`, `hash -p`, `enable` or earlier or looped bare `PATH`
+   word in the text, `moves/extractors.rs`, round 11), or `--prefix` of npm's `install` and the like with `-g` or of
+   `yarn global`; `cmake -E chdir` moves; a trailing backquote is stripped only when a substitution (not escaped or
+   single-quoted) opened before the word; in a binary file a computed target is dropped only in a command holding
+   control bytes or U+FFFD before its comment, literal moves followed; options before a `cd` operand are skipped); a
+   Markdown, reStructuredText or AsciiDoc file a text names that can't run text is read for its code alone
+   (`scan/docs.rs`, `tests/env_file_docs.rs`, round 12); a file inside a submodule, as written or through a tracked
+   link, counts as a write (`tests/env_file_chains.rs`); an interpreter's own move (`os.chdir`, `process.chdir`) isn't
+   seen; compressed files and UTF-32 aren't searched, names match case-sensitively (#570); it misses a built name, a
+   glob, an interpreter's import by
    name, the runners the docs list and their own reach: `$(MAKE) -C`, make's glob `include`, a Rakefile's `Dir[]`,
    just's `mod`, workspace runs, #570), a change to `PATH` or a `$GITHUB_PATH` line that may name a project directory
    (only runner directories and absolute paths under a system or home directory may join it, read with `.` and `//`

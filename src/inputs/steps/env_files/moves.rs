@@ -36,49 +36,6 @@ const OPTIONS: &[&str] = &[
     "--cd",
 ];
 
-/// Archive extractors: their `-C`/`--directory` names where they unpack, and they read only the
-/// archive, never a task runner's files or a script there. Matched bare or by a system path.
-const EXTRACTORS: &[&str] = &["tar", "gtar", "bsdtar"];
-
-/// Where a system program lives: an extractor named by any other path may be the project's own.
-const SYSTEM_DIRS: &[&str] = &[
-    "/bin/",
-    "/usr/bin/",
-    "/usr/local/bin/",
-    "/sbin/",
-    "/usr/sbin/",
-];
-
-/// What may make a name other than the system's program, which turns the extractors' exemption
-/// off for the whole text: a function or alias, or `eval`, `source` or `.` of another file.
-static REDEFINES: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(
-        r"(?m)(?:^|[\s;&|({`])(?:function\s|alias\s|eval\s|source\s|\.\s)|[A-Za-z0-9_.:-]\s*\(\s*\)",
-    )
-    .expect("a valid regex")
-});
-
-/// A change to `PATH` (an assignment, `export PATH`, a `$GITHUB_PATH` write), which may put a
-/// project's own `tar` first for the commands after it.
-static PATH_CHANGE: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(r"(?:^|[^A-Za-z0-9_])PATH\s*(?:\+?=|:=)|export\s+PATH\b|GITHUB_PATH")
-        .expect("a valid regex")
-});
-
-/// A loop, in which a command later in the text may run before an earlier one again.
-static LOOP: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(
-        r"(?m)(?:^|[\s;&|(])for\s+[A-Za-z_][A-Za-z0-9_]*\s*(?:\sin\b|;|\n|do\b)|(?:^\s*|[;&|(]\s*|\b(?:do|then|else)\s+)(?:while|until)\s",
-    )
-    .expect("a valid regex")
-});
-
-/// Whether `at` in `text` is inside a shell comment (after a `#` that starts a word).
-fn in_comment(text: &str, at: usize) -> bool {
-    let line = &text[text[..at].rfind('\n').map_or(0, |start| start + 1)..at];
-    line.trim_start().starts_with('#') || line.contains(" #") || line.contains("\t#")
-}
-
 /// Programs that run the command after them (and their options): the command's own program is
 /// the first word after them.
 const WRAPPERS: &[&str] = &[
@@ -135,36 +92,17 @@ pub(super) fn moves(text: &str, npm: bool, binary: bool) -> Option<Vec<String>> 
     let bare = |word: &str| word.trim_matches(AROUND).to_string();
     // Compact JSON (`{"scripts":{"s":"cd sub"}}`, a deno.json's tasks): each value starts a word.
     let text = text.replace("\":", "\": ").replace(",\"", ", \"");
-    // What may make a name another program, read only when an extractor is found: whether the
-    // text redefines names, where it changes `PATH`, and whether it loops.
+    // What may make a name another program, read only when an extractor is found.
     let redefining = std::cell::OnceCell::new();
-    let redefines = || {
-        redefining.get_or_init(|| {
-            let changes: Vec<usize> = (PATH_CHANGE.find_iter(&text))
-                .map(|found| found.start())
-                .filter(|at| !in_comment(&text, *at))
-                .collect();
-            let looped = (LOOP.find_iter(&text)).any(|found| !in_comment(&text, found.start()));
-            (REDEFINES.is_match(&text), changes, looped)
-        })
-    };
+    let redefines = || redefining.get_or_init(|| extractors::Redefinitions::read(&text));
     let mut found = Vec::new();
     for command in text.split(|c: char| ";&|\n\u{feff}".contains(c)) {
         // Where the command ends in the text: a `PATH` change after it, outside a loop, can't
         // change which program it runs.
         let end = command.as_ptr() as usize - text.as_ptr() as usize + command.len();
-        let path_changed = || {
-            let (_, changes, looped) = redefines();
-            if *looped {
-                !changes.is_empty()
-            } else {
-                changes.iter().any(|at| *at < end)
-            }
-        };
-        // Noise: a binary file's bytes rather than a command.
-        let noise = binary
-            && (command.chars())
-                .any(|c| c == '\u{fffd}' || (c.is_control() && !matches!(c, '\t' | '\r')));
+        // Noise: a binary file's bytes rather than a command, judged without its comment (a
+        // terminal escape after `#` doesn't make a clean `cd "$D"` noise).
+        let noise = binary && words::noisy(words::uncommented(command));
         let command = command.replace('\0', " ");
         let words: Vec<&str> = (command.split_whitespace())
             .filter(|word| !word.is_empty())
@@ -197,13 +135,8 @@ pub(super) fn moves(text: &str, npm: bool, binary: bool) -> Option<Vec<String>> 
         };
         // An archive extractor's own destination, when nothing in the text can make the name
         // another program (#556 round 11).
-        let extractor = words.get(own_at).is_some_and(|word| {
-            let word = bare(word);
-            let (dir, name) = word.rsplit_once('/').unwrap_or(("", word.as_str()));
-            EXTRACTORS.contains(&name)
-                && (dir.is_empty() || SYSTEM_DIRS.contains(&format!("{dir}/").as_str()))
-        }) && !redefines().0
-            && !path_changed();
+        let extractor = (words.get(own_at)).is_some_and(|word| extractors::named(&bare(word)))
+            && redefines().allow(end);
         // A computed option value refuses but for a global install's `--prefix`, an
         // extractor's destination, or in noise.
         let mover = |at: usize, word: &str| {
@@ -215,13 +148,10 @@ pub(super) fn moves(text: &str, npm: bool, binary: bool) -> Option<Vec<String>> 
                         || word == "--directory"
                         || word.starts_with("--directory=")))
         };
-        // Backquotes before each word, counted once: whether a substitution is open there.
-        let mut before = Vec::with_capacity(words.len() + 1);
-        before.push(0usize);
-        for word in &words {
-            before.push(before.last().copied().unwrap_or_default() + word.matches('`').count());
-        }
-        let opened = |at: usize| before.get(at).is_some_and(|count| count % 2 == 1);
+        // Backquotes open before each word, counted once (escaped ones and those in single
+        // quotes aren't substitutions).
+        let before = words::open_backquotes(&words);
+        let opened = |at: usize| before.get(at).copied().unwrap_or_default();
         for (at, word) in words.iter().enumerate() {
             let word = bare(word);
             let next = || words.get(at + 1).map(|next| next.to_string());
@@ -331,5 +261,7 @@ fn target(value: &str, heres: &[&str], opened: bool) -> Option<String> {
     Some(value.replace(['"', '\'', '\\'], ""))
 }
 
+mod extractors;
 #[cfg(test)]
 mod tests;
+mod words;

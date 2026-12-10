@@ -540,17 +540,23 @@ file an inline `python -c` or `awk` program opens), list it.
   value counts as a write for any program, but for a global install's `--prefix` (npm's `install`, `ci` and the like
   with `-g` or `--global`, after the program and wrappers such as `sudo`, `env` and `timeout`; `yarn global add`) and an
   archive extractor's destination (`tar`, `gtar` or `bsdtar` `-C "$T"` or `--directory`, named bare or by a system path
-  such as `/usr/bin/tar`, when the file defines no function or alias, runs no `eval`, `source` or `.`, and changes
-  `PATH` neither before the command nor in a loop), and `cmake -E chdir <dir>` is a move. A trailing backquote closes a
-  substitution only when one opened before the value's word (`` `make -C sub` ``); one that opens inside it (`` cd
-sub` echo /inner` ``) makes the value computed. A literal absolute move (`cd /home/runner/work/r/r/sub`) isn't
-  followed. In a binary file (not UTF-8 and holding a NUL), a computed target in a command holding control bytes is
-  dropped, being more often bytes that look like one, while one on a clean line (a self-extracting installer's shell
-  header) counts, and literal moves count. A file inside a submodule, named directly or through a tracked link to one,
-  counts as one that writes: cigen doesn't read inside one. Every file is read as UTF-8 (or byte for byte as Latin-1)
-  and, when it holds a NUL, also as UTF-16 of either byte order at either alignment, so a script with a NUL, a compiled
-  helper or a `.pyc` is searched and its names followed in each reading; a word is followed only when it names a file in
-  the project. A compressed file (a `.jar`, `.zip` or `.gz`) and UTF-32 text aren't searched (unreleased, on main). It
+  such as `/usr/bin/tar`, when the file defines no function or alias, runs no `eval`, `source`, `.`, `hash -p` or
+  `enable`, and changes `PATH` (any bare `PATH` word: an assignment, `read PATH`, `printf -v PATH`) neither before the
+  command nor in a loop), and `cmake -E chdir <dir>` is a move. A trailing backquote closes a substitution only when one
+  (not escaped, not in single quotes) opened before the value's word (`` `make -C sub` ``); one that opens inside it
+  (`` cd sub` echo /inner` ``) makes the value computed. A literal absolute move (`cd /home/runner/work/r/r/sub`) isn't
+  followed. In a binary file (not UTF-8 and holding a NUL), a computed target in a command holding control bytes before
+  its comment is dropped, being more often bytes that look like one, while one on a clean line (a self-extracting
+  installer's shell header) counts, and literal moves count. A Markdown, reStructuredText or AsciiDoc file a script
+  names is searched for its code alone (fenced, indented and listing blocks, an indented block only after a blank line),
+  since prose never runs (a `CHANGELOG.md` a script reads, mentioning `$GITHUB_PATH`), unless the text naming it may run
+  text: a shell or an interpreter given it, a computed name, its input or `-c`, a pipe or `<` into one, `eval`, `xargs`,
+  `parallel`, `read` or awk's `system`, or a task runner given a file. A file inside a submodule, named directly or
+  through a tracked link to one, counts as one that writes: cigen doesn't read inside one. Every file is read as UTF-8
+  (or byte for byte as Latin-1) and, when it holds a NUL, also as UTF-16 of either byte order at either alignment, so a
+  script with a NUL, a compiled helper or a `.pyc` is searched and its names followed in each reading; a word is
+  followed only when it names a file in the project. A compressed file (a `.jar`, `.zip` or `.gz`) and UTF-32 text
+  aren't searched (unreleased, on main). It
   misses a name the script builds (`"GITHUB_""PATH"`), a file named only by a variable or a glob
   (`for f in setup.d/*.sh`), a module an interpreter imports by name (python's `import helper`, `require('./helper')`,
   `require_relative 'helper'`), a move an interpreter makes itself (python's `os.chdir`, node's `process.chdir`), a name
