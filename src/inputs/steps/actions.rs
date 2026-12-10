@@ -30,7 +30,7 @@ impl Walk<'_> {
             self.files.insert(crate::pathspec::slash(&path));
         }
         self.action_runs_written(root, &relative)?;
-        self.action_hook_runners(&relative, &action_runs(root, &relative)?);
+        self.action_hook_runners(root, &relative, &action_runs(root, &relative)?);
         self.local_action_hooks(root, &relative)
     }
 

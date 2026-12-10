@@ -15,11 +15,12 @@
 //! a local action that runs a runner, a runner named by a command parameter cigen can't fill,
 //! and a runner a config's command runs.
 
+mod actions;
 mod commands;
 
 use super::{Starts, Walk};
 use crate::inputs::paths::{resolve, text_hook_runners};
-use serde_json::{Map, Value};
+use serde_json::Value;
 use std::path::Path;
 
 /// The configs a hook runner reads at the root, in its documented names.
@@ -130,16 +131,22 @@ impl Walk<'_> {
         args: &[String],
         moved: bool,
     ) -> Option<String> {
+        // A short option cluster holding `c` or `C` (`-cci/hooks.yaml`, `-ac`) names a config
+        // or a folder.
         let config = |word: &String| {
-            ["-c", "--config", "-C", "--cd"].contains(&word.as_str())
+            ["--config", "--cd"].contains(&word.as_str())
                 || word.starts_with("--config=")
                 || word.starts_with("--cd=")
+                || (word.starts_with('-') && !word.starts_with("--") && word.contains(['c', 'C']))
         };
         if args.iter().any(config) {
             return Some("with a config or folder of its own (`-c`, `--config`, `--cd`)".into());
         }
         if moved {
             return Some("run from a folder other than the project root, where it reads that folder's config".into());
+        }
+        if let Some(why) = self.config_written(runner) {
+            return Some(why);
         }
         if runner == "prek"
             && let Some(why) = self.prek_workspace(root)
@@ -150,13 +157,21 @@ impl Walk<'_> {
             match crate::tree::read_to_string(root, Path::new(&name)) {
                 Ok(None) => {}
                 Ok(Some(text)) => {
-                    if runner == "lefthook" && sets_key(&text, LEFTHOOK_UNMODELLED) {
+                    let parsed = match commands::parsed(&name, &text) {
+                        Ok(parsed) => parsed,
+                        Err(why) => return Some(format!("with `{name}`, {why}")),
+                    };
+                    // On the text (an escape may spell a key) and on the parse (an alias may).
+                    if runner == "lefthook"
+                        && (sets_key(&text, LEFTHOOK_UNMODELLED)
+                            || commands::sets_key(&parsed, LEFTHOOK_UNMODELLED))
+                    {
                         return Some(format!(
                             "with `{name}` setting `extends`, `remotes`, `source_dir` or `root`"
                         ));
                     }
                     self.named_by(root, &text);
-                    if let Some(why) = self.config_commands(runner, &name, &text) {
+                    if let Some(why) = self.config_commands(runner, &parsed) {
                         return Some(why);
                     }
                     self.files.insert(name);
@@ -179,11 +194,30 @@ impl Walk<'_> {
         None
     }
 
-    /// Reads each command config `name` runs as a step's, from the root, or says why it can't.
-    fn config_commands(&mut self, runner: &str, name: &str, text: &str) -> Option<String> {
-        let commands = match commands::commands(runner, name, text) {
+    /// A config of `runner` an earlier step wrote (`cp ci/alt.yaml .pre-commit-config.yaml`), as
+    /// the strict reader tracks them across steps (`Carried`). After a write cigen can't name, the
+    /// strict reader refuses every later step already.
+    fn config_written(&self, runner: &str) -> Option<String> {
+        let carried = self.outside_written.borrow();
+        let mut names = configs(runner);
+        if runner == "lefthook" {
+            names.extend([".lefthook".into(), ".lefthook-local".into()]);
+        }
+        let written = names.iter().find(|name| {
+            let name = name.rsplit('/').next().unwrap_or(name);
+            carried
+                .names
+                .iter()
+                .any(|written| written == name || written.rsplit('/').next() == Some(name))
+        });
+        written.map(|name| format!("with `{name}`, which an earlier step writes"))
+    }
+
+    /// Reads each command a parsed config runs as a step's, from the root, or says why it can't.
+    fn config_commands(&mut self, runner: &str, parsed: &Value) -> Option<String> {
+        let commands = match commands::commands(runner, parsed) {
             Ok(commands) => commands,
-            Err(why) => return Some(format!("with `{name}`, {why}")),
+            Err(why) => return Some(why),
         };
         let starts = Starts {
             start: String::new(),
@@ -222,35 +256,6 @@ impl Walk<'_> {
             }
         }
         None
-    }
-
-    /// `uses: pre-commit/action` or `j178/prek-action`, which run a hook runner with options
-    /// cigen doesn't read.
-    pub(super) fn pre_commit_action(&mut self, step: &Map<String, Value>) {
-        let Some(Value::String(uses)) = step.get("uses") else {
-            return;
-        };
-        let action = uses
-            .trim()
-            .split('@')
-            .next()
-            .unwrap_or_default()
-            .to_lowercase();
-        let action = action.trim_end_matches('/');
-        if ["pre-commit/action", "j178/prek-action"].contains(&action) {
-            self.unplaced
-                .insert(format!("`{action}`, whose hook runs cigen doesn't read"));
-        }
-    }
-
-    /// A local action whose `run:` steps run a hook runner, from a folder cigen doesn't see.
-    pub(super) fn action_hook_runners(&mut self, relative: &str, runs: &[String]) {
-        if runs.iter().any(|run| !text_hook_runners(run).is_empty()) {
-            self.unplaced.insert(format!(
-                "a local action (`./{relative}`) that runs a git hook runner, whose config cigen \
-                 doesn't read"
-            ));
-        }
     }
 
     /// Counts each project file `text` names from the root (`entry: tools/lint.sh`, `run:
