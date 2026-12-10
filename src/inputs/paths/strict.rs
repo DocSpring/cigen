@@ -9,6 +9,7 @@ mod background;
 mod built;
 mod carried;
 mod checks;
+mod checksums;
 mod compound;
 mod env_files;
 mod expansions;
@@ -22,7 +23,9 @@ mod lex;
 mod nested;
 mod path_var;
 mod patterns;
+mod piped;
 mod programs;
+mod proven;
 mod refusals;
 mod restored;
 mod subshell;
@@ -145,6 +148,8 @@ fn read(
         carried: outside.names.clone(),
         vouched: outside.unknown,
         restored: &outside.restored,
+        artifacts: &outside.artifacts,
+        tainted: Vec::new(),
         outside: Vec::new(),
         listed: Vec::new(),
         climbs: Default::default(),
@@ -161,12 +166,15 @@ fn read(
         exported: Vec::new(),
         printed: None,
         piped: None,
+        checklist: None,
+        piped_checklist: false,
     };
     parser.list()?;
     if parser.index < parser.tokens.len() {
         return Err((Why::OutOfPlace, parser.at()));
     }
     outside.listed.extend(parser.listed);
+    let tainted = parser.tainted;
     outside.climbs.extend(parser.climbs.into_inner());
     outside.links.extend(parser.links);
     outside.made.extend(parser.made);
@@ -179,7 +187,11 @@ fn read(
             outside.names.push(name);
         }
     }
-    Ok(parser.moves)
+    let moves = parser.moves;
+    outside
+        .artifacts
+        .retain(|archive| !tainted.contains(archive));
+    Ok(moves)
 }
 
 struct Parser<'a> {
@@ -198,6 +210,11 @@ struct Parser<'a> {
     vouched: bool,
     /// Temporary directories a cache or an artifact restored into (`restored`)
     restored: &'a [String],
+    /// Where artifacts from this run were downloaded (`Carried::artifacts`).
+    artifacts: &'a [String],
+    /// Those a command other than an extraction named, which may have replaced them
+    /// (`az storage blob download -f app.tar.gz`): no longer trusted, here or later (#579).
+    tainted: Vec<String>,
     /// Files this step writes outside the project, by name, for the steps after it (`carried`)
     outside: Vec<String>,
     /// The globs each `compgen -G` lists (`Carried::listed`)
@@ -232,6 +249,11 @@ struct Parser<'a> {
     printed: Option<(usize, String)>,
     /// What the pipe hands the command being read, when cigen saw all of it.
     piped: Option<String>,
+    /// The token after the last plain command when it printed a checklist of files outside the
+    /// project (`proven::checklist`), as `printed`.
+    checklist: Option<usize>,
+    /// The pipe hands the command being read such a checklist.
+    piped_checklist: bool,
 }
 
 impl Parser<'_> {

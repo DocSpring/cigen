@@ -102,9 +102,10 @@ impl DerivedPattern {
 #[derive(Debug, Serialize)]
 pub struct DerivedFile {
     pub path: String,
-    /// Why it's an input: `toolchain pin`, `lockfile`, `named in a step`, or `compiled in`
+    /// Why it's an input: `toolchain pin`, `lockfile`, `named in a step`, `compiled in` or `loaded`
     pub reason: &'static str,
-    /// For a file compiled in (#554): the Rust source that includes it
+    /// For a file compiled in (#554): the Rust source that includes it; for a file loaded (#631):
+    /// the Ruby or shell file that loads it
     #[serde(skip_serializing_if = "Option::is_none")]
     pub by: Option<String>,
 }

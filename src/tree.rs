@@ -41,7 +41,7 @@ pub use under::files_under;
 
 pub use blobs::{MAX_LINKS, Unreadable, is_unreadable};
 pub use fetch::TOKEN_VAR;
-pub use listed::Listing;
+pub use listed::{Listing, repository_top};
 
 /// What git tracks at a path, relative to the directory it was asked from.
 #[derive(Debug, Clone, PartialEq, Eq)]

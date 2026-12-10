@@ -27,14 +27,30 @@ pub fn check(config: &CigenConfig) -> Vec<ConfigError> {
     }
     if let Some(planner) = &config.planner {
         errors.extend(check_labels(planner, &["planner", "runs_on"]));
+        if planner.gate_name.is_some() {
+            errors.push(
+                ConfigError::new(
+                    ErrorCode::InvalidGateName,
+                    "`gate_name` names one workflow's gate, so it goes in that workflow's `planner:`",
+                )
+                .at(&["planner", "gate_name"])
+                .suggest("Move `gate_name` into the `planner:` of the workflow whose gate it names: two gates under one name would report one check."),
+            );
+        }
+        // Used by a planned workflow that leaves out a key the top level sets: each key comes
+        // from the workflow's own `planner:` first (#577).
         let planned = config.workflows.values().any(|workflow| {
-            workflow.skip_mode() == SkipMode::Planner && workflow.planner.is_none()
+            workflow.skip_mode() == SkipMode::Planner
+                && workflow.planner.as_ref().is_none_or(|own| {
+                    (planner.runs_on.is_some() && own.runs_on.is_none())
+                        || (planner.checkout.is_some() && own.checkout.is_none())
+                })
         });
         if !planned || !github {
             errors.push(
                 ConfigError::new(ErrorCode::UnusedPlanner, "no workflow uses the top-level `planner:`")
                     .at(&["planner"])
-                    .suggest("Only GitHub Actions workflows with `skip: planner` and no `planner:` of their own use it: set `skip: planner` on a workflow, or remove `planner:`."),
+                    .suggest("Only GitHub Actions workflows with `skip: planner` use it, for each key their own `planner:` leaves out: set `skip: planner` on a workflow, or remove the top-level `planner:` (or the keys every workflow sets itself)."),
             );
         }
     }
@@ -59,12 +75,13 @@ pub fn check(config: &CigenConfig) -> Vec<ConfigError> {
             );
         }
     }
+    errors.extend(super::gate_name::check(config));
     errors
 }
 
 /// The first label the planner can't run on, as one error at `at`.
 fn check_labels(planner: &PlannerConfig, at: &[&str]) -> Option<ConfigError> {
-    planner.runs_on.0.iter().find_map(|label| {
+    planner.runs_on.as_ref()?.0.iter().find_map(|label| {
         let label = label.trim();
         let (message, fix) = if label.contains("${{") {
             (
@@ -117,26 +134,40 @@ fn os_family(label: &str) -> Option<&'static str> {
 }
 
 impl CigenConfig {
-    /// The runner labels of workflow `name`'s planner and gate: its own `planner:`, else the
-    /// top-level one, else `ubuntu-latest`.
-    pub fn planner_runs_on(&self, name: &str) -> Vec<String> {
+    /// Workflow `name`'s `planner:` key `key`: its own `planner:`'s, else the top-level one's.
+    fn planner_key<T>(&self, name: &str, key: impl Fn(&PlannerConfig) -> Option<T>) -> Option<T> {
         self.workflows
             .get(name)
             .and_then(|workflow| workflow.planner.as_ref())
-            .or(self.planner.as_ref())
+            .and_then(&key)
+            .or_else(|| self.planner.as_ref().and_then(&key))
+    }
+
+    /// The runner labels of workflow `name`'s planner and gate: its own `planner: { runs_on }`,
+    /// else the top-level one, else `ubuntu-latest`.
+    pub fn planner_runs_on(&self, name: &str) -> Vec<String> {
+        self.planner_key(name, |planner| planner.runs_on.clone())
             .map_or_else(
                 || vec![crate::schema::DEFAULT_PLANNER_RUNNER.to_string()],
-                |planner| planner.runs_on.0.clone(),
+                |labels| labels.0,
             )
     }
 
     /// Whether workflow `name`'s planner checks out sparse (`planner: { checkout: sparse }`): its
-    /// own `planner:`, else the top-level one.
+    /// own `planner:`'s `checkout`, else the top-level one's.
     pub fn planner_sparse_checkout(&self, name: &str) -> bool {
+        self.planner_key(name, |planner| planner.checkout)
+            == Some(crate::schema::PlannerCheckout::Sparse)
+    }
+
+    /// The name workflow `name`'s gate reports its check under (`planner: { gate_name }`), only
+    /// ever the workflow's own; `None` for the gate's job id.
+    pub fn planner_gate_name(&self, name: &str) -> Option<String> {
         self.workflows
-            .get(name)
-            .and_then(|workflow| workflow.planner.as_ref())
-            .or(self.planner.as_ref())
-            .is_some_and(|planner| planner.checkout == crate::schema::PlannerCheckout::Sparse)
+            .get(name)?
+            .planner
+            .as_ref()?
+            .gate_name
+            .clone()
     }
 }

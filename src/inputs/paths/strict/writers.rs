@@ -10,6 +10,7 @@
 //! refused, as after a write ([`super::written`]).
 
 mod copies;
+pub(super) mod downloads;
 mod links;
 
 pub(in crate::inputs) use copies::Made;
@@ -55,6 +56,8 @@ impl Parser<'_> {
         options::check(name, args, at)?;
         let writes = match name {
             "git" => self.git_writes(args, at)?.then_some(WROTE),
+            // Downloads, checkouts and installs whose files the source names (#512).
+            name if downloads::fetches(name, args) => Some(WROTE),
             // To stdout (`curl -s URL | jq`) or a device (`-o /dev/null`) it writes nothing.
             "curl" => downloads(args, "--output", 'o', 'O', "--remote-name").then_some(WROTE),
             "wget" => (!args.iter().any(|word| word.text == "--spider")
@@ -179,9 +182,9 @@ impl Parser<'_> {
         };
         self.record_written(Some(program), given, redirects, printed.as_deref(), at)?;
         // What it prints goes down a pipe unless a redirection takes it.
-        self.printed = printed
-            .filter(|_| !redirects.iter().any(|r| r.writes))
-            .map(|text| (self.index, text));
+        let piped = !redirects.iter().any(|r| r.writes);
+        self.checklist = (piped && super::proven::checklist(program, given)).then_some(self.index);
+        self.printed = printed.filter(|_| piped).map(|text| (self.index, text));
         self.record_shell_text(name, rest, at)
     }
 
