@@ -412,10 +412,10 @@ On top of the job's `inputs`, a job's hash covers:
   any other (`default: sh tools/a.sh` with `run: ${{ inputs.cmd }}`, or `run: sh tools/${{ inputs.name }}.sh`); an
   action called twice with different inputs is read for each, up to 16 times. An input whose value cigen can't know (an
   expression, such as `with: cmd: ${{ matrix.tool }}`, or an input used inside a larger expression) makes the job always
-  run where it reaches a command: a step's `run:` or `shell:`, or an `env:` variable the `run:` expands
-  (`SCRIPT: tools/${{ inputs.name }}.sh` with `run: sh "$SCRIPT"`). In an `if:`, a nested action's `with:` or an `env:`
-  the `run:` doesn't read (`GH_TOKEN`), it's left as written. A composite step's `working-directory:` isn't applied yet
-  (#654).
+  run where it reaches a command: a step's `run:` or `shell:`, or an `env:` variable the `run:` expands or whose value
+  may name a file a program runs (`SCRIPT: tools/${{ inputs.name }}.sh`, read by `run: sh "$SCRIPT"`, a script or a
+  nested action), judged as a job's own `env:` is. In an `if:`, a nested action's `with:` or a token in `env:`
+  (`GH_TOKEN`), it's left as written. A composite step's `working-directory:` isn't applied yet (#654).
   A local action hashes only when it's YAML and POSIX shell: every file besides its `action.yml` must be a shell script
   (`.sh`, or no extension and a `sh` or `bash` shebang) or a `Dockerfile`, in UTF-8, with none of those, nor `$0` in any
   form (`${0%/*}`), `BASH_SOURCE`, `BASH_ARGV0`, `caller`, `declare -F`, `/proc/`, `ps`, `__dirname`, `__filename` or

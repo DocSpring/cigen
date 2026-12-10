@@ -2704,10 +2704,13 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
     only for a spelling cigen sees (`$GITHUB_ACTION""_PATH` passed as code and run with `eval` isn't). In a composite
     action's steps, `${{ inputs.X }}` takes the call's literal `with:` value or else the input's default, in `run:`,
     `shell:` and `env:` alike, so a path an input names is followed (#649). An input cigen can't know that reaches a
-    `run:`, a `shell:` or an `env:` variable the `run:` expands makes the job unhashable; in an `if:`, a nested action's
-    `with:` or an `env:` the `run:` doesn't read it's left as written. Still not followed: a composite step's
-    `working-directory:` (#654, a false skip without inputs too), and a nested local action's steps aren't read by the
-    strict reader (#647). A local action hashes only when it's YAML and POSIX shell: any file besides its `action.yml`
+    `run:`, a `shell:`, or an `env:` variable the `run:` expands or whose value may name a file a program runs (judged
+    as a job's own `env:` is, `paths::wrapper_safe`), makes the job unhashable; in an `if:`, a nested action's `with:`
+    or a token in `env:` it's left as written. A bare unknown value (`NAME: ${{ inputs.name }}`) read only inside a
+    script the step runs (`sh tools/${NAME}.sh` in it) isn't caught, the same as at job level. Still not followed: a
+    composite step's `working-directory:` (#654, a false skip without inputs too), and a nested local action's steps
+    aren't read by the strict reader (#647). A local action hashes only when it's YAML and POSIX shell: any file besides
+    its `action.yml`
     that isn't a UTF-8 shell script (`.sh`, or a `sh` or `bash` shebang) or a `Dockerfile`, and any shell file holding
     one of those or `$0` in any form, `BASH_SOURCE`, `BASH_ARGV0`, `caller`, `declare -F`, `/proc/`, `ps`, `__dirname`,
     `__filename` or `import.meta`, makes it unhashable, so a JavaScript, Python or PowerShell action always runs; no

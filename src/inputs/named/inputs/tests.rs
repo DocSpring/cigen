@@ -95,11 +95,27 @@ fn an_unknown_input_refuses_where_it_reaches_a_command() {
         substituted(&steps, &super::values(&json!({}), Some(&given))),
         Err(WHY)
     );
-    // An `env:` the `run:` doesn't read, or reads under a longer name, is left as written.
+    // A file a program may run, read by a script the step runs or by a nested action.
+    for step in [
+        json!({"run": "sh tools/b.sh", "env": {"SCRIPT": unknown}}),
+        json!({"uses": "./inner", "env": {"SCRIPT": unknown}}),
+    ] {
+        assert_eq!(substituted(&json!([step]), &values), Err(WHY), "{step}");
+    }
+    // A token, on either kind of step, is left as written.
+    for step in [
+        json!({"run": "gh pr list", "env": {"GH_TOKEN": "${{ inputs.name }}"}}),
+        json!({"uses": "./inner", "env": {"GH_TOKEN": "${{ inputs.name }}"}}),
+    ] {
+        let found = substituted(&json!([step]), &values).unwrap();
+        assert_eq!(found[0]["env"]["GH_TOKEN"], "${{ inputs.name }}");
+    }
+    // A name the `run:` doesn't read, or reads under a longer one, holding no file.
+    let bare = "${{ inputs.name }}";
     for run in ["gh pr list", "echo $SCRIPTS"] {
-        let steps = json!([{"run": run, "env": {"SCRIPT": unknown}}]);
+        let steps = json!([{"run": run, "env": {"SCRIPT": bare}}]);
         let found = substituted(&steps, &values).unwrap();
-        assert_eq!(found[0]["env"]["SCRIPT"], unknown);
+        assert_eq!(found[0]["env"]["SCRIPT"], bare);
     }
     // A literal input in `env:` or `shell:` is put in.
     let values = super::values(&json!({}), Some(&json!({"name": "a"})));

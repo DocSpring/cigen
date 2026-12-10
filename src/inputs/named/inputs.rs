@@ -3,8 +3,9 @@
 //! `run:` names through an input are hashed like any other (`cmd: sh tools/a.sh`). An input whose
 //! value cigen can't know (an expression, or an input used inside a larger expression) makes the
 //! job always run where it reaches a command: a step's `run:` or `shell:`, or an `env:` variable
-//! its `run:` expands. Anywhere else (an `if:`, a nested action's `with:`, an `env:` the `run:`
-//! doesn't read) it's left as written: a nested action that runs it refuses in turn.
+//! its `run:` expands or whose value may name a file a program runs (`SCRIPT: tools/x.sh`, read by
+//! a script or a nested action). Anywhere else (an `if:`, a nested action's `with:`, a token in
+//! `env:`) it's left as written: a nested action that runs it refuses in turn.
 
 use once_cell::sync::Lazy;
 use regex::Regex;
@@ -24,9 +25,10 @@ static READS_INPUTS: Lazy<Regex> =
     Lazy::new(|| Regex::new(r"(?i)\binputs\b").expect("a valid regex"));
 
 /// What a `run:` refuses with.
-pub(super) const WHY: &str = "gives a step's `run:`, `shell:` or an `env:` variable its `run:` \
-                              expands an input whose value cigen can't know (an expression, or an \
-                              input used inside a larger expression)";
+pub(super) const WHY: &str = "gives a step's `run:` or `shell:`, or an `env:` variable its `run:` \
+                              expands or that may name a file a program runs, an input whose value \
+                              cigen can't know (an expression, or an input used inside a larger \
+                              expression)";
 
 /// Each input's value, by its name lowercased (GitHub's names are case-insensitive): the call's
 /// `with:` value, else the default, else empty.
@@ -83,14 +85,17 @@ fn walk(
             // What the shell runs, its inputs in.
             let run =
                 (map.get("run").and_then(Value::as_str)).map(|run| text_substituted(run, values).0);
+            let step = map.contains_key("run") || map.contains_key("uses");
             let mut out = Map::new();
             for (key, item) in map {
                 let item = match (key.as_str(), item, run.as_deref()) {
                     ("run" | "shell", _, _) => walk(item, values, true)?,
-                    ("env", Value::Object(env), Some(run)) => {
+                    ("env", Value::Object(env), _) if step => {
                         let mut vars = Map::new();
                         for (name, value) in env {
-                            vars.insert(name.clone(), walk(value, values, expands(run, name))?);
+                            let strict = run.as_deref().is_some_and(|run| expands(run, name))
+                                || !read_safely(name, value);
+                            vars.insert(name.clone(), walk(value, values, strict)?);
                         }
                         Value::Object(vars)
                     }
@@ -102,6 +107,14 @@ fn walk(
         }
         other => other.clone(),
     })
+}
+
+/// Whether a program may read the variable `name`, as written in `value`, without running a file
+/// it names: one a script the step runs, or a nested action, may read (`SCRIPT: tools/x.sh`), as
+/// a job's own `env:` is judged (`Walk::env_vars`).
+fn read_safely(name: &str, value: &Value) -> bool {
+    let value = value.as_str().unwrap_or_default();
+    crate::inputs::paths::wrapper_safe(name, value, &|text: &str| text.to_string())
 }
 
 /// Whether `run` reads the variable `name`: `$NAME`, `${NAME…}` or `${{ env.NAME }}`.

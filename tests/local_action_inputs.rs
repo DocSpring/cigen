@@ -127,8 +127,26 @@ fn an_unknown_input_in_env_or_shell_always_runs() {
     let token = step(
         "run: gh pr list\n      shell: bash\n      env:\n        GH_TOKEN: ${{ inputs.name }}",
     );
-    for (text, always) in [(&env, true), (&shell, true), (&token, false)] {
-        let files = [(".github/actions/x/action.yml", text.as_str())];
+    // Read by a script the step runs, or by a nested action's step.
+    let script = step(
+        "run: sh tools/b.sh\n      shell: bash\n      env:\n        SCRIPT: tools/${{ inputs.name }}.sh",
+    );
+    let nested = step(
+        "uses: ./.github/actions/inner\n      env:\n        SCRIPT: tools/${{ inputs.name }}.sh",
+    );
+    for (text, always) in [
+        (&env, true),
+        (&shell, true),
+        (&token, false),
+        (&script, true),
+        (&nested, true),
+    ] {
+        let inner = "name: inner\nruns:\n  using: composite\n  steps:\n    - run: sh \"$SCRIPT\"\n      shell: bash\n";
+        let files = [
+            (".github/actions/x/action.yml", text.as_str()),
+            (".github/actions/inner/action.yml", inner),
+            ("tools/b.sh", "sh \"$SCRIPT\"\n"),
+        ];
         let (one, again) = hashes(with, &files);
         assert_eq!(one != again, always, "{text}");
     }
