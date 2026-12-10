@@ -8,6 +8,7 @@ members = [
     "crates/passstore",
     "crates/s3fake",
 ]
+exclude = ["crates/cigen-starlark"]
 resolver = "2"
 
 [workspace.dependencies]

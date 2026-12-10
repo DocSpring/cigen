@@ -49,6 +49,17 @@ pub fn list_files(base_dir: &Path, pattern: &str) -> Result<Vec<PathBuf>> {
     Ok(list(base_dir, pattern, None, None)?.files)
 }
 
+/// The files git tracks under `base_dir` that `pattern` matches, sorted, or `None` outside a
+/// git repository. Nothing untracked, and no error when nothing matches (`repo.glob`, #648).
+pub fn list_tracked(base_dir: &Path, pattern: &str) -> Result<Option<Vec<PathBuf>>> {
+    let Some(mut files) = tracked_files(base_dir, pattern, &globs(pattern)?, false)? else {
+        return Ok(None);
+    };
+    files.sort();
+    files.dedup();
+    Ok(Some(files))
+}
+
 /// What a pattern lists for hashing: its files (and submodules), and the links to directories
 /// whose text counts with them ([`through_links::Through::links`], #539).
 #[derive(Debug, Default)]

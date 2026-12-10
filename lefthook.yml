@@ -60,21 +60,28 @@ pre-commit:
   commands:
     fmt:
       glob: "*.rs"
-      run: cargo fmt --all
+      # cigen-starlark is outside the workspace (its Cargo.toml says why).
+      run: cargo fmt --all && cargo fmt --manifest-path crates/cigen-starlark/Cargo.toml
       stage_fixed: true
     # With a .dev-host (internal_docs/REMOTE_BUILDS.md), these build on a remote box: scripts/on-dev.
     clippy:
       glob: "*.rs"
       run: |
+        starlark="cargo clippy --manifest-path crates/cigen-starlark/Cargo.toml --target-dir target --all-targets -- -D warnings"
         if [ -f .dev-host ]; then
-          sh scripts/on-dev cargo clippy --workspace --all-targets --all-features -- -D warnings
+          sh scripts/on-dev sh -c "cargo clippy --workspace --all-targets --all-features -- -D warnings && $starlark"
         else
-          cargo clippy --workspace --all-targets --all-features -- -D warnings
+          cargo clippy --workspace --all-targets --all-features -- -D warnings && $starlark
         fi
     test:
       glob: "*.rs"
       run: |
-        if [ -f .dev-host ]; then sh scripts/on-dev cargo test --workspace; else cargo test --workspace; fi
+        starlark="cargo test --manifest-path crates/cigen-starlark/Cargo.toml --target-dir target"
+        if [ -f .dev-host ]; then
+          sh scripts/on-dev sh -c "cargo test --workspace && $starlark"
+        else
+          cargo test --workspace && $starlark
+        fi
     # Through scripts/tool, which fetches the pinned version CI runs.
     actionlint:
       glob: ".github/workflows/*.{yml,yaml}"

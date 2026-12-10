@@ -1,0 +1,35 @@
+# Outside cigen's workspace, with a Cargo.lock of its own: `starlark` turns on serde_json's
+# `arbitrary_precision`, which Cargo would otherwise turn on for all of cigen
+# (tests/serde_json_features.rs). Its version is cigen's: cigen refuses any other.
+[package]
+name = "cigen-starlark"
+version = "0.4.0"
+edition = "2024"
+authors = ["Nathan Broadbent / DocSpring Inc"]
+description = "Evaluates the .star files of a cigen config, for cigen"
+license = "MIT"
+repository = "https://github.com/DocSpring/cigen"
+rust-version = "1.88"
+publish = false
+
+[workspace]
+
+[dependencies]
+anyhow = "1.0.98"
+serde = { version = "1.0.219", features = ["derive"] }
+serde_json = "1.0.140"
+starlark = "=0.14.3"
+
+# cigen's own profiles (a crate outside the workspace doesn't take them).
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
+opt-level = "z"
+
+[profile.dev]
+opt-level = 0
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false

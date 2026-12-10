@@ -17,7 +17,7 @@ pub(super) fn read_value(file: &Path) -> Result<Value> {
     })
 }
 
-pub(super) fn parse_yaml(text: &str, file: &Path) -> Result<Value> {
+pub(in crate::config) fn parse_yaml(text: &str, file: &Path) -> Result<Value> {
     let value = serde_yaml::from_str(text).map_err(|error| {
         let mut config_error =
             ConfigError::new(ErrorCode::InvalidYaml, format!("invalid YAML: {error}"))
