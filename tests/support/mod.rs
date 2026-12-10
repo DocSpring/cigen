@@ -38,6 +38,9 @@ pub mod validate;
 pub mod working_directory;
 
 use assert_cmd::Command;
+
+/// What `generate` and `validate` say about a step cigen refuses under `strict_inputs`.
+pub const REFUSED: &str = "cigen can't read all of it";
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 

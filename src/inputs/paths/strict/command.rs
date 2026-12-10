@@ -235,7 +235,7 @@ impl Parser<'_> {
         }
         if self.runs_written(&name, &words, &redirects) || self.exports_written(&words, &redirects)
         {
-            return Err((self.written_why(&name, &words, &redirects), at));
+            return Err((Why::RunsWritten, at));
         }
         self.check_programs_after_writes(&name, rest, at)?;
         if self.windows

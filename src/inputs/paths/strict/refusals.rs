@@ -18,18 +18,25 @@ pub(crate) fn refusal_hint(entry: &str) -> Option<&'static str> {
     refused(entry).map(Why::hint)
 }
 
-/// Whether an entry `strict_moves` gave is a step after a vouched one, whose hint says to vouch.
-pub(crate) fn after_vouched(entry: &str) -> bool {
-    let after = [
-        Why::AfterVouched,
-        Why::AfterVouchedWrite,
-        Why::AfterVouchedEnv,
-    ];
-    refused(entry).is_some_and(|why| after.contains(&why))
+/// Whether an entry `strict_moves` gave is a step refused only for what an earlier step left
+/// behind: a write cigen couldn't name, a file that writes an environment file, or git hooks it
+/// may have installed (#595). Its error names that earlier step, where `trust_inputs` goes.
+pub(in crate::inputs) fn after_earlier_step(entry: &str) -> Option<EarlierStep> {
+    match refused(entry)? {
+        Why::AfterUnnamedStep => Some(EarlierStep::Unnamed),
+        Why::AfterScriptEnv => Some(EarlierStep::EnvFile),
+        Why::AfterHooksInstalled => Some(EarlierStep::Hooks),
+        _ => None,
+    }
 }
 
-/// Whether an entry `strict_moves` gave is a step refused only because a vouched step before it
-/// may have written project files ([`Why::AfterVouchedWrite`]).
-pub(in crate::inputs) fn after_vouched_write(entry: &str) -> bool {
-    refused(entry) == Some(Why::AfterVouchedWrite)
+/// What an earlier step left behind that refuses a later one ([`after_earlier_step`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::inputs) enum EarlierStep {
+    /// A write to a file cigen can't name (`Carried::unnamed`)
+    Unnamed,
+    /// A file it named that writes `$GITHUB_ENV` or the like (`Carried::env_file`)
+    EnvFile,
+    /// Git hooks it may have installed (`Carried::hooks`)
+    Hooks,
 }

@@ -1,5 +1,6 @@
-//! The directories a job's steps name that cigen can't place, so it can't tell which files
-//! they reach: such a job (or matrix instance) always runs.
+//! What a job's steps and keys hold that cigen can't read, so it can't tell which files they
+//! reach: refused under `strict_inputs` with no `trust_inputs`, such a job (or matrix instance)
+//! always runs.
 
 use crate::schema::CigenConfig;
 use anyhow::Result;
@@ -25,7 +26,7 @@ pub fn unplaced_instances(
     job_id: &str,
 ) -> Result<BTreeMap<String, BTreeSet<String>>> {
     let mut unplaced = BTreeMap::new();
-    for (name, walk) in walks(config, job_id)? {
+    for (name, _, walk) in walks(config, job_id, None)? {
         if !walk.unplaced.is_empty() {
             unplaced.insert(name, walk.unplaced);
         }
@@ -33,30 +34,54 @@ pub fn unplaced_instances(
     Ok(unplaced)
 }
 
-/// The steps `job_id` vouches for (`vouch:`), each with what the strict grammar refused in it in
-/// any of the jobs it's generated as, read from the config alone.
-pub fn vouched_steps(config: &CigenConfig, job_id: &str) -> Result<Vec<super::steps::Vouched>> {
-    let mut vouched: Vec<super::steps::Vouched> = Vec::new();
-    for (_, walk) in walks(config, job_id)? {
-        for entry in walk.vouched {
-            match vouched
-                .iter_mut()
-                .find(|known| known.step == entry.step && known.reason == entry.reason)
-            {
-                Some(known) => {
-                    known.refused.extend(entry.refused);
-                    known.kept.extend(entry.kept);
-                    known.later.extend(entry.later);
+/// What cigen refuses in `job_id`'s steps and keys, in any of the jobs it's generated as, each
+/// once, where it came from and what became of it, and every trusted step or key the walk read.
+/// With `root`, the project's files decide too (a symbolic link, a local action it can't place),
+/// as when the job is hashed; without, the config alone.
+pub fn refusals(
+    config: &CigenConfig,
+    job_id: &str,
+    root: Option<&std::path::Path>,
+) -> Result<(Vec<super::trust::Refusal>, BTreeSet<super::trust::Origin>)> {
+    let mut refusals = Vec::new();
+    let mut trusted = BTreeSet::new();
+    for (_, job, walk) in walks(config, job_id, root)? {
+        refusals.extend(walk.refusals);
+        trusted.extend(walk.trusted);
+        if let Some(root) = root {
+            let commands = super::commands_used(config, &job)?;
+            let submodules = crate::pathspec::submodule_pins(root)?
+                .into_keys()
+                .map(|path| crate::pathspec::slash(&path))
+                .collect();
+            let policy = super::trust::Policy::of(config, job_id, &job);
+            let (_, refused) =
+                super::named::in_steps(config, job_id, &job, &commands, root, submodules)?;
+            for (origin, why) in refused {
+                if origin.trusted.is_some() {
+                    trusted.insert(origin.clone());
                 }
-                None => vouched.push(entry),
+                let handling = policy.handling(&origin);
+                refusals.push(super::trust::Refusal {
+                    origin,
+                    why,
+                    handling,
+                });
             }
         }
     }
-    Ok(vouched)
+    refusals.sort();
+    refusals.dedup();
+    Ok((refusals, trusted))
 }
 
-/// Each job `job_id` is generated as, by name, with its steps walked from the config alone.
-fn walks<'a>(config: &CigenConfig, job_id: &str) -> Result<Vec<(String, super::steps::Walk<'a>)>> {
+/// Each job `job_id` is generated as, by name, with its steps walked from the config alone, or
+/// with the files of the project at `root` too.
+fn walks<'a>(
+    config: &CigenConfig,
+    job_id: &str,
+    root: Option<&'a std::path::Path>,
+) -> Result<Vec<(String, crate::schema::Job, super::steps::Walk<'a>)>> {
     let Some(job) = config.jobs.get(job_id) else {
         return Ok(Vec::new());
     };
@@ -69,9 +94,20 @@ fn walks<'a>(config: &CigenConfig, job_id: &str) -> Result<Vec<(String, super::s
     };
     let mut walks = Vec::new();
     for (name, job) in jobs {
-        let mut walk = super::steps::Walk::new(None);
-        walk.job(config, &job, &super::commands_used(config, &job)?)?;
-        walks.push((name, walk));
+        let mut walk = super::steps::Walk::new(root);
+        if let Some(root) = root {
+            let submodules = crate::pathspec::submodule_pins(root)?
+                .into_keys()
+                .map(|path| crate::pathspec::slash(&path))
+                .collect();
+            walk = walk.with_submodules(submodules);
+            // What the job's modules run may install git hooks, as when it's hashed.
+            if let Ok(modules) = crate::modules::for_job(config, job_id, root) {
+                walk.modules_ran(&modules.runs);
+            }
+        }
+        walk.job(config, job_id, &job, &super::commands_used(config, &job)?)?;
+        walks.push((name, job, walk));
     }
     Ok(walks)
 }

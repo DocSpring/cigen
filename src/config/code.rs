@@ -135,6 +135,9 @@ error_codes! {
     /// the checkout, one in a config with a `pass_store`, or one on a matrix job; or a step's own
     /// upload named `cigen-outputs-...`
     InvalidArtifacts,
+    /// A step (or a job's key, such as a variable its `env:` sets) cigen can't read all of, under
+    /// `strict_inputs`, with no `trust_inputs` to cover it
+    RefusedStep,
     /// A provider plugin's own error, with its code in `provider_code`
     ProviderError,
     /// Any other failure (the file system, the network)
@@ -209,6 +212,7 @@ mod tests {
         "invalid_flag",
         "invalid_template",
         "invalid_artifacts",
+        "refused_step",
         "provider_error",
         "error",
     ];

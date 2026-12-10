@@ -20,7 +20,7 @@ use crate::inputs::paths::strict::why::Why;
 
 mod harmless;
 
-pub(super) use harmless::{CONFIG_DIRECTORIES, data_file, harmless, in_config_directory};
+pub(super) use harmless::{data_file, harmless, in_config_directory};
 
 /// Why a command after a write that isn't [`harmless`] is refused.
 pub(super) const WRITE: Why = Why::AfterWrite;
@@ -135,9 +135,12 @@ impl Parser<'_> {
         }
         // A target cigen can't name, or named by a token (`out-${{ github.job }}.sh`), leaves later
         // steps unfollowed (#500).
-        self.unnamed_write |= (targets.iter()).any(|(word, path, _)| {
+        let unnamed = (targets.iter()).any(|(word, path, _)| {
             !runner_target(word) && (path.is_none() || super::expansions::token_only(word))
         });
+        if unnamed && self.unnamed_write.is_none() {
+            self.unnamed_write = Some(at);
+        }
         if self.unseen_write.is_none() {
             self.unseen_write = targets.iter().find_map(|(word, path, content)| match path {
                 _ if runner_target(word) => None,
@@ -170,11 +173,7 @@ impl Parser<'_> {
         redirects: &[Redirect],
         at: usize,
     ) -> Result<(), super::Refusal> {
-        if self.written.is_empty()
-            && self.carried.is_empty()
-            && !self.vouched
-            && self.unseen_write.is_none()
-        {
+        if self.written.is_empty() && self.carried.is_empty() && self.unseen_write.is_none() {
             return Ok(());
         }
         // After a log or report only, one that doesn't name it runs what it did before.
@@ -212,7 +211,7 @@ impl Parser<'_> {
     /// Whether the command `name` with `args` and `redirects` names a file the step wrote, other
     /// than to read or print it.
     pub(super) fn runs_written(&self, name: &str, args: &[Word], redirects: &[Redirect]) -> bool {
-        if (self.written.is_empty() && self.carried.is_empty() && !self.vouched)
+        if (self.written.is_empty() && self.carried.is_empty())
             || expansions::reads_without_running(name)
         {
             return false;
@@ -237,7 +236,6 @@ impl Parser<'_> {
                     && (self.written.iter().any(|name| part.contains(name.as_str()))
                         || self.names_carried(part))
             })
-            || self.names_unknown(text)
     }
 
     /// Whether `name` is a build tool that runs after the step wrote a file, a log included: a

@@ -16,21 +16,20 @@ What the code does today, checked against the code in December 2026. Where cigen
   `base_dir` and `cigen::plugin::config_file::cigen_flags`, for every generated `cigen` command; `.` when the output
   isn't above the project; #439, `tests/generate_output_project.rs`; an output above the project in git must be its
   repository's root, else `output_not_repository_root`, `commands/project/output.rs`,
-  `tests/generate_output_repository.rs`), and a config
-  outside it (or linked from outside) warns that CI's checkout won't have it (`config_outside_base_dir`,
-  `tests/generate_base_dir.rs`); an outside config where the project has its own at the path the hash steps read is
-  refused (`config_shadowed`: CI would hash the other config's inputs, a false skip), and validate refuses and warns
-  the same (`hash_config`, `tests/generate_base_dir_edges.rs`). The header's regenerate line keeps `--base-dir .` for
-  a config in a folder of the project. `cigen validate [--config <path>] [--base-dir <dir>] [--format
-  text|json]` loads the config and exits non-zero with every problem it found; it looks every file up in the project `generate`
-  writes for, the folder that holds the config, or in `--base-dir` when given (#379, `tests/validate_base_dir.rs`): a
-  config kept outside the repository is checked with `--base-dir .`, a relative `--config` is then read inside
-  `--base-dir`, and without `--config` the config is found there; a config outside the current directory whose
-  excludes remove nothing gets a `validate_base_dir` hint naming that command; it warns about a job's include input
-  that matches no file (`input_matches_nothing`, #449, `src/config/unmatched_inputs.rs`,
-  `tests/validate_unmatched_inputs.rs`): a path, with a tracked file of the same name (`**/<name>`) as "did you mean",
-  and a glob only when its fixed folder doesn't exist; a file or folder git doesn't track yet but doesn't
-  ignore isn't warned about (`cigen::tree`), and an ignored one doesn't count; only
+  `tests/generate_output_repository.rs`), and a config outside it (or linked from outside) warns that CI's checkout
+  won't have it (`config_outside_base_dir`, `tests/generate_base_dir.rs`); an outside config where the project has its
+  own at the path the hash steps read is refused (`config_shadowed`: CI would hash the other config's inputs, a false
+  skip), and validate refuses and warns the same (`hash_config`, `tests/generate_base_dir_edges.rs`). The header's
+  regenerate line retains `--base-dir .` for a config in a folder of the project.
+  `cigen validate [--config <path>] [--base-dir <dir>] [--format text|json]` loads the config and exits non-zero with
+  every problem it found; it looks every file up in the project `generate` writes for, the folder that holds the config,
+  or in `--base-dir` when given (#379, `tests/validate_base_dir.rs`): a config stored outside the repository is checked
+  with `--base-dir .`, a relative `--config` is then read inside `--base-dir`, and without `--config` the config is
+  found there; a config outside the current directory whose excludes remove nothing gets a `validate_base_dir` hint
+  naming that command; it warns about a job's include input that matches no file (`input_matches_nothing`, #449,
+  `src/config/unmatched_inputs.rs`, `tests/validate_unmatched_inputs.rs`): a path, with a tracked file of the same name
+  (`**/<name>`) as "did you mean", and a glob only when its fixed folder doesn't exist; a file or folder git doesn't
+  track yet but doesn't ignore isn't warned about (`cigen::tree`), and an ignored one doesn't count; only
   `validate` lists it. A glob whose folder exists and that matches nothing gets a note instead
   (`input_glob_matches_nothing`, #519, naming the job and the input; none when it matches untracked, unignored files,
   `pathspec::matches_untracked`), which `validate` lists and `generate` prints;
@@ -2260,7 +2259,7 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
    (`tests/strict_review410_outside.rs`). A path word holding a backslash
    is hashed both as bash reads it (a character of the name) and as Windows does (a separator), and a whole shell word
    is a name too, so a quoted name with a space is hashed (`paths::readings`, `steps/text.rs`). Each refusal is a `Why`
-   (`strict/why.rs`), and the warning gives its hint, a spelling the grammar reads (`strict/hints.rs`):
+   (`strict/why.rs`), and the refusal's error gives its hint, a spelling the grammar reads (`strict/hints.rs`):
    `strict/tests/hints.rs` checks a
    refused line and the hint's example for every reason, and `tests/strict_hints_hashed.rs` that each file a hint names
    is hashed. The raw-text check (move words even split by quotes, `$'…'`, `/dev/stdin`, the directory options of `env`,
@@ -2274,66 +2273,61 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
    run step's `working_directory`, a glob, a `..` after a component that is a symbolic link on disk, a path that leaves
    the project, an absolute, home or temporary path, over 64 directory changes in a step, over 16 places, `pushd -n`, a
    `popd` or `cd -` with nowhere to go back to, a backslash on a runner cigen can't tell is Windows or not), or a step
-   the grammar refuses, always runs (`AlwaysRuns::UnplacedDirectory`, decided from the config alone), with a warning
-   from `cigen generate`. A `matrix:` job is judged instance by instance, each with its entry's values in its steps, as
-   generating it does (`inputs::unplaced_instances` through `orchestrator::job_instances`, which `JobDAG::build` uses):
-   `explain` and `validate` refuse the written job when any instance can't be placed (`job_never_skips` names those
-   instances when the others can skip), and replay asks each instance alone
-   (`SkipFlows::of_instance`), so the generated workflow, `explain` and replay agree (#407, `tests/matrix_written_dirs.rs`). A step with no change of directory that the grammar can't read always runs too, so this
-   over-reaches, and the warning shows each refused line as written with advice per reason
-   (`src/orchestrator/convert/always_runs.rs`), and suggests a vouch. A `run:` step with `vouch: "<reason>"` (#431,
-   `src/inputs/steps/vouch.rs`) has the grammar's refusal turned into a note (`Walk::vouched_moves`, called from
-   `steps/text.rs` after the grammar reads the step), so the job can skip: the step's text and reason are hashed as part
-   of the job's definition, the files it names are looked up from where it starts as before (a word starting `$PWD/`,
-   `${PWD}/`, `$(pwd)/` or `` `pwd`/ `` read from there too, `vouch::from_working_directory`), each word of it that
-   is a glob of project paths (`tools/*.sh`) is added to the job's patterns like a `compgen -G` glob, and each that
-   names a tracked directory adds `<dir>/**` (`**` for `.` at the root; `Walk::vouched_directories`). A vouched step
-   cigen can't read whose raw text may change directory (`paths::may_change_directory`, run over every command) stays
-   refused, as does one whose raw text may write settings a later step reads without naming them (`git config`, `.git/`,
-   `core.hooksPath`, `GIT_CONFIG*`, `.gitconfig`, `npm`/`pnpm`/`yarn`/`bundle`/`pip config`, `.npmrc`, `.yarnrc`, the
-   grammar's config directories and `.docker/`, `.ssh/`, `.netrc` and the like; `paths::writes_settings`, a lowercase
-   substring and word check that may refuse too much), and so does anything the walk finds that isn't the grammar's
-   refusal (an unplaced directory, a backslash path, a link out of the project). The grammar stopped at the refusal, so
-   the rest of the step's writes are unknown, in the project too (a file, a program on `PATH`, a `.pth`, a loader
-   setting): a vouch covers its own step, not what it leaves behind. Later steps are read with `Carried::unnamed` and
-   `vouched_write`, so the parser starts with `unseen_write: Some(AfterVouchedWrite)` and refuses every command but one
-   that only reads or prints (`expansions::reads_without_running`) unless that step is vouched for too; each step so
-   refused is noted in the vouched step's `Vouched::later` (`Walk::unread_vouch`, `Walk::step`), which `generate`
-   (`inputs::vouched::later`), `validate` and `explain` name ("step `make` runs after vouched step …: vouch it too, or
-   move it before"). A vouched step last, or followed only by such commands, changes nothing for earlier ones. Later
-   steps are also read with `Carried::unknown`, under which any word naming a path outside the project (`/`, `~`, or a
-   `$` variable with a `/`; not a device) counts as written (`strict/vouched.rs`, refused as `AfterVouched` where a
-   written name would be `RunsWritten`, and in a substitution after it), and, when the vouched step names `$GITHUB_ENV`,
-   `$GITHUB_PATH`, `$BASH_ENV`, `::add-path` or `::set-env` (in any case), with `Carried::unknown_env`, which refuses
-   every later step (`AfterVouchedEnv`). That check is on the names in the step's text only: an indirect write
-   (`${!v}`, `env | grep`, a `printf`-built `::add-path::`, Python's `os.environ`) gets past it. Steps are walked the
-   job's own first, then each command's in name order, not in the order they run, so a vouched command step cigen can't
-   read makes the walk read every step again, the job's own and every command's, with those flags set (`Walk::job`,
-   `Walk::rereading`), so each of them that runs anything needs a vouch too; a reread vouched step's refusal is noted
-   only if its first reading noted none (`vouched_moves`). A `uses:` step (remote, local `./…`, `docker://`) or a
-   `- modules:` step read after an unread vouched step (`vouched_write`) can't hold a vouch and may run a program the
-   vouched step replaced (`ln -sf "$PWD/tools/go" /usr/local/bin/go`, then an action runs `go`), so it's unplaced and
-   noted in `later` as "move it before the vouched step" (`steps/unvouchable.rs`). The walk reads the job's own steps
-   one by one in order (`Walk::own_steps`): with modules expanded (generation), a step a `- modules:` step placed
-   (`Job::placed_module_steps`) counts the same; the steps modules add before the job's own run before any vouched
-   step. Of those they add at the end, each that runs in the job's shell (kache's `Stop kache` on CircleCI, which runs
-   `rm` and `mkdir` by name) makes the job run after an unread vouched step, named in `later` with "rewrite the vouched
-   step so cigen reads all of it, and drop the vouch", since it can't move (`Walk::module_end_steps`). Before modules
-   expand, they come from each module's `ModuleSpec::ends_with_shell` for the config's providers, which `expand_jobs`
-   checks against the steps the module adds (a `debug_assert`); after, from the job's steps. CircleCI's `save_cache`
-   runs nothing in the shell and is left alone. Only the top-level mapping of a step vouches
-   (`Walk::depth`). `config/vouch.rs` refuses `vouch`
-   on a `uses:`, command call, cache or `- modules:` step, inside `run:`'s mapping or anywhere else inside a step (a
-   `with:`, an `env:`, a call's parameters), a misspelt key beside `run:` (`vouches`, `vouched`), or an empty or
-   non-text reason; the providers never see it (`RunStep::vouch` isn't in `extra`). `cigen generate` names the jobs
-   that skip only on a vouch (`inputs::vouched::skipping`). `cigen validate` warns for each
-   vouched step (`vouched_step`, `inputs/vouched.rs`; `--strict` ignores it), `explain` lists them
-   (`derived.vouched`), and replay counts them (`totals.vouched_steps`, `vouched_jobs`; `replay/vouched.rs`), tested in
-   `tests/vouched_steps.rs`, `tests/vouched_steps_review.rs`, `tests/vouched_steps_after.rs`,
-   `tests/vouched_steps_unvouchable.rs`, `strict/tests/vouched.rs`
-   and the `vouched_steps` golden fixture. A vouched step can still
-   run or read a project file it doesn't name, or set up a later step to (a system file, `PATH` through `$GITHUB_ENV`
-   when every later step is vouched too): the vouch is the config's word for that.
+   the grammar refuses, is a refusal, decided from the config alone. Each refusal has an origin
+   (`inputs::trust::Origin`): the step of the job or of a command it came from, or one of the job's own keys (a
+   variable an `env:` sets for the whole job, `defaults.run.working-directory` or `defaults.run.shell`), and the job's
+   policy (`trust::Policy`) decides what it does (`trust::Handling`). Under `strict_inputs` (a boolean at the top
+   level, per workflow beside `skip`, and per job; the most specific wins; default `true`), a refusal with no
+   `trust_inputs` is an error in `generate` and `validate` (`refused_step`, `inputs/trust/report.rs`), located at the
+   step's key path (`commands.<name>.steps.<i>` for a command's step, named "of command `x` (in job `y`)"), whose help
+   gives the line to paste, `strict_inputs: false`, the advice that a step fetching code or data at its latest version
+   has no honest reason and its job should be `always_run: true`, and the grammar's hint for each reason
+   (`orchestrator/convert/always_runs.rs`, `trust::report::advice`); the job always runs
+   (`AlwaysRuns::UnplacedDirectory`) and never skips on a refusal. A job that runs every time anyway (no `inputs`,
+   `always_run`, the `cigen_install` job, a reusable-workflow caller) gets no error for a refused step
+   (`report::runs_every_time`): `generate` warns that it always runs, naming the step, and a job that needs it names
+   that need, the step and where it is, in `generate`'s note, `validate`'s `job_never_skips` and `cigen plan`
+   (`orchestrator::need_why`, the protocol's `JobDefinition.refused`, `planning::reason_text`; #614 fixed). With
+   `strict_inputs: false` the refusal is set aside: a warning (`step_set_aside`; `validate --strict` ignores it) and the
+   job hashes its inputs and what cigen detects, so it can skip. `trust_inputs: "<reason>"` beside a `run:` or `uses:`
+   step's own keys trusts that step, in the job or in a command; a job-level `trust_inputs:` mapping from `env.<NAME>`,
+   `defaults.run.working-directory` or `defaults.run.shell` to a reason trusts that key only, never a step.
+   `config/trust_inputs.rs` refuses (`invalid_value`) one on a step that calls a command, a cache step or a `- modules:`
+   step (`schema/step_parse.rs`), inside `run:`'s mapping or anywhere inside a step (`with:`, `env:`, a call's
+   parameters), a misspelt key (`trust_input:`), an empty or non-text reason, and a job key outside that list; `vouch:`,
+   which it replaced, is an `unknown_key` suggesting `trust_inputs`. The providers never see it. A `trust_inputs` that
+   covers no refusal (a step cigen reads, a key it doesn't refuse or the job doesn't set) is a warning
+   (`trust_inputs_unneeded`). Trusting works like an `unsafe` block: the refusal is a note, and the step, and what it
+   leaves behind for later steps, is taken as covered by the job's inputs and what cigen detects. Later steps are read
+   as if it were read and found clean (`steps/origins.rs` restores what was carried before it), so there's no chain:
+   nothing after it needs a trust. A trusted or set-aside step is hashed as `vouch:` was (`steps/trusted.rs`): the
+   step's whole definition and reason are part of the job's definition, the files it names are looked up from where it
+   starts, it's taken not to change directory, a word starting `$PWD/`, `${PWD}/`, `$(pwd)/` or `` `pwd`/ `` is read
+   from there, each word that is a glob of project paths (`tools/*.sh`) is added to the job's patterns like a
+   `compgen -G` glob, and each that names a tracked directory adds `<dir>/**` (`**` for `.` at the root). A refusal that
+   appears only when the job hashes (a symbolic link, a local action cigen can't place, both read from the project's
+   files: `inputs::refusals` with a root) makes the hash a value used once under `strict_inputs`. A refusal no step or
+   key can hold (in a parallel group, a command parameter's default) has `Fix::Nothing`: only `strict_inputs: false` or
+   a rewrite. Steps are read in the order they run (`steps/ordered.rs`): a command's steps where the job calls it, so a
+   command used last is read last; one named elsewhere than as a step (inside a `when:`, in a parameter's value) is read
+   both before and after every step. A step refused only for what an earlier step left (a write cigen can't name, a
+   named file that writes `$GITHUB_ENV`, `$GITHUB_PATH` or `$BASH_ENV`, git hooks it may have installed) is blamed on
+   that earlier step, where `trust_inputs` goes, and the error quotes the write cigen couldn't name and names the later
+   step (`steps/origins.rs`, #595 fixed). A `matrix:` job is judged instance by instance, each with its entry's values
+   in its steps, as generating it does (`inputs::unplaced_instances` through `orchestrator::job_instances`, which
+   `JobDAG::build` uses): `generate` and `validate` refuse the step when any instance can't be placed (and, set aside or
+   in a job that sets `always_run`, `job_never_skips` names those instances when the others can skip), and replay asks
+   each instance alone (`SkipFlows::of_instance`), so the generated workflow, `explain` and replay agree (#407,
+   `tests/matrix_written_dirs.rs`). `cigen generate` prints `note: job <id> runs every time: <reason>` for each job that
+   runs every time by design (no `inputs`, `always_run`, a need that always runs, checkout options, a reusable-workflow
+   caller, a CircleCI Windows executor), so none does so silently. `explain` lists trusted, set-aside and refused steps
+   with a `refused:` line for each reason (`commands/explain/refusals.rs`, JSON `derived.refusals`), and replay counts
+   trusted and set-aside steps (`trusted`, `totals.trusted_steps`, `trusted_jobs`; `replay/trusted.rs`). Tested in
+   `tests/trust_inputs.rs`, `tests/trust_inputs_hashing.rs`, `tests/trust_inputs_order.rs`,
+   `tests/trust_inputs_skip.rs`, `tests/trust_inputs_steps.rs`, `tests/after_refusals.rs`,
+   `tests/command_modules_refusals.rs`, `tests/working_directory_refused.rs` and the `trusted_steps` golden fixture. A
+   trusted or set-aside step can still run or read a project file it doesn't name, or set up a later step to (a system
+   file, `PATH` through `$GITHUB_ENV`): the trust is the config's word for that.
    A program that writes `$GITHUB_ENV` or `$BASH_ENV` itself with no `$` in
    its text isn't seen (`python -c` reading `os.environ`), nor a script a literal path names that runs another by a
    variable. A CircleCI template where a value may stand (`echo`, `test`, an assignment) is pasted in as text, so a
@@ -2581,8 +2575,8 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
     `action.yml` that isn't a UTF-8 shell script (`.sh`, or a `sh` or `bash` shebang) or a `Dockerfile`, and any shell
     file holding one of those or `$0` in any form, `BASH_SOURCE`, `BASH_ARGV0`, `caller`, `declare -F`, `/proc/`, `ps`,
     `__dirname`, `__filename` or `import.meta`, makes it unhashable, so a JavaScript, Python or PowerShell action always
-    runs; no setting vouches for one. A literal file named through the action path counts only as the command itself
-    with a `sh` or `bash` shebang or none, or after `sh`, `bash`, `source` or `.`
+    runs unless its `uses:` step has `trust_inputs`. A literal file named through the action path counts only as the
+    command itself with a `sh` or `bash` shebang or none, or after `sh`, `bash`, `source` or `.`
     (`src/inputs/named/action/position.rs`); only composite and Docker actions hash, and a Docker `entrypoint` only as
     `sh` or `bash`. These routes are still known to false-skip: a run step's `shell:` other than bash or sh (`python`,
     `python {0}`), which reads the step and the files it names as another language; a backslash-continued line, a

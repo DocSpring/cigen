@@ -11,24 +11,32 @@ impl Parser<'_> {
     /// whether it may write a file cigen can't name, after which they may run nothing. A writer
     /// found among another command's words (`flock l cp …`, `aws s3 cp …`) isn't `direct`: what
     /// it writes is unnamed, except `install`, which there is a package tool's subcommand
-    /// (`npx playwright install chromium`), not the program that copies files.
+    /// (`npx playwright install chromium`), not the program that copies files. `at` is where the
+    /// command stands.
     pub(in crate::inputs::paths::strict) fn carry_writer(
         &mut self,
         name: &str,
         args: &[Word],
         direct: bool,
+        at: usize,
     ) {
+        // The first write cigen can't name, where it stands (#595).
         if !direct {
-            self.unnamed_write |= name != "install";
+            if name != "install" && self.unnamed_write.is_none() {
+                self.unnamed_write = Some(at);
+            }
             return;
         }
         let named = writes_to(name, args);
-        self.unnamed_write |= writes_unnamed(name, args)
+        let unnamed = writes_unnamed(name, args)
             || named.iter().any(|(word, text)| {
                 !super::super::written::runner_target(word)
                     && (self.named(word, text).is_none()
                         || super::super::expansions::token_only(word))
             });
+        if unnamed && self.unnamed_write.is_none() {
+            self.unnamed_write = Some(at);
+        }
         // A copy, move or link to a file (`cp a.sh b.sh`) writes only that file; to a directory,
         // a file named like each source in it.
         let to_file = matches!(

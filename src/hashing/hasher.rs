@@ -260,7 +260,7 @@ impl<'a, 'f> JobHasher<'a, 'f> {
                     .collect(),
                 patterns: derived_patterns,
                 toolchains: derived.narrowing.reported(),
-                vouched: derived.vouched,
+                refusals: derived.refusals,
             },
             needs,
             also_hashed,

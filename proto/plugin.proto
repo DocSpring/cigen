@@ -183,6 +183,7 @@ message JobDefinition {
   repeated string module_job_keys = 32; // The keys of `extra` the job's modules set (`schema::Job::module_github_keys`); empty for none
   bool command_inputs = 33;             // Whether the job lists a command input (#242), its groups' included, whose output a plan hands it
   bool command_env = 34;                // Whether one of those has `name:`: its hash step gives the output to the job's steps (`cigen hash --export-env`)
+  string refused = 35;                  // A job with no skip flow because of a step cigen refuses (one that runs every time anyway, `always_run`): that step, where it is and why (`cigen::inputs::trust::first_refused`); empty otherwise
   reserved 4, 14;                      // packages, package_specs: replaced by modules
 }
 

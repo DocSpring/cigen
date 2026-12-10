@@ -143,6 +143,55 @@ pub(super) fn substituted(
     Some(texts.collect())
 }
 
+impl super::Walk<'_> {
+    /// `text` read once with each matrix value GitHub puts in, in one pass: a value put in is
+    /// not read again. `filled` says the command's parameters are already in.
+    pub(super) fn text_with_matrix(
+        &mut self,
+        text: &str,
+        starts: &super::Starts,
+        script: bool,
+        filled: bool,
+    ) {
+        if let Some(texts) = instances(text, &self.matrix) {
+            // One budget for both: each matrix instance gets its share.
+            let most = super::conditional::MOST_TEXTS / texts.len().max(1);
+            for text in &texts {
+                self.with_choices(text, starts, script, filled, most);
+            }
+            return;
+        }
+        self.with_choices(text, starts, script, filled, super::conditional::MOST_TEXTS);
+    }
+
+    /// `text` read once with each value its conditional expressions can give
+    /// (`cond && 'a' || 'b'`, [`super::conditional`]), at most `most` times, or as it stands.
+    /// Only GitHub puts an expression's value in before the shell runs: on CircleCI the text is
+    /// the shell's as it stands.
+    fn with_choices(
+        &mut self,
+        text: &str,
+        starts: &super::Starts,
+        script: bool,
+        filled: bool,
+        most: usize,
+    ) {
+        let choices = if self.rules.circleci() {
+            None
+        } else {
+            super::conditional::instances(text, most)
+        };
+        match choices {
+            Some(texts) => {
+                for text in texts {
+                    self.read(&text, starts, script, filled);
+                }
+            }
+            None => self.read(text, starts, script, filled),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{instances, values};

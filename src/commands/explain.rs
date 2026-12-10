@@ -10,7 +10,7 @@ use clap::Args;
 use std::path::PathBuf;
 
 mod derived;
-mod vouched;
+mod refusals;
 
 #[derive(Debug, Args)]
 pub struct ExplainArgs {
@@ -121,7 +121,7 @@ fn render(job: &JobHash, missing: &[MissingLockfile]) -> String {
         }
     }
 
-    vouched::push(&mut out, &derived.vouched);
+    refusals::push(&mut out, &derived.refusals);
 
     if job.needs.iter().any(|need| !need.after) {
         out.push_str("\nNeeds (each job's own hash):\n");

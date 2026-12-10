@@ -130,7 +130,7 @@ fn goenv_or_a_modfile_in_the_checkout_makes_the_job_run() {
         )
         .write("ci/go.env", "GOPROXY=off\n")
         .write("go.test.mod", "module example.com/demo\n\ngo 1.23\n")
-        .generate();
+        .generate_unless_refused();
         repo.commit("initial");
         assert_ne!(hash_in(&repo), hash_in(&repo), "{env}");
     }

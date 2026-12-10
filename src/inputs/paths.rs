@@ -15,10 +15,10 @@ pub(super) use guard::{lines_joined, may_change_directory, normalize, templates_
 pub(super) use moves::{Move, Shell, cd_moves};
 pub(super) use shell::{SEPARATORS, UNREADABLE, shell_tokens, unquote};
 pub(super) use strict::{
-    Carried, UNSECURE_COMMANDS, after_vouched_write, changes_later_steps, climbs_out,
-    mentions_env_file, restored_prefix, strict_moves_after, wrapper_safe, writes_settings,
+    Carried, EarlierStep, UNSECURE_COMMANDS, after_earlier_step, climbs_out, mentions_env_file,
+    restored_prefix, strict_moves_after, wrapper_safe,
 };
-pub(crate) use strict::{after_vouched, refusal_hint, variable_changes_commands};
+pub(crate) use strict::{refusal_hint, variable_changes_commands};
 pub(super) use strict::{text_installs_hooks, text_runs_git};
 
 /// Stands for the project root at the start of a path: the workspace written as an expression

@@ -22,7 +22,7 @@ fn fixture(step: &str) -> FixtureRepo {
         .write("docker/App.Dockerfile", "FROM alpine\n")
         .write("src/lib.rs", "pub fn one() {}\n")
         .write("README.md", "# fixture\n")
-        .generate();
+        .generate_unless_refused();
     repo
 }
 
@@ -153,10 +153,13 @@ fn a_build_cigen_cannot_read_always_runs() {
         "    uses: docker/build-push-action@v6\n    with:\n      context: img\n      build-contexts: base=docker\n",
     ] {
         let repo = fixture(step);
+        // Each is refused from the config (`strict_inputs`), a context that isn't in the project
+        // included: there's no workflow. Any that weren't must run every time.
+        if !repo.path().join(WORKFLOW).exists() {
+            continue;
+        }
         let mut sim = sim(&repo);
         let first = repo.commit("initial");
-        // Most are seen from the config, and the job has no skip step; a context that isn't in
-        // the project shows only in the checkout, and the hash refuses it there.
         for _ in 0..2 {
             let run = sim.run(WORKFLOW, &push(&first)).unwrap();
             let job = run.job("test");

@@ -29,7 +29,6 @@ mod subshell;
 mod system;
 mod targets;
 mod unwrap;
-mod vouched;
 mod why;
 mod windows;
 mod wording;
@@ -47,10 +46,9 @@ use lex::{Kind, Token};
 
 pub(in crate::inputs) use env_files::mentions as mentions_env_file;
 pub(in crate::inputs) use lex::numbers_replaced;
-pub(in crate::inputs) use refusals::after_vouched_write;
-pub(crate) use refusals::{after_vouched, refusal_hint};
+pub(crate) use refusals::refusal_hint;
+pub(in crate::inputs) use refusals::{EarlierStep, after_earlier_step};
 pub(in crate::inputs) use restored::restored_prefix;
-pub(in crate::inputs) use vouched::{changes_later_steps, writes_settings};
 pub(in crate::inputs) use wording::climbs_out;
 use wording::numbered;
 
@@ -62,7 +60,7 @@ pub(in crate::inputs) use wrappers::exported_safe as wrapper_safe;
 /// What the steps read so far left for the ones after them: the names of files they wrote,
 /// outside the project or in it (`carried`, #500), and the temporary directories a cache or an
 /// artifact restored into (`restored`).
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub(in crate::inputs) struct Carried {
     pub names: Vec<String>,
     pub restored: Vec<String>,
@@ -75,15 +73,9 @@ pub(in crate::inputs) struct Carried {
     /// The globs a `compgen -G` in the step lists, top-level or in a substitution: the step
     /// walk takes them as the step's inputs (`steps::text`).
     pub listed: Vec<String>,
-    /// A vouched step before this one couldn't be read (`vouched`): what it wrote outside the
-    /// project is unknown, so every path outside it counts as one an earlier step wrote.
-    pub unknown: bool,
-    /// That step may have written project files too: later steps are refused as after it
-    /// (`AfterVouchedWrite`), not after an unnamed write.
-    pub vouched_write: bool,
-    /// That step also named a file that sets later steps' environment (`$GITHUB_ENV`): every
-    /// later step is refused, since cigen can't tell what runs in it.
-    pub unknown_env: bool,
+    /// The line of the first write cigen couldn't name (`unnamed`), as the error for a later
+    /// step refused after it quotes it (#595).
+    pub unnamed_line: Option<String>,
     /// The targets the step writes that climb above its directory (`cp a ../build/app`), each
     /// with the index of the move of the command that writes it: the step walk refuses the step
     /// when one leaves the project from a directory that command may run in (#551).
@@ -168,9 +160,6 @@ fn read(
     rules: &Rules,
     outside: &mut Carried,
 ) -> Result<Vec<Move>, Refusal> {
-    if outside.unknown_env {
-        return Err((Why::AfterVouchedEnv, 0));
-    }
     let tokens = lex::tokens(text, windows)?;
     if windows {
         windows::single_plain_command(&tokens)?;
@@ -184,17 +173,15 @@ fn read(
         rules,
         written: Vec::new(),
         carried: outside.names.clone(),
-        vouched: outside.unknown,
         restored: &outside.restored,
         outside: Vec::new(),
         listed: Vec::new(),
         climbs: Default::default(),
         links: Vec::new(),
         made: Vec::new(),
-        unseen_write: (outside.vouched_write.then_some(Why::AfterVouchedWrite))
-            .or(outside.unnamed.then_some(Why::AfterUnnamedStep))
+        unseen_write: (outside.unnamed.then_some(Why::AfterUnnamedStep))
             .or(outside.env_file.then_some(Why::AfterScriptEnv)),
-        unnamed_write: false,
+        unnamed_write: None,
         hooks: outside.hooks,
         functions: Vec::new(),
         path_values: Vec::new(),
@@ -211,7 +198,12 @@ fn read(
     outside.climbs.extend(parser.climbs.into_inner());
     outside.links.extend(parser.links);
     outside.made.extend(parser.made);
-    outside.unnamed |= parser.unnamed_write;
+    if let Some(at) = parser.unnamed_write
+        && !outside.unnamed
+    {
+        outside.unnamed = true;
+        outside.unnamed_line = Some(numbered(text, at));
+    }
     outside.hooks |= parser.hooks;
     // A file written in the project is carried too: a later step that runs it (`sh out.sh`
     // after `curl … > out.sh`) runs what cigen didn't see (#500).
@@ -234,9 +226,6 @@ struct Parser<'a> {
     written: Vec<String>,
     /// Files earlier steps of the job wrote outside the project, by name (`carried`)
     carried: Vec<String>,
-    /// A vouched step before this one couldn't be read: any path outside the project may be one it
-    /// wrote (`vouched`)
-    vouched: bool,
     /// Temporary directories a cache or an artifact restored into (`restored`)
     restored: &'a [String],
     /// Files this step writes outside the project, by name, for the steps after it (`carried`)
@@ -254,8 +243,9 @@ struct Parser<'a> {
     unseen_write: Option<Why>,
     /// A command so far may have installed git hooks (`hooks.rs`).
     hooks: bool,
-    /// The step wrote a file cigen can't name, for the steps after it (`Carried::unnamed`).
-    unnamed_write: bool,
+    /// The step wrote a file cigen can't name, for the steps after it (`Carried::unnamed`): where
+    /// the first such write is.
+    unnamed_write: Option<usize>,
     /// Functions the step defines, with how much it had written by then (`written`'s length,
     /// `unseen_write`): one called after a later write may run what it wrote.
     functions: Vec<(String, usize, Option<Why>)>,

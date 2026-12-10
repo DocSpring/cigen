@@ -53,50 +53,9 @@ impl Walk<'_> {
         }
     }
 
-    /// `text` read once with each matrix value GitHub puts in, in one pass: a value put in is
-    /// not read again. `filled` says the command's parameters are already in.
-    fn text_with_matrix(&mut self, text: &str, starts: &Starts, script: bool, filled: bool) {
-        if let Some(texts) = super::matrix::instances(text, &self.matrix) {
-            // One budget for both: each matrix instance gets its share.
-            let most = super::conditional::MOST_TEXTS / texts.len().max(1);
-            for text in &texts {
-                self.with_choices(text, starts, script, filled, most);
-            }
-            return;
-        }
-        self.with_choices(text, starts, script, filled, super::conditional::MOST_TEXTS);
-    }
-
-    /// `text` read once with each value its conditional expressions can give
-    /// (`cond && 'a' || 'b'`, [`super::conditional`]), at most `most` times, or as it stands.
-    /// Only GitHub puts an expression's value in before the shell runs: on CircleCI the text is
-    /// the shell's as it stands.
-    fn with_choices(
-        &mut self,
-        text: &str,
-        starts: &Starts,
-        script: bool,
-        filled: bool,
-        most: usize,
-    ) {
-        let choices = if self.rules.circleci() {
-            None
-        } else {
-            super::conditional::instances(text, most)
-        };
-        match choices {
-            Some(texts) => {
-                for text in texts {
-                    self.read(&text, starts, script, filled);
-                }
-            }
-            None => self.read(text, starts, script, filled),
-        }
-    }
-
     /// The files `text` names, read as it stands. Text whose templates are filled already is
     /// read as written: what is left of `<<` in it is the shell's.
-    fn read(&mut self, text: &str, starts: &Starts, script: bool, filled: bool) {
+    pub(super) fn read(&mut self, text: &str, starts: &Starts, script: bool, filled: bool) {
         let normalized = if filled {
             lines_joined(text)
         } else {
@@ -119,6 +78,8 @@ impl Walk<'_> {
                 .collect();
             let moves = if script {
                 let mut outside = self.outside_written.borrow_mut();
+                // The write cigen can't name, as the config wrote it (#595).
+                let quoted = outside.unnamed_line.is_some();
                 let moves =
                     strict_moves_after(&normalized, shell.windows, &self.rules, &mut outside)
                         .into_iter()
@@ -129,6 +90,9 @@ impl Walk<'_> {
                             step => step,
                         })
                         .collect::<Vec<_>>();
+                if !quoted && let Some(line) = &outside.unnamed_line {
+                    outside.unnamed_line = Some(templates_restored(text, line));
+                }
                 listed.borrow_mut().append(&mut outside.listed);
                 climbs.borrow_mut().append(&mut outside.climbs);
                 links.borrow_mut().append(&mut outside.links);
@@ -165,15 +129,15 @@ impl Walk<'_> {
             tokens.push(";".to_string());
             tokens.extend(windows_tokens);
         }
-        // A vouched step's refusal is a note (`vouch`), its unread words' globs patterns.
+        // A trusted or set-aside step's refusal is a note (`trusted`), its words' globs patterns.
         let (moves, unread) = match script {
-            true => self.vouched_moves(moves, text, &normalized),
+            true => self.lenient_moves(moves),
             false => (moves, false),
         };
         if unread {
-            listed.borrow_mut().extend(super::vouch::globs(&tokens));
+            listed.borrow_mut().extend(super::trusted::globs(&tokens));
             // `$PWD/tools/m.sh`: from where the step runs, which it never left.
-            let from_here = super::vouch::from_working_directory(&tokens);
+            let from_here = super::trusted::from_working_directory(&tokens);
             tokens.extend(from_here);
         }
         let changes = moves.iter().filter(|step| step.changes_directory()).count();
@@ -257,7 +221,7 @@ impl Walk<'_> {
         let whole = tokens.iter().map(String::as_str);
         let named: BTreeSet<&str> = raw.chain(shell).chain(whole).collect();
         if unread {
-            self.vouched_directories(root, &named, &dirs);
+            self.unread_directories(root, &named, &dirs);
         }
         for word in named {
             for relative in dirs.iter().flat_map(|dir| resolve_each(dir, word)) {

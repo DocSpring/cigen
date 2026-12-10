@@ -9,9 +9,14 @@ use support::fixture_repo::FixtureRepo;
 use support::skip::{WORKFLOW, push, simulator};
 use support::working_directory::{always_runs_because, editing_reruns, fixture, step};
 
-/// The job always runs, its warning holds `why`, and an edit to the script runs it again.
+/// The job is refused, or always runs, its error or warning holds `why`, and an edit to the
+/// script runs it again.
 fn always_runs_and_follows_edits(repo: &FixtureRepo, why: &str) {
     always_runs_because(repo, why);
+    // Refused under `strict_inputs`, it has no workflow to run: generate failed, naming `why`.
+    if !repo.path().join(WORKFLOW).exists() {
+        return;
+    }
     repo.write("tools/check.sh", "echo checking harder\n");
     let changed = repo.commit("change the script");
     let run = simulator(repo).run(WORKFLOW, &push(&changed)).unwrap();

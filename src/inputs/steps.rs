@@ -3,13 +3,16 @@
 //!
 //! Two passes over each script. The first follows its moves in order from where the step
 //! starts, as the shell would, subshells, `pushd`, `popd` and `cd -` included: a target it can't
-//! place (`$DIR`, a glob, a path that leaves the project) or a move it doesn't model makes the
-//! job unplaced, so it always runs. It reads only the config, so `crate::skip_flow` gets the
-//! same answer as the hash. Files are looked up from every directory that pass reaches, existing
+//! place (`$DIR`, a glob, a path that leaves the project) or a move it doesn't model refuses the
+//! step, and the job's policy decides what that does (`crate::inputs::trust`): under
+//! `strict_inputs`, with no `trust_inputs`, the job always runs. It reads only the config, so
+//! `crate::skip_flow` gets the same answer as the hash. Steps are read in the order they run,
+//! each command's where the job calls it (`ordered`). Files are looked up from every directory that pass reaches, existing
 //! or not (a script may create it), and, over-including on purpose, from each `cd` target from
-//! every directory reached so far, keeping only directories that exist, so it stays small.
+//! every directory reached so far, holding only directories that exist, so it stays small.
 
 use super::paths::{Place, Rules, Shell};
+use super::trust::{Origin, Policy, Refusal};
 use crate::schema::{CigenConfig, Job};
 use anyhow::Result;
 use std::collections::{BTreeMap, BTreeSet};
@@ -38,17 +41,17 @@ mod follow;
 mod lines;
 mod links_out;
 mod matrix;
+mod ordered;
+mod origins;
 mod parameters;
 mod restored;
 mod shells;
 mod text;
 mod through_links;
-mod unvouchable;
+mod trusted;
 mod value;
-mod vouch;
 pub(crate) use matrix::values as github_matrix_values;
 use shells::runner_shell;
-pub use vouch::Vouched;
 
 pub(super) struct Walk<'a> {
     /// The project, where named files are looked up; None to look only for `unplaced`.
@@ -65,28 +68,28 @@ pub(super) struct Walk<'a> {
     /// Globs whose matching tracked files decide what a step does (`compgen -G`), relative to
     /// the root: the job's inputs hash what they match.
     pub patterns: BTreeSet<String>,
-    /// What the steps name that cigen can't place: each word quoted in backticks as written,
-    /// or a description.
+    /// What the steps refused that makes the job run every time: each refusal under
+    /// `strict_inputs` that no `trust_inputs` covers (`trust`). While a step or key is read, what
+    /// it alone refused so far (`Walk::as_origin`).
     pub unplaced: BTreeSet<String>,
+    /// Every refusal, where it came from and what became of it (`crate::inputs::trust`).
+    pub refusals: Vec<Refusal>,
+    /// Every trusted step or key the walk read, refused or not.
+    pub trusted: BTreeSet<Origin>,
+    /// The job's `strict_inputs` and the keys it trusts.
+    policy: Policy,
+    /// The step or key being read.
+    origin: Option<Origin>,
+    /// The steps that left what refuses a later step (`origins`, #595).
+    writers: origins::Writers,
+    /// The commands whose steps are being read, outermost first: a command that calls itself
+    /// isn't read again.
+    reading: Vec<String>,
     /// What the steps read so far left for later ones (`Carried`, `strict_moves_after`): files
     /// they wrote, by name, and directories a cache or an artifact restored into.
     outside_written: std::cell::RefCell<super::paths::Carried>,
-    /// The steps the config vouches for (`vouch`), in the order read.
-    pub vouched: Vec<Vouched>,
-    /// The entry in `vouched` of the step being read, if it's vouched for.
-    vouch: Option<usize>,
-    /// The command whose steps are being read, if any.
-    command: Option<String>,
-    /// A command's vouched step cigen couldn't read: whether it set the environment, its entry.
-    command_unread: Option<(bool, usize)>,
-    /// The entry in `vouched` of the last vouched step cigen couldn't read (`Vouched::later`).
-    unread_vouch: Option<usize>,
-    /// The label of the `run:` step being read, if any.
-    step: Option<String>,
-    /// Whether the steps are read again after a command's unread vouched step (`Walk::job`).
-    rereading: bool,
     /// How deep in a step's mappings the walk is: 0 between steps. Only a step's own mapping
-    /// may vouch for it.
+    /// holds its `trust_inputs`.
     depth: usize,
     /// Variables in `env:` blocks a module of the job resolved and hashes what they name
     /// (`crate::modules::resolved_env`), each with its value trimmed: accepted as set there.
@@ -114,14 +117,13 @@ impl<'a> Walk<'a> {
             files: BTreeSet::new(),
             patterns: BTreeSet::new(),
             unplaced: BTreeSet::new(),
+            refusals: Vec::new(),
+            trusted: BTreeSet::new(),
+            policy: Policy::default(),
+            origin: None,
+            writers: Default::default(),
+            reading: Vec::new(),
             outside_written: Default::default(),
-            vouched: Vec::new(),
-            vouch: None,
-            command: None,
-            command_unread: None,
-            unread_vouch: None,
-            step: None,
-            rereading: false,
             depth: 0,
             resolved_env: Vec::new(),
         }
@@ -135,12 +137,15 @@ impl<'a> Walk<'a> {
 
     /// The job's steps and those of the `commands` it uses, each starting at the root or a
     /// default working directory (the job's, its workflow's or the top-level `github:` block's).
+    /// `job_id` is the job's id in the config, for where each refusal comes from.
     pub fn job(
         &mut self,
         config: &CigenConfig,
+        job_id: &str,
         job: &Job,
         commands: &BTreeSet<String>,
     ) -> Result<()> {
+        self.policy = Policy::of(config, job_id, job);
         let workflow = job
             .workflow
             .as_ref()
@@ -166,29 +171,58 @@ impl<'a> Walk<'a> {
             workflow.and_then(|workflow| workflow.github.as_ref()),
             config.github.as_ref(),
         ];
-        self.env_vars(
-            job.env
-                .iter()
-                .map(|(key, value)| (key.as_str(), Some(value.as_str()))),
-        );
-        for block in blocks.iter().flatten() {
-            if let Some(env) = block.get("env").and_then(|env| env.as_mapping()) {
-                self.env_vars(
-                    env.iter()
-                        .filter_map(|(key, value)| Some((key.as_str()?, value.as_str()))),
-                );
+        // Each variable an `env:` sets for the job is a key of its own, which the job's
+        // `trust_inputs:` can name (`env.HOME`).
+        let workflow_name = job.workflow.clone().unwrap_or_default();
+        let job_at = self.policy.job_at.clone();
+        for (key, value) in &job.env {
+            let at = [job_at.as_slice(), &["env".to_string()]].concat();
+            let origin = self.policy.job_key(&format!("env.{key}"), at);
+            self.as_origin(origin, |walk| {
+                walk.env_vars([(key.as_str(), Some(value.as_str()))]);
+                Ok(())
+            })?;
+        }
+        let block_at: [Vec<String>; 3] = [
+            [job_at.as_slice(), &["github".to_string()]].concat(),
+            ["workflows", &workflow_name, "github"]
+                .map(String::from)
+                .to_vec(),
+            vec!["github".to_string()],
+        ];
+        for (block, at) in blocks.iter().zip(&block_at) {
+            let Some(env) = block.and_then(|block| block.get("env")?.as_mapping()) else {
+                continue;
+            };
+            for (key, value) in env {
+                let Some(key) = key.as_str() else { continue };
+                let at = [at.as_slice(), &["env".to_string()]].concat();
+                let origin = self.policy.job_key(&format!("env.{key}"), at);
+                self.as_origin(origin, |walk| {
+                    walk.env_vars([(key, value.as_str())]);
+                    Ok(())
+                })?;
             }
         }
         // The most specific `defaults.run.shell` decides, else the runner.
-        let written = blocks.iter().find_map(|block| {
-            (*block)?
+        let written = (blocks.iter().zip(&block_at)).find_map(|(block, at)| {
+            let text = (*block)?
                 .get("defaults")?
                 .get("run")?
                 .get("shell")?
-                .as_str()
+                .as_str()?;
+            Some((text, at))
         });
         let shell = match written {
-            Some(text) => self.shell(text),
+            Some((text, at)) => {
+                let at = [
+                    at.as_slice(),
+                    &["defaults", "run", "shell"].map(String::from),
+                ]
+                .concat();
+                let origin = self.policy.job_key("defaults.run.shell", at);
+                self.as_origin(origin, |walk| Ok(walk.shell(text)))?
+            }
             None => runner_shell(job),
         };
         let mut starts = Starts {
@@ -197,94 +231,39 @@ impl<'a> Walk<'a> {
             shell,
         };
         let mut most_specific = None;
-        for block in blocks {
+        for (block, at) in blocks.iter().zip(&block_at) {
             let Some(value) =
                 block.and_then(|block| block.get("defaults")?.get("run")?.get("working-directory"))
             else {
                 continue;
             };
-            let place = match value.as_str() {
-                Some(text) => match self.written_directory(text, shell) {
-                    Some(place) => place,
-                    None => continue,
-                },
-                None => Place::Unknown,
-            };
+            let key = "defaults.run.working-directory";
+            let at = [
+                at.as_slice(),
+                &key.split('.').map(String::from).collect::<Vec<_>>(),
+            ]
+            .concat();
+            let origin = self.policy.job_key(key, at);
+            let place = self.as_origin(origin, |walk| {
+                let place = match value.as_str() {
+                    Some(text) => walk.written_directory(text, shell),
+                    None => Some(Place::Unknown),
+                };
+                if place == Some(Place::Unknown) {
+                    walk.unplaced
+                        .insert("`defaults.run.working-directory`".to_string());
+                }
+                Ok(place)
+            })?;
+            let Some(place) = place else { continue };
             if let Place::Inside(dir) = &place {
                 starts.dirs.insert(dir.clone());
-            }
-            if place == Place::Unknown {
-                self.unplaced
-                    .insert("`defaults.run.working-directory`".to_string());
             }
             most_specific.get_or_insert(place);
         }
         if let Some(Place::Inside(dir)) = most_specific {
             starts.start = dir;
         }
-        // Steps a module added are left out (`Walk::own_steps`): their text is cigen's own, each
-        // module checks the parameters it puts into them as plain values, and the module's entry
-        // and inputs hash them. Each step runs in a shell of its own, so moves don't carry over.
-        let own: Vec<_> = (job.steps.iter().enumerate())
-            .filter(|(index, _)| !job.module_steps.contains(index))
-            .map(|(_, step)| step)
-            .collect();
-        let own = serde_json::to_value(own)?;
-        self.own_steps(config, job, &starts)?;
-        // Every step that may call a command: the job's own and the other commands'.
-        let mut calls = vec![own];
-        for name in commands {
-            calls.push(serde_json::to_value(&config.commands[name].steps)?);
-        }
-        self.commands(config, commands, &calls, &starts)?;
-        // Commands are read in name order, after the job's own steps, not in the order the job
-        // runs them, so a command's vouched step cigen couldn't read may run before steps read
-        // without knowing it. Read every step again, the job's own and every command's, as
-        // steps after it.
-        if let Some((env, index)) = self.command_unread {
-            *self.outside_written.borrow_mut() = super::paths::Carried {
-                unknown: true,
-                unnamed: true,
-                vouched_write: true,
-                unknown_env: env,
-                ..Default::default()
-            };
-            self.unread_vouch = Some(index);
-            self.rereading = true;
-            self.own_steps(config, job, &starts)?;
-            self.commands(config, commands, &calls, &starts)?;
-            self.rereading = false;
-        }
-        Ok(())
-    }
-
-    /// The steps of each of `commands`, and their parameters' defaults. `calls` is every step
-    /// that may call one, for the values its parameters may take.
-    fn commands(
-        &mut self,
-        config: &CigenConfig,
-        commands: &BTreeSet<String>,
-        calls: &[serde_json::Value],
-        starts: &Starts,
-    ) -> Result<()> {
-        for name in commands {
-            let command = &config.commands[name];
-            self.parameters = parameters::values(name, command, calls);
-            self.command = Some(name.clone());
-            self.value(&serde_json::to_value(&command.steps)?, starts)?;
-            self.parameters.clear();
-            // A parameter's default fills `<< parameters.x >>` when a call leaves it out, so
-            // it's read like any other step string (a call's own values are in its step). It's
-            // never a step of its own, so a `vouch` in it counts for nothing.
-            self.depth += 1;
-            for parameter in command.parameters.values() {
-                if let Some(default) = &parameter.default {
-                    self.value(&serde_json::to_value(default)?, starts)?;
-                }
-            }
-            self.depth -= 1;
-            self.command = None;
-        }
-        Ok(())
+        self.steps_in_order(config, job, commands, &starts)
     }
 }

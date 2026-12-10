@@ -49,7 +49,6 @@ impl Parser<'_> {
             rules: self.rules,
             written: std::mem::take(&mut self.written),
             carried: std::mem::take(&mut self.carried),
-            vouched: self.vouched,
             restored: self.restored,
             outside: std::mem::take(&mut self.outside),
             listed: std::mem::take(&mut self.listed),
@@ -57,7 +56,7 @@ impl Parser<'_> {
             links: std::mem::take(&mut self.links),
             made: std::mem::take(&mut self.made),
             unseen_write: self.unseen_write,
-            unnamed_write: self.unnamed_write,
+            unnamed_write: None,
             hooks: self.hooks,
             functions: self.functions.clone(),
             path_values: std::mem::take(&mut self.path_values),
@@ -91,7 +90,8 @@ impl Parser<'_> {
         let here = self.moves.len();
         (self.climbs.get_mut()).extend(climbs.into_iter().map(|(_, path)| (here, path)));
         self.unseen_write = nested.unseen_write;
-        self.unnamed_write = nested.unnamed_write;
+        // Quoted where the text that holds it is.
+        self.unnamed_write = self.unnamed_write.or(nested.unnamed_write.map(|_| at));
         self.path_values = nested.path_values;
         self.exported = nested.exported;
         self.background |= nested.background;

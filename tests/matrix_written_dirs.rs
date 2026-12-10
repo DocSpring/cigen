@@ -1,9 +1,9 @@
 //! A cigen `matrix:` job runs as its instances, each with its entry's values in its steps, so its
 //! directories are judged instance by instance, as generating it judges them (#407). An
 //! expression the matrix fills (`cargo +${{ matrix.toolchain }} test`) doesn't keep the job from
-//! skipping, a filled `cd` is followed into the directory it lands in, an instance whose own
-//! directory cigen can't place never skips without stopping the others, and a directory from a
-//! variable still never skips. `explain`, `replay` and the generated workflow agree on each.
+//! skipping, and a filled `cd` is followed into the directory it lands in. `explain`, `replay`
+//! and the generated workflow agree on each. An instance whose own directory cigen can't place,
+//! and a directory from a variable, are refused (`strict_inputs`), naming the job and the step.
 
 mod support;
 
@@ -11,14 +11,16 @@ use support::fixture_repo::FixtureRepo;
 use support::replay::{counts, report};
 use support::replay_history::{DAY, IMAGE, START};
 
-fn config() -> String {
+/// The config, with the jobs whose steps cigen refuses (`mixed`, one of whose instances leaves
+/// the project, and `elsewhere`) when `refused` is set.
+fn config(refused: bool) -> String {
     let job = |id: &str, extra: &str, run: &str| {
         format!(
             "      {id}:\n        {IMAGE}\n        inputs: ['src/**']\n{extra}        steps:\n          - run: {run}\n"
         )
     };
-    format!(
-        "provider: github\nworkflows:\n  ci:\n    jobs:\n{}{}{}{}",
+    let jobs = format!(
+        "{}{}",
         job(
             "toolchains",
             "        matrix:\n          toolchain: [stable, beta]\n",
@@ -29,6 +31,9 @@ fn config() -> String {
             "        matrix:\n          dir: [a, b]\n",
             "cd ${{ matrix.dir }} && sh run.sh"
         ),
+    );
+    let refused_jobs = format!(
+        "{}{}",
         // `..` leaves the project: that instance can't be placed, the other can.
         job(
             "mixed",
@@ -36,13 +41,15 @@ fn config() -> String {
             "cd ${{ matrix.dir }} && sh run.sh"
         ),
         job("elsewhere", "", "cd \"$DIR\" && sh run.sh"),
-    )
+    );
+    let refused_jobs = if refused { refused_jobs } else { String::new() };
+    format!("provider: github\nworkflows:\n  ci:\n    jobs:\n{jobs}{refused_jobs}")
 }
 
 /// c1 adds everything, c2 changes only `a/run.sh`, c3 only the README.
-fn repo() -> FixtureRepo {
+fn repo(refused: bool) -> FixtureRepo {
     let repo = FixtureRepo::new();
-    repo.write("cigen.yml", &config())
+    repo.write("cigen.yml", &config(refused))
         .write("src/lib.rs", "v1")
         .write("README.md", "v1")
         .write("a/run.sh", "echo a\n")
@@ -67,7 +74,7 @@ fn always_runs(report: &serde_json::Value) -> Vec<(String, bool)> {
 
 #[test]
 fn each_instance_is_judged_by_its_own_steps() {
-    let repo = repo();
+    let repo = repo(false);
     let report = report(repo.path(), &["--last", "3"], &[]);
     // The filled expression is a literal argument: each instance skips when nothing changed.
     for name in ["toolchains-stable", "toolchains-beta"] {
@@ -77,31 +84,16 @@ fn each_instance_is_judged_by_its_own_steps() {
     // only it.
     assert_eq!(counts(&report, "dirs-a"), (2, 1), "{report:#}");
     assert_eq!(counts(&report, "dirs-b"), (1, 2), "{report:#}");
-    assert_eq!(counts(&report, "mixed-a"), (2, 1), "{report:#}");
-    // The instance that leaves the project, and the job whose directory is a variable, run on
-    // every commit, with the reason.
-    let never: Vec<String> = always_runs(&report)
-        .into_iter()
-        .filter(|(_, always)| *always)
-        .map(|(name, _)| name)
-        .collect();
-    assert_eq!(never.len(), 2, "{never:?}");
-    assert!(never.contains(&"elsewhere".to_string()), "{never:?}");
-    let outside = never
-        .iter()
-        .find(|name| name.starts_with("mixed-"))
-        .unwrap();
-    assert_eq!(counts(&report, outside), (3, 0), "{report:#}");
-    let because = report["jobs"][outside.as_str()]["always_runs_because"].to_string();
+    // Nothing here always runs.
     assert!(
-        because.contains("a directory cigen can't place"),
-        "{because}"
+        always_runs(&report).iter().all(|(_, always)| !always),
+        "{report:#}"
     );
 }
 
 #[test]
 fn explain_agrees_with_each_instance() {
-    let repo = repo();
+    let repo = repo(false);
     let explain = |job: &str| {
         let output = support::cigen()
             .current_dir(repo.path())
@@ -115,18 +107,13 @@ fn explain_agrees_with_each_instance() {
         let text = explain(job);
         assert!(!text.contains("never skips"), "{job}: {text}");
     }
-    // One instance can't be placed, so the job as a whole can't skip every time.
-    for job in ["mixed", "elsewhere"] {
-        let text = explain(job);
-        assert!(text.contains("which cigen can't place"), "{job}: {text}");
-    }
 }
 
 /// The generated workflow gives a skip flow (its hash step) to exactly the instances replay lets
 /// skip: both go through `orchestrator::job_instances`, so they can't drift apart.
 #[test]
 fn generating_agrees_with_replay() {
-    let repo = repo();
+    let repo = repo(false);
     support::cigen()
         .current_dir(repo.path())
         .arg("generate")
@@ -146,36 +133,38 @@ fn generating_agrees_with_replay() {
     }
 }
 
-/// `validate` warns about the job whose directory is a variable and names the one instance of
-/// `mixed` that can't be placed; the matrix jobs whose instances all skip get no warning.
+/// `validate` refuses the step of the job whose directory is a variable, and the step of
+/// `mixed` one of whose instances can't be placed; the matrix jobs whose instances all skip get
+/// nothing.
 #[test]
 fn validate_names_the_instance_that_can_never_skip() {
-    let repo = repo();
+    let repo = repo(true);
     let output = support::cigen()
         .current_dir(repo.path())
         .args(["validate", "--format", "json"])
         .output()
         .unwrap();
-    assert!(output.status.success(), "{output:?}");
+    assert!(!output.status.success(), "{output:?}");
     let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
-    let warnings: Vec<&str> = report["warnings"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter(|w| w["code"] == "job_never_skips")
-        .map(|w| w["message"].as_str().unwrap())
+    let errors: Vec<&str> = (report["errors"].as_array().unwrap().iter())
+        .filter(|error| error["code"] == "refused_step")
+        .map(|error| error["message"].as_str().unwrap())
         .collect();
-    assert_eq!(warnings.len(), 2, "{warnings:#?}");
+    assert_eq!(errors.len(), 2, "{errors:#?}");
     assert!(
-        warnings[0].starts_with("job `elsewhere` never skips: "),
-        "{}",
-        warnings[0]
+        errors
+            .iter()
+            .any(|error| error.starts_with("job `elsewhere` (workflow `ci`), step 0")),
+        "{errors:#?}"
     );
     assert!(
-        warnings[1].starts_with("job `mixed` never skips in its instance `mixed-")
-            && warnings[1].contains("(its other instances can skip)")
-            && !warnings[1].contains("`mixed-a`"),
-        "{}",
-        warnings[1]
+        errors
+            .iter()
+            .any(|error| error.starts_with("job `mixed` (workflow `ci`), step 0")),
+        "{errors:#?}"
+    );
+    assert!(
+        !report["warnings"].to_string().contains("job_never_skips"),
+        "{report}"
     );
 }

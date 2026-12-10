@@ -29,7 +29,8 @@ fn repo(steps: &[String], script: &str) -> FixtureRepo {
     repo
 }
 
-/// `validate`'s `job_never_skips` warning for the job, if any.
+/// Why the job can't skip: `validate`'s error for a refused step, or its `job_never_skips`
+/// warning; None when it can skip.
 fn never_skips(steps: &[String]) -> Option<String> {
     let repo = repo(steps, "echo one\n");
     let output = support::cigen()
@@ -37,14 +38,8 @@ fn never_skips(steps: &[String]) -> Option<String> {
         .args(["validate", "--format", "json"])
         .output()
         .unwrap();
-    assert!(output.status.success(), "{output:?}");
     let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
-    report["warnings"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|warning| warning["code"] == "job_never_skips")
-        .map(|warning| warning["message"].as_str().unwrap().to_string())
+    support::validate::cant_skip(&report)
 }
 
 fn hash(steps: &[String], script: &str) -> String {
@@ -93,8 +88,20 @@ fn the_rows_cigen_can_read_leave_the_job_skipping() {
     }
 }
 
+/// Whether `validate` refuses a step of the job (`refused_step`), under `strict_inputs`.
+fn refused(steps: &[String]) -> bool {
+    let repo = repo(steps, "echo one\n");
+    let output = support::cigen()
+        .current_dir(repo.path())
+        .args(["validate", "--format", "json"])
+        .output()
+        .unwrap();
+    let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    !output.status.success() && report["errors"].to_string().contains("refused_step")
+}
+
 #[test]
-fn the_rows_that_need_a_vouch_still_make_the_job_run() {
+fn the_rows_that_need_trust_inputs_are_refused() {
     for row in [
         // 1: links written into the project at names cigen can't see.
         "for dir in /opt/app/plugins/*/gems; do name=$(basename \"$(dirname \"$dir\")\"); \
@@ -106,6 +113,6 @@ fn the_rows_that_need_a_vouch_still_make_the_job_run() {
         // 9: a glob the task expands, which may name the specs it runs.
         "bin/rake plugin:turbo_spec['*','--format=progress']",
     ] {
-        assert!(never_skips(&runs(&[row])).is_some(), "{row} was read");
+        assert!(refused(&runs(&[row])), "{row} was read");
     }
 }

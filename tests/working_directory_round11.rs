@@ -12,9 +12,14 @@ use support::working_directory::{
     always_runs_because, always_runs_warning, editing_reruns, fixture, job_hash, step,
 };
 
-/// The job always runs, its warning holds `why`, and an edit to the script runs it again.
+/// The job is refused, or always runs, its error or warning holds `why`, and an edit to the
+/// script runs it again.
 fn always_runs_and_follows_edits(repo: &FixtureRepo, why: &str) {
     always_runs_because(repo, why);
+    // Refused under `strict_inputs`, it has no workflow to run: generate failed, naming `why`.
+    if !repo.path().join(WORKFLOW).exists() {
+        return;
+    }
     repo.write("tools/check.sh", "echo checking harder\n");
     let changed = repo.commit("change the script");
     let run = simulator(repo).run(WORKFLOW, &push(&changed)).unwrap();
@@ -70,10 +75,16 @@ fn a_dot_dot_after_a_symbolic_link_always_runs() {
         .write("tools/sub/README.md", "below tools\n")
         .write("scripts/check.sh", "echo the other one\n")
         .write("src/lib.rs", "pub fn one() {}\n");
-        std::os::unix::fs::symlink("../tools/sub", repo.path().join("scripts/l")).unwrap();
+        // Generated before the link exists, so only the hash step sees it: it can't hash the
+        // job, so the job runs on every push, the same commit again included. (With the link
+        // there, `generate` refuses the step, `strict_inputs`.)
         repo.generate();
-        // The link is on disk, which only the hash step sees: it can't hash the job, so the
-        // job runs on every push, the same commit again included.
+        std::os::unix::fs::symlink("../tools/sub", repo.path().join("scripts/l")).unwrap();
+        let refused = repo.try_generate().unwrap_err();
+        assert!(
+            refused.contains("a `..` after a symbolic link"),
+            "{refused}"
+        );
         let mut sim = simulator(&repo);
         let first = repo.commit("initial");
         for _ in 0..2 {
@@ -104,7 +115,7 @@ fn a_template_in_a_circleci_working_directory_always_runs() {
     )
     .write("tools/check.sh", "echo checking\n")
     .write("src/lib.rs", "pub fn one() {}\n")
-    .generate();
+    .generate_unless_refused();
     let warning = always_runs_warning(&repo).expect("the job always runs");
     assert!(warning.contains("pipeline.parameters.d"), "{warning}");
 }
@@ -167,7 +178,7 @@ fn a_template_cigen_doesnt_know_always_runs_and_is_shown_as_written() {
     )
     .write("tools/check.sh", "echo checking\n")
     .write("src/lib.rs", "pub fn one() {}\n")
-    .generate();
+    .generate_unless_refused();
     let warning = always_runs_warning(&repo).expect("the job always runs");
     for part in [
         "a value cigen can't see where it may name a script",

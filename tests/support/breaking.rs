@@ -43,7 +43,8 @@ pub fn fixture(command: &str, extra: &[(&str, &str)]) -> FixtureRepo {
             std::fs::set_permissions(&full, std::fs::Permissions::from_mode(0o755)).unwrap();
         }
     }
-    repo.generate();
+    // A refused step fails `generate` (`strict_inputs`): `breaking_reruns_with` accepts that.
+    let _ = repo.try_generate();
     repo
 }
 
@@ -63,6 +64,11 @@ pub fn breaking_reruns_with(
     commands: &[(&str, &str)],
 ) {
     let repo = fixture(command, extra);
+    // Under `strict_inputs` a step cigen refuses is an error, so no workflow exists to skip.
+    if let Err(error) = repo.try_generate() {
+        assert!(error.contains(super::REFUSED), "{command}: {error}");
+        return;
+    }
     let mut sim = simulator(&repo);
     for (name, script) in commands {
         sim.provide_command(name, script)
@@ -103,7 +109,8 @@ pub fn hook_reruns(command: &str) {
     );
 }
 
-/// Why a job running `command` always runs (generate's warning), or None when it can skip.
+/// Why a job running `command` always runs or is refused (generate's warning or error), or
+/// None when it can skip.
 pub fn always_runs_warning(command: &str) -> Option<String> {
     super::working_directory::always_runs_warning(&fixture(command, &[]))
 }

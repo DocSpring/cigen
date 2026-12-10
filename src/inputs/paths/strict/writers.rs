@@ -143,7 +143,7 @@ impl Parser<'_> {
             self.unseen_write = Some(why);
         }
         // Within the step nothing may follow; a later step may not run what it wrote (#500).
-        self.carry_writer(name, args, direct);
+        self.carry_writer(name, args, direct, at);
         Ok(())
     }
 
