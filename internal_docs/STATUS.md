@@ -744,7 +744,8 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
   the job run) and
   `tests/tree_blobs_token.rs` (a fake git: the token only in the environment, scoped to the exact URL, after any
   existing `GIT_CONFIG_COUNT` entries, redirects off, git's credentials tried first, never sent to a non-https
-  remote, never in `.git/config`; every git call has `GIT_NO_LAZY_FETCH=1` and no token variable).
+  remote, never in `.git/config`; every git call has `GIT_NO_LAZY_FETCH=1` and no token variable; a git that
+  ended before reading the IDs still gets the token's try, with `src/tree/fetch/tests.rs` on the closed pipe, #598).
 - **Submodules** (`src/hashing/files.rs`): `git ls-files` lists a submodule as one entry, its gitlink, and it hashes
   by the commit the index pins it to (`git ls-files -s`, mode 160000), checked out, empty or gone; nothing inside it
   counts. A listed directory that isn't a gitlink fails with that message. A glob that could match a path inside a
