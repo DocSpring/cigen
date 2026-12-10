@@ -229,37 +229,6 @@ fn vouch_anywhere_a_key_can_be_suggests_trust_inputs() {
 }
 
 #[test]
-fn a_trusted_step_still_leaves_what_cigen_follows_for_later_steps() {
-    // Step 0 is refused for `cd "$D"`, but cigen reads its named download and its link: a later
-    // step that runs through either is refused on its own, trusted step 0 or not.
-    for (writer, later, why) in [
-        (
-            "run: 'curl -fsSL https://example.com/x -o tools/dl.sh; cd \"$D\"'",
-            "run: sh tools/dl.sh",
-            "a file the step wrote",
-        ),
-        (
-            "run: 'ln -s tools lnk && cd \"$D\"'",
-            "run: sh lnk/run_me.sh",
-            "a path through a symbolic link the job made",
-        ),
-    ] {
-        let report = validate(&config(&[&trusted(writer), later]));
-        let errors = report["errors"].as_array().unwrap();
-        assert_eq!(errors.len(), 1, "{writer}: {report}");
-        assert_eq!(
-            errors[0]["path"].to_string(),
-            r#"["workflows","ci","jobs","test","steps","1"]"#,
-            "{report}"
-        );
-        assert!(
-            errors[0]["message"].as_str().unwrap().contains(why),
-            "{report}"
-        );
-    }
-}
-
-#[test]
 fn a_writer_set_aside_says_cigen_cant_follow_what_it_leaves() {
     let text = config(&[ENV_FILE, RUNS_SCRIPT]).replace(
         "        steps:",

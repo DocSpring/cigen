@@ -21,14 +21,14 @@ pub const PASTE: &str =
     "trust_inputs: \"<why this step's effects are covered by the job's inputs>\"";
 
 /// What a trusted step leaves unfollowed, and what that asks of the job's `inputs`.
-pub const UNFOLLOWED: &str = "A trusted step is still read where cigen can: the files it names are hashed, and \
-                              files it writes by name and links it makes are carried to later steps as from any \
-                              step. cigen stops following where it changes directory (it's taken not to move), \
-                              settings it changes for later programs (a file such as `/etc/apt/…` or `~/.bashrc`, \
-                              `$GITHUB_ENV`, `$GITHUB_PATH`, `$BASH_ENV`), files it writes whose names cigen can't \
-                              see, git hooks it may install, scripts, programs, local actions and build contexts it \
-                              uses that cigen can't name, and anything after the point where cigen stops reading \
-                              it. Declare in the job's `inputs` every project file the step then reads or runs.";
+pub const UNFOLLOWED: &str = "A trusted step is still read where cigen can, before and after what it refuses: \
+                              the files it names are hashed, and files it writes by name and links it makes are \
+                              carried to later steps as from any step. cigen stops following where it changes \
+                              directory (it's taken not to move), settings it changes for later programs (a file \
+                              such as `/etc/apt/…` or `~/.bashrc`, `$GITHUB_ENV`, `$GITHUB_PATH`, `$BASH_ENV`), \
+                              files it writes whose names cigen can't see, git hooks it may install, and scripts, \
+                              programs, local actions and build contexts it uses that cigen can't name. Declare in \
+                              the job's `inputs` every project file the step then reads or runs.";
 
 /// What a network fetch at its latest version needs instead of a trust.
 const NETWORK: &str = "A step that fetches code or data at its latest version (a `git clone` of another \

@@ -1011,9 +1011,11 @@ What holds for a trusted step:
   written from `$PWD` (`"$PWD/tools/setup.sh"`, `${PWD}/…`, `$(pwd)/…`, `` `pwd`/… ``) count from where it runs; each
   word that is a glob of project paths (`tools/*.sh`) hashes the files it matches, and each that names a tracked
   directory (`cp -r tools /opt/tools`, `.`) hashes every file under it.
-- cigen still follows what it can read of the step: files it writes by name (`curl -o tools/dl.sh …`) and symbolic
-  links it makes (`ln -s tools lnk`) are carried to later steps as from any step, so a later step that runs a
-  downloaded script or a path through the link is refused on its own, and the trust doesn't cover it.
+- cigen still follows what it can read of the step, before the command it refuses and after it: files it writes by
+  name (`curl -o tools/dl.sh …`) and symbolic links it makes (`ln -s tools lnk`) are carried to later steps as from
+  any step, so a later step that runs a downloaded script or a path through the link is refused on its own, and the
+  trust doesn't cover it. A script cigen can't split into commands at all (a here-doc) is read line by line for
+  them.
 - cigen stops following the rest. It doesn't follow:
   - where it changes directory (`cd`, `pushd`, a `working-directory` cigen can't place): it's taken not to move;
   - settings it changes for later programs: a file such as `/etc/apt/…` or `~/.bashrc`, and `$GITHUB_ENV`,
@@ -1022,8 +1024,7 @@ What holds for a trusted step:
   - git hooks it may install;
   - scripts and programs it uses that cigen can't name (through a variable, an expression, an inline program, `eval`,
     a sourced file or a temporary directory), a local action cigen can't place, and a Docker build context it can't
-    see;
-  - anything after the point in the script where cigen stops reading it.
+    see.
 
   Declare in the job's `inputs` every project file the step then reads or runs. `cigen validate`'s error and
   `cigen explain` give this list too.

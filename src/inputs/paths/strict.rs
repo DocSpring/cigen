@@ -26,6 +26,7 @@ mod patterns;
 mod piped;
 mod programs;
 mod proven;
+mod read_on;
 mod refusals;
 mod restored;
 mod subshell;
@@ -128,10 +129,7 @@ fn read(
     rules: &Rules,
     outside: &mut Carried,
 ) -> Result<Vec<Move>, Refusal> {
-    let tokens = lex::tokens(text, windows)?;
-    if windows {
-        windows::single_plain_command(&tokens)?;
-    }
+    let (tokens, single) = read_on::tokens(text, windows, rules, outside)?;
     let mut parser = Parser {
         tokens,
         index: 0,
@@ -161,9 +159,12 @@ fn read(
         checklist: None,
         piped_checklist: false,
     };
-    parser.list()?;
-    if parser.index < parser.tokens.len() {
-        return Err((Why::OutOfPlace, parser.at()));
+    // A refusal stands, but what the rest of the step leaves is still carried (`read_on`).
+    let refusal = single
+        .or_else(|| parser.list().err())
+        .or_else(|| (parser.index < parser.tokens.len()).then(|| (Why::OutOfPlace, parser.at())));
+    if refusal.is_some() {
+        parser.read_on(single.is_none());
     }
     outside.listed.extend(parser.listed);
     outside.climbs.extend(parser.climbs.into_inner());
@@ -187,7 +188,10 @@ fn read(
             outside.names.push(name);
         }
     }
-    Ok(parser.moves)
+    match refusal {
+        Some(refusal) => Err(refusal),
+        None => Ok(parser.moves),
+    }
 }
 
 struct Parser<'a> {

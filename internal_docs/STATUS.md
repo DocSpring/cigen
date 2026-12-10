@@ -2365,8 +2365,11 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
    inputs and what cigen detects: a write it can't name, an environment file, git hooks (`steps/origins.rs` restores
    those flags to what was carried before it), so nothing after it needs a trust for them. What cigen follows is carried
    as from any step: files written by name, links made, directories restored, so a later step that runs a named download
-   or a path through a link the trusted step made is refused on its own (`tests/trust_inputs_writers.rs`). Validate's
-   `refused_step` help and `explain`'s trusted section carry the list of what a trusted step leaves unfollowed
+   or a path through a link the trusted step made is refused on its own (`tests/trust_inputs_followed.rs`). A refusal
+   doesn't stop that: the parser carries what it read before the refused command and reads on from the next command for
+   the rest (`strict/read_on.rs`; a text it can't split into tokens, such as a here-doc, is read line by line), throwing
+   away the moves it reads there, so the step stays refused and only what it leaves grows. Validate's `refused_step`
+   help and `explain`'s trusted section carry the list of what a trusted step leaves unfollowed
    (`trust::report::UNFOLLOWED`). A trusted or set-aside step is hashed as `vouch:` was (`steps/trusted.rs`): the
    step's whole definition and reason are part of the job's definition, the files it names are looked up from where it
    starts, it's taken not to change directory, a word starting `$PWD/`, `${PWD}/`, `$(pwd)/` or `` `pwd`/ `` is read
