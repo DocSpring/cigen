@@ -705,9 +705,11 @@ file an inline `python -c` or `awk` program opens), list it.
   `actions/download-artifact` downloads by a `name:` that a job this one needs (directly or through other jobs)
   uploads with `actions/upload-artifact`, with none of `run-id`, `repository`, `github-token` or `pattern`, comes from a
   job whose hash is in this one's (unreleased, on main). Names are compared as the names they become: each
-  `${{ matrix.<key> }}` is expanded from the job's own matrix list (in the uploading job and in this one, every value
-  this one's matrix gives), and `${{ github.sha }}`, `run_id`, `run_number` and `run_attempt` match only themselves.
-  A name with any other expression (`env`, `inputs`, a matrix with `exclude`) isn't known. A job this one doesn't need
+  `${{ matrix.<key> }}` is put in from each combination GitHub runs the job with (its lists, less `exclude`, with
+  `include` as GitHub adds it; a key a combination lacks reads as empty), in the uploading job and in this one, and
+  `${{ github.sha }}`, `run_id`, `run_number` and `run_attempt` match only themselves. A name with any other
+  expression (`env`, `inputs`, a matrix from an expression) isn't known. An upload with an `if:`, or with
+  `continue-on-error` on the step or its job, may not have uploaded, and doesn't count. A job this one doesn't need
   that may replace the artifact (`overwrite: true`, `upload-artifact` before v4, or with a name cigen can't expand)
   makes it unknown too. When the needed upload's `path:` is one archive (`dist/app.tar.gz`), a later `tar` or `unzip`
   from the project's root that reads only that archive where the download put it (`tar xzf app.tar.gz` after

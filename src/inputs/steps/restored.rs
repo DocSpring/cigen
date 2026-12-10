@@ -43,7 +43,7 @@ impl Walk<'_> {
             .flatten()
             .flatten()
             .and_then(Value::as_str)
-            .and_then(|name| self.uploads.uploaded(name, &self.matrix));
+            .and_then(|name| self.uploads.uploaded(name));
         if third_party || (action == "actions/download-artifact" && names.is_none()) {
             self.outside_written.borrow_mut().unnamed = true;
         }

@@ -25,6 +25,8 @@ pub struct Uploads {
     clobbered: BTreeSet<String>,
     /// Such an upload's name couldn't be expanded: it may be any.
     wild: bool,
+    /// The combinations of the downloading job's own matrix (`None`: cigen can't know them).
+    own: Option<Vec<names::Combination>>,
 }
 
 /// The extensions of the archives `tar` and `unzip` read.
@@ -42,13 +44,21 @@ pub fn needed_uploads(config: &CigenConfig, job_id: &str) -> Uploads {
             todo.extend(direct.get(id).into_iter().flatten());
         }
     }
-    let mut uploads = Uploads::default();
+    let mut uploads = Uploads {
+        own: config.jobs.get(job_id).and_then(names::combinations),
+        ..Uploads::default()
+    };
     for (id, job) in &config.jobs {
         let mine = needed.contains(id);
         if !mine && id == job_id {
             continue;
         }
-        let values = names::literal_matrix(job);
+        let combinations = names::combinations(job);
+        // A job that succeeds whatever its steps do may have failed to upload (a name another
+        // job took first answers 409).
+        let job_tolerates = (job.github.as_ref())
+            .and_then(|block| block.get("continue-on-error"))
+            .is_some_and(|value| *value != serde_yaml::Value::Bool(false));
         let mut steps = Vec::new();
         upload_steps(config, &job.steps, 0, &mut steps);
         for step in &steps {
@@ -56,9 +66,19 @@ pub fn needed_uploads(config: &CigenConfig, job_id: &str) -> Uploads {
             let input = |key: &str| with.and_then(|with| with.get(key));
             // upload-artifact's default name.
             let name = input("name").and_then(Value::as_str).unwrap_or("artifact");
-            let expanded = names::expanded(name, values.as_ref());
+            let expanded = names::expanded(name, combinations.as_deref());
+            // A needed job's upload counts only when it runs and its failure fails the job: no
+            // `if:`, which may skip it, and no `continue-on-error`, which hides a 409.
+            // A step's keys serialize as null when it has none.
+            let sure = !job_tolerates
+                && step.get("if").is_none_or(Value::is_null)
+                && step
+                    .get("continue-on-error")
+                    .is_none_or(|value| matches!(value, Value::Null | Value::Bool(false)));
             if mine {
-                uploads.add(expanded, input("path").and_then(Value::as_str));
+                if sure {
+                    uploads.add(expanded, input("path").and_then(Value::as_str));
+                }
             } else if may_replace(step) {
                 match expanded {
                     Some(expanded) => uploads.clobbered.extend(expanded),
@@ -84,14 +104,11 @@ impl Uploads {
         }
     }
 
-    /// The literal names a download of `name` takes, from a job whose matrix keys take
-    /// `matrix`, if every one is a name a needed job uploads and no other job may replace.
-    pub fn uploaded(
-        &self,
-        name: &str,
-        matrix: &BTreeMap<String, BTreeSet<String>>,
-    ) -> Option<Vec<String>> {
-        let expanded = names::expanded(name, Some(matrix))?;
+    /// The literal names a download of `name` takes in each combination of the downloading
+    /// job's matrix, if every one is a name a needed job surely uploads and no other job may
+    /// replace.
+    pub fn uploaded(&self, name: &str) -> Option<Vec<String>> {
+        let expanded = names::expanded(name, self.own.as_deref())?;
         let trusted = !self.wild
             && (expanded.iter())
                 .all(|name| self.names.contains_key(name) && !self.clobbered.contains(name));

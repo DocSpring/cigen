@@ -48,6 +48,15 @@ fn warning(jobs: &str, extra: &str, name: &str, extract: &str) -> Option<String>
 }
 
 const UPLOAD: &str = "actions/upload-artifact@v4";
+const BY_OS_ARCH: &str = "build-${{ matrix.os }}-${{ matrix.arch }}";
+const OS_ARCH_INCLUDE_MAC: &str = "        github:\n          strategy:\n            matrix:\n              os: [linux]\n              \
+                                   arch: [x64]\n              include:\n                - os: mac\n                  arch: arm\n";
+const OS_ARCH_INCLUDE_WIN: &str = "        github:\n          strategy:\n            matrix:\n              os: [linux]\n              \
+                                   arch: [x64]\n              include:\n                - os: win\n";
+const MAC_X64: &str = "        github:\n          strategy:\n            matrix:\n              os: [mac]\n              arch: [x64]\n";
+/// Keys of the upload step itself, after its `with:` block.
+const STEP_IF: &str = "            if: failure()\n";
+const STEP_COE: &str = "            continue-on-error: true\n";
 const EXTRACT: &str = "tar xzf artifacts.tar.gz";
 
 #[test]
@@ -105,6 +114,65 @@ fn names_that_may_be_another_jobs_artifact_are_unnamed() {
             ),
             String::new(),
             "build-mac",
+        ),
+        // GitHub runs the include as a combination of its own (mac-arm): build-mac-x64 is
+        // `other`'s.
+        (
+            "an include that fits no combination",
+            format!(
+                "{}{}",
+                uploader("build", OS_ARCH_INCLUDE_MAC, UPLOAD, BY_OS_ARCH, ""),
+                uploader("other", "", UPLOAD, "build-mac-x64", "")
+            ),
+            MAC_X64.to_string(),
+            BY_OS_ARCH,
+        ),
+        // The include sets no arch: GitHub names it build-win-.
+        (
+            "an include without every key",
+            format!(
+                "{}{}",
+                uploader("build", OS_ARCH_INCLUDE_WIN, UPLOAD, BY_OS_ARCH, ""),
+                uploader("other", "", UPLOAD, "build-win-x64", "")
+            ),
+            String::new(),
+            "build-win-x64",
+        ),
+        (
+            "a needed upload with `if:`",
+            format!(
+                "{}{}",
+                uploader("build", "", UPLOAD, "assets", STEP_IF),
+                uploader("other", "", UPLOAD, "assets", "")
+            ),
+            String::new(),
+            "assets",
+        ),
+        (
+            "a needed upload with `continue-on-error`",
+            format!(
+                "{}{}",
+                uploader("build", "", UPLOAD, "assets", STEP_COE),
+                uploader("other", "", UPLOAD, "assets", "")
+            ),
+            String::new(),
+            "assets",
+        ),
+        (
+            "a needed job with `continue-on-error`",
+            format!(
+                "{}{}",
+                uploader(
+                    "build",
+                    "        github:\n          continue-on-error: true\n",
+                    UPLOAD,
+                    "assets",
+                    ""
+                ),
+                uploader("other", "", UPLOAD, "assets", "")
+            ),
+            String::new(),
+            "assets",
         ),
         (
             "`overwrite: true` in another job",
