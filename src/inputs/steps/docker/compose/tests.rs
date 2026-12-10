@@ -192,4 +192,13 @@ fn a_local_bind_volume_is_a_source() {
         let yaml = format!("volumes:\n  src:\n    {volume}\n");
         assert!(sources(&yaml).unwrap().is_empty(), "{volume}");
     }
+    // A variable in the driver, `type` or `o` may make it a bind.
+    for volume in [
+        "driver: ${DRV:-local}\n    driver_opts: { type: none, o: bind, device: ./ci }",
+        "driver_opts: { type: '${T}', o: bind, device: ./ci }",
+        "driver_opts: { type: none, o: '$O', device: ./ci }",
+    ] {
+        let yaml = format!("volumes:\n  src:\n    {volume}\n");
+        assert!(sources(&yaml).is_err(), "{volume}");
+    }
 }

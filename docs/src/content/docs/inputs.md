@@ -388,9 +388,9 @@ On top of the job's `inputs`, a job's hash covers:
     `run`'s own `-v`, `--volume` and `--mount`; and the env files that fill its variables (`.env` where it runs and in
     the compose file's folder, and each `--env-file`). cigen looks for the compose file from each folder the step may
     be in, as compose does, so `cd app && docker compose up` reads `app/compose.yaml`. `COMPOSE_FILE`, `COMPOSE_ENV_FILES` and
-    `COMPOSE_PATH_SEPARATOR` are read from the step's or the job's `env:` (CircleCI's `circleci: { environment }`
-    too) when the value is written out. Variables set in a CircleCI context or project, or on a self-hosted runner,
-    aren't seen: set them in the config.
+    `COMPOSE_PATH_SEPARATOR` are read from the step's or the job's `env:` (CircleCI's `circleci: { environment }`,
+    the first docker image's and the executor's too) when the value is written out. Variables set in a CircleCI
+    context or project, or on a self-hosted runner, aren't seen: set them in the config.
   - A job's GitHub `container:` and `services:`, and the top-level services it names (`volumes`, and `-v`, `--volume`
     or `--mount` in `options`).
   - A `docker://` action's `args` and `entrypoint` naming `/github/workspace`.
@@ -404,7 +404,8 @@ On top of the job's `inputs`, a job's hash covers:
 
   The job always runs for a compose file cigen can't find or place (`-f` from a variable, `--project-directory`, one of
   those variables set anywhere but a literal in `env:`, such as an earlier step's `$GITHUB_ENV` write or an env file),
-  `include`, `extends`, a remote build context, a variable in a path, and `docker cp -` with input from anything but a
+  `include`, `extends`, a remote build context, a variable in a path or in a volume's driver or options, an executor
+  cigen can't find (an orb's) for those variables, and `docker cp -` with input from anything but a
   file.
 
 - **Actions from the repository.** A local action, `uses: ./path` (from the workspace) or `uses: $/path` (the workflow's

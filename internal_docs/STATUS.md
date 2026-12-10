@@ -536,12 +536,13 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
   whole; the
   compose file found from each folder the step may be in, only none found anywhere refused; `COMPOSE_FILE`,
   `COMPOSE_ENV_FILES` and `COMPOSE_PATH_SEPARATOR` read from a literal in the step's `env:` (or `environment:`) or the
-  job's environment, every source its providers merge into it, CircleCI's `circleci: { environment }` included
-  (`steps/job_env.rs`, which the checks of what any `env:` sets read too; `compose/env.rs`). An `-f` cigen can't place,
+  job's environment, every source its providers merge into it, CircleCI's `circleci: { environment }`, its first docker
+  image's and its executor's included (an executor cigen can't find, such as an orb's, may set any of them; a `<< >>`
+  parameter is no literal) (`steps/job_env.rs`, which the checks of what any `env:` sets read too; `compose/env.rs`). An `-f` cigen can't place,
   `--project-directory`, one of those variables anywhere else (a run text naming it, as a `$GITHUB_ENV` write would,
   an env file setting it, a value with a variable, providers that disagree, an environment an unread step may have
-  set), `include`, `extends`, a remote context or a variable
-  in a path makes the job unhashable: `steps/docker/compose.rs`, #632), and for the other routes into a container
+  set), `include`, `extends`, a remote context, a variable
+  in a path or in a volume's driver, `type` or `o` makes the job unhashable: `steps/docker/compose.rs`, #632), and for the other routes into a container
   (`steps/docker/routes.rs`, #636): a job's GitHub `container:` and `services:` and the top-level services it names
   (`volumes`, and `-v`, `--volume` or `--mount` in `options`), a `docker://` action's `args` and `entrypoint` naming
   `/github/workspace`, `docker cp` of a project path (or of the file `docker cp -`'s input is redirected from) into a
@@ -1973,7 +1974,8 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
   `.env`, `--env-file` or a `$GITHUB_ENV` write (unhashable), `.env` and `--env-file` edits, a local bind volume,
   compose in `sh -c` and `$( )`, `nerdctl compose`, `watch`, `up --build` and `build`, a Windows drive and a project in
   a subfolder (#650's review); `COMPOSE_ENV_FILES`, a CircleCI job's `environment`, `rbind` volumes, `-H=` and an
-  unknown global option before compose (its second round).
+  unknown global option before compose (its second round); a CircleCI image's and executor's `environment` and a
+  variable in a volume's driver or options (its third). `tests/compose_env.rs` holds the environment cases.
 - `tests/working_directory_inputs.rs`: editing a script a step runs from its `working-directory` (with `..` too, and
   written from `${{ github.workspace }}` or `$GITHUB_WORKSPACE`), a job's, workflow's or the top-level
   `defaults.run.working-directory`, or after a `cd` (several in a row, on one line or several, with a flag) makes the

@@ -5,7 +5,7 @@
   them: bind mounts, local bind volumes, build contexts and Dockerfiles, `env_file`s, `configs` and `secrets` files,
   `run`'s own `-v`, and the `.env` and `--env-file` files that fill its variables. Editing one used to skip the job
   (#632). Compose builds are read too, where they used to make the job always run. `COMPOSE_FILE` and
-  `COMPOSE_ENV_FILES` are read from a literal in `env:` (a CircleCI job's `environment` too); set anywhere else, and with a compose file cigen can't find or place, `include`, `extends` or a
+  `COMPOSE_ENV_FILES` are read from a literal in `env:` (a CircleCI job's `environment`, its first docker image's and its executor's too); set anywhere else, and with a compose file cigen can't find or place, `include`, `extends` or a
   remote build context, the job always runs.
 - A job's GitHub `container:` and `services:` volumes and `-v` options, a top-level service's, a `docker://` action's
   `args` naming `/github/workspace`, `docker cp` into a container, `nerdctl run`, `create` and `cp`, and a `docker run`

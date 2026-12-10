@@ -11,7 +11,7 @@
 //! above makes the job always run.
 
 use super::super::super::Walk;
-use super::super::super::job_env::Layer;
+use super::super::super::job_env::Group;
 use crate::inputs::paths::resolve_each;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -44,10 +44,11 @@ pub(in crate::inputs::steps) struct ComposeEnv(BTreeMap<&'static str, Variable>)
 /// The step's own values, to restore after it.
 pub(in crate::inputs::steps) type StepValues = Vec<(&'static str, Option<Option<String>>)>;
 
-/// `value` when cigen can read it as written: no variable, expression or substitution.
+/// `value` when cigen can read it as written: no variable, expression, substitution or CircleCI
+/// parameter (`<< parameters.file >>`).
 fn literal(value: Option<&str>) -> Option<String> {
     value
-        .filter(|value| !value.is_empty() && !value.contains(['$', '`']))
+        .filter(|value| !value.is_empty() && !value.contains(['$', '`']) && !value.contains("<<"))
         .map(str::to_string)
 }
 
@@ -69,13 +70,28 @@ fn names_variable(value: &serde_json::Value, variable: &str) -> bool {
     }
 }
 
-/// The value the job's environment gives `variable`: each provider's most specific source that
-/// sets it. Providers that disagree give a value cigen can't know.
-fn job_value(providers: &[Vec<Layer>], variable: &str) -> Option<Option<String>> {
+/// The value the job's environment gives `variable` for one provider: the most specific group
+/// that sets it, where its sources must agree. An unseen group may set it.
+fn provider_value(groups: &[Group], variable: &str) -> Option<Option<String>> {
+    for group in groups {
+        let values: BTreeSet<Option<String>> = (group.layers.iter())
+            .filter_map(|layer| Some(literal(layer.get(variable)?.as_deref())))
+            .collect();
+        match values.len() {
+            0 if group.unseen => return Some(None),
+            0 => {}
+            1 => return values.into_iter().next(),
+            _ => return Some(None),
+        }
+    }
+    None
+}
+
+/// The value the job's environment gives `variable`. Providers that disagree give a value cigen
+/// can't know.
+fn job_value(providers: &[Vec<Group>], variable: &str) -> Option<Option<String>> {
     let values: BTreeSet<Option<Option<String>>> = (providers.iter())
-        .map(|layers| {
-            (layers.iter()).find_map(|layer| Some(literal(layer.get(variable)?.as_deref())))
-        })
+        .map(|groups| provider_value(groups, variable))
         .collect();
     match values.len() {
         1 => values.into_iter().next().flatten(),
@@ -96,7 +112,7 @@ impl Walk<'_> {
     /// provider (`providers`) and every step in `calls`.
     pub(in crate::inputs::steps) fn compose_env(
         &mut self,
-        providers: &[Vec<Layer>],
+        providers: &[Vec<Group>],
         calls: &[serde_json::Value],
     ) {
         self.compose = ComposeEnv(

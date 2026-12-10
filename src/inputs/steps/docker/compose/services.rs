@@ -175,6 +175,16 @@ fn local_binds(volumes: Option<&Value>, found: &mut Vec<String>) -> Result<(), W
         };
         // The local driver mounts `device` with `type` and `o`: `type: none` binds it, whatever
         // `o` says (`bind`, `rbind`, `ro,rbind`). Another driver reads its options itself.
+        // A variable in any of them may make it a bind, or not.
+        let fields = [volume.get("driver"), options.get("type"), options.get("o")];
+        let variable = (fields.iter().flatten())
+            .find_map(|field| field.as_str().filter(|text| text.contains('$')));
+        if let Some(text) = variable {
+            return Err(format!(
+                "volume `{}` has `{text}`, a variable cigen can't read, in its driver or options",
+                name.as_str().unwrap_or_default()
+            ));
+        }
         let local =
             (volume.get("driver").and_then(Value::as_str)).is_none_or(|driver| driver == "local");
         let none = options.get("type").and_then(Value::as_str) == Some("none");
