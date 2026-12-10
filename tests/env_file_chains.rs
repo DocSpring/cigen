@@ -226,6 +226,24 @@ fn a_move_to_a_computed_directory_may_write_one() {
             ("tools/a.sh", "true\n"),
         ),
         (
+            "a computed --chdir for a program off the list",
+            "sh tools/a.sh",
+            (
+                "tools/a.sh",
+                "start-stop-daemon --start --chdir \"$D\" --startas /bin/sh -- ../tools/b.sh\n",
+            ),
+        ),
+        (
+            "$INIT_CWD in a shell script",
+            "sh tools/a.sh",
+            ("tools/a.sh", "cd \"$INIT_CWD/sub\" && sh ../tools/b.sh\n"),
+        ),
+        (
+            "cd to a home directory",
+            "sh tools/a.sh",
+            ("tools/a.sh", "cd ~/work/sub && sh ../tools/b.sh\n"),
+        ),
+        (
             "cd in a loop",
             "sh tools/a.sh",
             (

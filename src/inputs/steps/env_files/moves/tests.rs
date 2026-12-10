@@ -1,7 +1,7 @@
 use super::moves;
 
 fn found(text: &str) -> Vec<String> {
-    moves(text).unwrap_or_else(|| panic!("a computed move in {text}"))
+    moves(text, false).unwrap_or_else(|| panic!("a computed move in {text}"))
 }
 
 #[test]
@@ -47,7 +47,7 @@ fn a_literal_option_moves_for_any_program() {
 }
 
 #[test]
-fn a_computed_option_refuses_only_for_a_program_that_moves_by_it() {
+fn a_computed_option_refuses_but_for_a_known_non_mover() {
     assert!(found("tar -xzf a.tgz -C $(TMP)").is_empty());
     assert!(found("$(PROMU) build --prefix $(PREFIX)").is_empty());
     for text in [
@@ -56,16 +56,19 @@ fn a_computed_option_refuses_only_for_a_program_that_moves_by_it() {
         "env --chdir=$D sh b.sh",
         "sudo -D \"$D\" sh b.sh",
     ] {
-        assert_eq!(moves(text), None, "{text}");
+        assert_eq!(moves(text, false), None, "{text}");
     }
 }
 
 #[test]
 fn where_the_command_runs_is_here() {
-    assert_eq!(found("\"lint\": \"cd $INIT_CWD && eslint\""), ["."]);
+    assert_eq!(
+        moves("\"lint\": \"cd $INIT_CWD && eslint\"", true),
+        Some(vec![".".to_string()])
+    );
     assert_eq!(found("cd \"$PWD/sub\""), ["./sub"]);
     assert_eq!(found("cd ${PWD}/a; cd $(CURDIR)/b"), ["./a", "./b"]);
-    assert_eq!(moves("cd \"$PWD_OLD/sub\""), None);
+    assert_eq!(moves("cd \"$PWD_OLD/sub\"", false), None);
 }
 
 /// Every variable is computed, however the text assigns it: its value may come from the job's
@@ -85,6 +88,31 @@ fn a_computed_move_is_none() {
         "pushd \"$DIR\"",
         "cd -P \"$D\"",
     ] {
-        assert_eq!(moves(text), None, "{text}");
+        assert_eq!(moves(text, false), None, "{text}");
+    }
+}
+
+/// #556 round 7: a computed option value refuses for any program but a known non-mover, and
+/// `$PWD` and `$INIT_CWD` are trusted only where they hold where the command runs.
+#[test]
+fn a_computed_value_refuses_off_the_list_and_here_only_in_context() {
+    for text in [
+        "start-stop-daemon --start --chdir \"$D\" --startas /bin/sh -- ../tools/b.sh",
+        "\"lint\": \"cd $INIT_CWD/sub && make s\"",
+        "PWD=other; cd \"$PWD\"",
+        "export INIT_CWD=other\ncd $INIT_CWD",
+        "cd ~/work/r/r/sub && make s",
+        "cd ~",
+        "$(MAKE) -C $(SUB) s",
+    ] {
+        assert_eq!(moves(text, false), None, "{text}");
+    }
+    assert_eq!(moves("export INIT_CWD=other\ncd $INIT_CWD", true), None);
+    for text in [
+        "tar -xzf a.tgz -C \"$T\"",
+        "$(PROMU) build --prefix $(PREFIX)",
+        "cmake --install . --prefix \"$P\"",
+    ] {
+        assert_eq!(moves(text, false), Some(Vec::new()), "{text}");
     }
 }

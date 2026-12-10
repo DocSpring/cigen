@@ -144,6 +144,10 @@ impl<'r> Scan<'r> {
             };
             let dir = relative.rsplit_once('/').map_or("", |(dir, _)| dir);
             let not_utf8 = std::str::from_utf8(&bytes).is_err();
+            // A binary file's bytes hold no move a shell or runner reads, only runs that look
+            // like one (`-C…$` in a compressed file, #556 round 7).
+            let binary = not_utf8 || bytes.contains(&0);
+            let npm = relative == "package.json" || relative.ends_with("/package.json");
             let views = views(&bytes);
             let refused = Facts {
                 not_utf8,
@@ -162,7 +166,10 @@ impl<'r> Scan<'r> {
                 };
                 next.extend(files);
                 // A move to a computed directory: where its files lead isn't known.
-                let Some(moved) = self.moves(dir, text) else {
+                if binary {
+                    continue;
+                }
+                let Some(moved) = self.moves(dir, text, npm) else {
                     return refused;
                 };
                 dirs.extend(moved);
@@ -190,7 +197,7 @@ impl<'r> Scan<'r> {
     /// script by a path built from a value cigen can't see (`. "$D/setup.sh"`).
     pub fn text(&mut self, dir: &str, text: &str, nested: bool) -> bool {
         let text = &own_dirs_replaced(dir, text);
-        let Some(moves) = self.moves(dir, text) else {
+        let Some(moves) = self.moves(dir, text, false) else {
             return true;
         };
         self.moved.extend(moves);

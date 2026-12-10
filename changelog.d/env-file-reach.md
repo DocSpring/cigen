@@ -16,7 +16,8 @@
   `make` in `a.sh` reads `sub/Makefile` (#529). So are those of every file reached after a nested file moves
   (`cd sub; sh ../tools/b.sh` in a script, a `Makefile` recipe or a `package.json` script, `make -C sub`,
   `npm --prefix sub`, `uv --directory sub`, `env --chdir sub`), all the way down, and a move to a directory with a
-  variable or a command substitution in it (`cd "$D"`, `make -C $(SUBDIR)`) makes the job always run.
+  variable, a command substitution or a home directory's `~` in it (`cd "$D"`, `make -C $(SUBDIR)`, `cd ~/src`) makes
+  the job always run.
 - A file inside a submodule that a step or a nested script runs, named directly or through a tracked link, makes the
   job always run (#529): cigen doesn't read inside a submodule.
 - `PERLLIB`, perl's older name for `PERL5LIB`, is read as a library path, and `PERL_USE_UNSAFE_INC`, which puts `.` in

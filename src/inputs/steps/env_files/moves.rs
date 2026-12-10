@@ -6,12 +6,18 @@
 //! directories it resolves from (`scan.rs`), all the way down the chain. A literal option value
 //! counts for any program: one that doesn't move by it only adds a directory to search.
 //!
-//! A target with anything computed (a variable, a command substitution, a backquote) counts as
-//! a write, since cigen can't know where it leads: the value a variable holds may come from the
-//! job's environment, a sourced file, `read`, a loop or make's command line. `$PWD`, npm's
-//! `$INIT_CWD` and make's `$(CURDIR)` are where the command runs. A computed option value
-//! counts as a write only for a program known to move by it (`make -C "$D"`), never for one
-//! that doesn't (`tar -C $(TMP)`).
+//! A target with anything computed (a variable, a command substitution, a backquote, a home
+//! directory's `~`) counts as a write, since cigen can't know where it leads: the value a
+//! variable holds may come from the job's environment, a sourced file, `read`, a loop or make's
+//! command line. `$PWD` and make's `$(CURDIR)` are where the command runs, and so is npm's
+//! `$INIT_CWD` in a `package.json` script, unless the text assigns one of them. A computed
+//! option value counts as a write for any program but one known to take the option for
+//! something else (`tar -C $(TMP)`, `cmake --prefix "$P"`). A literal absolute move (`cd
+//! /home/runner/work/r/r/sub`) isn't followed: it leads outside the project's paths as cigen
+//! reads them.
+
+use once_cell::sync::Lazy;
+use regex::Regex;
 
 /// Words after which the next word is a directory to run in.
 const MOVES: &[&str] = &["cd", "pushd"];
@@ -27,47 +33,82 @@ const OPTIONS: &[&str] = &[
     "--cd",
 ];
 
-/// Programs known to move by those options (and sudo by `-D`): a computed value refuses only
-/// in one of their commands.
+/// Programs known to move by those options (and sudo by `-D`): a computed value refuses in one
+/// of their commands, whatever else the command holds.
 const MOVERS: &[&str] = &[
     "make", "gmake", "git", "npm", "npx", "pnpm", "pnpx", "yarn", "bun", "bunx", "corepack", "env",
     "just", "task", "uv", "uvx", "mise", "poetry", "deno", "sudo",
 ];
 
+/// Programs known to take those options for something other than where they run (an archive's
+/// or a copy's destination, an install prefix): a computed value in their commands doesn't
+/// refuse. Any other program's does (#556 round 7: `start-stop-daemon --chdir "$D"`).
+const NOT_MOVERS: &[&str] = &[
+    "tar",
+    "gtar",
+    "bsdtar",
+    "unzip",
+    "zip",
+    "cp",
+    "mv",
+    "rsync",
+    "scp",
+    "install",
+    "ln",
+    "pip",
+    "pip3",
+    "cmake",
+    "configure",
+    "promu",
+    "gem",
+];
+
+/// A text that assigns one of the names [`HERE`] reads makes it a variable like any other.
+static ASSIGNS_HERE: Lazy<Regex> = Lazy::new(|| {
+    Regex::new(r"(?:^|[^A-Za-z0-9_])(?:PWD|INIT_CWD|CURDIR)\s*(?:::=|:=|\?=|\+=|=)")
+        .expect("a valid regex")
+});
+
 /// Characters around a word that aren't part of it: quotes, brackets, a JSON string's comma.
 const AROUND: &[char] = &['"', '\'', '(', ')', '[', ']', '{', '}', ','];
 
-/// Where the command runs, in each spelling: the shell's and npm's variables, and make's.
-const HERE: &[&str] = &[
-    "${PWD}",
-    "$PWD",
-    "${INIT_CWD}",
-    "$INIT_CWD",
-    "$(CURDIR)",
-    "${CURDIR}",
-    "$(PWD)",
-];
+/// Where the command runs, in each spelling: the shell's and make's variables.
+const HERE: &[&str] = &["${PWD}", "$PWD", "$(CURDIR)", "${CURDIR}", "$(PWD)"];
+
+/// npm's: where `npm run` started, set only for a `package.json` script.
+const NPM_HERE: &[&str] = &["${INIT_CWD}", "$INIT_CWD"];
 
 /// The directories `text` names to move into, as written (`sub`, `../pkg`). `None` when one is
-/// computed (`cd "$D"`, `cd "$(git rev-parse --show-toplevel)"`, `` cd `pwd` ``, `make -C $(D)`).
-pub(super) fn moves(text: &str) -> Option<Vec<String>> {
+/// computed (`cd "$D"`, `cd "$(git rev-parse --show-toplevel)"`, `` cd `pwd` ``, `make -C $(D)`,
+/// `cd ~/sub`). `npm`: the text is a `package.json`'s, where `$INIT_CWD` is set.
+pub(super) fn moves(text: &str, npm: bool) -> Option<Vec<String>> {
+    let mut here: Vec<&str> = HERE.to_vec();
+    if npm {
+        here.extend(NPM_HERE);
+    }
+    if ASSIGNS_HERE.is_match(text) {
+        here.clear();
+    }
     let bare = |word: &str| word.trim_matches(AROUND).to_string();
     let mut found = Vec::new();
     for command in text.split(|c: char| ";&|\n\0\u{feff}\u{fffd}".contains(c)) {
         let words: Vec<&str> = (command.split_whitespace())
             .filter(|word| !word.is_empty())
             .collect();
+        // A program by path or by a make variable named after it (`$(PROMU)`, `$(MAKE)`).
         let program = |word: &&str| {
-            bare(word)
-                .rsplit('/')
-                .next()
-                .unwrap_or_default()
-                .to_string()
+            let word = bare(word);
+            let word = word.rsplit('/').next().unwrap_or_default();
+            word.trim_start_matches(['$', '(', '{']).to_lowercase()
         };
         let mover = words
             .iter()
             .any(|word| MOVERS.contains(&program(word).as_str()));
         let sudo = words.iter().any(|word| program(word) == "sudo");
+        let not_mover = words
+            .iter()
+            .any(|word| NOT_MOVERS.contains(&program(word).as_str()));
+        let mover = mover || !not_mover;
         for (at, word) in words.iter().enumerate() {
             let word = bare(word);
             let next = || words.get(at + 1).map(|next| next.to_string());
@@ -94,7 +135,7 @@ pub(super) fn moves(text: &str) -> Option<Vec<String>> {
             let Some(value) = value else {
                 continue;
             };
-            match target(&value) {
+            match target(&value, &here) {
                 Some(value) if !value.is_empty() && !value.starts_with('-') => found.push(value),
                 Some(_) => {}
                 None if refuses => return None,
@@ -108,9 +149,13 @@ pub(super) fn moves(text: &str) -> Option<Vec<String>> {
 /// The directory `value` names, its quotes and escapes taken out (`"su"b` is `sub`), and
 /// where the command runs put in for `$PWD` and its kind. `None` when anything else in it is
 /// computed.
-fn target(value: &str) -> Option<String> {
+fn target(value: &str, heres: &[&str]) -> Option<String> {
     let mut value = value.trim_matches(AROUND).to_string();
-    for here in HERE {
+    // A home directory (`~/sub`, `~user`): outside the project, where its files lead isn't known.
+    if value.starts_with('~') {
+        return None;
+    }
+    for here in heres {
         // Only the whole name: `$PWD_OLD` is another variable.
         while let Some(at) = value.find(here) {
             let after = value[at + here.len()..].chars().next();
