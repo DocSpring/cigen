@@ -22,10 +22,12 @@ mod declared;
 mod derive;
 mod floating_pins;
 mod job_json;
+mod loaded;
 mod needed;
 mod tolerating;
 
 use job_json::hashed_json;
+use loaded::hashed_files;
 
 /// The format of every hash cigen computes: bumped when a file's digest changes meaning, so a
 /// pass recorded under one format is never found under another. 2: files hash by git object ID
@@ -58,6 +60,8 @@ pub(super) struct JobHasher<'a, 'f> {
     generated_needs: Option<BTreeMap<String, std::collections::BTreeSet<String>>>,
     /// What each Rust source compiles in, read once per run (`compiled_in`)
     scans: compiled_in::Scans,
+    /// What each Ruby or shell file loads, read once per run (`loaded`)
+    loads: loaded::Scans,
 }
 
 impl<'a, 'f> JobHasher<'a, 'f> {
@@ -76,6 +80,7 @@ impl<'a, 'f> JobHasher<'a, 'f> {
             used_once: Default::default(),
             generated_needs: None,
             scans: Default::default(),
+            loads: Default::default(),
         }
     }
 
@@ -216,6 +221,16 @@ impl<'a, 'f> JobHasher<'a, 'f> {
         let compiled = compiled?;
         unreadable.extend(more);
         unreadable.extend(compiled.outside);
+        // What its Ruby and shell files load from beyond those files (#631).
+        let hashed = hashed_files(
+            &declared,
+            &derived_patterns,
+            &derived.files,
+            &compiled.files,
+        );
+        let (loaded, more) = self.tolerating(|this| this.loaded(&hashed, &mut hasher));
+        let loaded = loaded?;
+        unreadable.extend(more);
         let unreadable: Vec<FloatingPin> = unreadable
             .into_iter()
             .map(FloatingPin::unhashable)
@@ -257,6 +272,7 @@ impl<'a, 'f> JobHasher<'a, 'f> {
                 config: derived.config.into_iter().map(|(label, _)| label).collect(),
                 files: (derived.files.into_iter().map(DerivedFile::new))
                     .chain(compiled.files)
+                    .chain(loaded)
                     .collect(),
                 patterns: derived_patterns,
                 toolchains: derived.narrowing.reported(),

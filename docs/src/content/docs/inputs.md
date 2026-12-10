@@ -434,6 +434,26 @@ On top of the job's `inputs`, a job's hash covers:
   - files a `build.rs` reads (`std::fs::read`, a `cargo:rerun-if-changed` path), and a module outside the inputs
     named by `#[path]`.
 
+- **Files Ruby and shell scripts load** (unreleased, on main). A Ruby or shell file the job hashes (one a step runs, or
+  one in its inputs) may load others: `require_relative "lib/format"`, `. "$(dirname "$0")/common.sh"`. cigen reads
+  each such file and adds the files it loads that the job doesn't hash already, and reads those in turn, so an edit to
+  a helper reruns every job whose scripts load it, however deep. A file is read when its name ends in `.rb`, `.rake`,
+  `.sh` or `.bash`, or when it has no extension and a `#!` line naming `ruby`, `sh`, `bash`, `dash`, `zsh` or `ksh`.
+  `cigen explain` names each one as "loaded by" the file that loads it.
+
+  In Ruby, cigen reads `require_relative` with a literal path (from the file's directory, adding `.rb`), `load` with a
+  literal path (from the project root and from the file's directory), and `require`, `require_relative` or `load` of
+  `File.expand_path("…", __dir__)` (or `__FILE__`, or `File.dirname(__FILE__)`). In shell, it reads `.` and `source`
+  where a command starts, with a literal path (from the project root and from the script's directory) or one that
+  starts with the script's directory: `$(dirname "$0")`, `${0%/*}`, the `BASH_SOURCE` forms of those, either one in
+  `$(cd … && pwd)` or `$(realpath …)`, and a variable the script assigned one of those (`ROOT="$(cd "$(dirname
+"$0")/.." && pwd)"`, then `. "$ROOT/lib/env.sh"`). In a file another script sources, `$0` is still that script, so
+  both directories count. Wherever a load could find its file in more than one place, every place that has it counts.
+
+  A load cigen can't resolve adds nothing, as before: list its file in the job's `inputs`. That covers a plain
+  `require` (it goes through the load path and gems), a path built at run time (`"#{dir}/x"`, `File.join`, a variable
+  cigen didn't see assigned), a glob, and a path outside the project (`$HOME/.cargo/env`, `/etc/os-release`).
+
 - **Toolchain pins** in the project root: `rust-toolchain.toml`, `rust-toolchain`, `.ruby-version`, `.node-version`,
   `.nvmrc`, `.python-version`, `.go-version`, `.java-version`, `.terraform-version`, `.tool-versions`, `mise.toml`,
   `.mise.toml`, and `package.json`'s `packageManager`.
@@ -458,7 +478,7 @@ something it can't follow, but no reader of shell finds every route to a file. T
 contract. If a job depends on a file that no step names (one a script reads, a config file a tool finds by itself, a
 file an inline `python -c` or `awk` program opens), list it.
 
-- Files that a named script mentions aren't followed.
+- Files that a named script reads aren't followed, apart from the Ruby and shell loads above.
 - A program written in a step's arguments is read only to tell what it may do: the files it opens
   aren't inputs unless you declare them. A `sed` script of filter commands, an `awk` program with no `system`, pipe or
   `@`, and a `python -c`, `ruby -e` or `node -p`/`-e` that only prints literals and names, with no option after the

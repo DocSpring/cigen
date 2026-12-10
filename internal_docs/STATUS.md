@@ -530,6 +530,12 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
   outside the project makes the hash a value used once; a macro in a comment or a string literal
   (`compiled_in/code.rs`, so a test holding source text adds nothing), another macro's argument (`OUT_DIR`) and an
   untracked target add nothing (`tests/rust_compiled_in.rs`).
+  Files Ruby and shell scripts load (#631, `inputs/loaded.rs`, `hashing/hasher/loaded.rs`): after compiled-in files,
+  each hashed `.rb`, `.rake`, `.sh` or `.bash` file, or one with a ruby or shell `#!` line, is read for
+  `require_relative`, `load` and `File.expand_path(…, __dir__)` loads, and for `.` and `source` of a literal path or one
+  from the script's directory (`$(dirname "$0")`, `${0%/*}`, `BASH_SOURCE`, `cd … && pwd`, `realpath`, or a variable
+  assigned one of those). Every place the file may be counts; a computed path, a gem or a path outside the project
+  adds nothing. Followed recursively, `$0` held as the entry script's directory (`tests/script_loads.rs`).
   A job with `toolchains: [..]` hashes only the root pins and lockfiles of its toolchain families
   (`src/inputs/families.rs`, `src/inputs/narrow.rs`): the listed ones, its modules', and every family whose command
   stands as a word in its steps, the scripts and local actions they name and the root `package.json` scripts it runs

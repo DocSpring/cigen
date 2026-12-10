@@ -18,7 +18,8 @@
 //!   variable, an expression, a glob, a path outside the project) always runs
 //!   (`crate::skip_flow`). A local action (`uses: ./path` or `$/path`) brings every file in its
 //!   directory and what its `action.yml` names, and a `uses:` cigen can't place makes the job
-//!   always run (see `named`). Files other files mention are not followed.
+//!   always run (see `named`). Files other files mention are not followed, except what Rust sources
+//!   compile in (`compiled_in`) and what Ruby and shell files load (`loaded`).
 //! - **Toolchain pins and lockfiles** in the project root (`rust-toolchain.toml`, `.ruby-version`,
 //!   `Cargo.lock`, `pnpm-lock.yaml`, and so on), `package.json`'s `packageManager`, and every
 //!   tracked `package.json` (its scripts are what `npm run` runs), for every job: cigen can't
@@ -31,6 +32,7 @@ mod commands;
 pub mod compiled_in;
 pub mod families;
 mod images;
+pub mod loaded;
 mod named;
 pub mod narrow;
 mod packages;
