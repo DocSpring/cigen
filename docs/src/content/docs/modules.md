@@ -386,7 +386,8 @@ providers start each server with the settings as its `command`, so InnoDB's doub
 root password works (unreleased, on main). In 0.4.0, on GitHub, the health check changed the settings at run time once
 the server was ready, which left doublewrite on and made a random or hashed root password an error. A job
 that tests crash recovery, or a non-official `image` whose entrypoint doesn't pass flags to the server, wants
-`durable: true`.
+`durable: true`. Released actionlint doesn't know a service container's `command` yet, so it reports one error per
+service: [linting the generated workflows](/docs/providers/#linting-the-generated-workflows) says how to ignore it.
 
 A service given as a mapping also takes `port: default`, which puts it at its own port on a GitHub
 runner (`6379:6379`) where Docker would pick a free one, and `variables: false`, which sets none of that service's

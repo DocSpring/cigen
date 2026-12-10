@@ -71,7 +71,7 @@ jobs:
 2. With the cache, a step that points `GOMODCACHE` and `GOCACHE` at a folder in the runner's temporary directory, and
    `actions/cache/restore` of it, keyed by the OS, the architecture, the Go that runs and the `go.sum` files (`path`'s,
    and in workspace mode `go.work.sum` and each workspace module's), falling back to the newest cache for the same Go.
-3. Without `test_cache`, `GOFLAGS= GOWORK=off go clean -testcache`, so no earlier `go test` result is replayed, from
+3. Without `test_cache`, `GOFLAGS='' GOWORK=off go clean -testcache`, so no earlier `go test` result is replayed, from
    the restored cache or, with `cache: false`, Go's default one.
 4. With `install`, `go mod download`, after `cd <path> &&` when `path` isn't `.`.
 5. With the cache, after the job's own steps, `actions/cache/save`, when the restore missed and the steps passed, and
