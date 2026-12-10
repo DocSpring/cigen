@@ -17,7 +17,9 @@ mod image;
 mod inputs;
 pub(in crate::modules) mod manager;
 mod manifest;
+mod tool_versions;
 mod version;
+mod yarn1;
 
 use manager::{Manager, PackageManager};
 
@@ -32,18 +34,18 @@ pub const SPEC: ModuleSpec = ModuleSpec {
     parameters: &[
         Parameter {
             name: "version",
-            default: "what `.nvmrc` or `.node-version` in `path` or the root says, else `package.json`'s `engines.node`, else an error",
-            meaning: "a Node version, or `preinstalled` for the Node the image or runner already has",
+            default: "what `.nvmrc`, `.node-version` or a `nodejs` line in `.tool-versions` in `path` or the root says, else `package.json`'s `engines.node`, else an error",
+            meaning: "a Node version, or `preinstalled` for the Node the image or runner already has; version files beside it must name the same version",
         },
         Parameter {
             name: "package_manager",
-            default: "`package.json`'s `packageManager`, else the one lockfile present, else an error",
+            default: "`package.json`'s `packageManager`, else the one lockfile present, else an error; Yarn 1 without `packageManager` takes its version from a `yarn` line in `.tool-versions`",
             meaning: "`npm`, `pnpm` or `yarn`",
         },
         Parameter {
             name: "install",
             default: "`true`",
-            meaning: "run a frozen install (`npm ci`, `pnpm install --frozen-lockfile`, `yarn install --immutable`)",
+            meaning: "run a frozen install (`npm ci`, `pnpm install --frozen-lockfile`, `yarn install --frozen-lockfile` for Yarn 1, `yarn install --immutable`)",
         },
         Parameter {
             name: "cache",
@@ -180,6 +182,7 @@ impl Module for Node {
                 file,
                 version,
                 also,
+                ..
             } => {
                 let mut resolved = serde_json::json!({ "file": file, "version": version });
                 if !also.is_empty() {
@@ -187,13 +190,18 @@ impl Module for Node {
                 }
                 resolved
             }
-            Version::Given(version) => serde_json::json!({ "given": version }),
+            Version::Given { version, files } if files.is_empty() => {
+                serde_json::json!({ "given": version })
+            }
+            Version::Given { version, files } => {
+                serde_json::json!({ "given": version, "files": files })
+            }
             Version::Engines { file, range } => {
                 serde_json::json!({ "engines": range, "file": file })
             }
             Version::Preinstalled => serde_json::json!("preinstalled"),
         };
-        serde_json::json!({
+        let mut resolved = serde_json::json!({
             "path": self.path,
             "version": version,
             "package_manager": self.manager.manager.name(),
@@ -203,7 +211,11 @@ impl Module for Node {
             "save_branch": self.save_branch.resolved(),
             "lockfile": self.lockfile,
             "custom_inputs": self.custom_inputs,
-        })
+        });
+        if let Some(file) = &self.manager.pinned_by {
+            resolved["package_manager_file"] = serde_json::json!(file);
+        }
+        resolved
     }
 
     fn inputs(&self) -> Vec<String> {
@@ -212,6 +224,10 @@ impl Module for Node {
             inputs.push(file.clone());
             inputs.extend(also.iter().cloned());
         }
+        if let Version::Given { files, .. } = &self.version {
+            inputs.extend(files.iter().cloned());
+        }
+        inputs.extend(self.manager.pinned_by.iter().cloned());
         inputs.sort();
         inputs.dedup();
         inputs

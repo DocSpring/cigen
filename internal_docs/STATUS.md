@@ -807,8 +807,15 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
   Modules:
   - `node`: installs Node from `.nvmrc` or `.node-version` (both, when they name the same version, a leading `v`
     aside: setup-node reads `.nvmrc` and both are hashed, `Version::File::also`; two that disagree fail naming the
-    file to change, #368, `tests/node_version_files.rs`) (or `version:`, or the image's with `preinstalled`) and the
-    package manager `packageManager` pins (npm, pnpm through `pnpm/action-setup`, Yarn through Corepack), runs a frozen
+    file to change, #368, `tests/node_version_files.rs`), or a `nodejs` line in `.tool-versions` under the same rule
+    (`node/tool_versions.rs`; only a file with that line pins Node or becomes an input; a line setup-node can't read,
+    with a comment or a second version, passes the version itself; #594, `tests/node_tool_versions.rs`) (or
+    `version:`, which version files beside it must match after the same `v`-only normalisation, all hashed through
+    `Version::Given::files`, a mismatch naming each; or the image's with `preinstalled`) and
+    the package manager `packageManager` pins (npm, pnpm through
+    `pnpm/action-setup`, Yarn through Corepack), or Yarn 1 without `packageManager`: a `# yarn lockfile v1` header
+    and an exact `yarn 1.x.y` line in `.tool-versions`, installed with `corepack install --global` and hashed through
+    that file (`node/yarn1.rs`; unpinned, it refuses), runs a frozen
     install and caches downloads (`restore_cache`/`save_cache` on CircleCI). On GitHub setup-node's own cache is off
     (`package-manager-cache: false`, since it saves on every ref) and `node/cache.rs` asks the package manager for
     its cache folder as setup-node does, restores it with `actions/cache/restore` keyed as setup-node keyed it (OS,

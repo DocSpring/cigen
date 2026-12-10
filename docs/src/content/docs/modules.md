@@ -212,10 +212,17 @@ architecture, the toolchain and `Cargo.lock`. Its full reference is
 ## The `node` module
 
 Installs Node and the package manager your project pins (npm, pnpm or Yarn), runs a frozen install, and caches the
-package manager's downloads. Node's version comes from `.nvmrc` or `.node-version`, else `engines.node` in
-`package.json`, and pnpm's or Yarn's from `packageManager` in `package.json`. A project may keep both version files
-when they name the same Node (from 0.3.0); both are hashed, and two that disagree are an error naming the
-file to change:
+package manager's downloads. Node's version comes from `.nvmrc`, `.node-version` or a `nodejs` line in
+`.tool-versions` (unreleased, on main), else `engines.node` in `package.json`, and pnpm's or Yarn's from
+`packageManager` in `package.json`. Version files may sit side by side when they name the same Node (from 0.3.0); all
+are hashed, and two that disagree are an error naming the files. A `version:` parameter beside them must name the
+same version, a leading `v` aside (unreleased, on main).
+The previous release refuses any version file beside `version:`.
+A Yarn 1 project without `packageManager` (a
+`# yarn lockfile v1` header in `yarn.lock`) may pin Yarn with an exact `yarn 1.x.y` line in `.tool-versions`
+instead (unreleased, on main): the module installs that release through Corepack and runs
+`yarn install --frozen-lockfile`. With neither pin, it refuses, since the runner's own Yarn could change without the
+hash moving:
 
 ```json title="package.json"
 {

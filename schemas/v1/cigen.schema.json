@@ -790,10 +790,10 @@
                   "description": "cache the package manager's downloads (default: `true`)"
                 },
                 "install": {
-                  "description": "run a frozen install (`npm ci`, `pnpm install --frozen-lockfile`, `yarn install --immutable`) (default: `true`)"
+                  "description": "run a frozen install (`npm ci`, `pnpm install --frozen-lockfile`, `yarn install --frozen-lockfile` for Yarn 1, `yarn install --immutable`) (default: `true`)"
                 },
                 "package_manager": {
-                  "description": "`npm`, `pnpm` or `yarn` (default: `package.json`'s `packageManager`, else the one lockfile present, else an error)"
+                  "description": "`npm`, `pnpm` or `yarn` (default: `package.json`'s `packageManager`, else the one lockfile present, else an error; Yarn 1 without `packageManager` takes its version from a `yarn` line in `.tool-versions`)"
                 },
                 "path": {
                   "description": "the directory holding `package.json` and the lockfile (default: `.`)"
@@ -802,7 +802,7 @@
                   "description": "GitHub: the only branch that saves the download cache; other branches restore it. `\"*\"`: every branch saves (GitHub only) (default: the repository's default branch)"
                 },
                 "version": {
-                  "description": "a Node version, or `preinstalled` for the Node the image or runner already has (default: what `.nvmrc` or `.node-version` in `path` or the root says, else `package.json`'s `engines.node`, else an error)"
+                  "description": "a Node version, or `preinstalled` for the Node the image or runner already has; version files beside it must name the same version (default: what `.nvmrc`, `.node-version` or a `nodejs` line in `.tool-versions` in `path` or the root says, else `package.json`'s `engines.node`, else an error)"
                 }
               },
               "additionalProperties": false

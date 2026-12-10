@@ -1,5 +1,7 @@
 //! Where the node module's Node version comes from: `version:`, a version file (`.nvmrc`,
-//! `.node-version`) in `path` or at the root, or `engines.node`.
+//! `.node-version`, a `nodejs` line in `.tool-versions`) in `path` or at the root, or
+//! `engines.node`.
+use super::tool_versions;
 use crate::modules::in_path;
 use anyhow::{Result, bail};
 use std::path::Path;
@@ -12,17 +14,19 @@ pub enum Version {
     /// A version file, relative to the project root, and the version it holds. `also` are the
     /// other version files beside it that name the same version (#368: projects keep `.nvmrc`
     /// for nvm and `.node-version` for fnm or volta): hashed too, never read by setup-node.
+    /// `readable` is false for a `.tool-versions` line setup-node can't read (a comment or a
+    /// second version after it), which then gets the version itself.
     File {
         file: String,
         version: String,
         also: Vec<String>,
+        readable: bool,
     },
-    Given(String),
+    /// `version:`, and the version files beside it, which must name the same version: hashed
+    /// too, never read by setup-node.
+    Given { version: String, files: Vec<String> },
     /// `engines.node` in a `package.json` (relative to the project root): a range.
-    Engines {
-        file: String,
-        range: String,
-    },
+    Engines { file: String, range: String },
     /// The Node the image or runner already has.
     Preinstalled,
 }
@@ -32,7 +36,7 @@ impl Version {
     pub fn spec(&self) -> Option<&str> {
         match self {
             Version::File { version, .. }
-            | Version::Given(version)
+            | Version::Given { version, .. }
             | Version::Engines { range: version, .. } => Some(version),
             Version::Preinstalled => None,
         }
@@ -43,13 +47,21 @@ impl Version {
         let version = match given {
             Some("preinstalled") => Version::Preinstalled,
             Some(version) => {
-                if let Some(files) = version_files(path, root)? {
+                let files = version_files(path, root)?.unwrap_or_default();
+                let read = read_versions(root, &files)?;
+                if read.iter().any(|pinned| bare(pinned) != bare(version)) {
+                    let pins: Vec<String> = (files.iter().zip(&read))
+                        .map(|(file, pinned)| format!("`{file}` pins `{pinned}`"))
+                        .collect();
                     bail!(
-                        "`version: {version}` and `{}` both pin Node; remove one",
-                        files[0]
+                        "`version: {version}` doesn't match Node's version files: {}; make them name the same version (a leading `v` aside), or remove `version:`",
+                        pins.join(", ")
                     );
                 }
-                Version::Given(version.to_string())
+                Version::Given {
+                    version: version.to_string(),
+                    files,
+                }
             }
             None => match version_files(path, root)? {
                 Some(files) => agreed(root, files)?,
@@ -59,7 +71,7 @@ impl Version {
                         range,
                     },
                     None => bail!(
-                        "nothing pins Node's version: add `.nvmrc` (such as `22`), set `engines.node` in `{package_json}`, or set `version:` (a version, or `preinstalled` for the image's Node)"
+                        "nothing pins Node's version: add `.nvmrc` (such as `22`) or a `nodejs` line in `.tool-versions`, set `engines.node` in `{package_json}`, or set `version:` (a version, or `preinstalled` for the image's Node)"
                     ),
                 },
             },
@@ -84,7 +96,8 @@ fn engines(root: &Path, package_json: &str) -> Result<Option<String>> {
     }
 }
 
-/// The version files in `path`, else at the root, in [`VERSION_FILES`] order.
+/// The version files in `path`, else at the root, in [`VERSION_FILES`] order, then a
+/// `.tool-versions` with a `nodejs` line (one without doesn't pin Node).
 fn version_files(path: &str, root: &Path) -> Result<Option<Vec<String>>> {
     let mut dirs = vec![path.to_string()];
     if path != "." {
@@ -97,6 +110,10 @@ fn version_files(path: &str, root: &Path) -> Result<Option<Vec<String>>> {
                 found.push(file);
             }
         }
+        let tool_versions = in_path(&dir, tool_versions::FILE);
+        if tool_versions::read(root, &tool_versions, tool_versions::NODE)?.is_some() {
+            found.push(tool_versions);
+        }
         if !found.is_empty() {
             return Ok(Some(found));
         }
@@ -107,33 +124,61 @@ fn version_files(path: &str, root: &Path) -> Result<Option<Vec<String>>> {
 /// The version `files` name, which must agree: setup-node reads the first, and the others are
 /// hashed with it. A leading `v` doesn't count (`v22` and `22` are the same to nvm and fnm).
 fn agreed(root: &Path, files: Vec<String>) -> Result<Version> {
-    let mut read = Vec::new();
-    for file in &files {
-        let version = crate::tree::read_file(root, Path::new(file))?
-            .trim()
-            .to_string();
-        if version.is_empty() {
-            bail!("`{file}` is empty; write a Node version in it");
-        }
-        read.push(version);
-    }
-    let bare = |version: &str| version.strip_prefix('v').unwrap_or(version).to_string();
+    let mut read = read_versions(root, &files)?;
     for (file, version) in files.iter().zip(&read).skip(1) {
         if bare(version) != bare(&read[0]) {
+            // `.tool-versions` pins other tools too, so it can't go.
+            let fix = if file.ends_with(tool_versions::FILE) {
+                format!("change the `nodejs` line in `{file}` to `{}`", read[0])
+            } else {
+                format!("change `{file}` to `{}` (or delete it)", read[0])
+            };
             bail!(
-                "`{}` pins Node `{}` but `{file}` pins `{version}`; setup-node reads `{}`, so change `{file}` to `{}` (or delete it)",
+                "`{}` pins Node `{}` but `{file}` pins `{version}`; setup-node reads `{}`, so {fix}",
                 files[0],
                 read[0],
                 files[0],
-                read[0]
             );
         }
     }
     let mut files = files.into_iter();
     let file = files.next().expect("version_files finds at least one");
+    let readable = !file.ends_with(tool_versions::FILE)
+        || bare(&tool_versions::setup_node_reads(&crate::tree::read_file(
+            root,
+            Path::new(&file),
+        )?)) == bare(&read[0]);
     Ok(Version::File {
         file,
         version: read.swap_remove(0),
         also: files.collect(),
+        readable,
     })
+}
+
+/// A version without a leading `v`, which nvm and fnm ignore (`v22` and `22` are the same).
+/// Nothing looser: `22` and `22.11.0` differ, since `22` follows new releases.
+fn bare(version: &str) -> &str {
+    let version = version.trim();
+    version.strip_prefix('v').unwrap_or(version)
+}
+
+/// The version each of `files` holds.
+fn read_versions(root: &Path, files: &[String]) -> Result<Vec<String>> {
+    let mut read = Vec::new();
+    for file in files {
+        let version = if file.ends_with(tool_versions::FILE) {
+            tool_versions::read(root, file, tool_versions::NODE)?
+                .expect("version_files checks for a nodejs line")
+        } else {
+            crate::tree::read_file(root, Path::new(file))?
+                .trim()
+                .to_string()
+        };
+        if version.is_empty() {
+            bail!("`{file}` is empty; write a Node version in it");
+        }
+        read.push(version);
+    }
+    Ok(read)
 }
