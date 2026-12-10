@@ -754,7 +754,8 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
   the job run) and
   `tests/tree_blobs_token.rs` (a fake git: the token only in the environment, scoped to the exact URL, after any
   existing `GIT_CONFIG_COUNT` entries, redirects off, git's credentials tried first, never sent to a non-https
-  remote, never in `.git/config`; every git call has `GIT_NO_LAZY_FETCH=1` and no token variable).
+  remote, never in `.git/config`; every git call has `GIT_NO_LAZY_FETCH=1` and no token variable; a git that
+  ended before reading the IDs still gets the token's try, with `src/tree/fetch/tests.rs` on the closed pipe, #598).
 - **Submodules** (`src/hashing/files.rs`): `git ls-files` lists a submodule as one entry, its gitlink, and it hashes
   by the commit the index pins it to (`git ls-files -s`, mode 160000), checked out, empty or gone; nothing inside it
   counts. A listed directory that isn't a gitlink fails with that message. A glob that could match a path inside a
@@ -2211,11 +2212,38 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
    `SHELLOPTS` and others), any other mention of `$GITHUB_ENV`, `$GITHUB_PATH` or `$BASH_ENV` (and a file a step names
    that mentions one sets `Carried::env_file`, after which later steps read as after an unseen write,
    `Why::AfterScriptEnv`, #523, `steps/env_files.rs`, `tests/script_env_files.rs`: a text search of the files a step
-   names for the three names, a file that isn't text counting as a match; it misses a built name, a script the named
-   one runs, a task runner's default file and a local action's steps, #529), a change to `PATH` or a
-   `$GITHUB_PATH` line that may name a project directory (only runner directories and absolute paths under a system or
-   home directory may join it, read with `.` and `//` dropped, never a `work` under a home directory or a `_work`,
-   `strict/path_var.rs`; `PATH=tools:$PATH`, `printf -v PATH`), `::add-path::` and `::set-env::` in any letter case
+   names for the three names, a file that isn't text counting as a match, followed through every name each holds (the
+   seen set bounds it), a script's own directory resolved, a nested script by an unseen directory refused, the files of
+   a task runner the text runs in each directory it names, and a local action's steps read in order, nested ones
+   included (#529, `steps/env_files/scan.rs`, `tests/env_file_reach*.rs`); a local action after such a write, or its own
+   step after one, is unhashable; every file is read as UTF-8 or Latin-1 and, with a NUL, as UTF-16 LE and BE at both
+   alignments (`env_files/bytes.rs`), each reading searched and followed, a word looked up only when its last part is a
+   part of a listed path (`cache::names`), and a non-UTF-8 file counts when named (`tests/env_file_bytes.rs`,
+   `tests/env_file_views.rs`); a nested script's names and runners resolve from its own directory, the root and each
+   directory the step runs in, which key the facts held per snapshot (`env_files/cache.rs`), and a directory a file it
+   reads moves into (`cd`, `pushd`, `-C`, `--directory`, `--prefix`, `--cwd`, `--dir`, `--chdir`, `--cd`, sudo's `-D`:
+   `env_files/moves.rs`) joins them, the search starting again until none is new (any `$`, backquote or leading `~` in a
+   `cd` target refuses but `$PWD` and `$(CURDIR)`, and `$INIT_CWD` in a `package.json`, unless the text assigns one; a
+   literal option value counts for any program, a computed one refuses for any program (no non-mover list: functions or
+   aliases fooled it, #556 round 10) but an archive extractor's `-C`/`--directory` (`tar`, `gtar`, `bsdtar`, bare or a
+   system path, with no function, alias, `eval`, `source`, `.`, `hash -p`, `enable` or earlier or looped bare `PATH`
+   word in the text, `moves/extractors.rs`, round 11), or `--prefix` of npm's `install` and the like with `-g` or of
+   `yarn global`; `cmake -E chdir` moves; a trailing backquote is stripped only when a substitution (not escaped or
+   single-quoted) opened before the word; in a binary file a computed target is dropped only in a command holding
+   control bytes or U+FFFD before its comment, literal moves followed; options before a `cd` operand are skipped); a
+   documentation file a script reaches is read whole, prose included (rounds 12 and 13 tried reading its code alone; the
+   review found every judge of where a doc is mentioned unsound, so cigen's own changelog check moved to a job of its
+   own that always runs; follow-up: mark that step with `trust_inputs` once #626 lands); a file inside a submodule, as
+   written or through a tracked
+   link, counts as a write (`tests/env_file_chains.rs`); an interpreter's own move (`os.chdir`, `process.chdir`) isn't
+   seen; compressed files and UTF-32 aren't searched, names match case-sensitively (#570); it misses a built name, a
+   glob, an interpreter's import by
+   name, the runners the docs list and their own reach: `$(MAKE) -C`, make's glob `include`, a Rakefile's `Dir[]`,
+   just's `mod`, workspace runs, #570), a change to `PATH` or a `$GITHUB_PATH` line that may name a project directory
+   (only runner directories and absolute paths under a system or home directory may join it, read with `.` and `//`
+   dropped, never a `work` under a home directory or a `_work`, `strict/path_var.rs`; `PATH=tools:$PATH`,
+   `printf -v PATH`),
+   `::add-path::` and `::set-env::` in any letter case
    and `ACTIONS_ALLOW_UNSECURE_COMMANDS` in an `env:` or `$GITHUB_ENV` (#532, `steps/shells.rs`), a change to a
    variable the runner sets (`GITHUB_WORKSPACE`, `RUNNER_TEMP`, GitHub's output files), a variable that makes a program
    run another one or load files set to anything but a program by name or a path outside the checkout, or named without
