@@ -196,6 +196,10 @@ case $1 in
     host=$(cat "$dir/.dev-host-last" 2> /dev/null || first_box)
     place
     for path in "$@"; do
+      # rsync reads `schemas/` as the folder's contents, which it would copy into the checkout's
+      # root: drop trailing slashes, so `schemas/` comes back as `schemas`.
+      while [ "${path%/}" != "$path" ]; do path=${path%/}; done
+      [ -n "$path" ] || die "fetch copies paths inside the checkout, not /"
       mkdir -p "$dir/$(dirname "$path")"
       rsync -rlpt --exclude=.git "$at$copy/$path" "$dir/$(dirname "$path")/"
     done
