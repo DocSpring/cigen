@@ -17,7 +17,7 @@ mod exports;
 mod git;
 mod hints;
 mod hooks;
-pub(in crate::inputs) use hooks::{text_installs_hooks, text_runs_git};
+pub(in crate::inputs) use hooks::{text_hook_runners, text_installs_hooks, text_runs_git};
 mod inline;
 mod lex;
 mod nested;

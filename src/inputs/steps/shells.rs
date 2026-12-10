@@ -38,6 +38,10 @@ impl Walk<'_> {
             if SHELL_VARIABLES.contains(&key) {
                 self.unplaced.insert(format!("`{key}` set in an `env:`"));
             }
+            // A lefthook config cigen doesn't read (#544).
+            if key == "LEFTHOOK_CONFIG" {
+                self.unplaced.insert(format!("`{key}` set in an `env:`"));
+            }
             // Any step may then print `::set-env` or `::add-path`, from a script cigen doesn't
             // read or a format it can't see (#532).
             let off = value.is_some_and(|value| value.trim().eq_ignore_ascii_case("false"));

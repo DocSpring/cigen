@@ -43,6 +43,7 @@ impl Walk<'_> {
         self.local_action(map)?;
         self.action_installs_hooks(map);
         self.docker_action(map);
+        self.pre_commit_action(map);
         self.restored(map);
         // A step's own working directory is relative to the workspace (on CircleCI, to
         // the job's working directory), so it starts from the root.
@@ -79,6 +80,7 @@ impl Walk<'_> {
                 ("name", _) => {}
                 ("vouch", _) if self.depth == 1 && map.contains_key("run") => {}
                 // A script: only these run in the step's shell, where a move matters.
+                // `text` reads its git hook runners, with each value it may take.
                 ("run" | "command", Value::String(script)) => self.text(script, &starts, true),
                 _ => self.value(item, &starts)?,
             }

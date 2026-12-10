@@ -183,6 +183,60 @@ pub(in crate::inputs) fn text_runs_git(text: &str) -> bool {
     commands(text).any(|command| runs_hooks(&command))
 }
 
+/// Git hook runners whose configs cigen reads (#544).
+const HOOK_RUNNERS: &[&str] = &["pre-commit", "prek", "lefthook"];
+
+/// A runner's subcommands that run no hook.
+const NOT_RUNNING: &[&str] = &[
+    "install",
+    "uninstall",
+    "add",
+    "clean",
+    "gc",
+    "autoupdate",
+    "auto-update",
+    "init-templatedir",
+    "sample-config",
+    "migrate-config",
+    "install-hooks",
+    "self-update",
+    "version",
+    "--version",
+    "-V",
+    "help",
+    "--help",
+    "-h",
+];
+
+/// Each git hook runner a command of `text` runs, read as [`text_installs_hooks`] does, with
+/// the words after it: the command's program through launchers (`uvx pre-commit@4.0.1 run`,
+/// `pipx run pre-commit==4.0.1`, `python -m pre_commit`), or one a shell runs (`sh -c
+/// 'pre-commit run'`). One that only installs hooks (`pre-commit install`) isn't.
+pub(in crate::inputs) fn text_hook_runners(text: &str) -> Vec<(&'static str, Vec<String>)> {
+    let mut out = Vec::new();
+    for command in commands(text) {
+        for start in 0..command.len() {
+            if start > 0 && command[start - 1] != "-c" {
+                continue;
+            }
+            let (program, rest) = launched(&command[start..]);
+            let program = program.split("==").next().unwrap_or(program);
+            let program = program.strip_suffix(".exe").unwrap_or(program);
+            let Some(runner) = HOOK_RUNNERS.iter().find(|runner| **runner == program) else {
+                continue;
+            };
+            let first = rest
+                .iter()
+                .find(|word| !word.starts_with('-') || NOT_RUNNING.contains(word));
+            if !first.is_some_and(|word| NOT_RUNNING.contains(word)) {
+                out.push((*runner, rest.iter().map(|word| word.to_string()).collect()));
+            }
+            break;
+        }
+    }
+    out
+}
+
 /// The commands of `text`, split at line ends and `;`, `&`, `|`, `(`, `)`, each without the
 /// assignments and wrappers before it (`CI=1 npm ci`, `sudo -E git commit`, `timeout 60 npm ci`).
 fn commands(text: &str) -> impl Iterator<Item = Vec<&str>> {

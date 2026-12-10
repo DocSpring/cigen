@@ -81,6 +81,12 @@ impl Named<'_> {
             self.cannot(uses, &why);
             return Ok(());
         }
+        // A hook runner its steps run, from a folder and with options cigen doesn't see (#558).
+        let runner = (runs.get("steps"))
+            .and_then(crate::inputs::steps::hook_runners::actions::action_steps_runner);
+        if let Some(why) = runner {
+            self.cannot(uses, &why);
+        }
         match runs.get("steps") {
             Some(steps) => self.steps(steps)?,
             None => self.strings(&runs)?,

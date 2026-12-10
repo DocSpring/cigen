@@ -516,6 +516,27 @@ something it can't follow, but no reader of shell finds every route to a file. T
 contract. If a job depends on a file that no step names (one a script reads, a config file a tool finds by itself, a
 file an inline `python -c` or `awk` program opens), list it.
 
+A step that runs a git hook runner (`pre-commit`, `prek` or `lefthook`, directly or through `uvx`, `pipx run`, `npx` and
+the like) from the project's root counts the runner's configs at the root, in every name its docs give
+(`.pre-commit-config.yaml`, `prek.toml`, `lefthook.yml`, `.lefthook-local.json`, `.config/lefthook.jsonc` and the rest),
+each project file a config names (a local hook's `entry: tools/lint.sh`), and lefthook's `.lefthook/` and
+`.lefthook-local/` scripts (unreleased, on main). The commands a config runs (lefthook's `run:`, `files:` command, a
+script's `runner:` and its `templates:`, a local hook's `entry` and `args`), with YAML merge keys (`<<: *base`) applied
+as pre-commit and lefthook apply them, are read as a step's are, so one with a glob, a loop or a computed name makes the
+job always run. A runner a matrix value or a command parameter names is read with each value. Where the runner may read
+what cigen doesn't model, the job always runs: a config chosen by `-c` (attached too, `-cci/hooks.yaml`), `--config` (or
+a prefix pre-commit accepts, `--conf`) or `LEFTHOOK_CONFIG`, a config an earlier step writes
+(`cp ci/alt.yaml .pre-commit-config.yaml`), a run from another folder (`working-directory`, any `cd` or `pushd` in the
+step, `--chdir`, prek's `--cd`), prek's workspace mode (a config below the root, or prek settings in any
+`pyproject.toml` or `Cargo.toml`), lefthook's `extends`, `remotes`, `source_dir` and `root` in any layout (a flow
+mapping, JSON on one line, a TOML inline table, a key spelled through an alias) or a lefthook config with an escape, a
+config cigen can't parse, `pre-commit/action`, `j178/prek-action` and the `cloudposse/github-action-pre-commit` fork (in
+a step or in a local action's steps, however deeply local actions nest), a local action that runs a runner or a program
+named by an expression or a variable (`${{ inputs.tool }} run`, `$T run`, as in the job's own steps), and a runner a
+config's command runs. A remote hook (`repo: https://github.com/pre-commit/pre-commit-hooks`) counts as its config's
+text: a new `rev:` changes the hash, but what a `rev:` that names a branch points to is taken as given. Any other remote
+action that runs a hook runner reads project files cigen doesn't see.
+
 - Files that a named script reads aren't followed, apart from the Ruby and shell loads above, and neither are the
   scripts it runs.
 - A program written in a step's arguments is read only to tell what it may do: the files it opens
