@@ -445,6 +445,23 @@ Under `skip: in_job`, and for any job the planner leaves to check its own pass (
 an expression cigen can't resolve; `cigen plan` says why), the steps run in the job itself, after its own steps, only
 when it skipped on a pass.
 
+The stand-in's steps can read why the job skipped from two variables (unreleased, on main), such as for a service that
+accepts "no new results" with a reason:
+
+- `CIGEN_SKIPPED_HASH`: the job's hash for this commit.
+- `CIGEN_SKIPPED_PASSED_SHA`: the commit whose run passed at that hash, which the skip reuses. It comes from the
+  [pass store](/docs/skipping/)'s record, or from the pass marker in the Actions cache (the plan restores it only for
+  a job with a stand-in), or it's this commit when a merge group's pass of it is reused. It's empty when that commit
+  isn't known: a pass recorded by an earlier cigen, a job that saves its outputs as its own pass record
+  (`artifacts:`), or a marker that couldn't be restored. An empty value never changes whether the job skips.
+
+```yaml
+# fragment
+when_skipped:
+  steps:
+    - run: report-tool finalize --empty-reason "inputs unchanged ($CIGEN_SKIPPED_HASH, as $CIGEN_SKIPPED_PASSED_SHA)"
+```
+
 **The stand-in has the job's secrets.** It runs with the job's environment and secrets on every commit where the job
 skips, pull requests included, so it needs the same care as the job: whatever the job could do with them, its
 stand-in can.

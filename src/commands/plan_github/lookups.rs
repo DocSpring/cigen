@@ -19,6 +19,7 @@ pub(super) fn lookups(args: &GithubPlanArgs) -> Result<Lookups> {
     } else {
         hashes
     };
+    let mut store_commits = BTreeMap::new();
     let hits: BTreeMap<String, String> = match &args.store_url {
         // A local `act` run never reads the shared store, as it skips the cache lookups: every
         // job runs.
@@ -26,7 +27,18 @@ pub(super) fn lookups(args: &GithubPlanArgs) -> Result<Lookups> {
             println!("cigen plan: under act, the pass store isn't read, so every job runs");
             BTreeMap::new()
         }
-        Some(url) => store::store_hits(url, &args.s3, args.generation, &hashes),
+        Some(url) => {
+            let passes = store::store_passes(url, &args.s3, args.generation, &hashes);
+            let mut hits = BTreeMap::new();
+            for (name, pass) in passes {
+                let hit = if pass.is_some() { "true" } else { "" };
+                hits.insert(name.clone(), hit.to_string());
+                if let Some(sha) = pass {
+                    store_commits.insert(name, sha);
+                }
+            }
+            hits
+        }
         None => pairs(&args.hits, "hit")?.into_iter().collect(),
     };
     let mut lookups = Lookups {
@@ -35,6 +47,13 @@ pub(super) fn lookups(args: &GithubPlanArgs) -> Result<Lookups> {
         run_attempt: args.run_attempt.trim().parse().unwrap_or(1),
         force: args.force.trim() == "true",
         scheduled: args.event.trim() == "schedule",
+        store_commits,
+        // The Actions cache's markers are read by hash too (`passed.rs`).
+        hashes: if hashes.is_empty() {
+            super::queue::read_hashes()
+        } else {
+            hashes.clone()
+        },
         ..Lookups::default()
     };
     for job in &args.github_jobs {
