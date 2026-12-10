@@ -70,6 +70,7 @@ fn walks<'a>(config: &CigenConfig, job_id: &str) -> Result<Vec<(String, super::s
     let mut walks = Vec::new();
     for (name, job) in jobs {
         let mut walk = super::steps::Walk::new(None);
+        walk.uploads = super::steps::needed_uploads(config, job_id);
         walk.job(config, &job, &super::commands_used(config, &job)?)?;
         walks.push((name, walk));
     }

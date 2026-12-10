@@ -506,6 +506,11 @@ file an inline `python -c` or `awk` program opens), list it.
   makes the job always run. Any other (`python -c 'import os; …'`, `perl -e`, `php8.3 -r`, `sed 's/a/b/e'`,
   `node -p 1 -r ./tools`, `osascript -e`, `pwsh -c`) may run a script cigen never sees, so the job always runs: move the
   program into a script file the step names.
+- A checksum check reads the files its checklist names, which cigen doesn't hash, so one from a file
+  (`sha256sum -c vendor/SHA256SUMS`, `-c < vendor/SHA256SUMS`, `{ sha256sum -c; } < vendor/SHA256SUMS`), through a
+  wrapper, `!` or not, in any spelling (`--ch`, `cksum -a sha256 -c`), makes the job always run (unreleased, on main).
+  Write the sums into the step for files it downloads and pipe them in, or vouch for the step. Other checkers
+  (`rhash -c`, `sha3sum -c`, `gpg --verify` of a detached signature) still leave the job skipping (#637).
 - A committed symbolic link named like a log (`ci.log` pointing at `Makefile`) lets a step write through it to a file
   a program reads, and cigen takes the write for a log.
 - A job whose steps may change directory in a way cigen can't follow exactly always runs, and `cigen generate` warns
@@ -830,12 +835,45 @@ file an inline `python -c` or `awk` program opens), list it.
 - A `cd` in a script the step runs isn't seen.
 - Inline interpreter code that builds a script's path (`python3 -c "import os; os.system('sh tools/' + 'x.sh')"`,
   `node -e`, `perl -e`) isn't seen. Put such logic in a script file the step names. A file one step writes in the
-  project (a redirection, `tee`, a download's output, a copy to a named file) and a later step of the job runs, there
-  or in a local composite action, makes the job always run. So does any later command that may
-  run something after a step that writes files cigen can't list: a download named by its URL (`wget URL`,
-  `curl -O`), `git clone`, `checkout` or `pull`, an extraction, a directory copy, or a name it can't see
-  (`curl -o "$OUT"`). Some writes go uncounted even within one step (`gh release download`, `pip download`, a cache
-  restored into the project, #512), and a file a later step's program reads without naming it isn't seen.
+  project (a redirection, `tee`, a download's output, a copy to a named file) and a later step of the job runs, there or
+  in a local composite action, makes the job always run. So does any later command that may run something after a step
+  that writes files cigen can't list: a download named by its URL (`wget URL`, `curl -O`), `git clone`, `checkout` or
+  `pull`, an extraction, a directory copy, or a name it can't see (`curl -o "$OUT"`), a download, checkout or install
+  whose files its source names (`gh release download`, `gh run download`, `gh repo clone`, `gh repo fork --clone`,
+  `gh pr checkout`, `pip download`, `pip install -t`, `aria2c`, `http --download`, `curl -K`, `svn checkout`,
+  `svn switch`, `hg clone`, `hg pull`, `cargo vendor`, `cargo install --root`, `go get`, `go mod vendor`,
+  `go work vendor`, `apt-get download`, `cmake --install --prefix`, `make install DESTDIR=`; a subcommand counts after
+  global options too, `svn --username u checkout`, and a short option in a cluster, `pip install -qt`), or an artifact
+  no needed job uploads (below) (unreleased, on main). A build tool after an earlier step wrote a file it reads without
+  being told (`make` after a `Makefile`, `go` after a `.go` file, `cargo` after a `.rs` file) makes the job always run
+  too (unreleased, on main). A file a later step's program reads without naming it isn't seen.
+- A cache is taken as given: cigen doesn't check what `actions/cache` restores into the project (`node_modules`,
+  `.venv`, `target`), because its key is yours to build from what the job reads, as cigen's own modules build theirs. A
+  key that leaves out a file the cached files depend on can restore stale files into a job that skips. An artifact
+  `actions/download-artifact` downloads by a `name:` that a job this one needs (directly or through other jobs)
+  uploads with `actions/upload-artifact`, with none of `run-id`, `repository`, `github-token` or `pattern`, comes from a
+  job whose hash is in this one's (unreleased, on main). Names are compared as the names they become: each
+  `${{ matrix.<key> }}` is put in from each combination GitHub runs the job with (its lists, less `exclude`, with
+  `include` as GitHub adds it; a key a combination lacks reads as empty), in the uploading job and in this one, and
+  `${{ github.sha }}`, `run_id`, `run_number` and `run_attempt` match only themselves. A name with any other expression
+  (`env`, `inputs`, a matrix from an expression) isn't known. Matrix keys match without case (a matrix or an `include`
+  or `exclude` entry spelling one key two ways isn't known), and values compare as GitHub's `==` does (strings without
+  case, numbers and booleans as numbers). A job this one doesn't need that uploads a name the download may take (in any
+  letter case, any version, with or without `overwrite`, or a name cigen can't expand) makes it unknown too: a needed
+  job may upload nothing (skipped, or its upload skipped by an `if:`), and that job's artifact is then the one
+  downloaded. An upload counts by `actions/upload-artifact` (owner and repository in any case, and its sub-actions such
+  as `merge`) and `actions/upload-pages-artifact`, and by any local action or sub-action whose default name cigen
+  doesn't know, which may upload any name whatever its inputs. Another job's name using a key some combination lacks may
+  be any name too. Another job's name that uses a matrix with `include`, `exclude` or a value that isn't a string (a
+  number, a boolean) may be any name, since GitHub compares and spells those by its own rules (a float `1.0` names
+  `-1`). A remote action that uploads by itself, or `actions/github-script` calling `@actions/artifact`, isn't seen.
+  With no such job, a missing upload only fails the download. When the needed upload's `path:` is one archive
+  (`dist/app.tar.gz`), a later `tar` or `unzip`
+  from the project's root that reads only that archive where the download put it (`tar xzf app.tar.gz` after
+  `path: ./`) stays readable, unless another command named the archive first (`az storage blob download -f
+app.tar.gz`). Any other artifact (from another run or repository, by a pattern, with no name, or a name no needed job
+  uploads), any other archive, and one a third-party action downloads (`dawidd6/action-download-artifact`) is a write
+  cigen can't list.
 - A program can still run a script through a variable cigen doesn't list whose value names it without a script's
   extension (`TOOL=tools/check`), or a source file the step writes and then builds. A configuration file one step
   writes and a later step's program reads without naming it isn't seen either (above). A `PATH` directory

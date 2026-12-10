@@ -133,7 +133,10 @@ What the code does today, checked against the code in December 2026. Where cigen
   everything), with its own `if:` ANDed on, checks its hash with `--expect` and outputs it, and ends with a
   `cigen_passed` step (`if: success()`); an unplanned job that needs a planned one, directly or not, gets the same
   condition without the plan (GitHub's implicit `success()` covers every ancestor, so a failed planner would skip it);
-  and `cigen_gate` (on the planner's runner, `if: always()`, needing every job and `cigen_plan`) runs
+  and `cigen_gate` (on the planner's runner, `if: always()`, needing every job and `cigen_plan`; its job `name:` is the
+  workflow's `planner: { gate_name }` when set, checked in `src/config/gate_name/` against every check name a job of any workflow is generated with, case ignored,
+  `collisions.rs` from `orchestrator::after_checks::check`, with `cigen_` reserved, so a project's existing required
+  check can name it; a workflow's `planner:` resolves key by key over the top level's) runs
   `cigen gate-check` (`src/commands/gate_check.rs`), which fails on any job that failed or was cancelled
   (a cancel turns jobs that hadn't started into `cancelled`, as observed on GitHub) or skipped against its skip rule
   (`src/gate.rs`, each job's own rule decided at generate time: `if` when its own `if` may be false with every need
@@ -2122,6 +2125,8 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
    `docker run -v "$PWD/…"` stays refused: the container may run project scripts. It refuses a
    carriage return, whitespace other than spaces, tabs and newlines and `$[` before it reads anything (`strict/lex.rs`),
    any here-doc (`strict/lex/redirect.rs`: where its body ends is something bash and a reader can disagree on),
+   a checksum check of a checklist cigen can't follow (`strict/checksums.rs`, #620: `sha256sum -c FILE`, `-c < FILE`,
+   `{ sha256sum -c; } < FILE`, through a wrapper or not; the check reads the files the list names, unhashed),
    a value cigen can't see where it may name a script (`strict/expansions.rs`: a variable, command substitution,
    template or glob other than the workspace root, or a `$` or backtick in quoted text another program may expand, such
    as `bash -c 'sh $0' x`, anywhere but an assignment, an output target or the arguments of a command that runs nothing:
@@ -2297,9 +2302,36 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
    command, an extraction, a directory copy, a name it can't see or a token, a copy found
    inside another command) carries `Carried::unnamed`, after which a later step may run nothing
    (`Why::AfterUnnamedStep`); a local composite action whose `run:` steps name a carried file, or any after an unnamed
-   write, makes the job unhashable (`steps/actions.rs`; `tests/written_across_steps*.rs`). Outside the project, a copy's
-   or extraction's every argument name is carried (the directory's, the sources'; a directory inside an option
-   word too, `--target-directory=/tmp/d`, `-rt/tmp/d`, `-C/tmp/u`), matched as whole path
+   write, makes the job unhashable (`steps/actions.rs`; `tests/written_across_steps*.rs`). A download, checkout or
+   install whose files its source names (`strict/writers/downloads.rs`: `gh release|run download`, `gh repo|gist clone`,
+   `gh pr checkout`, `gh repo fork --clone`, `pip download`, `pip install -t`, aria2c, httpie `--download`, `curl -K`,
+   svn, hg, `cargo vendor|install --root`, `go get|mod vendor|work vendor`, `apt-get download`,
+   `cmake --install --prefix`, `make install DESTDIR=`), an artifact no needed job uploads (`steps/restored.rs`:
+   `run-id`, `repository`, `github-token`, `pattern`, no `name`, a name no `actions/upload-artifact` of a job it needs,
+   directly or not, uploads, compared as literal names: `matrix.<key>` put in from each combination GitHub runs (lists,
+   less `exclude`, `include` added as GitHub does, a missing key empty),
+   `github.sha`/`run_id`/`run_number`/`run_attempt` as text, any other expression unknown, matrix keys matched without
+   case (two spellings of one key, at the top or in an entry, unknown) and values compared loosely as GitHub's `==`,
+   `steps/artifacts/names.rs`; or a name a job outside the needed ones may also upload, any version or `overwrite`, case
+   ignored, or with a name it can't expand (an `include`, an `exclude` or a value that isn't a string in the matrix its
+   name uses), by upload-artifact in any case, its sub-actions, upload-pages-artifact, or any local action or unknown
+   sub-action, whatever its inputs (the config-only walk that decides placement can't read one, #638), or a name using a
+   key some combination lacks, `steps/artifacts.rs`, `steps/artifacts/outside.rs`, `tests/artifact_outside.rs`,
+   `tests/artifact_names.rs` (a remote action that uploads by itself, or github-script calling `@actions/artifact`,
+   isn't seen); a third-party downloader)
+   and a build tool reading
+   a carried build file
+   (`carried::across::reads_carried`) count too
+   (#512,
+   `tests/uncounted_writes.rs`); a cache restore is taken as given (inputs.md). When the needed upload's `path:` is one
+   archive file, it lands as that file name in the download's directory (`Carried::artifacts`), and a `tar` or `unzip`
+   from the root, before any change of directory (in a nested shell too), that reads only such archives no other
+   command named first (`Parser::taint_artifacts`) stays named
+   (`carried::across::extracts_artifact`; every `-f`/`--file`, a cluster that takes another value first refuses, unzip's
+   `-d`/`-P` values skipped: `carried/archives.rs`; `tests/artifact_extraction.rs`, which also checks a change to the
+   needed job's input runs the dependent).
+   Outside the project, a copy's or extraction's every argument name is carried (the directory's, the sources'; a
+   directory inside an option word too, `--target-directory=/tmp/d`, `-rt/tmp/d`, `-C/tmp/u`), matched as whole path
    components: a command there that names one other than to read or print it (`sh /tmp/x.log`, `cd /tmp && sh x`,
    `apt-get -c /tmp/x.log`, `APT_CONFIG=/tmp/x.log apt-get`), or a line naming
    one written to `$GITHUB_ENV` or `$GITHUB_PATH`, is refused (`RunsWritten`). Of a copy's or extraction's options,

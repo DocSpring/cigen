@@ -166,8 +166,15 @@ pub(super) fn render(
     // the project by its path from there (#439).
     super::super::project::output::check(&root, &output_dir)?;
     let base_dir = project_from_output(&root, &output_dir);
-    let result =
-        runtime.block_on(orchestrator.execute(config.clone(), config_file, &root, &base_dir))?;
+    // An error found on the expanded config names the file its key is in, as loading's do.
+    let result = runtime
+        .block_on(orchestrator.execute(config.clone(), config_file, &root, &base_dir))
+        .map_err(
+            |error| match error.downcast::<cigen::config::ConfigErrors>() {
+                Ok(errors) => cigen::config::located(&config_path, errors).into(),
+                Err(error) => error,
+            },
+        )?;
     let planned_warnings = cigen::planning::warnings::nothing_planned(&config, config_file, &root)?;
 
     // Each workflow and CircleCI config names the config it came from, by its path from the
