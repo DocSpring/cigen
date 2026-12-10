@@ -100,13 +100,17 @@ impl Walk<'_> {
                 .any(|part| names.iter().any(|name| name == part))
         };
         if (unnamed && !runs.is_empty()) || runs.iter().any(names_one) {
-            self.unplaced.insert(format!(
-                "a local action (`./{relative}`) whose steps may run a file an earlier step wrote"
+            (self.unplaced).insert(format!(
+                "a local action (`./{relative}`) {RUNS_WRITTEN_ACTION}"
             ));
         }
         Ok(())
     }
 }
+
+/// What a local action is refused for when its steps may run a file an earlier step wrote.
+pub(in crate::inputs) const RUNS_WRITTEN_ACTION: &str =
+    "whose steps may run a file an earlier step wrote";
 
 /// The `run:` texts of the composite action in `relative`.
 fn action_runs(root: &Path, relative: &str) -> Result<Vec<String>> {

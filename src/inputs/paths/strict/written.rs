@@ -120,9 +120,14 @@ impl Parser<'_> {
             .collect();
         // A write outside the project that a program may run or read later, in this step or
         // another: refused where it stands, even as the step's last command.
+        // What it writes there is carried all the same: a later step that runs it runs what
+        // cigen never saw (`apt-get -c /etc/apt/apt.conf.d/x`).
         if (targets.iter())
             .any(|(word, path, content)| self.outside_write(word, path.as_deref(), *content))
         {
+            for (word, path, _) in &targets {
+                self.note_outside(word, path.as_deref());
+            }
             return Err((Why::SystemSettings, at));
         }
         // A write into a directory that configures a program (`> .git/hooks/pre-commit`) changes

@@ -2390,51 +2390,61 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
    that need, the step and where it is, in `generate`'s note, `validate`'s `job_never_skips` and `cigen plan`
    (`orchestrator::need_why`, the protocol's `JobDefinition.refused`, `planning::reason_text`; #614 fixed). With
    `strict_inputs: false` the refusal is set aside: a warning (`step_set_aside`; `validate --strict` ignores it) and the
-   job hashes its inputs and what cigen detects, so it can skip. `trust_inputs: "<reason>"` beside a `run:` or `uses:`
-   step's own keys trusts that step, in the job or in a command; a job-level `trust_inputs:` mapping from `env.<NAME>`,
-   `defaults.run.working-directory` or `defaults.run.shell` to a reason trusts that key only, never a step.
-   `config/trust_inputs.rs` refuses (`invalid_value`) one on a step that calls a command, a cache step or a `- modules:`
-   step (`schema/step_parse.rs`), inside `run:`'s mapping or anywhere inside a step (`with:`, `env:`, a call's
-   parameters), a misspelt key (`trust_input:`), an empty or non-text reason, and a job key outside that list; `vouch:`,
-   which it replaced, is an `unknown_key` suggesting `trust_inputs` wherever a key can be (a step, a nested step, a job,
-   a workflow, the top level: `config::suggest`), but not inside a mapping such as `with:`, where it's the action's
-   input. The providers never see it. A `trust_inputs` that covers no refusal (a step cigen reads, a key it doesn't
-   refuse or the job doesn't set) is a warning (`trust_inputs_unneeded`). Trusting works like an `unsafe` block: the
-   refusal is a note, and the step, and what it leaves behind that cigen can't follow, is taken as covered by the job's
-   inputs and what cigen detects: a write it can't name, an environment file, git hooks (`steps/origins.rs` restores
-   those flags to what was carried before it), so nothing after it needs a trust for them. What cigen follows is carried
-   as from any step: files written by name, links made, directories restored, so a later step that runs a named download
-   or a path through a link the trusted step made is refused on its own (`tests/trust_inputs_followed.rs`). A refusal
-   doesn't stop that: the parser carries what it read before the refused command and reads on from the next command for
-   the rest (`strict/read_on.rs`; a text it can't split into tokens, such as a here-doc, is read line by line), throwing
-   away the moves it reads there, so the step stays refused and only what it leaves grows. Validate's `refused_step`
-   help and `explain`'s trusted section carry the list of what a trusted step leaves unfollowed
-   (`trust::report::UNFOLLOWED`). A trusted or set-aside step is hashed as `vouch:` was (`steps/trusted.rs`): the
-   step's whole definition and reason are part of the job's definition, the files it names are looked up from where it
-   starts, it's taken not to change directory, a word starting `$PWD/`, `${PWD}/`, `$(pwd)/` or `` `pwd`/ `` is read
-   from there, each word that is a glob of project paths (`tools/*.sh`) is added to the job's patterns like a
-   `compgen -G` glob, and each that names a tracked directory adds `<dir>/**` (`**` for `.` at the root). A refusal that
-   appears only when the job hashes (a symbolic link, a local action cigen can't place, both read from the project's
-   files: `inputs::refusals` with a root) makes the hash a value used once under `strict_inputs`. A refusal no step or
-   key can hold (in a parallel group, a command parameter's default) has `Fix::Nothing`: only `strict_inputs: false` or
-   a rewrite. Steps are read in the order they run (`steps/ordered.rs`): a command's steps where the job calls it, so a
-   command used last is read last; one named elsewhere than as a step (inside a `when:`, in a parameter's value) is read
-   both before and after every step. A step refused only for what an earlier step left (a write cigen can't name, a
-   named file that writes `$GITHUB_ENV`, `$GITHUB_PATH` or `$BASH_ENV`, git hooks it may have installed) is blamed on
-   every earlier step that left it, in one pass, each an error saying "cigen can't follow what it leaves for later
-   steps" that quotes the write cigen couldn't name and names the later step (`steps/origins.rs`, #595 fixed). Each
-   step's own leftovers are recorded apart (`Carried::left`), so a second writer is named too. A local action whose
-   steps run git after a hooks install is refused in the grammar's words (`strict::after_hooks`), so it's blamed on
-   the installer too. A trusted writer's leftovers aren't carried, but each later script is also read as if they were (`steps/probe.rs`): a refusal that
+   job hashes its inputs and what cigen detects, so it can skip, unless cigen knows the step runs a file it never saw:
+   one the job wrote, a path through a link it made, a temporary directory's script, what a pipe hands a program, a
+   local action running a written file (`paths::runs_unseen`, `Policy::handling_of`, `Handling::Unseen`): that job runs
+   every time, and `job_never_skips` and `explain` name the file (`tests/trust_inputs_unseen.rs`, with a mockci run that
+   a changed link target or copied script still runs the job). `command.rs` checks a script run by a name the job wrote
+   (`sh gen.sh`, `./gen.sh`: `carried::runs_written_script`) or from a temporary directory before a program's other
+   refusals, and reading on past a refusal gives such a run as the step's reason (`read_on`), so that's the reason
+   given; a write to a settings file (`/etc/apt/apt.conf.d/x`) is carried though refused, so a later `apt-get -c` on it
+   is such a run. `trust_inputs: "<reason>"` beside a `run:` or `uses:` step's own keys trusts that step, in the job or
+   in a command; a job-level `trust_inputs:` mapping from `env.<NAME>`, `defaults.run.working-directory` or
+   `defaults.run.shell` to a reason trusts that key only, never a step. `config/trust_inputs.rs` refuses
+   (`invalid_value`) one on a step that calls a command, a cache step or a `- modules:` step (`schema/step_parse.rs`),
+   inside `run:`'s mapping or anywhere inside a step (`with:`, `env:`, a call's parameters), a misspelt key
+   (`trust_input:`), an empty or non-text reason, and a job key outside that list; `vouch:`, which it replaced, is an
+   `unknown_key` suggesting `trust_inputs` wherever a key can be (a step, a nested step, a job, a workflow, the top
+   level: `config::suggest`), but not inside a mapping such as `with:`, where it's the action's input. The providers
+   never see it. A `trust_inputs` that covers no refusal (a step cigen reads, a key it doesn't refuse or the job doesn't
+   set) is a warning (`trust_inputs_unneeded`). Trusting works like an `unsafe` block: the refusal is a note, and the
+   step, and what it leaves behind that cigen can't follow, is taken as covered by the job's inputs and what cigen
+   detects: a write it can't name, an environment file, git hooks (`steps/origins.rs` restores those flags to what was
+   carried before it), so nothing after it needs a trust for them. What cigen follows is carried as from any step: files
+   written by name, links made, directories restored, so a later step that runs a named download or a path through a
+   link the trusted step made is refused on its own (`tests/trust_inputs_followed.rs`). A refusal doesn't stop that: the
+   parser carries what it read before the refused command and reads on from the next command for the rest
+   (`strict/read_on.rs`; a line it can't split into tokens, such as a here-doc or `<<<`, is cut at its `;`, `&&`, `||`,
+   `|` and `&` outside quotes and read a piece at a time), throwing away the moves it reads there, so the step stays
+   refused and only what it leaves grows. Each refused command is also read alone, from a clean state, for its own
+   writes and links (`strict/alone.rs`): a writer refused for what came before it in the step still writes. Validate's
+   `refused_step` help and `explain`'s trusted section carry the list of what a trusted step leaves unfollowed
+   (`trust::report::UNFOLLOWED`). A trusted or set-aside step is hashed as `vouch:` was (`steps/trusted.rs`): the step's
+   whole definition and reason are part of the job's definition, the files it names are looked up from where it starts,
+   it's taken not to change directory, a word starting `$PWD/`, `${PWD}/`, `$(pwd)/` or `` `pwd`/ `` is read from there,
+   each word that is a glob of project paths (`tools/*.sh`) is added to the job's patterns like a `compgen -G` glob, and
+   each that names a tracked directory adds `<dir>/**` (`**` for `.` at the root). A refusal that appears only when the
+   job hashes (a symbolic link, a local action cigen can't place, both read from the project's files: `inputs::refusals`
+   with a root) makes the hash a value used once under `strict_inputs`. A refusal no step or key can hold (in a parallel
+   group, a command parameter's default) has `Fix::Nothing`: only `strict_inputs: false` or a rewrite. Steps are read in
+   the order they run (`steps/ordered.rs`): a command's steps where the job calls it, so a command used last is read
+   last; one named elsewhere than as a step (inside a `when:`, in a parameter's value) is read both before and after
+   every step. A step refused only for what an earlier step left (a write cigen can't name, a named file that writes
+   `$GITHUB_ENV`, `$GITHUB_PATH` or `$BASH_ENV`, git hooks it may have installed) is blamed on every earlier step that
+   left it, in one pass, each an error saying "cigen can't follow what it leaves for later steps" that quotes the write
+   cigen couldn't name and names the later step (`steps/origins.rs`, #595 fixed). Each step's own leftovers are recorded
+   apart (`Carried::left`), so a second writer is named too. A local action whose steps run git after a hooks install is
+   refused in the grammar's words (`strict::after_hooks`), so it's blamed on the installer too. A trusted writer's
+   leftovers aren't carried, but each later script is also read as if they were (`steps/probe.rs`): a refusal that
    reading gives covers the trusted writer, so the trust the error asked for never gets `trust_inputs_unneeded`, while
    one no later step needed still does. A matrix job's steps take their origin from the step as written
    (`trust::written_steps`), so a step whose text differs per entry is one error, and one `trust_inputs` covers every
    entry. `generate`'s always-runs warning and runs-every-time note print once per process (`report::once`), not once
-   per pass over the config. A `matrix:` job is judged instance by instance, each with its entry's values
-   in its steps, as generating it does (`inputs::unplaced_instances` through `orchestrator::job_instances`, which
-   `JobDAG::build` uses): `generate` and `validate` refuse the step when any instance can't be placed (and, set aside or
-   in a job that sets `always_run`, `job_never_skips` names those instances when the others can skip), and replay asks
-   each instance alone (`SkipFlows::of_instance`), so the generated workflow, `explain` and replay agree (#407,
+   per pass over the config. A `matrix:` job is judged instance by instance, each with its entry's values in its steps,
+   as generating it does (`inputs::unplaced_instances` through `orchestrator::job_instances`, which `JobDAG::build`
+   uses): `generate` and `validate` refuse the step when any instance can't be placed (and, set aside or in a job that
+   sets `always_run`, `job_never_skips` names those instances when the others can skip), and replay asks each instance
+   alone (`SkipFlows::of_instance`), so the generated workflow, `explain` and replay agree (#407,
    `tests/matrix_written_dirs.rs`). `cigen generate` prints `note: job <id> runs every time: <reason>` for each job that
    runs every time by design (no `inputs`, `always_run`, a need that always runs, checkout options, a reusable-workflow
    caller, a CircleCI Windows executor), so none does so silently. `explain` lists trusted, set-aside and refused steps
@@ -2442,34 +2452,32 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
    trusted and set-aside steps (`trusted`, `totals.trusted_steps`, `trusted_jobs`; `replay/trusted.rs`). Tested in
    `tests/trust_inputs.rs`, `tests/trust_inputs_hashing.rs`, `tests/trust_inputs_order.rs`,
    `tests/trust_inputs_skip.rs`, `tests/trust_inputs_steps.rs`, `tests/trust_inputs_writers.rs`,
-   `tests/after_refusals.rs`,
-   `tests/command_modules_refusals.rs`, `tests/working_directory_refused.rs` and the `trusted_steps` golden fixture. A
-   trusted or set-aside step can still run or read a project file it doesn't name, or set up a later step to (a system
-   file, `PATH` through `$GITHUB_ENV`): the trust is the config's word for that.
-   A program that writes `$GITHUB_ENV` or `$BASH_ENV` itself with no `$` in
-   its text isn't seen (`python -c` reading `os.environ`), nor a script a literal path names that runs another by a
-   variable. A CircleCI template where a value may stand (`echo`, `test`, an assignment) is pasted in as text, so a
-   pipeline value holding shell syntax (`; sh tools/x.sh`) can run a script cigen doesn't hash; the value itself is
-   hashed. A `cd` in a script the step runs isn't seen, nor a command that runs in another directory through its own
-   option (`sudo -D`, `Start-Process -WorkingDirectory`), nor inline interpreter code that builds a script's path
+   `tests/after_refusals.rs`, `tests/command_modules_refusals.rs`, `tests/working_directory_refused.rs` and the
+   `trusted_steps` golden fixture. A trusted or set-aside step can still run or read a project file it doesn't name, or
+   set up a later step to (a system file, `PATH` through `$GITHUB_ENV`): the trust is the config's word for that. A
+   program that writes `$GITHUB_ENV` or `$BASH_ENV` itself with no `$` in its text isn't seen (`python -c` reading
+   `os.environ`), nor a script a literal path names that runs another by a variable. A CircleCI template where a value
+   may stand (`echo`, `test`, an assignment) is pasted in as text, so a pipeline value holding shell syntax
+   (`; sh tools/x.sh`) can run a script cigen doesn't hash; the value itself is hashed. A `cd` in a script the step runs
+   isn't seen, nor a command that runs in another directory through its own option (`sudo -D`,
+   `Start-Process -WorkingDirectory`), nor inline interpreter code that builds a script's path
    (`python3 -c "os.system('sh tools/' + 'x.sh')"`, `node -e`, `perl -e`), nor a file one step writes and a later step
    runs (a configuration file one step writes for a later step's program included), nor a variable cigen doesn't list
    that names a script without a script's extension (`TOOL=tools/check`), nor a source file the step writes and then
    builds, nor a `PATH` directory that's a symbolic link into the checkout or a self-hosted runner's work directory
-   under a name other than `_work`, and a
-   `cd` through a symbolic link is followed by
-   name, not to where the link points (a `..` after one is unplaced, but a link the job creates itself isn't seen).
-   Image tags (`rust:latest`) resolve to the digest their registry gives when the job hashes
-   (`src/hashing/floating/image.rs`), with these limits: the job pulls its image before its hash step asks, so a tag
-   that moves in between records a pass for the old image under the new digest (pinning by digest closes it; the planner
-   pinning the job's image to the digest it planned is the fix, in DIRECTION.md); a private image runs its job every
-   time (cigen sends no credentials); an image from an expression other than `${{ matrix.<key> }}` or a pipeline value
-   the hash step was given runs every time; hosted runner images (`ubuntu-latest`) aren't resolved, nor is the
-   `cimg/base` tag (`SETUP_IMAGE`) a CircleCI job runs in when it leaves `image` at its default; replay can't know a
-   tag's past digests, so a job with one counts as running on every commit unless `--assume-fixed-images`. A Rust
-   toolchain a step installs itself (`dtolnay/rust-toolchain@stable`, `rustup` in a `run:`, `cargo +${{ matrix.rust }}`
-   with GitHub's own matrix) hashes as words; only the `rust` module's channel is resolved (known problem 31). Toolchain
-   pins and lockfiles go into every job, so a `yarn.lock` change reruns Rust jobs.
+   under a name other than `_work`, and a `cd` through a symbolic link is followed by name, not to where the link points
+   (a `..` after one is unplaced, but a link the job creates itself isn't seen). Image tags (`rust:latest`) resolve to
+   the digest their registry gives when the job hashes (`src/hashing/floating/image.rs`), with these limits: the job
+   pulls its image before its hash step asks, so a tag that moves in between records a pass for the old image under the
+   new digest (pinning by digest closes it; the planner pinning the job's image to the digest it planned is the fix, in
+   DIRECTION.md); a private image runs its job every time (cigen sends no credentials); an image from an expression
+   other than `${{ matrix.<key> }}` or a pipeline value the hash step was given runs every time; hosted runner images
+   (`ubuntu-latest`) aren't resolved, nor is the `cimg/base` tag (`SETUP_IMAGE`) a CircleCI job runs in when it leaves
+   `image` at its default; replay can't know a tag's past digests, so a job with one counts as running on every commit
+   unless `--assume-fixed-images`. A Rust toolchain a step installs itself (`dtolnay/rust-toolchain@stable`, `rustup` in
+   a `run:`, `cargo +${{ matrix.rust }}` with GitHub's own matrix) hashes as words; only the `rust` module's channel is
+   resolved (known problem 31). Toolchain pins and lockfiles go into every job, so a `yarn.lock` change reruns Rust
+   jobs.
 2. GitHub Actions skipping with `skip: in_job` (the default) happens per step inside a started job, so a skipped job
    still gets a runner and a checkout. `skip: planner` avoids that, but a job that runs GitHub's own matrix from an
    expression, with `continue-on-error` or with a runner that reads `matrix` always runs under the planner (each entry

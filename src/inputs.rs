@@ -188,8 +188,8 @@ pub fn derive(config: &CigenConfig, job_id: &str, project_root: &Path) -> Result
     let mut refusals = walk.refusals.clone();
     let mut unhashable = Vec::new();
     for (origin, why) in refused {
-        let handling = policy.handling(&origin);
-        if handling == trust::Handling::Refused {
+        let handling = policy.handling_of(&origin, &why);
+        if handling.always_runs() {
             unhashable.push(why.clone());
         }
         refusals.push(trust::Refusal {

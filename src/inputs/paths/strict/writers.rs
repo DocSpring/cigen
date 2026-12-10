@@ -145,6 +145,7 @@ impl Parser<'_> {
             }),
         };
         if copies && outside {
+            self.note_outside_args(name, args);
             return Err((Why::SystemSettings, at));
         }
         self.note_outside_args(name, args);

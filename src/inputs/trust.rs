@@ -52,6 +52,13 @@ pub enum Fix {
     Nothing,
 }
 
+/// Whether the refusal `why` says a step runs a file cigen never saw (one the job wrote, a
+/// temporary directory's, a link's target, what a pipe hands a program): such a step makes the
+/// job run every time even under `strict_inputs: false` (#626).
+pub fn runs_unseen(why: &str) -> bool {
+    super::paths::runs_unseen(why)
+}
+
 /// What became of a refusal.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -62,6 +69,16 @@ pub enum Handling {
     Refused,
     /// With `strict_inputs: false`: a warning, and the job can skip
     SetAside,
+    /// With `strict_inputs: false`, a refusal that says the step runs a file cigen never saw (a
+    /// download, a link's target): no text cigen can't read, so the job runs every time (#626)
+    Unseen,
+}
+
+impl Handling {
+    /// Whether the job runs every time for it.
+    pub fn always_runs(self) -> bool {
+        matches!(self, Handling::Refused | Handling::Unseen)
+    }
 }
 
 /// One thing cigen refused, where it came from and what became of it.
@@ -112,6 +129,15 @@ impl Policy {
             Handling::Refused
         } else {
             Handling::SetAside
+        }
+    }
+
+    /// What becomes of `why`, refused in `origin`: as [`Policy::handling`], but a step set aside
+    /// that cigen knows runs a file it never saw makes the job run every time.
+    pub fn handling_of(&self, origin: &Origin, why: &str) -> Handling {
+        match self.handling(origin) {
+            Handling::SetAside if runs_unseen(why) => Handling::Unseen,
+            handling => handling,
         }
     }
 
@@ -239,7 +265,7 @@ pub(crate) fn called_command<'a>(config: &CigenConfig, step: &'a Value) -> Optio
 /// skip flow by it, which the jobs that need it name (#614).
 pub fn first_refused(config: &CigenConfig, job_id: &str) -> Option<String> {
     let (refusals, _) = crate::inputs::refusals(config, job_id, None).ok()?;
-    let refusal = (refusals.into_iter()).find(|refusal| refusal.handling == Handling::Refused)?;
+    let refusal = (refusals.into_iter()).find(|refusal| refusal.handling.always_runs())?;
     Some(format!(
         "{} (at {}): {}",
         refusal.origin.label,

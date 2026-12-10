@@ -3,7 +3,6 @@
 //! rest on one.
 
 use super::report::CommitResult;
-use crate::inputs::trust::Handling;
 use crate::schema::CigenConfig;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -29,7 +28,7 @@ pub(super) fn note(
             continue;
         };
         let steps: BTreeSet<String> = (refusals.into_iter())
-            .filter(|refusal| refusal.handling != Handling::Refused)
+            .filter(|refusal| !refusal.handling.always_runs())
             .map(|refusal| refusal.origin.at.join("."))
             .collect();
         if !steps.is_empty() {

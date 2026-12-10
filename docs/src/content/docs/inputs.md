@@ -1084,8 +1084,9 @@ What holds for a trusted step:
 - cigen still follows what it can read of the step, before the command it refuses and after it: files it writes by
   name (`curl -o tools/dl.sh …`) and symbolic links it makes (`ln -s tools lnk`) are carried to later steps as from
   any step, so a later step that runs a downloaded script or a path through the link is refused on its own, and the
-  trust doesn't cover it. A script cigen can't split into commands at all (a here-doc) is read line by line for
-  them.
+  trust doesn't cover it. That holds for the refused command itself, when it's the write
+  (`curl -o a.sh && curl -o b.sh`: the second comes after a download). A line cigen can't split into commands at all
+  (a here-doc, `<<<`, `<(…)`, `|&`) is cut at its `;`, `&&`, `||`, `|` and `&` and read a piece at a time for them.
 - cigen stops following the rest. It doesn't follow:
   - where it changes directory (`cd`, `pushd`, a `working-directory` cigen can't place): it's taken not to move;
   - settings it changes for later programs: a file such as `/etc/apt/…` or `~/.bashrc`, and `$GITHUB_ENV`,
@@ -1146,6 +1147,13 @@ its inputs and what cigen detects, so it can skip, as if the step changed nothin
 promise as `trust_inputs`, given for every refused step at once. Set it at the top of the config, on a workflow
 (`workflows.<name>.strict_inputs`, beside `skip`) or on a job; the most specific wins (the job's, then the workflow's,
 then the project's), and the default is `true`.
+
+Setting aside is for text cigen can't read. A step cigen reads and knows runs a file it never saw makes the job run
+every time even then, and `cigen validate` (`job_never_skips`) and `cigen explain` name the file: one an earlier step
+or the same one wrote (`curl -o tools/dl.sh …`, then `sh tools/dl.sh`, or `apt-get -c` on a settings file it wrote), a
+path through a symbolic link the job made (`sh lnk/run.sh`), a script in a temporary directory (`sh /tmp/a.sh`), what
+a pipe hands a shell (`curl … | sh`), and a local action whose steps run a file an earlier step wrote. Commit the
+script and run it from the project, or trust the step if what it runs is covered by the job's inputs.
 
 ```yaml
 # cigen.yml

@@ -52,6 +52,7 @@ mod text;
 mod through_links;
 mod trusted;
 mod value;
+pub(in crate::inputs) use actions::RUNS_WRITTEN_ACTION;
 pub use artifacts::needed_uploads;
 pub(crate) use matrix::values as github_matrix_values;
 use shells::runner_shell;

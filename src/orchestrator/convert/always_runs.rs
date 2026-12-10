@@ -2,7 +2,11 @@
 
 /// The way out for a step the config knows is covered by the job's inputs.
 const TRUST: &str = "Or, if a step's effects are covered by the job's inputs, add `trust_inputs: \"<why>\"` \
-                     beside its `run:` or `uses:`, or set `strict_inputs: false` to set it aside.";
+                     beside its `run:` or `uses:`";
+
+/// The other way out, for a step cigen can't read: not for one it knows runs a file it never
+/// saw, which makes the job run even then (#626).
+const SET_ASIDE: &str = ", or set `strict_inputs: false` to set it aside";
 
 /// Why a job always runs, with what to change: a directory written as a word (`` `$APP` ``) can
 /// be written as a path, and each step cigen won't read gets the advice for its reason.
@@ -33,6 +37,9 @@ pub(super) fn why(unplaced: &[String], provider: &str) -> String {
         }
     }
     let refused = !groups.is_empty() || !directories.is_empty();
+    let unread = !directories.is_empty()
+        || (groups.iter().flat_map(|(_, entries)| entries))
+            .any(|entry| !crate::inputs::trust::runs_unseen(entry));
     for (advice, entries) in groups {
         why.push(format!(
             "its steps hold {}, so cigen can't tell which scripts they run. {advice}",
@@ -40,7 +47,7 @@ pub(super) fn why(unplaced: &[String], provider: &str) -> String {
         ));
     }
     if refused {
-        why.push(TRUST.to_string());
+        why.push(format!("{TRUST}{}.", if unread { SET_ASIDE } else { "" }));
     }
     why.join(" ")
 }

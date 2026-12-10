@@ -18,6 +18,7 @@ mod git;
 mod hints;
 mod hooks;
 pub(in crate::inputs) use hooks::{after_hooks, text_installs_hooks, text_runs_git};
+mod alone;
 mod inline;
 mod lex;
 mod nested;
@@ -34,6 +35,7 @@ mod system;
 mod targets;
 mod unwrap;
 mod why;
+pub(in crate::inputs) use why::{THROUGH_LINK, runs_unseen};
 mod windows;
 mod wording;
 mod wrapped;
@@ -162,11 +164,12 @@ fn read(
         piped_checklist: false,
     };
     // A refusal stands, but what the rest of the step leaves is still carried (`read_on`).
-    let refusal = single
+    let mut refusal = single
         .or_else(|| parser.list().err())
         .or_else(|| (parser.index < parser.tokens.len()).then(|| (Why::OutOfPlace, parser.at())));
     if refusal.is_some() {
-        parser.read_on(single.is_none());
+        // A later run of what cigen never saw is the reason given (#626).
+        refusal = parser.read_on(single.is_none()).or(refusal);
     }
     outside.listed.extend(parser.listed);
     let tainted = parser.tainted;

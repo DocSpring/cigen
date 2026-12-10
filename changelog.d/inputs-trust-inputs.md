@@ -18,8 +18,15 @@
   environment file, git hooks), so a later `uses:` step, `- modules:` step, module end-of-job step or `$GITHUB_ENV`
   mention needs nothing. What cigen does follow in it (files written by name, links made) is carried as from any step,
   before the refused command and after it: a later step that runs a named download or a path through such a link is
-  refused on its own, trusted, set aside or neither. `cigen validate`'s help lists what a trusted step leaves unfollowed
-  and says to declare in `inputs` what it then reads.
+  refused on its own, trusted, set aside or neither. That includes the refused command's own write
+  (`curl -o a.sh && curl -o b.sh`), and a line cigen can't split into commands (`<<<`, `<(…)`, `|&`) is read a piece
+  at a time between its `;`, `&&`, `||`, `|` and `&`. `cigen validate`'s help lists what a trusted step leaves
+  unfollowed and says to declare in `inputs` what it then reads.
+- Setting aside (`strict_inputs: false`) is for text cigen can't read. A step cigen reads and knows runs a file it
+  never saw makes its job run every time even then, with `job_never_skips` and `cigen explain` naming the file: one an
+  earlier step or the same one wrote (`apt-get -c` on a settings file it wrote included), a path through a symbolic
+  link the job made, a script in a temporary directory, what a pipe hands a shell (`curl … | sh`), and a local action
+  whose steps run a file an earlier step wrote.
 - A step refused only because an earlier step left something cigen can't follow (a write to a file it can't name, such
   as `cp a.json a-${{ job.check_run_id }}.json`, a script that writes `$GITHUB_ENV`, `$GITHUB_PATH` or `$BASH_ENV`, or
   git hooks it may have installed) is blamed on every earlier step that left it, in one error each, where

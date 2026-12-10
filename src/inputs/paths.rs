@@ -18,7 +18,9 @@ pub(super) use strict::{
     Carried, EarlierStep, Left, Made, UNSECURE_COMMANDS, after_earlier_step, climbs_out,
     mentions_env_file, restored_prefix, strict_moves_after, wrapper_safe,
 };
-pub(super) use strict::{after_hooks, text_installs_hooks, text_runs_git};
+pub(super) use strict::{
+    THROUGH_LINK, after_hooks, runs_unseen, text_installs_hooks, text_runs_git,
+};
 pub(crate) use strict::{refusal_hint, variable_changes_commands};
 
 /// Stands for the project root at the start of a path: the workspace written as an expression

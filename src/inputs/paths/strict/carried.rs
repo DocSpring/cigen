@@ -139,6 +139,24 @@ impl Parser<'_> {
             .any(|piece| !piece.is_empty() && self.carried.iter().any(|name| name == piece))
     }
 
+    /// Whether the command `name` with `args` runs, as its program or as the script a shell or
+    /// interpreter runs, a file this step or an earlier one wrote by that name (`./gen.sh`,
+    /// `sh tools/dl.sh`): a run cigen knows of, of what it never saw.
+    pub(super) fn runs_written_script(&self, name: &str, args: &[Word]) -> bool {
+        let script = if name.contains('/') {
+            Some(name)
+        } else if super::programs::is_shell(name) || RUN_SCRIPTS.contains(&name) {
+            (args.iter().map(|word| word.text.as_str())).find(|text| !text.starts_with('-'))
+        } else {
+            None
+        };
+        script.is_some_and(|path| {
+            let path = path.trim_matches(['"', '\'']);
+            let file = super::written::file_name(path);
+            !file.is_empty() && (self.written.iter().chain(&self.carried)).any(|name| name == file)
+        })
+    }
+
     /// Whether the command with `words` writes a line naming a file the step or an earlier one
     /// wrote into a file that sets later steps' environment (`echo APT_CONFIG=/tmp/x.log >>
     /// "$GITHUB_ENV"`): every later program then reads it.

@@ -2,6 +2,26 @@
 //! gives and the hint that names a spelling it reads ([`super::hints`]). A new reason is a new
 //! variant, so it can't go without a hint or the test that shows the hint's spelling is read.
 
+/// The texts of what cigen knows runs a file it never saw: one an earlier step or the same one
+/// wrote, a temporary directory's, a link's target, what a pipe hands a program. Such a refusal
+/// makes the job run every time even under `strict_inputs: false` (#626): it's no text cigen
+/// can't read, but a run cigen knows of.
+pub(in crate::inputs) const THROUGH_LINK: &str = "a path through a symbolic link the job made";
+
+/// Whether the refusal `why` says the step runs a file cigen never saw ([`THROUGH_LINK`]).
+pub(in crate::inputs) fn runs_unseen(why: &str) -> bool {
+    [
+        Why::RunsWritten,
+        Why::RunsTemporary,
+        Why::NamesRestored,
+        Why::PipeRuns,
+    ]
+    .iter()
+    .any(|known| why.contains(known.text()))
+        || why.contains(THROUGH_LINK)
+        || why.contains(crate::inputs::steps::RUNS_WRITTEN_ACTION)
+}
+
 /// Defines [`Why`], its text and the list of every variant.
 macro_rules! reasons {
     ($($name:ident => $text:literal,)*) => {

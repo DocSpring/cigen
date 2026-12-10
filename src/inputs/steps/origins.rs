@@ -148,8 +148,8 @@ impl Walk<'_> {
     /// trust it makes the job run every time.
     fn refuse(&mut self, origin: &Origin, why: String) {
         for (origin, why) in self.blamed(origin, why) {
-            let handling = self.policy.handling(&origin);
-            if handling == Handling::Refused {
+            let handling = self.policy.handling_of(&origin, &why);
+            if handling.always_runs() {
                 self.unplaced.insert(why.clone());
             }
             self.refusals.push(Refusal {

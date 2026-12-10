@@ -16,6 +16,10 @@ pub(super) fn push(out: &mut String, refusals: &[Refusal]) {
             "Steps set aside (`strict_inputs: false`: what cigen refused is a note)",
         ),
         (
+            Handling::Unseen,
+            "Runs what cigen never saw (even with `strict_inputs: false`, the job runs every time)",
+        ),
+        (
             Handling::Refused,
             "Refused (`strict_inputs` with no `trust_inputs`: the job runs every time)",
         ),

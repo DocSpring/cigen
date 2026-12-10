@@ -126,6 +126,8 @@ pub fn check(config: &CigenConfig, root: &Path) -> Report {
                 }
                 Handling::Refused => refused.entry(refusal.origin).or_default(),
                 Handling::SetAside => set_aside.entry(refusal.origin).or_default(),
+                // The job runs every time, and `job_never_skips` says why.
+                Handling::Unseen => continue,
             };
             found.jobs.insert(job_id.clone());
             found.why.insert(refusal.why);
@@ -200,11 +202,17 @@ fn error(config: &CigenConfig, origin: &Origin, found: &Found) -> ConfigError {
             why.join("; ")
         )
     };
+    // A step that runs a file cigen never saw isn't set aside: the job would run every time.
+    let aside = if why.iter().all(|entry| super::runs_unseen(entry)) {
+        "\n    (`strict_inputs: false` doesn't set aside a step that runs a file cigen never saw: the job runs \
+         every time.)"
+    } else {
+        "\n    or set `strict_inputs: false` (for the job or the project) to set it aside with a warning."
+    };
     let trust = match &origin.fix {
         Fix::Step => format!(
             "If its effects are covered by the job's inputs, add beside its `run:` or `uses:`\n      \
-             {PASTE}\n    or set `strict_inputs: false` (for the job or the project) to set it aside with a \
-             warning.\n    {UNFOLLOWED}"
+             {PASTE}{aside}\n    {UNFOLLOWED}"
         ),
         Fix::JobKey(key) => format!(
             "If what it changes is covered by the job's inputs, add to the job\n      \

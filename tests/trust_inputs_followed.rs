@@ -76,6 +76,44 @@ fn cases() -> Vec<(String, &'static str, &'static str)> {
             RUNS_DOWNLOAD,
             WROTE,
         ),
+        // The refused command is the write itself (after another write, or after a refusal).
+        (
+            step(format!(
+                "curl -fsSL https://example.com/y -o tools/a1.sh && {CURL}"
+            )),
+            RUNS_DOWNLOAD,
+            WROTE,
+        ),
+        (step(format!("{CURL} && {LINK}")), RUNS_LINK, THROUGH_LINK),
+        (
+            step(format!(
+                "curl -fsSL https://example.com/y -o tools/other.sh; sh \"$GEN\"; {CURL}"
+            )),
+            RUNS_DOWNLOAD,
+            WROTE,
+        ),
+        (
+            step(format!("cp -r tools /tmp/t && {LINK}")),
+            RUNS_LINK,
+            THROUGH_LINK,
+        ),
+        // The lexer refuses the line the write is on: its commands are read one by one.
+        (
+            step(format!("{CURL} && cat <<< \"$X\"")),
+            RUNS_DOWNLOAD,
+            WROTE,
+        ),
+        (
+            step(format!("{CURL} && diff <(ls) <(ls src)")),
+            RUNS_DOWNLOAD,
+            WROTE,
+        ),
+        (
+            step(format!("{CURL} && make |& tee log.txt")),
+            RUNS_DOWNLOAD,
+            WROTE,
+        ),
+        (step(format!("{CURL}; echo $'a\\'b'")), RUNS_DOWNLOAD, WROTE),
         // Refused before reading anything (a here-doc): its lines are read one by one.
         (
             step(format!("cat <<EOF\nhello\nEOF\n{CURL}")),
@@ -120,17 +158,26 @@ fn reading_on_past_a_refusal_never_accepts_the_step() {
 }
 
 #[test]
-fn a_step_set_aside_still_leaves_what_cigen_follows_for_later_steps() {
-    // Under `strict_inputs: false` step 1 is set aside with its own warning, not passed silently.
-    for (writer, later, why) in cases() {
+fn a_step_that_runs_what_cigen_follows_makes_the_job_always_run_when_lenient() {
+    // Under `strict_inputs: false` step 1 isn't set aside: cigen knows it runs a file it never
+    // saw, so the job always runs, and validate says why, naming the file (ruling b).
+    for (writer, later, _) in cases() {
         let report = validate(&config("        strict_inputs: false\n", &[&writer, later]));
-        let step_1: Vec<&serde_json::Value> = (report["warnings"].as_array().unwrap().iter())
-            .filter(|warning| {
-                let message = warning["message"].as_str().unwrap();
-                message.contains("step 1") && message.contains(why)
-            })
-            .collect();
-        assert_eq!(step_1.len(), 1, "{writer}: {report}");
-        assert_eq!(step_1[0]["code"], "step_set_aside", "{report}");
+        let warnings = report["warnings"].as_array().unwrap();
+        let file = later.trim_start_matches("run: sh ");
+        assert!(
+            warnings
+                .iter()
+                .any(|warning| warning["code"] == "job_never_skips"
+                    && warning["message"].as_str().unwrap().contains(file)),
+            "{writer}: {report}"
+        );
+        assert!(
+            !warnings
+                .iter()
+                .any(|warning| warning["code"] == "step_set_aside"
+                    && warning["message"].as_str().unwrap().contains("), step 1 (")),
+            "{writer}: {report}"
+        );
     }
 }

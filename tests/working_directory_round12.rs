@@ -62,7 +62,7 @@ fn a_script_handed_to_a_runner_always_runs() {
         ("printf tools/check.sh | xargs sh", "`xargs` running"),
         (
             "echo 'sh tools/check.sh' > gen.sh; sh gen.sh",
-            "a write to a file a program may read",
+            "a file the step wrote, run or read",
         ),
         ("sh -c \"sh tools/check''.sh\"", "text a shell runs"),
         // An allow-listed program's excluded forms.
