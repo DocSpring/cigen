@@ -2307,8 +2307,15 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
    program that isn't a modelled writer or one that only reads, prints or changes what it names, an action other than
    a plain `actions/checkout`, a CircleCI step other than `checkout`, a module's step or an unread vouched step sets it,
    `steps/opaque.rs`) (`strict/project_text.rs`); the step walk then checks each file is one the hash reads from where
-   the command runs (`Placed::Text` in `Carried::climbs`, `Walk::placed_out`), and `Redirect::stdout` lets `cat`'s
-   `2>/dev/null` through. `oras pull` into the project is a writer too, beside `gh release download` and
+   the command runs (`Placed::Text` in `Carried::climbs`, `Walk::placed_out`, which notes nothing in a walk without
+   the checkout, `unplaced`'s), and `Redirect::stdout` lets `cat`'s `2>/dev/null` through. Every other writer into such
+   a file is checked too (`strict/system_files.rs`, #602's fifth review): a copy, move or link whose destination (its
+   `-t` folder for GNU `cp`, `mv`, `ln` and `install`, or its last operand) is one, or any other program with a word
+   naming one (`curl -o/etc/hosts`, `aws s3 cp … /etc/hosts`), is refused as `UnseenContent`, except a `cp` or
+   `install` of literal project files under the `cat` terms (`Parser::project_files`), which note `Placed::Text`;
+   `tee`, `dd`, `sort`, `uniq` (checked by `written`), shells (their text is read) and programs that only read or
+   look at a file pass. The `Placed::Text` note has its own advice (`convert/always_runs.rs`).
+   `oras pull` into the project is a writer too, beside `gh release download` and
    `gh run download` (`writers/downloads.rs`), and both carry the folder they fill (`carried/across.rs`); a data file outside the project is a harmless write only directly in the home
    directory (`~/test.log`, `targets::home_data`); build output to a
    path built from a value (`go build -o "$OUT/x"`) is #616. In a job that runs in a container on GitHub

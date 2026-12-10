@@ -677,7 +677,11 @@ file an inline `python -c` or `awk` program opens), list it.
   doesn't have, or the job may have written one of the files earlier, in that step or another: a download
   (`curl -o ci/hosts URL`, `gh run download -D ci`), an action or a module's step (an artifact or a cache restored),
   or any command whose writes cigen doesn't model (`aws s3 sync s3://b/ ci/`, `make`). `cat`'s own `2>/dev/null` or
-  `2>&1` changes nothing.
+  `2>&1` changes nothing. Any other writer into those files counts the same way: a download (`curl -o /etc/hosts URL`,
+  `wget -O`, `gh release download -O`, `aws s3 cp`), a remote copy (`scp`, `rsync h:…`), a link, a move, an in-place
+  edit, or a copy from outside the project (`cp /tmp/h /etc/hosts`) makes the job always run, while a `cp` or `install`
+  of committed project files under the same terms as `cat` (`cp ci/hosts /etc/hosts`) leaves it skipping
+  (unreleased, on main).
   A literal `touch`, `chmod`, `mkdir`, `rm` or `git config` outside the project does the same on every run, so it
   leaves the job skipping, and so do reads of system files, install prefixes (`./configure --prefix=/usr/local`) and
   build output (`cargo build --target-dir /mnt/target`). In a container job `/__w/_temp`, the runner's temporary

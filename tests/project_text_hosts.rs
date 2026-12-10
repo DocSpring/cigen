@@ -10,13 +10,17 @@ use support::fixture_repo::FixtureRepo;
 /// The job always runs, whatever refuses it.
 const RUNS: &str = "this hash is used once";
 
+/// The job never skips, whatever stops it (#602's fifth review: the shortcut said this).
+const NEVER: &str = "It never skips";
+
 /// A `run:` step, as a line of the job's `steps:`.
 fn run(script: &str) -> String {
     format!("          - run: '{script}'\n")
 }
 
 /// Whether the job with `steps` (lines of its `steps:`) always runs, in a project that holds
-/// `ci/hosts`, with `ignore` as its `.gitignore`.
+/// `ci/hosts`, with `ignore` as its `.gitignore`: it does unless `explain` reports the job with
+/// neither a hash used once nor a reason it never skips, so `!runs_with(…)` means it skips.
 fn runs_with(steps: &str, ignore: &str) -> bool {
     let repo = FixtureRepo::new();
     repo.write(
@@ -34,7 +38,10 @@ fn runs_with(steps: &str, ignore: &str) -> bool {
         .args(["explain", "test"])
         .output()
         .unwrap();
-    String::from_utf8_lossy(&output.stdout).contains(RUNS)
+    let explained = String::from_utf8_lossy(&output.stdout);
+    let skips =
+        explained.contains("Job `test`") && !explained.contains(RUNS) && !explained.contains(NEVER);
+    !skips
 }
 
 fn runs(first: &str) -> bool {
@@ -113,5 +120,37 @@ fn project_text_the_hash_does_not_read_always_runs() {
     ] {
         assert!(!runs_with(&run(step), ""), "{step}");
         assert!(runs_with(&run(step), "ci/hosts\n"), "{step}");
+    }
+}
+
+#[test]
+fn a_download_or_copy_into_a_system_file_always_runs() {
+    // #602's fifth review: each writer family, with and without `sudo`.
+    for step in [
+        "curl -sSLo /etc/hosts https://example.com/h",
+        "sudo wget -O /etc/apt/preferences.d/pin https://example.com/p",
+        "gh release download v1 -p hosts -O /etc/hosts",
+        "aws s3 cp s3://b/hosts /etc/hosts",
+        "scp h:/etc/hosts /etc/hosts",
+        "sudo rsync -a h:/etc/hosts /etc/hosts",
+        "rsync /tmp/h /etc/hosts",
+        "sudo ln -sf /tmp/h /etc/hosts",
+    ] {
+        assert!(runs_with(&run(step), ""), "{step}");
+    }
+    // A copy of a file an earlier step may have filled, or one the hash doesn't read.
+    let synced = format!(
+        "{}{}",
+        run("aws s3 sync s3://b/ ci/"),
+        run("cp ci/hosts /etc/hosts")
+    );
+    assert!(runs_with(&synced, ""));
+    assert!(runs_with(&run("cp ci/hosts /etc/hosts"), "ci/hosts\n"));
+    // A copy of a committed project file skips, as `cat` of one does.
+    for step in [
+        "cp ci/hosts /etc/hosts",
+        "install -m 644 ci/hosts /etc/hosts",
+    ] {
+        assert!(!runs_with(&run(step), ""), "{step}");
     }
 }

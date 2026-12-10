@@ -176,6 +176,8 @@ impl Parser<'_> {
         // A function named like a writer (`install() { … }`) may not exist where it's called: it
         // may have been defined in a branch not taken or a subshell, or unset. Its body is read
         // already, and the program's rules apply as well.
+        // A write into `/etc/hosts` or apt's pin priorities of content cigen can't see.
+        self.record_system_files(program, given, at)?;
         let wrote = self.record_writer(program, given, at, true)?;
         // A file changed at a path cigen can't see (#564).
         self.record_unmodelled(program, given, at)?;
