@@ -1,6 +1,6 @@
 //! Other routes into a container (#636): a job's `container:` volumes and options, its
 //! services' volumes and options, a `docker://` action's arguments, `docker cp`, `nerdctl`, and
-//! a `docker run` inside `sh -c`. Each hands a container a project file; editing that file must
+//! a `docker run` inside `sh -c`, past each tool's global options and each shell's own. Each hands a container a project file; editing that file must
 //! change the job's hash (or leave it unhashable), never leave it the same.
 
 mod support;
@@ -68,17 +68,49 @@ fn a_docker_action_given_a_workspace_path_reads_it() {
     assert_eq!(outcome(body), Outcome::Changed);
 }
 
-#[test]
-fn docker_cp_nerdctl_and_a_shells_command_are_read() {
-    for command in [
-        "docker cp ./ci box:/w",
-        "docker container cp ci/test.sh box:/t.sh",
-        "nerdctl run --rm -v ./ci:/w alpine sh /w/test.sh",
-        r#"sh -c "docker run --rm -v ./ci:/w alpine sh /w/test.sh""#,
-        r#"bash -c 'docker run --rm -v ./ci:/w alpine sh /w/test.sh'"#,
-    ] {
+fn changed(commands: &[&str]) {
+    for command in commands {
         assert_eq!(outcome(&run(command)), Outcome::Changed, "{command}");
     }
+}
+
+#[test]
+fn docker_cp_into_a_container_is_read() {
+    changed(&[
+        "docker cp ./ci box:/w",
+        "docker container cp ci/test.sh box:/t.sh",
+        "docker --context default cp ./ci box:/w",
+        "podman --remote cp ./ci box:/w",
+        // A tar archive on standard input: the file it comes from.
+        "docker cp - box:/w < ci/test.sh",
+    ]);
+    // Standard input from anywhere else can't be placed.
+    let command = "tar -c ci | docker cp - box:/w";
+    assert_eq!(outcome(&run(command)), Outcome::Unhashable, "{command}");
+}
+
+#[test]
+fn nerdctl_is_read() {
+    changed(&[
+        "nerdctl run --rm -v ./ci:/w alpine sh /w/test.sh",
+        "nerdctl --namespace k8s.io run --rm -v ./ci:/w alpine sh /w/test.sh",
+        "nerdctl cp ./ci box:/w",
+    ]);
+    // A global option cigen doesn't know may hide the subcommand.
+    let command = "nerdctl --weird x run --rm -v ./ci:/w alpine";
+    assert_eq!(outcome(&run(command)), Outcome::Unhashable, "{command}");
+}
+
+#[test]
+fn a_shells_command_is_read() {
+    changed(&[
+        r#"sh -c "docker run --rm -v ./ci:/w alpine sh /w/test.sh""#,
+        r#"bash -c 'docker run --rm -v ./ci:/w alpine sh /w/test.sh'"#,
+        "bash -o pipefail -c 'docker run --rm -v ./ci:/w alpine'",
+        "bash -eo pipefail -c 'docker run --rm -v ./ci:/w alpine'",
+        "bash -euxo pipefail -c 'docker run --rm -v ./ci:/w alpine'",
+        "sh -c -- 'docker run --rm -v ./ci:/w alpine'",
+    ]);
     // A `cd` inside a substitution moves where `.` is; the strict reader refuses it, so the job
     // always runs.
     let command = "X=$(cd ci && docker run --rm -v .:/w alpine sh /w/test.sh)";

@@ -28,7 +28,10 @@ impl Walk<'_> {
 }
 
 /// The command text a shell is given with `-c` (`sh -c "docker run …"`, `bash -ec '…'`), which it
-/// runs as surely as the script's own.
+/// runs as surely as the script's own: its first word that isn't an option, read with the shell's
+/// option grammar. `-o name` and `+o name` (`-O`/`+O` for bash's `shopt`) take the next word, as
+/// each `o` or `O` in a cluster does (`-euxo pipefail`); `--rcfile` and `--init-file` take one;
+/// `--` and `-` end the options.
 fn shell_commands(tokens: &[String]) -> Vec<String> {
     let mut found = Vec::new();
     for (index, token) in tokens.iter().enumerate() {
@@ -36,19 +39,83 @@ fn shell_commands(tokens: &[String]) -> Vec<String> {
         if !matches!(program, "sh" | "bash" | "dash" | "zsh" | "ksh" | "ash") {
             continue;
         }
+        let mut command = false;
         let mut at = index + 1;
-        while let Some(flag) = tokens.get(at).filter(|flag| flag.starts_with('-')) {
+        while let Some(word) = tokens.get(at) {
             at += 1;
-            // `-c`, or a cluster with `c` in it (`-ec`, `-lc`): the next word is the command.
-            if !flag.starts_with("--") && flag.contains('c') {
-                if let Some(command) = tokens.get(at) {
-                    found.push(command.clone());
-                }
+            if word == "--" || word == "-" {
                 break;
             }
+            if let Some(long) = word.strip_prefix("--") {
+                if matches!(long, "rcfile" | "init-file") {
+                    at += 1;
+                }
+                continue;
+            }
+            let Some(letters) = word
+                .strip_prefix(['-', '+'])
+                .filter(|rest| !rest.is_empty())
+            else {
+                // The first word that isn't an option.
+                at -= 1;
+                break;
+            };
+            for letter in letters.chars() {
+                match letter {
+                    'c' => command = true,
+                    'o' | 'O' => at += 1,
+                    _ => {}
+                }
+            }
+        }
+        if command && let Some(text) = tokens.get(at) {
+            found.push(text.clone());
         }
     }
     found
+}
+
+#[cfg(test)]
+mod shell_tests {
+    use super::shell_commands;
+
+    fn read(words: &[&str]) -> Vec<String> {
+        shell_commands(
+            &words
+                .iter()
+                .map(|word| word.to_string())
+                .collect::<Vec<_>>(),
+        )
+    }
+
+    #[test]
+    fn the_command_follows_every_option() {
+        for words in [
+            &["sh", "-c", "X"][..],
+            &["bash", "-o", "pipefail", "-c", "X"],
+            &["bash", "-eo", "pipefail", "-c", "X"],
+            &["bash", "-euxo", "pipefail", "-c", "X"],
+            &["bash", "-c", "-e", "X"],
+            &["sh", "-c", "--", "X"],
+            &["bash", "--login", "-c", "X"],
+            &["bash", "--rcfile", "r", "-lc", "X"],
+            &["bash", "+o", "history", "-O", "extglob", "-c", "X", "name"],
+            &["/bin/sh", "-ec", "X"],
+        ] {
+            assert_eq!(read(words), ["X"], "{words:?}");
+        }
+    }
+
+    #[test]
+    fn a_shell_without_c_runs_no_text() {
+        for words in [
+            &["bash", "script.sh"][..],
+            &["sh", "-e", "x.sh"],
+            &["bash", "-o", "c"],
+        ] {
+            assert_eq!(read(words), Vec::<String>::new(), "{words:?}");
+        }
+    }
 }
 
 /// The text of each command substitution `word` holds at its top level: `$( … )` and

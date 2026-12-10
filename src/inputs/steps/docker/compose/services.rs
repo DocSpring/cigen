@@ -1,9 +1,11 @@
 //! The project paths a compose file gives its services: bind-mount sources (`./db:/data`, or the
 //! long form's `type: bind` with `source`), build contexts and their Dockerfiles, `env_file`s,
-//! and the `file` of top-level `configs` and `secrets`. Each as written, relative to the project
-//! directory; one from `/` or `~` is outside the project. Named volumes, tmpfs and images hold
-//! nothing of the commit's, so they're left out.
+//! the `file` of top-level `configs` and `secrets`, and the `device` of a top-level volume the
+//! local driver binds. Each as written, relative to the project directory; one from `/` or `~`
+//! is outside the project. Named volumes, tmpfs and images hold nothing of the commit's, so
+//! they're left out.
 
+use super::super::mounts::{Mount, volume as short_volume};
 use serde_yaml::Value;
 
 /// Why a compose file can't be followed, for the job's note.
@@ -11,6 +13,12 @@ type Why = String;
 
 /// Every project path `document` gives a service, or why cigen can't tell.
 pub(super) fn sources(document: &Value) -> Result<Vec<String>, Why> {
+    // `<<: *base` and `<<: [*a, *b]`, which compose applies and serde_yaml leaves as written.
+    let mut document = document.clone();
+    document
+        .apply_merge()
+        .map_err(|error| format!("a merge key (`<<`) cigen can't apply: {error}"))?;
+    let document = &document;
     if document.get("include").is_some() {
         return Err("`include`, other compose files cigen doesn't read".to_string());
     }
@@ -28,6 +36,7 @@ pub(super) fn sources(document: &Value) -> Result<Vec<String>, Why> {
             env_files(service.get("env_file"), &mut found);
         }
     }
+    local_binds(document.get("volumes"), &mut found)?;
     for key in ["configs", "secrets"] {
         let Some(entries) = document.get(key).and_then(Value::as_mapping) else {
             continue;
@@ -59,13 +68,14 @@ fn volumes(service: &str, volumes: Option<&Value>, found: &mut Vec<String>) -> R
     for volume in volumes {
         match volume {
             Value::String(spec) => {
-                // `source:target[:mode]`; only a target is an anonymous volume.
-                let Some((source, _)) = spec.split_once(':') else {
+                // `source:target[:mode]`, split as `docker run -v` is, a Windows drive's own colon
+                // (`D:\a\r\r:/w`) in its source; only a target is an anonymous volume.
+                let Some(Mount::Source(source)) = short_volume(spec) else {
                     continue;
                 };
                 // A source that isn't a path (`data:/var/lib/db`) is a named volume.
-                if source.starts_with(['.', '/', '~', '$']) {
-                    found.push(source.to_string());
+                if source.starts_with(['.', '/', '~', '$']) || drive(&source) {
+                    found.push(source);
                 }
             }
             Value::Mapping(_) => {
@@ -142,4 +152,43 @@ fn env_files(env_file: Option<&Value>, found: &mut Vec<String>) {
             found.push(path.to_string());
         }
     }
+}
+
+/// Whether `path` starts with a Windows drive (`D:\`, `D:/`).
+fn drive(path: &str) -> bool {
+    let bytes = path.as_bytes();
+    bytes.first().is_some_and(u8::is_ascii_alphabetic)
+        && bytes.get(1) == Some(&b':')
+        && matches!(bytes.get(2), Some(b'\\' | b'/'))
+}
+
+/// Top-level `volumes` the local driver binds to a host folder (`driver_opts: { type: none, o:
+/// bind, device: ./ci }`): the device is a bind mount's source wherever a service names the
+/// volume. Any other volume holds nothing of the commit's.
+fn local_binds(volumes: Option<&Value>, found: &mut Vec<String>) -> Result<(), Why> {
+    let Some(volumes) = volumes.and_then(Value::as_mapping) else {
+        return Ok(());
+    };
+    for (name, volume) in volumes {
+        let Some(options) = volume.get("driver_opts") else {
+            continue;
+        };
+        let bind = options
+            .get("o")
+            .and_then(Value::as_str)
+            .is_some_and(|o| o.split(',').any(|option| option.trim() == "bind"));
+        if !bind {
+            continue;
+        }
+        match options.get("device").and_then(Value::as_str) {
+            Some(device) => found.push(device.to_string()),
+            None => {
+                return Err(format!(
+                    "volume `{}` binds a folder cigen can't read",
+                    name.as_str().unwrap_or_default()
+                ));
+            }
+        }
+    }
+    Ok(())
 }

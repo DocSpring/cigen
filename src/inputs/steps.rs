@@ -95,6 +95,8 @@ pub(super) struct Walk<'a> {
     /// Variables in `env:` blocks a module of the job resolved and hashes what they name
     /// (`crate::modules::resolved_env`), each with its value trimmed: accepted as set there.
     resolved_env: Vec<(String, String)>,
+    /// Where `COMPOSE_FILE` may come from for the step being read (`docker::ComposeEnv`).
+    compose: docker::ComposeEnv,
 }
 
 /// Where a step's script may be: `start`, where it starts, `dirs`, every directory it might
@@ -129,6 +131,7 @@ impl<'a> Walk<'a> {
             rereading: false,
             depth: 0,
             resolved_env: Vec::new(),
+            compose: Default::default(),
         }
     }
 
@@ -235,13 +238,13 @@ impl<'a> Walk<'a> {
             .filter(|(index, _)| !job.module_steps.contains(index))
             .map(|(_, step)| step)
             .collect();
-        let own = serde_json::to_value(own)?;
-        self.own_steps(config, job, &starts)?;
         // Every step that may call a command: the job's own and the other commands'.
-        let mut calls = vec![own];
+        let mut calls = vec![serde_json::to_value(own)?];
         for name in commands {
             calls.push(serde_json::to_value(&config.commands[name].steps)?);
         }
+        self.compose_env(&job.env, &blocks, &calls);
+        self.own_steps(config, job, &starts)?;
         self.commands(config, commands, &calls, &starts)?;
         // Commands are read in name order, after the job's own steps, not in the order the job
         // runs them, so a command's vouched step cigen couldn't read may run before steps read

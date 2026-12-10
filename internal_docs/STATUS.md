@@ -515,8 +515,8 @@ in_job`, or any job the planner leaves out) runs the steps itself, after its own
   every file of a Docker build's context and its Dockerfile (`docker build`, `docker buildx build`, `docker image
 build`, `docker builder build` or `podman` anywhere in a script's command, from each directory the step may be in,
   and `docker/build-push-action`'s `context` and `file` from the workspace, none meaning the whole project;
-  `.dockerignore` isn't read, a Dockerfile's own `<Dockerfile>.dockerignore` is hashed; `docker buildx bake`, compose
-  builds, `--build-context` and `build-contexts`, a context or Dockerfile cigen can't place or that isn't in the
+  `.dockerignore` isn't read, a Dockerfile's own `<Dockerfile>.dockerignore` is hashed; `docker buildx bake`,
+  `--build-context` and `build-contexts`, a context or Dockerfile cigen can't place or that isn't in the
   project, and a build it can't parse make the job unhashable: `src/inputs/steps/docker.rs`, #546; a quoted variable
   in a tag, build argument and the like is allowed by the strict reader, `strict/programs.rs`, #552), every file under
   a project folder or file a container is given (`docker|podman run|create` or `container run|create` with `-v` or
@@ -527,15 +527,24 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
   checkout (`/`, a home folder, a `work` or `_work` folder, a Windows drive, and on CircleCI a folder holding the
   working directory or any other home or absolute folder: `mounts/place.rs`) makes the job unhashable; `$( )` and
   backticks are read with their quotes and backslashes, in `paths/shell.rs` too:
-  `src/inputs/steps/docker/mounts.rs`, #619), the same for a compose command's services (`docker compose run|up|create`,
-  `docker-compose`, `podman compose`: the compose file and its override, which become inputs, and every bind-mount
-  source, build context, Dockerfile, `env_file` and `configs` or `secrets` file they name, from the compose project's
-  folder; an `-f` cigen can't place, `--project-directory`, `COMPOSE_FILE`, `include`, `extends`, a remote context or a
-  variable in a path makes the job unhashable: `steps/docker/compose.rs`, #632), and for the other routes into a
-  container (`steps/docker/routes.rs`, #636): a job's GitHub `container:` and `services:` and the top-level services it
-  names (`volumes`, and `-v`, `--volume` or `--mount` in `options`), a `docker://` action's `args` and `entrypoint`
-  naming `/github/workspace`, `docker cp` of a project path into a container, `nerdctl`, and the command a shell is
-  given with `-c`,
+  `src/inputs/steps/docker/mounts.rs`, #619), the same for a compose command's services (`docker compose
+  run|up|create|watch|build`, `docker-compose`, `podman compose`, `podman-compose`, `nerdctl compose`, inside `sh -c`
+  and `$( )` too: the compose file and its override, which become inputs, and every bind-mount source (short syntax
+  split as `-v` is, a drive's colon kept), build context, Dockerfile, `env_file`, `configs` or `secrets` file and local
+  bind volume's `device` they name, merge keys applied, from the compose project's folder; `run`'s own `-v`,
+  `--volume` and `--mount`; `.env` where it runs and in the project folder and each `--env-file`, hashed whole; the
+  compose file found from each folder the step may be in, only none found anywhere refused; `COMPOSE_FILE` read from a
+  literal in the step's or the job's `env:` (`compose/env.rs`). An `-f` cigen can't place, `--project-directory`,
+  `COMPOSE_FILE` anywhere else (a run text naming it, as a `$GITHUB_ENV` write would, an env file setting it, a value
+  with a variable, an environment an unread step may have set), `include`, `extends`, a remote context or a variable
+  in a path makes the job unhashable: `steps/docker/compose.rs`, #632), and for the other routes into a container
+  (`steps/docker/routes.rs`, #636): a job's GitHub `container:` and `services:` and the top-level services it names
+  (`volumes`, and `-v`, `--volume` or `--mount` in `options`), a `docker://` action's `args` and `entrypoint` naming
+  `/github/workspace`, `docker cp` of a project path (or of the file `docker cp -`'s input is redirected from) into a
+  container, `nerdctl run|create|cp|compose`, each tool's global options read from its reference
+  (`steps/docker/globals.rs`; one cigen doesn't know before `run`, `create`, `cp`, `compose` or a build makes the job
+  unhashable), and the command a shell is given with `-c`, past its options (`-o name`, clusters such as `-euxo
+  pipefail`, `--rcfile`, `--`),
   toolchain pins, lockfiles and `package.json` `packageManager`, every tracked `package.json` (its
   scripts are what `npm run` runs; `src/inputs/packages.rs`), plus each module's resolved parameters, its steps for
   every provider the config names, and the files it contributes. Each rule includes too much rather than too little.
@@ -1948,6 +1957,10 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
 - `tests/container_routes.rs`: a job container's `volumes` and `options: -v`, a service's, a top-level service's, a
   `docker://` action's `args` naming `/github/workspace`, `docker cp`, `nerdctl` and `sh -c` or `bash -c` each change
   the job's hash when the file they hand over changes; a copy out, a named volume and a plain `sh -c` leave it.
+- `tests/compose_routes.rs`: merge keys, `compose run -v`, `COMPOSE_FILE` from job or step `env:` (read) or from
+  `.env`, `--env-file` or a `$GITHUB_ENV` write (unhashable), `.env` and `--env-file` edits, a local bind volume,
+  compose in `sh -c` and `$( )`, `nerdctl compose`, `watch`, `up --build` and `build`, a Windows drive and a project in
+  a subfolder (#650's review).
 - `tests/working_directory_inputs.rs`: editing a script a step runs from its `working-directory` (with `..` too, and
   written from `${{ github.workspace }}` or `$GITHUB_WORKSPACE`), a job's, workflow's or the top-level
   `defaults.run.working-directory`, or after a `cd` (several in a row, on one line or several, with a flag) makes the
@@ -2889,6 +2902,11 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
     project root, and tracked ones under `path` (`node/yarnrc.rs`, `node/corepack_scope.rs`), but not above the
     checkout, nor untracked ones a step writes under `path` before Yarn runs. A hosted runner's fresh checkout has none
     of these; a self-hosted runner's home folder or work folder can (#594).
+64. **Some routes into a container always run where they could be read.** A mount or `docker cp` source spelled with
+    `$PWD` or `$(pwd)` is refused by the strict reader, vouched or not, and `docker cp -` reads only a file its input
+    is redirected from (`< ci/files.tar`), not a pipe. Other programs that run containers or commands (`finch`,
+    `script -c`, `su -c`) aren't read: a project file they hand over doesn't change the hash. A compose file's
+    long-form bind with no `type` is left out, as compose's schema refuses it (#650).
 
 ## Next
 

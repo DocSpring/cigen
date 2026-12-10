@@ -1,14 +1,23 @@
-use super::{Compose, composes, services};
+use super::command::{Compose, composes};
+use super::services;
 use crate::inputs::paths::shell_tokens;
+use crate::inputs::steps::docker::mounts::Mount;
 
 fn read(script: &str) -> Vec<Compose> {
     composes(&shell_tokens(script, false))
 }
 
 fn files(files: &[&str]) -> Vec<Compose> {
-    vec![Compose::Files(
-        files.iter().map(|file| file.to_string()).collect(),
-    )]
+    reads(files, &[], vec![])
+}
+
+fn reads(files: &[&str], env_files: &[&str], mounts: Vec<Mount>) -> Vec<Compose> {
+    let owned = |list: &[&str]| list.iter().map(|item| item.to_string()).collect();
+    vec![Compose::Reads {
+        files: owned(files),
+        env_files: owned(env_files),
+        mounts,
+    }]
 }
 
 #[test]
@@ -22,6 +31,11 @@ fn each_way_to_start_services_is_found() {
         "podman-compose up",
         "sudo docker compose -p ci --profile test up --wait",
         "docker --context ci compose up",
+        "nerdctl compose up",
+        "nerdctl --namespace k8s.io compose up",
+        "docker compose watch",
+        "docker compose build",
+        "docker compose up --build",
     ] {
         assert_eq!(read(script), files(&[]), "{script}");
     }
@@ -38,6 +52,26 @@ fn each_way_to_start_services_is_found() {
     ] {
         assert_eq!(read(script), files(&named), "{script}");
     }
+}
+
+#[test]
+fn runs_own_mounts_and_env_files_are_read() {
+    let source = |path: &str| Mount::Source(path.to_string());
+    for script in [
+        "docker compose run -v ./ci:/w t sh /w/test.sh",
+        "docker compose run --rm --volume=./ci:/w t",
+        "docker compose run -T --volume ./ci:/w t",
+    ] {
+        assert_eq!(
+            read(script),
+            reads(&[], &[], vec![source("./ci")]),
+            "{script}"
+        );
+    }
+    assert_eq!(
+        read("docker compose --env-file ci/ci.env --env-file=b.env up"),
+        reads(&[], &["ci/ci.env", "b.env"], vec![])
+    );
 }
 
 #[test]
@@ -60,6 +94,8 @@ fn a_compose_file_cigen_cant_place_is_unreadable() {
         "docker compose --project-directory ci up",
         "docker compose --unknown x up",
         "COMPOSE_FILE=ci.yml docker compose up",
+        "docker --weird x compose up",
+        "docker compose --env-file \"$E\" up",
     ] {
         assert!(
             matches!(read(script).as_slice(), [Compose::Unreadable(_)]),
@@ -112,4 +148,29 @@ fn a_compose_file_cigen_cant_follow_says_why() {
     ] {
         assert!(sources(yaml).is_err(), "{yaml}");
     }
+}
+
+#[test]
+fn merge_keys_are_applied() {
+    let base = "x-c: &c\n  image: alpine\n  volumes: [./ci:/w]\nx-d: &d\n  env_file: ci/d.env\n";
+    let one = sources(&format!("{base}services:\n  t:\n    <<: *c\n")).unwrap();
+    assert_eq!(one, ["./ci"]);
+    let both = sources(&format!("{base}services:\n  t:\n    <<: [*c, *d]\n")).unwrap();
+    assert_eq!(both, ["./ci", "ci/d.env"]);
+}
+
+#[test]
+fn a_windows_drive_in_short_syntax_is_a_source() {
+    let found = sources("services:\n  t:\n    volumes:\n      - 'D:\\a\\r\\r:/w'\n").unwrap();
+    assert_eq!(found, ["D:\\a\\r\\r"]);
+}
+
+#[test]
+fn a_local_bind_volume_is_a_source() {
+    let yaml = "services:\n  t:\n    volumes: [src:/w]\nvolumes:\n  src:\n    driver: local\n    \
+                driver_opts: { type: none, o: bind, device: ./ci }\n  data: {}\n";
+    assert_eq!(sources(yaml).unwrap(), ["./ci"]);
+    let variable =
+        "volumes:\n  src:\n    driver_opts: { type: none, o: bind, device: '${PWD}/ci' }\n";
+    assert!(sources(variable).is_err());
 }

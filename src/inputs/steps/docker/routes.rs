@@ -120,9 +120,9 @@ impl Walk<'_> {
 }
 
 /// The project path `docker cp` copies into a container: `docker [container] cp [options]
-/// SOURCE CONTAINER:PATH`. None when it copies out (the source names a container) or isn't a
+/// SOURCE CONTAINER:PATH`, from the subcommand on; `-` is standard input, the file `stdin`. None when it copies out (the source names a container) or isn't a
 /// copy.
-pub(super) fn copied_in(args: &[&str]) -> Option<Mount> {
+pub(super) fn copied_in(args: &[&str], stdin: Option<&str>) -> Option<Mount> {
     let args = match args {
         ["cp", rest @ ..] | ["container", "cp", rest @ ..] => rest,
         _ => return None,
@@ -139,9 +139,13 @@ pub(super) fn copied_in(args: &[&str]) -> Option<Mount> {
         )));
     };
     if *source == "-" {
-        return Some(Mount::Unreadable(
-            "`docker cp -`, which copies in whatever it's given".to_string(),
-        ));
+        // A tar archive on standard input: the file it's redirected from, or anything.
+        return Some(match stdin {
+            Some(file) => Mount::Source(file.to_string()),
+            None => {
+                Mount::Unreadable("`docker cp -`, which copies in whatever it's given".to_string())
+            }
+        });
     }
     // A container's path is `name:path`; a drive's colon (`D:\a`) is part of a host path.
     let names_container = |path: &str| {
