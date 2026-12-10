@@ -14,17 +14,27 @@ use support::working_directory::always_runs_warning;
 /// script; `other` (not needed) runs `other_steps` with `other_extra` keys, and `files` are
 /// written too.
 fn warning(other_extra: &str, other_steps: &str, files: &[(&str, &str)]) -> Option<String> {
+    named("assets", other_extra, other_steps, files)
+}
+
+/// [`warning`], with `build` uploading and `test` downloading `artifact`.
+fn named(
+    artifact: &str,
+    other_extra: &str,
+    other_steps: &str,
+    files: &[(&str, &str)],
+) -> Option<String> {
     let repo = FixtureRepo::new();
     repo.write(
         ".cigen/config.yml",
         &format!(
             "provider: github\nworkflows:\n  ci:\n    jobs:\n      build:\n        image: rust:latest\n        \
              inputs: ['build/**']\n        steps:\n          - run: sh build/make.sh\n          \
-             - uses: actions/upload-artifact@v4\n            with:\n              name: assets\n              \
+             - uses: actions/upload-artifact@v4\n            with:\n              name: {artifact}\n              \
              path: dist/artifacts.tar.gz\n      other:\n        image: rust:latest\n        \
              inputs: ['other/**']\n{other_extra}        steps:\n          - run: sh other/make.sh\n{other_steps}      \
              test:\n        image: rust:latest\n        inputs: ['src/**']\n        needs: [build]\n        steps:\n          \
-             - uses: actions/download-artifact@v4\n            with:\n              name: assets\n              \
+             - uses: actions/download-artifact@v4\n            with:\n              name: {artifact}\n              \
              path: ./\n          - run: tar xzf artifacts.tar.gz\n          - run: sh tools/check.sh\n"
         ),
     )
@@ -144,4 +154,37 @@ fn an_outside_matrix_github_reads_differently_matches_everything() {
     assert_eq!(warning(&matrix("'1', a", ""), &named, &[]), None);
     let literal = upload("actions/upload-artifact@v4", "docs");
     assert_eq!(warning(&matrix("true", ""), &literal, &[]), None);
+}
+
+/// Round 6: a local action or an unknown sub-action matches every name whatever its inputs,
+/// matrix keys match without case, a key the matrix lacks matches everything, and merge's
+/// default name supplies a download of it.
+#[test]
+fn inputs_key_case_and_default_names_are_read_as_github_reads_them() {
+    let local = "          - uses: ./.github/actions/up\n            with:\n              name: Upload the build\n";
+    let action = "runs:\n  using: node20\n  main: index.js\n";
+    assert!(warning("", local, &[(".github/actions/up/action.yml", action)]).is_some());
+    let sub = upload("actions/upload-artifact/other@v4", "Upload the build");
+    assert!(
+        warning("", &sub, &[]).is_some(),
+        "a named unknown sub-action"
+    );
+    // `matrix.OS` reads `os`; `matrix.arch` isn't set.
+    let os = |name: &str| upload("actions/upload-artifact@v4", name);
+    let by_os =
+        "        github:\n          strategy:\n            matrix:\n              os: [assets]\n";
+    assert!(
+        warning(by_os, &os("${{ matrix.OS }}"), &[]).is_some(),
+        "key case"
+    );
+    assert!(
+        warning(by_os, &os("x-${{ matrix.arch }}"), &[]).is_some(),
+        "a missing key"
+    );
+    assert_eq!(warning(by_os, &os("${{ matrix.OS }}-x"), &[]), None);
+    let unnamed = upload("actions/upload-artifact/merge@v4", "");
+    assert!(
+        named("merged-artifacts", "", &unnamed, &[]).is_some(),
+        "merge's default"
+    );
 }

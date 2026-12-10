@@ -61,7 +61,18 @@ pub(super) fn outside_expanded(name: &str, job: &Job) -> Option<Vec<String>> {
             }
         }
     }
-    expanded(name, combinations(job).as_deref())
+    let combinations = combinations(job)?;
+    // A key some combination lacks reads as empty there, by rules cigen doesn't rely on here.
+    let complete = MATRIX.captures_iter(name).all(|found| {
+        let key = found[1].to_lowercase();
+        combinations
+            .iter()
+            .all(|combination| combination.contains_key(&key))
+    });
+    if !complete {
+        return None;
+    }
+    expanded(name, Some(&combinations))
 }
 
 /// GitHub's expansion: every combination of the keys' lists, less each one an `exclude` entry
@@ -77,7 +88,12 @@ fn expand(matrix: &Mapping) -> Option<Vec<Combination>> {
         }
         let values = values.as_sequence()?;
         let values: Option<Vec<String>> = values.iter().map(super::super::matrix::plain).collect();
-        lists.push((key.to_string(), values?));
+        // GitHub matches matrix keys without case: two that differ only in case aren't modelled.
+        let key = key.to_lowercase();
+        if lists.iter().any(|(known, _)| *known == key) {
+            return None;
+        }
+        lists.push((key, values?));
     }
     let mut combinations = vec![Combination::new()];
     for (key, values) in &lists {
@@ -133,7 +149,7 @@ fn entries(matrix: &Mapping, list: &str) -> Option<Vec<Combination>> {
             (entry.as_mapping()?.iter())
                 .map(|(key, value)| {
                     Some((
-                        key.as_str()?.to_string(),
+                        key.as_str()?.to_lowercase(),
                         super::super::matrix::plain(value)?,
                     ))
                 })
@@ -160,7 +176,8 @@ fn loose(a: &str, b: &str) -> bool {
 }
 
 /// The literal names `name` takes in `combinations` (`None`: they aren't known), each run-wide
-/// expression in one spelling. A key a combination doesn't set reads as empty, as on GitHub.
+/// expression in one spelling. Keys match without case, and a key a combination doesn't set
+/// reads as empty, as on GitHub.
 /// `None` when it holds any other expression.
 pub(super) fn expanded(name: &str, combinations: Option<&[Combination]>) -> Option<Vec<String>> {
     let name = RUN_WIDE.replace_all(name.trim(), "$${{ $1 }}").into_owned();
@@ -169,7 +186,9 @@ pub(super) fn expanded(name: &str, combinations: Option<&[Combination]>) -> Opti
             .map(|combination| {
                 MATRIX
                     .replace_all(&name, |found: &regex::Captures| {
-                        combination.get(&found[1]).cloned().unwrap_or_default()
+                        (combination.get(&found[1].to_lowercase()))
+                            .cloned()
+                            .unwrap_or_default()
                     })
                     .into_owned()
             })

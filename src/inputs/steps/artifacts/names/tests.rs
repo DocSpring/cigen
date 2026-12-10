@@ -89,3 +89,23 @@ fn matrix_values_compare_as_github_compares_them() {
         Some(vec!["b-false".to_string()])
     );
 }
+
+/// #579 round 6: GitHub matches matrix keys without case, in a name and in `include`.
+#[test]
+fn matrix_keys_match_without_case() {
+    assert_eq!(
+        names("os: [linux]\n", "o-${{ matrix.OS }}"),
+        Some(vec!["o-linux".into()])
+    );
+    let include = "os: [linux]\ninclude:\n  - OS: linux\n    arch: arm\n";
+    assert_eq!(
+        names(include, "${{ matrix.os }}-${{ matrix.arch }}"),
+        Some(vec!["linux-arm".into()])
+    );
+    assert!(names("os: [linux]\nOS: [mac]\n", "a").is_none());
+    let exclude = "os: [linux, mac]\nexclude:\n  - OS: mac\n";
+    assert_eq!(
+        names(exclude, "${{ matrix.os }}"),
+        Some(vec!["linux".into()])
+    );
+}

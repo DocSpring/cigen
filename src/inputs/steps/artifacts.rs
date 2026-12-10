@@ -70,12 +70,15 @@ pub fn needed_uploads(config: &CigenConfig, job_id: &str) -> Uploads {
                 }
                 continue;
             }
-            // A local action (the only other kind of step listed) may upload any name.
-            let default = outside::upload_action(uses).unwrap_or_default();
-            let name = input("name").and_then(Value::as_str).unwrap_or(default);
-            let expanded = (!name.is_empty())
-                .then(|| names::outside_expanded(name, job))
-                .flatten();
+            // A local action (the only other kind of step listed) or a sub-action whose default
+            // cigen doesn't know may upload any name, whatever its inputs say.
+            let expanded = match outside::upload_action(uses) {
+                Some(default) if !default.is_empty() => {
+                    let name = input("name").and_then(Value::as_str).unwrap_or(default);
+                    names::outside_expanded(name, job)
+                }
+                _ => None,
+            };
             // A needed job's upload is never certain (an `if:` skips it, a skipped job uploads
             // nothing, `continue-on-error` hides a failure): any other job's upload of the name,
             // whatever its version or `overwrite`, may be the one the download takes. Artifact
