@@ -7,6 +7,7 @@ mod code;
 pub mod command_inputs;
 mod error;
 pub mod flags;
+mod gate_name;
 mod inline_commands;
 mod input_matches;
 mod layout;

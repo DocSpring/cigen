@@ -1,0 +1,642 @@
+{
+  "$id": "https://raw.githubusercontent.com/DocSpring/cigen/main/schemas/v1/template.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "JobTemplate",
+  "description": "A job template: the job settings it shares. `needs`, `matrix` and `steps` stay in each job.",
+  "type": "object",
+  "properties": {
+    "after": {
+      "description": "Jobs it runs after, added to the job's own",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/OneOrMany"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "always_run": {
+      "description": "Run on every push",
+      "type": "boolean"
+    },
+    "artifacts": {
+      "description": "Artifacts: set in one place only (the template or the job)",
+      "type": ["array", "null"],
+      "items": {
+        "$ref": "#/$defs/Artifact"
+      }
+    },
+    "checkout": {
+      "description": "Checkout overrides, merged by key",
+      "type": ["object", "null"],
+      "additionalProperties": {
+        "$ref": "#/$defs/PassedOnValue"
+      }
+    },
+    "circleci": {
+      "description": "Keys passed to the CircleCI job, merged by key",
+      "type": ["object", "null"],
+      "additionalProperties": {
+        "$ref": "#/$defs/PassedOnValue"
+      }
+    },
+    "env": {
+      "description": "Environment variables, merged by name: a job's own (or a later template's) value wins",
+      "type": ["object", "null"],
+      "additionalProperties": {
+        "$ref": "#/$defs/EnvValue"
+      }
+    },
+    "github": {
+      "description": "Keys passed to the GitHub Actions job, merged by key",
+      "type": ["object", "null"],
+      "additionalProperties": {
+        "$ref": "#/$defs/PassedOnValue"
+      }
+    },
+    "image": {
+      "description": "The image or runner label, which the job's own replaces",
+      "type": "string"
+    },
+    "inputs": {
+      "description": "Inputs every job that extends it hashes, added to the job's own",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/OneOrMany"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "modules": {
+      "description": "Modules: set in one place only (the template or the job)",
+      "type": ["array", "null"],
+      "items": {
+        "$ref": "#/$defs/ModuleUse"
+      }
+    },
+    "runner_platform": {
+      "description": "GitHub only: the platform when `runs-on` is an expression",
+      "type": "string"
+    },
+    "services": {
+      "description": "Service containers, added to the job's own",
+      "type": ["array", "null"],
+      "items": {
+        "type": "string"
+      }
+    },
+    "skip": {
+      "description": "`in_job` takes the job out of its workflow's planner",
+      "$ref": "#/$defs/SkipMode"
+    },
+    "when_skipped": {
+      "description": "The steps that run when the job skips: set in one place only (the template or the job)",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/WhenSkipped"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "additionalProperties": false,
+  "minProperties": 1,
+  "$defs": {
+    "AllModules": {
+      "description": "The word `all`.",
+      "type": "string",
+      "enum": ["all"]
+    },
+    "Artifact": {
+      "description": "Artifact definition",
+      "type": "object",
+      "properties": {
+        "path": {
+          "description": "Glob pattern for artifact paths",
+          "type": "string"
+        },
+        "retention": {
+          "description": "Retention period (e.g., \"7d\", \"30d\")",
+          "type": ["string", "null"],
+          "default": null
+        }
+      },
+      "required": ["path"]
+    },
+    "EnvValue": {
+      "description": "An `env` value as the schema allows it: text, a number or a boolean.",
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "number",
+          "format": "double"
+        },
+        {
+          "type": "boolean"
+        }
+      ]
+    },
+    "ModulePlacement": {
+      "description": "The modules a `- modules:` step places: every module the job lists, or the ones named.",
+      "anyOf": [
+        {
+          "description": "`all`: every module the job lists",
+          "$ref": "#/$defs/AllModules"
+        },
+        {
+          "description": "The modules to place here, by name",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      ]
+    },
+    "ModuleUse": {
+      "description": "A module: its name, or a one-key map from its name to its parameters",
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "go",
+            "kache",
+            "node",
+            "playwright",
+            "python",
+            "ruby",
+            "rust",
+            "services"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "go": {
+              "description": "Installs Go, downloads the modules and caches the module and build caches.",
+              "type": ["object", "null"],
+              "properties": {
+                "cache": {
+                  "description": "cache the module cache (`GOMODCACHE`) and the build cache (`GOCACHE`) (default: `true`)"
+                },
+                "install": {
+                  "description": "download the modules (`go mod download`) (default: `true`)"
+                },
+                "path": {
+                  "description": "the directory holding `go.mod` (default: `.`)"
+                },
+                "test_cache": {
+                  "description": "replay `go test` results the restored build cache holds (`ok (cached)`), rather than running the tests again (default: `false`)"
+                },
+                "version": {
+                  "description": "a Go release (`1.23.4`) or a line (`1.23`, `1.23.x`) (default: what `.go-version` in `path` or the nearest folder above it says, else the `toolchain` line of `go.work` or `go.mod`, else its `go` line)"
+                }
+              },
+              "additionalProperties": false
+            },
+            "kache": {
+              "description": "Caches the job's Rust compiles with kache, saved only on one branch, so a cold or broken cache only costs time.",
+              "type": ["object", "null"],
+              "properties": {
+                "manifest_key": {
+                  "description": "GitHub, with `remote`: kache-action's `manifest-key`, the name of the manifest of what the job compiled, which the next run prefetches; it also turns on kache-action's sharded prefetch and upload (default: none: kache-action's own)"
+                },
+                "remote": {
+                  "description": "an S3-compatible bucket kache shares compiles through: `bucket`, and optionally `region` (`us-east-1`), `endpoint` (`https://` only) and `prefix` (`artifacts`); on GitHub each may be `${{ vars.NAME }}` or `${{ secrets.NAME }}`, and `access_key_secret` and `secret_key_secret` name the secrets holding the keys (`KACHE_S3_ACCESS_KEY`, `KACHE_S3_SECRET_KEY`), and `write_access_key_secret` and `write_secret_key_secret`, together, the write keys' secrets in `write_environment` when they have names of their own (default: none: the store is kept in the CI provider's cache)"
+                },
+                "save_branch": {
+                  "description": "the only branch that saves the kache store; other branches read it (default: the repository's default branch on GitHub, `main` on CircleCI)"
+                },
+                "version": {
+                  "description": "a kache release, such as `2.5.0` (default: the release the module pins (`2.5.0`))"
+                },
+                "write_environment": {
+                  "description": "GitHub: the environment holding the remote's write keys, named only on a push to `save_branch`; `null` names none (default: `kache-write`, when `remote` is set)"
+                }
+              },
+              "additionalProperties": false
+            },
+            "node": {
+              "description": "Installs Node and a package manager (npm, pnpm or Yarn), runs a frozen install and caches the package manager's downloads.",
+              "type": ["object", "null"],
+              "properties": {
+                "cache": {
+                  "description": "cache the package manager's downloads (default: `true`)"
+                },
+                "install": {
+                  "description": "run a frozen install (`npm ci`, `pnpm install --frozen-lockfile`, `yarn install --immutable`) (default: `true`)"
+                },
+                "package_manager": {
+                  "description": "`npm`, `pnpm` or `yarn` (default: `package.json`'s `packageManager`, else the one lockfile present, else an error)"
+                },
+                "path": {
+                  "description": "the directory holding `package.json` and the lockfile (default: `.`)"
+                },
+                "save_branch": {
+                  "description": "GitHub: the only branch that saves the download cache; other branches restore it. `\"*\"`: every branch saves (GitHub only) (default: the repository's default branch)"
+                },
+                "version": {
+                  "description": "a Node version, or `preinstalled` for the Node the image or runner already has (default: what `.nvmrc` or `.node-version` in `path` or the root says, else `package.json`'s `engines.node`, else an error)"
+                }
+              },
+              "additionalProperties": false
+            },
+            "playwright": {
+              "description": "Installs Playwright's browsers and the system packages they need, with the packages' .deb files cached so a slow apt mirror doesn't stall the job.",
+              "type": ["object", "null"],
+              "properties": {
+                "browsers": {
+                  "description": "the browsers to install: `chromium`, `chromium-headless-shell`, `firefox`, `webkit`, `chrome` or `msedge` (default: `[chromium]`)"
+                },
+                "deb_cache": {
+                  "description": "keep those packages' `.deb` files in the cache (with `system_deps`) (default: `true`)"
+                },
+                "path": {
+                  "description": "the directory whose `package.json` depends on Playwright (default: `.`)"
+                },
+                "save_branch": {
+                  "description": "on GitHub, the only branch that saves the browser and `.deb` caches, which other branches restore; on CircleCI, the branch whose caches other branches fall back to. `\"*\"`: every branch saves (GitHub only) (default: the repository's default branch on GitHub, `main` on CircleCI)"
+                },
+                "system_deps": {
+                  "description": "install the system packages the browsers need (`--with-deps`) (default: `true`)"
+                }
+              },
+              "additionalProperties": false
+            },
+            "python": {
+              "description": "Installs Python, installs the dependencies with uv or pip and caches the downloads.",
+              "type": ["object", "null"],
+              "properties": {
+                "cache": {
+                  "description": "cache the package manager's downloads (default: `true`)"
+                },
+                "extras": {
+                  "description": "with uv, optional dependencies to install too (`--extra`) (default: `[]`)"
+                },
+                "groups": {
+                  "description": "with uv, dependency groups to install too (`--group`), such as `[test]` (default: `[]`)"
+                },
+                "install": {
+                  "description": "install the dependencies: `uv sync --locked`, or `pip install -r` each of `requirements` (default: `true`)"
+                },
+                "package_manager": {
+                  "description": "`uv` or `pip` (default: `uv` with a `uv.lock` in `path`, else `pip` with a `requirements.txt`)"
+                },
+                "path": {
+                  "description": "the directory holding `pyproject.toml` or the requirements files (default: `.`)"
+                },
+                "requirements": {
+                  "description": "with pip, the requirements files to install, relative to `path` (default: `[requirements.txt]`)"
+                },
+                "save_branch": {
+                  "description": "the only branch that saves the download cache; other branches restore it. `\"*\"`: every branch saves (default: the repository's default branch)"
+                },
+                "uv_version": {
+                  "description": "the uv version (`0.13.13`, `0.13.x`, `>=0.13`, `latest`) (default: `required-version` in the nearest `uv.toml` or `[tool.uv]`, else `latest`)"
+                },
+                "version": {
+                  "description": "a Python version (`3.12`, `3.12.8`) or a PEP 440 specifier (`>=3.12`) (default: what `.python-version` in `path` or the nearest folder above it says, else `requires-python` in `pyproject.toml`, else an error)"
+                }
+              },
+              "additionalProperties": false
+            },
+            "ruby": {
+              "description": "Installs Ruby, runs a frozen `bundle install` and caches the installed gems.",
+              "type": ["object", "null"],
+              "properties": {
+                "cache": {
+                  "description": "cache the installed gems (default: `true`)"
+                },
+                "install": {
+                  "description": "run `bundle install` with the lockfile frozen (default: `true`)"
+                },
+                "only": {
+                  "description": "install only these Bundler groups (`BUNDLE_ONLY`), such as `[default, test]`; not with `with` or `without` (default: `[]`)"
+                },
+                "path": {
+                  "description": "the directory holding the `Gemfile` (default: `.`)"
+                },
+                "save_branch": {
+                  "description": "on GitHub, the only branch that saves the gem cache, which other branches restore; on CircleCI, the only branch whose saved gems other branches restore. `\"*\"`: every branch saves (GitHub only) (default: the repository's default branch on GitHub, `main` on CircleCI)"
+                },
+                "version": {
+                  "description": "a Ruby version (`3.4.1`, `3.4`, `jruby-9.4`), or `preinstalled` for the Ruby the image or runner already has; version files beside it must name the same version (default: what `.ruby-version` or `.tool-versions` in `path` or the nearest folder above it says, else an error)"
+                },
+                "with": {
+                  "description": "optional Bundler groups to install too (`BUNDLE_WITH`), such as `[pam_authentication]` (default: `[]`)"
+                },
+                "without": {
+                  "description": "Bundler groups to leave out (`BUNDLE_WITHOUT`), such as `[development]` (default: `[]`)"
+                }
+              },
+              "additionalProperties": false
+            },
+            "rust": {
+              "description": "Installs the Rust toolchain, its components and targets, and caches cargo's downloads and `target/`.",
+              "type": ["object", "null"],
+              "properties": {
+                "cache": {
+                  "description": "cache the cargo registry, git dependencies and `target/` (default: `true`)"
+                },
+                "components": {
+                  "description": "components to add, such as `[clippy, rustfmt]` (default: `[]`)"
+                },
+                "path": {
+                  "description": "the workspace root, where `Cargo.toml` and `Cargo.lock` are (default: `.`)"
+                },
+                "save_branch": {
+                  "description": "GitHub: the only branch that saves the cargo cache; other branches restore it. `\"*\"`: every branch saves (GitHub only) (default: the repository's default branch)"
+                },
+                "targets": {
+                  "description": "targets to add, such as `[x86_64-unknown-linux-musl]` (default: `[]`)"
+                },
+                "toolchain": {
+                  "description": "a channel or version; with a toolchain file, this job uses it instead (`RUSTUP_TOOLCHAIN`) (default: what `rust-toolchain.toml` or `rust-toolchain` names, else `stable`)"
+                }
+              },
+              "additionalProperties": false
+            },
+            "services": {
+              "description": "Runs Postgres, Redis or MySQL beside the job as service containers, waits until each is ready, and sets the variables the job connects with.",
+              "type": ["object", "null"],
+              "properties": {
+                "database_url": {
+                  "description": "the variable the database's URL goes in, or `false` for none (Rails' parallel tests name a database per worker) (default: DATABASE_URL)"
+                },
+                "durable": {
+                  "description": "`true` keeps the servers' crash safety (a disk flush on every commit), which a CI container thrown away after the job never uses (default: false)"
+                },
+                "mysql": {
+                  "description": "a version (the official image's tag), or `{ version | image, name, env, credentials, port, variables }` (default: none)"
+                },
+                "postgres": {
+                  "description": "a version (the official image's tag), or `{ version | image, name, env, credentials, port, variables }` (default: none)"
+                },
+                "redis": {
+                  "description": "a version (the official image's tag), or `{ version | image, name, env, credentials, port, variables }` (default: none)"
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "additionalProperties": false,
+          "maxProperties": 1,
+          "minProperties": 1
+        }
+      ]
+    },
+    "OneOrMany": {
+      "description": "A string or a list of strings.",
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      ]
+    },
+    "PassedOnValue": {
+      "description": "Passed on as written: any value but empty (null)",
+      "not": {
+        "type": "null"
+      }
+    },
+    "RestoreCacheDefinition": {
+      "description": "restore_cache step options",
+      "type": "object",
+      "properties": {
+        "key": {
+          "type": ["string", "null"],
+          "default": null
+        },
+        "keys": {
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
+        "name": {
+          "type": ["string", "null"],
+          "default": null
+        },
+        "restore_keys": {
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": true
+    },
+    "RunCommand": {
+      "description": "The value of `run:`",
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "$ref": "#/$defs/RunStepOptions"
+        }
+      ]
+    },
+    "RunStep": {
+      "description": "A run step: `- name: Test` / `run: cargo test`, or `- run: { name: Test, command: cargo test }`",
+      "type": "object",
+      "properties": {
+        "env": {
+          "description": "Environment variables for this step: text, numbers or booleans, each passed on as text",
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/EnvValue"
+          }
+        },
+        "if": {
+          "description": "Conditional execution",
+          "type": ["string", "null"]
+        },
+        "name": {
+          "description": "Step name (optional)",
+          "type": ["string", "null"]
+        },
+        "run": {
+          "description": "The command, or a mapping with the command and its options",
+          "$ref": "#/$defs/RunCommand"
+        },
+        "vouch": {
+          "description": "Why this step is safe to skip although cigen can't read all of it: its refusals become\nnotes, and the job can skip. The reason and the step's text are hashed; the key never\nreaches the generated workflow. `config::vouch` checks it's text (`Value` here, so a\n`vouch:` with no reason or with a number is an error naming the step).",
+          "type": ["string", "null"]
+        }
+      },
+      "additionalProperties": true,
+      "required": ["run"]
+    },
+    "RunStepOptions": {
+      "description": "Run step options (for `run: { name, command }`)",
+      "type": "object",
+      "properties": {
+        "command": {
+          "description": "Command to run",
+          "type": "string"
+        },
+        "env": {
+          "description": "Environment variables for this step: text, numbers or booleans, each passed on as text",
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/EnvValue"
+          }
+        },
+        "if": {
+          "description": "Conditional execution",
+          "type": ["string", "null"]
+        },
+        "name": {
+          "description": "Step name (optional)",
+          "type": ["string", "null"]
+        }
+      },
+      "additionalProperties": true,
+      "required": ["command"]
+    },
+    "SaveCacheDefinition": {
+      "description": "save_cache step options",
+      "type": "object",
+      "properties": {
+        "key": {
+          "type": ["string", "null"],
+          "default": null
+        },
+        "name": {
+          "type": ["string", "null"],
+          "default": null
+        },
+        "paths": {
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": true
+    },
+    "SkipMode": {
+      "description": "How a workflow's jobs skip work that already passed. GitHub Actions only.",
+      "oneOf": [
+        {
+          "description": "Each job looks up its own pass after it starts, and exits early on one",
+          "type": "string",
+          "const": "in_job"
+        },
+        {
+          "description": "A planner job plans the workflow before any job starts, so a skipped job gets no runner",
+          "type": "string",
+          "const": "planner"
+        }
+      ]
+    },
+    "Step": {
+      "description": "Job step. Every key a step is given is kept: keys cigen doesn't model go in `extra` and are\npassed to the provider untouched, never dropped. Read by `step_parse`.",
+      "anyOf": [
+        {
+          "description": "A provider's own reference, such as a GitHub action",
+          "$ref": "#/$defs/UsesStep"
+        },
+        {
+          "description": "Runs a command: `run: <command>` or `run: { name, command }`, with optional keys beside it",
+          "$ref": "#/$defs/RunStep"
+        },
+        {
+          "description": "CircleCI restore_cache step",
+          "type": "object",
+          "properties": {
+            "restore_cache": {
+              "$ref": "#/$defs/RestoreCacheDefinition"
+            }
+          },
+          "required": ["restore_cache"]
+        },
+        {
+          "description": "CircleCI save_cache step",
+          "type": "object",
+          "properties": {
+            "save_cache": {
+              "$ref": "#/$defs/SaveCacheDefinition"
+            }
+          },
+          "required": ["save_cache"]
+        },
+        {
+          "description": "Where the job's modules put their steps: `- modules: [ruby]` or `- modules: all`. In a job's\nown `steps:`, or a command's, which is then put into each job that uses it\n(`config::inline_commands`); generation replaces it with the modules' steps.",
+          "type": "object",
+          "properties": {
+            "modules": {
+              "$ref": "#/$defs/ModulePlacement"
+            }
+          },
+          "required": ["modules"]
+        },
+        {
+          "description": "Any other step type (a command, or a provider-specific step) - preserved as raw YAML value"
+        }
+      ]
+    },
+    "UsesStep": {
+      "description": "A provider's own reference, such as a GitHub action (`uses: actions/checkout@v7`), passed\nthrough. Modules are listed under a job's `modules:`, never here.",
+      "type": "object",
+      "properties": {
+        "if": {
+          "description": "Conditional execution",
+          "type": ["string", "null"],
+          "default": null
+        },
+        "name": {
+          "description": "Step name",
+          "type": ["string", "null"]
+        },
+        "uses": {
+          "description": "The reference, with its version (`actions/setup-node@v7`)",
+          "type": "string"
+        },
+        "with": {
+          "description": "Inputs",
+          "type": "object",
+          "additionalProperties": true,
+          "default": {}
+        }
+      },
+      "additionalProperties": true,
+      "required": ["uses"]
+    },
+    "WhenSkipped": {
+      "description": "The stand-in for a job its skip flow skips.",
+      "type": "object",
+      "properties": {
+        "checkout": {
+          "description": "Check the repository out first. Off by default: most stand-ins only post a status.",
+          "type": "boolean"
+        },
+        "steps": {
+          "description": "The steps, as a job's steps are written",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Step"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": ["steps"]
+    }
+  }
+}
