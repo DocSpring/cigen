@@ -7,19 +7,8 @@
 //! named by a variable, a glob, and any other variable.
 
 use super::Parser;
+use super::checksums::{CHECKSUMS, checks, stdin_only};
 use super::lex::{Redirect, Word};
-
-/// Programs that check checksums with `-c` or `--check`.
-const CHECKSUMS: &[&str] = &[
-    "sha1sum",
-    "sha224sum",
-    "sha256sum",
-    "sha384sum",
-    "sha512sum",
-    "md5sum",
-    "b2sum",
-    "shasum",
-];
 
 /// Variables cigen knows the value of at the start of a path outside the project: the runner's
 /// temporary directory. Not `$HOME`: a GitHub-hosted runner checks the project out under it
@@ -37,27 +26,10 @@ const CHECKED_PLACES: &[&str] = &["$RUNNER_TEMP/", "${RUNNER_TEMP}/", "/tmp/"];
 /// does a redirection that reads (`-c - < vendor/SHA256SUMS`). After `--` every word but `-` is a
 /// file operand.
 pub(super) fn checks_sums(name: &str, args: &[Word], redirects: &[Redirect]) -> bool {
-    if redirects.iter().any(|redirect| redirect.reads) {
-        return false;
-    }
-    let check = args.iter().any(|word| {
-        let text = word.text.as_str();
-        text == "--check"
-            || (text.starts_with('-') && !text.starts_with("--") && text.contains('c'))
-    });
-    let mut words = args.iter().map(|word| word.text.as_str());
-    let mut stdin_only = true;
-    let mut ended = false;
-    while let Some(text) = words.next() {
-        if !ended && text == "--" {
-            ended = true;
-        } else if !ended && matches!(text, "-a" | "--algorithm") {
-            words.next();
-        } else if text != "-" && (ended || !text.starts_with('-')) {
-            stdin_only = false;
-        }
-    }
-    CHECKSUMS.contains(&name) && check && stdin_only
+    !redirects.iter().any(|redirect| redirect.reads)
+        && CHECKSUMS.contains(&name)
+        && checks(args)
+        && stdin_only(args)
 }
 
 /// Whether `name` with `args` is `echo` of a checksum checklist cigen sees whole, each of whose

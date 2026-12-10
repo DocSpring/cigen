@@ -203,6 +203,7 @@ impl Parser<'_> {
         };
         let after_find = matches!(context, Context::Piped { after_find: true });
         programs::check(&name, rest, at, &unseen_word, after_find)?;
+        super::checksums::check(&name, rest, &redirects, restricted, at)?;
         // What a pipe carries is text cigen doesn't see, and a command may run it (`| sh`,
         // `| xargs sh`): only one that reads without running anything may take it, run itself
         // or through a wrapper (`| sudo tee /etc/apt/apt-mirrors.txt`).

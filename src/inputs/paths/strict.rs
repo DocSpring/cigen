@@ -9,6 +9,7 @@ mod background;
 mod built;
 mod carried;
 mod checks;
+mod checksums;
 mod compound;
 mod env_files;
 mod expansions;
