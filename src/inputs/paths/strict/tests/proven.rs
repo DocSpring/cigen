@@ -15,14 +15,38 @@ fn refuses(step: &str, why: &str) {
 }
 
 #[test]
-fn a_checksum_check_may_read_a_pipe() {
+fn a_checksum_check_of_downloads_may_read_a_checklist_echo_prints() {
     reads("echo \"abc  $RUNNER_TEMP/tool.tar.gz\" | sha256sum -c");
-    reads("echo \"abc  /tmp/tool.tar.gz\" | sha256sum --check --strict");
+    reads("echo \"abc  ${RUNNER_TEMP}/tool.tar.gz\" | sha256sum --check --strict");
     reads("echo \"abc  /tmp/tool.tar.gz\" | shasum -a 256 -c");
-    reads("printf '%s  %s\\n' abc /tmp/t | sha512sum -c -");
+    reads("echo \"abc  $HOME/tool.tar.gz\" | sha512sum -c -");
+    // The check reads the files its checklist names: one in the project isn't hashed.
+    refuses(
+        "echo \"abc  vendor/tool.bin\" | sha256sum -c",
+        "after a pipe",
+    );
+    refuses("cat vendor/SHA256SUMS | sha256sum -c", "after a pipe");
+    refuses("grep tool SHA256SUMS | sha256sum -c", "after a pipe");
+    refuses("echo \"abc  $TOOL\" | sha256sum -c", "after a pipe");
+    refuses(
+        "echo \"abc  $RUNNER_TEMP/$X\" | sha256sum -c",
+        "after a pipe",
+    );
+    refuses(
+        "echo \"abc  $RUNNER_TEMP/*.tgz\" | sha256sum -c",
+        "after a pipe",
+    );
+    refuses(
+        "echo \"abc  $RUNNER_TEMP/../../x\" | sha256sum -c",
+        "after a pipe",
+    );
+    refuses(
+        "curl -sSL https://example.com/SUMS | sha256sum -c",
+        "after a pipe",
+    );
     refuses("echo x | sha256sum", "after a pipe");
     refuses("echo x | sha256sum | sh", "after a pipe");
-    refuses("echo x | sha256sum -c | sh", "after a pipe");
+    refuses("echo \"abc  /tmp/t\" | sha256sum -c | sh", "after a pipe");
 }
 
 #[test]
@@ -53,26 +77,28 @@ fn a_literal_script_may_take_a_known_place() {
 }
 
 #[test]
-fn a_bind_mount_may_name_the_working_directory() {
-    reads("docker run --rm -v \"$PWD/apps/mobile:/w\" img /w/core/scripts/test.sh");
-    // Where `-w` puts the container in the mounted project isn't modelled: still refused.
+fn a_bind_mount_of_the_working_directory_still_refuses() {
+    // The container runs project scripts cigen doesn't hash.
     refuses(
-        "docker run --rm -v \"$PWD/apps:/w\" -w /w/core img make",
-        "directory option",
+        "docker run --rm -v \"$PWD/apps:/w\" img /w/scripts/test.sh",
+        "built from a variable",
     );
-    reads("docker run --rm -v \"${PWD}:/w\" img true");
-    reads("docker run --rm --volume=\"$PWD/apps:/w\" img true");
     refuses(
         "docker run --rm -v \"$X/apps:/w\" img true",
         "built from a variable",
     );
-    refuses(
-        "docker run --rm -v \"$PWD/$X:/w\" img true",
-        "built from a variable",
-    );
-    refuses(
-        "docker run --rm img cat \"$PWD/x\"",
-        "built from a variable",
-    );
-    refuses("cat \"$PWD/../x\"", "");
+}
+
+#[test]
+fn a_known_place_holds_no_glob() {
+    // A glob may match a script the step downloaded (#618 review).
+    for step in [
+        "tools/check.sh \"$RUNNER_TEMP\"/*.sh",
+        "tools/check.sh \"$RUNNER_TEMP/x\".s?",
+        "tools/check.sh \"$RUNNER_TEMP/[ab].sh\"",
+        "tools/check.sh $RUNNER_TEMP/*.sh",
+        "tools/check.sh \"$RUNNER_TEMP/{a,b}.sh\"",
+    ] {
+        assert!(refused(step).is_some(), "{step}");
+    }
 }

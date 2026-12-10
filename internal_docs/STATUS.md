@@ -2057,11 +2057,13 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
    `cd`, `pushd` and `popd`, and
    `echo NAME=value` into `$GITHUB_ENV` or `$BASH_ENV` when NAME can't change how a later script starts or moves and the
    value expands only runner directories (`strict/env_files.rs`). Loops, `case`, `{ }` groups, functions and `&` are
-   read in full and accepted only when nothing inside moves or sets an option (`strict/compound.rs`). Four common forms
-   are proven harmless where they stand (`strict/proven.rs`, #613): `sha256sum -c` and its kin after a pipe,
-   `command -v`/`-V` (read as `type`), `$RUNNER_TEMP` or `$HOME` at the start of an argument to a literal project
-   script, and `$PWD` at the start of a `docker run -v` source (`known_place`, left out of the built-path,
-   directory-option and unseen-value checks). `docker run -w` stays a directory option. It refuses a
+   read in full and accepted only when nothing inside moves or sets an option (`strict/compound.rs`). Three common forms
+   are proven harmless where they stand (`strict/proven.rs`, #613): `sha256sum -c` and its kin after a pipe from `echo`
+   of a checklist whose every file is under `$RUNNER_TEMP`, `$HOME` or `/tmp` (`proven::checklist`,
+   `Parser::piped_checklist`; the check reads those files, so one in the project would go unhashed),
+   `command -v`/`-V` (read as `type`), and `$RUNNER_TEMP` or `$HOME` at the start of a glob-free argument to a literal
+   project script (`known_place`, left out of the built-path, directory-option and unseen-value checks).
+   `docker run -v "$PWD/…"` stays refused: the container may run project scripts. It refuses a
    carriage return, whitespace other than spaces, tabs and newlines and `$[` before it reads anything (`strict/lex.rs`),
    any here-doc (`strict/lex/redirect.rs`: where its body ends is something bash and a reader can disagree on),
    a value cigen can't see where it may name a script (`strict/expansions.rs`: a variable, command substitution,

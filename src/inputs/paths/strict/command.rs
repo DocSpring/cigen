@@ -209,6 +209,7 @@ impl Parser<'_> {
         let filter = super::inline::proven_filter(&name, rest, &rooted);
         let reads = filter
             || programs::reads_piped(&name, rest)
+            || (self.piped_checklist && super::proven::checks_sums(&name, rest))
             || unwrap::unwrapped(&name, rest)
                 .is_some_and(|(program, _)| expansions::reads_without_running(program));
         if matches!(context, Context::Piped { .. }) && !reads {
@@ -274,10 +275,7 @@ impl Parser<'_> {
         };
         // A value cigen doesn't see may name a script wherever it stands, except in a command
         // that runs nothing (`expansions`); a proven filter's own arguments are its program text.
-        let unknown: Vec<Word> = (rest.iter().enumerate())
-            .filter(|(index, _)| !known(words.len() - rest.len() + index))
-            .map(|(_, word)| word.clone())
-            .collect();
+        let unknown = super::proven::unknown(&words, rest);
         if !allowed
             && expansions::names_unseen(&name, &words[first], &unknown, &redirects, filter, &rooted)
         {

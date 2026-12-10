@@ -1,7 +1,8 @@
 ### Skipping
 
-- The strict reader reads four common steps that made a job always run (#613): a checksum check after a pipe
-  (`echo "<sum>  $RUNNER_TEMP/tool.tgz" | sha256sum -c`), a lookup through `command` (`command -v tmux || …`),
-  `$RUNNER_TEMP` or `$HOME` at the start of an argument to a script the project holds
-  (`scripts/collect "$RUNNER_TEMP/out"`), and `$PWD` at the start of a `docker run -v` source. `sha256sum` without
-  `-c` before `sh`, `command ls`, a script named by a variable and `docker run -w` still make the job always run.
+- The strict reader reads three common steps that made a job always run (#613): a checksum check of downloaded files
+  after `echo` (`echo "<sum>  $RUNNER_TEMP/tool.tgz" | sha256sum -c`, every file under `$RUNNER_TEMP`, `$HOME` or
+  `/tmp`), a lookup through `command` (`command -v tmux || …`), and `$RUNNER_TEMP` or `$HOME` at the start of an
+  argument to a script the project holds, with no glob (`scripts/collect "$RUNNER_TEMP/out"`). A checklist from a
+  file or naming a project file, `sha256sum` without `-c` before `sh`, `command ls`, a script named by a variable and
+  `docker run -v "$PWD/…"` still make the job always run.
