@@ -369,10 +369,13 @@ On top of the job's `inputs`, a job's hash covers:
   command's), from each directory the step may be in: `$GITHUB_WORKSPACE` and `${{ github.workspace }}` are the whole
   project, `.` and a relative path start from the step's folder, and on CircleCI `~/project` (the working directory,
   however it's spelled) is the whole project. Named and anonymous volumes, tmpfs, the runner's temporary folders and
-  the system's (`/tmp`, `$RUNNER_TEMP`, `/var/run/docker.sock`) hold nothing of the commit's. The job always runs when
-  cigen can't place a mount's source (a variable, `--volumes-from`, a path that climbs out of the project), when the
-  source may hold the checkout (`/`, a home folder such as `$HOME` or `~`, where a hosted runner's checkout is
-  `$HOME/work`, a runner's `work` or `_work` folder; on CircleCI any other home or absolute folder), and for
+  the system's (`/tmp`, `$RUNNER_TEMP`, `/var/run/docker.sock`) hold nothing of the commit's, unless a CircleCI job's
+  `working_directory` is under one (`/tmp/project`). The job always runs when cigen can't place a mount's source (a
+  variable, `--volumes-from`, a path that climbs out of the project, a `..` in a path from outside it such as
+  `/tmp/../home`, a committed symbolic link out of the project), when the source may hold the checkout (`/`, a home
+  folder such as `$HOME` or `~`, where a hosted runner's checkout is `$HOME/work`, a runner's `work` or `_work`
+  folder, a Windows drive such as `D:\a` or Git Bash's `/d/a`; on CircleCI the folders holding the working directory
+  and any other home or absolute folder), and for
   spellings the strict reader refuses before the mount is read: `$PWD`, `$(pwd)`, `--mount` and `-w`.
 
   Other routes into a container aren't read yet, so a job can skip when a file they hand the container changes:

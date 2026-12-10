@@ -56,6 +56,16 @@ fn components(path: &str) -> Vec<&str> {
         .collect()
 }
 
+/// Whether `path` starts with a Windows drive: `C:`, `C:\…`, `C:/…`, or Git Bash's `/c/…`.
+fn windows_drive(path: &str) -> bool {
+    let bytes = path.as_bytes();
+    let letter = |at: usize| bytes.get(at).is_some_and(u8::is_ascii_alphabetic);
+    let drive = letter(0) && bytes.get(1) == Some(&b':');
+    let git_bash =
+        bytes.first() == Some(&b'/') && letter(1) && matches!(bytes.get(2), None | Some(b'/'));
+    drive || git_bash || path.starts_with("\\\\")
+}
+
 fn unknown(source: &str, why: &str) -> Place {
     Place::Unknown(format!("`{source}`, a container mount {why}"))
 }
@@ -71,6 +81,18 @@ pub(in crate::inputs::steps) fn place(source: &str, rules: &Rules) -> Place {
     }
     if let Some(rest) = HERE.iter().find_map(|here| after(&rooted, here)) {
         return place(&format!(".{rest}"), rules);
+    }
+    // A `..` out of a folder outside the project may climb back into it (`/tmp/../home/runner`,
+    // `$RUNNER_TEMP/..`): judged by its first folder, it would be outside.
+    if rooted.starts_with(['/', '~', '$', '`']) && components(&rooted).contains(&"..") {
+        return unknown(source, "that climbs with `..` from outside the project");
+    }
+    // A Windows drive (`D:\a\r\r`, `D:/a`, Git Bash's `/d/a`) holds a Windows runner's checkout.
+    if windows_drive(&rooted) {
+        return unknown(source, "on a Windows drive, which may hold the checkout");
+    }
+    if rooted.starts_with(['/', '~', '$']) && rules.holds_working_directory(&rooted) {
+        return unknown(source, "that holds the job's working directory");
     }
     if RUNNER
         .iter()

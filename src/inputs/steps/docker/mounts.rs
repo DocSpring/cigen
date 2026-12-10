@@ -238,6 +238,28 @@ impl Walk<'_> {
             let Some(root) = self.root else {
                 continue;
             };
+            // A committed link the mount goes through leads where Docker mounts from: out of the
+            // project, it may hold the checkout (`up -> ..`); a `..` after one climbs from where
+            // it leads.
+            let made = BTreeSet::new();
+            if dirs
+                .iter()
+                .any(|dir| crate::inputs::paths::pops_a_link(root, dir, &source, &made))
+            {
+                self.unplaced.insert(format!(
+                    "`{source}`, a container mount with a `..` after a symbolic link"
+                ));
+                continue;
+            }
+            if let Some(link) = paths
+                .iter()
+                .find_map(|path| super::super::links_out::link_out_of(root, path))
+            {
+                self.unplaced.insert(format!(
+                    "`{source}`, a container mount through `{link}`, a symbolic link out of the project"
+                ));
+                continue;
+            }
             // A folder or file the commit doesn't have was made by an earlier step, from what
             // the job's inputs hold; one it has counts whole.
             for path in paths {

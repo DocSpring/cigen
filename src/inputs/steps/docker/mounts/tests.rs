@@ -202,3 +202,68 @@ fn a_source_that_may_hold_the_checkout_is_unknown() {
         );
     }
 }
+
+fn unknown(source: &str, rules: &Rules) {
+    assert!(
+        matches!(place(source, rules), Place::Unknown(_)),
+        "{source}: {:?}",
+        place(source, rules)
+    );
+}
+
+/// A `..` from outside the project may climb back into it, whatever folder it starts from.
+#[test]
+fn a_climb_from_outside_the_project_is_unknown() {
+    for source in [
+        "/tmp/../home/runner/work/r/r",
+        "/var/../home/runner",
+        "~/../..",
+        "$HOME/../runner/work",
+        "$RUNNER_TEMP/..",
+        "${{ runner.temp }}/../r",
+    ] {
+        unknown(source, &github());
+    }
+    for source in [
+        "/tmp/../home/circleci/project",
+        "/var/run/../../home/circleci/project",
+        "/tmp/..",
+    ] {
+        unknown(source, &circleci());
+    }
+    // A climb inside the project is resolved as before.
+    assert_eq!(place("./a/../b", &github()), project("./a/../b"));
+}
+
+/// On CircleCI the working directory may sit under a system folder; that folder holds it.
+#[test]
+fn a_folder_holding_circlecis_working_directory_is_unknown() {
+    let tmp = Rules::new(Some("/tmp/project"));
+    unknown("/tmp", &tmp);
+    unknown("/tmp/", &tmp);
+    assert!(matches!(place("/tmp/project", &tmp), Place::Project(_)));
+    assert_eq!(place("/tmp/cache", &tmp), Place::Outside);
+    let usr = Rules::new(Some("/usr/src/app"));
+    unknown("/usr/src", &usr);
+    unknown("/usr", &usr);
+    assert_eq!(place("/usr/local/bin", &usr), Place::Outside);
+}
+
+/// A Windows drive holds a Windows runner's checkout.
+#[test]
+fn a_windows_drive_is_unknown() {
+    for source in [
+        r"D:\a\r\r",
+        "D:/a/r/r",
+        r"C:\",
+        "C:",
+        "/d/a/r/r",
+        "/c",
+        r"\\server\share",
+    ] {
+        unknown(source, &github());
+    }
+    // A one-letter folder that isn't first, and a longer first folder, are as before.
+    assert_eq!(place("/tmp/d/x", &github()), Place::Outside);
+    assert_eq!(place("/data", &github()), Place::Outside);
+}

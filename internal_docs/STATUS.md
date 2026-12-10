@@ -520,8 +520,10 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
   `--volume` before the image, inside a command substitution too, `steps/docker/substitutions.rs`, which builds read as
   well; sources rooted with the step's rules, so CircleCI's working directory counts; named and anonymous volumes, tmpfs
   and the runner's and system's folders are left out; a source cigen can't place, `--volumes-from`, one that climbs
-  out of the project, or one that may hold the checkout (`/`, a home folder, a `work` or `_work` folder, and on
-  CircleCI any other home or absolute folder: `mounts/place.rs`) makes the job unhashable:
+  out of the project (with `..` from outside it too, or through a committed link), or one that may hold the
+  checkout (`/`, a home folder, a `work` or `_work` folder, a Windows drive, and on CircleCI a folder holding the
+  working directory or any other home or absolute folder: `mounts/place.rs`) makes the job unhashable; `$( )` and
+  backticks are read with their quotes and backslashes, in `paths/shell.rs` too:
   `src/inputs/steps/docker/mounts.rs`, #619),
   toolchain pins, lockfiles and `package.json` `packageManager`, every tracked `package.json` (its
   scripts are what `npm run` runs; `src/inputs/packages.rs`), plus each module's resolved parameters, its steps for
@@ -2821,7 +2823,8 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
     project root, and tracked ones under `path` (`node/yarnrc.rs`, `node/corepack_scope.rs`), but not above the
     checkout, nor untracked ones a step writes under `path` before Yarn runs. A hosted runner's fresh checkout has none
     of these; a self-hosted runner's home folder or work folder can (#594).
-64. **Compose mounts and other routes into a container aren't read.** `docker compose run` or `up` (and `docker-compose`) mounts what its compose file
+64. **Compose mounts and other routes into a container aren't read.** `docker compose run` or `up` (and
+    `docker-compose`) mounts what its compose file
     names, which cigen doesn't read, so a job whose compose service bind-mounts a project folder or file (an init
     script, `./init.sql`) can skip when that file changes: a false skip. `docker run` and `create` mounts are read
     (`steps/docker/mounts.rs`, #619). The same holds for a job's `container:` `volumes` and `options: -v`, a service's

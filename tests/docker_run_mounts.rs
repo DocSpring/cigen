@@ -9,8 +9,8 @@ mod support;
 
 use std::path::Path;
 
-/// A repository whose job `test` declares `src/**` and runs `command`, for `provider` (`github`
-/// or `circleci`).
+/// A repository whose job `test` declares `src/**` and runs `command`, for `provider` (`github`,
+/// `circleci`, or `circleci:<working directory>`).
 fn repo_for(command: &str, provider: &str) -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
@@ -25,9 +25,17 @@ fn repo_for(command: &str, provider: &str) -> tempfile::TempDir {
     } else {
         ""
     };
+    // `circleci:/tmp/project`: CircleCI, with that working directory.
+    let (provider, working) = match provider.split_once(':') {
+        Some((provider, dir)) => (
+            provider,
+            format!("        circleci:\n          working_directory: {dir}\n"),
+        ),
+        None => (provider, String::new()),
+    };
     let config = format!(
         "provider: {provider}\nworkflows:\n  ci:\n{skip}    jobs:\n      test:\n        \
-         image: rust:latest\n        inputs: ['src/**']\n        steps:\n          - run: '{quoted}'\n"
+         image: rust:latest\n        inputs: ['src/**']\n{working}        steps:\n          - run: '{quoted}'\n"
     );
     write(root, "cigen.yml", &config);
     write(root, "src/lib.rs", "pub fn f() {}\n");
@@ -240,5 +248,72 @@ fn a_build_in_a_command_substitution_hashes_its_context() {
             Outcome::Changed,
             "{command}"
         );
+    }
+}
+
+/// Round 2 of #629's review: each of these skipped. A `..` from outside the project, a folder
+/// holding CircleCI's working directory, a `)` in quotes inside `$( )`, nested backticks, a
+/// committed link out of the project, and a Windows drive.
+#[test]
+fn a_mount_that_may_climb_back_into_the_project_always_runs() {
+    for command in [
+        r#"docker run --rm -v "/tmp/../home/runner/work/r/r:/w" alpine sh /w/ci/test.sh"#,
+        "docker run --rm -v /var/../home/runner:/h alpine ls /h",
+        r"docker run --rm -v D:\a\r\r:/w alpine sh /w/ci/test.sh",
+        "docker run --rm -v /d/a/r/r:/w alpine sh /w/ci/test.sh",
+    ] {
+        assert_ne!(outcome(command, "ci/test.sh"), Outcome::Same, "{command}");
+    }
+    for (command, provider) in [
+        (
+            "docker run --rm -v /tmp/../home/circleci/project:/w alpine ls /w",
+            "circleci",
+        ),
+        ("docker run --rm -v /tmp/..:/w alpine ls /w", "circleci"),
+        (
+            "docker run --rm -v /tmp:/t alpine ls /t",
+            "circleci:/tmp/project",
+        ),
+        (
+            "docker run --rm -v /usr/src:/t alpine ls /t",
+            "circleci:/usr/src/app",
+        ),
+    ] {
+        assert_ne!(
+            outcome_for(command, "ci/test.sh", provider),
+            Outcome::Same,
+            "{command}"
+        );
+    }
+}
+
+#[test]
+fn a_quoted_parenthesis_or_nested_backtick_hides_no_run() {
+    for command in [
+        "X=$(echo \')\' ; docker run --rm -v ./ci:/w alpine sh /w/test.sh)",
+        r#"X=$(echo ")" ; docker run --rm -v ./ci:/w alpine sh /w/test.sh)"#,
+        "X=$(echo \'(\' ; docker run --rm -v ./ci:/w alpine sh /w/test.sh)",
+        r"X=`echo \`docker run --rm -v ./ci:/w alpine sh /w/test.sh\``",
+        "X=$((cd . && docker run --rm -v ./ci:/w alpine sh /w/test.sh))",
+    ] {
+        assert_ne!(outcome(command, "ci/test.sh"), Outcome::Same, "{command}");
+    }
+}
+
+#[test]
+fn a_mount_through_a_link_out_of_the_project_always_runs() {
+    #[cfg(unix)]
+    for (link, target) in [("up", ".."), ("rootlink", "/")] {
+        let command = format!("docker run --rm -v ./{link}:/w alpine ls /w");
+        let dir = repo_for(&command, "github");
+        std::os::unix::fs::symlink(target, dir.path().join(link)).unwrap();
+        let status = cigen::git::command(dir.path())
+            .args(["add", "-A"])
+            .status()
+            .unwrap();
+        assert!(status.success());
+        let before = hash(dir.path());
+        write(dir.path(), "ci/test.sh", "echo two\n");
+        assert_ne!(before, hash(dir.path()), "{link} -> {target}");
     }
 }
