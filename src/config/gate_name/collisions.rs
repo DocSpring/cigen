@@ -56,9 +56,16 @@ fn named(name: &str) -> Check {
 /// The check names job `id` may report under, each with what it is, for the message.
 fn checks(id: &str, job: &Job) -> Vec<(Check, String)> {
     let github = job.github.as_ref();
+    // GitHub reads `name: 2024` or `name: true` as that text.
     let name = github
         .and_then(|github| github.get("name"))
-        .and_then(|value| value.as_str());
+        .and_then(|value| match value {
+            serde_yaml::Value::String(text) => Some(text.clone()),
+            serde_yaml::Value::Number(number) => Some(number.to_string()),
+            serde_yaml::Value::Bool(flag) => Some(flag.to_string()),
+            _ => None,
+        });
+    let name = name.as_deref();
     let matrix = github
         .and_then(|github| github.get("strategy"))
         .and_then(|strategy| strategy.get("matrix"))

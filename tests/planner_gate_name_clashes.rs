@@ -143,6 +143,10 @@ fn spaces_at_the_ends_and_control_characters_are_refused() {
         "\" ci-required\"",
         "\"ci\\trequired\"",
         "\"ci\\nrequired\"",
+        // A zero-width space, a word joiner and a byte-order mark show as nothing.
+        "\"ci\\u200Brequired\"",
+        "\"ci-required\\u2060\"",
+        "\"\\uFEFFci-required\"",
     ] {
         refused(&config(name, "", "", "", ""), "control character");
     }
@@ -153,4 +157,39 @@ fn a_name_no_check_reports_under_is_valid() {
     let matrix = "        github:\n          name: Tests\n          strategy:\n            matrix:\n              x: [a, b]\n";
     let (ok, errors) = validate(&config("ci-required", "", matrix, &job("lint", ""), ""));
     assert!(ok, "{errors:?}");
+}
+
+/// GitHub reads a `name:` written as a number or a boolean as its text.
+#[test]
+fn a_name_written_as_a_number_or_boolean_is_compared_as_text() {
+    for (name, gate_name) in [
+        ("2024", "\"2024\""),
+        ("1.5", "\"1.5\""),
+        ("true", "\"true\""),
+    ] {
+        let extra = format!("        github:\n          name: {name}\n");
+        refused(&config(gate_name, "", &extra, "", ""), "job `test`");
+    }
+}
+
+/// A clash found on the expanded config names the file it's in, as loading's errors do.
+#[test]
+fn a_clash_names_the_file_it_is_in() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(
+        dir.path().join("cigen.yml"),
+        config("ci-required", "", "", &job("ci-required", ""), ""),
+    )
+    .unwrap();
+    let output = support::cigen()
+        .current_dir(dir.path())
+        .arg("validate")
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    let text = String::from_utf8(output.stderr).unwrap();
+    assert!(
+        text.contains("cigen.yml (at workflows.ci.planner.gate_name)"),
+        "{text}"
+    );
 }

@@ -22,6 +22,12 @@ pub(super) fn folded(name: &str) -> String {
     name.trim().to_lowercase()
 }
 
+/// A character a check's name shows as nothing: a control character, or a zero-width or
+/// byte-order mark that would make two names that look the same differ.
+fn invisible(c: char) -> bool {
+    c.is_control() || matches!(c, '\u{200B}'..='\u{200D}' | '\u{2060}' | '\u{FEFF}')
+}
+
 /// Each workflow's `gate_name`, with the path it's set at.
 fn gate_names(config: &CigenConfig) -> impl Iterator<Item = (&str, &str)> {
     config.workflows.iter().filter_map(|(name, workflow)| {
@@ -47,10 +53,10 @@ pub fn check(config: &CigenConfig) -> Vec<ConfigError> {
                 format!("workflow `{name}`'s `gate_name` is empty"),
                 "Name the check the gate reports under, such as the required check it replaces, or remove `gate_name`.",
             ))
-        } else if gate_name.trim() != gate_name || gate_name.chars().any(char::is_control) {
+        } else if gate_name.trim() != gate_name || gate_name.chars().any(invisible) {
             Some((
                 format!(
-                    "workflow `{name}`'s `gate_name` {gate_name:?} has spaces at an end or a control character, which GitHub doesn't show in a check's name"
+                    "workflow `{name}`'s `gate_name` {gate_name:?} has spaces at an end, a control character or an invisible one, which GitHub doesn't show in a check's name"
                 ),
                 "Write the name as it appears in the required checks, without spaces at either end or line breaks.",
             ))
