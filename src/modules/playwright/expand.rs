@@ -10,9 +10,11 @@
 use super::Playwright;
 use crate::modules::Expansion;
 use crate::modules::steps::{
-    CACHE_RESTORE, CACHE_SAVE, cache_with, run, step_id, uses, with_condition, with_id,
+    CACHE_RESTORE, CACHE_SAVE, cache_with, run, run_with_env, step_id, uses, with_condition,
+    with_id,
 };
 use crate::schema::Step;
+use std::collections::BTreeMap;
 
 /// Where Playwright keeps its browsers on Linux (and, through a link, on macOS), and where apt
 /// keeps the `.deb` files.
@@ -149,11 +151,12 @@ impl Playwright {
             set.join("+")
         );
         let install = format!("{SUDO}{}", self.install_deps_script(browsers));
+        // The key's prefix reaches the script through `env`, never pasted into it (#584).
         let prune_script = format!(
-            "{SUDO}{PRUNE_SCRIPT}echo \"count=$count\" >> \"$GITHUB_OUTPUT\"\n\
-             names=$(ls \"$debs\" | sort | cksum | cut -d ' ' -f 1)\n\
-             echo \"key={prefix}$names\" >> \"$GITHUB_OUTPUT\"\n"
+            "{SUDO}{PRUNE_SCRIPT}names=$(for deb in \"$debs\"/*; do if [ -e \"$deb\" ]; then printf '%s\\n' \"${{deb##*/}}\"; fi; done | sort | cksum | cut -d ' ' -f 1)\n\
+             {{\n  echo \"count=$count\"\n  echo \"key=${{CIGEN_DEBS_PREFIX}}$names\"\n}} >> \"$GITHUB_OUTPUT\"\n"
         );
+        let prune_env = BTreeMap::from([("CIGEN_DEBS_PREFIX".to_string(), prefix.clone())]);
         vec![
             // No cache has this key, so the restore takes the newest under the prefix.
             with_condition(
@@ -170,7 +173,11 @@ impl Playwright {
             with_condition(run("Install Playwright's system packages", install), linux),
             with_condition(
                 with_id(
-                    run("Prune Playwright's system packages", prune_script),
+                    run_with_env(
+                        "Prune Playwright's system packages",
+                        prune_env,
+                        prune_script,
+                    ),
                     &prune,
                 ),
                 &format!("always() && {linux}"),
@@ -220,18 +227,20 @@ impl Playwright {
 ///
 /// `env $SUDO …`, not `$SUDO …`: a command word that expands could be `cd` as far as cigen's
 /// working-directory check can tell, which would make every job using the module always run.
-/// `env` runs a program, never a builtin, so the check passes. Keep the `env`.
-pub(super) const PRUNE_SCRIPT: &str = r#"env $SUDO rm -f /etc/apt/apt.conf.d/90cigen-playwright-debs
+/// `env` runs a program, never a builtin, so the check passes. Leave the `env` in. `${SUDO:+…}`
+/// adds nothing when it's empty and one word when it isn't, quoted (ShellCheck's SC2086, #584).
+pub(super) const PRUNE_SCRIPT: &str = r#"env ${SUDO:+"$SUDO"} rm -f /etc/apt/apt.conf.d/90cigen-playwright-debs
 debs="$HOME/.cache/playwright-debs"
 mkdir -p "$debs"
-env $SUDO chown -R "$(id -u):$(id -g)" "$debs"
+env ${SUDO:+"$SUDO"} chown -R "$(id -u):$(id -g)" "$debs"
 rm -rf "$debs/partial" "$debs/lock"
 count=0
 for deb in "$debs"/*.deb; do
   [ -e "$deb" ] || continue
   package=$(dpkg-deb -f "$deb" Package)
   version=$(dpkg-deb -f "$deb" Version)
-  if dpkg-query -W -f='${Version}\n' "$package" 2>/dev/null | grep -qxF "$version"; then
+  # `grep` without `-q` reads all its input, so the pipe's status is grep's (SC2337).
+  if dpkg-query -W -f='${Version}\n' "$package" 2>/dev/null | grep -xF "$version" >/dev/null; then
     count=$((count + 1))
   else
     rm -f "$deb"

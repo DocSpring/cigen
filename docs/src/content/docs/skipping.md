@@ -105,9 +105,7 @@ GitHub documents the limit as 500 KB; measured on 5 Dec 2026, a one-job workflow
 that limit. Over it, generate fails and writes nothing, and says to split the jobs into more than one workflow. At 90%
 of it (460,800 bytes) generate warns (code `workflow_size` in `--format json`), so a workflow that grows is caught
 before it breaks. A simple job with skipping takes about 2,660 bytes, since its actions are pinned to commits, so a
-workflow warns at about 174 such jobs and fails at 193. A simple `skip: planner` job takes about 3,300 bytes: a warning at about 138 such jobs and
-a failure at 154. Under a merge queue, which the default `on:` includes, it takes about 3,240
-bytes, with [`main` after the queue](#main-after-the-queue): a warning at about 140 such jobs and a failure at 156.
+workflow warns at about 174 such jobs and fails at 193. A simple `skip: planner` job takes about 3,340 bytes: a warning at about 137 such jobs and a failure at 152. Under a merge queue, which the default `on:` includes, it takes about 3,280 bytes, with [`main` after the queue](#main-after-the-queue): a warning at about 138 such jobs and a failure at 154.
 
 A repository that builds cigen itself, as cigen's own does to test the commit under review, names the job that builds
 it:
@@ -501,8 +499,10 @@ one pass for all its entries, under the job's hash without an entry, which cover
 job succeeded, so only when every entry did, and, for a job with modules or an action by tag or branch, only when every
 entry installed the toolchains and ran the action commits its hash covered. When the plan runs the job, each entry still
 checks its own pass and skips its steps if it has one, so a rerun after one entry failed runs that entry and the ones
-that didn't finish. The planner leaves the job out, and its entries check their own passes as under `skip: in_job`,
-when:
+that didn't finish. An entry looks its pass up only when the plan skips every job that downloads artifacts from it,
+directly or through other jobs, and never when one the planner leaves out downloads from it: a downloader that runs
+finds every entry's artifacts (unreleased, on main). The planner leaves the job out, and its entries check their own
+passes as under `skip: in_job`, when:
 
 - its `strategy` has an expression (`matrix: ${{ fromJSON(needs.gen.outputs.matrix) }}`): its entries aren't known
   when the planner hashes, and the hash would cover the expression's text, never its value;
@@ -789,6 +789,47 @@ steps of local composite actions (`uses: ./tools/setup`), however deep.
   hand-off): a workflow `env:` that sets either freezes the commit of every action it names, and those jobs keep
   skipping when their refs move. Don't set them outside tests.
 
+## Command inputs
+
+A [command input](/docs/inputs/#command-inputs) (unreleased, on main) is one more value that moves without a commit,
+like a floating toolchain, an image tag or an action's tag: the job's hash covers the SHA-256 of what the command
+prints, so a new output reruns the job, and the same output skips it.
+
+- **Without the planner** (`skip: in_job` on GitHub), the job's hash step runs the command, after the checkout, in the
+  job's own environment, its `env:` included.
+- **Either way**, the job's hash step gives its later steps the hashed output under `name:`, through `$GITHUB_ENV` on
+  GitHub and `$BASH_ENV` on CircleCI.
+- **Under [the planner](#the-planner)**, the plan runs each distinct command and timeout once, however many jobs list
+  it: in `cigen_plan` on GitHub, in the setup job on CircleCI, from the plan's checkout (sparse, if the planner's is).
+  It hands each job what it printed (`command_outputs_<job>` on GitHub, `CIGEN_COMMAND_OUTPUTS` in the job's
+  `environment` on CircleCI): the output's SHA-256 and length, and the output itself only for an input with `name:`. The
+  job hashes that rather than running the command again, so its hash matches its plan's, and its `name:` variable holds
+  the very value the plan hashed, even if the command would print something else by the time the job starts. When the
+  plan's run failed, the job runs with a one-off hash and an empty variable, and doesn't run it again.
+- **It runs in the plan job's environment**: the runner's, and the workflow's `github:` `env:`, never the job's own
+  `env:`, which the plan doesn't see. A command that needs a token (`gh` needs `GH_TOKEN`) needs it in the workflow's
+  `env:`. `cigen validate` warns (`command_reads_job_env`) when a planned job's command names a variable (`$NAME` or
+  `${NAME}`) that only the job's `env:`, its `github:` `env:` or its `circleci:` `environment:` sets. It runs with the
+  plan job's permissions, which hold `id-token: write` when the planner reads an [HTTP pass store](#an-http-pass-store)
+  over OIDC; the store scopes that token to the run's ref, so a pull request can't write `main`'s passes. That's the
+  trust the job's own steps already have, since both come from the repository's config. A command never runs in
+  `cigen_gate`, which holds the write keys.
+- **It costs time on every plan.** The plan runs the command before any job starts, every time, so its time is on the
+  critical path of every run, up to its `timeout`. A command that calls the network makes its jobs run whenever the
+  network or the API is slow or down: that can only cost a rerun, never a false skip.
+- Only Linux and macOS runners: a command input on a job that runs on Windows is an error.
+- `cigen explain` and `cigen hash` run each command locally, as CI would on the same machine and day. The plan's step
+  summary lists each command it ran, with its exit status, its output's SHA-256 and length, and how long it took, never
+  the output. A named output is still visible: it travels as text to the job, whose log shows it in the environment
+  of the hash step and the steps after it ([inputs](/docs/inputs/#command-inputs)).
+- [`cigen replay`](/docs/replay/) never runs a command, and can't know what one printed at a past commit: by default a
+  job with a command input runs on every replayed commit, and `--assume-fixed-commands` treats the output as never
+  changing.
+- `CIGEN_COMMAND_OUTPUTS_FILE` points at a `file://` JSON object of command text to output (`"*"` for any other
+  command) that stands in for running the commands. Tests use it. It's honoured in real runs too, as is
+  `CIGEN_COMMAND_OUTPUTS` (the plan's hand-off): a workflow `env:` that sets either freezes every command's output, and
+  those jobs go on skipping when the real output moves. Don't set them outside tests.
+
 ## The actions cigen writes
 
 Every action cigen writes into a generated workflow (the checkout, the skip cache's restore and save, the `cigen-bin`
@@ -971,10 +1012,11 @@ before skips its steps even when a job that needs it runs, and that job's `actio
 Under [`skip: planner`](#the-planner) the planner runs every job a running job needs (through a job it leaves out for an
 `if:` of its own, such as `always()`), so a job that downloads the artifacts of a job the planner plans gets them. A job
 the planner leaves out (a GitHub matrix from an expression, a Windows runner, an `if: always()`: `cigen plan` says why)
-checks its own pass in the job, as under `skip: in_job`, and so does each entry of a GitHub matrix it plans, when the
-plan runs that job. A cigen [`matrix:`](/docs/jobs/#matrix) has none of this, since the planner plans each of its
-instances as a job. `cigen generate` warns about each job with an `actions/download-artifact` step and each job it
-needs, directly or through other jobs, that checks its own pass in the job:
+checks its own pass in the job, as under `skip: in_job`. Each entry of a GitHub matrix it plans checks its own pass only
+when no job that downloads from it runs, so it uploads for each one that does (unreleased, on main). A cigen
+[`matrix:`](/docs/jobs/#matrix) has none of this, since the planner plans each of its instances as a job.
+`cigen generate` warns about each job with an `actions/download-artifact` step and each job it needs, directly or
+through other jobs, that checks its own pass in the job:
 
 ```text
 Plugin diagnostic: [GITHUB_ARTIFACT_FROM_SKIPPING_JOB] job `test` downloads artifacts (`actions/download-artifact`), but `build`, which it needs, checks its own pass in the job and uploads nothing when it skips its steps; let the planner plan `build` (`skip: planner`, and see `cigen plan` for why it leaves a job out), so it runs `build` whenever `test` runs

@@ -37,7 +37,7 @@ jobs:
         cigen hash \
           --job migrate \
           --base-dir . \
-          --modules-digest ae8cc56ee95d7671 \
+          --modules-digest eb25c59fe3354d9d \
           --matrix "$CIGEN_MATRIX" \
           --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json" \
           --output job_hash \
@@ -56,14 +56,17 @@ jobs:
       run: echo 'Job cache hit; skipping remaining steps.' && exit 0
     - name: Connect to the job's services
       run: |
-        host=${{ job.container.id && 'postgres' || '127.0.0.1' }}
-        port=${{ job.container.id && '5432' || job.services.postgres.ports['5432'] }}
-        printf '%s\n' "PGHOST=$host" >> "$GITHUB_ENV"
-        printf '%s\n' "PGPORT=$port" >> "$GITHUB_ENV"
-        printf '%s\n' "PGUSER=postgres" >> "$GITHUB_ENV"
-        printf '%s\n' "PGPASSWORD=postgres" >> "$GITHUB_ENV"
-        printf '%s\n' "PGDATABASE=postgres" >> "$GITHUB_ENV"
-        printf '%s\n' "DATABASE_URL=postgres://postgres:postgres@$host:$port/postgres" >> "$GITHUB_ENV"
+        {
+          printf '%s\n' "PGHOST=${CIGEN_HOST_0}"
+          printf '%s\n' "PGPORT=${CIGEN_PORT_0}"
+          printf '%s\n' "PGUSER=postgres"
+          printf '%s\n' "PGPASSWORD=postgres"
+          printf '%s\n' "PGDATABASE=postgres"
+          printf '%s\n' "DATABASE_URL=postgres://postgres:postgres@${CIGEN_HOST_0}:${CIGEN_PORT_0}/postgres"
+        } >> "$GITHUB_ENV"
+      env:
+        CIGEN_HOST_0: ${{ job.container.id && 'postgres' || '127.0.0.1' }}
+        CIGEN_PORT_0: ${{ job.container.id && '5432' || job.services.postgres.ports['5432'] }}
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
     - run: psql -v ON_ERROR_STOP=1 -c 'create table users (id serial primary key)'
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
@@ -113,7 +116,7 @@ jobs:
         cigen hash \
           --job migrate \
           --base-dir . \
-          --modules-digest 9dc6b18e028d4470 \
+          --modules-digest 3451724d27afa954 \
           --matrix "$CIGEN_MATRIX" \
           --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json" \
           --output job_hash \
@@ -132,14 +135,17 @@ jobs:
       run: echo 'Job cache hit; skipping remaining steps.' && exit 0
     - name: Connect to the job's services
       run: |
-        host=${{ job.container.id && 'postgres' || '127.0.0.1' }}
-        port=${{ job.container.id && '5432' || job.services.postgres.ports['5432'] }}
-        printf '%s\n' "PGHOST=$host" >> "$GITHUB_ENV"
-        printf '%s\n' "PGPORT=$port" >> "$GITHUB_ENV"
-        printf '%s\n' "PGUSER=postgres" >> "$GITHUB_ENV"
-        printf '%s\n' "PGPASSWORD=postgres" >> "$GITHUB_ENV"
-        printf '%s\n' "PGDATABASE=postgres" >> "$GITHUB_ENV"
-        printf '%s\n' "DATABASE_URL=postgres://postgres:postgres@$host:$port/postgres" >> "$GITHUB_ENV"
+        {
+          printf '%s\n' "PGHOST=${CIGEN_HOST_0}"
+          printf '%s\n' "PGPORT=${CIGEN_PORT_0}"
+          printf '%s\n' "PGUSER=postgres"
+          printf '%s\n' "PGPASSWORD=postgres"
+          printf '%s\n' "PGDATABASE=postgres"
+          printf '%s\n' "DATABASE_URL=postgres://postgres:postgres@${CIGEN_HOST_0}:${CIGEN_PORT_0}/postgres"
+        } >> "$GITHUB_ENV"
+      env:
+        CIGEN_HOST_0: ${{ job.container.id && 'postgres' || '127.0.0.1' }}
+        CIGEN_PORT_0: ${{ job.container.id && '5432' || job.services.postgres.ports['5432'] }}
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
     - run: psql -v ON_ERROR_STOP=1 -c 'create table users (id serial primary key)'
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
@@ -190,7 +196,7 @@ jobs:
         cigen hash \
           --job mysql \
           --base-dir . \
-          --modules-digest b9326ae7d364bc5e \
+          --modules-digest 8d1b355f9494931a \
           --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json" \
           --output job_hash \
           --cache "${RUNNER_TEMP:-/tmp}/cigen/file-hashes.json"
@@ -206,12 +212,15 @@ jobs:
       run: echo 'Job cache hit; skipping remaining steps.' && exit 0
     - name: Connect to the job's services
       run: |
-        host=${{ job.container.id && 'mysql' || '127.0.0.1' }}
-        port=${{ job.container.id && '3306' || job.services.mysql.ports['3306'] }}
-        printf '%s\n' "MYSQL_HOST=$host" >> "$GITHUB_ENV"
-        printf '%s\n' "MYSQL_TCP_PORT=$port" >> "$GITHUB_ENV"
-        printf '%s\n' "DATABASE_URL=mysql://root:mysql@$host:$port/app_test" >> "$GITHUB_ENV"
-        printf '%s\n' "[client]" "user=root" "password=mysql" "host=$host" "port=$port" "[mysql]" "database=app_test" > "$HOME/.my.cnf"
+        {
+          printf '%s\n' "MYSQL_HOST=${CIGEN_HOST_0}"
+          printf '%s\n' "MYSQL_TCP_PORT=${CIGEN_PORT_0}"
+          printf '%s\n' "DATABASE_URL=mysql://root:mysql@${CIGEN_HOST_0}:${CIGEN_PORT_0}/app_test"
+        } >> "$GITHUB_ENV"
+        printf '%s\n' "[client]" "user=root" "password=mysql" "host=${CIGEN_HOST_0}" "port=${CIGEN_PORT_0}" "[mysql]" "database=app_test" > "$HOME/.my.cnf"
+      env:
+        CIGEN_HOST_0: ${{ job.container.id && 'mysql' || '127.0.0.1' }}
+        CIGEN_PORT_0: ${{ job.container.id && '3306' || job.services.mysql.ports['3306'] }}
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
     - run: mysql -e 'select 1'
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
@@ -267,7 +276,7 @@ jobs:
         cigen hash \
           --job test \
           --base-dir . \
-          --modules-digest 0f56ca76e0084487 \
+          --modules-digest 7f59697ba7a2a98a \
           --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json" \
           --output job_hash \
           --cache "${RUNNER_TEMP:-/tmp}/cigen/file-hashes.json"
@@ -283,19 +292,22 @@ jobs:
       run: echo 'Job cache hit; skipping remaining steps.' && exit 0
     - name: Connect to the job's services
       run: |
-        host=${{ job.container.id && 'postgres' || '127.0.0.1' }}
-        port=${{ job.container.id && '5432' || job.services.postgres.ports['5432'] }}
-        printf '%s\n' "PGHOST=$host" >> "$GITHUB_ENV"
-        printf '%s\n' "PGPORT=$port" >> "$GITHUB_ENV"
-        printf '%s\n' "PGUSER=postgres" >> "$GITHUB_ENV"
-        printf '%s\n' "PGPASSWORD=postgres" >> "$GITHUB_ENV"
-        printf '%s\n' "PGDATABASE=postgres" >> "$GITHUB_ENV"
-        printf '%s\n' "DATABASE_URL=postgres://postgres:postgres@$host:$port/postgres" >> "$GITHUB_ENV"
-        host=${{ job.container.id && 'redis' || '127.0.0.1' }}
-        port=${{ job.container.id && '6379' || job.services.redis.ports['6379'] }}
-        printf '%s\n' "REDIS_HOST=$host" >> "$GITHUB_ENV"
-        printf '%s\n' "REDIS_PORT=$port" >> "$GITHUB_ENV"
-        printf '%s\n' "REDIS_URL=redis://$host:$port" >> "$GITHUB_ENV"
+        {
+          printf '%s\n' "PGHOST=${CIGEN_HOST_0}"
+          printf '%s\n' "PGPORT=${CIGEN_PORT_0}"
+          printf '%s\n' "PGUSER=postgres"
+          printf '%s\n' "PGPASSWORD=postgres"
+          printf '%s\n' "PGDATABASE=postgres"
+          printf '%s\n' "DATABASE_URL=postgres://postgres:postgres@${CIGEN_HOST_0}:${CIGEN_PORT_0}/postgres"
+          printf '%s\n' "REDIS_HOST=${CIGEN_HOST_1}"
+          printf '%s\n' "REDIS_PORT=${CIGEN_PORT_1}"
+          printf '%s\n' "REDIS_URL=redis://${CIGEN_HOST_1}:${CIGEN_PORT_1}"
+        } >> "$GITHUB_ENV"
+      env:
+        CIGEN_HOST_0: ${{ job.container.id && 'postgres' || '127.0.0.1' }}
+        CIGEN_HOST_1: ${{ job.container.id && 'redis' || '127.0.0.1' }}
+        CIGEN_PORT_0: ${{ job.container.id && '5432' || job.services.postgres.ports['5432'] }}
+        CIGEN_PORT_1: ${{ job.container.id && '6379' || job.services.redis.ports['6379'] }}
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
     - run: psql -c 'select 1' && sh src/ping-redis.sh
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'

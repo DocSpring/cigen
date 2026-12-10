@@ -138,6 +138,12 @@ jobs:
     - name: Plan the jobs
       id: decide
       env:
+        CIGEN_QUEUE_RUN: ${{ steps.cigen_queue.outputs.run_id }}
+        CIGEN_PLANNED_0: ${{ steps.lookup_clippy.outputs.cache-hit }}
+        CIGEN_PLANNED_1: ${{ steps.lookup_lint.outputs.cache-hit }}
+        CIGEN_PLANNED_2: ${{ steps.lookup_test-1.outputs.cache-hit }}
+        CIGEN_PLANNED_3: ${{ steps.lookup_test-2.outputs.cache-hit }}
+        CIGEN_PLANNED_4: ${{ steps.lookup_test-3.outputs.cache-hit }}
         CIGEN_RUN_ATTEMPT: ${{ github.run_attempt }}
         CIGEN_FORCE: ${{ github.event.inputs.cigen_force }}
         CIGEN_EVENT: ${{ github.event_name }}
@@ -147,18 +153,18 @@ jobs:
           --run-attempt "$CIGEN_RUN_ATTEMPT" \
           --force "$CIGEN_FORCE" \
           --event "$CIGEN_EVENT" \
-          --queue-passes "${{ runner.temp }}/cigen-queue/passes" \
-          --queue-run "${{ steps.cigen_queue.outputs.run_id }}" \
+          --queue-passes "$RUNNER_TEMP/cigen-queue/passes" \
+          --queue-run "$CIGEN_QUEUE_RUN" \
           --github-job clippy \
-          --hit "clippy=${{ steps.lookup_clippy.outputs.cache-hit }}" \
+          --hit "clippy=$CIGEN_PLANNED_0" \
           --github-job lint \
-          --hit "lint=${{ steps.lookup_lint.outputs.cache-hit }}" \
+          --hit "lint=$CIGEN_PLANNED_1" \
           --github-job test-1 \
-          --hit "test-1=${{ steps.lookup_test-1.outputs.cache-hit }}" \
+          --hit "test-1=$CIGEN_PLANNED_2" \
           --github-job test-2 \
-          --hit "test-2=${{ steps.lookup_test-2.outputs.cache-hit }}" \
+          --hit "test-2=$CIGEN_PLANNED_3" \
           --github-job test-3 \
-          --hit "test-3=${{ steps.lookup_test-3.outputs.cache-hit }}" \
+          --hit "test-3=$CIGEN_PLANNED_4" \
           --always 'build_cigen=it builds the cigen the planner runs' \
           --always 'self_check=it has no inputs to check' \
           --always 'windows=it has no inputs to check' \

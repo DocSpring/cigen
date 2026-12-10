@@ -23,12 +23,14 @@ mod flow;
 mod install;
 mod mapping;
 mod planned_hash;
+mod stand_in_steps;
 use caller::reusable_caller;
 use cigen_steps::{passed_step, wait_for_background_steps, with_shell};
 use container::place_runner;
 pub(crate) use install::{cigen_from, install_job};
 pub(crate) use mapping::build_jobs_mapping;
 use planned_hash::planned_hash_step;
+use stand_in_steps::in_job_stand_in;
 
 /// Renders `job`, one of the workflow's `jobs`. `cigen_from` is the install job it takes cigen
 /// from and waits for (`cigen_from()`), if any.
@@ -236,6 +238,7 @@ pub(crate) fn render_job(
         }
         steps.push(Value::Mapping(rendered));
     }
+    in_job_stand_in(job, context, skip_flow.as_ref(), planned, &mut steps)?;
     user_range.end = steps.len();
 
     if background && (skip_flow.is_some() || planned) {

@@ -11,21 +11,26 @@ pub fn check(config: &CigenConfig) -> Vec<ConfigError> {
     let mut errors = Vec::new();
     for (id, job) in &config.jobs {
         let workflow = job.workflow.as_deref().unwrap_or_default();
-        for (index, step) in job.steps.iter().enumerate() {
-            if !sets_always_run(step) {
-                continue;
-            }
-            let index = index.to_string();
-            errors.push(
+        for (list, steps) in super::when_skipped::step_lists(job) {
+            for (index, step) in steps.iter().enumerate() {
+                if !sets_always_run(step) {
+                    continue;
+                }
+                let index = index.to_string();
+                let mut at = vec!["workflows", workflow, "jobs", id];
+                at.extend(list);
+                at.extend([index.as_str(), "always_run"]);
+                errors.push(
                 ConfigError::new(
                     ErrorCode::MisplacedAlwaysRun,
                     format!("`always_run` is a job key, not a step's: job `{id}` skips all its steps together"),
                 )
-                .at(&["workflows", workflow, "jobs", id, "steps", &index, "always_run"])
+                .at(&at)
                 .suggest(format!(
                     "Move the step into a job of its own with `always_run: true`. A step that runs after `{id}`'s others goes in a job that needs `{id}`; one that must run first goes in a job `{id}` needs (or has in its `after`, if `{id}` uses nothing it makes)."
                 )),
             );
+            }
         }
         if job.always_run && job.inputs.is_empty() {
             errors.push(

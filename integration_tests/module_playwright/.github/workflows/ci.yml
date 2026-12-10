@@ -154,7 +154,7 @@ jobs:
         cigen hash \
           --job e2e \
           --base-dir . \
-          --modules-digest 5ba55c0b162c2f49 \
+          --modules-digest 2301d0efbcaa996b \
           --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json" \
           --output job_hash \
           --cache "${RUNNER_TEMP:-/tmp}/cigen/file-hashes.json"
@@ -250,25 +250,30 @@ jobs:
     - name: Prune Playwright's system packages
       run: |
         SUDO=$([ "$(id -u)" = 0 ] || echo sudo)
-        env $SUDO rm -f /etc/apt/apt.conf.d/90cigen-playwright-debs
+        env ${SUDO:+"$SUDO"} rm -f /etc/apt/apt.conf.d/90cigen-playwright-debs
         debs="$HOME/.cache/playwright-debs"
         mkdir -p "$debs"
-        env $SUDO chown -R "$(id -u):$(id -g)" "$debs"
+        env ${SUDO:+"$SUDO"} chown -R "$(id -u):$(id -g)" "$debs"
         rm -rf "$debs/partial" "$debs/lock"
         count=0
         for deb in "$debs"/*.deb; do
           [ -e "$deb" ] || continue
           package=$(dpkg-deb -f "$deb" Package)
           version=$(dpkg-deb -f "$deb" Version)
-          if dpkg-query -W -f='${Version}\n' "$package" 2>/dev/null | grep -qxF "$version"; then
+          # `grep` without `-q` reads all its input, so the pipe's status is grep's (SC2337).
+          if dpkg-query -W -f='${Version}\n' "$package" 2>/dev/null | grep -xF "$version" >/dev/null; then
             count=$((count + 1))
           else
             rm -f "$deb"
           fi
         done
-        echo "count=$count" >> "$GITHUB_OUTPUT"
-        names=$(ls "$debs" | sort | cksum | cut -d ' ' -f 1)
-        echo "key=playwright-debs-v2-${{ runner.arch }}-${{ steps.playwright_version.outputs.os }}-chromium_$names" >> "$GITHUB_OUTPUT"
+        names=$(for deb in "$debs"/*; do if [ -e "$deb" ]; then printf '%s\n' "${deb##*/}"; fi; done | sort | cksum | cut -d ' ' -f 1)
+        {
+          echo "count=$count"
+          echo "key=${CIGEN_DEBS_PREFIX}$names"
+        } >> "$GITHUB_OUTPUT"
+      env:
+        CIGEN_DEBS_PREFIX: playwright-debs-v2-${{ runner.arch }}-${{ steps.playwright_version.outputs.os }}-chromium_
       if: (always() && runner.os == 'Linux') && (steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule')
       id: playwright_debs_prune
     - name: Save Playwright's system packages

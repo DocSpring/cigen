@@ -212,10 +212,19 @@ architecture, the toolchain and `Cargo.lock`. Its full reference is
 ## The `node` module
 
 Installs Node and the package manager your project pins (npm, pnpm or Yarn), runs a frozen install, and caches the
-package manager's downloads. Node's version comes from `.nvmrc` or `.node-version`, else `engines.node` in
-`package.json`, and pnpm's or Yarn's from `packageManager` in `package.json`. A project may keep both version files
-when they name the same Node (from 0.3.0); both are hashed, and two that disagree are an error naming the
-file to change:
+package manager's downloads. Node's version comes from `.nvmrc`, `.node-version` or a `nodejs` line in `.tool-versions`
+(unreleased, on main), else `engines.node` in `package.json`, and pnpm's or Yarn's from `packageManager` in
+`package.json`. Version files may sit side by side when they name the same Node (from 0.3.0); all are hashed, and two
+that disagree are an error naming the files. A `version:` parameter beside them must name the same version, a leading
+`v` aside (unreleased, on main). The previous release refuses any version file beside `version:`. A Yarn 1 project
+without `packageManager` (a `# yarn lockfile v1` header in `yarn.lock`) may pin Yarn with an exact `yarn 1.x.y` line in
+`.tool-versions` instead (unreleased, on main): the module installs that release through Corepack and runs
+`yarn install --frozen-lockfile`. It refuses what would make Corepack run another release: a `packageManager` in a
+`package.json` above the package, a `devEngines.packageManager` that doesn't name the pinned release exactly, or a
+`.corepack.env`. For a Yarn project, a `yarn-path` in `.yarnrc` or `yarnPath` in `.yarnrc.yml` must be set in a tracked
+file and name a tracked file in the project, links followed, which is hashed. Files above the checkout, which only a
+self-hosted runner has, aren't seen. With no pin, it refuses, since the runner's own Yarn could change without the hash
+moving:
 
 ```json title="package.json"
 {
@@ -386,7 +395,8 @@ providers start each server with the settings as its `command`, so InnoDB's doub
 root password works (unreleased, on main). In 0.4.0, on GitHub, the health check changed the settings at run time once
 the server was ready, which left doublewrite on and made a random or hashed root password an error. A job
 that tests crash recovery, or a non-official `image` whose entrypoint doesn't pass flags to the server, wants
-`durable: true`.
+`durable: true`. Released actionlint doesn't know a service container's `command` yet, so it reports one error per
+service: [linting the generated workflows](/docs/providers/#linting-the-generated-workflows) says how to ignore it.
 
 A service given as a mapping also takes `port: default`, which puts it at its own port on a GitHub
 runner (`6379:6379`) where Docker would pick a free one, and `variables: false`, which sets none of that service's
@@ -433,13 +443,13 @@ workflows:
           - run: cargo test
 ```
 
-| Parameter           | Default                                                       | Meaning                                                                                                                                                                                                                                                            |
-| ------------------- | ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `version`           | the release the module pins (`2.5.0`)                         | a kache release, such as `2.5.0`                                                                                                                                                                                                                                   |
-| `save_branch`       | the repository's default branch on GitHub, `main` on CircleCI | the only branch that saves the kache store; other branches read it                                                                                                                                                                                                 |
-| `remote`            | none                                                          | An S3-compatible bucket: `bucket`, and optionally `region` (`us-east-1`), `endpoint` (`https://` only), `prefix` (`artifacts`), and on GitHub `access_key_secret` and `secret_key_secret`; on GitHub each value may be `${{ vars.NAME }}` or `${{ secrets.NAME }}` |
-| `write_environment` | `kache-write`, with `remote`                                  | GitHub: the environment holding the bucket's write keys; `null` names none                                                                                                                                                                                         |
-| `manifest_key`      | none                                                          | GitHub, with `remote`: kache-action's `manifest-key`, which also turns on its sharded prefetch and upload                                                                                                                                                          |
+| Parameter           | Default                                                       | Meaning                                                                                                                                                                                                                                                                                                                                                          |
+| ------------------- | ------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `version`           | the release the module pins (`2.5.0`)                         | a kache release, such as `2.5.0`                                                                                                                                                                                                                                                                                                                                 |
+| `save_branch`       | the repository's default branch on GitHub, `main` on CircleCI | the only branch that saves the kache store; other branches read it                                                                                                                                                                                                                                                                                               |
+| `remote`            | none                                                          | An S3-compatible bucket: `bucket`, and optionally `region` (`us-east-1`), `endpoint` (`https://` only), `prefix` (`artifacts`), and on GitHub `access_key_secret` and `secret_key_secret`, and `write_access_key_secret` and `write_secret_key_secret` for write keys named differently; on GitHub each value may be `${{ vars.NAME }}` or `${{ secrets.NAME }}` |
+| `write_environment` | `kache-write`, with `remote`                                  | GitHub: the environment holding the bucket's write keys; `null` names none                                                                                                                                                                                                                                                                                       |
+| `manifest_key`      | none                                                          | GitHub, with `remote`: kache-action's `manifest-key`, which also turns on its sharded prefetch and upload                                                                                                                                                                                                                                                        |
 
 On GitHub Actions it uses `kunobi-ninja/kache-action`, pinned to a commit, with the store in the Actions cache. It saves
 only on a `push`, `workflow_dispatch` or `schedule` run of `save_branch`, or the `closed` run of a
@@ -454,7 +464,8 @@ A setup that fails leaves Cargo compiling without kache, so the job is slower bu
 
 With `remote`, kache also shares compiles through an S3-compatible bucket (S3, R2, MinIO). The
 keys come from secrets, never config: `KACHE_S3_ACCESS_KEY` and `KACHE_S3_SECRET_KEY`, or on GitHub the names in
-`access_key_secret` and `secret_key_secret`. Only `save_branch` writes:
+`access_key_secret` and `secret_key_secret`, and for write keys named differently, `write_access_key_secret` and
+`write_secret_key_secret`. Only `save_branch` writes:
 
 - On GitHub, keep read-only keys in repository secrets, and write keys under the same names in a `kache-write`
   environment whose deployment branches are `save_branch`. The job names the environment only on a push to
@@ -462,6 +473,10 @@ keys come from secrets, never config: `KACHE_S3_ACCESS_KEY` and `KACHE_S3_SECRET
   `workflow_run` gets the write keys. kache writes only on a protected branch's push, so protect `save_branch`. With a
   remote, the module turns kache-action's Actions cache off, so a fork's pull request, which gets no keys (and no
   bucket, if a secret names it), compiles cold.
+- On GitHub, with `write_access_key_secret` and `write_secret_key_secret` (set both), each key is one expression,
+  `${{ secrets.<write name> || secrets.<read name> }}`: only the job that names the write environment has the write
+  secret, so every other run gets the read-only key. Store those secrets **only** in the write environment, never as
+  repository secrets, or every ref gets write access. They need a `write_environment`, and CircleCI refuses them.
 - On GitHub, `bucket`, `region`, `endpoint` and `prefix` may each be exactly `${{ vars.NAME }}` or
   `${{ secrets.NAME }}`, for a repository that keeps them in its settings. `manifest_key` sets kache-action's
   `manifest-key`; give each kind of build its own (clippy, test, release).
@@ -534,7 +549,7 @@ workflows:
 
 | Parameter     | Default                                                                                               | Meaning                                                                                                                                                                                          |
 | ------------- | ----------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `version`     | what `.ruby-version` or `.tool-versions` in `path` or the nearest folder above it says, else an error | a Ruby version (`3.4.1`, `3.4`, `jruby-9.4`), or `preinstalled` for the Ruby the image or runner already has                                                                                     |
+| `version`     | what `.ruby-version` or `.tool-versions` in `path` or the nearest folder above it says, else an error | a Ruby version (`3.4.1`, `3.4`, `jruby-9.4`), or `preinstalled` for the Ruby the image or runner already has; version files beside it must name the same version                                 |
 | `install`     | `true`                                                                                                | run `bundle install` with the lockfile frozen                                                                                                                                                    |
 | `cache`       | `true`                                                                                                | cache the installed gems                                                                                                                                                                         |
 | `without`     | `[]`                                                                                                  | Bundler groups to leave out (`BUNDLE_WITHOUT`), such as `[development]`                                                                                                                          |
@@ -542,6 +557,12 @@ workflows:
 | `only`        | `[]`                                                                                                  | install only these Bundler groups (`BUNDLE_ONLY`), such as `[default, test]`; not with `with` or `without`                                                                                       |
 | `path`        | `.`                                                                                                   | the directory holding the `Gemfile`                                                                                                                                                              |
 | `save_branch` | the repository's default branch on GitHub, `main` on CircleCI                                         | on GitHub, the only branch that saves the gem cache, which other branches restore; on CircleCI, the only branch whose saved gems other branches restore. `"*"`: every branch saves (GitHub only) |
+
+Ruby's version comes from `.ruby-version` or a `ruby` line in `.tool-versions` beside the `Gemfile`, else in the
+nearest folder above it. A project may hold both files when they name the same Ruby (unreleased, on main), as rbenv
+reads one and asdf or mise the other; both are hashed, and two that disagree are an error naming both. `version:` may
+sit beside them when they all name the same version (unreleased, on main), a `ruby-` prefix aside; every file is
+hashed, and a mismatch is an error naming each value.
 
 The gems go to `vendor/bundle`, cached under a key that names the Ruby that runs, the OS release, the Bundler groups and
 the lockfile, so gems built for one Ruby never load in another, and gems installed for one set of groups never restore

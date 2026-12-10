@@ -54,6 +54,12 @@ pub struct ReplayArgs {
     #[arg(long)]
     pub assume_fixed_images: bool,
 
+    /// Treat what command inputs (`{ command: ... }`) print as never changing, for an upper
+    /// bound. By default a job with one counts as running on every commit: replay never runs a
+    /// command, so it can't know what one printed at a past commit. Overstates skips
+    #[arg(long)]
+    pub assume_fixed_commands: bool,
+
     /// Write each commit's result to FILE as a JSON line as soon as it's replayed (the same
     /// record as in `--format json`'s `commits`), so a replay that's stopped keeps what it
     /// finished
@@ -90,6 +96,7 @@ pub fn replay_command(args: ReplayArgs) -> Result<()> {
         durations,
         resolve_channels: !args.no_resolve,
         assume_fixed_images: args.assume_fixed_images,
+        assume_fixed_commands: args.assume_fixed_commands,
         records: args.records,
     };
     eprintln!("Replaying history (an estimate; see `cigen replay --help`)...");

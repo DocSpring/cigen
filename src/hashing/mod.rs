@@ -1,6 +1,7 @@
 //! Hashing what a job depends on: file digests (`files`) and a job's hash with the inputs
 //! that went into it (`job`, computed in `hasher`).
 
+pub mod command;
 mod derived_config;
 pub mod excludes;
 mod files;

@@ -111,6 +111,8 @@ fn job_to_proto(
     job: &schema::Job,
     provider: &str,
 ) -> JobDefinition {
+    // A group that doesn't exist was refused when the config loaded.
+    let commands = config.command_inputs(&job.inputs).unwrap_or_default();
     let (matrix_dimensions_map, matrix_rows_vec) = match &job.matrix {
         Some(
             JobMatrix::Dimensions(dims)
@@ -182,6 +184,16 @@ fn job_to_proto(
         modules_digest: job.modules_digest.clone().unwrap_or_default(),
         skip_flow: skip_flow(config, skip_flows, id, provider),
         always_run: job.always_run,
+        when_skipped: job.when_skipped.is_some(),
+        when_skipped_checkout: job
+            .when_skipped
+            .as_ref()
+            .is_some_and(|stand_in| stand_in.checkout),
+        when_skipped_steps: job
+            .when_skipped
+            .iter()
+            .flat_map(|stand_in| stand_in.steps.iter().map(step_to_proto))
+            .collect(),
         run_if_flag: job.run_if_flag.clone(),
         artifacts: job
             .artifacts
@@ -208,6 +220,8 @@ fn job_to_proto(
         },
         // Set by the orchestrator, which knows the project root (`inputs::resolves_action_refs`).
         action_refs: false,
+        command_inputs: !commands.is_empty(),
+        command_env: commands.iter().any(|command| command.name.is_some()),
     }
 }
 

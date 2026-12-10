@@ -27,6 +27,10 @@ fn every_planned_jobs_hash_matches_the_planners() {
             if let Some(releases) = planned.get(&format!("node_releases_{job}")) {
                 env.push(("CIGEN_NODE_RELEASES".to_string(), releases.clone()));
             }
+            // What the plan's command inputs printed, as `needs.cigen_plan.outputs` give it.
+            if let Some(outputs) = planned.get(&format!("command_outputs_{job}")) {
+                env.push(("CIGEN_COMMAND_OUTPUTS".to_string(), outputs.clone()));
+            }
             // A GitHub matrix is planned under its unit hash, which any entry's step writes.
             let matrix = workflow["jobs"][job]["strategy"].is_mapping();
             if matrix {
