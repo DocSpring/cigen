@@ -521,17 +521,18 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
   (`pre-commit`, `prek`, `lefthook`), the project files it names and lefthook's `.lefthook/` scripts
   (`src/inputs/steps/hook_runners.rs`, #544, `tests/hook_runner_configs.rs`; every documented config name at the root,
   from the root only: `-c`/`--config`/`-C`/`--cd` (a short cluster holding `c` or `C` too), a config an earlier step
-  writes (`Carried::names`), `LEFTHOOK_CONFIG` in the script or `env:`, a
-  `working-directory`, a move the walk saw or any `cd`/`pushd`/`--chdir` word in the step, prek's workspace mode (a
-  nested config, prek in any `pyproject.toml` or `Cargo.toml`), lefthook's `extends`, `remotes`, `source_dir(_local)`
-  and `root` in any layout or a config with an escape or the parse (a key through an alias), `pre-commit/action`,
-  `j178/prek-action`, `cloudposse/github-action-pre-commit` (in a step, or a local composite action's steps,
-  `hook_runners/actions.rs`), a local action that runs a runner, a runner a config's command runs, and a config or file
-  cigen can't read or parse all make the job always run, `tests/hook_runner_limits.rs`, `tests/hook_runner_layouts.rs`;
-  the runner is found in each text the step may be, so a matrix value or a command parameter naming one is read; the
-  configs' commands, lefthook's `run:`, `files:`, `runner:` and `templates:` and a local hook's `entry` with `args`,
-  merge keys applied, are read as a step's, `tests/hook_runner_reach.rs`, `hook_runners/commands.rs`; a remote hook repo
-  counts as the config's text, so a branch `rev:` is taken as given), plus each module's resolved parameters, its steps
+  writes (`Carried::names`), `LEFTHOOK_CONFIG` in the script or `env:`, a `working-directory`, a move the walk saw or
+  any `cd`/`pushd`/`--chdir` word in the step, prek's workspace mode (a nested config, prek in any `pyproject.toml` or
+  `Cargo.toml`), lefthook's `extends`, `remotes`, `source_dir(_local)` and `root` in any layout or a config with an
+  escape or the parse (a key through an alias), `pre-commit/action`, `j178/prek-action`,
+  `cloudposse/github-action-pre-commit` (in a step, or a local action's steps at any depth, checked by the walk that
+  hashes local actions, `named/directory.rs` with `hook_runners/actions.rs`), a local action that runs a runner,
+  `--config`'s prefixes that argparse accepts, a runner a config's command runs, and a config or file cigen can't read
+  or parse all make the job always run, `tests/hook_runner_limits.rs`, `tests/hook_runner_layouts.rs`; the runner is
+  found in each text the step may be, so a matrix value or a command parameter naming one is read; the configs'
+  commands, lefthook's `run:`, `files:`, `runner:` and `templates:` and a local hook's `entry` with `args`, merge keys
+  applied, are read as a step's, `tests/hook_runner_reach.rs`, `hook_runners/commands.rs`; a remote hook repo counts as
+  the config's text, so a branch `rev:` is taken as given), plus each module's resolved parameters, its steps
   for every provider the config names, and the files it contributes. Each rule includes too much rather than too little.
   Files Rust compiles in (#554, `inputs/compiled_in.rs`, `hashing/hasher/compiled_in.rs`): after the declared inputs,
   each tracked `.rs` file among the job's hashed files is read once per run and scanned for `include_str!`,

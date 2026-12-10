@@ -35,7 +35,7 @@ mod conditional;
 mod docker;
 mod env_files;
 mod follow;
-mod hook_runners;
+pub(in crate::inputs) mod hook_runners;
 mod lines;
 mod links_out;
 mod listed;

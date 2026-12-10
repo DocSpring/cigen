@@ -101,6 +101,16 @@ fn a_config_an_earlier_step_writes_or_names_attached_always_runs() {
     );
     assert!(always_runs(&printed, &[]));
     assert!(always_runs(&run("pre-commit run -cci/alt.yaml"), &files));
+    // argparse takes a unique prefix of a long option.
+    assert!(always_runs(
+        &run("pre-commit run --conf ci/alt.yaml"),
+        &files
+    ));
+    assert!(always_runs(
+        &run("pre-commit run --confi=ci/alt.yaml"),
+        &files
+    ));
+    assert!(!always_runs(&run("pre-commit run --color never"), &files));
 }
 
 #[test]
@@ -119,6 +129,28 @@ fn a_runner_action_in_a_local_action_always_runs() {
         (".github/actions/inner/action.yml", pre_commit.as_str()),
     ];
     assert!(always_runs(uses, &files));
+    // Seven local actions deep, ending in a `run:` or a runner action (round 3).
+    for last in [
+        "run: pre-commit run --all-files\n      shell: bash",
+        "uses: pre-commit/action@v3.0.1",
+    ] {
+        let mut chain: Vec<(String, String)> = (0..6)
+            .map(|at| {
+                (
+                    format!(".github/actions/a{at}/action.yml"),
+                    action(&format!("uses: ./.github/actions/a{}", at + 1)),
+                )
+            })
+            .collect();
+        chain.push((".github/actions/a6/action.yml".into(), action(last)));
+        let files: Vec<(&str, &str)> = (chain.iter())
+            .map(|(path, text)| (path.as_str(), text.as_str()))
+            .collect();
+        assert!(
+            always_runs("          - uses: ./.github/actions/a0\n", &files),
+            "{last}"
+        );
+    }
     let quiet = action("uses: actions/checkout@v4");
     assert!(!always_runs(
         uses,

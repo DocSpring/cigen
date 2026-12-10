@@ -15,7 +15,7 @@
 //! a local action that runs a runner, a runner named by a command parameter cigen can't fill,
 //! and a runner a config's command runs.
 
-mod actions;
+pub(in crate::inputs) mod actions;
 mod commands;
 
 use super::{Starts, Walk};
@@ -134,9 +134,11 @@ impl Walk<'_> {
         // A short option cluster holding `c` or `C` (`-cci/hooks.yaml`, `-ac`) names a config
         // or a folder.
         let config = |word: &String| {
-            ["--config", "--cd"].contains(&word.as_str())
-                || word.starts_with("--config=")
-                || word.starts_with("--cd=")
+            let flag = word.split('=').next().unwrap_or_default();
+            // pre-commit's argparse takes any unique prefix of a long option (`--conf`):
+            // every prefix of `--config` counts, the ambiguous `--c` and `--co` too.
+            (flag.len() >= 3 && "--config".starts_with(flag))
+                || flag == "--cd"
                 || (word.starts_with('-') && !word.starts_with("--") && word.contains(['c', 'C']))
         };
         if args.iter().any(config) {
