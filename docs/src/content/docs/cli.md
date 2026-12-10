@@ -171,7 +171,8 @@ A warning doesn't stop the config generating. Its `code` is stable in the same w
 | Code                                 | What it means                                                                                                                                                                                                                                                                                                                                                      |
 | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `circleci_runs_on`                   | A workflow `runs_on` in a config that also generates for CircleCI, whose jobs run as if it weren't there                                                                                                                                                                                                                                                           |
-| `config_outside_base_dir`            | A config CI's checkout of the project won't have: outside the project (`--base-dir`), or linked from outside it, so the generated `cigen hash` steps won't find it                                                                                                                                                                                                 |
+| `command_reads_job_env`              | A planned job's [command input](/docs/inputs/#command-inputs) that names a variable (`$NAME`, `${NAME}`) only the job's `env:`, `github:` `env:` or `circleci:` `environment:` sets: the plan runs the command without it. Only `validate` lists it (unreleased, on main)                                                                                          |
+| `config_outside_base_dir`            | A config CI's checkout of the project won't have: outside the project (`--base-dir`), or linked from outside it, so the generated `cigen hash` steps won't find it (unreleased, on main)                                                                                                                                                                           |
 | `flag_subject_overlap`               | A commit flag whose `subject` contains another flag's, so every commit that sets it sets the other too ([commit flags](/docs/configuration/#commit-flags))                                                                                                                                                                                                         |
 | `input_matches_nothing`              | A job's include input that matches no file git tracks: a path, with a tracked file of the same name when there is one, or a glob whose fixed folder doesn't exist, so the job doesn't hash what it reads. Only `validate` lists it ([inputs](/docs/inputs/#inputs-that-match-nothing))                                                                             |
 | `input_glob_matches_nothing`         | A job's include glob whose folder exists but that matches no file git tracks yet: it may be meant for files added later. `validate` lists it and `generate` prints it; `--strict` doesn't fail on it ([inputs](/docs/inputs/#inputs-that-match-nothing))                                                                                                           |
@@ -364,6 +365,7 @@ cigen hash --pattern 'src/**/*.rs' --pattern Cargo.lock
 | `--expect <hash>`                    | The hash a planner computed for the job. If the job's hash differs, it prints a warning annotation, naming the reason when it knows one (and why the planner didn't plan the job) (an image tag that moved, a Rust channel the job resolved itself), and still prints its own. For a job the planner didn't plan (an `unplanned-…` value) it prints a notice with the planner's reason instead (it couldn't hash the job, the config didn't load, or the planner ran off Linux or in a workspace that ignores case). |
 | `--node-releases <json>`             | The Node releases a planner resolved the job's Node versions to (`{"22": "v22.12.0"}`). The job hashes those rather than a release published since. With `--output`, each resolved release is written as `node_release_<digest>` for `setup-node`.                                                                                                                                                                                                                                                                   |
 | `--rust-channels <json>`             | The manifests a planner resolved the job's floating Rust channels to, as channel → sha256 (`{"stable": "3f…"}`); also read from `CIGEN_RUST_CHANNELS`. The job hashes those without fetching them. A channel it doesn't name, or a value that isn't 64 hex digits, the job resolves itself, with a warning.                                                                                                                                                                                                          |
+| `--export-env github\|bash`          | (unreleased, on main) Give the job's later steps each of its [command inputs](/docs/inputs/#command-inputs) with `name:` as that environment variable, holding the output its hash covers less one trailing newline (empty when the command failed): appended to `$GITHUB_ENV`, or exported in `$BASH_ENV` (CircleCI). The job also reads its plan's outputs from `CIGEN_COMMAND_OUTPUTS`.                                                                                                                           |
 | `--toolchains <file>`                | Write the sha256 each of the job's own floating Rust channels hashed to this JSON file, with the job's hash, for `cigen check-toolchains` to check before the job records its pass.                                                                                                                                                                                                                                                                                                                                  |
 
 Patterns that match no files hash to the word `empty`, unless one matches files in another case that the other
@@ -382,6 +384,10 @@ A job that uses a floating Rust channel (`stable`, `nightly`, `1.80`) fetches wh
 release changes the hash. If the fetch fails, it warns and the hash is one no other run gets, so the job runs. A
 planned job hashes the Rust manifests its plan resolved (`--rust-channels`) and fetches none. See
 [floating toolchains](/docs/skipping/#floating-toolchains).
+
+A job with a [command input](/docs/inputs/#command-inputs) (unreleased, on main) runs the command and hashes the
+SHA-256 of what it printed, or, under the planner, hashes what its plan's run printed (`CIGEN_COMMAND_OUTPUTS`). A
+command that fails gives a hash no other run gets, so the job runs. `cigen explain` runs it the same way.
 
 ## `cigen explain`
 
@@ -861,6 +867,10 @@ a model that assumes every run passed. See [estimate skipping](/docs/replay/) fo
 cigen replay --last 100 --workflow ci
 cigen replay --last 200 --config ../my-cigen.yml --format json
 ```
+
+Replay never runs a [command input](/docs/inputs/#command-inputs). By default a job with one counts as running on every
+commit, and `--assume-fixed-commands` (unreleased, on main) treats what the command prints as never changing, for the
+upper bound.
 
 ## `cigen analyze`
 

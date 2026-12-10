@@ -433,13 +433,13 @@ workflows:
           - run: cargo test
 ```
 
-| Parameter           | Default                                                       | Meaning                                                                                                                                                                                                                                                            |
-| ------------------- | ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `version`           | the release the module pins (`2.5.0`)                         | a kache release, such as `2.5.0`                                                                                                                                                                                                                                   |
-| `save_branch`       | the repository's default branch on GitHub, `main` on CircleCI | the only branch that saves the kache store; other branches read it                                                                                                                                                                                                 |
-| `remote`            | none                                                          | An S3-compatible bucket: `bucket`, and optionally `region` (`us-east-1`), `endpoint` (`https://` only), `prefix` (`artifacts`), and on GitHub `access_key_secret` and `secret_key_secret`; on GitHub each value may be `${{ vars.NAME }}` or `${{ secrets.NAME }}` |
-| `write_environment` | `kache-write`, with `remote`                                  | GitHub: the environment holding the bucket's write keys; `null` names none                                                                                                                                                                                         |
-| `manifest_key`      | none                                                          | GitHub, with `remote`: kache-action's `manifest-key`, which also turns on its sharded prefetch and upload                                                                                                                                                          |
+| Parameter           | Default                                                       | Meaning                                                                                                                                                                                                                                                                                                                                                          |
+| ------------------- | ------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `version`           | the release the module pins (`2.5.0`)                         | a kache release, such as `2.5.0`                                                                                                                                                                                                                                                                                                                                 |
+| `save_branch`       | the repository's default branch on GitHub, `main` on CircleCI | the only branch that saves the kache store; other branches read it                                                                                                                                                                                                                                                                                               |
+| `remote`            | none                                                          | An S3-compatible bucket: `bucket`, and optionally `region` (`us-east-1`), `endpoint` (`https://` only), `prefix` (`artifacts`), and on GitHub `access_key_secret` and `secret_key_secret`, and `write_access_key_secret` and `write_secret_key_secret` for write keys named differently; on GitHub each value may be `${{ vars.NAME }}` or `${{ secrets.NAME }}` |
+| `write_environment` | `kache-write`, with `remote`                                  | GitHub: the environment holding the bucket's write keys; `null` names none                                                                                                                                                                                                                                                                                       |
+| `manifest_key`      | none                                                          | GitHub, with `remote`: kache-action's `manifest-key`, which also turns on its sharded prefetch and upload                                                                                                                                                                                                                                                        |
 
 On GitHub Actions it uses `kunobi-ninja/kache-action`, pinned to a commit, with the store in the Actions cache. It saves
 only on a `push`, `workflow_dispatch` or `schedule` run of `save_branch`, or the `closed` run of a
@@ -454,7 +454,8 @@ A setup that fails leaves Cargo compiling without kache, so the job is slower bu
 
 With `remote`, kache also shares compiles through an S3-compatible bucket (S3, R2, MinIO). The
 keys come from secrets, never config: `KACHE_S3_ACCESS_KEY` and `KACHE_S3_SECRET_KEY`, or on GitHub the names in
-`access_key_secret` and `secret_key_secret`. Only `save_branch` writes:
+`access_key_secret` and `secret_key_secret`, and for write keys named differently, `write_access_key_secret` and
+`write_secret_key_secret`. Only `save_branch` writes:
 
 - On GitHub, keep read-only keys in repository secrets, and write keys under the same names in a `kache-write`
   environment whose deployment branches are `save_branch`. The job names the environment only on a push to
@@ -462,6 +463,10 @@ keys come from secrets, never config: `KACHE_S3_ACCESS_KEY` and `KACHE_S3_SECRET
   `workflow_run` gets the write keys. kache writes only on a protected branch's push, so protect `save_branch`. With a
   remote, the module turns kache-action's Actions cache off, so a fork's pull request, which gets no keys (and no
   bucket, if a secret names it), compiles cold.
+- On GitHub, with `write_access_key_secret` and `write_secret_key_secret` (set both), each key is one expression,
+  `${{ secrets.<write name> || secrets.<read name> }}`: only the job that names the write environment has the write
+  secret, so every other run gets the read-only key. Store those secrets **only** in the write environment, never as
+  repository secrets, or every ref gets write access. They need a `write_environment`, and CircleCI refuses them.
 - On GitHub, `bucket`, `region`, `endpoint` and `prefix` may each be exactly `${{ vars.NAME }}` or
   `${{ secrets.NAME }}`, for a repository that keeps them in its settings. `manifest_key` sets kache-action's
   `manifest-key`; give each kind of build its own (clippy, test, release).

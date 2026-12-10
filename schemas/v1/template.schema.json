@@ -242,7 +242,7 @@
                   "description": "GitHub, with `remote`: kache-action's `manifest-key`, the name of the manifest of what the job compiled, which the next run prefetches; it also turns on kache-action's sharded prefetch and upload (default: none: kache-action's own)"
                 },
                 "remote": {
-                  "description": "an S3-compatible bucket kache shares compiles through: `bucket`, and optionally `region` (`us-east-1`), `endpoint` (`https://` only) and `prefix` (`artifacts`); on GitHub each may be `${{ vars.NAME }}` or `${{ secrets.NAME }}`, and `access_key_secret` and `secret_key_secret` name the secrets holding the keys (`KACHE_S3_ACCESS_KEY`, `KACHE_S3_SECRET_KEY`) (default: none: the store is kept in the CI provider's cache)"
+                  "description": "an S3-compatible bucket kache shares compiles through: `bucket`, and optionally `region` (`us-east-1`), `endpoint` (`https://` only) and `prefix` (`artifacts`); on GitHub each may be `${{ vars.NAME }}` or `${{ secrets.NAME }}`, and `access_key_secret` and `secret_key_secret` name the secrets holding the keys (`KACHE_S3_ACCESS_KEY`, `KACHE_S3_SECRET_KEY`), and `write_access_key_secret` and `write_secret_key_secret`, together, the write keys' secrets in `write_environment` when they have names of their own (default: none: the store is kept in the CI provider's cache)"
                 },
                 "save_branch": {
                   "description": "the only branch that saves the kache store; other branches read it (default: the repository's default branch on GitHub, `main` on CircleCI)"

@@ -7,15 +7,19 @@
 //! builds. The pinned kache version is in the job's hash, so an upgrade reruns the job.
 mod circleci;
 mod expand;
+mod remote;
 #[cfg(test)]
 mod remote_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod write_keys_tests;
 
 use super::save_branch::SaveBranch;
 use super::shell::check_token;
 use super::{Context, Expansion, Module, ModuleSpec, Parameter, parse_params};
 use anyhow::{Result, bail};
+use remote::{ACCESS_KEY, Remote, SECRET_KEY, check_remote};
 use serde::Deserialize;
 use serde_yaml::Mapping;
 
@@ -43,7 +47,7 @@ pub const SPEC: ModuleSpec = ModuleSpec {
         Parameter {
             name: "remote",
             default: "none: the store is kept in the CI provider's cache",
-            meaning: "an S3-compatible bucket kache shares compiles through: `bucket`, and optionally `region` (`us-east-1`), `endpoint` (`https://` only) and `prefix` (`artifacts`); on GitHub each may be `${{ vars.NAME }}` or `${{ secrets.NAME }}`, and `access_key_secret` and `secret_key_secret` name the secrets holding the keys (`KACHE_S3_ACCESS_KEY`, `KACHE_S3_SECRET_KEY`)",
+            meaning: "an S3-compatible bucket kache shares compiles through: `bucket`, and optionally `region` (`us-east-1`), `endpoint` (`https://` only) and `prefix` (`artifacts`); on GitHub each may be `${{ vars.NAME }}` or `${{ secrets.NAME }}`, and `access_key_secret` and `secret_key_secret` name the secrets holding the keys (`KACHE_S3_ACCESS_KEY`, `KACHE_S3_SECRET_KEY`), and `write_access_key_secret` and `write_secret_key_secret`, together, the write keys' secrets in `write_environment` when they have names of their own",
         },
         Parameter {
             name: "write_environment",
@@ -80,89 +84,6 @@ struct Params {
 /// `Some(value)` for a key that's present, `null` included, so `None` means absent.
 fn present<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Option<String>>, D::Error> {
     Option::<String>::deserialize(d).map(Some)
-}
-
-/// An S3-compatible remote. None of it is secret: the keys come from the CI provider's secrets.
-/// On GitHub, `bucket`, `region`, `endpoint` and `prefix` may each be a repository variable or
-/// secret (`${{ vars.NAME }}`), passed to kache-action as written.
-#[derive(Deserialize, Clone)]
-#[serde(deny_unknown_fields)]
-struct Remote {
-    bucket: String,
-    #[serde(default = "region")]
-    region: String,
-    #[serde(default)]
-    endpoint: Option<String>,
-    #[serde(default = "prefix")]
-    prefix: String,
-    /// GitHub: the secrets holding the keys, read-only in the repository's secrets and
-    /// read-write in `write_environment`'s.
-    #[serde(default = "access_key_secret")]
-    access_key_secret: String,
-    #[serde(default = "secret_key_secret")]
-    secret_key_secret: String,
-}
-
-/// The secrets holding the remote's keys unless the config names others, named as kache names
-/// its variables.
-const ACCESS_KEY: &str = "KACHE_S3_ACCESS_KEY";
-const SECRET_KEY: &str = "KACHE_S3_SECRET_KEY";
-
-fn access_key_secret() -> String {
-    ACCESS_KEY.to_string()
-}
-
-fn secret_key_secret() -> String {
-    SECRET_KEY.to_string()
-}
-
-impl Remote {
-    /// The values only GitHub can use: an expression, or secrets under other names.
-    fn github_only(&self) -> Option<&'static str> {
-        let values = [
-            Some(&self.bucket),
-            Some(&self.region),
-            self.endpoint.as_ref(),
-            Some(&self.prefix),
-        ];
-        if values
-            .into_iter()
-            .flatten()
-            .any(|value| expression(value).is_some())
-        {
-            Some("a `${{ vars.NAME }}` or `${{ secrets.NAME }}` value in `remote`")
-        } else if self.access_key_secret != ACCESS_KEY || self.secret_key_secret != SECRET_KEY {
-            Some("`remote.access_key_secret` or `remote.secret_key_secret`")
-        } else {
-            None
-        }
-    }
-}
-
-/// `vars.NAME` or `secrets.NAME` when `value` is exactly `${{ vars.NAME }}` or
-/// `${{ secrets.NAME }}`, the only expressions a remote value may be: anything more could read
-/// other data, and the value goes into the action's inputs as written.
-fn expression(value: &str) -> Option<&str> {
-    let inner = value.strip_prefix("${{")?.strip_suffix("}}")?.trim();
-    let (context, name) = inner.split_once('.')?;
-    (matches!(context, "vars" | "secrets") && secret_name(name)).then_some(inner)
-}
-
-/// A name GitHub takes for a variable or secret: letters, digits and `_`, not starting with a
-/// digit or `GITHUB_`.
-fn secret_name(name: &str) -> bool {
-    !name.is_empty()
-        && !name.starts_with(|c: char| c.is_ascii_digit())
-        && !name.to_ascii_uppercase().starts_with("GITHUB_")
-        && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
-}
-
-fn region() -> String {
-    "us-east-1".to_string()
-}
-
-fn prefix() -> String {
-    "artifacts".to_string()
 }
 
 /// The environment `write_environment` names unless it's set.
@@ -216,6 +137,18 @@ fn load(params: &Mapping, context: &Context) -> Result<Box<dyn Module>> {
     if let Some(name) = &write_environment {
         check_token("write_environment", name, "")?;
     }
+    // With no environment, write keys under other names would have to be repository secrets,
+    // which every ref reads.
+    if write_environment.is_none()
+        && params
+            .remote
+            .as_ref()
+            .is_some_and(|remote| remote.write_access_key_secret.is_some())
+    {
+        bail!(
+            "`remote.write_access_key_secret` and `remote.write_secret_key_secret` name secrets in `write_environment`, so they need one; remove them, or set `write_environment` instead of `null`"
+        );
+    }
     if let Some(key) = &params.manifest_key {
         // kache-action reads `manifest-key` only with S3.
         if params.remote.is_none() {
@@ -240,49 +173,6 @@ fn load(params: &Mapping, context: &Context) -> Result<Box<dyn Module>> {
     }))
 }
 
-/// Each value goes into a shell command, a TOML string and a GitHub expression, so only plain
-/// characters pass, and an endpoint must be `https://` with no user info: credentials never go in
-/// a URL, and kache itself refuses plain HTTP to anything but loopback.
-/// A value that is a `${{ vars.NAME }}` or `${{ secrets.NAME }}` expression passes as it is: the
-/// variable's value never reaches a shell command, only kache-action's inputs, and a
-/// variable's endpoint can't be checked, but kache refuses plain HTTP itself.
-fn check_remote(remote: &Remote) -> Result<()> {
-    let token = |what: &str, value: &str, extra: &str| match expression(value) {
-        Some(_) => Ok(()),
-        None if value.contains("${{") => bail!(
-            "`{what}: {value}` can be a plain value or exactly `${{{{ vars.NAME }}}}` or `${{{{ secrets.NAME }}}}`, nothing more"
-        ),
-        None => check_token(what, value, extra),
-    };
-    token("remote.bucket", &remote.bucket, "")?;
-    token("remote.region", &remote.region, "")?;
-    token("remote.prefix", &remote.prefix, "/")?;
-    for (what, name) in [
-        ("remote.access_key_secret", &remote.access_key_secret),
-        ("remote.secret_key_secret", &remote.secret_key_secret),
-    ] {
-        if !secret_name(name) {
-            bail!(
-                "`{what}: {name}` isn't a secret's name: letters, digits and `_`, not starting with a digit or `GITHUB_`"
-            );
-        }
-    }
-    if let Some(endpoint) = remote.endpoint.as_deref() {
-        if endpoint.contains("${{") {
-            // A variable's endpoint, or an error for any other expression.
-            return token("remote.endpoint", endpoint, "");
-        }
-        let Some(host) = endpoint.strip_prefix("https://") else {
-            bail!("`remote.endpoint: {endpoint}` must start with `https://`");
-        };
-        if host.is_empty() || host.contains('@') {
-            bail!("`remote.endpoint: {endpoint}` must name a host, with no user or password in it");
-        }
-        check_token("remote.endpoint", host, "/:")?;
-    }
-    Ok(())
-}
-
 impl Module for Kache {
     fn resolved(&self) -> serde_json::Value {
         let mut resolved = serde_json::json!({
@@ -304,6 +194,12 @@ impl Module for Kache {
                     serde_json::json!(remote.access_key_secret);
                 resolved["remote"]["secret_key_secret"] =
                     serde_json::json!(remote.secret_key_secret);
+            }
+            if remote.write_access_key_secret.is_some() {
+                resolved["remote"]["write_access_key_secret"] =
+                    serde_json::json!(remote.write_access_key_secret);
+                resolved["remote"]["write_secret_key_secret"] =
+                    serde_json::json!(remote.write_secret_key_secret);
             }
         }
         if let Some(key) = &self.manifest_key {

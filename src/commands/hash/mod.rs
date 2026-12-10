@@ -4,14 +4,15 @@ use std::fs::{self, File};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use warnings::{
-    Moved, expect_warning, planned_action_refs, planned_node_releases, planned_release_warnings,
-    planned_rust_channels,
+    Moved, expect_warning, planned_action_refs, planned_command_outputs, planned_node_releases,
+    planned_release_warnings, planned_rust_channels,
 };
 
 mod stand_in;
 pub use stand_in::{stand_in, stand_in_note};
 mod args;
 mod batch;
+mod export_env;
 mod patterns;
 mod warnings;
 
@@ -22,6 +23,8 @@ pub use batch::{ToHash, job_hashes};
 const RUST_CHANNELS_VAR: &str = "CIGEN_RUST_CHANNELS";
 /// Where a planned job finds the commits its plan resolved its actions' refs to.
 const ACTION_REFS_VAR: &str = "CIGEN_ACTION_REFS";
+/// Where a planned job finds what its plan's run of each command input printed.
+const COMMAND_OUTPUTS_VAR: &str = "CIGEN_COMMAND_OUTPUTS";
 
 pub fn hash_command(args: HashArgs) -> Result<()> {
     // On GitHub Actions, a checkout that isn't `$GITHUB_SHA`'s makes each job run.
@@ -32,21 +35,27 @@ pub fn hash_command(args: HashArgs) -> Result<()> {
         let from_env = std::env::var(RUST_CHANNELS_VAR).ok();
         let channels = planned_rust_channels(args.rust_channels.as_deref().or(from_env.as_deref()));
         let refs = planned_action_refs(std::env::var(ACTION_REFS_VAR).ok().as_deref());
+        let commands = planned_command_outputs(std::env::var(COMMAND_OUTPUTS_VAR).ok().as_deref());
         let job_hash = cigen::hashing::floating::with_planned_rust_channels(channels, || {
             cigen::hashing::floating::with_planned_action_refs(refs.clone(), || {
                 cigen::hashing::floating::with_planned_node_releases(planned.clone(), || {
-                    job_hash(
-                        &args.base_dir,
-                        args.config.as_deref(),
-                        args.cache_path.as_deref(),
-                        job_id,
-                        args.modules_digest.as_deref(),
-                        args.matrix.as_deref(),
-                        &pipeline,
-                    )
+                    cigen::hashing::command::with_planned_command_outputs(commands, || {
+                        job_hash(
+                            &args.base_dir,
+                            args.config.as_deref(),
+                            args.cache_path.as_deref(),
+                            job_id,
+                            args.modules_digest.as_deref(),
+                            args.matrix.as_deref(),
+                            &pipeline,
+                        )
+                    })
                 })
             })
         })?;
+        if let Some(how) = args.export_env {
+            export_env::export(how, &job_hash.command_env)?;
+        }
         if let Some(path) = &args.toolchains {
             // The refs it hashed from its plan, checked again now that the runner has
             // downloaded the job's actions: one that moved since keeps the job from recording.
@@ -77,6 +86,7 @@ pub fn hash_command(args: HashArgs) -> Result<()> {
             image_tags: &job_hash.image_tags,
             rust_channel: cigen::hashing::floating::resolved_a_rust_channel_itself(),
             action_ref: cigen::hashing::floating::resolved_an_action_ref_itself(),
+            command: cigen::hashing::command::ran_a_command_itself(),
         };
         if let Some(warning) = expect_warning(job_id, expect, compared, &moved) {
             println!("{warning}");

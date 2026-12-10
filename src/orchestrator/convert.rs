@@ -111,6 +111,8 @@ fn job_to_proto(
     job: &schema::Job,
     provider: &str,
 ) -> JobDefinition {
+    // A group that doesn't exist was refused when the config loaded.
+    let commands = config.command_inputs(&job.inputs).unwrap_or_default();
     let (matrix_dimensions_map, matrix_rows_vec) = match &job.matrix {
         Some(
             JobMatrix::Dimensions(dims)
@@ -218,6 +220,8 @@ fn job_to_proto(
         },
         // Set by the orchestrator, which knows the project root (`inputs::resolves_action_refs`).
         action_refs: false,
+        command_inputs: !commands.is_empty(),
+        command_env: commands.iter().any(|command| command.name.is_some()),
     }
 }
 
