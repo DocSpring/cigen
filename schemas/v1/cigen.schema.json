@@ -1095,12 +1095,17 @@
       ]
     },
     "PlannerConfig": {
-      "description": "The planner's and the gate's settings, at the top level (every workflow) or on a workflow.",
+      "description": "The planner's and the gate's settings, at the top level (every workflow) or on a workflow.\nEach key a workflow's own `planner:` sets wins over the top level's; a key it leaves out comes\nfrom the top level, else its default.",
       "type": "object",
       "properties": {
         "checkout": {
           "description": "How the planner checks the repository out: `full` (the default), or `sparse`, only the\nconfig's folder, `.cigen/` and `.github/cigen/` with the root's files, as a blobless partial\nclone. cigen then reads every other file it hashes from git, fetching its blob, so the\nhashes are a full checkout's. Worth it for a repository whose full checkout takes longer\nthan a few seconds: each fetch costs a round trip.",
-          "$ref": "#/$defs/PlannerCheckout"
+          "$ref": "#/$defs/PlannerCheckout",
+          "default": "full"
+        },
+        "gate_name": {
+          "description": "On a workflow only: the name the gate reports its check under (GitHub's job `name:`), such\nas the name of the required check the gate replaces, so branch protection needs no change.\nThe job's id stays `cigen_gate` (`cigen_gate_<workflow>` beside other planned workflows).",
+          "type": "string"
         },
         "runs_on": {
           "description": "The runner both the planner and the gate run on, as GitHub's `runs-on` takes it: one\nlabel (`ubuntu-24.04-arm`, a larger or third-party runner's) or a list of labels a\nself-hosted runner must all have (`[self-hosted, linux]`). A Linux runner; the default is\n`ubuntu-latest`.",

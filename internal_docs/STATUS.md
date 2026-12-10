@@ -133,7 +133,10 @@ What the code does today, checked against the code in December 2026. Where cigen
   everything), with its own `if:` ANDed on, checks its hash with `--expect` and outputs it, and ends with a
   `cigen_passed` step (`if: success()`); an unplanned job that needs a planned one, directly or not, gets the same
   condition without the plan (GitHub's implicit `success()` covers every ancestor, so a failed planner would skip it);
-  and `cigen_gate` (on the planner's runner, `if: always()`, needing every job and `cigen_plan`) runs
+  and `cigen_gate` (on the planner's runner, `if: always()`, needing every job and `cigen_plan`; its job `name:` is the
+  workflow's `planner: { gate_name }` when set, checked in `src/config/gate_name/` against every check name a job of any workflow is generated with, case ignored,
+  `collisions.rs` from `orchestrator::after_checks::check`, with `cigen_` reserved, so a project's existing required
+  check can name it; a workflow's `planner:` resolves key by key over the top level's) runs
   `cigen gate-check` (`src/commands/gate_check.rs`), which fails on any job that failed or was cancelled
   (a cancel turns jobs that hadn't started into `cancelled`, as observed on GitHub) or skipped against its skip rule
   (`src/gate.rs`, each job's own rule decided at generate time: `if` when its own `if` may be false with every need
@@ -2110,6 +2113,8 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
    `docker run -v "$PWD/…"` stays refused: the container may run project scripts. It refuses a
    carriage return, whitespace other than spaces, tabs and newlines and `$[` before it reads anything (`strict/lex.rs`),
    any here-doc (`strict/lex/redirect.rs`: where its body ends is something bash and a reader can disagree on),
+   a checksum check of a checklist cigen can't follow (`strict/checksums.rs`, #620: `sha256sum -c FILE`, `-c < FILE`,
+   `{ sha256sum -c; } < FILE`, through a wrapper or not; the check reads the files the list names, unhashed),
    a value cigen can't see where it may name a script (`strict/expansions.rs`: a variable, command substitution,
    template or glob other than the workspace root, or a `$` or backtick in quoted text another program may expand, such
    as `bash -c 'sh $0' x`, anywhere but an assignment, an output target or the arguments of a command that runs nothing:

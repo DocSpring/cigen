@@ -260,6 +260,37 @@ checks, as cigen's docs deploy does, should wait for `cigen_gate` too. With more
 `skip: planner`, each gate is named `cigen_gate_<workflow>` (`cigen_gate_ci`), so each workflow has its own check;
 adding a second planned workflow renames the first one's gate, so update the required checks with it.
 
+#### A required check's name
+
+(unreleased, on main) Branch protection and rulesets require a check by its name.
+A project that already requires one, such as a job that `needs` the others and checks their results, would otherwise
+have to change its required checks at the moment the new workflow merges. Give the workflow's gate that name instead,
+and drop the old job:
+
+```yaml
+# cigen.yml
+provider: github
+workflows:
+  ci:
+    skip: planner
+    planner:
+      gate_name: ci-required
+    jobs:
+      test:
+        inputs: ['src/**']
+        steps:
+          - run: cargo test
+```
+
+The gate's job is still `cigen_gate` (or `cigen_gate_<workflow>`), and it reports its check as `ci-required`, GitHub's
+job `name:`, so a renamed gate (above) leaves the check's name as it was. A required check matches by name in every
+workflow of the repository, ignoring case, so `cigen validate` refuses (`invalid_gate_name`) a `gate_name` at the top
+level, an expression, one with spaces at either end or a line break, one that starts with `cigen_` (the jobs cigen
+adds, such as another workflow's `cigen_gate_<workflow>`), one two workflows share, and one any job of any workflow
+can report a check under: its generated id (a staged job's `lint` or `check_lint`, each instance of a `matrix:`), its
+`name:` (a `${{ }}` in it matches anything), its GitHub matrix's checks (`<name> (…)`) or its `when_skipped`
+stand-in's (`<name> (skipped)`). Any of those could pass the required check in the gate's place.
+
 The gate records the passes, not each job, because the Actions cache files an entry under a version that includes its
 compression method: zstd when the runner has it, gzip when it doesn't. A marker a job saved from a container without
 zstd would never match the planner's lookup, so the planner and the gate both run on the same runner. Nothing in a
@@ -270,8 +301,9 @@ from, so a Windows job's hash differs from the planner's. The planner leaves Win
 #### The planner's runner
 
 The planner and the gate run on `ubuntu-latest` unless `planner: { runs_on }` names another runner: one label, or the
-list of labels a self-hosted runner must all have. At the top level it applies to every `skip: planner` workflow; a
-workflow's own `planner:` replaces it.
+list of labels a self-hosted runner must all have. At the top level it applies to every `skip: planner` workflow. A
+workflow's own `planner:` sets only the keys it names, and the rest come from the top level (unreleased, on main).
+0.4.0 replaces the top-level block whole.
 
 ```yaml
 # cigen.yml
@@ -540,8 +572,7 @@ cigen reads any other file it hashes (a lockfile, a version file, a script a ste
 leads to) from git as the commit has it. It fetches that file's blob with the run's token, which the planner's hash
 step passes as `CIGEN_CHECKOUT_TOKEN: ${{ github.token }}` (see [inputs](/docs/inputs/)). The hashes are the ones a full
 checkout gives, except in the cases below, and each job's own checkout stays whole. When the planned jobs share a
-`filter` of their own (below), the planner uses theirs. A workflow's own `planner:` replaces the top-level one whole:
-with only `checkout: sparse` there, its `runs_on` is `ubuntu-latest` again, not the top level's.
+`filter` of their own (below), the planner uses theirs.
 
 A local action the checkout left out, whose steps use `$GITHUB_ACTION_PATH`, and a step's script reached through a link
 to a folder the checkout left out (`bin -> scripts`, `run: sh bin/run.sh`) are read from git, as a full checkout
