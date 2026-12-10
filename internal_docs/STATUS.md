@@ -533,6 +533,18 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
   outside the project makes the hash a value used once; a macro in a comment or a string literal
   (`compiled_in/code.rs`, so a test holding source text adds nothing), another macro's argument (`OUT_DIR`) and an
   untracked target add nothing (`tests/rust_compiled_in.rs`).
+  Files Ruby and shell scripts load (#631, `inputs/loaded.rs`, `hashing/hasher/loaded.rs`, called from
+  `hasher/beyond.rs` after compiled-in files): the scripts a step names and the files `inputs` name singly (a literal
+  pattern matching one file; never every file under a glob, which cost Discourse 2-3x per hash and a sparse Mastodon
+  clone 3,400 blobs in round 1), when `.rb`, `.rake`, `.sh`, `.bash` or extensionless with a ruby or shell `#!`, are
+  read for `require_relative`, `require` of `./`/`../`, `load` and `autoload` with a literal or a path from the file's
+  place (`File.expand_path`, `File.join`, `+` and `#{}` of `__dir__` or `File.dirname(__FILE__)`), and for `.` and
+  `source` of a literal path or one from the script's directory (`dirname "$0"`, `${0%/*}`, `BASH_SOURCE`, `realpath`
+  and `readlink -f` of `$0`, `cd … && pwd`, `realpath`, or a variable assigned one of those), then followed
+  recursively with `$0` held as the entry script's directory. Working-directory paths count from the root and every
+  directory down to the script's. A `../` path is hashed when it stays inside the repository; absolute and `$VAR`
+  paths add nothing; a `require_relative` cigen can't read makes the hash a value used once. Link loops are bounded
+  (`tree::is_file` and `tree::read` stop at `MAX_LINKS`) (`tests/script_loads.rs`, `tests/script_loads_skip.rs`).
   A job with `toolchains: [..]` hashes only the root pins and lockfiles of its toolchain families
   (`src/inputs/families.rs`, `src/inputs/narrow.rs`): the listed ones, its modules', and every family whose command
   stands as a word in its steps, the scripts and local actions they name and the root `package.json` scripts it runs

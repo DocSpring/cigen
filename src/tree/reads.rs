@@ -48,6 +48,15 @@ fn left_out(
 /// Whether `rel` is a file CI's checkout has: tracked (or untracked and not ignored), and a file
 /// on disk (following a link). An ignored file isn't. Outside git, whether it's a file on disk.
 pub fn is_file(base: &Path, rel: &Path) -> Result<bool> {
+    is_file_within(base, rel, 0)
+}
+
+/// [`is_file`], `hops` links into a chain of links git answers for: a loop of links (`a -> b`,
+/// `b -> a`) is no file, never a stack overflow.
+fn is_file_within(base: &Path, rel: &Path, hops: usize) -> Result<bool> {
+    if hops > blobs::MAX_LINKS {
+        return Ok(false);
+    }
     let path = full(base, rel);
     match super::entry(base, rel)? {
         // tree: whether the path is a file on disk
@@ -57,7 +66,7 @@ pub fn is_file(base: &Path, rel: &Path) -> Result<bool> {
             None => Ok(path.is_file()),
             Some((_, blobs::Absent::File(_))) => Ok(true),
             Some((_, blobs::Absent::NotFile)) => Ok(false),
-            Some((top, blobs::Absent::OnDisk(target))) => is_file(&top, &target),
+            Some((top, blobs::Absent::OnDisk(target))) => is_file_within(&top, &target, hops + 1),
         },
         // Nothing git tracks, nor a file on disk; but through a link to what a sparse checkout
         // left out, a full checkout has one.
@@ -108,6 +117,14 @@ pub fn read_file(base: &Path, rel: &Path) -> Result<String> {
 
 /// [`read_to_string`]'s bytes.
 pub fn read(base: &Path, rel: &Path) -> Result<Option<Vec<u8>>> {
+    read_within(base, rel, 0)
+}
+
+/// [`read`], `hops` links into a chain of links git answers for, as [`is_file_within`].
+fn read_within(base: &Path, rel: &Path, hops: usize) -> Result<Option<Vec<u8>>> {
+    if hops > blobs::MAX_LINKS {
+        return Ok(None);
+    }
     if let Entry::File { skip_worktree } = super::entry(base, rel)? {
         match left_out(base, rel, skip_worktree)? {
             None => {}
@@ -115,7 +132,9 @@ pub fn read(base: &Path, rel: &Path) -> Result<Option<Vec<u8>>> {
                 return blobs::read(&top, &oid, &rel.display().to_string()).map(Some);
             }
             Some((_, blobs::Absent::NotFile)) => return Ok(None),
-            Some((top, blobs::Absent::OnDisk(target))) => return read(&top, &target),
+            Some((top, blobs::Absent::OnDisk(target))) => {
+                return read_within(&top, &target, hops + 1);
+            }
         }
     }
     if !is_file(base, rel)? {
