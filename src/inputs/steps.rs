@@ -44,6 +44,7 @@ mod matrix;
 mod ordered;
 mod origins;
 mod parameters;
+mod probe;
 mod restored;
 mod shells;
 mod text;
@@ -81,7 +82,10 @@ pub(super) struct Walk<'a> {
     /// The step or key being read.
     origin: Option<Origin>,
     /// The steps that left what refuses a later step (`origins`, #595).
-    writers: origins::Writers,
+    writers: Vec<origins::Writer>,
+    /// A matrix job's steps as the config wrote them: each instance's step takes its origin from
+    /// the written one, so a trust covers every instance and an error names the step once.
+    written_steps: Vec<serde_json::Value>,
     /// The commands whose steps are being read, outermost first: a command that calls itself
     /// isn't read again.
     reading: Vec<String>,
@@ -121,7 +125,8 @@ impl<'a> Walk<'a> {
             trusted: BTreeSet::new(),
             policy: Policy::default(),
             origin: None,
-            writers: Default::default(),
+            writers: Vec::new(),
+            written_steps: Vec::new(),
             reading: Vec::new(),
             outside_written: Default::default(),
             depth: 0,
@@ -146,6 +151,7 @@ impl<'a> Walk<'a> {
         commands: &BTreeSet<String>,
     ) -> Result<()> {
         self.policy = Policy::of(config, job_id, job);
+        self.written_steps = super::trust::written_steps(config, job_id, job);
         let workflow = job
             .workflow
             .as_ref()

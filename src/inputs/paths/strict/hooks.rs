@@ -85,7 +85,10 @@ impl Parser<'_> {
         if self.hooks && runs_hooks(&words) {
             return Err((Why::AfterHooksInstalled, at));
         }
-        self.hooks |= installs_hooks(&words);
+        if installs_hooks(&words) {
+            self.hooks = true;
+            self.installs_hooks = true;
+        }
         Ok(())
     }
 }

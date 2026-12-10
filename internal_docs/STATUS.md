@@ -2335,7 +2335,9 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
    `config/trust_inputs.rs` refuses (`invalid_value`) one on a step that calls a command, a cache step or a `- modules:`
    step (`schema/step_parse.rs`), inside `run:`'s mapping or anywhere inside a step (`with:`, `env:`, a call's
    parameters), a misspelt key (`trust_input:`), an empty or non-text reason, and a job key outside that list; `vouch:`,
-   which it replaced, is an `unknown_key` suggesting `trust_inputs`. The providers never see it. A `trust_inputs` that
+   which it replaced, is an `unknown_key` suggesting `trust_inputs` wherever a key can be (a step, a nested step, a job,
+   a workflow, the top level: `config::suggest`), but not inside a mapping such as `with:`, where it's the action's
+   input. The providers never see it. A `trust_inputs` that
    covers no refusal (a step cigen reads, a key it doesn't refuse or the job doesn't set) is a warning
    (`trust_inputs_unneeded`). Trusting works like an `unsafe` block: the refusal is a note, and the step, and what it
    leaves behind for later steps, is taken as covered by the job's inputs and what cigen detects. Later steps are read
@@ -2352,8 +2354,15 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
    command used last is read last; one named elsewhere than as a step (inside a `when:`, in a parameter's value) is read
    both before and after every step. A step refused only for what an earlier step left (a write cigen can't name, a
    named file that writes `$GITHUB_ENV`, `$GITHUB_PATH` or `$BASH_ENV`, git hooks it may have installed) is blamed on
-   that earlier step, where `trust_inputs` goes, and the error quotes the write cigen couldn't name and names the later
-   step (`steps/origins.rs`, #595 fixed). A `matrix:` job is judged instance by instance, each with its entry's values
+   every earlier step that left it, in one pass, each an error saying "cigen can't follow what it leaves for later
+   steps" that quotes the write cigen couldn't name and names the later step (`steps/origins.rs`, #595 fixed). Each
+   step's own leftovers are recorded apart (`Carried::left`), so a second writer is named too. A trusted writer's
+   leftovers aren't carried, but each later script is also read as if they were (`steps/probe.rs`): a refusal that
+   reading gives covers the trusted writer, so the trust the error asked for never gets `trust_inputs_unneeded`, while
+   one no later step needed still does. A matrix job's steps take their origin from the step as written
+   (`trust::written_steps`), so a step whose text differs per entry is one error, and one `trust_inputs` covers every
+   entry. `generate`'s always-runs warning and runs-every-time note print once per process (`report::once`), not once
+   per pass over the config. A `matrix:` job is judged instance by instance, each with its entry's values
    in its steps, as generating it does (`inputs::unplaced_instances` through `orchestrator::job_instances`, which
    `JobDAG::build` uses): `generate` and `validate` refuse the step when any instance can't be placed (and, set aside or
    in a job that sets `always_run`, `job_never_skips` names those instances when the others can skip), and replay asks
@@ -2364,7 +2373,8 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
    with a `refused:` line for each reason (`commands/explain/refusals.rs`, JSON `derived.refusals`), and replay counts
    trusted and set-aside steps (`trusted`, `totals.trusted_steps`, `trusted_jobs`; `replay/trusted.rs`). Tested in
    `tests/trust_inputs.rs`, `tests/trust_inputs_hashing.rs`, `tests/trust_inputs_order.rs`,
-   `tests/trust_inputs_skip.rs`, `tests/trust_inputs_steps.rs`, `tests/after_refusals.rs`,
+   `tests/trust_inputs_skip.rs`, `tests/trust_inputs_steps.rs`, `tests/trust_inputs_writers.rs`,
+   `tests/after_refusals.rs`,
    `tests/command_modules_refusals.rs`, `tests/working_directory_refused.rs` and the `trusted_steps` golden fixture. A
    trusted or set-aside step can still run or read a project file it doesn't name, or set up a later step to (a system
    file, `PATH` through `$GITHUB_ENV`): the trust is the config's word for that.

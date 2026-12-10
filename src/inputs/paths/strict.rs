@@ -44,7 +44,7 @@ use super::moves::{
 };
 use lex::{Kind, Token};
 
-pub(in crate::inputs) use carried::Carried;
+pub(in crate::inputs) use carried::{Carried, Left};
 pub(in crate::inputs) use env_files::mentions as mentions_env_file;
 pub(in crate::inputs) use lex::numbers_replaced;
 pub(crate) use refusals::refusal_hint;
@@ -148,6 +148,7 @@ fn read(
             .or(outside.env_file.then_some(Why::AfterScriptEnv)),
         unnamed_write: None,
         hooks: outside.hooks,
+        installs_hooks: false,
         functions: Vec::new(),
         path_values: Vec::new(),
         background: false,
@@ -163,13 +164,17 @@ fn read(
     outside.climbs.extend(parser.climbs.into_inner());
     outside.links.extend(parser.links);
     outside.made.extend(parser.made);
-    if let Some(at) = parser.unnamed_write
-        && !outside.unnamed
-    {
-        outside.unnamed = true;
-        outside.unnamed_line = Some(numbered(text, at));
+    if let Some(at) = parser.unnamed_write {
+        let line = numbered(text, at);
+        if !outside.unnamed {
+            outside.unnamed = true;
+            outside.unnamed_line = Some(line.clone());
+        }
+        outside.left.unnamed = true;
+        outside.left.unnamed_line.get_or_insert(line);
     }
     outside.hooks |= parser.hooks;
+    outside.left.hooks |= parser.installs_hooks;
     // A file written in the project is carried too: a later step that runs it (`sh out.sh`
     // after `curl … > out.sh`) runs what cigen didn't see (#500).
     for name in parser.outside.into_iter().chain(parser.written) {
@@ -208,6 +213,8 @@ struct Parser<'a> {
     unseen_write: Option<Why>,
     /// A command so far may have installed git hooks (`hooks.rs`).
     hooks: bool,
+    /// A command of this step may install git hooks itself (`Carried::left`).
+    installs_hooks: bool,
     /// The step wrote a file cigen can't name, for the steps after it (`Carried::unnamed`): where
     /// the first such write is.
     unnamed_write: Option<usize>,

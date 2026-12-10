@@ -66,7 +66,7 @@ pub fn breaking_reruns_with(
     let repo = fixture(command, extra);
     // Under `strict_inputs` a step cigen refuses is an error, so no workflow exists to skip.
     if let Err(error) = repo.try_generate() {
-        assert!(error.contains(super::REFUSED), "{command}: {error}");
+        assert!(super::says_refused(&error), "{command}: {error}");
         return;
     }
     let mut sim = simulator(&repo);

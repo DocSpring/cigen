@@ -37,21 +37,22 @@ impl Walk<'_> {
     /// runs git, and whether one may install them for later steps (#533).
     fn local_action_hooks(&mut self, root: &Path, relative: &str) -> Result<()> {
         let runs = action_runs(root, relative)?;
-        if self.outside_written.borrow().hooks
-            && runs
-                .iter()
-                .any(|run| crate::inputs::paths::text_runs_git(run))
-        {
-            self.unplaced.insert(format!(
-                "a local action (`./{relative}`) whose steps run git after an earlier step may have \
-                 installed hooks"
-            ));
+        let runs_git = (runs.iter()).any(|run| crate::inputs::paths::text_runs_git(run));
+        let why = format!(
+            "a local action (`./{relative}`) whose steps run git after an earlier step may have \
+             installed hooks"
+        );
+        if runs_git && self.outside_written.borrow().hooks {
+            self.unplaced.insert(why);
+        } else if runs_git && self.trusted_left().is_some_and(|left| left.hooks) {
+            // Refused but for a trusted step's hooks: that trust is needed (`origins`).
+            self.needed_trusted_for(crate::inputs::paths::EarlierStep::Hooks, &why);
         }
         if runs
             .iter()
             .any(|run| crate::inputs::paths::text_installs_hooks(run))
         {
-            self.outside_written.borrow_mut().hooks = true;
+            self.installs_hooks();
         }
         Ok(())
     }
@@ -63,7 +64,7 @@ impl Walk<'_> {
             .iter()
             .any(|run| crate::inputs::paths::text_installs_hooks(run))
         {
-            self.outside_written.borrow_mut().hooks = true;
+            self.installs_hooks();
         }
     }
 
@@ -80,7 +81,7 @@ impl Walk<'_> {
                     && value.as_str() != Some("false")
             });
         if installs {
-            self.outside_written.borrow_mut().hooks = true;
+            self.installs_hooks();
         }
     }
 

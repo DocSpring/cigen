@@ -53,6 +53,34 @@ pub(in crate::inputs) struct Carried {
     /// script it ran may have changed later steps' `PATH` or environment where cigen can't read
     /// it, so every later step reads as after an unseen write (#523).
     pub env_file: bool,
+    /// What the step being read leaves for later steps itself, whatever earlier ones left: each
+    /// step that leaves something is named where a later step is refused for it (#595).
+    pub left: Left,
+}
+
+/// What one step leaves that refuses later steps (`Carried::left`).
+#[derive(Default, Clone)]
+pub(in crate::inputs) struct Left {
+    /// It writes a file cigen can't name, at this line
+    pub unnamed: bool,
+    pub unnamed_line: Option<String>,
+    /// It names a file that writes `$GITHUB_ENV`, `$GITHUB_PATH` or `$BASH_ENV`
+    pub env_file: bool,
+    /// It may install git hooks
+    pub hooks: bool,
+}
+
+impl Left {
+    /// What either left.
+    pub fn merged(mut self, other: &Left) -> Left {
+        self.unnamed |= other.unnamed;
+        if self.unnamed_line.is_none() {
+            self.unnamed_line = other.unnamed_line.clone();
+        }
+        self.env_file |= other.env_file;
+        self.hooks |= other.hooks;
+        self
+    }
 }
 
 impl Parser<'_> {

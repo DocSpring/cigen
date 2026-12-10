@@ -246,3 +246,26 @@ pub fn first_refused(config: &CigenConfig, job_id: &str) -> Option<String> {
         refusal.why
     ))
 }
+
+/// A matrix job's steps as the config wrote them, with the commands put in that read the matrix
+/// as each instance has them (`orchestrator::job_instances`), so position for position like an
+/// instance's: its steps take their origins from these. Empty for any other job.
+pub(crate) fn written_steps(config: &CigenConfig, job_id: &str, job: &Job) -> Vec<Value> {
+    let Some(written) = config.jobs.get(job_id) else {
+        return Vec::new();
+    };
+    let written = written.matrix_source.as_deref().unwrap_or(written);
+    if written.matrix.is_none() {
+        return Vec::new();
+    }
+    let inlined = crate::orchestrator::inline_matrix_commands(written, &config.commands);
+    let Some(inlined) = inlined
+        .ok()
+        .filter(|inlined| inlined.steps.len() == job.steps.len())
+    else {
+        return Vec::new();
+    };
+    (inlined.steps.iter())
+        .filter_map(|step| serde_json::to_value(step).ok())
+        .collect()
+}

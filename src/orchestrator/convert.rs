@@ -257,7 +257,7 @@ fn skip_flow(
     match skip_flows.of(id, provider) {
         Ok(()) => true,
         Err(crate::skip_flow::AlwaysRuns::UnplacedDirectory) => {
-            crate::report::line(format!(
+            crate::report::once(format!(
                 "warning: job `{id}` always runs: {}",
                 always_runs::unplaced_why(config, id, provider)
             ));
@@ -279,7 +279,7 @@ fn skip_flow(
                     }
                     reason => reason.to_string(),
                 };
-                crate::report::line(format!("note: job `{id}` runs every time: {reason}"));
+                crate::report::once(format!("note: job `{id}` runs every time: {reason}"));
             }
             false
         }

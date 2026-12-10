@@ -1,6 +1,7 @@
 ### Upgrading
 
-- `vouch:` is removed: a step with it is now an `unknown_key` error that suggests `trust_inputs`. Replace each
+- `vouch:` is removed: a step, job, workflow or top-level `vouch:` is now an `unknown_key` error that suggests
+  `trust_inputs`. Replace each
   `vouch: "<reason>"` with `trust_inputs: "<reason>"`.
 - `strict_inputs` defaults to `true`, so a step cigen can't read all of is now an error in `cigen generate` and
   `cigen validate` (code `refused_step`) where it used to make its job always run. A config with such a step fails to
@@ -17,8 +18,12 @@
   later `uses:` step, `- modules:` step, module end-of-job step or `$GITHUB_ENV` mention needs nothing.
 - A step refused only because an earlier step left something cigen can't follow (a write to a file it can't name, such
   as `cp a.json a-${{ job.check_run_id }}.json`, a script that writes `$GITHUB_ENV`, `$GITHUB_PATH` or `$BASH_ENV`, or
-  git hooks it may have installed) is blamed on that earlier step, where `trust_inputs` goes (#595). The error quotes
-  the write cigen couldn't name and names the later step.
+  git hooks it may have installed) is blamed on every earlier step that left it, in one error each, where
+  `trust_inputs` goes (#595). Each error says cigen can't follow what the step leaves for later steps, quotes the write
+  cigen couldn't name and names the later step. Trusting each step it names is enough: the trust isn't reported as
+  unneeded.
+- A step in a `matrix:` job whose text differs per entry is one origin: one error, and one `trust_inputs` covers every
+  entry.
 - Steps are read in the order they run: a command's steps are read where the job calls it, so a command used last in
   the job is read last, and only steps after a write are refused for it (#595). Before, commands were read after all of
   the job's own steps, in name order. A command named elsewhere than as a step (inside a `when:`, in a parameter's
@@ -32,7 +37,8 @@
   `validate --strict` doesn't fail on it) and each `trust_inputs` that covers nothing (`trust_inputs_unneeded`). The
   `vouched_step` warning is gone.
 - `cigen generate` prints ``note: job `<id>` runs every time: <reason>`` for each job that runs every time by design
-  (no `inputs`, `always_run`, a need that always runs), so none does so without saying why.
+  (no `inputs`, `always_run`, a need that always runs), so none does so without saying why. Each such note, and each
+  "always runs" warning, prints once.
 - A job that runs every time because a job it needs does names that job and why, in `cigen generate`'s note,
   `cigen validate`'s `job_never_skips` warning and `cigen plan`: for a need with a step cigen refuses (one that sets
   `always_run`), the step and where it is (#614). `validate` no longer warns a second time about a job that sets

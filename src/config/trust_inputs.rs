@@ -163,14 +163,20 @@ fn nested_error(
     )
 }
 
-/// The `trust_inputs` or `vouch` key a mapping inside `value` holds, at any depth.
+/// The `trust_inputs` key a mapping inside `value` holds, at any depth, or a `vouch` key where a
+/// step's key can be: in a mapping that's an item of a list (a nested step, such as a `when:`'s
+/// `steps:`). A `vouch` elsewhere, such as an action's input under `with:`, is the action's.
 fn holds(value: &Value) -> Option<&'static str> {
+    holds_in(value, false)
+}
+
+fn holds_in(value: &Value, listed: bool) -> Option<&'static str> {
     match value {
         Value::Mapping(map) if map.contains_key(KEY) => Some(KEY),
-        Value::Mapping(map) if map.contains_key("vouch") => Some("vouch"),
-        Value::Mapping(map) => map.values().find_map(holds),
-        Value::Sequence(items) => items.iter().find_map(holds),
-        Value::Tagged(tagged) => holds(&tagged.value),
+        Value::Mapping(map) if listed && map.contains_key("vouch") => Some("vouch"),
+        Value::Mapping(map) => map.values().find_map(|item| holds_in(item, false)),
+        Value::Sequence(items) => items.iter().find_map(|item| holds_in(item, true)),
+        Value::Tagged(tagged) => holds_in(&tagged.value, listed),
         _ => None,
     }
 }

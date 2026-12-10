@@ -18,7 +18,9 @@ impl Walk<'_> {
             Err(_) => true,
         };
         if mentions {
-            self.outside_written.borrow_mut().env_file = true;
+            let mut carried = self.outside_written.borrow_mut();
+            carried.env_file = true;
+            carried.left.env_file = true;
         }
     }
 }

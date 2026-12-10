@@ -9,7 +9,10 @@ pub(super) fn push(out: &mut String, refusals: &[Refusal]) {
     for (handling, title) in [
         (
             Handling::Trusted,
-            "Trusted steps (`trust_inputs`: the reason and the step are hashed; what cigen refused is a note)",
+            "Trusted steps (`trust_inputs`: the reason and the step are hashed; what cigen refused is a note.\n  \
+             cigen doesn't follow a trusted step's directory changes, writes outside the project (settings, an\n  \
+             environment file), unnamed writes, links out of the project, git hooks, or the scripts, local\n  \
+             actions and build contexts it can't name: declare in `inputs` what the step reads)",
         ),
         (
             Handling::SetAside,

@@ -83,7 +83,7 @@ fn validate_says_how_to_fix_it() {
         .unwrap();
     let said = String::from_utf8_lossy(&output.stderr);
     // Refused under `strict_inputs`, blamed on the step that runs the script (#595).
-    assert!(said.contains(support::REFUSED), "{said}");
+    assert!(said.contains(support::LEAVES_REFUSED), "{said}");
     assert!(
         said.contains("(at workflows.ci.jobs.test.steps.0)"),
         "{said}"

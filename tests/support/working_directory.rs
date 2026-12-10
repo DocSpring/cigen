@@ -102,7 +102,7 @@ pub fn always_runs_warning(repo: &FixtureRepo) -> Option<String> {
     if !output.status.success() {
         // The error and its help, up to the blank line after them.
         let error: Vec<&str> = (stderr.lines())
-            .skip_while(|line| !line.contains(super::REFUSED))
+            .skip_while(|line| !super::says_refused(line))
             .take_while(|line| !line.is_empty())
             .collect();
         assert!(!error.is_empty(), "{output:?}");
@@ -124,7 +124,7 @@ pub fn always_runs(repo: &FixtureRepo, word: &str) {
 pub fn always_runs_because(repo: &FixtureRepo, text: &str) {
     let warning = always_runs_warning(repo).expect("a warning");
     assert!(warning.contains(text), "{warning}");
-    if warning.contains(super::REFUSED) {
+    if super::says_refused(&warning) {
         return;
     }
     let mut sim = simulator(repo);

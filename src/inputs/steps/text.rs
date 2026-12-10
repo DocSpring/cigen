@@ -69,6 +69,9 @@ impl Walk<'_> {
         let links = std::cell::RefCell::new(Vec::new());
         // The links the step makes (`Carried::made`).
         let made = std::cell::RefCell::new(Vec::new());
+        // What the step would be refused for after what trusted steps left (`origins`).
+        let probed = std::cell::RefCell::new(Vec::new());
+        let trusted_left = if script { self.trusted_left() } else { None };
         let read = |shell: Shell| {
             // Under `lastpipe` the last command of a pipeline runs in this shell.
             let subshell_pipes = shell.subshell_pipes && !normalized.contains("lastpipe");
@@ -78,6 +81,15 @@ impl Walk<'_> {
                 .collect();
             let moves = if script {
                 let mut outside = self.outside_written.borrow_mut();
+                if let Some(left) = &trusted_left {
+                    probed.borrow_mut().extend(super::probe::refusals(
+                        &normalized,
+                        shell.windows,
+                        &self.rules,
+                        &outside,
+                        left,
+                    ));
+                }
                 // The write cigen can't name, as the config wrote it (#595).
                 let quoted = outside.unnamed_line.is_some();
                 let moves =
@@ -128,6 +140,9 @@ impl Walk<'_> {
             // Each reading's commands stay apart (`docker_builds`).
             tokens.push(";".to_string());
             tokens.extend(windows_tokens);
+        }
+        for why in probed.take() {
+            self.needed_trusted(&templates_restored(text, &why));
         }
         // A trusted or set-aside step's refusal is a note (`trusted`), its words' globs patterns.
         let (moves, unread) = match script {

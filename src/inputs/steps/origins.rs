@@ -6,24 +6,52 @@
 //! read and found clean. A refusal under `strict_inputs` makes the job run every time; one with
 //! `strict_inputs: false` is set aside.
 //!
-//! A step refused only for what an earlier step left behind (a write cigen can't name, a file
-//! that writes `$GITHUB_ENV`, git hooks) is blamed on that earlier step, where `trust_inputs`
-//! goes (#595).
+//! A step refused only for what earlier steps left behind (a write cigen can't name, a file that
+//! writes `$GITHUB_ENV`, git hooks) is blamed on every one of them, where `trust_inputs` goes
+//! (#595). A trusted one is covered when a later step would have been refused for it
+//! (`probe`), so the trust the error asked for is never "unneeded".
 
 use super::Walk;
-use crate::inputs::paths::{EarlierStep, after_earlier_step};
+use crate::inputs::paths::{EarlierStep, Left, after_earlier_step};
 use crate::inputs::trust::{Fix, Handling, Origin, Refusal};
 use anyhow::Result;
 
-/// The steps that first left what refuses later steps.
-#[derive(Default)]
-pub(super) struct Writers {
-    /// The step that wrote a file cigen can't name, and the line of that write
-    unnamed: Option<(Origin, Option<String>)>,
-    /// The step that named a file that writes an environment file
-    env_file: Option<Origin>,
-    /// The step that may have installed git hooks
-    hooks: Option<Origin>,
+/// A step that left what refuses later steps, and what it left.
+pub(super) struct Writer {
+    pub origin: Origin,
+    pub left: Left,
+}
+
+impl Writer {
+    /// Whether it left what `kind` is refused for. A write cigen can't name and an environment
+    /// file refuse the same later commands, so each counts for both.
+    fn leaves(&self, kind: EarlierStep) -> bool {
+        match kind {
+            EarlierStep::Unnamed | EarlierStep::EnvFile => self.left.unnamed || self.left.env_file,
+            EarlierStep::Hooks => self.left.hooks,
+        }
+    }
+
+    /// What it left, as an error says it.
+    fn what(&self, kind: EarlierStep) -> String {
+        let mut parts = Vec::new();
+        if kind != EarlierStep::Hooks && self.left.unnamed {
+            let quoted = (self.left.unnamed_line.as_ref())
+                .map(|line| format!(" (`{line}`)"))
+                .unwrap_or_default();
+            parts.push(format!("it writes a file cigen can't name{quoted}"));
+        }
+        if kind != EarlierStep::Hooks && self.left.env_file {
+            parts.push(
+                "it runs a file that writes `$GITHUB_PATH`, `$GITHUB_ENV` or `$BASH_ENV`"
+                    .to_string(),
+            );
+        }
+        if kind == EarlierStep::Hooks {
+            parts.push("it may install git hooks".to_string());
+        }
+        parts.join(", and ")
+    }
 }
 
 impl Walk<'_> {
@@ -35,17 +63,24 @@ impl Walk<'_> {
     ) -> Result<T> {
         let outer = std::mem::take(&mut self.unplaced);
         let outer_origin = self.origin.replace(origin.clone());
+        let outer_left = std::mem::take(&mut self.outside_written.borrow_mut().left);
         let before = self.outside_written.borrow().clone();
         let result = read(self);
         let refused = std::mem::replace(&mut self.unplaced, outer);
         self.origin = outer_origin;
+        let left = std::mem::take(&mut self.outside_written.borrow_mut().left);
+        if left.unnamed || left.env_file || left.hooks {
+            self.writers.push(Writer {
+                origin: origin.clone(),
+                left: left.clone(),
+            });
+        }
         if origin.trusted.is_some() {
             // What it leaves behind is the trust's to cover: later steps are read without it.
             *self.outside_written.borrow_mut() = before;
             self.trusted.insert(origin.clone());
-        } else {
-            self.note_writer(&origin, &before);
         }
+        self.outside_written.borrow_mut().left = outer_left.merged(&left);
         for why in refused {
             self.refuse(&origin, why);
         }
@@ -60,72 +95,92 @@ impl Walk<'_> {
             .is_some_and(|origin| self.policy.handling(origin) != Handling::Refused)
     }
 
-    /// Notes `origin` as the step that left a write cigen can't name, an environment file or
-    /// git hooks for later steps, when it's the first to.
-    fn note_writer(&mut self, origin: &Origin, before: &crate::inputs::paths::Carried) {
-        let after = self.outside_written.borrow();
-        if after.unnamed && !before.unnamed && self.writers.unnamed.is_none() {
-            self.writers.unnamed = Some((origin.clone(), after.unnamed_line.clone()));
+    /// Notes that the step being read may install git hooks for later steps.
+    pub(super) fn installs_hooks(&self) {
+        let mut carried = self.outside_written.borrow_mut();
+        carried.hooks = true;
+        carried.left.hooks = true;
+    }
+
+    /// The trusted steps that left something, as one leaves it all: what a later step is read
+    /// with to tell whether it needed them (`probe`).
+    pub(super) fn trusted_left(&self) -> Option<Left> {
+        (self.writers.iter())
+            .filter(|writer| writer.origin.trusted.is_some())
+            .map(|writer| writer.left.clone())
+            .reduce(|all, left| all.merged(&left))
+    }
+
+    /// Records that the step being read would have been refused for `why` after what trusted
+    /// steps left: each such step is covered by its trust.
+    pub(super) fn needed_trusted(&mut self, why: &str) {
+        if let Some(kind) = after_earlier_step(why) {
+            self.needed_trusted_for(kind, why);
         }
-        if after.env_file && !before.env_file && self.writers.env_file.is_none() {
-            self.writers.env_file = Some(origin.clone());
-        }
-        if after.hooks && !before.hooks && self.writers.hooks.is_none() {
-            self.writers.hooks = Some(origin.clone());
-        }
+    }
+
+    /// [`Walk::needed_trusted`] for a refusal for what earlier steps left of `kind`.
+    pub(super) fn needed_trusted_for(&mut self, kind: EarlierStep, why: &str) {
+        let label = self
+            .origin
+            .as_ref()
+            .map(|origin| origin.label.clone())
+            .unwrap_or_default();
+        let covered: Vec<Refusal> = (self.writers.iter())
+            .filter(|writer| writer.origin.trusted.is_some() && writer.leaves(kind))
+            .map(|writer| Refusal {
+                origin: writer.origin.clone(),
+                why: later(&writer.what(kind), &label, why),
+                handling: Handling::Trusted,
+            })
+            .collect();
+        self.refusals.extend(covered);
     }
 
     /// Records `why`, refused in `origin`, and what becomes of it: under `strict_inputs` with no
     /// trust it makes the job run every time.
     fn refuse(&mut self, origin: &Origin, why: String) {
-        let (origin, why) = self.blamed(origin, why);
-        let handling = self.policy.handling(&origin);
-        if handling == Handling::Refused {
-            self.unplaced.insert(why.clone());
+        for (origin, why) in self.blamed(origin, why) {
+            let handling = self.policy.handling(&origin);
+            if handling == Handling::Refused {
+                self.unplaced.insert(why.clone());
+            }
+            self.refusals.push(Refusal {
+                origin,
+                why,
+                handling,
+            });
         }
-        self.refusals.push(Refusal {
-            origin,
-            why,
-            handling,
-        });
     }
 
-    /// The origin to blame for `why`, refused in `origin`: the earlier step that left what
-    /// refuses it, when it's one that can hold `trust_inputs` and `origin` isn't trusted itself, else
-    /// `origin`.
-    fn blamed(&self, origin: &Origin, why: String) -> (Origin, String) {
-        if origin.trusted.is_some() {
-            return (origin.clone(), why);
-        }
-        let writer = match after_earlier_step(&why) {
-            Some(EarlierStep::Unnamed) => self.writers.unnamed.as_ref().map(|(writer, line)| {
-                let quoted = line
-                    .as_ref()
-                    .map(|line| format!(" (`{line}`)"))
-                    .unwrap_or_default();
-                (writer, format!("it writes a file cigen can't name{quoted}"))
-            }),
-            Some(EarlierStep::EnvFile) => (self.writers.env_file.as_ref()).map(|writer| {
-                (
-                    writer,
-                    "it runs a file that writes `$GITHUB_PATH`, `$GITHUB_ENV` or `$BASH_ENV`"
-                        .to_string(),
-                )
-            }),
-            Some(EarlierStep::Hooks) => (self.writers.hooks.as_ref())
-                .map(|writer| (writer, "it may install git hooks".to_string())),
-            None => None,
+    /// The origins to blame for `why`, refused in `origin`: every earlier step that left what
+    /// refuses it and can hold `trust_inputs`, when `origin` isn't trusted itself, else `origin`.
+    fn blamed(&self, origin: &Origin, why: String) -> Vec<(Origin, String)> {
+        let kind = after_earlier_step(&why).filter(|_| origin.trusted.is_none());
+        let Some(kind) = kind else {
+            return vec![(origin.clone(), why)];
         };
-        match writer {
-            Some((writer, what)) if writer.fix == Fix::Step && writer != origin => (
-                writer.clone(),
-                format!(
-                    "{what}{}{} holds {why}",
-                    crate::inputs::trust::report::LATER,
-                    origin.label
-                ),
-            ),
-            _ => (origin.clone(), why),
+        let writers: Vec<(Origin, String)> = (self.writers.iter())
+            .filter(|writer| writer.leaves(kind))
+            .filter(|writer| writer.origin.fix == Fix::Step && writer.origin != *origin)
+            .map(|writer| {
+                (
+                    writer.origin.clone(),
+                    later(&writer.what(kind), &origin.label, &why),
+                )
+            })
+            .collect();
+        if writers.is_empty() {
+            return vec![(origin.clone(), why)];
         }
+        writers
     }
+}
+
+/// The reason given to a writer that left `what` for the later step `label`, refused for `why`.
+fn later(what: &str, label: &str, why: &str) -> String {
+    format!(
+        "{what}{}{label} holds {why}",
+        crate::inputs::trust::report::LATER
+    )
 }

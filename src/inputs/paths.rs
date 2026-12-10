@@ -15,7 +15,7 @@ pub(super) use guard::{lines_joined, may_change_directory, normalize, templates_
 pub(super) use moves::{Move, Shell, cd_moves};
 pub(super) use shell::{SEPARATORS, UNREADABLE, shell_tokens, unquote};
 pub(super) use strict::{
-    Carried, EarlierStep, Made, UNSECURE_COMMANDS, after_earlier_step, climbs_out,
+    Carried, EarlierStep, Left, Made, UNSECURE_COMMANDS, after_earlier_step, climbs_out,
     mentions_env_file, restored_prefix, strict_moves_after, wrapper_safe,
 };
 pub(crate) use strict::{refusal_hint, variable_changes_commands};

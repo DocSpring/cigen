@@ -20,11 +20,14 @@ pub(in crate::inputs) fn in_steps<'a>(
 ) -> Result<(Named<'a>, Vec<(trust::Origin, String)>)> {
     let job_at = trust::Policy::of(config, job_id, job).job_at;
     let mut steps = Vec::new();
+    // A matrix instance's step takes its origin from the step as written (`steps::Walk`).
+    let written = trust::written_steps(config, job_id, job);
     for (index, step) in job.steps.iter().enumerate() {
-        let index = (job.step_sources.get(index)).map_or(index, |(written, _)| *written);
         let value = serde_json::to_value(step)?;
+        let as_written = written.get(index).unwrap_or(&value).clone();
+        let index = (job.step_sources.get(index)).map_or(index, |(written, _)| *written);
         steps.push((
-            trust::step_origin(&trust::Owner::Job(&job_at), index, &value),
+            trust::step_origin(&trust::Owner::Job(&job_at), index, &as_written),
             value,
         ));
     }

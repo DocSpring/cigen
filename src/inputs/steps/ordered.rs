@@ -47,8 +47,9 @@ impl Walk<'_> {
                 continue;
             }
             let value = serde_json::to_value(step)?;
+            let as_written = self.written_steps.get(index).unwrap_or(&value).clone();
             let index = (job.step_sources.get(index)).map_or(index, |(written, _)| *written);
-            let origin = step_origin(&Owner::Job(&job_at), index, &value);
+            let origin = step_origin(&Owner::Job(&job_at), index, &as_written);
             self.step(config, &value, origin, &calls, starts)?;
         }
         for name in &elsewhere {

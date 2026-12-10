@@ -46,7 +46,7 @@ impl FixtureRepo {
     /// then it writes no workflow, and the job can't skip.
     pub fn generate_unless_refused(&self) -> &Self {
         if let Err(error) = self.try_generate() {
-            assert!(error.contains(super::REFUSED), "{error}");
+            assert!(super::says_refused(&error), "{error}");
         }
         self
     }

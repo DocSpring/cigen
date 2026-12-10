@@ -171,12 +171,21 @@ fn runs_every_time(config: &CigenConfig, job_id: &str, job: &crate::schema::Job)
 /// The error for `origin`, refused in `found.jobs`.
 fn error(config: &CigenConfig, origin: &Origin, found: &Found) -> ConfigError {
     let why: Vec<String> = found.why.iter().cloned().collect();
-    let message = format!(
-        "{}: cigen can't read all of it, so it can't tell what {} on: {}",
-        whose(config, origin, &found.jobs),
-        jobs(&found.jobs, "depends", "depend"),
-        why.join("; ")
-    );
+    // A step blamed only for what later steps hold is one cigen reads, but can't follow (#595).
+    let message = if why.iter().all(|entry| entry.contains(LATER)) {
+        format!(
+            "{}: cigen can't follow what it leaves for later steps: {}",
+            whose(config, origin, &found.jobs),
+            why.join("; ")
+        )
+    } else {
+        format!(
+            "{}: cigen can't read all of it, so it can't tell what {} on: {}",
+            whose(config, origin, &found.jobs),
+            jobs(&found.jobs, "depends", "depend"),
+            why.join("; ")
+        )
+    };
     let trust = match &origin.fix {
         Fix::Step => format!(
             "If its effects are covered by the job's inputs, add beside its `run:` or `uses:`\n      \

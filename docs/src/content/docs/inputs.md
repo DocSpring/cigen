@@ -990,11 +990,25 @@ other end, and cigen can't see inside a rake task to refuse it. Such a job shoul
 What holds for a trusted step:
 
 - The reason and the step's whole definition are in the job's hash, so editing either reruns the job.
-- Trust never removes an input. Every file the step names is still hashed, looked up from where the step starts. The
-  step is taken not to change directory. Words written from `$PWD` (`"$PWD/tools/setup.sh"`, `${PWD}/…`, `$(pwd)/…`,
-  `` `pwd`/… ``) count from where it runs; each word that is a glob of project paths (`tools/*.sh`) hashes the files
-  it matches, and each that names a tracked directory (`cp -r tools /opt/tools`, `.`) hashes every file under it.
-- Later steps are checked as usual, as if the trusted step had been read and found clean: they need nothing more.
+- Trust never removes an input. Every file the step names is still hashed, looked up from where the step starts. Words
+  written from `$PWD` (`"$PWD/tools/setup.sh"`, `${PWD}/…`, `$(pwd)/…`, `` `pwd`/… ``) count from where it runs; each
+  word that is a glob of project paths (`tools/*.sh`) hashes the files it matches, and each that names a tracked
+  directory (`cp -r tools /opt/tools`, `.`) hashes every file under it.
+- cigen stops following the step. It doesn't follow:
+  - where it changes directory (`cd`, `pushd`, a `working-directory` cigen can't place): it's taken not to move;
+  - what it writes outside the project (system settings such as `/etc/apt/…`, `/usr/local/bin/…` or `~/.bashrc`, and
+    `$GITHUB_ENV`, `$GITHUB_PATH` or `$BASH_ENV`), and files it writes whose names cigen can't see;
+  - symbolic links it makes that lead out of the project, and paths through them;
+  - git hooks it may install;
+  - scripts and programs it runs that cigen can't name (through a variable, an expression, an inline program, `eval`,
+    a sourced file or a temporary directory), a local action cigen can't place, and a Docker build context it can't
+    see.
+
+  Declare in the job's `inputs` every project file the step then reads or runs.
+
+- Later steps are checked as usual, as if the trusted step had left none of that behind: they need nothing more. A
+  trust on a step cigen refuses only for what it leaves (the error says "cigen can't follow what it leaves for later
+  steps") is needed as long as a later step would be refused for it.
 - It works on any `run:` or `uses:` step cigen refuses, in the job or in a [command](/docs/steps-and-commands/) (put it
   on the command's own step). A step that calls a command, a cache step and a `- modules:` step can't hold it, and
   neither can `run:`'s own mapping or anything inside a step (`with:`, `env:`): each is an error (`invalid_value`), as
