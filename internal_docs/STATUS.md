@@ -520,11 +520,15 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
   scripts are what `npm run` runs; `src/inputs/packages.rs`), the config of a git hook runner a step names
   (`pre-commit`, `prek`, `lefthook`), the project files it names and lefthook's `.lefthook/` scripts
   (`src/inputs/steps/hook_runners.rs`, #544, `tests/hook_runner_configs.rs`; every documented config name at the root,
-  from the root only: `-c`/`--config`/`-C`/`--cd`, `LEFTHOOK_CONFIG` in the script or `env:`, a `working-directory` or a
-  `cd`/`pushd` in the step, prek's workspace mode, lefthook's `extends`, `remotes`, `source_dir(_local)` and `root`,
-  `pre-commit/action`, a local action or a command parameter that runs a runner, and a config or file cigen can't read
-  all make the job always run, `tests/hook_runner_limits.rs`; a remote hook repo counts as the config's text, so a
-  branch `rev:` is taken as given), plus each module's resolved
+  from the root only: `-c`/`--config`/`-C`/`--cd`, `LEFTHOOK_CONFIG` in the script or `env:`, a `working-directory`, a
+  move the walk saw or any `cd`/`pushd`/`--chdir` word in the step, prek's workspace mode (a nested config, prek in any
+  `pyproject.toml` or `Cargo.toml`), lefthook's `extends`, `remotes`, `source_dir(_local)` and `root` in any layout or a
+  config with an escape, `pre-commit/action`, `j178/prek-action`, a local action that runs a runner, a runner a config's
+  command runs, and a config or file cigen can't read or parse all make the job always run,
+  `tests/hook_runner_limits.rs`, `tests/hook_runner_layouts.rs`; the runner is found in each text the step may be, so a
+  matrix value or a command parameter naming one is read; the configs' commands, lefthook's `run:` and a local hook's
+  `entry` with `args`, are read as a step's, `hook_runners/commands.rs`; a remote hook repo counts as the config's text,
+  so a branch `rev:` is taken as given), plus each module's resolved
   parameters, its steps for
   every provider the config names, and the files it contributes. Each rule includes too much rather than too little.
   Files Rust compiles in (#554, `inputs/compiled_in.rs`, `hashing/hasher/compiled_in.rs`): after the declared inputs,

@@ -4,7 +4,10 @@
   `prek.toml`, `lefthook.yml` and every other name the runners' docs give), the project files the config names (a local
   hook's `entry: tools/lint.sh`) and lefthook's `.lefthook/` scripts as inputs (#544). Before,
   `pre-commit run --all-files` skipped after an edit to the config or a local hook's script.
+- The commands a hook runner's config runs (lefthook's `run:`, a local hook's `entry` and `args`) are read as a step's
+  are, and a runner a matrix value or a command parameter names is read with each value (#544).
 - Where a hook runner may read what cigen doesn't model, the job always runs: a config chosen by `-c`, `--config` or
-  `LEFTHOOK_CONFIG`, a run from another folder (`working-directory`, `cd`, prek's `--cd`), prek's workspace mode,
-  lefthook's `extends`, `remotes`, `source_dir` and `root`, `pre-commit/action`, and a local action or command parameter
-  that runs a runner (#544).
+  `LEFTHOOK_CONFIG`, a run from another folder (`working-directory`, `cd`, `--chdir`, prek's `--cd`), prek's workspace
+  mode (prek settings in any `pyproject.toml` or `Cargo.toml` included), lefthook's `extends`, `remotes`, `source_dir`
+  and `root` in any layout, a config cigen can't parse, `pre-commit/action`, `j178/prek-action`, a local action that
+  runs a runner, and a runner a config's command runs (#544).

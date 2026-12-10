@@ -54,7 +54,6 @@ fn what_cigen_doesnt_model_always_runs() {
     let lh = |text: &'static str| ("lefthook.yml", text);
     let action =
         "runs:\n  using: composite\n  steps:\n    - run: pre-commit run\n      shell: bash\n";
-    let command = "parameters:\n  tool: { type: string, default: 'true' }\nsteps:\n  - run: << parameters.tool >> run\n";
     for (what, steps, files) in [
         ("-c", run("pre-commit run -c ci/hooks.yaml"), vec![pc, ("ci/hooks.yaml", PRE_COMMIT)]),
         ("--config=", run("pre-commit run --config=ci/hooks.yaml"), vec![pc]),
@@ -88,11 +87,6 @@ fn what_cigen_doesnt_model_always_runs() {
             "local action",
             "          - uses: ./.github/actions/hooks\n".into(),
             vec![pc, (".github/actions/hooks/action.yml", action)],
-        ),
-        (
-            "command parameter",
-            "          - hooks: { tool: prek }\n".into(),
-            vec![pc, (".cigen/commands/hooks.yml", command)],
         ),
     ] {
         assert!(always_runs(&steps, &files), "{what}: skips");
@@ -147,7 +141,11 @@ fn every_documented_name_and_launcher_is_read() {
             ".config/lefthook.jsonc",
             LEFTHOOK,
         ),
-        ("lefthook run pre-commit", "lefthook-local.toml", LEFTHOOK),
+        (
+            "lefthook run pre-commit",
+            "lefthook-local.toml",
+            "[pre-commit.commands.lint]\nrun = \"./tools/lint.sh\"\n",
+        ),
         ("lefthook run pre-commit", ".lefthook-local.json", LEFTHOOK),
     ] {
         for edited in [config, "tools/lint.sh"] {
@@ -182,4 +180,26 @@ fn a_lefthook_script_is_an_input() {
     std::fs::write(repo.path().join(script), "echo edited\n").unwrap();
     repo.commit("an edit");
     assert_ne!(before, hash(&repo), "editing {script} left the hash");
+}
+
+/// A runner a command parameter names is read with each value the parameter takes.
+#[test]
+fn a_runner_a_command_parameter_names_is_read() {
+    let command = "parameters:\n  tool: { type: string, default: 'true' }\nsteps:\n  - run: << parameters.tool >> run\n";
+    for edited in [".pre-commit-config.yaml", "tools/lint.sh"] {
+        let repo = repo(
+            "          - hooks: { tool: prek }\n",
+            &[
+                (".pre-commit-config.yaml", PRE_COMMIT),
+                (".cigen/commands/hooks.yml", command),
+            ],
+        );
+        let before = hash(&repo);
+        assert_eq!(before, hash(&repo), "always runs");
+        let path = repo.path().join(edited);
+        let text = std::fs::read_to_string(&path).unwrap();
+        std::fs::write(&path, format!("{text}\n# edited\n")).unwrap();
+        repo.commit("an edit");
+        assert_ne!(before, hash(&repo), "editing {edited} left the hash");
+    }
 }

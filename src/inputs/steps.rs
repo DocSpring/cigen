@@ -38,6 +38,7 @@ mod follow;
 mod hook_runners;
 mod lines;
 mod links_out;
+mod listed;
 mod matrix;
 mod parameters;
 mod restored;
@@ -89,6 +90,8 @@ pub(super) struct Walk<'a> {
     /// How deep in a step's mappings the walk is: 0 between steps. Only a step's own mapping
     /// may vouch for it.
     depth: usize,
+    /// Whether the walk reads the commands of a git hook runner's config (`hook_runners`).
+    in_hook_config: bool,
     /// Variables in `env:` blocks a module of the job resolved and hashes what they name
     /// (`crate::modules::resolved_env`), each with its value trimmed: accepted as set there.
     resolved_env: Vec<(String, String)>,
@@ -124,6 +127,7 @@ impl<'a> Walk<'a> {
             step: None,
             rereading: false,
             depth: 0,
+            in_hook_config: false,
             resolved_env: Vec::new(),
         }
     }

@@ -4,13 +4,20 @@
 //! project files the config names (a local hook's `entry: tools/lint.sh`).
 //!
 //! Only what cigen models is hashed: each runner's default configs at the project root, run
-//! from the root. Anything else makes the job always run: a config chosen by `-c`/`--config` or
-//! `LEFTHOOK_CONFIG`, a start folder other than the root (`working-directory`, `cd`, prek's
-//! `--cd`), prek's workspace mode (a nested config, `[tool.prek]` in `pyproject.toml`),
-//! lefthook's `extends`, `remotes`, `source_dir` and `root`, `pre-commit/action`, a local
-//! action that runs a runner, and a runner named by a command parameter.
+//! from the root, and the commands they run, read as a step's are (`commands.rs`). The runner
+//! is found in each text the step may be (a matrix value, a command parameter, a conditional
+//! expression's choice). Anything else makes the job always run: a config chosen by
+//! `-c`/`--config` or `LEFTHOOK_CONFIG`, a start folder other than the root
+//! (`working-directory`, or any move the step walk sees: a `cd` inside `if` or after `time`,
+//! `env --chdir`; prek's `--cd`), prek's workspace mode (a nested config, or prek settings in
+//! any `pyproject.toml` or `Cargo.toml`), lefthook's `extends`, `remotes`, `source_dir` and
+//! `root` (in any syntax, or a config with an escape), `pre-commit/action`, `j178/prek-action`,
+//! a local action that runs a runner, a runner named by a command parameter cigen can't fill,
+//! and a runner a config's command runs.
 
-use super::Walk;
+mod commands;
+
+use super::{Starts, Walk};
 use crate::inputs::paths::{resolve, text_hook_runners};
 use serde_json::{Map, Value};
 use std::path::Path;
@@ -51,18 +58,27 @@ const LEFTHOOK_UNMODELLED: &[&str] = &[
     "root",
 ];
 
-/// Whether `text` (YAML, JSON or TOML) sets one of `keys` at any level.
+/// Whether `text` (YAML, JSON or TOML, in any layout: one key a line, a flow or inline mapping,
+/// JSON on one line, YAML's `? key`, a TOML table) may set one of `keys` at any level: a key
+/// word followed by `:`, `=`, `]` or `.`, past quotes and blank space. A config with an escape
+/// (`"ro\u006ft"`) may spell one cigen doesn't see, so it counts too.
 fn sets_key(text: &str, keys: &[&str]) -> bool {
-    text.lines().any(|line| {
-        let line = line
-            .trim_start()
-            .trim_start_matches("- ")
-            .trim_start_matches(['"', '\'']);
-        keys.iter().any(|key| {
-            line.strip_prefix(key).is_some_and(|rest| {
-                let rest = rest.trim_start_matches(['"', '\'']).trim_start();
-                rest.starts_with(':') || rest.starts_with('=')
-            })
+    if ["\\u", "\\U", "\\x"]
+        .iter()
+        .any(|escape| text.contains(escape))
+    {
+        return true;
+    }
+    let word = |c: char| c.is_ascii_alphanumeric() || c == '_';
+    keys.iter().any(|key| {
+        text.match_indices(key).any(|(at, _)| {
+            let before = text[..at].chars().next_back();
+            let rest = &text[at + key.len()..];
+            !before.is_some_and(word)
+                && !rest.starts_with(word)
+                && rest
+                    .trim_start_matches(|c: char| c == '"' || c == '\'' || c.is_whitespace())
+                    .starts_with([':', '=', ']', '.'])
         })
     })
 }
@@ -71,7 +87,8 @@ impl Walk<'_> {
     /// Counts the configs, and the project files they name, of each hook runner `script` runs
     /// from `start`, or makes the job always run where the runner may read what cigen doesn't
     /// model.
-    pub(super) fn hook_runners(&mut self, script: &str, start: &str) {
+    /// `moved`: the walk saw the step change directory.
+    pub(super) fn hook_runners(&mut self, script: &str, start: &str, moved: bool) {
         let Some(root) = self.root else {
             return;
         };
@@ -85,8 +102,15 @@ impl Walk<'_> {
                     .into(),
             );
         }
-        for (runner, args) in text_hook_runners(script) {
-            if let Some(why) = self.hook_runner(root, runner, &args, script, start) {
+        let runners = text_hook_runners(script);
+        if self.in_hook_config && !runners.is_empty() {
+            self.unplaced
+                .insert("a git hook runner a hook runner's config runs".into());
+            return;
+        }
+        for (runner, args) in runners {
+            let moved = moved || !start.is_empty();
+            if let Some(why) = self.hook_runner(root, runner, &args, moved) {
                 self.unplaced
                     .insert(format!("`{runner}` {why}, which cigen doesn't read"));
             }
@@ -104,8 +128,7 @@ impl Walk<'_> {
         root: &Path,
         runner: &str,
         args: &[String],
-        script: &str,
-        start: &str,
+        moved: bool,
     ) -> Option<String> {
         let config = |word: &String| {
             ["-c", "--config", "-C", "--cd"].contains(&word.as_str())
@@ -115,11 +138,7 @@ impl Walk<'_> {
         if args.iter().any(config) {
             return Some("with a config or folder of its own (`-c`, `--config`, `--cd`)".into());
         }
-        let moves = script.split(['\n', ';', '&', '|', '(']).any(|command| {
-            let first = command.split_whitespace().next().unwrap_or_default();
-            matches!(first, "cd" | "pushd")
-        });
-        if !start.is_empty() || moves {
+        if moved {
             return Some("run from a folder other than the project root, where it reads that folder's config".into());
         }
         if runner == "prek"
@@ -136,8 +155,11 @@ impl Walk<'_> {
                             "with `{name}` setting `extends`, `remotes`, `source_dir` or `root`"
                         ));
                     }
-                    self.files.insert(name);
                     self.named_by(root, &text);
+                    if let Some(why) = self.config_commands(runner, &name, &text) {
+                        return Some(why);
+                    }
+                    self.files.insert(name);
                 }
                 Err(_) => return Some(format!("with `{name}`, a config cigen can't read")),
             }
@@ -157,42 +179,67 @@ impl Walk<'_> {
         None
     }
 
-    /// prek's workspace mode, which runs every nested config: one below the root, or
-    /// `[tool.prek]` in `pyproject.toml`.
+    /// Reads each command config `name` runs as a step's, from the root, or says why it can't.
+    fn config_commands(&mut self, runner: &str, name: &str, text: &str) -> Option<String> {
+        let commands = match commands::commands(runner, name, text) {
+            Ok(commands) => commands,
+            Err(why) => return Some(format!("with `{name}`, {why}")),
+        };
+        let starts = Starts {
+            start: String::new(),
+            dirs: std::collections::BTreeSet::from([String::new()]),
+            shell: None,
+        };
+        self.in_hook_config = true;
+        for command in &commands {
+            self.text(command, &starts, true);
+        }
+        self.in_hook_config = false;
+        None
+    }
+
+    /// prek's workspace mode, which runs every nested config: one below the root, or prek
+    /// settings in a `pyproject.toml` (`[tool.prek]`) or `Cargo.toml`
+    /// (`[package.metadata.prek]`), at the root or below.
     fn prek_workspace(&self, root: &Path) -> Option<String> {
-        let pyproject = crate::tree::read_to_string(root, Path::new("pyproject.toml"));
-        if !matches!(&pyproject, Ok(None) | Ok(Some(_))) {
-            return Some("with a `pyproject.toml` cigen can't read".into());
-        }
-        if let Ok(Some(text)) = pyproject
-            && text.contains("[tool.prek")
-        {
-            return Some("with `[tool.prek]` in `pyproject.toml`".into());
-        }
         let Ok(paths) = crate::tree::files_under(root, Path::new("")) else {
             return Some("in a project cigen can't list".into());
         };
-        let nested = paths
-            .iter()
-            .map(|path| crate::pathspec::slash(path))
-            .find(|path| {
-                path.contains('/')
-                    && path
-                        .rsplit('/')
-                        .next()
-                        .is_some_and(|name| configs("prek").iter().any(|c| c == name))
-            });
-        nested.map(|path| format!("in workspace mode, with `{path}`"))
+        for path in paths.iter().map(|path| crate::pathspec::slash(path)) {
+            let name = path.rsplit('/').next().unwrap_or_default();
+            if path.contains('/') && configs("prek").iter().any(|config| config == name) {
+                return Some(format!("in workspace mode, with `{path}`"));
+            }
+            if name != "pyproject.toml" && name != "Cargo.toml" {
+                continue;
+            }
+            match crate::tree::read_to_string(root, Path::new(&path)) {
+                Ok(Some(text)) if text.contains("prek") => {
+                    return Some(format!("with prek settings in `{path}`"));
+                }
+                Ok(_) => {}
+                Err(_) => return Some(format!("with `{path}`, which cigen can't read")),
+            }
+        }
+        None
     }
 
-    /// `uses: pre-commit/action`, which runs pre-commit with options cigen doesn't read.
+    /// `uses: pre-commit/action` or `j178/prek-action`, which run a hook runner with options
+    /// cigen doesn't read.
     pub(super) fn pre_commit_action(&mut self, step: &Map<String, Value>) {
         let Some(Value::String(uses)) = step.get("uses") else {
             return;
         };
-        if uses.trim().split('@').next() == Some("pre-commit/action") {
+        let action = uses
+            .trim()
+            .split('@')
+            .next()
+            .unwrap_or_default()
+            .to_lowercase();
+        let action = action.trim_end_matches('/');
+        if ["pre-commit/action", "j178/prek-action"].contains(&action) {
             self.unplaced
-                .insert("`pre-commit/action`, whose hook runs cigen doesn't read".into());
+                .insert(format!("`{action}`, whose hook runs cigen doesn't read"));
         }
     }
 

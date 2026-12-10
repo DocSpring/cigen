@@ -177,6 +177,9 @@ impl Walk<'_> {
             tokens.extend(from_here);
         }
         let changes = moves.iter().filter(|step| step.changes_directory()).count();
+        if script {
+            self.hook_runners(text, &starts.start, changes > 0);
+        }
         if changes > MAX_CDS {
             self.unplaced.insert(format!(
                 "{changes} directory changes in one step (cigen follows up to {MAX_CDS})"
@@ -241,16 +244,7 @@ impl Walk<'_> {
         if script {
             self.docker_builds(&tokens, &dirs);
         }
-        // A glob `compgen -G` matches: whether a tracked file matches it decides the step.
-        for glob in listed.borrow().iter() {
-            for dir in &dirs {
-                let glob = glob.trim_start_matches("./");
-                self.patterns.insert(match dir.as_str() {
-                    "" => glob.to_string(),
-                    dir => format!("{dir}/{glob}"),
-                });
-            }
-        }
+        self.listed_globs(&listed.borrow(), &dirs);
         let raw = words(text);
         let shell = tokens.iter().flat_map(|token| words(token));
         // A whole shell word too: a quoted name may hold a space (`"tools/a b.sh"`).

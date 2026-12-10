@@ -462,11 +462,15 @@ A step that runs a git hook runner (`pre-commit`, `prek` or `lefthook`, directly
 and the like) from the project's root counts the runner's configs at the root, in every name its docs give
 (`.pre-commit-config.yaml`, `prek.toml`, `lefthook.yml`, `.lefthook-local.json`, `.config/lefthook.jsonc` and the rest),
 each project file a config names (a local hook's `entry: tools/lint.sh`), and lefthook's `.lefthook/` and
-`.lefthook-local/` scripts (unreleased, on main). Where the runner may read what cigen doesn't model, the job always
-runs: a config chosen by `-c`, `--config` or `LEFTHOOK_CONFIG`, a run from another folder (`working-directory`, `cd`,
-prek's `--cd`), prek's workspace mode (a config below the root, or `[tool.prek]` in `pyproject.toml`), lefthook's
-`extends`, `remotes`, `source_dir` and `root`, `pre-commit/action`, a local action that runs a runner, and a runner
-named by a command parameter. A remote hook (`repo: https://github.com/pre-commit/pre-commit-hooks`) counts as its
+`.lefthook-local/` scripts (unreleased, on main). The commands a config runs (lefthook's `run:`, a local hook's `entry`
+and `args`) are read as a step's are, so one with a glob, a loop or a computed name makes the job always run. A runner
+a matrix value or a command parameter names is read with each value. Where the runner may read what cigen doesn't
+model, the job always runs: a config chosen by `-c`, `--config` or `LEFTHOOK_CONFIG`, a run from another folder
+(`working-directory`, any `cd` or `pushd` in the step, `--chdir`, prek's `--cd`), prek's workspace mode (a config below
+the root, or prek settings in any `pyproject.toml` or `Cargo.toml`), lefthook's `extends`, `remotes`, `source_dir` and
+`root` in any layout (a flow mapping, JSON on one line, a TOML inline table) or a lefthook config with an escape, a
+config cigen can't parse, `pre-commit/action`, `j178/prek-action`, a local action that runs a runner, and a runner a
+config's command runs. A remote hook (`repo: https://github.com/pre-commit/pre-commit-hooks`) counts as its
 config's text: a new `rev:` changes the hash, but what a `rev:` that names a branch points to is taken as given.
 
 - Files that a named script mentions aren't followed.
