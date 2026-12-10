@@ -2182,8 +2182,10 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
    `yarn global`; `cmake -E chdir` moves; a trailing backquote is stripped only when a substitution (not escaped or
    single-quoted) opened before the word; in a binary file a computed target is dropped only in a command holding
    control bytes or U+FFFD before its comment, literal moves followed; options before a `cd` operand are skipped); a
-   Markdown, reStructuredText or AsciiDoc file a text names that can't run text is read for its code alone
-   (`scan/docs.rs`, `tests/env_file_docs.rs`, round 12); a file inside a submodule, as written or through a tracked
+   Markdown, reStructuredText or AsciiDoc file a text mentions only where nothing runs it (a comment, a read-only
+   program's argument, a variable reaching only those, following where the text read goes) is read for its code alone
+   (`scan/docs.rs`, `scan/docs/mentions.rs`, `tests/env_file_docs.rs`, rounds 12 and 13; a step naming one itself still
+   reads it whole); a file inside a submodule, as written or through a tracked
    link, counts as a write (`tests/env_file_chains.rs`); an interpreter's own move (`os.chdir`, `process.chdir`) isn't
    seen; compressed files and UTF-32 aren't searched, names match case-sensitively (#570); it misses a built name, a
    glob, an interpreter's import by
