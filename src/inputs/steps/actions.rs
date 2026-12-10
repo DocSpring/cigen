@@ -38,10 +38,8 @@ impl Walk<'_> {
     fn local_action_hooks(&mut self, root: &Path, relative: &str) -> Result<()> {
         let runs = action_runs(root, relative)?;
         let runs_git = (runs.iter()).any(|run| crate::inputs::paths::text_runs_git(run));
-        let why = format!(
-            "a local action (`./{relative}`) whose steps run git after an earlier step may have \
-             installed hooks"
-        );
+        // Worded as a script's git command is, so it's blamed on the installer (#595).
+        let why = crate::inputs::paths::after_hooks(&format!("uses: ./{relative}"));
         if runs_git && self.outside_written.borrow().hooks {
             self.unplaced.insert(why);
         } else if runs_git && self.trusted_left().is_some_and(|left| left.hooks) {

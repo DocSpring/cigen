@@ -14,14 +14,19 @@
 
 - A refused step never makes a job always run silently any more: it's an error under `strict_inputs`, or, with
   `strict_inputs: false`, set aside with a warning, and the job hashes its inputs and what cigen detects, so it can
-  skip. A trusted step no longer refuses the steps after it: they're read as if it had been read and found clean, so a
-  later `uses:` step, `- modules:` step, module end-of-job step or `$GITHUB_ENV` mention needs nothing.
+  skip. A trusted step no longer refuses the steps after it for what cigen can't follow in it (a write it can't name, an
+  environment file, git hooks), so a later `uses:` step, `- modules:` step, module end-of-job step or `$GITHUB_ENV`
+  mention needs nothing. What cigen does follow in it (files written by name, links made) is carried as from any step:
+  a later step that runs a named download or a path through such a link is refused on its own. `cigen validate`'s
+  help lists what a trusted step leaves unfollowed and says to declare in `inputs` what it then reads.
 - A step refused only because an earlier step left something cigen can't follow (a write to a file it can't name, such
   as `cp a.json a-${{ job.check_run_id }}.json`, a script that writes `$GITHUB_ENV`, `$GITHUB_PATH` or `$BASH_ENV`, or
   git hooks it may have installed) is blamed on every earlier step that left it, in one error each, where
   `trust_inputs` goes (#595). Each error says cigen can't follow what the step leaves for later steps, quotes the write
   cigen couldn't name and names the later step. Trusting each step it names is enough: the trust isn't reported as
   unneeded.
+- A local action whose steps run git after an earlier step may have installed git hooks is blamed on that earlier
+  step too, as a `run:` step is.
 - A step in a `matrix:` job whose text differs per entry is one origin: one error, and one `trust_inputs` covers every
   entry.
 - Steps are read in the order they run: a command's steps are read where the job calls it, so a command used last in

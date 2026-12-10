@@ -20,6 +20,16 @@ pub const UNNEEDED: &str = "trust_inputs_unneeded";
 pub const PASTE: &str =
     "trust_inputs: \"<why this step's effects are covered by the job's inputs>\"";
 
+/// What a trusted step leaves unfollowed, and what that asks of the job's `inputs`.
+pub const UNFOLLOWED: &str = "A trusted step is still read where cigen can: the files it names are hashed, and \
+                              files it writes by name and links it makes are carried to later steps as from any \
+                              step. cigen stops following where it changes directory (it's taken not to move), \
+                              settings it changes for later programs (a file such as `/etc/apt/…` or `~/.bashrc`, \
+                              `$GITHUB_ENV`, `$GITHUB_PATH`, `$BASH_ENV`), files it writes whose names cigen can't \
+                              see, git hooks it may install, scripts, programs, local actions and build contexts it \
+                              uses that cigen can't name, and anything after the point where cigen stops reading \
+                              it. Declare in the job's `inputs` every project file the step then reads or runs.";
+
 /// What a network fetch at its latest version needs instead of a trust.
 const NETWORK: &str = "A step that fetches code or data at its latest version (a `git clone` of another \
                        repository, a task that pulls plugins, a download of \"latest\") has no honest reason: \
@@ -129,9 +139,13 @@ pub fn check(config: &CigenConfig, root: &Path) -> Report {
         warnings.push((
             SET_ASIDE,
             format!(
-                "{} is set aside (`strict_inputs: false`): cigen can't read all of it ({}), so {} on \
-                 the inputs and what cigen detects, as if it changed nothing they don't cover",
+                "{} is set aside (`strict_inputs: false`): {} ({}), so {} on the inputs and what cigen \
+                 detects, as if it changed nothing they don't cover",
                 whose(config, origin, &found.jobs),
+                match found.why.iter().all(|entry| entry.contains(LATER)) {
+                    true => "cigen can't follow what it leaves for later steps",
+                    false => "cigen can't read all of it",
+                },
                 found.why.iter().cloned().collect::<Vec<_>>().join("; "),
                 jobs(&found.jobs, "skips", "skip"),
             ),
@@ -190,7 +204,7 @@ fn error(config: &CigenConfig, origin: &Origin, found: &Found) -> ConfigError {
         Fix::Step => format!(
             "If its effects are covered by the job's inputs, add beside its `run:` or `uses:`\n      \
              {PASTE}\n    or set `strict_inputs: false` (for the job or the project) to set it aside with a \
-             warning."
+             warning.\n    {UNFOLLOWED}"
         ),
         Fix::JobKey(key) => format!(
             "If what it changes is covered by the job's inputs, add to the job\n      \

@@ -7,8 +7,9 @@
 //!
 //! - **trusted**: the step holds `trust_inputs: "<reason>"`, or the job's `trust_inputs:` names
 //!   the key. Like an `unsafe` block, it skips the checker there: the refusal is a note, and the
-//!   step, and anything it leaves behind for later steps, is taken as covered by the job's inputs
-//!   and what cigen detects. Later steps are read as if it were read and found clean.
+//!   step, and what it leaves behind that cigen can't follow (`report::UNFOLLOWED`), is taken as
+//!   covered by the job's inputs and what cigen detects. What cigen follows in it (named writes,
+//!   links) is carried to later steps as from any step.
 //! - **refused**: under `strict_inputs` (the default), with no trust, the job runs every time,
 //!   and `generate` and `validate` fail with an error that says where the fix goes
 //!   ([`report`]). A refusal never lets a job skip.

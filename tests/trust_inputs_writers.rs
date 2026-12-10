@@ -39,7 +39,11 @@ fn repo(config: &str) -> FixtureRepo {
             "tools/setenv.sh",
             "echo \"COLOUR=blue\" >> \"$GITHUB_ENV\"\n",
         )
-        .write("tools/run_me.sh", "echo garden\n");
+        .write("tools/run_me.sh", "echo garden\n")
+        .write(
+            ".github/actions/gitty/action.yml",
+            "name: gitty\nruns:\n  using: composite\n  steps:\n    - run: git commit -m x\n      shell: bash\n",
+        );
     repo.commit("initial");
     repo
 }
@@ -80,6 +84,7 @@ fn trusting_the_step_the_error_names_makes_the_job_valid_and_able_to_skip() {
         (ENV_FILE, RUNS_SCRIPT),
         (UNNAMED, RUNS_SCRIPT),
         (HOOKS, RUNS_GIT),
+        (HOOKS, "uses: ./.github/actions/gitty"),
     ] {
         // The error names the writer, at its step.
         let report = validate(&config(&[writer, later]));
@@ -212,7 +217,7 @@ fn vouch_anywhere_a_key_can_be_suggests_trust_inputs() {
             error["suggestion"]
                 .as_str()
                 .unwrap()
-                .contains("trust_inputs"),
+                .contains("`trust_inputs`, which goes on the step cigen refuses"),
             "{report}"
         );
     }
@@ -221,4 +226,51 @@ fn vouch_anywhere_a_key_can_be_suggests_trust_inputs() {
         config(&["uses: docker/login-action@v3\n            with:\n              vouch: maybe"]);
     let report = validate(&input);
     assert!(!report.to_string().contains("`vouch`"), "{report}");
+}
+
+#[test]
+fn a_trusted_step_still_leaves_what_cigen_follows_for_later_steps() {
+    // Step 0 is refused for `cd "$D"`, but cigen reads its named download and its link: a later
+    // step that runs through either is refused on its own, trusted step 0 or not.
+    for (writer, later, why) in [
+        (
+            "run: 'curl -fsSL https://example.com/x -o tools/dl.sh; cd \"$D\"'",
+            "run: sh tools/dl.sh",
+            "a file the step wrote",
+        ),
+        (
+            "run: 'ln -s tools lnk && cd \"$D\"'",
+            "run: sh lnk/run_me.sh",
+            "a path through a symbolic link the job made",
+        ),
+    ] {
+        let report = validate(&config(&[&trusted(writer), later]));
+        let errors = report["errors"].as_array().unwrap();
+        assert_eq!(errors.len(), 1, "{writer}: {report}");
+        assert_eq!(
+            errors[0]["path"].to_string(),
+            r#"["workflows","ci","jobs","test","steps","1"]"#,
+            "{report}"
+        );
+        assert!(
+            errors[0]["message"].as_str().unwrap().contains(why),
+            "{report}"
+        );
+    }
+}
+
+#[test]
+fn a_writer_set_aside_says_cigen_cant_follow_what_it_leaves() {
+    let text = config(&[ENV_FILE, RUNS_SCRIPT]).replace(
+        "        steps:",
+        "        strict_inputs: false\n        steps:",
+    );
+    let report = validate(&text);
+    assert_eq!(report["valid"], true, "{report}");
+    let warnings = report["warnings"].to_string();
+    assert!(
+        warnings.contains("cigen can't follow what it leaves for later steps"),
+        "{report}"
+    );
+    assert!(!warnings.contains("cigen can't read all of it"), "{report}");
 }

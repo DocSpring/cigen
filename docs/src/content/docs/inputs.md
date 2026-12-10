@@ -476,6 +476,12 @@ are covered by the job's inputs, or set `strict_inputs: false` to set it aside w
   makes cigen refuse the step. Any other (`python -c 'import os; …'`, `perl -e`, `php8.3 -r`, `sed 's/a/b/e'`,
   `node -p 1 -r ./tools`, `osascript -e`, `pwsh -c`) may run a script cigen never sees, so cigen refuses the step: move
   the program into a script file the step names.
+- A checksum check reads the files its checklist names, which cigen doesn't hash, so one from a file
+  (`sha256sum -c vendor/SHA256SUMS`, `-c < vendor/SHA256SUMS`, `{ sha256sum -c; } < vendor/SHA256SUMS`), through a
+  wrapper, `!` or not, in any spelling (`--ch`, `cksum -a sha256 -c`), makes cigen refuse the step (unreleased, on
+  main). Write the sums into the step for files it downloads and pipe them in, or add `trust_inputs` to the step.
+  Other checkers (`rhash -c`, `sha3sum -c`, `gpg --verify` of a detached signature) still leave the job skipping
+  (#637).
 - A committed symbolic link named like a log (`ci.log` pointing at `Makefile`) lets a step write through it to a file
   a program reads, and cigen takes the write for a log.
 - A step that may change directory in a way cigen can't follow exactly is refused, since a script there could be any
@@ -492,7 +498,18 @@ are covered by the job's inputs, or set `strict_inputs: false` to set it aside w
   `set` with `-e`, `-u`, `-x`, `-v` or `-o pipefail` and with positional parameters after `--` that don't expand
   (`set -- tests/*.rs`; `$1` is then a value cigen can't see, as any variable is), `exit`, and
   `cd`, `pushd` and `popd` with literal arguments. Loops, `case`, `{ }` groups, functions and a list sent to the
-  background are read too, but only when nothing inside them changes directory or sets an option. A write to
+  background are read too, but only when nothing inside them changes directory or sets an option. A few common forms
+  are read because what they do is proven (unreleased, on main): a checksum check of downloaded files after `echo`
+  (`echo "<sum>  $RUNNER_TEMP/tool.tgz" | sha256sum -c`, and `shasum -a 256 -c`), when every file the checklist names
+  is under `$RUNNER_TEMP` or `/tmp`; a lookup through `command` (`command -v tmux`); and `$RUNNER_TEMP` at the start
+  of an argument to a script the project holds, named literally and holding no glob
+  (`scripts/collect "$RUNNER_TEMP/out"`). `sha256sum -c` reads the files its checklist names, so a checklist from a
+  file, or one naming a file in the project or under `$HOME` (where GitHub-hosted runners check the project out),
+  is still refused, as are a download and its check in one
+  step (`curl -o "$RUNNER_TEMP/t" URL && echo "<sum>  $RUNNER_TEMP/t" | sha256sum -c`: the download refuses first),
+  `sha256sum` without `-c` before a command that runs what it reads, `command ls`, a script named by a variable, a
+  glob, any other variable, and `docker run -v "$PWD/…"`, whose container may run project scripts cigen doesn't hash.
+  A write to
   `$GITHUB_ENV` or `$BASH_ENV` is read only as
   `echo NAME=value >> "$GITHUB_ENV"` (on `$BASH_ENV`, `export NAME=value` too), where the value's only expansions are
   `$PWD`, `$GITHUB_WORKSPACE`, `$HOME` and `$RUNNER_TEMP`, and NAME isn't one that changes how a later script starts or
@@ -994,21 +1011,26 @@ What holds for a trusted step:
   written from `$PWD` (`"$PWD/tools/setup.sh"`, `${PWD}/…`, `$(pwd)/…`, `` `pwd`/… ``) count from where it runs; each
   word that is a glob of project paths (`tools/*.sh`) hashes the files it matches, and each that names a tracked
   directory (`cp -r tools /opt/tools`, `.`) hashes every file under it.
-- cigen stops following the step. It doesn't follow:
+- cigen still follows what it can read of the step: files it writes by name (`curl -o tools/dl.sh …`) and symbolic
+  links it makes (`ln -s tools lnk`) are carried to later steps as from any step, so a later step that runs a
+  downloaded script or a path through the link is refused on its own, and the trust doesn't cover it.
+- cigen stops following the rest. It doesn't follow:
   - where it changes directory (`cd`, `pushd`, a `working-directory` cigen can't place): it's taken not to move;
-  - what it writes outside the project (system settings such as `/etc/apt/…`, `/usr/local/bin/…` or `~/.bashrc`, and
-    `$GITHUB_ENV`, `$GITHUB_PATH` or `$BASH_ENV`), and files it writes whose names cigen can't see;
-  - symbolic links it makes that lead out of the project, and paths through them;
+  - settings it changes for later programs: a file such as `/etc/apt/…` or `~/.bashrc`, and `$GITHUB_ENV`,
+    `$GITHUB_PATH` or `$BASH_ENV`;
+  - files it writes whose names cigen can't see (`curl -o "$OUT"`, a clone, an extraction, a directory copy);
   - git hooks it may install;
-  - scripts and programs it runs that cigen can't name (through a variable, an expression, an inline program, `eval`,
+  - scripts and programs it uses that cigen can't name (through a variable, an expression, an inline program, `eval`,
     a sourced file or a temporary directory), a local action cigen can't place, and a Docker build context it can't
-    see.
+    see;
+  - anything after the point in the script where cigen stops reading it.
 
-  Declare in the job's `inputs` every project file the step then reads or runs.
+  Declare in the job's `inputs` every project file the step then reads or runs. `cigen validate`'s error and
+  `cigen explain` give this list too.
 
-- Later steps are checked as usual, as if the trusted step had left none of that behind: they need nothing more. A
-  trust on a step cigen refuses only for what it leaves (the error says "cigen can't follow what it leaves for later
-  steps") is needed as long as a later step would be refused for it.
+- Later steps are checked as usual, as if the trusted step had left none of what cigen doesn't follow behind: they
+  need nothing more for it. A trust on a step cigen refuses only for what it leaves (the error says "cigen can't follow
+  what it leaves for later steps") is needed as long as a later step would be refused for it.
 - It works on any `run:` or `uses:` step cigen refuses, in the job or in a [command](/docs/steps-and-commands/) (put it
   on the command's own step). A step that calls a command, a cache step and a `- modules:` step can't hold it, and
   neither can `run:`'s own mapping or anything inside a step (`with:`, `env:`): each is an error (`invalid_value`), as

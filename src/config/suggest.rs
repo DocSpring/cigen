@@ -5,7 +5,7 @@ fn known_move(key: &str) -> Option<&'static str> {
     Some(match key {
         "requires" => "`requires` is now `needs`.",
         "vouch" => {
-            "did you mean `trust_inputs`? `vouch` is now `trust_inputs`, which goes on a step (a reason beside its `run:` or `uses:`) or on a job (a mapping from a job key to a reason); `strict_inputs: false` sets refused steps aside instead."
+            "`vouch` is now `trust_inputs`, which goes on the step cigen refuses (a reason beside its `run:` or `uses:`), or on a job for a refusal of one of the job's own keys (a mapping from the key to a reason); `strict_inputs: false` here sets refused steps aside instead."
         }
         "source_files" => "`source_files` is now `inputs`.",
         "packages" => "`packages` is now `modules`, such as `modules: [rust]`.",

@@ -171,11 +171,13 @@ fn the_line_in_a_refusal_is_cut_short() {
     assert!(why.ends_with("…`)"), "{why}");
 }
 
+mod checksums;
 mod expansions;
 mod grammar;
 mod hints;
 mod negation;
 mod positional;
+mod proven;
 mod review12;
 mod review13;
 mod review293;

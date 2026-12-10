@@ -2,8 +2,8 @@
 //!
 //! Every step and job key is read as an origin ([`Walk::as_origin`]): what it refuses is
 //! collected apart from the rest, then handled by the job's policy. A trusted origin's refusals
-//! are notes, and what it leaves for later steps is dropped: later steps are read as if it were
-//! read and found clean. A refusal under `strict_inputs` makes the job run every time; one with
+//! are notes, and what it leaves for later steps that cigen can't follow (a write it can't name,
+//! an environment file, git hooks) is dropped; what it follows (named writes, links) is carried. A refusal under `strict_inputs` makes the job run every time; one with
 //! `strict_inputs: false` is set aside.
 //!
 //! A step refused only for what earlier steps left behind (a write cigen can't name, a file that
@@ -76,8 +76,15 @@ impl Walk<'_> {
             });
         }
         if origin.trusted.is_some() {
-            // What it leaves behind is the trust's to cover: later steps are read without it.
-            *self.outside_written.borrow_mut() = before;
+            // What it leaves that cigen can't follow is the trust's to cover: later steps are read
+            // without it. What cigen follows (files written by name, links made, directories
+            // restored) is carried as from any step, so a later step that runs one is refused.
+            let mut carried = self.outside_written.borrow_mut();
+            carried.unnamed = before.unnamed;
+            carried.unnamed_line = before.unnamed_line;
+            carried.env_file = before.env_file;
+            carried.hooks = before.hooks;
+            drop(carried);
             self.trusted.insert(origin.clone());
         }
         self.outside_written.borrow_mut().left = outer_left.merged(&left);

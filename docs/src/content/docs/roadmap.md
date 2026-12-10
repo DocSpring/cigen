@@ -25,8 +25,8 @@ planned, in order. What's released is on the other pages.
    practice.
 4. **`cigen analyze`**, a best-practices linter for CI. It will read any repository's CI, with cigen or without, and
    list the optimisations it's missing as JSON a coding agent applies itself, from a community rule set kept as files in
-   this repository, with a contribution guide. A scheduled CI job can update cigen and report new suggestions as the
-   rules grow.
+   this repository, with a contribution guide. A project can also
+   [run it on a schedule](/docs/analyze/#running-it-on-a-schedule) to see new suggestions as the rules grow.
 
 ## Also planned
 

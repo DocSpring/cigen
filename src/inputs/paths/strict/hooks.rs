@@ -221,3 +221,9 @@ fn commands(text: &str) -> impl Iterator<Item = Vec<&str>> {
         words
     })
 }
+
+/// The refusal of `line`, which runs git after an earlier step may have installed hooks, as the
+/// grammar words it: blamed on that step like a script's (`after_earlier_step`, #595).
+pub(in crate::inputs) fn after_hooks(line: &str) -> String {
+    format!("{} (`{line}`)", Why::AfterHooksInstalled.text())
+}
