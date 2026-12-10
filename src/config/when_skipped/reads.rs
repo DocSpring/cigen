@@ -9,7 +9,7 @@ use std::sync::LazyLock;
 
 /// Everything the stand-in runs or takes from its job, lowercased.
 pub(super) struct Reads {
-    /// Its steps and the commands they call, as JSON.
+    /// Its steps and the commands they call (their parameters' defaults included), as JSON.
     pub steps: String,
     /// The job keys it takes (`env`, `runs-on`, `container` and the rest) and the job's `if`.
     pub job: String,
@@ -34,6 +34,8 @@ pub(super) fn reads(config: &CigenConfig, job: &Job, steps: &[Step]) -> Reads {
             && let Some(command) = config.commands.get(name)
             && called.insert(name.to_string())
         {
+            // A parameter's default fills the command's steps where the call gives no value.
+            texts.push(serde_json::to_string(&command.parameters).unwrap_or_default());
             queue.extend(command.steps.iter());
         }
     }

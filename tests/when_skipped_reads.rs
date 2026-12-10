@@ -88,6 +88,16 @@ fn needs_in_a_called_command_is_refused() {
     );
 }
 
+/// A called command's parameter default is filled in where the call gives no value.
+#[test]
+fn needs_in_a_called_commands_parameter_default_is_refused() {
+    let commands = "commands:\n  report:\n    parameters:\n      result: { type: string, default: '${{ needs.setup.outputs.r }}' }\n    steps:\n      - run: echo << parameters.result >>\n";
+    refused(
+        &config(&stand_in("            - report\n"), commands),
+        "reads the `needs` context",
+    );
+}
+
 #[test]
 fn a_script_that_names_a_needs_file_is_accepted() {
     assert_eq!(
