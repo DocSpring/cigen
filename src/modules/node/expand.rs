@@ -30,13 +30,19 @@ impl Node {
                 before.push(uses("Install pnpm", PNPM_SETUP, with));
             }
             // Before setup-node, and the cache step that asks `yarn` where its cache is.
-            Manager::Yarn => before.push(run(
-                "Enable Corepack",
-                corepack(
-                    "\"$RUNNER_TEMP/corepack\"",
-                    "echo \"$RUNNER_TEMP/corepack/bin\" >> \"$GITHUB_PATH\"\necho COREPACK_ENABLE_DOWNLOAD_PROMPT=0 >> \"$GITHUB_ENV\"",
-                ),
-            )),
+            Manager::Yarn => {
+                let mut persist = vec![
+                    "echo \"$RUNNER_TEMP/corepack/bin\" >> \"$GITHUB_PATH\"".to_string(),
+                    "echo COREPACK_ENABLE_DOWNLOAD_PROMPT=0 >> \"$GITHUB_ENV\"".to_string(),
+                ];
+                persist.extend(
+                    self.yarn_default("echo COREPACK_ENABLE_AUTO_PIN=0 >> \"$GITHUB_ENV\""),
+                );
+                before.push(run(
+                    "Enable Corepack",
+                    corepack("\"$RUNNER_TEMP/corepack\"", &persist.join("\n")),
+                ));
+            }
         }
         let mut with = BTreeMap::new();
         // The hash step writes the release the version resolved to (a loose one's newest
@@ -56,7 +62,11 @@ impl Node {
             )
         });
         match &self.version {
-            Version::File { file, .. } => match &hashed {
+            Version::File {
+                file,
+                readable: true,
+                ..
+            } => match &hashed {
                 // setup-node reads the file only when `node-version` is empty, and warns when it
                 // gets both, so the file goes in only when the output is empty.
                 Some(output) => {
@@ -76,7 +86,10 @@ impl Node {
                     with.insert("node-version-file".to_string(), Value::from(file.clone()));
                 }
             },
-            Version::Given(version) | Version::Engines { range: version, .. } => {
+            // A `.tool-versions` line setup-node can't read gets the version as written.
+            Version::Given { version, .. }
+            | Version::Engines { range: version, .. }
+            | Version::File { version, .. } => {
                 let value = match &hashed {
                     Some(output) => {
                         format!("${{{{ {output} || '{}' }}}}", version.replace('\'', "''"))
@@ -148,6 +161,9 @@ impl Node {
                 0,
                 "echo 'export PATH=\"$HOME/.corepack/bin:$PATH\"' >> \"$BASH_ENV\"".to_string(),
             );
+            env.extend(
+                self.yarn_default("echo 'export COREPACK_ENABLE_AUTO_PIN=0' >> \"$BASH_ENV\""),
+            );
             before.push(run(
                 "Enable Corepack",
                 corepack("\"$HOME/.corepack\"", &env.join("\n")),
@@ -175,6 +191,22 @@ impl Node {
             after,
             ..Default::default()
         })
+    }
+
+    /// For Yarn 1 pinned in `.tool-versions` rather than `packageManager`: the commands that make
+    /// the pinned release Corepack's default Yarn, which it runs in a project without
+    /// `packageManager`, and `auto_pin_off`, which stops Corepack writing `packageManager` into
+    /// `package.json` when Yarn runs.
+    fn yarn_default(&self, auto_pin_off: &str) -> Vec<String> {
+        match (&self.manager.pinned_by, &self.manager.version) {
+            (Some(_), Some(version)) => vec![
+                auto_pin_off.to_string(),
+                format!(
+                    "COREPACK_ENABLE_DOWNLOAD_PROMPT=0 corepack install --global yarn@{version}"
+                ),
+            ],
+            _ => Vec::new(),
+        }
     }
 
     fn install_command(&self) -> String {

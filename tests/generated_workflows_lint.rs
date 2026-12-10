@@ -142,7 +142,9 @@ fn zizmor_finds_no_template_injection() {
     let mut problems = Vec::new();
     for (fixture, repo) in fixtures() {
         let output = Command::new(zizmor.join("zizmor"))
-            .args(["--offline", "--no-config", "--format", "json"])
+            // `pedantic`: every `${{ }}` cigen pastes into a script, not only those an attacker
+            // can set, such as `github.repository_id` (#584's follow-up).
+            .args(["--offline", "--no-config", "--persona", "pedantic", "--format", "json"])
             .arg(repo.path().join(".github/workflows"))
             .output()
             .unwrap();

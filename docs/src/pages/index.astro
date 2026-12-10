@@ -119,7 +119,7 @@ const skipped = run.jobs.filter((job) => job.status === 'skipped').length;
           <p>
             <code>cigen analyze</code> reads any repository's GitHub Actions workflows, with cigen or
             without, and lists the optimisations they're missing as JSON a coding agent applies itself. Its rules are files in the
-            repository, so anyone can add one. Coming next: a scheduled job that reports new suggestions as the rules grow.
+            repository, so anyone can add one.
           </p>
         </li>
       </ol>
@@ -221,7 +221,6 @@ const skipped = run.jobs.filter((job) => job.status === 'skipped').length;
       <div>
         <p class="label">Coming</p>
         <ul class="ticks ticks--soon">
-          <li>A scheduled <code>cigen analyze</code> job that reports new suggestions as the rules grow</li>
           <li>Efficient checkouts by default: the smallest fetch each job needs</li>
           <li>On self-hosted runners, a local clone that fetches only the missing commits</li>
           <li>A preview that reads past passes, so it says which jobs will skip</li>
