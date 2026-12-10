@@ -95,6 +95,8 @@ pub(super) struct Walk<'a> {
     /// Variables in `env:` blocks a module of the job resolved and hashes what they name
     /// (`crate::modules::resolved_env`), each with its value trimmed: accepted as set there.
     resolved_env: Vec<(String, String)>,
+    /// The first file the walk found that may write an environment file (`env_files.rs`).
+    env_writer: std::cell::RefCell<Option<String>>,
 }
 
 /// Where a step's script may be: `start`, where it starts, `dirs`, every directory it might
@@ -129,6 +131,7 @@ impl<'a> Walk<'a> {
             rereading: false,
             depth: 0,
             resolved_env: Vec::new(),
+            env_writer: Default::default(),
         }
     }
 
@@ -260,6 +263,7 @@ impl<'a> Walk<'a> {
             self.commands(config, commands, &calls, &starts)?;
             self.rereading = false;
         }
+        self.name_env_writer();
         Ok(())
     }
 

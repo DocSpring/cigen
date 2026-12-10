@@ -26,6 +26,9 @@ pub(super) fn writes(text: &str) -> bool {
 pub(super) struct Scan<'r> {
     pub root: &'r Path,
     seen: BTreeSet<String>,
+    /// The first file found that writes an environment file, or reaches one cigen read before,
+    /// for the warning (#658).
+    pub writer: Option<String>,
     /// The directories the step runs in (its start, and each it moves to), where a script it
     /// runs finds its task runner's files and relative names.
     dirs: BTreeSet<String>,
@@ -46,6 +49,7 @@ impl<'r> Scan<'r> {
         let mut dirs: BTreeSet<String> = dirs.into_iter().map(str::to_string).collect();
         dirs.insert(String::new());
         Self {
+            writer: None,
             root,
             seen: BTreeSet::new(),
             context: dirs.iter().cloned().collect::<Vec<_>>().join("\n"),
@@ -109,13 +113,17 @@ impl<'r> Scan<'r> {
         }
         let facts = self.facts(relative);
         self.moved.extend(facts.dirs.iter().cloned());
-        if named && facts.not_utf8 {
+        if (named && facts.not_utf8) || facts.writes {
+            self.writer.get_or_insert_with(|| relative.to_string());
             return true;
         }
         if let Some(found) = cache::known(self.root, &self.context, relative) {
+            if found {
+                self.writer.get_or_insert_with(|| relative.to_string());
+            }
             return found;
         }
-        let found = facts.writes || facts.next.iter().any(|file| self.reached(file, false));
+        let found = facts.next.iter().any(|file| self.reached(file, false));
         if found {
             cache::remember(self.root, &self.context, [&relative.to_string()], true);
         }
