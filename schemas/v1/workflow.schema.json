@@ -644,7 +644,7 @@
                   "description": "on GitHub, the only branch that saves the gem cache, which other branches restore; on CircleCI, the only branch whose saved gems other branches restore. `\"*\"`: every branch saves (GitHub only) (default: the repository's default branch on GitHub, `main` on CircleCI)"
                 },
                 "version": {
-                  "description": "a Ruby version (`3.4.1`, `3.4`, `jruby-9.4`), or `preinstalled` for the Ruby the image or runner already has (default: what `.ruby-version` or `.tool-versions` in `path` or the nearest folder above it says, else an error)"
+                  "description": "a Ruby version (`3.4.1`, `3.4`, `jruby-9.4`), or `preinstalled` for the Ruby the image or runner already has; version files beside it must name the same version (default: what `.ruby-version` or `.tool-versions` in `path` or the nearest folder above it says, else an error)"
                 },
                 "with": {
                   "description": "optional Bundler groups to install too (`BUNDLE_WITH`), such as `[pam_authentication]` (default: `[]`)"
