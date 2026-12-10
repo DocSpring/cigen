@@ -85,6 +85,16 @@ fn a_script_inside_a_submodule_may_write_one() {
     assert!(always_runs(&step), "the step runs one, which runs another");
     support::submodule::deinit_path(&nested, "vendor/lib");
     assert!(always_runs(&nested), "not checked out");
+    let moved = with_submodule(
+        &["sh tools/x.sh"],
+        &[("tools/x.sh", "cd vendor/lib && sh setup.sh\n")],
+    );
+    assert!(always_runs(&moved), "a nested script moves into one");
+    // A tracked link to the submodule leads inside it too.
+    let linked = with_submodule(&["sh tools/x.sh"], &[("tools/x.sh", "sh libs/setup.sh\n")]);
+    std::os::unix::fs::symlink("vendor/lib", linked.path().join("libs")).unwrap();
+    linked.commit("a link to the submodule");
+    assert!(always_runs(&linked), "through a tracked link");
     let quiet = with_submodule(&["sh tools/x.sh"], &[("tools/x.sh", "echo vendor/lib\n")]);
     assert!(
         !always_runs(&quiet),
@@ -142,6 +152,33 @@ fn a_move_in_a_nested_file_reaches_the_scripts_it_runs() {
             ],
         ),
         (
+            "cd to a variable with a literal value",
+            "sh tools/a.sh",
+            vec![
+                ("tools/a.sh", "D=sub; cd \"$D\"; sh ../tools/b.sh\n"),
+                ("tools/b.sh", "make s\n"),
+            ],
+        ),
+        (
+            "cd to a Makefile variable",
+            "make t",
+            vec![
+                (
+                    "Makefile",
+                    "SUBDIR = sub\nt:\n\tcd $(SUBDIR) && sh ../tools/b.sh\n",
+                ),
+                ("tools/b.sh", "make s\n"),
+            ],
+        ),
+        (
+            "cd with options in a script",
+            "sh tools/a.sh",
+            vec![
+                ("tools/a.sh", "cd -P sub; cd -- .; sh ../tools/b.sh\n"),
+                ("tools/b.sh", "make s\n"),
+            ],
+        ),
+        (
             "make -C in a script",
             "sh tools/a.sh",
             vec![("tools/a.sh", "make -C sub s\n")],
@@ -153,5 +190,50 @@ fn a_move_in_a_nested_file_reaches_the_scripts_it_runs() {
         let mut quiet = files;
         quiet.extend([("sub/Makefile", MAKE_QUIET), ("sub/c.sh", "echo c\n")]);
         assert!(!runs(&[steps], &quiet), "{what}: quiet files should skip");
+    }
+}
+
+#[test]
+fn a_move_to_a_computed_directory_may_write_one() {
+    let quiet = [("tools/b.sh", "make s\n"), ("sub/Makefile", MAKE_QUIET)];
+    for (what, steps, file) in [
+        (
+            "cd \"$D\"",
+            "sh tools/a.sh",
+            ("tools/a.sh", "D=$(echo sub); cd \"$D\"; sh ../tools/b.sh\n"),
+        ),
+        (
+            "cd ${D}",
+            "sh tools/a.sh",
+            ("tools/a.sh", "cd ${D}; sh ../tools/b.sh\n"),
+        ),
+        (
+            "cd to a command substitution",
+            "sh tools/a.sh",
+            (
+                "tools/a.sh",
+                "cd \"$(git rev-parse --show-toplevel)/sub\" && sh ../tools/b.sh\n",
+            ),
+        ),
+        (
+            "cd in a loop",
+            "sh tools/a.sh",
+            (
+                "tools/a.sh",
+                "for d in sub; do (cd \"$d\" && sh ../tools/b.sh); done\n",
+            ),
+        ),
+        (
+            "cd $(SUBDIR) in a Makefile recipe",
+            "make t",
+            (
+                "Makefile",
+                "SUBDIR := $(shell echo sub)\nt:\n\tcd $(SUBDIR) && sh ../tools/b.sh\n",
+            ),
+        ),
+    ] {
+        let mut files = quiet.to_vec();
+        files.push(file);
+        assert!(runs(&[steps], &files), "{what}: should always run");
     }
 }

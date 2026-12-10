@@ -224,8 +224,9 @@ fn a_large_binary_is_searched_quickly() {
     let output = command.output().unwrap();
     let took = started.elapsed();
     assert!(output.status.success(), "{output:?}");
-    // A debug build on a busy machine: 1.5 to 3.3 s here; the regression this guards took 53 s.
-    assert!(took < std::time::Duration::from_secs(6), "took {took:?}");
+    // A debug build on a busy machine: 1.5 to 3.3 s here, once over 6 s on a shared pool; the
+    // regression this guards took 53 s.
+    assert!(took < std::time::Duration::from_secs(20), "took {took:?}");
 }
 
 #[test]

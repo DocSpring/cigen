@@ -63,11 +63,17 @@ impl<'r> Scan<'r> {
         }
     }
 
-    /// Whether `path` is inside a submodule.
+    /// Whether `path` is inside a submodule, as written or through a tracked link
+    /// (`libs -> vendor/lib`, `libs/setup.sh`).
     fn in_submodule(&self, path: &str) -> bool {
-        (self.submodules.iter()).any(|link| {
-            (path.strip_prefix(link.as_str())).is_some_and(|rest| rest.starts_with('/'))
-        })
+        let inside = |path: &str| {
+            (self.submodules.iter()).any(|link| {
+                (path.strip_prefix(link.as_str())).is_some_and(|rest| rest.starts_with('/'))
+            })
+        };
+        !self.submodules.is_empty()
+            && (inside(path)
+                || crate::inputs::real_path(self.root, path).is_some_and(|real| inside(&real)))
     }
 
     /// Runs `search` until the files it reads move into no directory it doesn't resolve from
@@ -150,11 +156,17 @@ impl<'r> Scan<'r> {
             }
             let (mut next, mut dirs) = (BTreeSet::new(), BTreeSet::new());
             for text in &views {
+                // Each reading is put in its own directory's terms once, for both searches.
+                let text = &own_dirs_replaced(dir, text);
                 let Some(files) = self.links(dir, text, true) else {
                     return refused;
                 };
                 next.extend(files);
-                dirs.extend(self.moves(dir, text));
+                // A move to a computed directory: where its files lead isn't known.
+                let Some(moved) = self.moves(dir, text) else {
+                    return refused;
+                };
+                dirs.extend(moved);
             }
             Facts {
                 not_utf8,
@@ -178,7 +190,10 @@ impl<'r> Scan<'r> {
     /// files do, or (when `nested`, a file cigen doesn't read with the shell grammar) runs a
     /// script by a path built from a value cigen can't see (`. "$D/setup.sh"`).
     pub fn text(&mut self, dir: &str, text: &str, nested: bool) -> bool {
-        let moves = self.moves(dir, text);
+        let text = &own_dirs_replaced(dir, text);
+        let Some(moves) = self.moves(dir, text) else {
+            return true;
+        };
         self.moved.extend(moves);
         self.until_settled(|scan| match scan.links(dir, text, nested) {
             None => true,
@@ -186,25 +201,28 @@ impl<'r> Scan<'r> {
         })
     }
 
-    /// The project directories `text`, in a file in `dir`, moves into (`moves.rs`), each
-    /// resolved from every directory a name in it is.
-    fn moves(&self, dir: &str, text: &str) -> Vec<String> {
-        let text = own_dirs_replaced(dir, text);
+    /// The project directories `text` (with its own directories already put as paths,
+    /// `own_dirs_replaced`), in a file in `dir`, moves into (`moves.rs`), each resolved from
+    /// every directory a name in it is.
+    fn moves(&self, dir: &str, text: &str) -> Option<Vec<String>> {
         let forms: BTreeSet<&str> = self.dirs.iter().map(String::as_str).chain([dir]).collect();
-        (super::moves::moves(&text).into_iter())
-            .flat_map(|word| forms.iter().filter_map(move |from| resolve(from, word)))
-            .filter(|path| !path.starts_with('/') && !path.starts_with(".."))
-            .filter(|path| crate::tree::is_dir(self.root, Path::new(path)).unwrap_or(true))
-            .collect()
+        let moves = super::moves::moves(text)?;
+        Some(
+            (moves.iter())
+                .flat_map(|word| forms.iter().filter_map(move |from| resolve(from, word)))
+                .filter(|path| !path.starts_with('/') && !path.starts_with(".."))
+                .filter(|path| crate::tree::is_dir(self.root, Path::new(path)).unwrap_or(true))
+                .collect(),
+        )
     }
 
-    /// The project files `text`, in a file in `dir`, leads to: those it names from `dir`, from
+    /// The project files `text` (with its own directories already put as paths), in a file in
+    /// `dir`, leads to: those it names from `dir`, from
     /// each directory the step runs in or from the root, and the files of each task runner it
     /// runs in any of those or in a directory it names. `None` when it may write one cigen
     /// can't follow (when `nested`, a script by an unseen directory). A word is looked up only
     /// when its last part is a name in the project's paths (`cache::names`).
     fn links(&self, dir: &str, text: &str, nested: bool) -> Option<Vec<String>> {
-        let text = own_dirs_replaced(dir, text);
         let words: HashSet<&str> = (text.split(|c: char| {
             c.is_whitespace() || "\"'`;&|<>(),[]{}\0\u{feff}\u{fffd}".contains(c)
         }))
@@ -232,9 +250,26 @@ impl<'r> Scan<'r> {
                 .unwrap_or_default();
             (self.names.as_ref().as_ref()).is_none_or(|names| names.contains(last))
         };
-        // A path into a submodule passes too: git lists only the submodule itself.
+        // A path into a submodule passes too: git lists only the submodule itself, or a tracked
+        // link to it. Either is a listed name, so the word's first part must be one; and with no
+        // submodules nothing else is looked up (a large binary's words, #556).
+        // From a directory in a submodule (`cd vendor/lib && sh setup.sh`) any word may lead
+        // inside it.
+        let from_submodule =
+            (forms.iter()).any(|from| !from.is_empty() && self.in_submodule(&format!("{from}/.")));
+        let first_listed = |word: &&&str| {
+            let first = word
+                .trim_start_matches("./")
+                .split('/')
+                .next()
+                .unwrap_or_default();
+            !self.submodules.is_empty()
+                && (from_submodule
+                    || (self.names.as_ref().as_ref()).is_none_or(|names| names.contains(first)))
+        };
         let named: BTreeSet<String> = (words.iter())
             .filter(|word| !word.contains('$'))
+            .filter(|word| listed(word) || first_listed(word))
             .flat_map(|word| {
                 let listed = listed(&word);
                 (forms.iter())
