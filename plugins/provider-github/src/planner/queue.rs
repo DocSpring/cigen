@@ -31,8 +31,14 @@ pub(super) use plan::{decide_args, plan_steps};
 
 /// The plan job's step that finds the merge group run.
 const FIND_STEP: &str = "cigen_queue";
-/// Where the plan job downloads the run's passes, and where the gate writes its own.
-const DIR: &str = "${{ runner.temp }}/cigen-queue";
+/// The folder, under the runner's temp folder, where the plan job downloads the run's passes,
+/// and where the gate writes its own. One name for every step that reads or writes it: two
+/// spellings would lose the merge group's passes without an error.
+const DIR_NAME: &str = "cigen-queue";
+/// [`DIR_NAME`] as a `with:` value reads it.
+fn dir() -> String {
+    format!("${{{{ runner.temp }}}}/{DIR_NAME}")
+}
 const GATE_FILE: &str = "\"${RUNNER_TEMP}/cigen-passes/passes\"";
 
 /// Only a push to the default branch, never under `act`.

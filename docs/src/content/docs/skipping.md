@@ -499,8 +499,10 @@ one pass for all its entries, under the job's hash without an entry, which cover
 job succeeded, so only when every entry did, and, for a job with modules or an action by tag or branch, only when every
 entry installed the toolchains and ran the action commits its hash covered. When the plan runs the job, each entry still
 checks its own pass and skips its steps if it has one, so a rerun after one entry failed runs that entry and the ones
-that didn't finish. The planner leaves the job out, and its entries check their own passes as under `skip: in_job`,
-when:
+that didn't finish. An entry looks its pass up only when the plan skips every job that downloads artifacts from it,
+directly or through other jobs, and never when one the planner leaves out downloads from it: a downloader that runs
+finds every entry's artifacts (unreleased, on main). The planner leaves the job out, and its entries check their own
+passes as under `skip: in_job`, when:
 
 - its `strategy` has an expression (`matrix: ${{ fromJSON(needs.gen.outputs.matrix) }}`): its entries aren't known
   when the planner hashes, and the hash would cover the expression's text, never its value;
@@ -1010,10 +1012,11 @@ before skips its steps even when a job that needs it runs, and that job's `actio
 Under [`skip: planner`](#the-planner) the planner runs every job a running job needs (through a job it leaves out for an
 `if:` of its own, such as `always()`), so a job that downloads the artifacts of a job the planner plans gets them. A job
 the planner leaves out (a GitHub matrix from an expression, a Windows runner, an `if: always()`: `cigen plan` says why)
-checks its own pass in the job, as under `skip: in_job`, and so does each entry of a GitHub matrix it plans, when the
-plan runs that job. A cigen [`matrix:`](/docs/jobs/#matrix) has none of this, since the planner plans each of its
-instances as a job. `cigen generate` warns about each job with an `actions/download-artifact` step and each job it
-needs, directly or through other jobs, that checks its own pass in the job:
+checks its own pass in the job, as under `skip: in_job`. Each entry of a GitHub matrix it plans checks its own pass only
+when no job that downloads from it runs, so it uploads for each one that does (unreleased, on main). A cigen
+[`matrix:`](/docs/jobs/#matrix) has none of this, since the planner plans each of its instances as a job.
+`cigen generate` warns about each job with an `actions/download-artifact` step and each job it needs, directly or
+through other jobs, that checks its own pass in the job:
 
 ```text
 Plugin diagnostic: [GITHUB_ARTIFACT_FROM_SKIPPING_JOB] job `test` downloads artifacts (`actions/download-artifact`), but `build`, which it needs, checks its own pass in the job and uploads nothing when it skips its steps; let the planner plan `build` (`skip: planner`, and see `cigen plan` for why it leaves a job out), so it runs `build` whenever `test` runs

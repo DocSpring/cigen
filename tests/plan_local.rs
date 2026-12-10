@@ -111,7 +111,16 @@ fn agrees_with_the_planner(repo: &FixtureRepo, workflow_path: &Path) -> BTreeMap
 
 #[test]
 fn every_golden_planner_agrees() {
-    let workflows = planned_fixture_workflows();
+    // A pass store's plan asks the store, which this test can't reach; the lookups compared here
+    // are the Actions cache's. `github_pass_store` and `github_s3_pass_store` cover the stores.
+    let workflows: Vec<_> = planned_fixture_workflows()
+        .into_iter()
+        .filter(|(path, _)| {
+            !std::fs::read_to_string(path)
+                .unwrap()
+                .contains("--store-url")
+        })
+        .collect();
     assert!(!workflows.is_empty(), "no fixture has a planner");
     for (path, root) in workflows {
         agrees_with_the_planner(&repository(&root), &path);

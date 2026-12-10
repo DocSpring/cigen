@@ -112,6 +112,11 @@ pub struct Job {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub skip: Option<super::workflow::SkipMode>,
 
+    /// Steps that run in the job's place when it skips (GitHub Actions): `{ checkout, steps }`.
+    /// They aren't in the job's hash, and never record a pass
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub when_skipped: Option<super::WhenSkipped>,
+
     /// Job templates (top-level `templates:`) whose settings the job starts from, in order: a
     /// later one's value wins, and the job's own wins over all of them. Loading merges them in,
     /// so the job is hashed as merged; the names alone aren't hashed.

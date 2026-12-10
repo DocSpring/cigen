@@ -14,25 +14,61 @@ jobs:
 
 ## Parameters
 
-| Parameter         | Default                                                                                                          | Meaning                                                                                                                   |
-| ----------------- | ---------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| `version`         | what `.nvmrc` or `.node-version` in `path` or the root says, else `package.json`'s `engines.node`, else an error | a Node version, or `preinstalled` for the Node the image or runner already has                                            |
-| `package_manager` | `package.json`'s `packageManager`, else the one lockfile present, else an error                                  | `npm`, `pnpm` or `yarn`                                                                                                   |
-| `install`         | `true`                                                                                                           | run a frozen install (`npm ci`, `pnpm install --frozen-lockfile`, `yarn install --immutable`)                             |
-| `cache`           | `true`                                                                                                           | cache the package manager's downloads                                                                                     |
-| `path`            | `.`                                                                                                              | the directory holding `package.json` and the lockfile                                                                     |
-| `save_branch`     | the repository's default branch                                                                                  | GitHub: the only branch that saves the download cache; other branches restore it. `"*"`: every branch saves (GitHub only) |
+| Parameter         | Default                                                                                                                                                                   | Meaning                                                                                                                                    |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `version`         | what `.nvmrc`, `.node-version` or a `nodejs` line in `.tool-versions` in `path` or the root says, else `package.json`'s `engines.node`, else an error                     | a Node version, or `preinstalled` for the Node the image or runner already has; version files beside it must name the same version         |
+| `package_manager` | `package.json`'s `packageManager`, else the one lockfile present, else an error; Yarn 1 without `packageManager` takes its version from a `yarn` line in `.tool-versions` | `npm`, `pnpm` or `yarn`                                                                                                                    |
+| `install`         | `true`                                                                                                                                                                    | run a frozen install (`npm ci`, `pnpm install --frozen-lockfile`, `yarn install --frozen-lockfile` for Yarn 1, `yarn install --immutable`) |
+| `cache`           | `true`                                                                                                                                                                    | cache the package manager's downloads                                                                                                      |
+| `path`            | `.`                                                                                                                                                                       | the directory holding `package.json` and the lockfile                                                                                      |
+| `save_branch`     | the repository's default branch                                                                                                                                           | GitHub: the only branch that saves the download cache; other branches restore it. `"*"`: every branch saves (GitHub only)                  |
 
-- The version file is `.nvmrc` or `.node-version` in `path`, else at the root. Both in one directory are fine when they
-  name the same version (a leading `v` aside): setup-node reads `.nvmrc`, and both are hashed. When they disagree, it's
-  an error naming the file to change. A file and `version:` are an error. `version: preinstalled` ignores them.
+- The version file is `.nvmrc`, `.node-version` or a `.tool-versions` with a `nodejs` (or `node`) line, in `path`, else
+  at the root. A `.tool-versions` line takes its first version, as asdf and mise do, and text after `#` is a comment; a
+  `.tool-versions` without a Node line doesn't pin Node and isn't an input for it. A version that isn't a release
+  (`system`, `ref:<git ref>`, `path:<folder>`) is an error naming the file and line. Several version files in one
+  directory are fine when they name the same version (a leading `v` aside): setup-node reads the first of `.nvmrc`,
+  `.node-version` and `.tool-versions`, and all are hashed. When they disagree, it's an error naming the files and their
+  versions. `version:` beside version files is fine when every file names the same version, a leading `v` aside and
+  nothing looser (`22` doesn't match `22.11.0`, which `22` would follow past): setup-node gets `version:`, and every
+  file is hashed. A mismatch is an error naming `version:` and each file that differs, with its version.
+  `version: preinstalled` ignores them. setup-node can't read a `nodejs` line with a comment or a second version after
+  it, so for that line it gets the version itself.
 - Without a version file, `engines.node` in `path`'s `package.json` pins Node: GitHub's `setup-node` takes the range
-  (`>=20 <23`) and installs the newest Node in it. On CircleCI the image must match: its tag must be an exact version
-  in the range. A version file wins over `engines`: it's the exact version, and `engines` the range
-  the package accepts.
+  (`>=20 <23`) and installs the newest Node in it. On CircleCI the image must match: its tag must be an exact version in
+  the range. A version file wins over `engines`: it's the exact version, and `engines` the range the package accepts.
 - pnpm and Yarn need a version in `packageManager` (Corepack's convention, such as `"packageManager": "pnpm@9.15.0"`).
   Without `packageManager`, the module uses npm, pnpm or Yarn by the one lockfile in `path`; two lockfiles are an
   error that names both. Bun isn't supported yet.
+- Yarn 1 projects often predate Corepack and pin Yarn in `.tool-versions` instead. Without `packageManager`, a
+  `yarn.lock` whose header says `# yarn lockfile v1` and a `yarn` line in `.tool-versions` (in `path`, else at the root)
+  with an exact 1.x release (`yarn 1.22.22`) are enough: Corepack installs that release as its default Yarn, the install
+  is `yarn install --frozen-lockfile`, and that `.tool-versions` is an input, so a new Yarn reruns the job. Without such
+  a line the module refuses, naming both ways to pin Yarn: the runner's own Yarn could change while the hash stays the
+  same. A partial version (`yarn 1.22`) is refused too, and so is a leading `v` (`yarn v1.22.22`), which asdf and
+  Corepack don't take. A `yarn.lock` from Yarn 2 or later still needs `packageManager`. With `packageManager` set,
+  Corepack follows it, and a `yarn` line in `.tool-versions` isn't read.
+- Corepack decides the Yarn it runs from more than the pinned default, so for Yarn 1 pinned in `.tool-versions` the
+  module reads what Corepack 0.36 reads in `path` and each folder above it, up to the project root. A `packageManager`
+  in a `package.json` above `path` is refused, since Corepack would run that release. `devEngines.packageManager` must
+  be `{"name": "yarn", "version": "<the pinned release>"}`: another release runs instead of the pinned one, a range
+  resolves to the newest matching release, and any other shape (an array, a string, no name, no version) is refused, as
+  cigen can't read it exactly. A `.corepack.env` there, or a tracked one under `path`, is refused: it can point Corepack
+  at another home folder, without the pinned default. A nested package's `package.json` needs nothing more: Corepack
+  reads past it to `path`'s, so its `devEngines` never decides the release, and its `packageManager` must be an exact
+  release in a file already hashed. With `packageManager` set, Corepack runs that release, and a `devEngines` that
+  disagrees stops it, or with `onFail` warns, so it can't change the release.
+- Yarn hands every command to the release an rc file names: `yarn-path` in Yarn 1's `.yarnrc`, and `yarnPath` in
+  `.yarnrc.yml`, which Yarn 1 reads beside every `.yarnrc` and Yarn 2 and later read alone. Yarn reads both in the
+  folder it runs in and each folder above it, and resolves the path from the rc file's folder. For a Yarn project the
+  module reads both in `path`, each folder above it and every tracked one under `path`, and adds the release to the
+  inputs. The rc file must be tracked, the path must stay in the project with every symbolic link on its way followed (a
+  link to a file or folder outside is an error), and the file it leads to must be tracked, since a release fetched at
+  run time could change while the hash stays the same.
+- Known limit: Yarn also reads rc files, and Corepack `package.json` files and a `.corepack.env`, above the checkout
+  (the home folder, `/etc`, the runner's work folder), which cigen can't see, and untracked ones a step writes under
+  `path` before Yarn runs. A hosted runner's fresh checkout has none; on a self-hosted runner, make sure no such file
+  names a Yarn release.
 - npm is the one bundled with the Node installed: a version in `"packageManager": "npm@<version>"` picks npm but isn't
   installed.
 - On GitHub, a loose version (`22`, `22.11`, `lts/*`, `lts/jod`, `node`, an `engines.node` range) is hashed as the
@@ -66,7 +102,10 @@ The install is `npm ci`, `pnpm install --frozen-lockfile`, `yarn install --immut
 **GitHub Actions**:
 
 1. pnpm: `pnpm/action-setup`, which installs the version `packageManager` names (with `package_json_file` when `path`
-   isn't `.`). Yarn: a step that installs the pinned Corepack (below) and enables it.
+   isn't `.`). Yarn: a step that installs the pinned Corepack (below) and enables it. For Yarn 1 pinned in
+   `.tool-versions`, the step also runs `corepack install --global yarn@<version>`, which makes that release the Yarn
+   Corepack runs in a project without `packageManager`, and sets `COREPACK_ENABLE_AUTO_PIN=0`, so Corepack doesn't
+   write `packageManager` into `package.json`.
 2. `actions/setup-node`, with `node-version-file` or `node-version` (neither for `preinstalled`), and
    `package-manager-cache: false`: setup-node's own cache saves on every ref, and has no input to stop it.
 3. With the cache, a step that asks the package manager where its cache is, as setup-node does (`npm config get cache`,
@@ -94,7 +133,8 @@ other image needs `version: preinstalled`. Then:
 
 1. pnpm and Yarn: a step that installs the pinned Corepack in `~/.corepack`, enables it in `~/.corepack/bin` and puts
    that on `PATH`. For pnpm it also sets the store to `~/.pnpm-store` (`npm_config_store_dir`, and
-   `pnpm_config_store_dir` for pnpm 11).
+   `pnpm_config_store_dir` for pnpm 11). For Yarn 1 pinned in `.tool-versions`, it installs that release with
+   `corepack install --global` and sets `COREPACK_ENABLE_AUTO_PIN=0`, as on GitHub.
 2. With `install` and `cache`, `restore_cache` keyed by the architecture, the package manager and the lockfile, with a
    fallback to the newest cache for the same package manager.
 3. The install.
@@ -108,17 +148,18 @@ releases (such as Node 22.11's) can't verify the signatures of current pnpm and 
 ## Inputs
 
 npm, pnpm and Yarn walk up from the package for their config and workspace files, so the module adds these files in
-`path` and in every folder above it, up to the project root, to the hash of every job that uses it: `package.json`,
-the lockfiles (`package-lock.json`, `npm-shrinkwrap.json`, `pnpm-lock.yaml`, `yarn.lock`), `pnpm-workspace.yaml`,
-`.npmrc`, `.yarnrc`, `.yarnrc.yml`, the pnpmfile (`.pnpmfile.cjs`, `.pnpmfile.mjs`), `.yarn/cache/**`,
-`.yarn/patches/**`, `.yarn/plugins/**`, `.yarn/releases/**`, `patches/**`, `.nvmrc` and `.node-version`. It also adds
-every tracked `package.json`, `.npmrc`, `.yarnrc`, `.yarnrc.yml` and `patches/**` under `path` (a step can run the
-package manager inside a nested package), the version file it found (`engines.node` lives in `package.json`, already
-among them), and the files the config names at paths of its own: a pnpmfile that `pnpmfile` names in
-`pnpm-workspace.yaml` or `.npmrc`, and Yarn's `yarnPath`, `plugins` paths, `cacheFolder` and `patchFolder` in
-`.yarnrc.yml` (in those folders and in every tracked `.yarnrc.yml` under `path`), each relative to the config's folder.
-One of those outside the project is an error. Its parameters and the steps it adds go into the hash too, so a job reruns
-when either changes.
+`path` and in every folder above it, up to the project root, to the hash of every job that uses it: `package.json`, the
+lockfiles (`package-lock.json`, `npm-shrinkwrap.json`, `pnpm-lock.yaml`, `yarn.lock`), `pnpm-workspace.yaml`, `.npmrc`,
+`.yarnrc`, `.yarnrc.yml`, the pnpmfile (`.pnpmfile.cjs`, `.pnpmfile.mjs`), `.yarn/cache/**`, `.yarn/patches/**`,
+`.yarn/plugins/**`, `.yarn/releases/**`, `patches/**`, `.nvmrc` and `.node-version`. It also adds every tracked
+`package.json`, `.npmrc`, `.yarnrc`, `.yarnrc.yml` and `patches/**` under `path` (a step can run the package manager
+inside a nested package), the version files it found (`engines.node` lives in `package.json`, already among them), the
+`.tool-versions` that pins Yarn 1 when `packageManager` doesn't, and the files the config names at paths of its own: a
+pnpmfile that `pnpmfile` names in `pnpm-workspace.yaml` or `.npmrc`, and Yarn's `yarnPath`, `plugins` paths,
+`cacheFolder` and `patchFolder` in `.yarnrc.yml` (in those folders and in every tracked `.yarnrc.yml` under `path`), and
+Yarn 1's `yarn-path` in `.yarnrc` (the same way, for Yarn only), each relative to the config's folder. One of those
+outside the project is an error. Its parameters and the steps it adds go into the hash too, so a job reruns when either
+changes.
 
 It also adds the files the manifests point the install at, wherever they are in the project. Each path is relative to
 the folder of the file that names it.

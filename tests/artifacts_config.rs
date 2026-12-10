@@ -215,7 +215,7 @@ fn an_upload_named_like_cigens_outputs_is_refused() {
     says(
         &errors[0],
         "message",
-        "uploads an artifact named `cigen-passes-1`, a name cigen keeps for the passes a merge group's gate hands the default branch",
+        "uploads an artifact named `cigen-passes-1`, a name cigen reserves for the passes a merge group's gate hands the default branch",
     );
     says(
         &errors[0],
