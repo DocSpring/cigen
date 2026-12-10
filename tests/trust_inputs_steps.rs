@@ -262,4 +262,19 @@ fn trust_inputs_goes_only_on_a_run_or_uses_step_with_a_reason() {
     assert!(
         errors(&config("", "", &[misspelt.to_string()])).contains("did you mean `trust_inputs`")
     );
+    // A stand-in's steps are never read, so a trust there is an error, as is a misspelt one.
+    for (key, says) in [
+        ("trust_inputs", "`when_skipped:` has `trust_inputs`"),
+        ("trust_input", "did you mean `trust_inputs`"),
+    ] {
+        let stand_in = format!(
+            "        when_skipped:\n          steps:\n            - run: echo skipped\n              {key}: fine\n"
+        );
+        let text = errors(&config("", &stand_in, &[step("make")]));
+        assert!(text.contains(says), "{key}: {text}");
+        assert!(
+            text.contains(r#""when_skipped","steps","0"]"#),
+            "{key}: {text}"
+        );
+    }
 }

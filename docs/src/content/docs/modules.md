@@ -212,10 +212,19 @@ architecture, the toolchain and `Cargo.lock`. Its full reference is
 ## The `node` module
 
 Installs Node and the package manager your project pins (npm, pnpm or Yarn), runs a frozen install, and caches the
-package manager's downloads. Node's version comes from `.nvmrc` or `.node-version`, else `engines.node` in
-`package.json`, and pnpm's or Yarn's from `packageManager` in `package.json`. A project may keep both version files
-when they name the same Node (from 0.3.0); both are hashed, and two that disagree are an error naming the
-file to change:
+package manager's downloads. Node's version comes from `.nvmrc`, `.node-version` or a `nodejs` line in `.tool-versions`
+(unreleased, on main), else `engines.node` in `package.json`, and pnpm's or Yarn's from `packageManager` in
+`package.json`. Version files may sit side by side when they name the same Node (from 0.3.0); all are hashed, and two
+that disagree are an error naming the files. A `version:` parameter beside them must name the same version, a leading
+`v` aside (unreleased, on main). The previous release refuses any version file beside `version:`. A Yarn 1 project
+without `packageManager` (a `# yarn lockfile v1` header in `yarn.lock`) may pin Yarn with an exact `yarn 1.x.y` line in
+`.tool-versions` instead (unreleased, on main): the module installs that release through Corepack and runs
+`yarn install --frozen-lockfile`. It refuses what would make Corepack run another release: a `packageManager` in a
+`package.json` above the package, a `devEngines.packageManager` that doesn't name the pinned release exactly, or a
+`.corepack.env`. For a Yarn project, a `yarn-path` in `.yarnrc` or `yarnPath` in `.yarnrc.yml` must be set in a tracked
+file and name a tracked file in the project, links followed, which is hashed. Files above the checkout, which only a
+self-hosted runner has, aren't seen. With no pin, it refuses, since the runner's own Yarn could change without the hash
+moving:
 
 ```json title="package.json"
 {
@@ -540,7 +549,7 @@ workflows:
 
 | Parameter     | Default                                                                                               | Meaning                                                                                                                                                                                          |
 | ------------- | ----------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `version`     | what `.ruby-version` or `.tool-versions` in `path` or the nearest folder above it says, else an error | a Ruby version (`3.4.1`, `3.4`, `jruby-9.4`), or `preinstalled` for the Ruby the image or runner already has                                                                                     |
+| `version`     | what `.ruby-version` or `.tool-versions` in `path` or the nearest folder above it says, else an error | a Ruby version (`3.4.1`, `3.4`, `jruby-9.4`), or `preinstalled` for the Ruby the image or runner already has; version files beside it must name the same version                                 |
 | `install`     | `true`                                                                                                | run `bundle install` with the lockfile frozen                                                                                                                                                    |
 | `cache`       | `true`                                                                                                | cache the installed gems                                                                                                                                                                         |
 | `without`     | `[]`                                                                                                  | Bundler groups to leave out (`BUNDLE_WITHOUT`), such as `[development]`                                                                                                                          |
@@ -548,6 +557,12 @@ workflows:
 | `only`        | `[]`                                                                                                  | install only these Bundler groups (`BUNDLE_ONLY`), such as `[default, test]`; not with `with` or `without`                                                                                       |
 | `path`        | `.`                                                                                                   | the directory holding the `Gemfile`                                                                                                                                                              |
 | `save_branch` | the repository's default branch on GitHub, `main` on CircleCI                                         | on GitHub, the only branch that saves the gem cache, which other branches restore; on CircleCI, the only branch whose saved gems other branches restore. `"*"`: every branch saves (GitHub only) |
+
+Ruby's version comes from `.ruby-version` or a `ruby` line in `.tool-versions` beside the `Gemfile`, else in the nearest
+folder above it. A project may hold both files when they name the same Ruby (unreleased, on main), as rbenv reads one
+and asdf or mise the other; both are hashed, and two that disagree are an error naming both. `version:` may sit beside
+them when they all name the same version, a `ruby-` prefix aside; every file is hashed, and a mismatch is an error
+naming each value.
 
 The gems go to `vendor/bundle`, cached under a key that names the Ruby that runs, the OS release, the Bundler groups and
 the lockfile, so gems built for one Ruby never load in another, and gems installed for one set of groups never restore

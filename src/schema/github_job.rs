@@ -114,6 +114,7 @@ const CIGEN_JOB_KEYS: &[&str] = &[
     "strict_inputs",
     "toolchains",
     "trust_inputs",
+    "when_skipped",
 ];
 
 /// Each key in a steps job's `github:` block GitHub doesn't allow on a job (#536). cigen passes

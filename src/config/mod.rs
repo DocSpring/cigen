@@ -24,6 +24,7 @@ pub mod templates;
 pub mod triggers;
 mod trust_inputs;
 pub mod unmatched_inputs;
+mod when_skipped;
 mod workflow_runner;
 
 pub use code::ErrorCode;

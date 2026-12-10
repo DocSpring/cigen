@@ -1,0 +1,20 @@
+$schema: https://raw.githubusercontent.com/DocSpring/cigen/main/schemas/v1/cigen.schema.json
+
+# Passes in an HTTP pass store, so the lint test covers its plan, record and gate steps.
+provider: github
+pass_store:
+  url: https://store.example.com/cigen
+  generation: 2
+workflows:
+  ci:
+    skip: planner
+    jobs:
+      build:
+        inputs: ["src/**"]
+        steps:
+          - run: cargo build
+      test:
+        needs: [build]
+        inputs: ["src/**", "tests/**"]
+        steps:
+          - run: cargo test

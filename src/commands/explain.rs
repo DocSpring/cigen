@@ -50,17 +50,20 @@ pub fn explain_command(args: ExplainArgs) -> Result<()> {
     )?;
     let missing = lockfile_notes(&args.base_dir, args.config.as_deref(), &args.job)?;
     let forced_by = super::hash::forced_by(&args.base_dir, args.config.as_deref(), &args.job)?;
+    let stand_in = super::hash::stand_in(&args.base_dir, args.config.as_deref(), &args.job)?;
     match args.format {
         OutputFormat::Json => print_json(&Explained {
             job: &explained,
             lockfile_notes: missing.iter().map(MissingLockfile::note).collect(),
             forced_by: &forced_by,
+            stand_in: stand_in.as_deref(),
         }),
         OutputFormat::Text => {
             print!(
-                "{}{}",
+                "{}{}{}",
                 render(&explained, &missing),
-                forced_note(&explained.job, &forced_by)
+                forced_note(&explained.job, &forced_by),
+                super::hash::stand_in_note(&args.job, stand_in.as_deref())
             );
             Ok(())
         }
@@ -79,6 +82,9 @@ struct Explained<'a> {
     /// every commit (`cigen::planning::forced_needs`)
     #[serde(skip_serializing_if = "<[String]>::is_empty")]
     forced_by: &'a [String],
+    /// The job whose `when_skipped` steps run in this one's place when it skips
+    #[serde(skip_serializing_if = "Option::is_none")]
+    stand_in: Option<&'a str>,
 }
 
 fn render(job: &JobHash, missing: &[MissingLockfile]) -> String {

@@ -13,9 +13,47 @@
 
 use super::Parser;
 use super::lex::Word;
+use super::writers::Made;
 
 pub(super) mod across;
 pub(super) mod targets;
+
+/// What the steps read so far left for the ones after them: the names of files they wrote,
+/// outside the project or in it (`carried`, #500), and the temporary directories a cache or an
+/// artifact restored into (`restored`).
+#[derive(Default, Clone)]
+pub(in crate::inputs) struct Carried {
+    pub names: Vec<String>,
+    pub restored: Vec<String>,
+    /// An earlier step wrote a file cigen can't name (`curl -o "$OUT"`): every later step reads
+    /// as one after a write it can't follow, as within one step (#500).
+    pub unnamed: bool,
+    /// An earlier step may have installed git hooks (`pre-commit install`, `npm ci` running
+    /// husky): a later git command that runs hooks runs what cigen didn't see (#533).
+    pub hooks: bool,
+    /// The globs a `compgen -G` in the step lists, top-level or in a substitution: the step
+    /// walk takes them as the step's inputs (`steps::text`).
+    pub listed: Vec<String>,
+    /// The line of the first write cigen couldn't name (`unnamed`), as the error for a later
+    /// step refused after it quotes it (#595).
+    pub unnamed_line: Option<String>,
+    /// The targets the step writes that climb above its directory (`cp a ../build/app`), each
+    /// with the index of the move of the command that writes it: the step walk refuses the step
+    /// when one leaves the project from a directory that command may run in (#551).
+    pub climbs: Vec<(usize, String)>,
+    /// Where each symbolic link the step makes with `ln -s` leads, as its directory joined to
+    /// its text (`a/b/up/../outdir`): the step walk refuses a `..` in one after a link, which
+    /// leads back from the link's target, not from its name (#551 review).
+    pub links: Vec<String>,
+    /// The links the step makes, named or copied, as written: links for the rest of the job.
+    pub made: Vec<Made>,
+    /// Every link the job made so far, as a lowercased project path: a path through one is refused.
+    pub made_links: std::collections::BTreeSet<String>,
+    /// A file an earlier step named mentions `$GITHUB_PATH`, `$GITHUB_ENV` or `$BASH_ENV`: a
+    /// script it ran may have changed later steps' `PATH` or environment where cigen can't read
+    /// it, so every later step reads as after an unseen write (#523).
+    pub env_file: bool,
+}
 
 impl Parser<'_> {
     /// Notes the file `word` names (`path`, when cigen can name it) if it's outside the project

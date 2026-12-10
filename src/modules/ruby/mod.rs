@@ -25,7 +25,7 @@ pub const SPEC: ModuleSpec = ModuleSpec {
         Parameter {
             name: "version",
             default: "what `.ruby-version` or `.tool-versions` in `path` or the nearest folder above it says, else an error",
-            meaning: "a Ruby version (`3.4.1`, `3.4`, `jruby-9.4`), or `preinstalled` for the Ruby the image or runner already has",
+            meaning: "a Ruby version (`3.4.1`, `3.4`, `jruby-9.4`), or `preinstalled` for the Ruby the image or runner already has; version files beside it must name the same version",
         },
         Parameter {
             name: "install",

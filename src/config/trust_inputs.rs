@@ -22,11 +22,19 @@ pub fn check(config: &CigenConfig) -> Vec<ConfigError> {
     for (id, job) in &config.jobs {
         let workflow = job.workflow.as_deref().unwrap_or_default();
         errors.extend(job_error(job, &["workflows", workflow, "jobs", id, KEY]));
-        for (index, step) in job.steps.iter().enumerate() {
-            let index = index.to_string();
-            let at = ["workflows", workflow, "jobs", id, "steps", &index];
-            let owner = format!("job `{id}`");
-            errors.extend(step_error(config, step, &owner, &index, &at));
+        for (list, steps) in super::when_skipped::step_lists(job) {
+            for (index, step) in steps.iter().enumerate() {
+                let index = index.to_string();
+                let mut at = vec!["workflows", workflow, "jobs", id];
+                at.extend(list);
+                at.push(&index);
+                let owner = format!("job `{id}`");
+                let error = step_error(config, step, &owner, &index, &at);
+                // A stand-in's steps are never read for inputs, so there's nothing to trust.
+                let stand_in = (list.first() == Some(&"when_skipped") && trusts(step))
+                    .then(|| stand_in_error(&index, &owner, &at));
+                errors.extend(error.or(stand_in));
+            }
         }
     }
     for (name, command) in &config.commands {
@@ -38,6 +46,28 @@ pub fn check(config: &CigenConfig) -> Vec<ConfigError> {
         }
     }
     errors
+}
+
+/// Whether `step` holds `trust_inputs` beside its `run:` or `uses:`.
+fn trusts(step: &Step) -> bool {
+    match step {
+        Step::Run(run) => run.trust_inputs.is_some(),
+        Step::Uses(uses) => uses.trust_inputs.is_some(),
+        _ => false,
+    }
+}
+
+/// The error for a `trust_inputs` on step `index` of `owner`'s `when_skipped:`.
+fn stand_in_error(index: &str, owner: &str, at: &[&str]) -> ConfigError {
+    ConfigError::new(
+        ErrorCode::InvalidValue,
+        format!(
+            "step {index} of {owner}'s `when_skipped:` has `trust_inputs`, but cigen never reads a \
+             stand-in's steps for what the job depends on"
+        ),
+    )
+    .at(at)
+    .suggest("Remove `trust_inputs` from the `when_skipped:` step.")
 }
 
 /// The keys of a job a `trust_inputs:` may name: a variable an `env:` sets, and the

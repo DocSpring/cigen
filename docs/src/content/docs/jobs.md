@@ -54,6 +54,7 @@ workflows:
 | `always_run`      | `true` runs the job on every push, even when nothing it hashes changed. See below.                                                                                                                                                   |
 | `strict_inputs`   | `false` sets aside the steps cigen can't read all of, with a warning. Default: the workflow's, else the project's, else `true`. See [inputs](/docs/inputs/#strict_inputs) (unreleased, on main).                                     |
 | `trust_inputs`    | A mapping from a key of the job cigen refuses (`env.HOME`, `defaults.run.working-directory`, `defaults.run.shell`) to why it's covered by the job's inputs. See [inputs](/docs/inputs/#trust_inputs-on-a-job) (unreleased, on main). |
+| `when_skipped`    | GitHub only: steps that run in the job's place when it skips (unreleased, on main). See below.                                                                                                                                       |
 | `run_if_flag`     | CircleCI only: run the job only when the commit sets one of these [flags](/docs/configuration/#commit-flags).                                                                                                                        |
 | `skip`            | `in_job` takes the job out of its workflow's [planner](/docs/skipping/#the-planner). From 0.2.1.                                                                                                                                     |
 | `runner_platform` | GitHub only: the platform of a `runs-on` cigen can't resolve. See [`image`](#image).                                                                                                                                                 |
@@ -405,6 +406,61 @@ because `smoke` does. If the job takes nothing from a job it waits for, put that
 `needs`: it then skips when it passed before. The planner leaves an `always_run` job out of the plan (`cigen plan`
 gives the reason "it sets `always_run`"), and on CircleCI the setup job never looks it up, so the continued config
 always keeps it.
+
+## `when_skipped`
+
+GitHub Actions only (unreleased, on main). `when_skipped:` gives a job steps that run in its place when it skips. Some
+outside services expect a report from a job on every commit, such as a coverage service or a deployment tracker: when
+cigen skips the job because it passed at the same hash, the report never comes, and the service waits for it or marks
+the commit incomplete. The stand-in sends it.
+
+```yaml
+# cigen.yml
+provider: github
+workflows:
+  ci:
+    skip: planner
+    jobs:
+      test:
+        inputs: ['src/**', 'tests/**']
+        steps:
+          - run: ./test.sh --coverage
+          - run: ./upload-coverage.sh
+        when_skipped:
+          checkout: true
+          steps:
+            - run: ./upload-coverage.sh --carry-forward
+```
+
+Under the [planner](/docs/skipping/#the-planner), the steps run in a job of their own, `cigen_skipped_test`, which
+waits only for `cigen_plan` and runs exactly when the plan skips `test`, on `main` after a merge queue too. The job's
+own `if` holds for it as well: a job that runs only on a push has a stand-in that runs only on a push. It runs on the
+job's runner and container, with its `env`, `environment`, `permissions`, `defaults`, `timeout-minutes`,
+`continue-on-error` and GitHub's own matrix (`strategy`, so a stand-in that reads `matrix` runs once for each
+instance), but not its services or outputs. With `checkout: true` it checks the repository out first; by default it
+has no checkout, as most stand-ins only post a status. The gate needs it: a stand-in that fails fails the gate, unless
+the job sets `continue-on-error`, which the stand-in takes too, and a stand-in that skipped while the plan skipped its
+job fails the gate unless the job's own `if` was false. It never records a pass and saves nothing, and its steps
+aren't in the job's hash, so changing them doesn't run the job.
+
+Under `skip: in_job`, and for any job the planner leaves to check its own pass (a Windows job, or one whose runner is
+an expression cigen can't resolve; `cigen plan` says why), the steps run in the job itself, after its own steps, only
+when it skipped on a pass.
+
+**The stand-in has the job's secrets.** It runs with the job's environment and secrets on every commit where the job
+skips, pull requests included, so it needs the same care as the job: whatever the job could do with them, its
+stand-in can.
+
+`cigen validate` refuses a stand-in (`invalid_when_skipped`) on a job that never skips (one with no `inputs`, or with
+`always_run`), one with no steps, and one that reads the `needs` context, reads a step of the job's own
+(`steps.<id>` that no stand-in step sets), downloads artifacts (`actions/download-artifact` or `gh run download`) or
+uses a local action, whose steps cigen can't check (the job didn't run, and the stand-in waits for no job but the
+planner). It checks the stand-in's steps, the commands they call, and the job keys the stand-in takes (`env`, `if`,
+`runs-on` and the rest), in any case, so `${{ NEEDS.build.result }}` is refused too. It refuses any stand-in in a
+config that generates for CircleCI, which has no stand-in yet, and holds the stand-in's steps to the same step checks
+as the job's own (no `always_run` on a step, no artifact named as cigen's own). A `trust_inputs` on a stand-in's step
+is an error: cigen never reads those steps for what the job depends on. `cigen explain <job>` names the job that runs
+the stand-in, and the planner's summary names it beside each job the plan skips.
 
 ## Templates
 

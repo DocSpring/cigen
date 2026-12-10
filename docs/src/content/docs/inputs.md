@@ -616,11 +616,14 @@ are covered by the job's inputs, or set `strict_inputs: false` to set it aside w
   text is read from the directory the link is in, as the system reads it: `ln -s ../build/models data/models` links to
   `build/models`, and `ln -sr` reads its text from where it runs. A link the job makes is a link for the rest of the
   job: a path through it (`ln -s ../.. a/up && echo x >> a/up/../../.bashrc`, in that step or a later one) makes
-  cigen refuse the step, since the system follows the link where cigen can't. The exceptions are anything but a dotfile
-  in or under `/tmp` or `$RUNNER_TEMP` (`/tmp/junit.xml`, `cp coverage.xml /tmp/artifacts/`, `tar -C /tmp -x`) and a log
-  or report (the extensions above) directly in the home directory (`~/test.log`). On CircleCI, a `persist_to_workspace`
-  root in the home directory (`mkdir -p ~/ws && echo x > ~/ws/target`) makes cigen refuse the step; a root under `/tmp`
-  (`root: /tmp/ws`) is read. A later step of the job that names such a file, or a copy's or extraction's
+  cigen refuse the step, since the system follows the link where cigen can't. So does a path through a copy, move or
+  hard link of a link (`cp -P`, `cp -a`, `mv`, `rsync -a`, `ln`), the checkout's or the job's, or through a copy of a
+  folder that holds one (unreleased, on main). Links are matched in any case, as a macOS or Windows disk reads them. The
+  exceptions are anything but a dotfile in or under `/tmp` or `$RUNNER_TEMP` (`/tmp/junit.xml`,
+  `cp coverage.xml /tmp/artifacts/`, `tar -C /tmp -x`) and a log or report (the extensions above) directly in the home
+  directory (`~/test.log`). On CircleCI, a `persist_to_workspace` root in the home directory
+  (`mkdir -p ~/ws && echo x > ~/ws/target`) makes cigen refuse the step; a root under `/tmp` (`root: /tmp/ws`) is read.
+  A later step of the job that names such a file, or a copy's or extraction's
   source or directory (written
   alone or in an option, `--target-directory=/tmp/d`), other than to read or print it (`sh /tmp/x.log`,
   `apt-get -c /tmp/x.log`, `echo APT_CONFIG=/tmp/x.log >> "$GITHUB_ENV"`), makes cigen refuse the step. That includes a

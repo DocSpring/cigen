@@ -28,6 +28,7 @@ mod step_parse;
 mod template;
 mod triggers;
 mod vendor_labels;
+mod when_skipped;
 mod workflow;
 
 pub use act::ActConfig;
@@ -55,6 +56,7 @@ pub use step::{
 };
 pub use template::{JobTemplate, Replaced, TemplateOrigin, added_by};
 pub use triggers::{PullRequests, Schedule, Triggers};
+pub use when_skipped::WhenSkipped;
 pub use workflow::{
     SkipMode, StageDefinition, WorkflowCondition, WorkflowConditionKind, WorkflowConfig,
 };
