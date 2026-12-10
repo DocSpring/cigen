@@ -407,6 +407,12 @@ On top of the job's `inputs`, a job's hash covers:
   step's `env:` that sets a variable changing what runs or where it looks (`PATH`, `BASH_ENV`, `CDPATH`, `LD_PRELOAD`
   and the others a step can't set), or a `${{ env.… }}` expression, which pastes a variable's value into the step as
   code. A local action passed the action path in its `with:` or `env:` always runs, since it may run that text as code.
+  In a local composite action's steps, `${{ inputs.X }}` (or `${{ inputs['X'] }}`) takes the value the call gives in
+  `with:`, or else the input's `default:`, when that value is literal, and the files the result names are hashed like
+  any other (`default: sh tools/a.sh` with `run: ${{ inputs.cmd }}`, or `run: sh tools/${{ inputs.name }}.sh`); an
+  action called twice with different inputs is read for each. A `run:` given an input whose value cigen can't know (an
+  expression, such as `with: cmd: ${{ matrix.tool }}`, or an input used inside a larger expression) makes the job always
+  run; elsewhere (an `if:`) such a value doesn't matter.
   A local action hashes only when it's YAML and POSIX shell: every file besides its `action.yml` must be a shell script
   (`.sh`, or no extension and a `sh` or `bash` shebang) or a `Dockerfile`, in UTF-8, with none of those, nor `$0` in any
   form (`${0%/*}`), `BASH_SOURCE`, `BASH_ARGV0`, `caller`, `declare -F`, `/proc/`, `ps`, `__dirname`, `__filename` or
