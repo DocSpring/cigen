@@ -160,8 +160,22 @@ fn volume(spec: &str) -> Option<Mount> {
         Some(rest) => (true, rest),
         None => (false, spec),
     };
-    let source = match rest.split_once(':') {
-        Some((source, _)) => source,
+    // A Windows drive's own colon (`D:\a\r\r:/w`, `C:/:/h`) is part of the source.
+    let drive = !rooted && {
+        let bytes = rest.as_bytes();
+        bytes.first().is_some_and(u8::is_ascii_alphabetic)
+            && bytes.get(1) == Some(&b':')
+            && matches!(bytes.get(2), Some(b'\\' | b'/'))
+    };
+    let split = if drive {
+        rest[2..].find(':').map(|at| (&rest[..at + 2], ()))
+    } else {
+        rest.split_once(':').map(|(source, _)| (source, ()))
+    };
+    let source = match split {
+        Some((source, ())) => source,
+        // A drive path with no target is still a source cigen must place.
+        None if drive => rest,
         // Only a target: an anonymous volume, unless the root is all it names.
         None if rooted => "",
         None => return None,
@@ -172,7 +186,8 @@ fn volume(spec: &str) -> Option<Mount> {
         source.to_string()
     };
     // A name with no `/` that isn't a path or an expansion is a named volume, as Docker reads it.
-    let named = !source.contains(['/', '$', '`', '~', crate::inputs::paths::UNREADABLE])
+    let named = !drive
+        && !source.contains(['/', '$', '`', '~', crate::inputs::paths::UNREADABLE])
         && !source.starts_with('.');
     if named && !source.is_empty() {
         return None;

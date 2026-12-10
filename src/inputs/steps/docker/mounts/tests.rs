@@ -267,3 +267,20 @@ fn a_windows_drive_is_unknown() {
     assert_eq!(place("/tmp/d/x", &github()), Place::Outside);
     assert_eq!(place("/data", &github()), Place::Outside);
 }
+
+/// A Windows drive's colon is part of a `-v` source, so the drive is placed, never read as a
+/// named volume.
+#[test]
+fn a_drive_given_with_v_is_its_source() {
+    assert_eq!(
+        read(r#"docker run -v "D:\a\r\r:/w" img"#),
+        sources(&[r"D:\a\r\r"])
+    );
+    assert_eq!(
+        read("docker run -v D:/a/r/r:/w img"),
+        sources(&["D:/a/r/r"])
+    );
+    assert_eq!(read(r#"docker run -v "C:\:/h" img"#), sources(&[r"C:\"]));
+    // A one-letter named volume with no path after its colon is one still.
+    assert_eq!(read("docker run -v d:data img"), Vec::new());
+}

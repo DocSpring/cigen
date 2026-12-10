@@ -13,6 +13,7 @@ use std::path::{Component, Path};
 
 pub(super) use guard::{lines_joined, may_change_directory, normalize, templates_restored};
 pub(super) use moves::{Move, Shell, cd_moves};
+pub(in crate::inputs) use shell::group_end;
 pub(super) use shell::{SEPARATORS, UNREADABLE, shell_tokens, unquote};
 pub(super) use strict::{
     Carried, Made, UNSECURE_COMMANDS, after_vouched_write, changes_later_steps, climbs_out,

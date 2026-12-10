@@ -4,7 +4,7 @@
 //! one word and no command in it.
 
 use super::super::Walk;
-use crate::inputs::paths::shell_tokens;
+use crate::inputs::paths::{group_end, shell_tokens};
 
 impl Walk<'_> {
     /// `tokens`, then the words of every command substitution in them (nested ones too), each
@@ -34,22 +34,16 @@ fn inner(word: &str) -> Vec<String> {
     let chars: Vec<char> = word.chars().collect();
     let mut found = Vec::new();
     let mut at = 0;
-    let mut quoted = false;
+    // The word's own quotes are gone (`shell_tokens` removed them), so a quote or backslash at
+    // its top level is text: `"it's $(docker run …)"` arrives as `it's $(docker run …)`. Inside a
+    // substitution the text is raw, quotes and all, and read as the shell reads it.
     while at < chars.len() {
         match chars[at] {
-            '\\' => at += 2,
-            '\'' if !quoted => {
-                at = skip_single(&chars, at + 1);
-            }
-            '"' => {
-                quoted = !quoted;
-                at += 1;
-            }
             '$' if chars.get(at + 1) == Some(&'(') => {
-                let end = close_paren(&chars, at + 2);
-                let text: String = chars[at + 2..end.min(chars.len())].iter().collect();
+                let end = group_end(&chars, at + 2, '(', ')').unwrap_or(chars.len() + 1);
+                let text: String = chars[at + 2..(end - 1).min(chars.len())].iter().collect();
                 found.push(strip_subshell(&text));
-                at = end + 1;
+                at = end;
             }
             '`' => {
                 let (text, end) = backticks(&chars, at + 1);
@@ -60,41 +54,6 @@ fn inner(word: &str) -> Vec<String> {
         }
     }
     found
-}
-
-/// Past a single-quoted string that starts at `at`: just after its closing quote.
-fn skip_single(chars: &[char], at: usize) -> usize {
-    (at..chars.len())
-        .find(|&end| chars[end] == '\'')
-        .map_or(chars.len(), |end| end + 1)
-}
-
-/// Where the `)` that closes a `$(` whose text starts at `at` is (the word's end when it's
-/// unclosed), reading quotes, backslashes, nested substitutions and backticks on the way.
-fn close_paren(chars: &[char], mut at: usize) -> usize {
-    let mut depth = 1;
-    let mut quoted = false;
-    while at < chars.len() {
-        match chars[at] {
-            '\\' => at += 1,
-            '\'' if !quoted => at = skip_single(chars, at + 1) - 1,
-            '"' => quoted = !quoted,
-            '`' => at = backticks(chars, at + 1).1,
-            '$' if chars.get(at + 1) == Some(&'(') => {
-                at = close_paren(chars, at + 2);
-            }
-            '(' if !quoted => depth += 1,
-            ')' if !quoted => {
-                depth -= 1;
-                if depth == 0 {
-                    return at;
-                }
-            }
-            _ => {}
-        }
-        at += 1;
-    }
-    chars.len()
 }
 
 /// The commands of a backtick substitution whose text starts at `at`, with its escapes undone
@@ -143,8 +102,17 @@ mod tests {
         );
         assert_eq!(inner(r#"$(echo ")" \) x)"#), [r#"echo ")" \) x"#]);
         assert_eq!(inner("$(echo '(' ; y)"), ["echo '(' ; y"]);
-        // A `$(` in single quotes is text.
-        assert_eq!(inner("'$(x)'"), Vec::<String>::new());
+        // An apostrophe in the word's text (its double quotes gone) doesn't hide what follows.
+        assert_eq!(inner("it's $(docker run x)"), ["docker run x"]);
+        // A comment's `)` and quote are text; a `${ }` holds its own `)`.
+        assert_eq!(
+            inner("$(echo hi # it's )\ndocker run x)"),
+            ["echo hi # it's )\ndocker run x"]
+        );
+        assert_eq!(
+            inner("$(echo ${Y:-)} ; docker run x)"),
+            ["echo ${Y:-)} ; docker run x"]
+        );
     }
 
     #[test]

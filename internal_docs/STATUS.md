@@ -1917,6 +1917,9 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
   reader); an image-only run, a mount outside the project, a named or anonymous volume, a tmpfs and a `-v` after the
   image leave it; a variable source, `--volumes-from`, a climb out of the project, and a folder that may hold the
   checkout (`/`, `~`, `$HOME/work`, `/home/runner/work/…`, on CircleCI `~`) make it unhashable.
+- `tests/docker_run_mounts_escapes.rs`: a `..` from outside the project, a folder holding CircleCI's working
+  directory, a Windows drive (`-v "D:\a\r\r:/w"`), a quote, apostrophe or `${ }` around or inside `$( )`, nested
+  backticks and a committed link out of the project each make the job run.
 - `tests/working_directory_inputs.rs`: editing a script a step runs from its `working-directory` (with `..` too, and
   written from `${{ github.workspace }}` or `$GITHUB_WORKSPACE`), a job's, workflow's or the top-level
   `defaults.run.working-directory`, or after a `cd` (several in a row, on one line or several, with a flag) makes the

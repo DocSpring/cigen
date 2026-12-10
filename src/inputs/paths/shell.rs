@@ -222,11 +222,26 @@ fn backtick_end(chars: &[char], mut at: usize) -> Option<usize> {
 /// Just past the `close` that ends a group whose text starts at `at` (after `$(` or `${`),
 /// reading quotes, backslashes and the substitutions inside it as the shell does, so a `)` in
 /// quotes (`$(echo ')')`) doesn't end it.
-fn group_end(chars: &[char], mut at: usize, open: char, close: char) -> Option<usize> {
+pub(in crate::inputs) fn group_end(
+    chars: &[char],
+    mut at: usize,
+    open: char,
+    close: char,
+) -> Option<usize> {
     let mut depth = 1;
     let mut quoted = false;
+    let start = at;
     while at < chars.len() {
         let c = chars[at];
+        // In a command (not `${ }`, where `#` is an operator), a `#` that starts a word starts a
+        // comment, to the end of the line: a `)` or quote in it is text.
+        let word_start = at == start
+            || chars[at - 1].is_whitespace()
+            || matches!(chars[at - 1], ';' | '(' | '&' | '|');
+        if c == '#' && open == '(' && !quoted && word_start {
+            at = (at..chars.len()).find(|&end| chars[end] == '\n')?;
+            continue;
+        }
         match c {
             '\\' => {
                 at += 2;
