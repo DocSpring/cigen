@@ -74,8 +74,8 @@ fn names_that_expand_to_a_needed_upload_leave_the_job_skipping() {
     assert_eq!(warning(&included, "", "build-mac", EXTRACT), None);
     let by_sha = uploader("build", "", UPLOAD, "app-${{ github.sha }}", "");
     assert_eq!(warning(&by_sha, "", "app-${{github.sha}}", EXTRACT), None);
-    // Another job's upload of the same name can't replace it: a second v4 upload fails.
-    let other = uploader("other", "", UPLOAD, "assets", "");
+    // Another job's upload of a name the download can't take leaves it trusted.
+    let other = uploader("other", "", UPLOAD, "assets-docs", "");
     let jobs = format!("{}{other}", uploader("build", "", UPLOAD, "assets", ""));
     assert_eq!(warning(&jobs, "", "assets", EXTRACT), None);
 }
@@ -172,6 +172,54 @@ fn names_that_may_be_another_jobs_artifact_are_unnamed() {
                 uploader("other", "", UPLOAD, "assets", "")
             ),
             String::new(),
+            "assets",
+        ),
+        // The needed job may upload nothing (skipped, or its upload skipped by an `if:`) while
+        // `other` uploads the name with no conflict.
+        (
+            "a plain v4 upload of the name in another job",
+            format!("{assets}{}", uploader("other", "", UPLOAD, "assets", "")),
+            String::new(),
+            "assets",
+        ),
+        (
+            "another job's upload of the name in another case",
+            format!("{assets}{}", uploader("other", "", UPLOAD, "Assets", "")),
+            String::new(),
+            "assets",
+        ),
+        (
+            "a capitalised download another job uploads in lower case",
+            format!(
+                "{}{}",
+                uploader("build", "", UPLOAD, "Assets", ""),
+                uploader("other", "", UPLOAD, "assets", "")
+            ),
+            String::new(),
+            "Assets",
+        ),
+        // GitHub's `==` ignores case: `exclude: mac` drops `Mac`, so build-Mac is `other`'s.
+        (
+            "an exclude in another case",
+            format!(
+                "{}{}",
+                uploader(
+                    "build",
+                    &exclude.replace("[linux, mac]", "[linux, Mac]"),
+                    UPLOAD,
+                    "build-${{ matrix.os }}",
+                    ""
+                ),
+                uploader("other", "", UPLOAD, "build-Mac", "")
+            ),
+            String::new(),
+            "build-Mac",
+        ),
+        // A downloader that runs whatever its needs did, with `build` failed or skipped.
+        (
+            "an `if: always()` downloader",
+            format!("{assets}{}", uploader("other", "", UPLOAD, "assets", "")),
+            "        github:\n          if: always()\n".to_string(),
             "assets",
         ),
         (

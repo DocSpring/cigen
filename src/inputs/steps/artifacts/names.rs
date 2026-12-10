@@ -83,7 +83,7 @@ fn expand(matrix: &Mapping) -> Option<Vec<Combination>> {
         for combination in &mut combinations[..originals] {
             let keeps = (entry.iter())
                 .filter(|(key, _)| original.contains(key))
-                .all(|(key, value)| combination.get(key) == Some(value));
+                .all(|(key, value)| combination.get(key).is_some_and(|own| loose(own, value)));
             if keeps {
                 combination.extend(entry.clone());
                 fits = true;
@@ -120,7 +120,19 @@ fn entries(matrix: &Mapping, list: &str) -> Option<Vec<Combination>> {
 
 /// Whether `combination` holds every value of `entry`.
 fn matches(combination: &Combination, entry: &Combination) -> bool {
-    (entry.iter()).all(|(key, value)| combination.get(key) == Some(value))
+    (entry.iter()).all(|(key, value)| combination.get(key).is_some_and(|own| loose(own, value)))
+}
+
+/// GitHub's `==` on matrix values (#579 review): strings compare without case, and a string and
+/// a number or a boolean as numbers (`true` is 1). cigen holds every value as text, so `1` and
+/// `'1.0'` count as equal too.
+fn loose(a: &str, b: &str) -> bool {
+    let number = |text: &str| match text.trim() {
+        "true" => Some(1.0),
+        "false" => Some(0.0),
+        text => text.parse::<f64>().ok(),
+    };
+    a.to_lowercase() == b.to_lowercase() || number(a).is_some_and(|a| number(b) == Some(a))
 }
 
 /// The literal names `name` takes in `combinations` (`None`: they aren't known), each run-wide

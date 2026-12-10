@@ -20,8 +20,8 @@ pub struct Uploads {
     /// Per literal name a needed job uploads, the archives it holds by file name: only for an
     /// upload of one archive path with no glob or expression.
     names: BTreeMap<String, BTreeSet<String>>,
-    /// Names a job outside the needed ones uploads where it may replace an artifact: with
-    /// `overwrite`, or an `upload-artifact` before v4, which adds to one of the same name.
+    /// Names a job outside the needed ones uploads, lowercased: any of them may supply a
+    /// download of the name, whatever its version or `overwrite`.
     clobbered: BTreeSet<String>,
     /// Such an upload's name couldn't be expanded: it may be any.
     wild: bool,
@@ -54,11 +54,6 @@ pub fn needed_uploads(config: &CigenConfig, job_id: &str) -> Uploads {
             continue;
         }
         let combinations = names::combinations(job);
-        // A job that succeeds whatever its steps do may have failed to upload (a name another
-        // job took first answers 409).
-        let job_tolerates = (job.github.as_ref())
-            .and_then(|block| block.get("continue-on-error"))
-            .is_some_and(|value| *value != serde_yaml::Value::Bool(false));
         let mut steps = Vec::new();
         upload_steps(config, &job.steps, 0, &mut steps);
         for step in &steps {
@@ -67,23 +62,19 @@ pub fn needed_uploads(config: &CigenConfig, job_id: &str) -> Uploads {
             // upload-artifact's default name.
             let name = input("name").and_then(Value::as_str).unwrap_or("artifact");
             let expanded = names::expanded(name, combinations.as_deref());
-            // A needed job's upload counts only when it runs and its failure fails the job: no
-            // `if:`, which may skip it, and no `continue-on-error`, which hides a 409.
-            // A step's keys serialize as null when it has none.
-            let sure = !job_tolerates
-                && step.get("if").is_none_or(Value::is_null)
-                && step
-                    .get("continue-on-error")
-                    .is_none_or(|value| matches!(value, Value::Null | Value::Bool(false)));
             if mine {
-                if sure {
-                    uploads.add(expanded, input("path").and_then(Value::as_str));
+                uploads.add(expanded, input("path").and_then(Value::as_str));
+                continue;
+            }
+            // A needed job's upload is never certain (an `if:` skips it, a skipped job uploads
+            // nothing, `continue-on-error` hides a failure): any other job's upload of the name,
+            // whatever its version or `overwrite`, may be the one the download takes. Artifact
+            // names compare without case.
+            match expanded {
+                Some(expanded) => {
+                    (uploads.clobbered).extend(expanded.iter().map(|name| name.to_lowercase()))
                 }
-            } else if may_replace(step) {
-                match expanded {
-                    Some(expanded) => uploads.clobbered.extend(expanded),
-                    None => uploads.wild = true,
-                }
+                None => uploads.wild = true,
             }
         }
     }
@@ -105,13 +96,14 @@ impl Uploads {
     }
 
     /// The literal names a download of `name` takes in each combination of the downloading
-    /// job's matrix, if every one is a name a needed job surely uploads and no other job may
-    /// replace.
+    /// job's matrix, if every one is a name a needed job uploads and no other job does: then
+    /// only a needed job can supply it, and when none did the download fails.
     pub fn uploaded(&self, name: &str) -> Option<Vec<String>> {
         let expanded = names::expanded(name, self.own.as_deref())?;
         let trusted = !self.wild
-            && (expanded.iter())
-                .all(|name| self.names.contains_key(name) && !self.clobbered.contains(name));
+            && (expanded.iter()).all(|name| {
+                self.names.contains_key(name) && !self.clobbered.contains(&name.to_lowercase())
+            });
         trusted.then_some(expanded)
     }
 
@@ -119,25 +111,6 @@ impl Uploads {
     pub fn archives(&self, name: &str) -> impl Iterator<Item = &String> {
         self.names.get(name).into_iter().flatten()
     }
-}
-
-/// Whether an `actions/upload-artifact` step may replace an artifact of the same name, or add
-/// to it: `overwrite` set to anything but false, or a version before v4 (or one cigen can't
-/// read, a commit or a branch).
-fn may_replace(step: &Map<String, Value>) -> bool {
-    let overwrite =
-        (step.get("with").and_then(|with| with.get("overwrite"))).is_some_and(|value| {
-            !matches!(value, Value::Bool(false)) && value.as_str() != Some("false")
-        });
-    let uses = step.get("uses").and_then(Value::as_str).unwrap_or_default();
-    let version = uses
-        .split_once('@')
-        .map_or("", |(_, version)| version.trim());
-    let major = version
-        .strip_prefix('v')
-        .and_then(|rest| rest.split('.').next())
-        .and_then(|major| major.parse::<u32>().ok());
-    overwrite || major.is_none_or(|major| major < 4)
 }
 
 /// The `actions/upload-artifact` steps in `steps`, and in the commands they use (`- upload_bin`,

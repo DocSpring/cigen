@@ -17,5 +17,5 @@
   hash is in this one's. Artifact names are compared as the literal names they become: `${{ matrix.os }}` put in from
   each combination GitHub runs the job with (`include` and `exclude` as GitHub reads them), and any other expression but
   `github.sha` and the run's numbers makes the download a write cigen can't list. So does a job outside the needed ones
-  that may replace the artifact (`overwrite: true`, `upload-artifact` before v4), another command naming the archive
-  before it's extracted, and a needed upload that may not have run or failed unseen (an `if:`, or `continue-on-error`).
+  that uploads a name the download may take (in any case, any version), since a needed job may upload nothing, and
+  another command naming the archive before it's extracted.

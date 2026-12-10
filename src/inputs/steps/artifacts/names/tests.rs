@@ -69,3 +69,23 @@ fn a_name_expands_only_from_known_combinations() {
     assert_eq!(known("build-${{ inputs.os }}"), None);
     assert_eq!(expanded("build-${{ matrix.os }}", None), None);
 }
+
+/// GitHub's `==`: strings without case, a string and a number or boolean as numbers.
+#[test]
+fn matrix_values_compare_as_github_compares_them() {
+    let matrix = "os: [linux, Mac]\nexclude:\n  - os: mac\n";
+    assert_eq!(
+        names(matrix, "b-${{ matrix.os }}"),
+        Some(vec!["b-linux".to_string()])
+    );
+    let matrix = "v: [1, 2]\nexclude:\n  - v: '1.0'\n";
+    assert_eq!(
+        names(matrix, "b-${{ matrix.v }}"),
+        Some(vec!["b-2".to_string()])
+    );
+    let matrix = "on: [true, false]\nexclude:\n  - on: 1\n";
+    assert_eq!(
+        names(matrix, "b-${{ matrix.on }}"),
+        Some(vec!["b-false".to_string()])
+    );
+}
