@@ -307,7 +307,9 @@ fn matrices_the_planner_cant_vouch_for_are_left_out() {
         .generate();
         let workflow = std::fs::read_to_string(repo.path().join(support::skip::WORKFLOW)).unwrap();
         assert!(
-            !workflow.contains("plan_tests:") && workflow.contains("--always 'tests="),
+            !workflow.contains("plan_tests:")
+                && (workflow.contains("--always 'tests=")
+                    || workflow.contains("--always \"tests=")),
             "a matrix with {what} was planned:\n{workflow}"
         );
         assert!(

@@ -62,8 +62,8 @@ pub(super) fn render(planning: &Planning, context: &Context) -> Result<Mapping> 
         }
     }
     // The Node releases each planned job with modules hashed, which it installs, and the
-    // manifests its Rust channels and the commits its action refs resolved to, which it hashes
-    // without fetching.
+    // manifests its Rust channels and the commits its action refs resolved to, and what its
+    // command inputs printed, which it hashes without fetching or running them.
     for (name, job) in &planning.planned {
         let mut names = Vec::new();
         if !job.modules_digest.is_empty() {
@@ -74,6 +74,9 @@ pub(super) fn render(planning: &Planning, context: &Context) -> Result<Mapping> 
         }
         if planning.resolves_action_refs(job) {
             names.push(format!("action_refs_{name}"));
+        }
+        if planning.hashes_commands(job) {
+            names.push(format!("command_outputs_{name}"));
         }
         for output in names {
             outputs.insert(
@@ -196,7 +199,11 @@ fn hashes_step(planning: &Planning, context: &Context) -> Mapping {
     step
 }
 
+/// The plan step. Every `${{ }}` value it reads reaches the shell through its `env`, never pasted
+/// into `run:` (zizmor's `template-injection`, #584): each planned job's lookup or hash as
+/// `CIGEN_PLANNED_<n>`, by the job's place in the plan, since a job id may hold a `-`.
 fn decide_step(planning: &Planning, context: &Context) -> Mapping {
+    let mut env = Mapping::new();
     let mut args = vec![
         "--run-attempt \"$CIGEN_RUN_ATTEMPT\"".to_string(),
         "--force \"$CIGEN_FORCE\"".to_string(),
@@ -205,23 +212,26 @@ fn decide_step(planning: &Planning, context: &Context) -> Mapping {
     if let Some(store) = &context.pass_store {
         args.push(store.args());
     }
-    args.extend(super::queue::decide_args(context));
-    for name in planning.planned.keys() {
+    args.extend(super::queue::decide_args(context, &mut env));
+    for (index, name) in planning.planned.keys().enumerate() {
         args.push(format!("--github-job {name}"));
-        if context.pass_store.is_some() {
-            args.push(format!(
-                "--hash \"{name}=${{{{ steps.hashes.outputs.hash_{name} }}}}\""
-            ));
+        let (flag, value) = if context.pass_store.is_some() {
+            ("hash", format!("steps.hashes.outputs.hash_{name}"))
         } else if planning.saves_own_record(name) {
             // Its key always has a suffix, so a hit is any entry its prefix matched.
-            args.push(format!(
-                "--hit \"{name}=${{{{ steps.lookup_{name}.outputs.cache-matched-key != '' }}}}\""
-            ));
+            (
+                "hit",
+                format!("steps.lookup_{name}.outputs.cache-matched-key != ''"),
+            )
         } else {
-            args.push(format!(
-                "--hit \"{name}=${{{{ steps.lookup_{name}.outputs.cache-hit }}}}\""
-            ));
-        }
+            ("hit", format!("steps.lookup_{name}.outputs.cache-hit"))
+        };
+        let variable = format!("CIGEN_PLANNED_{index}");
+        env.insert(
+            Value::String(variable.clone()),
+            Value::String(format!("${{{{ {value} }}}}")),
+        );
+        args.push(format!("--{flag} \"{name}=${variable}\""));
     }
     for (name, reason) in &planning.always {
         let job = planning
@@ -263,7 +273,6 @@ fn decide_step(planning: &Planning, context: &Context) -> Mapping {
             ));
         }
     }
-    let mut env = Mapping::new();
     env.insert(
         "CIGEN_RUN_ATTEMPT".into(),
         "${{ github.run_attempt }}".into(),

@@ -207,6 +207,11 @@ pub fn with_source<T>(source: Source, f: impl FnOnce() -> T) -> T {
     result
 }
 
+/// The thread's source, which command inputs (`super::command`) resolve from too.
+pub(in crate::hashing) fn current_source() -> Source {
+    SOURCE.with(|current| current.borrow().clone())
+}
+
 /// What `pin` resolves to now, from the thread's source.
 pub fn resolve(pin: &FloatingPin) -> Resolution {
     let source = SOURCE.with(|current| current.borrow().clone());

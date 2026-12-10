@@ -39,6 +39,12 @@ pub(crate) struct HashStep<'a> {
     /// One for the commits the planner resolved action refs to (`CIGEN_ACTION_REFS`), so the
     /// job hashes those without asking a server
     pub action_refs: Option<&'a str>,
+    /// One for what the plan's runs of the command inputs printed (`CIGEN_COMMAND_OUTPUTS`), so
+    /// the job hashes those without running the commands
+    pub command_outputs: Option<&'a str>,
+    /// The job has command inputs with `name:`: the step gives them to the later steps through
+    /// `$GITHUB_ENV` (`cigen hash --export-env github`)
+    pub export_env: bool,
     /// For an entry of a planned GitHub matrix: also write the job's unit hash (`unit_hash`),
     /// which the gate records, and compare `expect` with that rather than the entry's hash
     pub unit: bool,
@@ -71,6 +77,9 @@ impl HashStep<'_> {
         }
         if self.node_releases.is_some() {
             args.push_str("  --node-releases \"$CIGEN_NODE_RELEASES\" \\\n");
+        }
+        if self.export_env {
+            args.push_str("  --export-env github \\\n");
         }
         // What `cigen check-toolchains` reads before the job records: its Rust channels, and
         // any action ref its plan handed it that moved since.
@@ -135,6 +144,9 @@ impl HashStep<'_> {
         env.extend(runs_on_env);
         if let Some(refs) = self.action_refs {
             env.insert("CIGEN_ACTION_REFS".into(), refs.into());
+        }
+        if let Some(outputs) = self.command_outputs {
+            env.insert("CIGEN_COMMAND_OUTPUTS".into(), outputs.into());
         }
         if !env.is_empty() {
             step.insert("env".into(), Value::Mapping(env));

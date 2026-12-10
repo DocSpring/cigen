@@ -21,6 +21,17 @@ pub fn run(name: &str, command: impl Into<String>) -> Step {
     })
 }
 
+/// A run step named `name` with `env`: a GitHub expression its command needs goes there, and
+/// the command reads it as `"$VAR"`, never pasted into the script (zizmor's
+/// `template-injection`, #584).
+pub fn run_with_env(name: &str, env: BTreeMap<String, String>, command: impl Into<String>) -> Step {
+    let mut step = run(name, command);
+    if let Step::Run(run) = &mut step {
+        run.env = env;
+    }
+    step
+}
+
 /// A GitHub action step: `action` is pinned to a commit, `with` holds its inputs.
 pub fn uses(name: &str, action: &str, with: BTreeMap<String, Value>) -> Step {
     Step::Uses(UsesStep {

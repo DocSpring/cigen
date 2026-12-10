@@ -27,6 +27,14 @@ fn script(step: &Step) -> &str {
     }
 }
 
+/// A run step's `env`.
+fn step_env(step: &Step) -> &std::collections::BTreeMap<String, String> {
+    match step {
+        Step::Run(run) => &run.env,
+        other => panic!("expected a run step, got {other:?}"),
+    }
+}
+
 #[test]
 fn github_gets_health_checked_containers_and_their_connection_variables() {
     let module = services("{postgres: \"17\", redis: \"7.4\", durable: true}", "").unwrap();
@@ -49,19 +57,43 @@ fn github_gets_health_checked_containers_and_their_connection_variables() {
     assert_eq!(github.before.len(), 1);
     assert_eq!(
         script(&github.before[0]),
-        "host=${{ job.container.id && 'postgres' || '127.0.0.1' }}\n\
-         port=${{ job.container.id && '5432' || job.services.postgres.ports['5432'] }}\n\
-         printf '%s\\n' \"PGHOST=$host\" >> \"$GITHUB_ENV\"\n\
-         printf '%s\\n' \"PGPORT=$port\" >> \"$GITHUB_ENV\"\n\
-         printf '%s\\n' \"PGUSER=postgres\" >> \"$GITHUB_ENV\"\n\
-         printf '%s\\n' \"PGPASSWORD=postgres\" >> \"$GITHUB_ENV\"\n\
-         printf '%s\\n' \"PGDATABASE=postgres\" >> \"$GITHUB_ENV\"\n\
-         printf '%s\\n' \"DATABASE_URL=postgres://postgres:postgres@$host:$port/postgres\" >> \"$GITHUB_ENV\"\n\
-         host=${{ job.container.id && 'redis' || '127.0.0.1' }}\n\
-         port=${{ job.container.id && '6379' || job.services.redis.ports['6379'] }}\n\
-         printf '%s\\n' \"REDIS_HOST=$host\" >> \"$GITHUB_ENV\"\n\
-         printf '%s\\n' \"REDIS_PORT=$port\" >> \"$GITHUB_ENV\"\n\
-         printf '%s\\n' \"REDIS_URL=redis://$host:$port\" >> \"$GITHUB_ENV\"\n"
+        "{\n  \
+         printf '%s\\n' \"PGHOST=${CIGEN_HOST_0}\"\n  \
+         printf '%s\\n' \"PGPORT=${CIGEN_PORT_0}\"\n  \
+         printf '%s\\n' \"PGUSER=postgres\"\n  \
+         printf '%s\\n' \"PGPASSWORD=postgres\"\n  \
+         printf '%s\\n' \"PGDATABASE=postgres\"\n  \
+         printf '%s\\n' \"DATABASE_URL=postgres://postgres:postgres@${CIGEN_HOST_0}:${CIGEN_PORT_0}/postgres\"\n  \
+         printf '%s\\n' \"REDIS_HOST=${CIGEN_HOST_1}\"\n  \
+         printf '%s\\n' \"REDIS_PORT=${CIGEN_PORT_1}\"\n  \
+         printf '%s\\n' \"REDIS_URL=redis://${CIGEN_HOST_1}:${CIGEN_PORT_1}\"\n\
+         } >> \"$GITHUB_ENV\"\n"
+    );
+    // Each host and port is a GitHub expression, read through the step's `env` (#584).
+    let env: Vec<(&str, &str)> = step_env(&github.before[0])
+        .iter()
+        .map(|(key, value)| (key.as_str(), value.as_str()))
+        .collect();
+    assert_eq!(
+        env,
+        [
+            (
+                "CIGEN_HOST_0",
+                "${{ job.container.id && 'postgres' || '127.0.0.1' }}"
+            ),
+            (
+                "CIGEN_HOST_1",
+                "${{ job.container.id && 'redis' || '127.0.0.1' }}"
+            ),
+            (
+                "CIGEN_PORT_0",
+                "${{ job.container.id && '5432' || job.services.postgres.ports['5432'] }}"
+            ),
+            (
+                "CIGEN_PORT_1",
+                "${{ job.container.id && '6379' || job.services.redis.ports['6379'] }}"
+            ),
+        ]
     );
 }
 
@@ -125,11 +157,13 @@ fn a_pinned_digest_name_and_env_are_used_as_given() {
     assert_eq!(db.environment["POSTGRES_INITDB_ARGS"], "--data-checksums");
     let connect = script(&github.before[0]);
     assert!(
-        connect.contains("job.services.db.ports['5432']"),
+        step_env(&github.before[0])["CIGEN_PORT_0"].contains("job.services.db.ports['5432']"),
         "{connect}"
     );
     assert!(
-        connect.contains("DATABASE_URL=postgres://app:postgres@$host:$port/app_test"),
+        connect.contains(
+            "DATABASE_URL=postgres://app:postgres@${CIGEN_HOST_0}:${CIGEN_PORT_0}/app_test"
+        ),
         "{connect}"
     );
 }

@@ -74,7 +74,7 @@ workflows:
         image: ubuntu-latest
         needs: [test]
         steps:
-          - run: echo done
+          - run: echo notified
       release:
         image: ubuntu-latest
         # Left out (no inputs), and runs after `build` without taking anything from it: it
