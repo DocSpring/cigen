@@ -188,3 +188,50 @@ fn lefthook_templates_files_and_runners_are_read() {
     let quiet = "templates:\n  wrap: sh tools/a.sh\npre-commit:\n  commands:\n    a:\n      run: '{wrap}'\n";
     assert!(!always_runs(&lefthook, &[("lefthook.yml", quiet)]));
 }
+
+/// Round 4: a local composite action's step whose program word is an expression or a variable
+/// may run a hook runner, as in a job's own steps (u30, u31, u32); a literal program under an
+/// expanded directory, or a variable that's only an argument, stays hashable.
+#[test]
+fn a_computed_program_in_a_local_action_always_runs() {
+    let uses = "          - uses: ./.github/actions/x\n";
+    let action = |inputs: &str, step: &str| {
+        format!(
+            "name: x\n{inputs}runs:\n  using: composite\n  steps:\n    - {step}\n      shell: bash\n"
+        )
+    };
+    let pre_commit = [(".pre-commit-config.yaml", "repos: []\n")];
+    let default = action(
+        "inputs:\n  tool:\n    default: pre-commit\n",
+        "run: ${{ inputs.tool }} run --all-files",
+    );
+    let given = action(
+        "inputs:\n  tool:\n    default: echo\n",
+        "run: ${{ inputs.tool }} run --all-files",
+    );
+    let env = action(
+        "",
+        "run: $T run --all-files\n      env:\n        T: pre-commit",
+    );
+    let with = "          - uses: ./.github/actions/x\n            with:\n              tool: pre-commit\n";
+    for (steps, text) in [(uses, &default), (with, &given), (uses, &env)] {
+        let files = [
+            pre_commit[0],
+            (".github/actions/x/action.yml", text.as_str()),
+        ];
+        assert!(always_runs(steps, &files), "{text}");
+    }
+    for run in [
+        "run: $GITHUB_ACTION_PATH/check.sh",
+        "run: ${{ github.action_path }}/check.sh",
+        "run: echo \"$T\"",
+    ] {
+        let text = action("", run);
+        let files = [
+            pre_commit[0],
+            (".github/actions/x/action.yml", text.as_str()),
+            (".github/actions/x/check.sh", "echo ok\n"),
+        ];
+        assert!(!always_runs(uses, &files), "{run}");
+    }
+}

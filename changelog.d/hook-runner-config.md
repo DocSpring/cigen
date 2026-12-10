@@ -12,4 +12,5 @@
   mode (prek settings in any `pyproject.toml` or `Cargo.toml` included), lefthook's `extends`, `remotes`, `source_dir`
   and `root` in any layout, a config cigen can't parse, `pre-commit/action`, `j178/prek-action` and
   `cloudposse/github-action-pre-commit` (in a local action too, however deeply nested), a local action that runs a
-  runner at any depth, and a runner a config's command runs (#544).
+  runner, or a program named by an expression or a variable (`${{ inputs.tool }} run`), at any depth, and a runner a
+  config's command runs (#544).

@@ -509,8 +509,9 @@ step, `--chdir`, prek's `--cd`), prek's workspace mode (a config below the root,
 `pyproject.toml` or `Cargo.toml`), lefthook's `extends`, `remotes`, `source_dir` and `root` in any layout (a flow
 mapping, JSON on one line, a TOML inline table, a key spelled through an alias) or a lefthook config with an escape, a
 config cigen can't parse, `pre-commit/action`, `j178/prek-action` and the `cloudposse/github-action-pre-commit` fork (in
-a step or in a local action's steps, however deeply local actions nest), a local action that runs a runner, and a runner
-a config's command runs. A remote hook (`repo: https://github.com/pre-commit/pre-commit-hooks`) counts as its config's
+a step or in a local action's steps, however deeply local actions nest), a local action that runs a runner or a program
+named by an expression or a variable (`${{ inputs.tool }} run`, `$T run`, as in the job's own steps), and a runner a
+config's command runs. A remote hook (`repo: https://github.com/pre-commit/pre-commit-hooks`) counts as its config's
 text: a new `rev:` changes the hash, but what a `rev:` that names a branch points to is taken as given. Any other remote
 action that runs a hook runner reads project files cigen doesn't see.
 
