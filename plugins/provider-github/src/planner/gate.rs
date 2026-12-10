@@ -66,6 +66,11 @@ pub(super) fn render(planning: &Planning, context: &Context) -> Result<Mapping> 
     );
     needs.push(PLAN_JOB.into());
     let mut job = Mapping::new();
+    // The check it reports under: the job's id, or the workflow's `gate_name` (#577), such as the
+    // required check a project already has.
+    if let Some(name) = context.gate_names.get(planning.workflow()) {
+        job.insert("name".into(), Value::String(name.clone()));
+    }
     job.insert("needs".into(), Value::Sequence(needs));
     job.insert("if".into(), "${{ always() }}".into());
     job.insert(

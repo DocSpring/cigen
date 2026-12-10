@@ -9,15 +9,21 @@ use serde_yaml::Value;
 pub const DEFAULT_PLANNER_RUNNER: &str = "ubuntu-latest";
 
 /// The planner's and the gate's settings, at the top level (every workflow) or on a workflow.
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
+/// Each key a workflow's own `planner:` sets wins over the top level's; a key it leaves out comes
+/// from the top level, else its default.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct PlannerConfig {
     /// The runner both the planner and the gate run on, as GitHub's `runs-on` takes it: one
     /// label (`ubuntu-24.04-arm`, a larger or third-party runner's) or a list of labels a
     /// self-hosted runner must all have (`[self-hosted, linux]`). A Linux runner; the default is
     /// `ubuntu-latest`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[schemars(with = "RunnerLabels", extend("default" = "ubuntu-latest"))]
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "not_null"
+    )]
+    #[schemars(with = "RunnerLabels", extend("default" = DEFAULT_PLANNER_RUNNER))]
     pub runs_on: Option<RunnerLabels>,
     /// How the planner checks the repository out: `full` (the default), or `sparse`, only the
     /// config's folder, `.cigen/` and `.github/cigen/` (`.circleci/` for CircleCI's setup job,
@@ -25,14 +31,39 @@ pub struct PlannerConfig {
     /// clone. cigen then reads every other file it hashes from git, fetching its blob, so the
     /// hashes are a full checkout's. Worth it for a repository whose full checkout takes longer
     /// than a few seconds: each fetch costs a round trip.
-    #[serde(default, skip_serializing_if = "PlannerCheckout::is_full")]
-    pub checkout: PlannerCheckout,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "not_null"
+    )]
+    #[schemars(with = "PlannerCheckout", extend("default" = "full"))]
+    pub checkout: Option<PlannerCheckout>,
+    /// On a workflow only: the name the gate reports its check under (GitHub's job `name:`), such
+    /// as the name of the required check the gate replaces, so branch protection needs no change.
+    /// The job's id stays `cigen_gate` (`cigen_gate_<workflow>` beside other planned workflows).
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "not_null"
+    )]
+    #[schemars(with = "String")]
+    pub gate_name: Option<String>,
 }
 
-impl PlannerConfig {
-    /// The planner's runner labels: `runs_on`, else `ubuntu-latest`.
-    pub fn runner_labels(&self) -> RunnerLabels {
-        self.runs_on.clone().unwrap_or_default()
+/// A key that's present has a value: `runs_on:` with nothing after it is a mistake, not the
+/// default (leave the key out for that).
+fn not_null<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    // serde_yaml reads `null` into a string as the text "null", so read the value as optional
+    // and refuse the missing one.
+    match Option::<T>::deserialize(deserializer)? {
+        Some(value) => Ok(Some(value)),
+        None => Err(serde::de::Error::custom(
+            "needs a value: leave the key out for the default",
+        )),
     }
 }
 
@@ -52,12 +83,6 @@ pub enum PlannerCheckout {
     /// Only the config and cigen's scripts, as a blobless partial clone; every other file is read
     /// from git
     Sparse,
-}
-
-impl PlannerCheckout {
-    fn is_full(&self) -> bool {
-        *self == Self::Full
-    }
 }
 
 /// One runner label or a list of them, as written.
@@ -124,12 +149,13 @@ mod tests {
     #[test]
     fn one_label_or_a_list() {
         let parse = |yaml: &str| serde_yaml::from_str::<PlannerConfig>(yaml);
-        let one = parse("runs_on: ubuntu-24.04-arm").unwrap().runner_labels();
+        let one = parse("runs_on: ubuntu-24.04-arm").unwrap().runs_on.unwrap();
         assert_eq!(one.0, ["ubuntu-24.04-arm"]);
         assert_eq!(one.to_yaml(), Value::from("ubuntu-24.04-arm"));
         let many = parse("runs_on: [self-hosted, linux]")
             .unwrap()
-            .runner_labels();
+            .runs_on
+            .unwrap();
         assert_eq!(many.0, ["self-hosted", "linux"]);
         assert!(many.to_yaml().is_sequence());
         for bad in [
@@ -148,13 +174,29 @@ mod tests {
     }
 
     #[test]
-    fn the_checkout_is_full_unless_it_says_sparse() {
+    fn each_key_is_unset_unless_it_says() {
         let parse = |yaml: &str| serde_yaml::from_str::<PlannerConfig>(yaml);
         let plain = parse("runs_on: ubuntu-24.04-arm").unwrap();
-        assert_eq!(plain.checkout, PlannerCheckout::Full);
+        assert_eq!(plain.checkout, None);
+        assert_eq!(plain.gate_name, None);
         let sparse = parse("checkout: sparse").unwrap();
-        assert_eq!(sparse.checkout, PlannerCheckout::Sparse);
-        assert_eq!(sparse.runner_labels().0, [DEFAULT_PLANNER_RUNNER]);
+        assert_eq!(sparse.checkout, Some(PlannerCheckout::Sparse));
+        assert_eq!(sparse.runs_on, None);
         assert!(parse("checkout: shallow").is_err());
+        for null in [
+            "runs_on: null",
+            "runs_on:",
+            "checkout: ~",
+            "gate_name: null",
+        ] {
+            assert!(parse(null).is_err(), "{null}");
+        }
+        assert_eq!(
+            parse("gate_name: ci-required")
+                .unwrap()
+                .gate_name
+                .as_deref(),
+            Some("ci-required")
+        );
     }
 }

@@ -5,7 +5,6 @@ use super::env_files;
 use super::expansions;
 use super::lex::Word;
 use super::programs;
-use super::unwrap;
 use super::{
     CHANGES_DIRECTORY, Kind, Move, Parser, Refusal, changes_directory_otherwise, directory_move,
     sets_errexit,
@@ -203,18 +202,8 @@ impl Parser<'_> {
         };
         let after_find = matches!(context, Context::Piped { after_find: true });
         programs::check(&name, rest, at, &unseen_word, after_find)?;
-        // What a pipe carries is text cigen doesn't see, and a command may run it (`| sh`,
-        // `| xargs sh`): only one that reads without running anything may take it, run itself
-        // or through a wrapper (`| sudo tee /etc/apt/apt-mirrors.txt`).
         let filter = super::inline::proven_filter(&name, rest, &rooted);
-        let reads = filter
-            || programs::reads_piped(&name, rest)
-            || (self.piped_checklist && super::proven::checks_sums(&name, rest, &redirects))
-            || unwrap::unwrapped(&name, rest)
-                .is_some_and(|(program, _)| expansions::reads_without_running(program));
-        if matches!(context, Context::Piped { .. }) && !reads {
-            return Err((Why::PipeRuns, at));
-        }
+        self.check_piped(&name, rest, &redirects, context, filter, at)?;
         self.check_exports(&words, at)?;
         self.check_substitutions(&words, &redirects, at)?;
         // A substitution's commands run before this one does.
@@ -237,6 +226,7 @@ impl Parser<'_> {
             return Err((self.written_why(&name, &words, &redirects), at));
         }
         self.check_programs_after_writes(&name, rest, at)?;
+        self.taint_artifacts(&name, rest);
         if self.windows
             && [".ps1", ".bat", ".cmd"]
                 .iter()

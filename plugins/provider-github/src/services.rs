@@ -114,6 +114,7 @@ mod tests {
             pass_store: None,
             act_node: false,
             planner_sparse: Default::default(),
+            gate_names: Default::default(),
             planner_runners: Default::default(),
         }
     }
