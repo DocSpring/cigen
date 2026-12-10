@@ -1,18 +1,15 @@
 //! A local action's inputs in its steps (#649): each `${{ inputs.X }}` takes the value the call
 //! gives in `with:`, or else the input's `default:`, when that value is literal, so the files a
-//! `run:` names through an input are hashed like any other (`cmd: sh tools/a.sh`). A `run:` that
-//! takes a value cigen can't know (an expression, or an input used inside a larger expression)
-//! makes the job always run. Anywhere else (an `if:`, a nested action's `with:`) such a value is
-//! left as written: a nested action that runs it refuses in turn.
+//! `run:` names through an input are hashed like any other (`cmd: sh tools/a.sh`). An input whose
+//! value cigen can't know (an expression, or an input used inside a larger expression) makes the
+//! job always run where it reaches a command: a step's `run:` or `shell:`, or an `env:` variable
+//! its `run:` expands. Anywhere else (an `if:`, a nested action's `with:`, an `env:` the `run:`
+//! doesn't read) it's left as written: a nested action that runs it refuses in turn.
 
 use once_cell::sync::Lazy;
 use regex::Regex;
 use serde_json::{Map, Value};
 use std::collections::BTreeMap;
-
-/// A GitHub expression.
-static EXPRESSION: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r"\$\{\{(.*?)\}\}").expect("a valid regex"));
 
 /// An expression that's one input: `inputs.name` or `inputs['name']`.
 static BARE: Lazy<Regex> = Lazy::new(|| {
@@ -27,8 +24,9 @@ static READS_INPUTS: Lazy<Regex> =
     Lazy::new(|| Regex::new(r"(?i)\binputs\b").expect("a valid regex"));
 
 /// What a `run:` refuses with.
-pub(super) const WHY: &str = "runs a `run:` with an input whose value cigen can't know (an expression, \
-                              or an input used inside a larger expression)";
+pub(super) const WHY: &str = "gives a step's `run:`, `shell:` or an `env:` variable its `run:` \
+                              expands an input whose value cigen can't know (an expression, or an \
+                              input used inside a larger expression)";
 
 /// Each input's value, by its name lowercased (GitHub's names are case-insensitive): the call's
 /// `with:` value, else the default, else empty.
@@ -48,9 +46,9 @@ pub(super) fn values(metadata: &Value, with: Option<&Value>) -> BTreeMap<String,
     values
 }
 
-/// `steps` with each input a literal value replaces, or `Err` when a `run:` takes one cigen
-/// can't know.
-pub(super) fn substituted(
+/// `steps` with each input a literal value replaces, or `Err` when one cigen can't know reaches
+/// a command: a step's `run:` or `shell:`, or an `env:` variable its `run:` expands.
+pub(in crate::inputs) fn substituted(
     steps: &Value,
     values: &BTreeMap<String, String>,
 ) -> Result<Value, &'static str> {
@@ -60,19 +58,45 @@ pub(super) fn substituted(
 fn walk(
     value: &Value,
     values: &BTreeMap<String, String>,
-    run: bool,
+    strict: bool,
 ) -> Result<Value, &'static str> {
     Ok(match value {
-        Value::String(text) => Value::String(text_substituted(text, values, run)?),
+        Value::String(text) => {
+            let (text, unknown) = text_substituted(text, values);
+            // A backstop: an input left inside an expression, however it's spelled.
+            if strict
+                && (unknown
+                    || expressions(&text)
+                        .iter()
+                        .any(|e| READS_INPUTS.is_match(e.2)))
+            {
+                return Err(WHY);
+            }
+            Value::String(text)
+        }
         Value::Array(items) => Value::Array(
             (items.iter())
                 .map(|item| walk(item, values, false))
                 .collect::<Result<_, _>>()?,
         ),
         Value::Object(map) => {
+            // What the shell runs, its inputs in.
+            let run =
+                (map.get("run").and_then(Value::as_str)).map(|run| text_substituted(run, values).0);
             let mut out = Map::new();
             for (key, item) in map {
-                out.insert(key.clone(), walk(item, values, key == "run")?);
+                let item = match (key.as_str(), item, run.as_deref()) {
+                    ("run" | "shell", _, _) => walk(item, values, true)?,
+                    ("env", Value::Object(env), Some(run)) => {
+                        let mut vars = Map::new();
+                        for (name, value) in env {
+                            vars.insert(name.clone(), walk(value, values, expands(run, name))?);
+                        }
+                        Value::Object(vars)
+                    }
+                    _ => walk(item, values, false)?,
+                };
+                out.insert(key.clone(), item);
             }
             Value::Object(out)
         }
@@ -80,15 +104,57 @@ fn walk(
     })
 }
 
-fn text_substituted(
-    text: &str,
-    values: &BTreeMap<String, String>,
-    run: bool,
-) -> Result<String, &'static str> {
+/// Whether `run` reads the variable `name`: `$NAME`, `${NAME…}` or `${{ env.NAME }}`.
+fn expands(run: &str, name: &str) -> bool {
+    let name = regex::escape(name);
+    Regex::new(&format!(
+        r"\$\{{?{name}(?:[^A-Za-z0-9_]|$)|(?i:\benv\s*(?:\.\s*{name}\b|\[\s*'{name}'))"
+    ))
+    .is_ok_and(|read| read.is_match(run))
+}
+
+/// Each `${{ … }}` in `text`: its start, its end and what's inside. As the runner reads one, it
+/// ends at the first `}}` outside a `'…'` string, across lines; one never closed runs to the end,
+/// and says so.
+fn expressions(text: &str) -> Vec<(usize, usize, &str, bool)> {
+    let mut found = Vec::new();
+    let mut at = 0;
+    while let Some(open) = text[at..].find("${{").map(|offset| at + offset) {
+        let inner = open + 3;
+        let mut quoted = false;
+        let mut end = None;
+        let bytes = text.as_bytes();
+        let mut index = inner;
+        while index < bytes.len() {
+            match bytes[index] {
+                b'\'' => quoted = !quoted,
+                b'}' if !quoted && bytes.get(index + 1) == Some(&b'}') => {
+                    end = Some(index);
+                    break;
+                }
+                _ => {}
+            }
+            index += 1;
+        }
+        let (close, after) = end.map_or((text.len(), text.len()), |end| (end, end + 2));
+        found.push((open, after, &text[inner..close], end.is_some()));
+        at = after;
+    }
+    found
+}
+
+/// `text` with each input a literal value replaces, and whether any other expression reads an
+/// input.
+fn text_substituted(text: &str, values: &BTreeMap<String, String>) -> (String, bool) {
     let mut unknown = false;
-    let out = EXPRESSION.replace_all(text, |found: &regex::Captures| {
-        let inner = &found[1];
-        if let Some(name) = BARE
+    let mut out = String::new();
+    let mut at = 0;
+    for (start, end, inner, closed) in expressions(text) {
+        out.push_str(&text[at..start]);
+        at = end;
+        if !closed {
+            unknown = true;
+        } else if let Some(name) = BARE
             .captures(inner)
             .and_then(|bare| bare.get(1).or(bare.get(2)))
         {
@@ -97,18 +163,17 @@ fn text_substituted(
                 .cloned()
                 .unwrap_or_default();
             if !value.contains("${{") {
-                return value;
+                out.push_str(&value);
+                continue;
             }
             unknown = true;
         } else if READS_INPUTS.is_match(inner) {
             unknown = true;
         }
-        found[0].to_string()
-    });
-    if run && unknown {
-        return Err(WHY);
+        out.push_str(&text[start..end]);
     }
-    Ok(out.into_owned())
+    out.push_str(&text[at..]);
+    (out, unknown)
 }
 
 /// A YAML scalar as GitHub passes it: a string as it is, a number or boolean as written.

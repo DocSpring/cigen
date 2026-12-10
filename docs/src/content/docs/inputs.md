@@ -410,9 +410,12 @@ On top of the job's `inputs`, a job's hash covers:
   In a local composite action's steps, `${{ inputs.X }}` (or `${{ inputs['X'] }}`) takes the value the call gives in
   `with:`, or else the input's `default:`, when that value is literal, and the files the result names are hashed like
   any other (`default: sh tools/a.sh` with `run: ${{ inputs.cmd }}`, or `run: sh tools/${{ inputs.name }}.sh`); an
-  action called twice with different inputs is read for each. A `run:` given an input whose value cigen can't know (an
+  action called twice with different inputs is read for each, up to 16 times. An input whose value cigen can't know (an
   expression, such as `with: cmd: ${{ matrix.tool }}`, or an input used inside a larger expression) makes the job always
-  run; elsewhere (an `if:`) such a value doesn't matter.
+  run where it reaches a command: a step's `run:` or `shell:`, or an `env:` variable the `run:` expands
+  (`SCRIPT: tools/${{ inputs.name }}.sh` with `run: sh "$SCRIPT"`). In an `if:`, a nested action's `with:` or an `env:`
+  the `run:` doesn't read (`GH_TOKEN`), it's left as written. A composite step's `working-directory:` isn't applied yet
+  (#654).
   A local action hashes only when it's YAML and POSIX shell: every file besides its `action.yml` must be a shell script
   (`.sh`, or no extension and a `sh` or `bash` shebang) or a `Dockerfile`, in UTF-8, with none of those, nor `$0` in any
   form (`${0%/*}`), `BASH_SOURCE`, `BASH_ARGV0`, `caller`, `declare -F`, `/proc/`, `ps`, `__dirname`, `__filename` or

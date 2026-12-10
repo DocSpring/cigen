@@ -62,10 +62,20 @@ fn a_script_an_input_names_is_hashed() {
         "sh ${{ inputs.script }}",
     );
     assert!(script_counts(USES, &argument));
-    // The call's value, over a default that names nothing.
-    let given = action("inputs:\n  cmd:\n    default: echo\n", "${{ inputs.cmd }}");
-    let with = "          - uses: ./.github/actions/x\n            with:\n              cmd: sh tools/a.sh\n";
+    // The call's value, over the default, in any case: only the action's `run:` makes it a path,
+    // so the call's own text names nothing.
+    let given = action(
+        "inputs:\n  name:\n    default: b\n",
+        "sh tools/${{ inputs.NAME }}.sh",
+    );
+    let with = "          - uses: ./.github/actions/x\n            with:\n              Name: a\n";
     assert!(script_counts(with, &given));
+    // An expression split over lines.
+    let split = action(
+        "inputs:\n  name:\n    default: a\n",
+        "|-\n        sh tools/${{\n          inputs.name\n        }}.sh",
+    );
+    assert!(script_counts(USES, &split));
     // Called twice with different inputs: the second call's script counts too, though only the
     // action's `run:` makes the value a path.
     let twice = "          - uses: ./.github/actions/x\n            with:\n              name: b\n          \
@@ -92,9 +102,54 @@ fn a_run_given_an_unknown_input_always_runs() {
             action("inputs:\n  cmd:\n    default: echo\n", "${{ inputs.cmd }} run"),
         ),
         (USES.to_string(), action("", "${{ inputs.cmd || 'sh tools/a.sh' }}")),
+        (USES.to_string(), action("", "${{ format('}}{0}', inputs.cmd) }}")),
     ] {
         let files = [(".github/actions/x/action.yml", text.as_str()), ("tools/a.sh", "echo a\n")];
         let (one, again) = hashes(&steps, &files);
         assert_ne!(one, again, "{text}");
     }
+}
+
+/// An input cigen can't know that reaches a command through `env:` or `shell:` always runs; one
+/// in an `env:` the `run:` doesn't read leaves the job hashable.
+#[test]
+fn an_unknown_input_in_env_or_shell_always_runs() {
+    let with = "          - uses: ./.github/actions/x\n            with:\n              name: ${{ vars.NAME }}\n";
+    let step = |rest: &str| {
+        format!(
+            "name: x\ninputs:\n  name:\n    default: a\nruns:\n  using: composite\n  steps:\n    - {rest}\n"
+        )
+    };
+    let env = step(
+        "run: sh \"$SCRIPT\"\n      shell: bash\n      env:\n        SCRIPT: tools/${{ inputs.name }}.sh",
+    );
+    let shell = step("run: x\n      shell: sh tools/${{ inputs.name }}.sh {0}");
+    let token = step(
+        "run: gh pr list\n      shell: bash\n      env:\n        GH_TOKEN: ${{ inputs.name }}",
+    );
+    for (text, always) in [(&env, true), (&shell, true), (&token, false)] {
+        let files = [(".github/actions/x/action.yml", text.as_str())];
+        let (one, again) = hashes(with, &files);
+        assert_eq!(one != again, always, "{text}");
+    }
+}
+
+/// An action called again with other inputs is read again, at most 16 times; past that the job
+/// always runs.
+#[test]
+fn an_action_called_with_many_inputs_always_runs() {
+    let named = action(
+        "inputs:\n  name:\n    default: a\n",
+        "sh tools/${{ inputs.name }}.sh",
+    );
+    let calls = |count: usize| {
+        (0..count)
+            .map(|n| format!("          - uses: ./.github/actions/x\n            with:\n              name: n{n}\n"))
+            .collect::<String>()
+    };
+    let files = [(".github/actions/x/action.yml", named.as_str())];
+    let (one, again) = hashes(&calls(16), &files);
+    assert_eq!(one, again);
+    let (one, again) = hashes(&calls(17), &files);
+    assert_ne!(one, again);
 }
