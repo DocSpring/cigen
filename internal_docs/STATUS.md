@@ -518,7 +518,16 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
   `.dockerignore` isn't read, a Dockerfile's own `<Dockerfile>.dockerignore` is hashed; `docker buildx bake`, compose
   builds, `--build-context` and `build-contexts`, a context or Dockerfile cigen can't place or that isn't in the
   project, and a build it can't parse make the job unhashable: `src/inputs/steps/docker.rs`, #546; a quoted variable
-  in a tag, build argument and the like is allowed by the strict reader, `strict/programs.rs`, #552),
+  in a tag, build argument and the like is allowed by the strict reader, `strict/programs.rs`, #552), every file under
+  a project folder or file a container is given (`docker|podman run|create` or `container run|create` with `-v` or
+  `--volume` before the image, inside a command substitution too, `steps/docker/substitutions.rs`, which builds read as
+  well; sources rooted with the step's rules, so CircleCI's working directory counts; named and anonymous volumes, tmpfs
+  and the runner's and system's folders are left out; a source cigen can't place, `--volumes-from`, one that climbs
+  out of the project (with `..` from outside it too, or through a committed link), or one that may hold the
+  checkout (`/`, a home folder, a `work` or `_work` folder, a Windows drive, and on CircleCI a folder holding the
+  working directory or any other home or absolute folder: `mounts/place.rs`) makes the job unhashable; `$( )` and
+  backticks are read with their quotes and backslashes, in `paths/shell.rs` too:
+  `src/inputs/steps/docker/mounts.rs`, #619),
   toolchain pins, lockfiles and `package.json` `packageManager`, every tracked `package.json` (its
   scripts are what `npm run` runs; `src/inputs/packages.rs`), the config of a git hook runner a step names
   (`pre-commit`, `prek`, `lefthook`), the project files it names and lefthook's `.lefthook/` scripts
@@ -1331,8 +1340,15 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
     `gate_without_pull_requests` warning, naming `cigen_gate_<workflow>` when there are several workflows, unless its
     `pushes` is `'**'`. An unknown `scheduled_pipeline_signal`, and under `pipeline.schedule.name` a schedule name with
     `<<`, `>>` or a quote (CircleCI pastes the name into the `when` raw), are `invalid_triggers` for a workflow with
-    `schedules`. The setup job (`setup_job.rs`, on `cimg/base`) installs the cigen release that
-    generated the config, runs `cigen plan --hash-dir`, looks up each job's pass marker with `restore_cache`
+    `schedules`. The setup job (`setup_job.rs`, on `cimg/base`; with a top-level `planner: { checkout: sparse }` its
+    checkout is sparse and blobless, `sparse.rs`: a "Prepare a sparse checkout" step starts the repository with the
+    config's folder, `.cigen/` and `.circleci/` in cone mode, then the shallow checkout command fetches with
+    `--filter=blob:none` added; the preparing step writes the published host keys of github.com,
+    bitbucket.org and gitlab.com, `known_hosts`, and `$CHECKOUT_KEY` as the repository's `core.sshCommand` key, so
+    blobs come over the same remote with the checkout key, `tests/circleci_sparse_setup.rs`; not yet checked on real
+    CircleCI: the SSH login with the checkout key, whether `cimg/base` ships its own `known_hosts`, blob fetches by ID
+    over SSH, and whether the working directory starts empty) installs the cigen
+    release that generated the config, runs `cigen plan --hash-dir`, looks up each job's pass marker with `restore_cache`
     (`passes.rs`; with `pass_store: { url }`, `cigen plan --store-url` looks them all up in one request with the
     pipeline's V3 OIDC token instead, every job hands its hash to `cigen_gate` through the workspace, and the gate
     records the jobs whose containers all passed with one hash: `store.rs`, no recorder jobs), and continues with the
@@ -1931,6 +1947,16 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
   a `docker buildx build .` (the whole project), a `--file=` Dockerfile, or `docker/build-push-action`'s `context`
   (given, missing, or `{{defaultContext}}:img`) makes the job run in mockci, and a file outside the context doesn't;
   `docker buildx bake` and the action's `build-contexts` run every time.
+- `tests/docker_run_mounts.rs`: editing a script inside a project folder a container is given (`-v`, `--volume=`,
+  `-itv`, `$GITHUB_WORKSPACE`, `${{ github.workspace }}`, `./app`, `.` after a `cd`, a mounted file, `podman`,
+  `container create`, a `docker run` or `docker build` inside `$( )` or backticks, and on CircleCI `~/project` and
+  `/home/circleci/project`) changes the job's hash; `$PWD`, `$(pwd)` and `--mount` make it unhashable (the strict
+  reader); an image-only run, a mount outside the project, a named or anonymous volume, a tmpfs and a `-v` after the
+  image leave it; a variable source, `--volumes-from`, a climb out of the project, and a folder that may hold the
+  checkout (`/`, `~`, `$HOME/work`, `/home/runner/work/…`, on CircleCI `~`) make it unhashable.
+- `tests/docker_run_mounts_escapes.rs`: a `..` from outside the project, a folder holding CircleCI's working
+  directory, a Windows drive (`-v "D:\a\r\r:/w"`), a quote, apostrophe or `${ }` around or inside `$( )`, nested
+  backticks and a committed link out of the project each make the job run.
 - `tests/working_directory_inputs.rs`: editing a script a step runs from its `working-directory` (with `..` too, and
   written from `${{ github.workspace }}` or `$GITHUB_WORKSPACE`), a job's, workflow's or the top-level
   `defaults.run.working-directory`, or after a `cd` (several in a row, on one line or several, with a flag) makes the
@@ -2872,6 +2898,13 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
     project root, and tracked ones under `path` (`node/yarnrc.rs`, `node/corepack_scope.rs`), but not above the
     checkout, nor untracked ones a step writes under `path` before Yarn runs. A hosted runner's fresh checkout has none
     of these; a self-hosted runner's home folder or work folder can (#594).
+64. **Compose mounts and other routes into a container aren't read.** `docker compose run` or `up` (and
+    `docker-compose`) mounts what its compose file
+    names, which cigen doesn't read, so a job whose compose service bind-mounts a project folder or file (an init
+    script, `./init.sql`) can skip when that file changes: a false skip. `docker run` and `create` mounts are read
+    (`steps/docker/mounts.rs`, #619). The same holds for a job's `container:` `volumes` and `options: -v`, a service's
+    `volumes`, a `docker://` action's `args` that name `/github/workspace`, `docker cp`, `nerdctl`, and a `docker run`
+    inside `sh -c` (a false skip on each). Until they're read, declare those files in `inputs`.
 
 ## Next
 

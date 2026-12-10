@@ -42,6 +42,9 @@ pub(crate) struct CircleciContext<'a> {
     pub(crate) pipeline: crate::pipeline_values::PipelineUses,
     /// An HTTP pass-record store (`pass_store: { url }`), in place of the CircleCI cache.
     pub(crate) store: Option<Store>,
+    /// The folders of the setup job's sparse checkout (`planner: { checkout: sparse }`,
+    /// `sparse.rs`); empty for a full one.
+    pub(crate) planner_sparse: Vec<String>,
 }
 
 /// An HTTP pass-record store: the setup job looks every planned job up in it, and `cigen_gate`
@@ -148,6 +151,17 @@ fn build_context<'a>(schema: &'a CigenSchema, core_version: &str) -> Result<Circ
         orbs_without_pipeline_values,
         pipeline: Default::default(),
         store: store(schema)?,
+        // One setup job plans every workflow, so only the top-level `planner:` can set it, and
+        // each workflow carries the same value.
+        planner_sparse: if schema
+            .workflows
+            .iter()
+            .any(|workflow| workflow.planner_sparse_checkout)
+        {
+            crate::sparse::sparse_set(&schema.config_file, &schema.base_dir)
+        } else {
+            Vec::new()
+        },
     };
     context.pipeline = crate::pipeline_values::scan_jobs(&context)?;
 

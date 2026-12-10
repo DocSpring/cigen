@@ -361,6 +361,28 @@ On top of the job's `inputs`, a job's hash covers:
   hashed by the name its `FROM` gives: pin a digest. Remote content a Dockerfile fetches (`ADD` with a URL or a Git address)
   isn't hashed either. A build cigen doesn't see isn't followed: one in a local action (beyond the action's directory),
   in a script a step runs (beyond the script itself), inside `sh -c '…'` or `bash -c "…"`, and `buildah bud`.
+- **Containers given part of the project** (unreleased, on main). A container started with a bind mount of a project
+  folder runs whatever it finds there (`docker run -v "$GITHUB_WORKSPACE:/w" img /w/ci/test.sh`), so every file under
+  the mounted folder or file is in the hash, as a build context's are. cigen reads `docker run` and `docker create`
+  (`container run|create`, or `podman`) wherever `docker` stands in a script's command, inside a command substitution
+  too (`CID=$(docker run -d …)`), with `-v` and `--volume` up to the image (a `-v` after it is the container's own
+  command's), from each directory the step may be in: `$GITHUB_WORKSPACE` and `${{ github.workspace }}` are the whole
+  project, `.` and a relative path start from the step's folder, and on CircleCI `~/project` (the working directory,
+  however it's spelled) is the whole project. Named and anonymous volumes, tmpfs, the runner's temporary folders and
+  the system's (`/tmp`, `$RUNNER_TEMP`, `/var/run/docker.sock`) hold nothing of the commit's, unless a CircleCI job's
+  `working_directory` is under one (`/tmp/project`). The job always runs when cigen can't place a mount's source (a
+  variable, `--volumes-from`, a path that climbs out of the project, a `..` in a path from outside it such as
+  `/tmp/../home`, a committed symbolic link out of the project), when the source may hold the checkout (`/`, a home
+  folder such as `$HOME` or `~`, where a hosted runner's checkout is `$HOME/work`, a runner's `work` or `_work`
+  folder, a Windows drive such as `D:\a` or Git Bash's `/d/a`; on CircleCI the folders holding the working directory
+  and any other home or absolute folder), and for
+  spellings the strict reader refuses before the mount is read: `$PWD`, `$(pwd)`, `--mount` and `-w`.
+
+  Other routes into a container aren't read yet, so a job can skip when a file they hand the container changes:
+  `docker compose` (its compose file names the mounts), a job's `container:` `volumes` and `options: -v`, a service's
+  `volumes`, a `docker://` action's `args` naming `/github/workspace`, `docker cp`, `nerdctl`, and a `docker run`
+  inside `sh -c`. Declare the files they use in `inputs`.
+
 - **Actions from the repository.** A local action, `uses: ./path` (from the workspace) or `uses: $/path` (the workflow's
   own repository at the running commit), both resolved from the repository's root, brings every file in its directory,
   symbolic links included (hashed by where they point and what they reach, a file or a whole directory), and what its
@@ -385,6 +407,12 @@ On top of the job's `inputs`, a job's hash covers:
   step's `env:` that sets a variable changing what runs or where it looks (`PATH`, `BASH_ENV`, `CDPATH`, `LD_PRELOAD`
   and the others a step can't set), or a `${{ env.… }}` expression, which pastes a variable's value into the step as
   code. A local action passed the action path in its `with:` or `env:` always runs, since it may run that text as code.
+  In a local composite action's steps, `${{ inputs.X }}` (or `${{ inputs['X'] }}`) takes the value the call gives in
+  `with:`, or else the input's `default:`, when that value is literal, and the files the result names are hashed like
+  any other (`default: sh tools/a.sh` with `run: ${{ inputs.cmd }}`, or `run: sh tools/${{ inputs.name }}.sh`); an
+  action called twice with different inputs is read for each. A `run:` given an input whose value cigen can't know (an
+  expression, such as `with: cmd: ${{ matrix.tool }}`, or an input used inside a larger expression) makes the job always
+  run; elsewhere (an `if:`) such a value doesn't matter.
   A local action hashes only when it's YAML and POSIX shell: every file besides its `action.yml` must be a shell script
   (`.sh`, or no extension and a `sh` or `bash` shebang) or a `Dockerfile`, in UTF-8, with none of those, nor `$0` in any
   form (`${0%/*}`), `BASH_SOURCE`, `BASH_ARGV0`, `caller`, `declare -F`, `/proc/`, `ps`, `__dirname`, `__filename` or

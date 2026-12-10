@@ -1,18 +1,34 @@
 //! A local action's directory: every file and link in it, and what its `action.yml` names.
 
-use super::{Named, action, escape};
+use super::{Named, action, escape, inputs};
 use anyhow::Result;
 use std::path::Path;
 
 impl Named<'_> {
-    /// Every file and link in the action directory `relative`, and what its `action.yml` names.
-    pub(super) fn directory(&mut self, uses: &str, relative: &str) -> Result<()> {
+    /// Every file and link in the action directory `relative`, and what its `action.yml` names,
+    /// with the inputs the call gives in `with`.
+    pub(super) fn directory(
+        &mut self,
+        uses: &str,
+        relative: &str,
+        with: Option<&serde_json::Value>,
+    ) -> Result<()> {
         let dir = self.root.join(relative);
         if !crate::tree::is_dir(self.root, Path::new(relative))? {
             self.cannot(uses, "names a directory that isn't in the project");
             return Ok(());
         }
-        if !self.visited.insert(dir.clone()) {
+        let given = with.map(serde_json::Value::to_string).unwrap_or_default();
+        if !self.visited.insert((dir.clone(), given)) {
+            return Ok(());
+        }
+        // Actions that call each other with inputs that keep changing.
+        if (self.visited.iter())
+            .filter(|(seen, _)| *seen == dir)
+            .count()
+            > 16
+        {
+            self.cannot(uses, "is called with different inputs more than 16 times");
             return Ok(());
         }
         let repository = self.repository();
@@ -88,7 +104,10 @@ impl Named<'_> {
             self.cannot(uses, &why);
         }
         match runs.get("steps") {
-            Some(steps) => self.steps(steps)?,
+            Some(steps) => match inputs::substituted(steps, &inputs::values(&metadata, with)) {
+                Ok(steps) => self.steps(&steps)?,
+                Err(why) => self.cannot(uses, why),
+            },
             None => self.strings(&runs)?,
         }
         Ok(())

@@ -15,6 +15,7 @@
 mod action;
 mod directory;
 mod escape;
+mod inputs;
 
 use super::{project_path, words};
 use anyhow::Result;
@@ -36,8 +37,9 @@ pub(super) struct Named<'a> {
     pub actions: BTreeSet<String>,
     /// Images steps run by `uses: docker://…`, which resolve to the digest their tag points to
     pub images: BTreeSet<String>,
-    /// Action directories already read, so actions that use each other end
-    visited: BTreeSet<PathBuf>,
+    /// Action directories already read, each with the inputs it was given, so actions that
+    /// use each other end and one called again with other inputs is read again
+    visited: BTreeSet<(PathBuf, String)>,
 }
 
 impl<'a> Named<'a> {
@@ -200,7 +202,7 @@ impl<'a> Named<'a> {
             self.files.insert(submodule.clone());
             return Ok(());
         }
-        self.directory(uses, &relative)
+        self.directory(uses, &relative, step.get("with"))
     }
 
     /// A path relative to the repository root, as a path relative to the project root. None

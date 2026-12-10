@@ -225,6 +225,7 @@ impl Walk<'_> {
         let Some(root) = self.root else {
             if script {
                 self.docker_builds(&tokens, &dirs);
+                self.docker_mounts(&tokens, &dirs);
             }
             return;
         };
@@ -254,6 +255,7 @@ impl Walk<'_> {
         }
         if script {
             self.docker_builds(&tokens, &dirs);
+            self.docker_mounts(&tokens, &dirs);
         }
         self.listed_globs(&listed.borrow(), &dirs);
         let raw = words(text);

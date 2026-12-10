@@ -26,7 +26,8 @@ pub struct PlannerConfig {
     #[schemars(with = "RunnerLabels", extend("default" = DEFAULT_PLANNER_RUNNER))]
     pub runs_on: Option<RunnerLabels>,
     /// How the planner checks the repository out: `full` (the default), or `sparse`, only the
-    /// config's folder, `.cigen/` and `.github/cigen/` with the root's files, as a blobless partial
+    /// config's folder, `.cigen/` and `.github/cigen/` (`.circleci/` for CircleCI's setup job,
+    /// which only the top-level `planner:` sets) with the root's files, as a blobless partial
     /// clone. cigen then reads every other file it hashes from git, fetching its blob, so the
     /// hashes are a full checkout's. Worth it for a repository whose full checkout takes longer
     /// than a few seconds: each fetch costs a round trip.
