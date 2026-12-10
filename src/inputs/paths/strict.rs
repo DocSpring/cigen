@@ -66,7 +66,7 @@ pub(in crate::inputs) use wrappers::exported_safe as wrapper_safe;
 /// `ENV`), one the runner sets (`GITHUB_WORKSPACE`), an environment file (`GITHUB_ENV`), or one
 /// that names a program another runs (`LD_PRELOAD`, `RUSTC_WRAPPER`). A plain step may set none
 /// of them to an unknown value; a local action's input in a step's `env:` may set none at all.
-pub(in crate::inputs) fn variable_changes_commands(name: &str) -> bool {
+pub(crate) fn variable_changes_commands(name: &str) -> bool {
     name == "PATH"
         || checks::DIRECTORY_VARIABLES.contains(&name)
         || checks::STARTUP_VARIABLES.contains(&name)

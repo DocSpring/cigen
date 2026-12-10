@@ -106,6 +106,7 @@ impl CigenConfig {
         for (job_id, job) in &self.jobs {
             errors.extend(reusable_caller_errors(job_id, job));
             errors.extend(unknown_github_keys(job_id, job));
+            errors.extend(super::github_job::generated_needs(job_id, job));
             errors.extend(container_image_conflict(job_id, job));
             errors.extend(super::github_runner::runner_platform_error(
                 job_id,

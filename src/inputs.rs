@@ -35,6 +35,7 @@ mod named;
 pub mod narrow;
 mod packages;
 mod paths;
+pub(crate) use paths::variable_changes_commands;
 mod real_path;
 mod shared_pins;
 use real_path::real_path;

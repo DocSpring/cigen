@@ -117,6 +117,10 @@ fn hash_command(job: &JobDefinition, config_flag: &str, values: &str) -> String 
     if !job.modules_digest.is_empty() {
         command.push_str(&format!(" --toolchains \"{}\"", toolchains_file(job)));
     }
+    // Its command inputs with `name:` reach its later steps through `$BASH_ENV`.
+    if job.command_env {
+        command.push_str(" --export-env bash");
+    }
     command
 }
 
