@@ -42,8 +42,10 @@ workflows:
           strategy:
             matrix:
               target: [x86_64, aarch64]
+        env:
+          TARGET: ${{ matrix.target }}
         steps:
-          - run: echo "${{ matrix.target }}"
+          - run: echo "$TARGET"
       toolchains:
         image: rust:latest
         inputs: ["src/**"]
