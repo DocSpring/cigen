@@ -2182,11 +2182,15 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
    svn, hg, `cargo vendor|install --root`, `go get|mod vendor|work vendor`, `apt-get download`,
    `cmake --install --prefix`, `make install DESTDIR=`), an artifact no needed job uploads (`steps/restored.rs`:
    `run-id`, `repository`, `github-token`, `pattern`, no `name`, a name no `actions/upload-artifact` of a job it needs,
-   directly or not, uploads, matching `${{ }}` in the upload's name as any text: `steps/artifacts.rs`; a third-party
-   downloader) and a build tool reading a carried build file (`carried::across::reads_carried`) count too (#512,
+   directly or not, uploads, compared as literal names: `matrix.<key>` expanded from each job's literal matrix lists
+   (none with `exclude`), `github.sha`/`run_id`/`run_number`/`run_attempt` as text, any other expression unknown,
+   `steps/artifacts/names.rs`; or one a job outside the needed ones may replace: `overwrite`, before v4, a name it can't
+   expand, `steps/artifacts.rs`, `tests/artifact_names.rs`; a third-party downloader) and a build tool reading a
+   carried build file (`carried::across::reads_carried`) count too (#512,
    `tests/uncounted_writes.rs`); a cache restore is taken as given (inputs.md). When the needed upload's `path:` is one
    archive file, it lands as that file name in the download's directory (`Carried::artifacts`), and a `tar` or `unzip`
-   from the root, before any change of directory, that reads only such archives stays named
+   from the root, before any change of directory (in a nested shell too), that reads only such archives no other
+   command named first (`Parser::taint_artifacts`) stays named
    (`carried::across::extracts_artifact`; every `-f`/`--file`, a cluster that takes another value first refuses, unzip's
    `-d`/`-P` values skipped: `carried/archives.rs`; `tests/artifact_extraction.rs`, which also checks a change to the
    needed job's input runs the dependent).

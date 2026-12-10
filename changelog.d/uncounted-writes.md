@@ -14,4 +14,7 @@
   too (`hg -R r pull`) and with a short option in a cluster (`pip install -qt`, `curl -sK`).
 - Extracting the archive a needed job uploaded as its artifact (`path: dist/app.tar.gz`, downloaded by that `name:`,
   then `tar xzf app.tar.gz` from the root) no longer makes the job always run (#512): its files come from a job whose
-  hash is in this one's.
+  hash is in this one's. Artifact names are compared as the literal names they become: `${{ matrix.os }}` expanded from
+  each job's own matrix, and any other expression but `github.sha` and the run's numbers makes the download a write
+  cigen can't list. So does a job outside the needed ones that may replace the artifact (`overwrite: true`,
+  `upload-artifact` before v4), and another command naming the archive before it's extracted.

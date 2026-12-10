@@ -119,7 +119,7 @@ impl<'a> Walk<'a> {
             patterns: BTreeSet::new(),
             unplaced: BTreeSet::new(),
             outside_written: Default::default(),
-            uploads: artifacts::Uploads::new(),
+            uploads: artifacts::Uploads::default(),
             vouched: Vec::new(),
             vouch: None,
             command: None,

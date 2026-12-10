@@ -34,18 +34,20 @@ impl Walk<'_> {
             .any(|input| with.and_then(|with| with.get(*input)).is_some());
         let third_party =
             action.ends_with("download-artifact") && action != "actions/download-artifact";
-        // A name a needed job uploads, downloaded alone: no `pattern:`, which may match any
-        // job's, and no missing name, which downloads every artifact of the run.
+        // Names a needed job uploads, downloaded alone: no `pattern:`, which may match any
+        // job's, and no missing name, which downloads every artifact of the run. The name is
+        // expanded with this job's matrix, each value it may take (#579).
         let input = |key: &str| with.and_then(|with| with.get(key));
-        let name = input("name").and_then(Value::as_str).map(str::trim);
-        let same_run = action == "actions/download-artifact"
-            && !elsewhere
-            && input("pattern").is_none()
-            && name.is_some_and(|name| super::artifacts::uploaded(&self.uploads, name));
-        if third_party || (action == "actions/download-artifact" && !same_run) {
+        let names = (action == "actions/download-artifact" && !elsewhere)
+            .then(|| input("pattern").is_none().then_some(input("name")))
+            .flatten()
+            .flatten()
+            .and_then(Value::as_str)
+            .and_then(|name| self.uploads.uploaded(name, &self.matrix));
+        if third_party || (action == "actions/download-artifact" && names.is_none()) {
             self.outside_written.borrow_mut().unnamed = true;
         }
-        if let Some(name) = name.filter(|_| same_run) {
+        for name in names.iter().flatten() {
             self.same_run_artifact(with, name);
         }
         if !RESTORES.contains(&action) {
@@ -71,9 +73,7 @@ impl Walk<'_> {
     /// it downloads into (`path: ./`, `dist`; the root when there's none): the file a needed job
     /// uploaded under exactly that name (#512, #579).
     fn same_run_artifact(&self, with: Option<&Value>, name: &str) {
-        let Some(archives) = self.uploads.get(name) else {
-            return;
-        };
+        let archives: Vec<String> = self.uploads.archives(name).cloned().collect();
         let path = with
             .and_then(|with| with.get("path"))
             .and_then(Value::as_str);

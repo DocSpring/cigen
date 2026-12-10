@@ -704,11 +704,17 @@ file an inline `python -c` or `awk` program opens), list it.
   key that leaves out a file the cached files depend on can restore stale files into a job that skips. An artifact
   `actions/download-artifact` downloads by a `name:` that a job this one needs (directly or through other jobs)
   uploads with `actions/upload-artifact`, with none of `run-id`, `repository`, `github-token` or `pattern`, comes from a
-  job whose hash is in this one's (unreleased, on main). When that upload's `path:` is one archive
-  (`dist/app.tar.gz`), a later `tar` or `unzip` from the project's root that reads only that archive where the download
-  put it (`tar xzf app.tar.gz` after `path: ./`) stays readable. Any other artifact (from another run or repository, by
-  a pattern, with no name, or a name no needed job uploads), any other archive, and one a third-party action downloads
-  (`dawidd6/action-download-artifact`) is a write cigen can't list.
+  job whose hash is in this one's (unreleased, on main). Names are compared as the names they become: each
+  `${{ matrix.<key> }}` is expanded from the job's own matrix list (in the uploading job and in this one, every value
+  this one's matrix gives), and `${{ github.sha }}`, `run_id`, `run_number` and `run_attempt` match only themselves.
+  A name with any other expression (`env`, `inputs`, a matrix with `exclude`) isn't known. A job this one doesn't need
+  that may replace the artifact (`overwrite: true`, `upload-artifact` before v4, or with a name cigen can't expand)
+  makes it unknown too. When the needed upload's `path:` is one archive (`dist/app.tar.gz`), a later `tar` or `unzip`
+  from the project's root that reads only that archive where the download put it (`tar xzf app.tar.gz` after
+  `path: ./`) stays readable, unless another command named the archive first (`az storage blob download -f
+app.tar.gz`). Any other artifact (from another run or repository, by a pattern, with no name, or a name no needed job
+  uploads), any other archive, and one a third-party action downloads (`dawidd6/action-download-artifact`) is a write
+  cigen can't list.
 - A program can still run a script through a variable cigen doesn't list whose value names it without a script's
   extension (`TOOL=tools/check`), or a source file the step writes and then builds. A configuration file one step
   writes and a later step's program reads without naming it isn't seen either (above). A `PATH` directory

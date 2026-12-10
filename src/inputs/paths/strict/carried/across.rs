@@ -12,7 +12,8 @@ impl Parser<'_> {
     /// uploads as `path: dist/app.tar.gz`): their files are a needed job's, whose hash is in this
     /// one's (#512, #579). Only from the root: the step starts there (`text.rs` hands no
     /// artifacts to a step that doesn't) and hasn't changed directory. One a step of this job
-    /// wrote is refused already, as a written file a command reads.
+    /// wrote is refused already, as a written file a command reads, and one another command
+    /// named isn't trusted (`taint_artifacts`).
     fn extracts_artifact(&self, name: &str, args: &[Word]) -> bool {
         let texts: Vec<&str> = args.iter().map(|word| word.text.as_str()).collect();
         let Some(archives) = super::archives::archives(name, &texts) else {
@@ -20,10 +21,28 @@ impl Parser<'_> {
         };
         !self.moves.iter().any(|step| step.changes_directory())
             && (archives.iter()).all(|archive| {
-                self.artifacts
-                    .iter()
-                    .any(|known| known == archive.trim_start_matches("./"))
+                let archive = archive.trim_start_matches("./");
+                self.artifacts.iter().any(|known| known == archive)
+                    && !self.tainted.iter().any(|known| known == archive)
             })
+    }
+
+    /// Notes each same-run archive that `name` with `args` names other than to extract it: the
+    /// command may have replaced it (`az storage blob download -f app.tar.gz`), so it's no
+    /// longer trusted (#579).
+    pub(in crate::inputs::paths::strict) fn taint_artifacts(&mut self, name: &str, args: &[Word]) {
+        if self.artifacts.is_empty() || self.extracts_artifact(name, args) {
+            return;
+        }
+        let words = std::iter::once(name).chain(args.iter().map(|word| word.text.as_str()));
+        for word in words {
+            let word = word.trim_start_matches("./");
+            if self.artifacts.iter().any(|known| known == word)
+                && !self.tainted.iter().any(|known| known == word)
+            {
+                self.tainted.push(word.to_string());
+            }
+        }
     }
 
     /// Notes what the writer `name` with `args` leaves later steps: the names it writes, and
