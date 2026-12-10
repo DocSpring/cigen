@@ -165,6 +165,11 @@ fn with_both_providers_a_workflow_checkout_must_match_the_top_level() {
     };
     for config in [
         both("", "    planner:\n      runs_on: ubuntu-24.04-arm\n"),
+        // A workflow's `planner:` sets each key it names; `checkout:` still comes from the top.
+        both(
+            "planner:\n  checkout: sparse\n",
+            "    planner:\n      runs_on: ubuntu-24.04-arm\n",
+        ),
         both(
             "planner:\n  checkout: sparse\n",
             "    planner:\n      checkout: sparse\n",

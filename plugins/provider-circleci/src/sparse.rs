@@ -102,7 +102,14 @@ git init --quiet
 if [ -n "${{CHECKOUT_KEY:-}}" ]; then
   key="$HOME/.ssh/id_cigen_checkout"
   (umask 077; printf '%s\n' "$CHECKOUT_KEY" > "$key")
-  git config core.sshCommand "ssh -i '$key'"
+  # Only this key, and only the hosts known above, whatever the image's ssh_config says.
+  git config core.sshCommand "ssh -i '$key' -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes"
+else
+  case "$CIRCLE_REPOSITORY_URL" in
+    git@*|ssh://*)
+      echo "WARNING: \$CHECKOUT_KEY isn't set, so an SSH checkout of $CIRCLE_REPOSITORY_URL works only with a key of the job's own (add_ssh_keys): if it fails, check the project has a checkout key (Project Settings, SSH Keys)" >&2
+      ;;
+  esac
 fi
 git remote add origin "$CIRCLE_REPOSITORY_URL"
 # A blobless partial clone: cigen fetches the blob of each file outside the sparse set it hashes.
@@ -199,8 +206,15 @@ mod tests {
             .unwrap();
         let remote = command.find("git remote add origin").unwrap();
         assert!(init < key && key < remote, "{command}");
+        // With no key and an SSH remote, the step names the missing key first.
         assert!(
-            command.contains(r#"git config core.sshCommand "ssh -i '$key'""#),
+            command.contains("git@*|ssh://*)") && command.contains("$CHECKOUT_KEY isn't set"),
+            "{command}"
+        );
+        assert!(
+            command.contains(
+                r#"git config core.sshCommand "ssh -i '$key' -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes""#
+            ),
             "{command}"
         );
     }
