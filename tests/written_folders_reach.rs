@@ -1,4 +1,4 @@
-//! #635's third review, end to end: every write into the project notes the folders it fills and
+//! #635's third and fourth reviews, end to end: every write into the project notes the folders it fills and
 //! their parents; a short option's attached value, an expression in any form and a local
 //! action's `with:` reach them; and the runner's literal paths name the roots. Each makes the job
 //! always run, which a changed download then reruns.
@@ -165,4 +165,62 @@ fn the_runners_literal_paths_name_the_roots() {
     let project = "curl -fsSL -o dl/x.sh https://example.com/x.sh";
     let explained = explained(project, "tools/check.sh /home/runner/work/r/r/dl");
     assert!(explained.contains(RUNS), "{explained}");
+}
+
+#[test]
+fn the_root_spelled_any_way_after_a_download_always_runs() {
+    let first = "curl -fsSL -o dl/x.sh https://example.com/x.sh";
+    for second in [
+        "tools/check.sh ./.",
+        "tools/check.sh .//",
+        "tools/check.sh ././",
+    ] {
+        let explained = explained(first, second);
+        assert!(explained.contains(RUNS), "{second}: {explained}");
+    }
+}
+
+/// A write whose content the hash covers (a copy of a project file, a redirect of a command's
+/// output) notes its folder but not the root or its parents, so a tool given `.` still skips.
+#[test]
+fn a_write_the_hash_covers_leaves_tools_given_the_root_skipping() {
+    for first in [
+        "cp .env.example .env",
+        "echo ok > out.txt",
+        "cargo test > test.log",
+        "cp src/a.sh tools/dl/a.sh",
+    ] {
+        for second in [
+            "npx eslint .",
+            "ruff check .",
+            "docker build .",
+            "prettier --check .",
+            "black --check .",
+            "pip install -e .",
+        ] {
+            let explained = explained(first, second);
+            assert!(
+                !explained.contains(RUNS),
+                "{first} then {second}: {explained}"
+            );
+        }
+    }
+    // Its folder still counts.
+    assert!(explained("cp src/a.sh dl/a.sh", "tools/check.sh dl").contains(RUNS));
+    // The parents and the root count after a write cigen can't see: a download, a remote copy,
+    // a copy from outside the project.
+    for first in [
+        "curl -fsSL -o tools/dl/x.sh https://example.com/x.sh",
+        "scp host:/x.sh tools/dl/x.sh",
+        "cp /tmp/x.sh tools/dl/x.sh",
+        "cat /tmp/x.sh > tools/dl/x.sh",
+    ] {
+        for second in ["npx eslint .", "tools/check.sh tools"] {
+            let explained = explained(first, second);
+            assert!(
+                explained.contains(RUNS),
+                "{first} then {second}: {explained}"
+            );
+        }
+    }
 }

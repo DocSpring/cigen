@@ -2,7 +2,7 @@
 //! a download refuses already, so these test the folders noted and matched; `tests/written_folders.rs`
 //! tests them across steps.
 
-use super::super::carried::folders::{folders, names_folder, written_folders};
+use super::super::carried::folders::{folders, names_folder, unseen_source, written_folders};
 
 #[test]
 fn the_folders_between_a_temporary_root_and_a_file_are_noted() {
@@ -109,7 +109,7 @@ fn a_climb_a_macos_spelling_or_an_expression_names_the_folder() {
 #[test]
 fn a_write_notes_its_project_folders_their_parents_and_the_root() {
     assert_eq!(
-        written_folders("tools/dl/x.sh"),
+        written_folders("tools/dl/x.sh", true),
         [
             "github_workspace/",
             "github_workspace/tools",
@@ -117,14 +117,14 @@ fn a_write_notes_its_project_folders_their_parents_and_the_root() {
             "github_workspace/dl"
         ]
     );
-    assert_eq!(written_folders("x.sh"), ["github_workspace/"]);
+    assert_eq!(written_folders("x.sh", true), ["github_workspace/"]);
     assert_eq!(
-        written_folders("\"$GITHUB_WORKSPACE/dl/x.sh\""),
+        written_folders("\"$GITHUB_WORKSPACE/dl/x.sh\"", true),
         ["github_workspace/", "github_workspace/dl"]
     );
-    assert_eq!(written_folders("/tmp/dl/x.sh"), ["/tmp/dl"]);
+    assert_eq!(written_folders("/tmp/dl/x.sh", true), ["/tmp/dl"]);
     assert!(folders("dl/x.sh").is_empty());
-    let noted = written_folders("tools/dl/x.sh");
+    let noted = written_folders("tools/dl/x.sh", true);
     for text in [
         "tools/dl",
         "./tools/dl/",
@@ -134,6 +134,11 @@ fn a_write_notes_its_project_folders_their_parents_and_the_root() {
         "${{ github.workspace }}/tools/dl",
         ".",
         "./",
+        // The root's other spellings (#635's fourth review).
+        "./.",
+        ".//",
+        "././",
+        "\"./.\"",
         "$GITHUB_WORKSPACE",
         "\"${GITHUB_WORKSPACE}/\"",
         "${{ github.workspace }}",
@@ -161,5 +166,48 @@ fn a_write_notes_its_project_folders_their_parents_and_the_root() {
         "{}",
     ] {
         assert!(!names_folder(&noted, text), "{text}");
+    }
+}
+
+#[test]
+fn a_write_the_hash_covers_notes_its_folder_but_not_the_root_or_parents() {
+    assert_eq!(
+        written_folders("tools/dl/x.sh", false),
+        ["github_workspace/tools/dl", "github_workspace/dl"]
+    );
+    assert!(written_folders(".env", false).is_empty());
+    let noted = written_folders("tools/dl/x.sh", false);
+    for text in ["dl", "tools/dl", "./tools/dl/"] {
+        assert!(names_folder(&noted, text), "{text}");
+    }
+    for text in [".", "./.", "$GITHUB_WORKSPACE", "tools"] {
+        assert!(!names_folder(&noted, text), "{text}");
+    }
+}
+
+#[test]
+fn content_from_outside_the_project_or_a_server_is_unseen() {
+    for (name, texts) in [
+        ("cat", &["/tmp/x.sh"][..]),
+        ("dd", &["if=/tmp/x.sh", "of=dl/x.sh"]),
+        ("cp", &["~/x.sh"]),
+        ("cp", &["\"$DIR/x.sh\""]),
+        ("scp", &["host:/x.sh"]),
+        ("rsync", &["user@host:x.sh"]),
+        ("curl", &[]),
+        ("tee", &["dl/x.sh"]),
+        ("python3", &["-c", "x", "https://example.com/x"]),
+    ] {
+        assert!(unseen_source(name, texts), "{name} {texts:?}");
+    }
+    for (name, texts) in [
+        ("cp", &[".env.example"][..]),
+        ("cp", &["\"$GITHUB_WORKSPACE/a.sh\""]),
+        ("echo", &["ok"]),
+        ("echo", &["name: x"]),
+        ("cargo", &["test"]),
+        ("cat", &["/dev/null"]),
+    ] {
+        assert!(!unseen_source(name, texts), "{name} {texts:?}");
     }
 }

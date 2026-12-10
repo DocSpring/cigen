@@ -516,6 +516,11 @@ something it can't follow, but no reader of shell finds every route to a file. T
 contract. If a job depends on a file that no step names (one a script reads, a config file a tool finds by itself, a
 file an inline `python -c` or `awk` program opens), list it.
 
+- A script given no arguments that reaches a downloaded file from its working directory (`tools/check.sh` running
+  `dl/*.sh` after `curl -o dl/x.sh …`) leaves the job skipping: only a word naming the folder or the root counts.
+- In a local composite action, any expression mentioning the temporary directory or the workspace counts as naming a
+  folder written there, even one that only prints it (`echo ${{ runner.temp }}`), so such a job always runs more often
+  than it needs to.
 - Files that a named script reads aren't followed, apart from the Ruby and shell loads above, and neither are the
   scripts it runs.
 - A program written in a step's arguments is read only to tell what it may do: the files it opens
@@ -716,10 +721,14 @@ file an inline `python -c` or `awk` program opens), list it.
   ignored and `/private/tmp` is `/tmp`, as on a macOS runner (`/tmp/DL`), and a `..` there counts wherever it leads
   (`/tmp/x/../dl`). Its other folders (`"$RUNNER_TEMP/other"`) don't count. A write into the project counts the
   same way, whatever makes it (a download, a copy, `scp`, `rsync`, `install`, `mv`, `dd of=`, a redirection): after
-  `curl -o tools/dl/x.sh …`, a later word ending in that folder or one above it (`dl`, `tools`, `./tools/dl/`,
-  `"$GITHUB_WORKSPACE/dl"`, `${{ github.workspace }}/dl`), a short option holding one (`perl -Idl`, `-Ddl`) or naming
-  the project's root (`.`, `"$GITHUB_WORKSPACE"`) makes the job always run, while a path under the folder (`dl/y.sh`,
-  a file the project holds) doesn't. A copy counts the folder it copies into, not its sources' folders. The runner's
+  `cp src/a.sh dl/a.sh`, a later word ending in that folder (`dl`, `./dl/`, `"$GITHUB_WORKSPACE/dl"`,
+  `${{ github.workspace }}/dl`) or a short option holding it (`perl -Idl`, `-Ddl`) makes the job always run, while a
+  path under the folder (`dl/y.sh`, a file the project holds) doesn't. A copy counts the folder it copies into, not its
+  sources' folders. When cigen can't see what the write put there (a download, a copy from another host or from
+  outside the project, `cat /tmp/x.sh > dl/x.sh`), the folders above it and the project's root count too: after
+  `curl -o tools/dl/x.sh …`, `tools` and `.` (however it's spelled: `./.`, `.//`, `"$GITHUB_WORKSPACE"`) do. A copy
+  of a project file, or a command's output written to a file, holds what the hash already covers, so `npx eslint .`
+  after `cp .env.example .env` or `cargo test > test.log` still skips. The runner's
   own paths name the roots too (`/home/runner/work/_temp`, `/Users/runner/work/_temp`,
   `/home/runner/work/<repo>/<repo>`). In a local composite action, any expression that mentions the temporary
   directory or the workspace (`${{ format('{0}/dl', runner.temp) }}`, `${{ runner['temp'] }}`) counts as naming

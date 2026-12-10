@@ -161,8 +161,11 @@ impl Parser<'_> {
         self.written.extend(written);
         // The folders it fills, which a later word may name (#621): under a temporary root, and
         // in the project (`cat x > dl/x.sh`, `dd of=dl/x.sh`, #635's reviews).
-        self.written
-            .extend((paths.iter()).flat_map(|path| super::carried::folders::written_folders(path)));
+        let texts: Vec<&str> = args.iter().map(|word| word.text.as_str()).collect();
+        let unseen = name.is_some_and(|name| super::carried::folders::unseen_source(name, &texts));
+        self.written.extend(
+            (paths.iter()).flat_map(|path| super::carried::folders::written_folders(path, unseen)),
+        );
         Ok(())
     }
 

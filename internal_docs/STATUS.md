@@ -2331,10 +2331,16 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
    `/private/tmp` as `/tmp`, `${{ runner.temp }}` and `${{ github.workspace }}` as their variables), a short
    option's or `@` file's value is read from where a root starts in it (`-I/tmp/dl`), and a `..` under a root with a
    noted folder counts. Every write into the project (`folders::written_folders`: a redirection, `dd of=`, a download,
-   and a copy's destination folder, its `-t` value or last path, not its sources) notes the project's root and every
-   run of names between it and the file (`tools`, `tools/dl`, `dl`); a later word ending in one, a short option's
-   value after any letter (`-Idl`, `-Ddl`), or naming the root (`.`, `$GITHUB_WORKSPACE`), counts (#635's second and
-   third reviews). The runner's literal paths are read as the roots (`/home/runner/work/_temp`,
+   and a copy's destination folder, its `-t` value or last path, not its sources) notes every run of names ending at
+   the file's folder (`tools/dl`, `dl`); one whose content cigen can't see (`folders::unseen_source`: curl, wget,
+   `tee`, a URL, scp's or rsync's `host:path`, a path outside the project or a value's path among its words, or any
+   writer other than a copy) notes the project's root and every run of names between it and the file (`tools`) too,
+   so a copy of a project file or a redirect of a command's output (`cp .env.example .env`, `cargo test > test.log`)
+   leaves `npx eslint .` skipping (#635's fourth review). A later word ending in a noted folder, a short option's
+   value after any letter (`-Idl`, `-Ddl`), or naming a noted root however it's spelled (`.`, `./.`, `.//`,
+   `$GITHUB_WORKSPACE`), counts (#635's second to fourth reviews). A script given no arguments that reaches a
+   download from its working directory isn't seen, and an expression in a local action that mentions a root counts
+   even where it only prints. The runner's literal paths are read as the roots (`/home/runner/work/_temp`,
    `/Users/runner/work/_temp`, `/__w/_temp`; `…/work/<r>/<r>` as the workspace). In a local composite action's
    `run:`, any expression mentioning `runner` and `temp`, or `workspace`, other than the bare forms, counts as naming
    a root (`folders::names_a_root`), and the step's `with:` values are matched as its `run:` text is

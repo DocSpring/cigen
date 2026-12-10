@@ -83,23 +83,31 @@ impl Parser<'_> {
             name,
             "cp" | "mv" | "ln" | "link" | "install" | "scp" | "rsync"
         );
+        // rsync's and scp's `-t` is another option (`--times`).
+        let target = matches!(name, "cp" | "mv" | "ln" | "install")
+            .then(|| target_directory(args))
+            .flatten();
+        let destination = target.or(named.last().map(|(_, text)| *text));
+        // A copy from outside the project or another host fills it with what cigen can't see; a
+        // copy of a project file with what the hash covers (`cp .env.example .env`).
+        let sources: Vec<&str> = (named.iter())
+            .map(|(_, text)| *text)
+            .filter(|text| Some(*text) != destination)
+            .collect();
+        let unseen_copy = super::folders::unseen_source(name, &sources);
         let folders: Vec<String> = if copies {
-            // rsync's and scp's `-t` is another option (`--times`).
-            let target = matches!(name, "cp" | "mv" | "ln" | "install")
-                .then(|| target_directory(args))
-                .flatten();
             let into = target.is_some() || !to_file;
-            target
-                .or(named.last().map(|(_, text)| *text))
+            destination
                 .map(|text| match into {
                     true => format!("{}/x", text.trim_end_matches('/')),
                     false => text.to_string(),
                 })
-                .map(|text| super::folders::written_folders(&text))
+                .map(|text| super::folders::written_folders(&text, unseen_copy))
                 .unwrap_or_default()
         } else {
+            // A download, an extraction or another writer: content cigen can't see.
             (named.iter())
-                .flat_map(|(_, text)| super::folders::written_folders(text))
+                .flat_map(|(_, text)| super::folders::written_folders(text, true))
                 .collect()
         };
         self.note_written_args(named.into_iter().skip(skip).map(|(_, text)| text), folders);

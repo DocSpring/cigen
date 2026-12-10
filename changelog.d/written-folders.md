@@ -10,8 +10,11 @@
   counts; and `${{ runner.temp }}` or `${{ github.workspace }}` in a local composite action's `run:` names the
   directory.
 - Any write into the project counts the same way, not only a download (`cp`, `scp`, `rsync`, `install`, `mv`,
-  `dd of=`, `cat x > dl/x.sh`), and so do the folders above the written one (`tools` after `curl -o tools/dl/x.sh`),
-  a short option's attached value (`perl -Idl`, `-Ddl`) and the runner's own paths (`/home/runner/work/_temp/dl`).
+  `dd of=`, `cat x > dl/x.sh`), and so do a short option's attached value (`perl -Idl`, `-Ddl`) and the runner's own
+  paths (`/home/runner/work/_temp/dl`). After a write whose content cigen can't see (a download, a copy from another
+  host or from outside the project), the folders above the written one (`tools` after `curl -o tools/dl/x.sh`) and
+  the project's root, however it's spelled (`./.`, `.//`), count too. A copy of a project file or a command's output
+  in a file doesn't make `npx eslint .` always run.
   In a local composite action, any expression mentioning the temporary directory or the workspace
   (`${{ format('{0}/dl', runner.temp) }}`), and a `with:` value naming a written folder or file, make the job always
   run too.

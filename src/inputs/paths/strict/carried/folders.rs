@@ -130,22 +130,52 @@ pub(in crate::inputs) fn folders(path: &str) -> Vec<String> {
     }
 }
 
-/// [`folders`] for a write, which notes the project's folders too: the root, as [`WORKSPACE`],
-/// and every run of names between it and the file (`a/b/x.sh` gives `a`, `a/b` and `b`), since it
-/// may have been written from a directory a `cd` or a `working-directory` chose, and a script
-/// given a parent may walk into the folder.
-pub(in crate::inputs) fn written_folders(path: &str) -> Vec<String> {
+/// [`folders`] for a write, which notes the project's folders too: every run of names ending at
+/// the file's folder (`a/b/x.sh` gives `a/b` and `b`), since it may have been written from a
+/// directory a `cd` or a `working-directory` chose. A write whose content cigen can't see
+/// (`unseen`, [`unseen_source`]) notes the root, as [`WORKSPACE`], and every run of names between
+/// it and the file too (`a`), since a script given a parent may walk into the folder. One whose
+/// content the hash covers (a copy of a project file, a redirect of a command's output) doesn't:
+/// `cp .env.example .env` then `npx eslint .` reads (#635's fourth review).
+pub(in crate::inputs) fn written_folders(path: &str, unseen: bool) -> Vec<String> {
     match placed(path) {
         Some((WORKSPACE, parts)) if !parts.contains(&"..".to_string()) => {
             let folder = &parts[..parts.len().saturating_sub(1)];
             let runs = (0..folder.len()).flat_map(|start| {
-                (start + 1..=folder.len())
+                let ends = if unseen { start + 1 } else { folder.len() };
+                (ends..=folder.len())
                     .map(move |end| format!("{WORKSPACE}{}", folder[start..end].join("/")))
             });
-            std::iter::once(WORKSPACE.to_string()).chain(runs).collect()
+            let root = unseen.then(|| WORKSPACE.to_string());
+            root.into_iter().chain(runs).collect()
         }
         _ => folders(path),
     }
+}
+
+/// Whether the command `name` with the words `texts` writes content cigen can't see: a download
+/// or a remote copy (a URL, scp's or rsync's `host:path`), or text from a path outside the project (`cat
+/// /tmp/x.sh`, `dd if=/tmp/x.sh`, `cp ~/x .`), a value's path (`"$DIR/x"`), or a `tee`'s input.
+pub(in crate::inputs) fn unseen_source(name: &str, texts: &[&str]) -> bool {
+    if matches!(name, "curl" | "wget" | "tee") {
+        return true;
+    }
+    texts.iter().any(|text| {
+        let text = text.trim_matches(['"', '\'']);
+        let value = text.split_once('=').map_or(text, |(_, value)| value);
+        let value = value.trim_matches(['"', '\'']);
+        let host = matches!(name, "scp" | "rsync")
+            && value.split_once(':').is_some_and(|(host, _)| {
+                !host.is_empty() && !host.contains('/') && !host.starts_with('-')
+            });
+        let workspace = ["$GITHUB_WORKSPACE", "${GITHUB_WORKSPACE}", "$PWD", "${PWD}"]
+            .iter()
+            .any(|start| value.starts_with(start));
+        value.contains("://")
+            || host
+            || (value.starts_with(['/', '~']) && !value.starts_with("/dev/"))
+            || (value.starts_with('$') && value.contains('/') && !workspace)
+    })
 }
 
 /// Whether `text` names one of `folders`, a path under one under a temporary root, the root one
@@ -182,8 +212,13 @@ fn names(folders: &[String], candidate: &str) -> bool {
     if root == WORKSPACE {
         // Only the folder itself, from wherever it was named: a path under it is a file the
         // project holds or the written file's own name, which `names_written` matches.
-        let root_itself = matches!(candidate.trim_matches(['"', '\'']), "." | "./")
-            || (parts.is_empty() && plain(candidate).starts_with("github_workspace"));
+        // The root, however it's spelled (`.`, `./.`, `.//`, `"$GITHUB_WORKSPACE"`), when a write
+        // noted it.
+        let word = candidate.trim_matches(['"', '\'']);
+        let dots = !word.is_empty() && word.chars().all(|c| matches!(c, '.' | '/'));
+        let root_itself = noted.contains(&"")
+            && parts.is_empty()
+            && (dots || plain(candidate).starts_with("github_workspace"));
         return root_itself
             || noted.iter().any(|folder| {
                 !folder.is_empty() && (path == *folder || path.ends_with(&format!("/{folder}")))
