@@ -17,8 +17,9 @@ pub(in crate::inputs::steps) enum Build {
 }
 
 /// Options before the subcommand, of `docker` and `podman`, that take no value or one.
-const GLOBAL_FLAGS: &[&str] = &["-D", "--debug", "--tls", "--tlsverify", "--remote", "-r"];
-const GLOBAL_VALUES: &[&str] = &[
+pub(super) const GLOBAL_FLAGS: &[&str] =
+    &["-D", "--debug", "--tls", "--tlsverify", "--remote", "-r"];
+pub(super) const GLOBAL_VALUES: &[&str] = &[
     "-c",
     "--context",
     "--config",
@@ -67,7 +68,7 @@ pub(in crate::inputs::steps) fn builds(tokens: &[String]) -> Vec<Build> {
 
 /// A command's words without its redirections (`> log`, `2>&1`, `<<EOF`), which aren't
 /// arguments.
-fn without_redirections(command: &[String]) -> Vec<&str> {
+pub(super) fn without_redirections(command: &[String]) -> Vec<&str> {
     let mut words = Vec::new();
     let mut skip_next = false;
     for word in command {
