@@ -95,3 +95,51 @@ fn a_misspelt_key_says_what_to_write() {
     assert_eq!(code, "unknown_key", "{errors:?}");
     assert!(message.contains("runs_on"), "{message}");
 }
+
+/// A CircleCI config with `top` (top-level keys) and a workflow `ci` with `workflow` (its keys).
+fn circleci(top: &str, workflow: &str) -> String {
+    format!(
+        "provider: circleci\n{top}workflows:\n  ci:\n{workflow}    jobs:\n      test:\n        \
+         image: cimg/base:current\n        inputs: ['src/**']\n        steps:\n          - run: make test\n"
+    )
+}
+
+/// On CircleCI the setup job plans every workflow: a top-level `planner: { checkout: sparse }` is
+/// its checkout. A runner label, a workflow's own `planner:` and a planner that changes nothing
+/// are refused, each saying what to write.
+#[test]
+fn on_circleci_the_top_level_planner_sets_the_setup_checkout() {
+    assert_eq!(
+        validate(&circleci("planner:\n  checkout: sparse\n", "")),
+        (true, vec![])
+    );
+    let cases = [
+        (
+            circleci(
+                "planner:\n  checkout: sparse\n  runs_on: ubuntu-24.04-arm\n",
+                "",
+            ),
+            "planner.runs_on",
+            "names a GitHub Actions runner",
+        ),
+        (
+            circleci("", "    planner:\n      checkout: sparse\n"),
+            "workflows.ci.planner",
+            "one setup job plans every workflow",
+        ),
+        (
+            circleci("planner:\n  checkout: full\n", ""),
+            "planner",
+            "no workflow uses the top-level `planner:`",
+        ),
+    ];
+    for (config, at, says) in cases {
+        let (ok, errors) = validate(&config);
+        assert!(!ok, "{config}");
+        assert_eq!(errors.len(), 1, "{config}: {errors:?}");
+        let (code, path, message) = &errors[0];
+        assert_eq!(code, "unused_planner", "{config}");
+        assert_eq!(path, at, "{config}");
+        assert!(message.contains(says), "{message}");
+    }
+}

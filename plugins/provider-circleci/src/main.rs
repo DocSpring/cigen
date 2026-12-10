@@ -25,6 +25,7 @@ mod pipeline_values;
 mod recorder;
 mod setup_config;
 mod setup_job;
+mod sparse;
 mod steps;
 mod store;
 mod tag_pipelines;

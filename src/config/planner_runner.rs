@@ -10,11 +10,17 @@
 
 use super::code::ErrorCode;
 use super::error::ConfigError;
-use crate::schema::{CigenConfig, PlannerConfig, SkipMode};
+use crate::schema::{
+    CigenConfig, DEFAULT_PLANNER_RUNNER, PlannerCheckout, PlannerConfig, SkipMode,
+};
 
 pub fn check(config: &CigenConfig) -> Vec<ConfigError> {
     let mut errors = Vec::new();
     let github = config.providers.iter().any(|provider| provider == "github");
+    let circleci = config
+        .providers
+        .iter()
+        .any(|provider| provider == "circleci");
     if config.act.is_some() && !github {
         errors.push(
             ConfigError::new(
@@ -30,11 +36,24 @@ pub fn check(config: &CigenConfig) -> Vec<ConfigError> {
         let planned = config.workflows.values().any(|workflow| {
             workflow.skip_mode() == SkipMode::Planner && workflow.planner.is_none()
         });
-        if !planned || !github {
+        // On CircleCI the setup job plans every workflow, and takes only `checkout` from the
+        // top-level `planner:`: its image is `circleci: { setup_options }`'s.
+        let circleci_sparse = circleci && planner.checkout == PlannerCheckout::Sparse;
+        if !(planned && github) && !circleci_sparse {
             errors.push(
                 ConfigError::new(ErrorCode::UnusedPlanner, "no workflow uses the top-level `planner:`")
                     .at(&["planner"])
-                    .suggest("Only GitHub Actions workflows with `skip: planner` and no `planner:` of their own use it: set `skip: planner` on a workflow, or remove `planner:`."),
+                    .suggest("GitHub Actions workflows with `skip: planner` and no `planner:` of their own use it, and on CircleCI the setup job uses its `checkout: sparse`: set `skip: planner` on a workflow, set `checkout: sparse`, or remove `planner:`."),
+            );
+        }
+        if circleci && !github && planner.runs_on.0 != [DEFAULT_PLANNER_RUNNER] {
+            errors.push(
+                ConfigError::new(
+                    ErrorCode::UnusedPlanner,
+                    "`planner: { runs_on }` names a GitHub Actions runner, and this config generates only CircleCI",
+                )
+                .at(&["planner", "runs_on"])
+                .suggest("Set the setup job's image with `circleci: { setup_options: { image, resource_class } }`, and remove `runs_on`."),
             );
         }
     }
@@ -46,7 +65,16 @@ pub fn check(config: &CigenConfig) -> Vec<ConfigError> {
             planner,
             &["workflows", name, "planner", "runs_on"],
         ));
-        if workflow.skip_mode() != SkipMode::Planner {
+        if circleci && !github {
+            errors.push(
+                ConfigError::new(
+                    ErrorCode::UnusedPlanner,
+                    format!("workflow `{name}` sets `planner:`, but on CircleCI one setup job plans every workflow"),
+                )
+                .at(&["workflows", name, "planner"])
+                .suggest("Move `checkout: sparse` to a top-level `planner:`, and remove the workflow's `planner:`."),
+            );
+        } else if workflow.skip_mode() != SkipMode::Planner {
             errors.push(
                 ConfigError::new(
                     ErrorCode::UnusedPlanner,

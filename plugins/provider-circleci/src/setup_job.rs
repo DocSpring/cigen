@@ -28,7 +28,11 @@ pub(crate) fn build_setup_job(
         .map(|variant| variant.job)
         .filter(|job| is_planned(job, context))
         .collect();
-    let mut steps = vec![build_checkout_invocation(&context.checkout)];
+    let mut steps = if context.planner_sparse.is_empty() {
+        vec![build_checkout_invocation(&context.checkout)]
+    } else {
+        crate::sparse::checkout_steps(&context.checkout, &context.planner_sparse)
+    };
     steps.push(install_step(&context.version));
     if let Some(self_check) = context
         .setup_options
