@@ -2244,13 +2244,14 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
    directly or not, uploads, compared as literal names: `matrix.<key>` put in from each combination GitHub runs (lists,
    less `exclude`, `include` added as GitHub does, a missing key empty),
    `github.sha`/`run_id`/`run_number`/`run_attempt` as text, any other expression unknown, matrix keys matched without
-   case and values compared loosely as GitHub's `==`, `steps/artifacts/names.rs`; or a name a job outside the needed
-   ones may also upload, any version or `overwrite`, case ignored, or with a name it can't expand (an `include`, an
-   `exclude` or a value that isn't a string in the matrix its name uses), by upload-artifact in any case, its
-   sub-actions, upload-pages-artifact, or any local action or unknown sub-action, whatever its inputs (the config-only
-   walk that decides placement can't read one, #638), or a name using a key some combination lacks,
-   `steps/artifacts.rs`, `steps/artifacts/outside.rs`, `tests/artifact_outside.rs`, `tests/artifact_names.rs` (a remote
-   action that uploads by itself, or github-script calling `@actions/artifact`, isn't seen); a third-party downloader)
+   case (two spellings of one key, at the top or in an entry, unknown) and values compared loosely as GitHub's `==`,
+   `steps/artifacts/names.rs`; or a name a job outside the needed ones may also upload, any version or `overwrite`, case
+   ignored, or with a name it can't expand (an `include`, an `exclude` or a value that isn't a string in the matrix its
+   name uses), by upload-artifact in any case, its sub-actions, upload-pages-artifact, or any local action or unknown
+   sub-action, whatever its inputs (the config-only walk that decides placement can't read one, #638), or a name using a
+   key some combination lacks, `steps/artifacts.rs`, `steps/artifacts/outside.rs`, `tests/artifact_outside.rs`,
+   `tests/artifact_names.rs` (a remote action that uploads by itself, or github-script calling `@actions/artifact`,
+   isn't seen); a third-party downloader)
    and a build tool reading
    a carried build file
    (`carried::across::reads_carried`) count too

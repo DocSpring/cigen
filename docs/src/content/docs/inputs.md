@@ -803,18 +803,19 @@ file an inline `python -c` or `awk` program opens), list it.
   `${{ matrix.<key> }}` is put in from each combination GitHub runs the job with (its lists, less `exclude`, with
   `include` as GitHub adds it; a key a combination lacks reads as empty), in the uploading job and in this one, and
   `${{ github.sha }}`, `run_id`, `run_number` and `run_attempt` match only themselves. A name with any other expression
-  (`env`, `inputs`, a matrix from an expression) isn't known. Matrix keys match without case, and values compare as
-  GitHub's `==` does (strings without case, numbers and booleans as numbers). A job this one doesn't need that uploads a
-  name the download may take (in any letter case, any version, with or without `overwrite`, or a name cigen can't
-  expand) makes it unknown too: a needed job may upload nothing (skipped, or its upload skipped by an `if:`), and that
-  job's artifact is then the one downloaded. An upload counts by `actions/upload-artifact` (owner and repository in any
-  case, and its sub-actions such as `merge`) and `actions/upload-pages-artifact`, and by any local action or sub-action
-  whose default name cigen doesn't know, which may upload any name whatever its inputs. Another job's name using a key
-  some combination lacks may be any name too. Another job's name that uses a matrix with `include`, `exclude` or a value
-  that isn't a string (a number, a boolean) may be any name, since GitHub compares and spells those by its own rules (a
-  float `1.0` names `-1`). A remote action that uploads by itself, or `actions/github-script` calling
-  `@actions/artifact`, isn't seen. With no such job, a missing upload only fails the download. When the needed upload's
-  `path:` is one archive (`dist/app.tar.gz`), a later `tar` or `unzip`
+  (`env`, `inputs`, a matrix from an expression) isn't known. Matrix keys match without case (a matrix or an `include`
+  or `exclude` entry spelling one key two ways isn't known), and values compare as GitHub's `==` does (strings without
+  case, numbers and booleans as numbers). A job this one doesn't need that uploads a name the download may take (in any
+  letter case, any version, with or without `overwrite`, or a name cigen can't expand) makes it unknown too: a needed
+  job may upload nothing (skipped, or its upload skipped by an `if:`), and that job's artifact is then the one
+  downloaded. An upload counts by `actions/upload-artifact` (owner and repository in any case, and its sub-actions such
+  as `merge`) and `actions/upload-pages-artifact`, and by any local action or sub-action whose default name cigen
+  doesn't know, which may upload any name whatever its inputs. Another job's name using a key some combination lacks may
+  be any name too. Another job's name that uses a matrix with `include`, `exclude` or a value that isn't a string (a
+  number, a boolean) may be any name, since GitHub compares and spells those by its own rules (a float `1.0` names
+  `-1`). A remote action that uploads by itself, or `actions/github-script` calling `@actions/artifact`, isn't seen.
+  With no such job, a missing upload only fails the download. When the needed upload's `path:` is one archive
+  (`dist/app.tar.gz`), a later `tar` or `unzip`
   from the project's root that reads only that archive where the download put it (`tar xzf app.tar.gz` after
   `path: ./`) stays readable, unless another command named the archive first (`az storage blob download -f
 app.tar.gz`). Any other artifact (from another run or repository, by a pattern, with no name, or a name no needed job

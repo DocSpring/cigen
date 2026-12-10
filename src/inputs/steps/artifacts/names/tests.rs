@@ -103,6 +103,11 @@ fn matrix_keys_match_without_case() {
         Some(vec!["linux-arm".into()])
     );
     assert!(names("os: [linux]\nOS: [mac]\n", "a").is_none());
+    // An entry holding two spellings of one key: GitHub checks each, so it matches nothing.
+    let excl = "os: [linux, mac]\nexclude:\n  - os: linux\n    OS: mac\n";
+    assert!(names(excl, "b-${{ matrix.os }}").is_none());
+    let inc = "os: [linux]\ninclude:\n  - os: linux\n    OS: mac\n    arch: arm\n";
+    assert!(names(inc, "b-${{ matrix.os }}").is_none());
     let exclude = "os: [linux, mac]\nexclude:\n  - OS: mac\n";
     assert_eq!(
         names(exclude, "${{ matrix.os }}"),

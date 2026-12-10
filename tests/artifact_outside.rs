@@ -188,3 +188,38 @@ fn inputs_key_case_and_default_names_are_read_as_github_reads_them() {
         "merge's default"
     );
 }
+
+/// Round 7: an `exclude` or `include` entry holding two spellings of one key is two checks on
+/// GitHub, so it matches nothing; cigen can't name the needed upload, and `other`'s `b-mac`
+/// may be what `test` downloads.
+#[test]
+fn an_entry_with_two_spellings_of_a_key_is_unnamed() {
+    for list in [
+        "exclude:\n                - os: linux\n                  OS: mac",
+        "include:\n                - os: linux\n                  OS: mac\n                  arch: arm",
+    ] {
+        let matrix = format!(
+            "        github:\n          strategy:\n            matrix:\n              os: [linux, mac]\n              {list}\n"
+        );
+        let repo = FixtureRepo::new();
+        repo.write(
+            ".cigen/config.yml",
+            &format!(
+                "provider: github\nworkflows:\n  ci:\n    jobs:\n      build:\n        image: rust:latest\n        \
+                 inputs: ['src/**']\n{matrix}        steps:\n          - run: tar czf a.tar.gz src\n          \
+                 - uses: actions/upload-artifact@v4\n            with:\n              name: b-${{{{ matrix.os }}}}\n              \
+                 path: a.tar.gz\n      other:\n        image: rust:latest\n        inputs: ['other/**']\n        \
+                 steps:\n          - run: tar czf a.tar.gz other\n          - uses: actions/upload-artifact@v4\n            \
+                 with:\n              name: b-mac\n              path: a.tar.gz\n      test:\n        image: rust:latest\n        \
+                 inputs: ['src/**']\n        needs: [build]\n{matrix}        steps:\n          \
+                 - uses: actions/download-artifact@v4\n            with:\n              name: b-${{{{ matrix.os }}}}\n              \
+                 path: ./\n          - run: tar xzf a.tar.gz\n          - run: sh tools/check.sh\n"
+            ),
+        )
+        .write("tools/check.sh", "echo checking\n")
+        .write("other/x", "x\n")
+        .write("src/lib.rs", "pub fn one() {}\n");
+        repo.generate();
+        assert!(always_runs_warning(&repo).is_some(), "{list}");
+    }
+}

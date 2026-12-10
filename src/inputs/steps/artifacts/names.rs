@@ -146,14 +146,17 @@ fn entries(matrix: &Mapping, list: &str) -> Option<Vec<Combination>> {
     };
     (entries.as_sequence()?.iter())
         .map(|entry| {
-            (entry.as_mapping()?.iter())
+            let entry = entry.as_mapping()?;
+            let combination: Combination = (entry.iter())
                 .map(|(key, value)| {
                     Some((
                         key.as_str()?.to_lowercase(),
                         super::super::matrix::plain(value)?,
                     ))
                 })
-                .collect()
+                .collect::<Option<_>>()?;
+            // Two keys differing only in case are two checks on GitHub: not modelled.
+            (combination.len() == entry.len()).then_some(combination)
         })
         .collect()
 }
