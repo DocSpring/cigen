@@ -9,7 +9,10 @@
 //! ([`GIT_SAFE_KEYS`]). After any other, every later command but one that runs nothing is
 //! refused, as after a write ([`super::written`]).
 
+mod copies;
 mod links;
+
+pub(in crate::inputs) use copies::Made;
 mod options;
 
 use super::inline::{Inline, inline};
@@ -119,8 +122,11 @@ impl Parser<'_> {
         let links = (name == "ln").then(|| links::placed(&texts)).flatten();
         self.links.extend(links.iter().flatten().cloned());
         if name == "ln" {
-            self.made.extend(links::made(&texts));
+            self.made
+                .extend(links::made(&texts).into_iter().map(Made::Link));
         }
+        // A copy, move or hard link of a link is another link (#580).
+        self.made.extend(copies::copy(name, &texts));
         let outside = match &links {
             // Each read with the operand it comes from: one that expands names nothing.
             Some(placed) => placed.iter().any(|text| {

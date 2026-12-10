@@ -184,6 +184,16 @@ fn job_to_proto(
         modules_digest: job.modules_digest.clone().unwrap_or_default(),
         skip_flow: skip_flow(config, skip_flows, id, provider),
         always_run: job.always_run,
+        when_skipped: job.when_skipped.is_some(),
+        when_skipped_checkout: job
+            .when_skipped
+            .as_ref()
+            .is_some_and(|stand_in| stand_in.checkout),
+        when_skipped_steps: job
+            .when_skipped
+            .iter()
+            .flat_map(|stand_in| stand_in.steps.iter().map(step_to_proto))
+            .collect(),
         run_if_flag: job.run_if_flag.clone(),
         artifacts: job
             .artifacts

@@ -142,6 +142,17 @@
         "type": "string"
       },
       "minItems": 1
+    },
+    "when_skipped": {
+      "description": "Steps that run in the job's place when it skips (GitHub Actions): `{ checkout, steps }`.\nThey aren't in the job's hash, and never record a pass",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/WhenSkipped"
+        },
+        {
+          "type": "null"
+        }
+      ]
     }
   },
   "additionalProperties": false,
@@ -542,7 +553,7 @@
                   "description": "on GitHub, the only branch that saves the gem cache, which other branches restore; on CircleCI, the only branch whose saved gems other branches restore. `\"*\"`: every branch saves (GitHub only) (default: the repository's default branch on GitHub, `main` on CircleCI)"
                 },
                 "version": {
-                  "description": "a Ruby version (`3.4.1`, `3.4`, `jruby-9.4`), or `preinstalled` for the Ruby the image or runner already has (default: what `.ruby-version` or `.tool-versions` in `path` or the nearest folder above it says, else an error)"
+                  "description": "a Ruby version (`3.4.1`, `3.4`, `jruby-9.4`), or `preinstalled` for the Ruby the image or runner already has; version files beside it must name the same version (default: what `.ruby-version` or `.tool-versions` in `path` or the nearest folder above it says, else an error)"
                 },
                 "with": {
                   "description": "optional Bundler groups to install too (`BUNDLE_WITH`), such as `[pam_authentication]` (default: `[]`)"
@@ -884,6 +895,27 @@
       "additionalProperties": true,
       "required": [
         "uses"
+      ]
+    },
+    "WhenSkipped": {
+      "description": "The stand-in for a job its skip flow skips.",
+      "type": "object",
+      "properties": {
+        "checkout": {
+          "description": "Check the repository out first. Off by default: most stand-ins only post a status.",
+          "type": "boolean"
+        },
+        "steps": {
+          "description": "The steps, as a job's steps are written",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Step"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "steps"
       ]
     }
   }

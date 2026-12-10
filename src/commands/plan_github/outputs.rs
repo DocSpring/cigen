@@ -7,11 +7,19 @@ use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::io::Write as _;
 
-/// The plan as a table in the step summary, and on stdout.
-pub(super) fn summarize(plan: &BTreeMap<String, Decision>) {
+/// The plan as a table in the step summary, and on stdout. A skipped job's stand-in
+/// (`when_skipped:`, among `stand_ins`) is named where it runs in the job's place.
+pub(super) fn summarize(plan: &BTreeMap<String, Decision>, stand_ins: &[String]) {
     let mut table = String::from("| Job | Plan | Why |\n| --- | --- | --- |\n");
     for (job, decision) in plan {
-        let verdict = if decision.skip { "skip" } else { "run" };
+        let verdict = match (decision.skip, stand_ins.contains(job)) {
+            (false, _) => "run".to_string(),
+            (true, false) => "skip".to_string(),
+            (true, true) => format!(
+                "skip (`{}{job}` runs in its place)",
+                cigen::planning::STAND_IN_PREFIX
+            ),
+        };
         let _ = writeln!(table, "| `{job}` | {verdict} | {} |", decision.reason);
     }
     print!("{table}");

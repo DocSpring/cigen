@@ -355,6 +355,25 @@ What the code does today, checked against the code in December 2026. Where cigen
   planner's rule in `src/replay/planner.rs` (below) lists per job the running jobs it ran for (`ran_for`) and, since
   the plan's `runs_if` leaves `after` edges out, the running jobs with it in their `after` while it skipped
   (`skipped_while`).
+- **Stand-ins** (`when_skipped:`, `src/schema/when_skipped.rs`, #545, GitHub only): steps that run in a job's place
+  when it skips, with `checkout: true` to check out first (off by default). Under the planner the provider adds
+  `cigen_skipped_<job>` (`plugins/provider-github/src/stand_in.rs`) beside each planned job that has one: it needs only
+  `cigen_plan`, runs when `plan_<job> == 'skip'` and the job's own `if` holds, and copies the rendered job's keys in
+  `cigen::planning::STAND_IN_JOB_KEYS` (`strategy`, `runs-on`, `container`, `env`, `environment`, `permissions`,
+  `defaults`, `timeout-minutes`, `continue-on-error`), not its services, outputs or concurrency. The gate needs it and
+  judges it under the rule `stand_in` (`src/gate.rs`): a skip is explained only when its job's plan isn't `skip`, so a
+  failed stand-in, or one that skipped with its job, fails the gate; a stand-in whose job has an `if` the gate judges
+  under `if` is judged under `if` too, since that `if` may skip it. It has no hash, records no pass and saves no
+  cache; its steps are left out of the job's hash (`hasher/job_json.rs`). A job that checks its own pass (`skip:
+in_job`, or any job the planner leaves out) runs the steps itself, after its own, under its skip step's condition;
+  one with no skip flow there is a generate error. The planner takes `--stand-in <job>` and names the stand-in in its
+  summary; `cigen explain` names the job that runs the steps (`stand_in` in `--format json`), deciding as the
+  generator does (`workflow_planning`). `cigen validate` refuses it (`invalid_when_skipped`,
+  `src/config/when_skipped/`) on a job with no `inputs` or with `always_run`, with no steps, and when the expressions in
+  its steps, the commands they call or the job keys it takes (and the job's `if`) read `needs` or a step it doesn't
+  set, or its steps download artifacts (`download-artifact`, `gh run download`) or use a local action, all lowercased;
+  and in a config that generates for CircleCI, which has none yet (#573). The step checks (`always_run` on a step,
+  `vouch`, reserved artifact names) cover its steps too.
 - **Order-only needs** (`after:`, `src/schema/job.rs`): jobs that must succeed first and give the job nothing it uses.
   Loading adds them to `needs` (`src/config/lower.rs` `merge_after`), so generation, the hash, the skip flow and every
   generated condition treat them as needs; validation refuses an id in both lists (`needs_and_after`), the job itself
@@ -967,7 +986,11 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
     `tests/module_kache_write_keys.rs`). No other remote stores,
     and no Windows yet.
   - `ruby`: Ruby, a frozen `bundle install` and the gem cache. The version comes from `version:`, else `.ruby-version`
-    or a `ruby` line in `.tool-versions` in `path` or the nearest folder above it; nightly builds (`head`, `ruby-head`,
+    or a `ruby` line in `.tool-versions` in `path` or the nearest folder above it (both in one folder when they name
+    the same Ruby, a `ruby-` prefix aside: setup-ruby reads `.ruby-version`, both are inputs, `Version::File::also`;
+    two that disagree fail naming both, #593, `tests/module_ruby_version_files.rs`; `version:` beside them must name
+    the same version, trimmed and a `ruby-` prefix aside, or it fails naming each value: setup-ruby gets `version:`,
+    every file is an input, `Version::Given::files`, as in the node module); nightly builds (`head`, `ruby-head`,
     `debug`, …) and `system` are refused, since they change under one name. Gems go to `<path>/vendor/bundle`, cached
     under a key with the Ruby that runs, the OS release, the Bundler groups and the lockfile, saved right after the
     install, after `bundle clean`. The groups are `without`, `with` and `only` (`BUNDLE_WITHOUT`, `BUNDLE_WITH`,
@@ -2222,7 +2245,13 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
    Each link a step makes (`writers/links.rs::made`: the destination, or `-t` folder and name, under both readings) is
    kept as a project path, read from each directory the step may be in, in `Carried::made_links`; a path that goes on
    through one, in that step or a later one, is refused (`steps/through_links.rs`, `pops_a_link`), and so is a link
-   text through one an earlier step made.
+   text through one an earlier step made. A `cp`, `mv`, `rsync` or hard `ln` is recorded too (`Made::Copy`,
+   `writers/copies.rs`, #580): where each source lands becomes a link when the source is one (the job's, or the
+   checkout's by `tree::is_link`; a failed question counts), and each link under a source folder, the job's or the
+   checkout's (`tree::links_under`, from the index, so sparse-safe), lands under the destination, under both readings of
+   a destination that may be a folder. Made links are stored and matched lowercased, as a disk that ignores case reads
+   them. A source under a tracked link or a submodule, or one holding a submodule, counts as holding links, since the
+   index can't list them by its name (`tests/copied_links.rs`).
    Each name written there is carried into the job's later steps (`strict/carried.rs`, `strict_moves_after`), and so is
    each file the step wrote in the project, a download's output and a copy's destination included (#500,
    `strict/carried/across.rs`). A writer whose files cigen can't list (a download named by its URL, a git work-tree
