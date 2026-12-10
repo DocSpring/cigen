@@ -8,10 +8,6 @@
   `bin/rake` and `bin/rails`), a `justfile`, a `Taskfile.yml` and a `package.json`. A local composite action's steps
   are read in order, nested local actions included: a write there (or `::add-path::`) changes the job's later steps,
   and a step of the action after it makes the job always run.
-- A Markdown, reStructuredText or AsciiDoc file a script names (a `CHANGELOG.md` the script reads) is searched for its
-  code blocks alone when the script only reads it (`grep`, `cat`, `awk`), so prose mentioning `$GITHUB_PATH` leaves the
-  job skipping (#529). Any other mention reads it whole: `sh README.md`, `. ./notes.md`, a pipe into a shell, a copy
-  that's run, a Makefile's `include`.
 - A file a step reaches that isn't UTF-8 is read too (#529): as Latin-1, and when it holds a NUL as UTF-16 of either
   byte order at either alignment, each reading searched and its names followed (a script with a NUL, a UTF-16
   PowerShell script, a compiled helper, a `.pyc`). An image or fixture that holds none of the names leaves the job

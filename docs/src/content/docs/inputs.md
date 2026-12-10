@@ -547,19 +547,14 @@ file an inline `python -c` or `awk` program opens), list it.
   (`` cd sub` echo /inner` ``) makes the value computed. A literal absolute move (`cd /home/runner/work/r/r/sub`) isn't
   followed. In a binary file (not UTF-8 and holding a NUL), a computed target in a command holding control bytes before
   its comment is dropped, being more often bytes that look like one, while one on a clean line (a self-extracting
-  installer's shell header) counts, and literal moves count. A Markdown, reStructuredText or AsciiDoc file a script
-  names is searched for its code alone (fenced blocks, a block quote's among them, indented blocks after a blank line,
-  and listing blocks), since prose never runs (a `CHANGELOG.md` a script reads, mentioning `$GITHUB_PATH`), when every
-  mention of it is in a place known not to run it: a comment, an argument of a program that only reads it (`grep`,
-  `cat`, `head`, `diff`, `git`, `awk` or `sed` with no program file and no command that runs or writes), or a variable
-  that reaches only those, with the text they read going only into such programs, files and variables. Any other mention
-  reads it whole: a shell or an interpreter given it, a copy or a link, running it as a program, a runner file's
-  `include` or `import`, an environment value, or a program cigen doesn't know. A file inside a submodule, named
-  directly or through a tracked link to one, counts as one that writes: cigen doesn't read inside one. Every file is
-  read as UTF-8 (or byte for byte as Latin-1) and, when it holds a NUL, also as UTF-16 of either byte order at either
-  alignment, so a script with a NUL, a compiled helper or a `.pyc` is searched and its names followed in each reading; a
-  word is followed only when it names a file in the project. A compressed file (a `.jar`, `.zip` or `.gz`) and UTF-32
-  text aren't searched (unreleased, on main). It
+  installer's shell header) counts, and literal moves count. A documentation file a script reaches (a `CHANGELOG.md` it
+  reads) is read whole, prose included, like any other file: prose that names `$GITHUB_PATH` makes the job always run.
+  To keep such a job skipping, vouch for the step ([Vouching for a step](#vouching-for-a-step)). A file inside a
+  submodule, named directly or through a tracked link to one, counts as one that writes: cigen doesn't read inside one.
+  Every file is read as UTF-8 (or byte for byte as Latin-1) and, when it holds a NUL, also as UTF-16 of either byte
+  order at either alignment, so a script with a NUL, a compiled helper or a `.pyc` is searched and its names followed in
+  each reading; a word is followed only when it names a file in the project. A compressed file (a `.jar`, `.zip` or
+  `.gz`) and UTF-32 text aren't searched (unreleased, on main). It
   misses a name the script builds (`"GITHUB_""PATH"`), a file named only by a variable or a glob
   (`for f in setup.d/*.sh`), a module an interpreter imports by name (python's `import helper`, `require('./helper')`,
   `require_relative 'helper'`), a move an interpreter makes itself (python's `os.chdir`, node's `process.chdir`), a name

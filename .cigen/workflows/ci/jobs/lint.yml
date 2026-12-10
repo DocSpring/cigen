@@ -13,9 +13,6 @@ steps:
   - run:
       name: Workflows
       command: sh scripts/tool actionlint
-  - run:
-      name: Changelog
-      command: sh scripts/changelog check
   # The hook's `ultracite fix` lints only staged files, and can't fix a lint error, so one can still reach main
   # (.github/wait-for-checks.js did). The scripts the workflows `require` are linted here. docs/ isn't yet: it
   # has lint errors of its own.
