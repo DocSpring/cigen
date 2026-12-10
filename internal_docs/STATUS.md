@@ -958,9 +958,13 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
     (`Expansion::github_job`). CircleCI: a `KACHE_CONFIG` file with the remote, read-only (and
     `KACHE_REMOTE_READONLY=1`) off `save_branch`. GitHub only (CircleCI refuses them, `Remote::github_only`): a remote
     value may be exactly `${{ vars.NAME }}` or `${{ secrets.NAME }}`, passed as written and hashed as the expression,
-    not its value (`expression`); `remote.access_key_secret`/`secret_key_secret` rename the key secrets, and
-    `manifest_key` (only with `remote`) sets kache-action's `manifest-key`, both in the hash only when set, so other
-    jobs hash as before (`src/modules/kache/remote_tests.rs`, `tests/module_kache_remote.rs`). No other remote stores,
+    not its value (`expression`); `remote.access_key_secret`/`secret_key_secret` rename the key secrets,
+    `remote.write_access_key_secret`/`write_secret_key_secret` (both or neither, each unlike its read name, and only
+    with a `write_environment`) name write keys of their own, each key rendered as one expression
+    `${{ secrets.<write> || secrets.<read> }}` so only the job naming the environment gets the write secret, and
+    `manifest_key` (only with `remote`) sets kache-action's `manifest-key`, all in the hash only when set, so other
+    jobs hash as before (`src/modules/kache/remote_tests.rs`, `write_keys_tests.rs`, `tests/module_kache_remote.rs`,
+    `tests/module_kache_write_keys.rs`). No other remote stores,
     and no Windows yet.
   - `ruby`: Ruby, a frozen `bundle install` and the gem cache. The version comes from `version:`, else `.ruby-version`
     or a `ruby` line in `.tool-versions` in `path` or the nearest folder above it; nightly builds (`head`, `ruby-head`,
