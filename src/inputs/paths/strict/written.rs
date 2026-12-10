@@ -243,7 +243,8 @@ impl Parser<'_> {
     /// Whether `name` is a build tool that runs after the step wrote a file, a log included: a
     /// committed build file may include it (`include out.txt` in a Makefile).
     pub(super) fn builds_after_write(&self, name: &str) -> bool {
-        !self.written.is_empty() && BUILD_TOOLS.contains(&name)
+        (!self.written.is_empty() && BUILD_TOOLS.contains(&name))
+            || super::carried::across::reads_carried(name, &self.carried)
     }
 
     /// Refuses the program a wrapper or a path runs (`nice make`, `/usr/bin/make`) where the
