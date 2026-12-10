@@ -5,6 +5,7 @@
 
 use super::super::Parser;
 use super::super::lex::Word;
+use super::super::writers::outputs;
 
 impl Parser<'_> {
     /// Notes what the writer `name` with `args` leaves later steps: the names it writes, and
@@ -66,6 +67,22 @@ fn writes_to<'a>(name: &str, args: &'a [Word]) -> Vec<(&'a Word, &'a str)> {
     let (long, short) = match name {
         "curl" => ("--output", 'o'),
         "wget" => ("--output-document", 'O'),
+        // The file or folder it downloads into (`gh run download -D ci`, `oras pull -o ci`).
+        "gh" | "oras" => {
+            let found: Vec<&str> = match name {
+                "gh" => (outputs(args, "--output", 'O'))
+                    .chain(outputs(args, "--dir", 'D'))
+                    .collect(),
+                _ => outputs(args, "--output", 'o').collect(),
+            };
+            return (found.into_iter())
+                .filter_map(|text| {
+                    (args.iter())
+                        .find(|word| word.text.ends_with(text))
+                        .map(|word| (word, text))
+                })
+                .collect();
+        }
         _ => return super::targets::paths(name, args),
     };
     let mut found = Vec::new();
@@ -108,6 +125,9 @@ fn writes_unnamed(name: &str, args: &[Word]) -> bool {
     };
     match name {
         "curl" => cluster("O") || long(&["--remote-name"]),
+        // A folder's files take the assets' or the artifact's names.
+        "gh" => outputs(args, "--output", 'O').next().is_none(),
+        "oras" => true,
         "wget" => writes_to(name, args).is_empty() || cluster("P") || long(&["--directory-prefix"]),
         "cp" | "scp" | "install" => cluster("rRa") || long(&["--recursive", "--archive"]),
         // rsync copies a directory's files with -d or a file list too, and a source ending in `/`.

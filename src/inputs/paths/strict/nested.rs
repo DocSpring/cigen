@@ -68,8 +68,9 @@ impl Parser<'_> {
             printed: None,
             piped: None,
             seen_output: None,
-            piped_seen: false,
+            piped_seen: None,
             after_bar: false,
+            opaque: self.opaque,
             checklist: None,
             piped_checklist: false,
         };
@@ -102,6 +103,7 @@ impl Parser<'_> {
         self.path_values = nested.path_values;
         self.exported = nested.exported;
         self.background |= nested.background;
+        self.opaque |= nested.opaque;
         read.map_err(|(why, _)| (why, at))
     }
 }

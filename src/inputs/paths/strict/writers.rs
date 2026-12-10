@@ -45,14 +45,14 @@ const INLINE: Why = Why::AfterInline;
 
 impl Parser<'_> {
     /// Checks the command `name` with `args` for a write it makes itself, and keeps the step
-    /// from running anything after one.
+    /// from running anything after one. Returns whether it makes one.
     pub(super) fn record_writer(
         &mut self,
         name: &str,
         args: &[Word],
         at: usize,
         direct: bool,
-    ) -> Result<(), Refusal> {
+    ) -> Result<bool, Refusal> {
         options::check(name, args, at)?;
         let writes = match name {
             "git" => self.git_writes(args, at)?.then_some(WROTE),
@@ -73,6 +73,9 @@ impl Parser<'_> {
                         || (index == 0 && !text.starts_with('-') && text.contains('x'))
                 })
                 .then_some(WROTE),
+            // Into the project too (`gh run download -n hosts -D ci`), as outside it (`fetches`).
+            "gh" if gh_downloads(args) => Some(WROTE),
+            "oras" if args.first().is_some_and(|word| word.text == "pull") => Some(WROTE),
             name if WRITERS.contains(&name) => Some(WROTE),
             name if COMPRESSORS.contains(&name) => (!args.iter().any(|word| {
                 let text = word.text.as_str();
@@ -104,7 +107,7 @@ impl Parser<'_> {
             return Err((why, at));
         }
         let Some(why) = writes else {
-            return Ok(());
+            return Ok(false);
         };
         if self.background {
             return Err((Why::BackgroundWrite, at));
@@ -154,7 +157,7 @@ impl Parser<'_> {
         }
         // Within the step nothing may follow; a later step may not run what it wrote (#500).
         self.carry_writer(name, args, direct);
-        Ok(())
+        Ok(true)
     }
 
     /// Applies the write rules to the command `name` with `rest` and `redirects`, reading the
@@ -171,7 +174,7 @@ impl Parser<'_> {
         // A function named like a writer (`install() { … }`) may not exist where it's called: it
         // may have been defined in a branch not taken or a subshell, or unset. Its body is read
         // already, and the program's rules apply as well.
-        self.record_writer(program, given, at, true)?;
+        let wrote = self.record_writer(program, given, at, true)?;
         // A file changed at a path cigen can't see (#564).
         self.record_unmodelled(program, given, at)?;
         self.record_wrapped(program, given, at)?;
@@ -184,10 +187,14 @@ impl Parser<'_> {
             super::system::printed(program, given)
         };
         self.record_written(Some(program), given, redirects, printed.as_deref(), at)?;
-        // What it prints goes down a pipe unless a redirection takes it.
-        let piped = !redirects.iter().any(|r| r.writes);
-        let seen = printed.is_some() || self.reads_project_text(program, given, redirects);
-        self.seen_output = (piped && seen).then_some(self.index);
+        // What it prints goes down a pipe unless a redirection takes it (`2>/dev/null` doesn't).
+        let piped = !redirects.iter().any(|r| r.stdout);
+        let seen = match printed {
+            Some(_) => Some(Vec::new()),
+            None => self.reads_project_text(program, given, redirects),
+        };
+        self.seen_output = seen.filter(|_| piped).map(|files| (self.index, files));
+        self.note_modelled(program, wrote);
         self.checklist = (piped && super::proven::checklist(program, given)).then_some(self.index);
         self.printed = printed.filter(|_| piped).map(|text| (self.index, text));
         self.record_shell_text(name, rest, at)
@@ -233,6 +240,12 @@ fn downloads(args: &[Word], long: &str, short: char, remote: char, remote_long: 
             || (text.starts_with('-') && !text.starts_with("--") && text.contains(remote))
     });
     remote_named || outputs(args, long, short).any(|target| !harmless_output(target))
+}
+
+/// Whether `gh` with `args` downloads a release's assets or a run's artifacts.
+fn gh_downloads(args: &[Word]) -> bool {
+    let texts: Vec<&str> = args.iter().take(2).map(|word| word.text.as_str()).collect();
+    matches!(texts[..], ["release" | "run", "download"])
 }
 
 /// Whether `wget` with `args` writes a file: it does unless every output option names a device

@@ -113,7 +113,9 @@ impl Parser<'_> {
             self.piped = (self.printed.take())
                 .filter(|(end, _)| *end == bar)
                 .map(|(_, text)| text);
-            self.piped_seen = self.seen_output.take() == Some(bar);
+            self.piped_seen = (self.seen_output.take())
+                .filter(|(end, _)| *end == bar)
+                .map(|(_, files)| files);
             self.after_bar = true;
             self.piped_checklist = self.checklist.take() == Some(bar);
             self.index += 1;
@@ -123,7 +125,7 @@ impl Parser<'_> {
             start = self.index;
             let read = self.command(Context::Piped { after_find });
             self.piped = None;
-            self.piped_seen = false;
+            self.piped_seen = None;
             self.after_bar = false;
             self.piped_checklist = false;
             read?;

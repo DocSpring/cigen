@@ -218,6 +218,40 @@ fn project_text_counts_as_seen_only_when_it_is_the_files_alone() {
 }
 
 #[test]
+fn project_text_counts_as_seen_only_after_commands_whose_writes_cigen_models() {
+    // #602's fourth review: a writer cigen doesn't model may have filled `ci/hosts`.
+    for first in [
+        "aws s3 sync s3://b/ ci/",
+        "rclone copy r:b ci",
+        "gh run download -n hosts -D ci",
+        "gh release download v1 -p hosts -D ci",
+        "gh release download v1 -p hosts -O ci/hosts",
+        "azcopy copy https://example.com/hosts ci/hosts",
+        "oras pull example.com/hosts:1 -o ci",
+        "sudo make hosts",
+        "curl -sSL https://example.com/h",
+    ] {
+        let step = format!("{first}\ncat ci/hosts | sudo tee -a /etc/hosts");
+        assert!(refused(&step).is_some(), "{step}");
+    }
+    // A redirection that replaces `tee`'s input replaces the pipe; `cat`'s standard error
+    // doesn't change what goes down it.
+    for step in [
+        "cat ci/hosts | sudo tee -a /etc/hosts <&3",
+        "cat ci/hosts | sudo tee -a /etc/hosts 0<&3",
+    ] {
+        assert!(refused(step).is_some(), "{step}");
+    }
+    for step in [
+        "echo ready\nmkdir -p ci\ncat ci/hosts | sudo tee -a /etc/hosts",
+        "cat ci/hosts 2>/dev/null | sudo tee -a /etc/hosts",
+        "cat ci/hosts 2>&1 | sudo tee -a /etc/hosts",
+    ] {
+        assert_eq!(refused(step), None, "{step}");
+    }
+}
+
+#[test]
 fn a_data_file_counts_as_harmless_only_directly_in_the_home_directory() {
     for step in [
         "curl -sSLo ~/.local/lib/python3.12/site-packages/x-1.dist-info/entry_points.txt https://example.com/e",

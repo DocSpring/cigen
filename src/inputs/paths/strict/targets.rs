@@ -169,7 +169,10 @@ impl Parser<'_> {
         // Outside the project only if it climbs out of every directory the step may be in,
         // which the step walk checks.
         if climbs(path) {
-            (self.climbs.borrow_mut()).push((self.moves.len(), path.to_string()));
+            (self.climbs.borrow_mut()).push((
+                self.moves.len(),
+                super::carried::Placed::Climb(path.to_string()),
+            ));
             return false;
         }
         let temporary = (self.rules.temporary().iter()).find_map(|temp| path.strip_prefix(temp));

@@ -635,9 +635,12 @@ file an inline `python -c` or `awk` program opens), list it.
   value, before any other command (`T=$RUNNER_TEMP/x; rm -rf "$T"`), when nothing else in the step sets it. Text
   cigen can't see written into `/etc/hosts` or `/etc/apt/preferences.d/` counts too
   (`echo "$ip db.local" | sudo tee -a /etc/hosts`); literal text there leaves the job skipping, and so does the text
-  of project files `cat` names literally (`cat ci/hosts | sudo tee -a /etc/hosts`), unless `cat` also reads its input
-  (`-`, `/dev/stdin`, a pipe or a redirection into it), `tee` reads a redirection, or the job wrote one of the files
-  earlier (`curl -o ci/hosts URL`, in that step or another).
+  of committed files `cat` names literally (`cat ci/hosts | sudo tee -a /etc/hosts`), unless `cat` also reads its
+  input (`-`, `/dev/stdin`, a pipe or a redirection into it), `tee` reads a redirection, a file is one git ignores or
+  doesn't have, or the job may have written one of the files earlier, in that step or another: a download
+  (`curl -o ci/hosts URL`, `gh run download -D ci`), an action or a module's step (an artifact or a cache restored),
+  or any command whose writes cigen doesn't model (`aws s3 sync s3://b/ ci/`, `make`). `cat`'s own `2>/dev/null` or
+  `2>&1` changes nothing.
   A literal `touch`, `chmod`, `mkdir`, `rm` or `git config` outside the project does the same on every run, so it
   leaves the job skipping, and so do reads of system files, install prefixes (`./configure --prefix=/usr/local`) and
   build output (`cargo build --target-dir /mnt/target`). In a container job `/__w/_temp`, the runner's temporary

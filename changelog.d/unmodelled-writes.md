@@ -15,3 +15,7 @@
 - A log, report or data file outside the project counts as a harmless write only directly in the home directory
   (`~/test.log`), as the docs say. One deeper or elsewhere (`/usr/local/share/x/list.txt`,
   `~/.local/lib/…/entry_points.txt`, which Python reads unnamed) makes the job always run.
+- Text from a committed file written into `/etc/hosts` (`cat ci/hosts | sudo tee -a /etc/hosts`) leaves the job
+  skipping only when every file is one the job's hash reads and nothing earlier in the job may have written into the
+  project where cigen can't tell what: an action, a module's step, or a command it doesn't model (`aws s3 sync`,
+  `gh run download -D ci`). Otherwise the job always runs.

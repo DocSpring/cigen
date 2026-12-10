@@ -51,7 +51,7 @@ use super::moves::{
 };
 use lex::{Kind, Token};
 
-pub(in crate::inputs) use carried::Carried;
+pub(in crate::inputs) use carried::{Carried, Placed};
 pub(in crate::inputs) use env_files::mentions as mentions_env_file;
 pub(in crate::inputs) use lex::numbers_replaced;
 pub(in crate::inputs) use refusals::after_vouched_write;
@@ -170,8 +170,9 @@ fn read(
         printed: None,
         piped: None,
         seen_output: None,
-        piped_seen: false,
+        piped_seen: None,
         after_bar: false,
+        opaque: outside.opaque,
         checklist: None,
         piped_checklist: false,
     };
@@ -185,6 +186,7 @@ fn read(
     outside.made.extend(parser.made);
     outside.unnamed |= parser.unnamed_write;
     outside.hooks |= parser.hooks;
+    outside.opaque |= parser.opaque;
     // A file written in the project is carried too: a later step that runs it (`sh out.sh`
     // after `curl … > out.sh`) runs what cigen didn't see (#500).
     for name in parser.outside.into_iter().chain(parser.written) {
@@ -218,7 +220,7 @@ struct Parser<'a> {
     /// The names the step's leading assignments give a value cigen sees (`values`, #564)
     values: std::collections::BTreeSet<String>,
     /// The write targets that climb above the step's directory (`Carried::climbs`)
-    climbs: std::cell::RefCell<Vec<(usize, String)>>,
+    climbs: std::cell::RefCell<Vec<(usize, carried::Placed)>>,
     /// Where the step's symbolic links lead (`Carried::links`)
     links: Vec<String>,
     /// The links the step makes (`Carried::made`)
@@ -247,13 +249,15 @@ struct Parser<'a> {
     printed: Option<(usize, String)>,
     /// What the pipe hands the command being read, when cigen saw all of it.
     piped: Option<String>,
-    /// The token after the last plain command when what it printed is text cigen hashes, though
-    /// it may not read it (`cat ci/hosts`), as `printed`.
-    seen_output: Option<usize>,
-    /// The pipe hands the command being read text cigen hashes (`seen_output`).
-    piped_seen: bool,
+    /// The token after the last plain command when it printed text cigen sees, as `printed`, and
+    /// the project files it's the text of (`cat ci/hosts`, `project_text`).
+    seen_output: Option<(usize, Vec<String>)>,
+    /// The pipe hands the command being read such text, from these files (`seen_output`).
+    piped_seen: Option<Vec<String>>,
     /// The command being read comes after a `|`, so its standard input is a pipe.
     after_bar: bool,
+    /// An earlier command may have written into the project unseen (`Carried::opaque`).
+    opaque: bool,
     /// The token after the last plain command when it printed a checklist of files outside the
     /// project (`proven::checklist`), as `printed`.
     checklist: Option<usize>,
