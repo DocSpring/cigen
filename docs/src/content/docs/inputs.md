@@ -689,8 +689,12 @@ file an inline `python -c` or `awk` program opens), list it.
   folder `tools/check.sh "$RUNNER_TEMP/dl"` names (unreleased, on main). So does the temporary directory itself
   (`"$RUNNER_TEMP"`, `/tmp/`), since a script may walk into the folder from it, a spelling with `//` or `.` parts
   (`//tmp/dl`, `"$RUNNER_TEMP/./dl"`), a short option or an `@` file holding the path (`-I/tmp/dl`,
-  `@/tmp/dl/args`), and a local composite action's `run:` step naming it. Its other folders
-  (`"$RUNNER_TEMP/other"`) don't count.
+  `@/tmp/dl/args`), and a local composite action's `run:` step naming it, `${{ runner.temp }}` included. Case is
+  ignored and `/private/tmp` is `/tmp`, as on a macOS runner (`/tmp/DL`), and a `..` there counts wherever it leads
+  (`/tmp/x/../dl`). Its other folders (`"$RUNNER_TEMP/other"`) don't count. A download into the project counts the
+  same way: after `curl -o dl/x.sh …`, a later word ending in that folder (`dl`, `./dl/`, `"$GITHUB_WORKSPACE/dl"`,
+  `${{ github.workspace }}/dl`) or naming the project's root (`.`, `"$GITHUB_WORKSPACE"`) makes the job always run,
+  while a path under the folder (`dl/y.sh`, a file the project holds) doesn't.
   In apt's files that's a few settings such as `Acquire::Retries` (never `DPkg::Post-Invoke` or
   `Dir::Bin::*`), and `deb` lines and mirrors with an `http` or `https` URL whose host is a domain name (no `[…]`
   options, `file:`, `localhost` or address). In daemon.json it's `registry-mirrors`, `log-driver`, `log-opts`, `dns` and

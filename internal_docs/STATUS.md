@@ -2301,8 +2301,12 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
    `strict/carried/across.rs`). Each folder between a temporary root (`$RUNNER_TEMP`, `/tmp`) and a file written or
    carried is noted as a path from the root (`RUNNER_TEMP/dl`), and a later word naming it, a path under it or the
    root counts as naming what was written, in a step or a local composite action's `run:` (#621,
-   `strict/carried/folders.rs`, `tests/written_folders.rs`); both sides are normalised (`//`, `.` parts), and a short
-   option's or `@` file's value is read from where a root starts in it (`-I/tmp/dl`).
+   `strict/carried/folders.rs`, `tests/written_folders.rs`); both sides are normalised (`//`, `.` parts, ASCII case,
+   `/private/tmp` as `/tmp`, `${{ runner.temp }}` and `${{ github.workspace }}` as their variables), a short
+   option's or `@` file's value is read from where a root starts in it (`-I/tmp/dl`), and a `..` under a root with a
+   noted folder counts. A download into the project (`curl`/`wget` output, `folders::download_folders`) notes the
+   project's root and every run of names ending at the file's folder (`tools/dl`, `dl`); a later word ending in one,
+   or naming the root (`.`, `$GITHUB_WORKSPACE`), counts (#635's second review).
    A writer whose files cigen can't list (a download named by its URL, a git work-tree
    command, an extraction, a directory copy, a name it can't see or a token, a copy found
    inside another command) carries `Carried::unnamed`, after which a later step may run nothing

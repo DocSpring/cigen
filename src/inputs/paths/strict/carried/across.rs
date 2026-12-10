@@ -76,19 +76,25 @@ impl Parser<'_> {
             !text.ends_with('/') && text.rsplit('/').next().unwrap_or("").contains('.')
         });
         let skip = if to_file { named.len() - 1 } else { 0 };
-        self.note_written_args(named.into_iter().skip(skip).map(|(_, text)| text));
+        let download = matches!(name, "curl" | "wget");
+        self.note_written_args(named.into_iter().skip(skip).map(|(_, text)| text), download);
     }
 
     /// Notes the name of each file a copy or download writes (`curl -o gen.sh`, `cp x.sh
-    /// tools/`): a later step that runs one runs what cigen didn't see. A URL names no file.
-    fn note_written_args<'a>(&mut self, texts: impl Iterator<Item = &'a str>) {
+    /// tools/`): a later step that runs one runs what cigen didn't see. A URL names no file. A
+    /// `download`'s folders in the project are noted too (`folders::download_folders`).
+    fn note_written_args<'a>(&mut self, texts: impl Iterator<Item = &'a str>, download: bool) {
         for text in texts {
             let text = text.trim_matches(['"', '\'']);
             if text.contains("://") {
                 continue;
             }
             let name = text.rsplit('/').find(|part| !part.is_empty()).unwrap_or("");
-            let names = std::iter::once(name.to_string()).chain(super::folders::folders(text));
+            let folders = match download {
+                true => super::folders::download_folders(text),
+                false => super::folders::folders(text),
+            };
+            let names = std::iter::once(name.to_string()).chain(folders);
             for name in names {
                 if !name.is_empty()
                     && !matches!(name.as_str(), "." | "..")

@@ -2,18 +2,20 @@
 //! a download refuses already, so these test the folders noted and matched; `tests/written_folders.rs`
 //! tests them across steps.
 
-use super::super::carried::folders::{folders, names_folder};
+use super::super::carried::folders::{download_folders, folders, names_folder};
 
 #[test]
 fn the_folders_between_a_temporary_root_and_a_file_are_noted() {
-    assert_eq!(folders("\"$RUNNER_TEMP/dl/x.sh\""), ["RUNNER_TEMP/dl"]);
+    assert_eq!(folders("\"$RUNNER_TEMP/dl/x.sh\""), ["runner_temp/dl"]);
     assert_eq!(
         folders("${RUNNER_TEMP}/a/b/x.sh"),
-        ["RUNNER_TEMP/a", "RUNNER_TEMP/a/b"]
+        ["runner_temp/a", "runner_temp/a/b"]
     );
     assert_eq!(folders("/tmp/dl/x.sh"), ["/tmp/dl"]);
     // `//` and `.` parts don't hide a folder (#635's review).
-    assert_eq!(folders("\"$RUNNER_TEMP/./dl/x.sh\""), ["RUNNER_TEMP/dl"]);
+    assert_eq!(folders("\"$RUNNER_TEMP/./dl/x.sh\""), ["runner_temp/dl"]);
+    // Case and macOS's `/private/tmp` don't either (#635's second review).
+    assert_eq!(folders("/private/tmp/DL/x.sh"), ["/tmp/dl"]);
     assert_eq!(folders("//tmp//dl/x.sh"), ["/tmp/dl"]);
     // The root itself, a file directly in it, a climb and a path elsewhere note nothing.
     for path in [
@@ -69,6 +71,85 @@ fn a_word_naming_a_folder_or_under_it_matches() {
         "--dir=/tmp/other",
         "src/tmp/dl",
         "/var/tmp/dl",
+    ] {
+        assert!(!names_folder(&noted, text), "{text}");
+    }
+}
+
+#[test]
+fn a_climb_a_macos_spelling_or_an_expression_names_the_folder() {
+    // #635's second review.
+    let noted = folders("/tmp/dl/x.sh");
+    for text in [
+        "/tmp/x/../dl",
+        "/tmp/../tmp/dl",
+        "/tmp/DL",
+        "/TMP/dl",
+        "/private/tmp/dl",
+        "/private/tmp",
+    ] {
+        assert!(names_folder(&noted, text), "{text}");
+    }
+    for text in ["/private/tmp/other", "/var/../etc/x", "/private/var/tmp/dl"] {
+        assert!(!names_folder(&noted, text), "{text}");
+    }
+    let noted = folders("$RUNNER_TEMP/dl/x.sh");
+    for text in [
+        "${{ runner.temp }}/dl",
+        "\"${{ runner.temp }}/dl\"",
+        "\"${{runner.temp}}\"/dl",
+        "${{ runner.temp }}",
+        "${{ env.RUNNER_TEMP }}/dl/x",
+    ] {
+        assert!(names_folder(&noted, text), "{text}");
+    }
+    assert!(!names_folder(&noted, "${{ runner.temp }}/other"));
+}
+
+#[test]
+fn a_download_notes_its_project_folders_and_the_root() {
+    assert_eq!(
+        download_folders("tools/dl/x.sh"),
+        [
+            "github_workspace/",
+            "github_workspace/tools/dl",
+            "github_workspace/dl"
+        ]
+    );
+    assert_eq!(download_folders("x.sh"), ["github_workspace/"]);
+    assert_eq!(
+        download_folders("\"$GITHUB_WORKSPACE/dl/x.sh\""),
+        ["github_workspace/", "github_workspace/dl"]
+    );
+    assert_eq!(download_folders("/tmp/dl/x.sh"), ["/tmp/dl"]);
+    assert!(folders("dl/x.sh").is_empty());
+    let noted = download_folders("tools/dl/x.sh");
+    for text in [
+        "tools/dl",
+        "./tools/dl/",
+        "dl",
+        "sub/dl",
+        "\"$GITHUB_WORKSPACE/tools/dl\"",
+        "${{ github.workspace }}/tools/dl",
+        ".",
+        "./",
+        "$GITHUB_WORKSPACE",
+        "\"${GITHUB_WORKSPACE}/\"",
+        "${{ github.workspace }}",
+        "../dl",
+    ] {
+        assert!(names_folder(&noted, text), "{text}");
+    }
+    for text in [
+        "tools",
+        "tools/dl/y.sh",
+        "dl2",
+        "src",
+        "/opt/dl",
+        "$HOME/dl",
+        "make",
+        "-la",
+        "{}",
     ] {
         assert!(!names_folder(&noted, text), "{text}");
     }

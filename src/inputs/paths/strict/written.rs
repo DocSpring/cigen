@@ -159,12 +159,14 @@ impl Parser<'_> {
             .map(|path| file_name(path).to_string())
             .filter(|name| !name.is_empty() && !matches!(name.as_str(), "." | ".."));
         self.written.extend(written);
-        // The folders it fills under a temporary root, which a later word may name (#621).
-        self.written.extend(
-            paths
-                .iter()
-                .flat_map(|path| super::carried::folders::folders(path)),
-        );
+        // The folders it fills under a temporary root, which a later word may name (#621), and in
+        // the project for a download (`curl URL > dl/x.sh`, #635's second review).
+        let download = matches!(name, Some("curl" | "wget"));
+        self.written
+            .extend(paths.iter().flat_map(|path| match download {
+                true => super::carried::folders::download_folders(path),
+                false => super::carried::folders::folders(path),
+            }));
         Ok(())
     }
 
