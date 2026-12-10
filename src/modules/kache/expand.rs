@@ -13,7 +13,7 @@
 //! repository's secrets hold read-only keys; `write_environment`'s hold write keys, and the job
 //! names that environment only on a push to `save_branch`, the only run that saves. Without
 //! credentials (a fork's pull request) kache warns and compiles from the local store.
-use super::Kache;
+use super::{Kache, Remote};
 use crate::modules::Expansion;
 use crate::modules::steps::{run, uses};
 use crate::schema::Step;
@@ -49,15 +49,21 @@ impl Kache {
             if let Some(endpoint) = &remote.endpoint {
                 with.insert("s3-endpoint".to_string(), Value::from(endpoint.clone()));
             }
-            let access_key = &remote.access_key_secret;
-            let secret_key = &remote.secret_key_secret;
+            // With write keys under names of their own, one expression per key: only the job
+            // that names `write_environment` has the write secret, so every other run reads.
             with.insert(
                 "s3-access-key-id".to_string(),
-                Value::from(format!("${{{{ secrets.{access_key} }}}}")),
+                Value::from(Remote::github_key(
+                    &remote.access_key_secret,
+                    remote.write_access_key_secret.as_deref(),
+                )),
             );
             with.insert(
                 "s3-secret-access-key".to_string(),
-                Value::from(format!("${{{{ secrets.{secret_key} }}}}")),
+                Value::from(Remote::github_key(
+                    &remote.secret_key_secret,
+                    remote.write_secret_key_secret.as_deref(),
+                )),
             );
             // kache-action reads an empty `s3-bucket` as no S3 (`isS3Configured`) and then falls
             // back to the Actions cache under its default prefix, one key every job would share

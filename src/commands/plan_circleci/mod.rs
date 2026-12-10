@@ -97,13 +97,13 @@ pub struct Planned {
 }
 
 /// Plans `text` with the `passed` jobs left out, and each job that runs given the Rust
-/// `channels` its plan resolved (job name → JSON). A job in a staying job's `after`, an
+/// `channels` and command outputs its plan resolved (job name → variable → JSON). A job in a staying job's `after`, an
 /// `(entry, required job)` pair in `after`, may still leave: that job consumes nothing from it.
 #[cfg(test)]
 pub fn plan(
     text: &str,
     passed: &BTreeSet<String>,
-    channels: &BTreeMap<String, String>,
+    channels: &channels::Handed,
     after: &BTreeSet<(String, String)>,
 ) -> Result<Planned> {
     plan_with_off(text, passed, &BTreeSet::new(), channels, after)
@@ -116,7 +116,7 @@ pub fn plan_with_off(
     text: &str,
     passed: &BTreeSet<String>,
     off: &BTreeSet<String>,
-    channels: &BTreeMap<String, String>,
+    channels: &channels::Handed,
     after: &BTreeSet<(String, String)>,
 ) -> Result<Planned> {
     let mut root: Value = serde_yaml::from_str(text).context("parsing the config")?;

@@ -45,6 +45,7 @@ use super::moves::{
 };
 use lex::{Kind, Token};
 
+pub(in crate::inputs) use carried::Carried;
 pub(in crate::inputs) use env_files::mentions as mentions_env_file;
 pub(in crate::inputs) use lex::numbers_replaced;
 pub(in crate::inputs) use refusals::after_vouched_write;
@@ -53,61 +54,19 @@ pub(in crate::inputs) use restored::restored_prefix;
 pub(in crate::inputs) use vouched::{changes_later_steps, writes_settings};
 pub(in crate::inputs) use wording::climbs_out;
 use wording::numbered;
+pub(in crate::inputs) use writers::Made;
 
 /// The variable that turns GitHub's old workflow commands (`::set-env`, `::add-path`) back on, so
 /// any step's output can change later steps' `PATH` and environment (#532).
 pub(in crate::inputs) const UNSECURE_COMMANDS: &str = "ACTIONS_ALLOW_UNSECURE_COMMANDS";
 pub(in crate::inputs) use wrappers::exported_safe as wrapper_safe;
 
-/// What the steps read so far left for the ones after them: the names of files they wrote,
-/// outside the project or in it (`carried`, #500), and the temporary directories a cache or an
-/// artifact restored into (`restored`).
-#[derive(Default)]
-pub(in crate::inputs) struct Carried {
-    pub names: Vec<String>,
-    pub restored: Vec<String>,
-    /// An earlier step wrote a file cigen can't name (`curl -o "$OUT"`): every later step reads
-    /// as one after a write it can't follow, as within one step (#500).
-    pub unnamed: bool,
-    /// An earlier step may have installed git hooks (`pre-commit install`, `npm ci` running
-    /// husky): a later git command that runs hooks runs what cigen didn't see (#533).
-    pub hooks: bool,
-    /// The globs a `compgen -G` in the step lists, top-level or in a substitution: the step
-    /// walk takes them as the step's inputs (`steps::text`).
-    pub listed: Vec<String>,
-    /// A vouched step before this one couldn't be read (`vouched`): what it wrote outside the
-    /// project is unknown, so every path outside it counts as one an earlier step wrote.
-    pub unknown: bool,
-    /// That step may have written project files too: later steps are refused as after it
-    /// (`AfterVouchedWrite`), not after an unnamed write.
-    pub vouched_write: bool,
-    /// That step also named a file that sets later steps' environment (`$GITHUB_ENV`): every
-    /// later step is refused, since cigen can't tell what runs in it.
-    pub unknown_env: bool,
-    /// The targets the step writes that climb above its directory (`cp a ../build/app`), each
-    /// with the index of the move of the command that writes it: the step walk refuses the step
-    /// when one leaves the project from a directory that command may run in (#551).
-    pub climbs: Vec<(usize, String)>,
-    /// Where each symbolic link the step makes with `ln -s` leads, as its directory joined to
-    /// its text (`a/b/up/../outdir`): the step walk refuses a `..` in one after a link, which
-    /// leads back from the link's target, not from its name (#551 review).
-    pub links: Vec<String>,
-    /// The symbolic links the step makes, as written: links for the rest of the job (#560 review).
-    pub made: Vec<String>,
-    /// Every link the job made so far, as a project path: a path through one is refused.
-    pub made_links: std::collections::BTreeSet<String>,
-    /// A file an earlier step named mentions `$GITHUB_PATH`, `$GITHUB_ENV` or `$BASH_ENV`: a
-    /// script it ran may have changed later steps' `PATH` or environment where cigen can't read
-    /// it, so every later step reads as after an unseen write (#523).
-    pub env_file: bool,
-}
-
 /// Whether setting the variable `name` may change what a later command runs or where it looks:
 /// `PATH`, a variable `cd` reads (`CDPATH`), one that runs a script at startup (`BASH_ENV`,
 /// `ENV`), one the runner sets (`GITHUB_WORKSPACE`), an environment file (`GITHUB_ENV`), or one
 /// that names a program another runs (`LD_PRELOAD`, `RUSTC_WRAPPER`). A plain step may set none
 /// of them to an unknown value; a local action's input in a step's `env:` may set none at all.
-pub(in crate::inputs) fn variable_changes_commands(name: &str) -> bool {
+pub(crate) fn variable_changes_commands(name: &str) -> bool {
     name == "PATH"
         || checks::DIRECTORY_VARIABLES.contains(&name)
         || checks::STARTUP_VARIABLES.contains(&name)
@@ -248,7 +207,7 @@ struct Parser<'a> {
     /// Where the step's symbolic links lead (`Carried::links`)
     links: Vec<String>,
     /// The links the step makes (`Carried::made`)
-    made: Vec<String>,
+    made: Vec<Made>,
     /// A write cigen can't follow (`written`): to a target it can't see, or to a file a program
     /// reads without being told. After one, only a command that runs nothing may follow.
     unseen_write: Option<Why>,

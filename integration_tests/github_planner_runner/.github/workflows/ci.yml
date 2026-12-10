@@ -65,6 +65,8 @@ jobs:
     - name: Plan the jobs
       id: decide
       env:
+        CIGEN_QUEUE_RUN: ${{ steps.cigen_queue.outputs.run_id }}
+        CIGEN_PLANNED_0: ${{ steps.lookup_build.outputs.cache-hit }}
         CIGEN_RUN_ATTEMPT: ${{ github.run_attempt }}
         CIGEN_FORCE: ${{ github.event.inputs.cigen_force }}
         CIGEN_EVENT: ${{ github.event_name }}
@@ -74,10 +76,10 @@ jobs:
           --run-attempt "$CIGEN_RUN_ATTEMPT" \
           --force "$CIGEN_FORCE" \
           --event "$CIGEN_EVENT" \
-          --queue-passes "${{ runner.temp }}/cigen-queue/passes" \
-          --queue-run "${{ steps.cigen_queue.outputs.run_id }}" \
+          --queue-passes "$RUNNER_TEMP/cigen-queue/passes" \
+          --queue-run "$CIGEN_QUEUE_RUN" \
           --github-job build \
-          --hit "build=${{ steps.lookup_build.outputs.cache-hit }}"
+          --hit "build=$CIGEN_PLANNED_0"
       shell: bash
   build:
     runs-on: ubuntu-latest

@@ -93,7 +93,7 @@ fn under_the_planner_it_runs_its_needs_but_not_its_after() {
     // The plan leaves it out, and says why (`cigen plan` locally prints the reason).
     let workflow = std::fs::read_to_string(repo.path().join(support::skip::WORKFLOW)).unwrap();
     assert!(
-        workflow.contains("build=it sets `always_run`"),
+        workflow.contains("build=it sets \\`always_run\\`"),
         "{workflow}"
     );
 }

@@ -1,0 +1,37 @@
+# Command inputs: a value that moves without a commit goes into a job's hash. cigen runs each
+# command when it hashes the job (with the planner, once, in the plan), hashes the SHA-256 of
+# what it printed, and gives the job's steps the value under `name:`. A new output reruns the
+# job; a command that fails makes it run.
+provider: [github, circleci]
+input_groups:
+  daily:
+    - command: date -u +%F
+      name: SECURITY_UPDATES_DATE
+workflows:
+  ci:
+    skip: planner
+    github:
+      on:
+        push: { branches: [main] }
+    jobs:
+      image:
+        inputs: ["docker/**", "@daily"]
+        steps:
+          - run: docker build --build-arg "UPDATES=$SECURITY_UPDATES_DATE" docker
+      cli:
+        needs: [image]
+        inputs:
+          - src/**
+          - command: gh release view --repo cli/cli --json tagName --jq .tagName
+            name: CLI_VERSION
+            timeout: 10
+        steps:
+          # The script reads `$CLI_VERSION` itself.
+          - run: ./src/check.sh
+      lint:
+        skip: in_job
+        inputs:
+          - src/**
+          - command: date -u +%G-W%V
+        steps:
+          - run: ./src/lint.sh

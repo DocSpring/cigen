@@ -1,5 +1,5 @@
 //! What the planner asks of the job graph: which jobs a job waits for, and whether hashing it
-//! meets a planned job, a module or an action ref.
+//! meets a planned job, a module, an action ref or a command input.
 
 use super::{PASSED, PLAN_JOB, Planning, condition};
 use crate::job::cigen_from;
@@ -38,6 +38,12 @@ impl<'a> Planning<'a> {
     /// needs, whose commit its plan can hand it.
     pub(crate) fn resolves_action_refs(&self, job: &JobDefinition) -> bool {
         self.hashing_meets(job, |job| job.action_refs)
+    }
+
+    /// Whether hashing `job` runs a command input (#242): its own, or one of a job it needs,
+    /// whose output its plan can hand it.
+    pub(crate) fn hashes_commands(&self, job: &JobDefinition) -> bool {
+        self.hashing_meets(job, |job| job.command_inputs)
     }
 
     /// Whether `job`, or a job it needs, directly or through others, is one `meets`.
@@ -138,6 +144,13 @@ impl<'a> Planning<'a> {
 
     pub(crate) fn is_planned(&self, id: &str) -> bool {
         self.planned.contains_key(id)
+    }
+
+    /// The planned jobs with a stand-in (`when_skipped:`, `stand_in.rs`), in the workflow's order.
+    pub(super) fn stand_ins(&self) -> impl Iterator<Item = &'a JobDefinition> + '_ {
+        self.jobs
+            .iter()
+            .filter(|job| job.when_skipped && self.is_planned(&job.id))
     }
 
     /// Every job a job waits for: its own `needs`, then the install job if it takes cigen from

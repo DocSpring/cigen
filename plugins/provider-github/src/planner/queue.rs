@@ -25,11 +25,20 @@ use serde_yaml::{Mapping, Value};
 #[path = "queue_handed_on.rs"]
 mod handed_on;
 use handed_on::handed_on;
+#[path = "queue_plan.rs"]
+mod plan;
+pub(super) use plan::{decide_args, plan_steps};
 
 /// The plan job's step that finds the merge group run.
 const FIND_STEP: &str = "cigen_queue";
-/// Where the plan job downloads the run's passes, and where the gate writes its own.
-const DIR: &str = "${{ runner.temp }}/cigen-queue";
+/// The folder, under the runner's temp folder, where the plan job downloads the run's passes,
+/// and where the gate writes its own. One name for every step that reads or writes it: two
+/// spellings would lose the merge group's passes without an error.
+const DIR_NAME: &str = "cigen-queue";
+/// [`DIR_NAME`] as a `with:` value reads it.
+fn dir() -> String {
+    format!("${{{{ runner.temp }}}}/{DIR_NAME}")
+}
 const GATE_FILE: &str = "\"${RUNNER_TEMP}/cigen-passes/passes\"";
 
 /// Only a push to the default branch, never under `act`.
@@ -43,62 +52,6 @@ pub(crate) fn triggers_merge_group(on: Option<&Value>) -> bool {
         Some(Value::Mapping(events)) => events.contains_key("merge_group"),
         _ => false,
     }
-}
-
-/// The plan job's steps between the lookups and the plan: find the run, download its passes.
-pub(super) fn plan_steps(context: &Context) -> Vec<Value> {
-    if !context.merge_queue {
-        return Vec::new();
-    }
-    let mut env = Mapping::new();
-    env.insert("CIGEN_GITHUB_TOKEN".into(), "${{ github.token }}".into());
-    let mut find = Mapping::new();
-    find.insert(
-        "name".into(),
-        "Find the merge group that tested this commit".into(),
-    );
-    find.insert("id".into(), FIND_STEP.into());
-    find.insert("if".into(), Value::String(format!("${{{{ {ON_MAIN} }}}}")));
-    find.insert("continue-on-error".into(), Value::Bool(true));
-    find.insert("env".into(), Value::Mapping(env));
-    find.insert("run".into(), "cigen plan --github-queue-run\n".into());
-
-    let mut with = Mapping::new();
-    with.insert(
-        "name".into(),
-        Value::String(format!("${{{{ steps.{FIND_STEP}.outputs.artifact }}}}")),
-    );
-    with.insert("path".into(), DIR.into());
-    with.insert(
-        "run-id".into(),
-        Value::String(format!("${{{{ steps.{FIND_STEP}.outputs.run_id }}}}")),
-    );
-    with.insert("github-token".into(), "${{ github.token }}".into());
-    let mut download = Mapping::new();
-    download.insert("name".into(), "Download the merge group's passes".into());
-    download.insert(
-        "if".into(),
-        Value::String(format!(
-            "${{{{ {ON_MAIN} && steps.{FIND_STEP}.outputs.run_id != '' }}}}"
-        )),
-    );
-    // A missing or expired artifact means no passes: every job is planned as usual.
-    download.insert("continue-on-error".into(), Value::Bool(true));
-    download.insert("uses".into(), cigen::actions::DOWNLOAD_ARTIFACT.into());
-    download.insert("with".into(), Value::Mapping(with));
-    vec![Value::Mapping(find), Value::Mapping(download)]
-}
-
-/// The plan step's arguments that read the passes: the file and the run. Each job's hash is the
-/// pass store's `--hash`, or, with the Actions cache, the file the hashes step left (#490).
-pub(super) fn decide_args(context: &Context) -> Vec<String> {
-    if !context.merge_queue {
-        return Vec::new();
-    }
-    vec![
-        format!("--queue-passes \"{DIR}/passes\""),
-        format!("--queue-run \"${{{{ steps.{FIND_STEP}.outputs.run_id }}}}\""),
-    ]
 }
 
 /// The plan job's `queued_<job>` outputs, which the gate reads.
