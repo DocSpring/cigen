@@ -184,6 +184,7 @@ pub fn lower(document: &Document) -> Result<CigenConfig, ConfigErrors> {
     errors.extend(super::always_run::check(&config));
     errors.extend(super::command_inputs::check(&config));
     errors.extend(super::artifacts::check(&config));
+    errors.extend(super::when_skipped::check(&config));
     errors.extend(super::narrow::check(&config));
     errors.extend(super::planner_runner::check(&config));
     errors.extend(super::workflow_runner::check(&config));

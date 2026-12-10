@@ -371,6 +371,17 @@
             "type": "string"
           },
           "minItems": 1
+        },
+        "when_skipped": {
+          "description": "Steps that run in the job's place when it skips (GitHub Actions): `{ checkout, steps }`.\nThey aren't in the job's hash, and never record a pass",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WhenSkipped"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "additionalProperties": false
@@ -1133,6 +1144,27 @@
       "additionalProperties": true,
       "required": [
         "uses"
+      ]
+    },
+    "WhenSkipped": {
+      "description": "The stand-in for a job its skip flow skips.",
+      "type": "object",
+      "properties": {
+        "checkout": {
+          "description": "Check the repository out first. Off by default: most stand-ins only post a status.",
+          "type": "boolean"
+        },
+        "steps": {
+          "description": "The steps, as a job's steps are written",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Step"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "steps"
       ]
     },
     "WorkflowCondition": {

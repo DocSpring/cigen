@@ -133,33 +133,43 @@ fn reserved_uploads(config: &CigenConfig) -> Vec<ConfigError> {
     let mut errors = Vec::new();
     for (id, job) in &config.jobs {
         let workflow = job.workflow.as_deref().unwrap_or_default();
-        for (index, step) in job.steps.iter().enumerate() {
-            let crate::schema::Step::Uses(uses) = step else {
-                continue;
-            };
-            let name = uses.with.get("name").and_then(|name| name.as_str());
-            let Some((name, (prefix, what))) = name.and_then(|name| {
-                RESERVED
-                    .iter()
-                    .find(|(prefix, _)| name.starts_with(prefix))
-                    .map(|reserved| (name, *reserved))
-            }) else {
-                continue;
-            };
-            if !uses.uses.starts_with("actions/upload-artifact@") {
-                continue;
-            }
-            let index = index.to_string();
-            errors.push(
+        for (list, steps) in super::when_skipped::step_lists(job) {
+            for (index, step) in steps.iter().enumerate() {
+                let crate::schema::Step::Uses(uses) = step else {
+                    continue;
+                };
+                let name = uses.with.get("name").and_then(|name| name.as_str());
+                let Some((name, (prefix, what))) = name.and_then(|name| {
+                    RESERVED
+                        .iter()
+                        .find(|(prefix, _)| name.starts_with(prefix))
+                        .map(|reserved| (name, *reserved))
+                }) else {
+                    continue;
+                };
+                // GitHub reads an action's owner and name in any case.
+                if !uses
+                    .uses
+                    .to_lowercase()
+                    .starts_with("actions/upload-artifact@")
+                {
+                    continue;
+                }
+                let index = index.to_string();
+                let mut at = vec!["workflows", workflow, "jobs", id];
+                at.extend(list);
+                at.extend([index.as_str(), "with", "name"]);
+                errors.push(
                 ConfigError::new(
                     ErrorCode::InvalidArtifacts,
                     format!(
-                        "job `{id}` uploads an artifact named `{name}`, a name cigen keeps for {what}"
+                        "job `{id}` uploads an artifact named `{name}`, a name cigen reserves for {what}"
                     ),
                 )
-                .at(&["workflows", workflow, "jobs", id, "steps", &index, "with", "name"])
+                .at(&at)
                 .suggest(format!("Name the artifact something that doesn't start with `{prefix}`.")),
             );
+            }
         }
     }
     errors
