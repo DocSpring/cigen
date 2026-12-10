@@ -56,6 +56,15 @@ impl SkipFlow {
         }
     }
 
+    /// Looks up its pass only when `condition` holds too: when it doesn't, the restore step
+    /// doesn't run, nothing is a hit, and the job runs every step.
+    pub(crate) fn look_up_only_when(&mut self, condition: &str) {
+        self.restore_step.insert(
+            "if".into(),
+            Value::String(format!("${{{{ env.ACT != 'true' && {condition} }}}}")),
+        );
+    }
+
     /// For such a job when another job whose `if` decides for itself is among the jobs it waits
     /// for: that one can succeed after a failure behind it, which the job can't see (`needs`
     /// names only its direct needs), so it never records.
@@ -66,10 +75,19 @@ impl SkipFlow {
     }
 }
 
+/// What a skip flow does beyond the defaults.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct FlowFlags {
+    /// The record step checks the toolchains and action refs first even without modules (an
+    /// entry of a planned matrix whose plan resolves action refs).
+    pub checked: bool,
+    /// The hash step gives the job's steps its named command inputs (`--export-env github`).
+    pub export_env: bool,
+}
+
 /// `job_id` is the job's generated name, which keys its pass markers. The other arguments are
 /// `compute_hash_step`'s. A job with a matrix entry (`matrix`) gets a hash, skip key and
-/// pass marker per entry. `checked` makes the record step check the toolchains and action refs
-/// first even without modules (an entry of a planned matrix whose plan resolves action refs).
+/// pass marker per entry.
 pub(crate) fn build_skip_flow(
     job_id: &str,
     scripts: crate::scripts::StepScripts,
@@ -78,7 +96,10 @@ pub(crate) fn build_skip_flow(
     modules_digest: &str,
     matrix: &Matrix,
     runs_on: &crate::runs_on::RunsOn,
-    checked: bool,
+    FlowFlags {
+        checked,
+        export_env,
+    }: FlowFlags,
 ) -> SkipFlow {
     let compute_step = HashStep {
         config_id,
@@ -90,6 +111,8 @@ pub(crate) fn build_skip_flow(
         rust_channels: None,
         runs_on,
         action_refs: None,
+        command_outputs: None,
+        export_env,
         unit: false,
     }
     .render();
@@ -232,86 +255,4 @@ pub(crate) fn build_skip_flow(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn skip_cache_key_is_a_github_expression_of_the_job_hash() {
-        let flow = build_skip_flow(
-            "clippy",
-            crate::scripts::StepScripts::Inline,
-            "clippy",
-            "",
-            "",
-            &Matrix::None,
-            &Default::default(),
-            false,
-        );
-        let with = flow
-            .restore_step
-            .get(Value::String("with".into()))
-            .and_then(Value::as_mapping)
-            .expect("restore step has `with`");
-
-        let key = with
-            .get(Value::String("key".into()))
-            .and_then(Value::as_str)
-            .expect("restore step has a cache key");
-        assert_eq!(
-            key,
-            "job-skip-${{ runner.os }}-${{ runner.arch }}-clippy-${{ steps.compute_hash.outputs.job_hash }}"
-        );
-
-        // A prefix match would restore another hash's marker; only an exact hit may skip.
-        assert!(with.get(Value::String("restore-keys".into())).is_none());
-    }
-
-    #[test]
-    fn only_runs_of_their_own_refs_code_record_or_save() {
-        let flow = build_skip_flow(
-            "test",
-            crate::scripts::StepScripts::Inline,
-            "test",
-            "",
-            "",
-            &Matrix::None,
-            &Default::default(),
-            false,
-        );
-        let condition = |step: &Mapping| {
-            step[&Value::String("if".into())]
-                .as_str()
-                .unwrap()
-                .to_string()
-        };
-        let events = "(github.event_name == 'push' || github.event_name == 'pull_request' || \
-                      github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || \
-                      github.event_name == 'schedule')";
-        let records = format!(
-            "success() && (steps.job_skip_cache.outputs.cache-hit != 'true' || \
-             github.event_name == 'schedule') && {events}"
-        );
-        assert_eq!(condition(&flow.record_step), records);
-        // A scheduled run's hit already has its marker saved under the key.
-        assert_eq!(
-            condition(&flow.save_step),
-            format!(
-                "env.ACT != 'true' && success() && steps.job_skip_cache.outputs.cache-hit != 'true' \
-                 && {events}"
-            )
-        );
-        assert_eq!(
-            condition(&flow.skip_step),
-            "steps.job_skip_cache.outputs.cache-hit == 'true' && github.event_name != 'schedule'"
-        );
-        let uses = |step: &Mapping| {
-            step[&Value::String("uses".into())]
-                .as_str()
-                .unwrap()
-                .to_string()
-        };
-        // `actions/cache` would save in its post step whatever the trigger.
-        assert_eq!(uses(&flow.restore_step), cigen::actions::CACHE_RESTORE);
-        assert_eq!(uses(&flow.save_step), cigen::actions::CACHE_SAVE);
-    }
-}
+mod tests;

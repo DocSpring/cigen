@@ -63,13 +63,19 @@ impl Ruby {
             before.push(uses("Set up Ruby", SETUP_RUBY, with));
         }
         let id = step_id("ruby", &self.path);
-        let mut configure = self.bundler_env("$GITHUB_ENV", "");
+        // Each file is written once, its lines grouped (ShellCheck's SC2129, #584).
+        let mut configure = to_file(self.bundler_env(""), "$GITHUB_ENV");
         if self.cache {
-            configure.push(format!("echo \"ruby=$({RUBY_ID})\" >> \"$GITHUB_OUTPUT\""));
-            configure.push(format!("echo \"os=$({OS_ID})\" >> \"$GITHUB_OUTPUT\""));
-            configure.push(format!(
-                "echo \"groups=$({} | cksum | cut -d ' ' -f 1)\" >> \"$GITHUB_OUTPUT\"",
-                self.groups()
+            configure.extend(to_file(
+                vec![
+                    format!("echo \"ruby=$({RUBY_ID})\""),
+                    format!("echo \"os=$({OS_ID})\""),
+                    format!(
+                        "echo \"groups=$({} | cksum | cut -d ' ' -f 1)\"",
+                        self.groups()
+                    ),
+                ],
+                "$GITHUB_OUTPUT",
             ));
         }
         if !configure.is_empty() {
@@ -118,7 +124,11 @@ impl Ruby {
         if let Some(error) = &self.circleci_image_error {
             bail!("{error}");
         }
-        let mut configure = self.bundler_env("$BASH_ENV", "export ");
+        let mut configure: Vec<String> = self
+            .bundler_env("export ")
+            .into_iter()
+            .map(|line| format!("{line} >> \"$BASH_ENV\""))
+            .collect();
         // Out of the checkout, as the provider's own state is (`/tmp/cigen`, #378): a step that
         // walks the checkout (an untracked-files check, `git status --ignored`) never sees it.
         // The key's `checksum` takes an absolute path, `/tmp/...`, which no variable changes, so
@@ -177,9 +187,9 @@ impl Ruby {
         })
     }
 
-    /// The lines that set Bundler's variables for later steps, through `file`: `$GITHUB_ENV`,
-    /// or `$BASH_ENV` with `export` before each.
-    fn bundler_env(&self, file: &str, export: &str) -> Vec<String> {
+    /// The `echo` lines that set Bundler's variables for later steps, for `$GITHUB_ENV`, or for
+    /// `$BASH_ENV` with `export` before each.
+    fn bundler_env(&self, export: &str) -> Vec<String> {
         let mut lines = Vec::new();
         if self.install {
             let bundle = in_path(&self.path, "vendor/bundle");
@@ -190,17 +200,12 @@ impl Ruby {
             } else {
                 format!("\\\"$PWD/{bundle}\\\"")
             };
-            lines.push(format!(
-                "echo \"{export}BUNDLE_PATH={value}\" >> \"{file}\""
-            ));
-            lines.push(format!("echo '{export}BUNDLE_FROZEN=true' >> \"{file}\""));
+            lines.push(format!("echo \"{export}BUNDLE_PATH={value}\""));
+            lines.push(format!("echo '{export}BUNDLE_FROZEN=true'"));
         }
         for (variable, groups) in self.group_settings() {
             if !groups.is_empty() {
-                lines.push(format!(
-                    "echo '{export}{variable}={}' >> \"{file}\"",
-                    groups.join(":")
-                ));
+                lines.push(format!("echo '{export}{variable}={}'", groups.join(":")));
             }
         }
         lines
@@ -252,6 +257,20 @@ impl Ruby {
             command.to_string()
         } else {
             format!("cd {} && {command}", self.path)
+        }
+    }
+}
+
+/// `lines` appended to `file`: one line with its own redirect, several in one `{ …; }` group.
+fn to_file(lines: Vec<String>, file: &str) -> Vec<String> {
+    match lines.len() {
+        0 => lines,
+        1 => vec![format!("{} >> \"{file}\"", lines[0])],
+        _ => {
+            let mut grouped = vec!["{".to_string()];
+            grouped.extend(lines.into_iter().map(|line| format!("  {line}")));
+            grouped.push(format!("}} >> \"{file}\""));
+            grouped
         }
     }
 }

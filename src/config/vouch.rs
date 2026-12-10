@@ -15,11 +15,15 @@ pub fn check(config: &CigenConfig) -> Vec<ConfigError> {
     let mut errors = Vec::new();
     for (id, job) in &config.jobs {
         let workflow = job.workflow.as_deref().unwrap_or_default();
-        for (index, step) in job.steps.iter().enumerate() {
-            let index = index.to_string();
-            let at = ["workflows", workflow, "jobs", id, "steps", &index];
-            let owner = format!("job `{id}`");
-            errors.extend(step_error(config, step, &owner, &index, &at));
+        for (list, steps) in super::when_skipped::step_lists(job) {
+            for (index, step) in steps.iter().enumerate() {
+                let index = index.to_string();
+                let mut at = vec!["workflows", workflow, "jobs", id];
+                at.extend(list);
+                at.push(&index);
+                let owner = format!("job `{id}`");
+                errors.extend(step_error(config, step, &owner, &index, &at));
+            }
         }
     }
     for (name, command) in &config.commands {

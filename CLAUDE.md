@@ -158,6 +158,8 @@ This repository is public and MIT licensed. Never copy DocSpring's private confi
 internal details into it, including fixtures and docs. DocSpring's Ruby CircleCI generator is the design reference for
 cigen's skipping: describe its ideas, never copy its code or config.
 
+Cite public GitHub issues, never Shortcut story ids.
+
 ## Releases
 
 1. Update the version in `Cargo.toml`, `plugins/provider-circleci/Cargo.toml` and `plugins/provider-github/Cargo.toml`.

@@ -92,19 +92,20 @@ Arguments:
   [RANGE]  Commits to replay: `<from>..<to>` (first-parent history). Use `--last` instead for the latest commits of HEAD
 
 Options:
-      --last <N>             Replay the last N first-parent commits of HEAD
-  -c, --config <CONFIG>      A cigen.yml or .cigen/ to apply to every commit, in place of each commit's own config. Use it to try cigen on a project whose history has no cigen config
-      --repo <REPO>          The git repository to replay [default: .]
-      --workflow <NAME>      Replay only this workflow (repeatable), whatever its triggers. By default replay counts the workflows whose `on` runs them on every push to the replayed branch
-      --no-expiry            Never expire a pass. By default a pass expires after 7 days unused, as GitHub's cache evicts it
-      --durations <FILE>     A JSON file of average minutes per job (`{"test": 12.5}`), to estimate minutes saved
-      --no-resolve           Treat floating Rust toolchains (`stable`, `nightly`, `1.80`) as never changing, for replaying offline. By default each resolves as of the commit's date from static.rust-lang.org, as CI resolves it when hashing. Overstates skips
-      --assume-fixed-images  Treat image tags (`rust:latest`, `postgres:17`) and actions by tag or branch (`actions/setup-node@v4`) as never changing, for an upper bound. By default a job with one counts as running on every commit: no registry or server keeps where a tag pointed, so replay can't know when it moved. Overstates skips
-      --records <FILE>       Write each commit's result to FILE as a JSON line as soon as it's replayed (the same record as in `--format json`'s `commits`), so a replay that's stopped keeps what it finished
-      --commits              List every commit with the jobs it ran and skipped (text output)
-      --format <FORMAT>      Output format [default: text] [possible values: text, json]
-  -v, --verbose...           Enable verbose output (use -vv for debug output)
-  -h, --help                 Print help
+      --last <N>               Replay the last N first-parent commits of HEAD
+  -c, --config <CONFIG>        A cigen.yml or .cigen/ to apply to every commit, in place of each commit's own config. Use it to try cigen on a project whose history has no cigen config
+      --repo <REPO>            The git repository to replay [default: .]
+      --workflow <NAME>        Replay only this workflow (repeatable), whatever its triggers. By default replay counts the workflows whose `on` runs them on every push to the replayed branch
+      --no-expiry              Never expire a pass. By default a pass expires after 7 days unused, as GitHub's cache evicts it
+      --durations <FILE>       A JSON file of average minutes per job (`{"test": 12.5}`), to estimate minutes saved
+      --no-resolve             Treat floating Rust toolchains (`stable`, `nightly`, `1.80`) as never changing, for replaying offline. By default each resolves as of the commit's date from static.rust-lang.org, as CI resolves it when hashing. Overstates skips
+      --assume-fixed-images    Treat image tags (`rust:latest`, `postgres:17`) and actions by tag or branch (`actions/setup-node@v4`) as never changing, for an upper bound. By default a job with one counts as running on every commit: no registry or server keeps where a tag pointed, so replay can't know when it moved. Overstates skips
+      --assume-fixed-commands  Treat what command inputs (`{ command: ... }`) print as never changing, for an upper bound. By default a job with one counts as running on every commit: replay never runs a command, so it can't know what one printed at a past commit. Overstates skips
+      --records <FILE>         Write each commit's result to FILE as a JSON line as soon as it's replayed (the same record as in `--format json`'s `commits`), so a replay that's stopped keeps what it finished
+      --commits                List every commit with the jobs it ran and skipped (text output)
+      --format <FORMAT>        Output format [default: text] [possible values: text, json]
+  -v, --verbose...             Enable verbose output (use -vv for debug output)
+  -h, --help                   Print help
 
 ```
 
@@ -149,6 +150,8 @@ Options:
           The checksums the planner resolved this job's Rust channels to, as JSON (`{"stable": "<sha256>"}`). The job hashes those rather than fetching the channels, so only the plan needs to reach the dist server. Empty means no plan. Without it, `--job` reads `CIGEN_RUST_CHANNELS`
   -v, --verbose...
           Enable verbose output (use -vv for debug output)
+      --export-env <EXPORT_ENV>
+          Give the job's later steps each of its command inputs with `name:` as that environment variable, holding the output its hash covers less one trailing newline (empty when the command failed): `github` appends them to `$GITHUB_ENV`, `bash` exports them in `$BASH_ENV` (CircleCI) [possible values: github, bash]
       --toolchains <FILE>
           Write the checksum each of the job's own Rust channels resolved to here, as JSON, for `cigen check-toolchains` to compare with the toolchains the job installs
   -h, --help
@@ -234,6 +237,8 @@ Options:
           A planned job's hash, `<name>=<hash>`, for `--store-url` or `--queue-passes`
       --generation <GENERATION>
           The key generation (`pass_store.generation`), for `--store-url` [default: 0]
+      --stand-in <NAME>
+          A planned job with a stand-in (`when_skipped:`), which the plan's summary names
       --always <NAME=REASON>
           A job the planner doesn't plan, which always runs: `<name>=<reason>`
       --needs <JOB=NEED>

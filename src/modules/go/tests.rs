@@ -218,7 +218,7 @@ fn restored_test_results_are_expired_unless_test_cache_is_on() {
     assert!(steps[2].contains("Restore the Go caches"), "{steps:?}");
     assert_eq!(
         steps[3],
-        "- run: |\n    GOFLAGS= GOWORK=off go clean -testcache\n  name: Expire earlier Go test results\n"
+        "- run: |\n    GOFLAGS='' GOWORK=off go clean -testcache\n  name: Expire earlier Go test results\n"
     );
     assert!(steps[4].contains("go mod download"), "{steps:?}");
     let steps = names(&load_in(&dir, "{test_cache: true}", true).unwrap());

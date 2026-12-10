@@ -59,8 +59,18 @@ pub(super) fn render(planning: &Planning, context: &Context) -> Result<Mapping> 
         .iter()
         .map(|job| job.id.clone().into())
         .collect();
+    needs.extend(
+        planning
+            .stand_ins()
+            .map(|job| crate::stand_in::name(&job.id).into()),
+    );
     needs.push(PLAN_JOB.into());
     let mut job = Mapping::new();
+    // The check it reports under: the job's id, or the workflow's `gate_name` (#577), such as the
+    // required check a project already has.
+    if let Some(name) = context.gate_names.get(planning.workflow()) {
+        job.insert("name".into(), Value::String(name.clone()));
+    }
     job.insert("needs".into(), Value::Sequence(needs));
     job.insert("if".into(), "${{ always() }}".into());
     job.insert(
@@ -183,6 +193,30 @@ fn check_step(planning: &Planning, installs: &[String]) -> Result<Mapping> {
             script.push_str(&format!(" --planned {}", shell_quote(name)));
         }
     }
+    // Each stand-in (`when_skipped:`) runs exactly when its job's plan is `skip`, so it may skip
+    // only when the plan ran the job, or made no plan; and it fails the gate when it fails.
+    for (offset, job) in planning.stand_ins().enumerate() {
+        let index = planning.jobs.len() + offset;
+        let stand_in = crate::stand_in::name(&job.id);
+        env.insert(
+            Value::String(format!("CIGEN_GATE_RESULT_{index}")),
+            Value::String(format!("${{{{ needs.{stand_in}.result }}}}")),
+        );
+        env.insert(
+            Value::String(format!("CIGEN_GATE_PLAN_{index}")),
+            Value::String(format!(
+                "${{{{ needs.{PLAN_JOB}.outputs.plan_{} }}}}",
+                job.id
+            )),
+        );
+        script.push_str(&format!(
+            " \\\n  --job {}",
+            shell_quote(&format!(
+                "{stand_in}={}",
+                stand_in_rule(rules[job.id.as_str()].rule)
+            ))
+        ));
+    }
     script.push('\n');
     let mut check = Mapping::new();
     check.insert("name".into(), "Check the jobs' results".into());
@@ -190,6 +224,16 @@ fn check_step(planning: &Planning, installs: &[String]) -> Result<Mapping> {
     check.insert("env".into(), Value::Mapping(env));
     check.insert("run".into(), Value::String(script));
     Ok(check)
+}
+
+/// A stand-in's rule: its job's own `if` holds for it too, so when that `if` may be false, any
+/// skip is explained (`if`); otherwise only one where the plan didn't skip its job (`stand_in`).
+fn stand_in_rule(job_rule: cigen::gate::SkipRule) -> cigen::gate::SkipRule {
+    if job_rule == cigen::gate::SkipRule::If {
+        cigen::gate::SkipRule::If
+    } else {
+        cigen::gate::SkipRule::StandIn
+    }
 }
 
 #[path = "gate_records.rs"]

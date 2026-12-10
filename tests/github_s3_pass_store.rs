@@ -96,10 +96,10 @@ fn the_planner_reads_the_bucket_with_the_repositorys_key_and_no_token() {
     for expected in [
         "--store-url s3://cigen-passes/ci/",
         "--s3-region auto",
-        "--s3-repository \"${{ github.repository_id }}\"",
+        "--s3-repository \"$GITHUB_REPOSITORY_ID\"",
         "--s3-endpoint https://account.r2.cloudflarestorage.com",
         "--generation 3",
-        "--hash \"build=${{ steps.hashes.outputs.hash_build }}\"",
+        "--hash \"build=$CIGEN_PLANNED_0\"",
     ] {
         assert!(script.contains(expected), "{expected}: {script}");
     }
@@ -129,7 +129,7 @@ fn only_a_trusted_push_gate_names_the_write_environment_and_records() {
     for expected in [
         "--store-url s3://cigen-passes/ci/",
         "--s3-region auto",
-        "--s3-repository \"${{ github.repository_id }}\"",
+        "--s3-repository \"$GITHUB_REPOSITORY_ID\"",
         "--s3-endpoint https://account.r2.cloudflarestorage.com",
         "--generation 3",
     ] {

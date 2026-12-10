@@ -8,7 +8,7 @@ skips. A job without `inputs` always runs.
 
 ## `inputs`
 
-A glob, or a list of globs and `@group` references:
+A glob, or a list of globs, `@group` references and [command inputs](#command-inputs):
 
 ```yaml
 # cigen.yml
@@ -217,6 +217,98 @@ workflows:
           - run: make test
 ```
 
+## Command inputs
+
+> (unreleased, on main) Earlier releases refuse a mapping in `inputs`.
+
+Some things a job depends on move without a commit: today's date for a nightly image rebuild, the latest release of a
+tool the job downloads. A command input puts what a command prints into the job's hash, so a new value reruns the job.
+Write it as a mapping in `inputs` or in an input group, beside the globs:
+
+```yaml
+# cigen.yml
+provider: github
+
+input_groups:
+  daily:
+    - command: date -u +%F
+      name: SECURITY_UPDATES_DATE
+
+workflows:
+  ci:
+    jobs:
+      image:
+        inputs: ['docker/**', '@daily']
+        steps:
+          - run: docker build --build-arg "UPDATES=$SECURITY_UPDATES_DATE" docker
+      cli:
+        inputs:
+          - src/**
+          - command: gh release view --repo cli/cli --json tagName --jq .tagName
+            name: CLI_VERSION
+            timeout: 10
+        env:
+          GH_TOKEN: ${{ github.token }}
+        steps:
+          # The script reads $CLI_VERSION itself.
+          - run: ./scripts/check-cli.sh
+```
+
+- `command` runs as `bash --noprofile --norc -eo pipefail -c '<command>'`, from the project root, with stdin closed.
+  Its stderr goes to the step's log. The hash covers the command's text and the SHA-256 of its stdout exactly as
+  printed: nothing is trimmed, so a trailing newline counts.
+- `name` (optional) gives the job's steps the hashed output as that environment variable, so the build uses the value
+  its hash covers rather than running the command again (a `date` that crosses midnight between the two would otherwise
+  build one day under the other's hash). The variable holds the output less one trailing newline: `date -u +%F` gives
+  `2026-12-09`. The hash covers every byte. It's set by the job's hash step, so a job that never skips (no skip flow)
+  doesn't get it, and an output an environment variable can't hold (not UTF-8, or a NUL byte) counts as a failure. A
+  named output may be at most 64 KiB, since it travels to the job through the plan's job outputs, which GitHub caps
+  (1 MB each, and in total per job); an unnamed one hands on only its digest, so it may print up to 1 MiB.
+- `timeout` is whole seconds from 1 to 60 (default 5). When it runs out, the command's process group is killed (a child
+  that left the group, with `setsid`, survives). The same command with two timeouts is two inputs: each runs on its own,
+  so one that times out doesn't change the other.
+- Editing the command, its `name` or its `timeout` reruns the jobs that list it. Only those jobs: a command input
+  changes no other job's hash, except through `needs`, like any input.
+- **A command that fails makes the job run, never skip.** A non-zero exit, no output at all, a timeout, more than 1 MiB
+  of output (64 KiB with `name:`), or a command that can't start gives the input a value no other run has, with a
+  warning naming the command and what went wrong. The job runs, and the pass it records is under that one-off hash,
+  which nothing matches. Its variable is then empty, and the job's own steps work out the value as they would without
+  cigen.
+- Where it runs and what it costs: see [command inputs](/docs/skipping/#command-inputs) on the skipping page.
+- `cigen explain` lists each command under the inputs it hashed, with its exit status, its output's SHA-256 and length,
+  and how long it took. Neither it nor the plan's step summary prints the output, which may hold something an API
+  returned. `cigen explain` and `cigen hash` run the command on your machine, network calls included, so they agree
+  with CI on the same day.
+- **A named output isn't secret.** It's handed to the job as text, so it shows wherever CI shows a job's environment:
+  in the log's environment header of the hash step (the plan's `command_outputs_<job>` output) and of every step after
+  it, in `$GITHUB_ENV` or `$BASH_ENV`, and in the job's `environment` in CircleCI's continuation config. Don't name a
+  command that prints a token. An unnamed output leaves the plan only as its SHA-256 and length; the command's stderr
+  goes to the log either way.
+
+**Errors** (each names the job or the group): an empty `command`; `${{ … }}` or a CircleCI `<< pipeline.* >>` or
+`<< parameters.* >>` value in it (cigen runs the text itself, so the provider never fills them in: read the value from
+an environment variable instead); a `timeout` outside 1 to 60; a `name` that isn't an environment variable's name or
+starts with `CIGEN_`, `GITHUB_` or `RUNNER_`, or is `NODE_OPTIONS` or `CI` (GitHub's runner won't set those through
+`$GITHUB_ENV`); a `name` that changes which programs or scripts later steps run (`PATH`, `CDPATH`, `BASH_ENV`, `ENV`,
+`LD_PRELOAD`, `PYTHONPATH`, `NODE_PATH`, `GIT_EXEC_PATH`, `CC`, `RUSTC_WRAPPER`, `RUSTFLAGS` and the others a step
+may not set to a value cigen can't read), since the output could name a project file the job doesn't hash; a `name` on a job that always runs (no skip flow, so no hash step to set it); two command inputs of one
+job with the same `name`, or a `name` the job's own `env:` sets; any other key; and a command input on a job that runs
+on Windows, which `cigen validate` names:
+
+```yaml
+# cigen.yml
+# error: job `release` runs on Windows (GitHub Actions) and has a command input
+provider: github
+workflows:
+  ci:
+    jobs:
+      release:
+        image: windows-latest
+        inputs: ['src/**', { command: date -u +%F }]
+        steps:
+          - run: make release
+```
+
 ## Derived inputs
 
 A job's result depends on more than the files it lists, and a missed input is the worst bug a skipping system can have:
@@ -377,6 +469,11 @@ file an inline `python -c` or `awk` program opens), list it.
   makes the job always run. Any other (`python -c 'import os; …'`, `perl -e`, `php8.3 -r`, `sed 's/a/b/e'`,
   `node -p 1 -r ./tools`, `osascript -e`, `pwsh -c`) may run a script cigen never sees, so the job always runs: move the
   program into a script file the step names.
+- A checksum check reads the files its checklist names, which cigen doesn't hash, so one from a file
+  (`sha256sum -c vendor/SHA256SUMS`, `-c < vendor/SHA256SUMS`, `{ sha256sum -c; } < vendor/SHA256SUMS`), through a
+  wrapper, `!` or not, in any spelling (`--ch`, `cksum -a sha256 -c`), makes the job always run (unreleased, on main).
+  Write the sums into the step for files it downloads and pipe them in, or vouch for the step. Other checkers
+  (`rhash -c`, `sha3sum -c`, `gpg --verify` of a detached signature) still leave the job skipping (#637).
 - A committed symbolic link named like a log (`ci.log` pointing at `Makefile`) lets a step write through it to a file
   a program reads, and cigen takes the write for a log.
 - A job whose steps may change directory in a way cigen can't follow exactly always runs, and `cigen generate` warns
@@ -393,7 +490,18 @@ file an inline `python -c` or `awk` program opens), list it.
   `set` with `-e`, `-u`, `-x`, `-v` or `-o pipefail` and with positional parameters after `--` that don't expand
   (`set -- tests/*.rs`; `$1` is then a value cigen can't see, as any variable is), `exit`, and
   `cd`, `pushd` and `popd` with literal arguments. Loops, `case`, `{ }` groups, functions and a list sent to the
-  background are read too, but only when nothing inside them changes directory or sets an option. A write to
+  background are read too, but only when nothing inside them changes directory or sets an option. A few common forms
+  are read because what they do is proven (unreleased, on main): a checksum check of downloaded files after `echo`
+  (`echo "<sum>  $RUNNER_TEMP/tool.tgz" | sha256sum -c`, and `shasum -a 256 -c`), when every file the checklist names
+  is under `$RUNNER_TEMP` or `/tmp`; a lookup through `command` (`command -v tmux`); and `$RUNNER_TEMP` at the start
+  of an argument to a script the project holds, named literally and holding no glob
+  (`scripts/collect "$RUNNER_TEMP/out"`). `sha256sum -c` reads the files its checklist names, so a checklist from a
+  file, or one naming a file in the project or under `$HOME` (where GitHub-hosted runners check the project out),
+  still makes the job always run, as do a download and its check in one
+  step (`curl -o "$RUNNER_TEMP/t" URL && echo "<sum>  $RUNNER_TEMP/t" | sha256sum -c`: the download refuses first),
+  `sha256sum` without `-c` before a command that runs what it reads, `command ls`, a script named by a variable, a
+  glob, any other variable, and `docker run -v "$PWD/…"`, whose container may run project scripts cigen doesn't hash.
+  A write to
   `$GITHUB_ENV` or `$BASH_ENV` is read only as
   `echo NAME=value >> "$GITHUB_ENV"` (on `$BASH_ENV`, `export NAME=value` too), where the value's only expansions are
   `$PWD`, `$GITHUB_WORKSPACE`, `$HOME` and `$RUNNER_TEMP`, and NAME isn't one that changes how a later script starts or
@@ -554,11 +662,14 @@ file an inline `python -c` or `awk` program opens), list it.
   text is read from the directory the link is in, as the system reads it: `ln -s ../build/models data/models` links to
   `build/models`, and `ln -sr` reads its text from where it runs. A link the job makes is a link for the rest of the
   job: a path through it (`ln -s ../.. a/up && echo x >> a/up/../../.bashrc`, in that step or a later one) makes the
-  job always run, since the system follows the link where cigen can't. The exceptions are anything but a dotfile in or
-  under `/tmp` or `$RUNNER_TEMP` (`/tmp/junit.xml`, `cp coverage.xml /tmp/artifacts/`, `tar -C /tmp -x`) and a log or
+  job always run, since the system follows the link where cigen can't. So does a path through a copy, move or hard link
+  of a link (`cp -P`, `cp -a`, `mv`, `rsync -a`, `ln`), the checkout's or the job's, or through a copy of a folder that
+  holds one (unreleased, on main). Links are matched in any case, as a macOS or Windows disk reads them.
+  The exceptions are anything but a dotfile in or under `/tmp` or `$RUNNER_TEMP` (`/tmp/junit.xml`,
+  `cp coverage.xml /tmp/artifacts/`, `tar -C /tmp -x`) and a log or
   report (the extensions above) directly in the home directory (`~/test.log`). On CircleCI, a `persist_to_workspace`
   root in the home directory (`mkdir -p ~/ws && echo x > ~/ws/target`) makes the job always run; a root under `/tmp`
-  (`root: /tmp/ws`) keeps it skipping. A later step of the job that names such a file, or a copy's or extraction's
+  (`root: /tmp/ws`) lets it skip. A later step of the job that names such a file, or a copy's or extraction's
   source or directory (written
   alone or in an option, `--target-directory=/tmp/d`), other than to read or print it (`sh /tmp/x.log`,
   `apt-get -c /tmp/x.log`, `echo APT_CONFIG=/tmp/x.log >> "$GITHUB_ENV"`), makes the job always run. That includes a

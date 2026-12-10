@@ -123,6 +123,8 @@ message WorkflowDefinition {
   string triggers_yaml = 5;
   // `planner: { checkout: sparse }`: the planner checks out sparse and blobless
   bool planner_sparse_checkout = 6;
+  // `planner: { gate_name }`: the gate's job `name:`, the check it reports under; empty for its id
+  string planner_gate_name = 7;
 }
 
 message WorkflowCondition {
@@ -181,6 +183,11 @@ message JobDefinition {
   repeated string restores = 30;        // The needs whose `artifacts:` the job restores in place of running them, from which it takes nothing else; empty for none
   repeated uint32 module_steps = 31;    // The indexes in `steps` of the steps the job's modules added (`schema::Job::module_steps`); empty for none
   repeated string module_job_keys = 32; // The keys of `extra` the job's modules set (`schema::Job::module_github_keys`); empty for none
+  bool command_inputs = 33;             // Whether the job lists a command input (#242), its groups' included, whose output a plan hands it
+  bool command_env = 34;                // Whether one of those has `name:`: its hash step gives the output to the job's steps (`cigen hash --export-env`)
+  bool when_skipped = 35;               // The job has `when_skipped:`: steps that run in its place when it skips (#545)
+  bool when_skipped_checkout = 36;      // `when_skipped: { checkout: true }`: the stand-in checks the repository out first
+  repeated Step when_skipped_steps = 37; // The stand-in's steps
   reserved 4, 14;                      // packages, package_specs: replaced by modules
 }
 

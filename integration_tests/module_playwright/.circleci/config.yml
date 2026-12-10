@@ -269,7 +269,7 @@ jobs:
           set -eu
           dir="${MOCKCI_TMP:-/tmp}/cigen/hashes"
           mkdir -p "$dir"
-          cigen plan --hash-dir "$dir" --job cross_browser=e822f8a6285dc1bf --job e2e=5ba55c0b162c2f49 || echo "cigen plan failed, so every job runs"
+          cigen plan --hash-dir "$dir" --job cross_browser=e822f8a6285dc1bf --job e2e=2301d0efbcaa996b || echo "cigen plan failed, so every job runs"
           [ -s "$dir/cross_browser" ] || echo "unplanned-$CIRCLE_BUILD_NUM" > "$dir/cross_browser"
           [ -s "$dir/e2e" ] || echo "unplanned-$CIRCLE_BUILD_NUM" > "$dir/e2e"
     - restore_cache:

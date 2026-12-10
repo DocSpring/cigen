@@ -220,6 +220,31 @@
       },
       "additionalProperties": true
     },
+    "CommandInput": {
+      "description": "`{ command: <text>, name: <ENV_NAME>?, timeout: <secs>? }`: cigen runs the command when it\nhashes the job (with the planner, in the plan), and hashes what it prints.",
+      "type": "object",
+      "properties": {
+        "command": {
+          "description": "The command, run as `bash --noprofile --norc -eo pipefail -c '<command>'` from the\nproject's root with stdin closed. Its stdout, exactly as printed, goes into the hash. A\nfailure (a non-zero exit, no output, a timeout, more than 1 MiB of output, or 64 KiB\nwith `name`) makes the job run. `${{ … }}` and `<< … >>` are refused: cigen runs the text itself, so the CI provider\nnever fills them in.",
+          "type": "string"
+        },
+        "name": {
+          "description": "The environment variable the job's steps get the hashed output in, with one trailing\nnewline removed, so the build uses the value its hash covers. Not `CIGEN_*`, `GITHUB_*`,\n`RUNNER_*`, `NODE_OPTIONS` or `CI`, nor a variable that changes which programs or scripts\nlater steps run (`PATH`, `BASH_ENV`, `LD_PRELOAD`, `CC` and their kin), and unique in the\njob. The output may then be at most 64 KiB: it travels through the plan's job outputs.\nOnly a job that can skip gets it.",
+          "type": "string"
+        },
+        "timeout": {
+          "description": "Seconds the command may take, from 1 to 60 (default 5). After that its process group is\nkilled, and the job runs.",
+          "type": "integer",
+          "format": "uint64",
+          "maximum": 60,
+          "minimum": 1
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "command"
+      ]
+    },
     "CommandParameter": {
       "description": "Parameter definition inside a command",
       "type": "object",
@@ -317,10 +342,10 @@
           }
         },
         "include": {
-          "description": "Globs and `@group` references, as in the list form.",
+          "description": "Globs, `@group` references and command inputs, as in the list form.",
           "type": "array",
           "items": {
-            "type": "string"
+            "$ref": "#/$defs/InputEntry"
           }
         }
       },
@@ -329,8 +354,19 @@
         "include"
       ]
     },
+    "InputEntry": {
+      "description": "A glob, an `@group` reference, or a command input.",
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "$ref": "#/$defs/CommandInput"
+        }
+      ]
+    },
     "InputList": {
-      "description": "A glob, a list of globs and `@group` references, or a mapping of `include` and `exclude`.",
+      "description": "A glob, a list of globs, `@group` references and command inputs, a mapping of `include`\nand `exclude`, or one command input.",
       "anyOf": [
         {
           "type": "string"
@@ -338,11 +374,14 @@
         {
           "type": "array",
           "items": {
-            "type": "string"
+            "$ref": "#/$defs/InputEntry"
           }
         },
         {
           "$ref": "#/$defs/IncludeExclude"
+        },
+        {
+          "$ref": "#/$defs/CommandInput"
         }
       ]
     },
@@ -506,6 +545,17 @@
             "type": "string"
           },
           "minItems": 1
+        },
+        "when_skipped": {
+          "description": "Steps that run in the job's place when it skips (GitHub Actions): `{ checkout, steps }`.\nThey aren't in the job's hash, and never record a pass",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WhenSkipped"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "additionalProperties": false
@@ -670,6 +720,17 @@
         "skip": {
           "description": "`in_job` takes the job out of its workflow's planner",
           "$ref": "#/$defs/SkipMode"
+        },
+        "when_skipped": {
+          "description": "The steps that run when the job skips: set in one place only (the template or the job)",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WhenSkipped"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "additionalProperties": false,
@@ -765,7 +826,7 @@
                   "description": "GitHub, with `remote`: kache-action's `manifest-key`, the name of the manifest of what the job compiled, which the next run prefetches; it also turns on kache-action's sharded prefetch and upload (default: none: kache-action's own)"
                 },
                 "remote": {
-                  "description": "an S3-compatible bucket kache shares compiles through: `bucket`, and optionally `region` (`us-east-1`), `endpoint` (`https://` only) and `prefix` (`artifacts`); on GitHub each may be `${{ vars.NAME }}` or `${{ secrets.NAME }}`, and `access_key_secret` and `secret_key_secret` name the secrets holding the keys (`KACHE_S3_ACCESS_KEY`, `KACHE_S3_SECRET_KEY`) (default: none: the store is kept in the CI provider's cache)"
+                  "description": "an S3-compatible bucket kache shares compiles through: `bucket`, and optionally `region` (`us-east-1`), `endpoint` (`https://` only) and `prefix` (`artifacts`); on GitHub each may be `${{ vars.NAME }}` or `${{ secrets.NAME }}`, and `access_key_secret` and `secret_key_secret` name the secrets holding the keys (`KACHE_S3_ACCESS_KEY`, `KACHE_S3_SECRET_KEY`), and `write_access_key_secret` and `write_secret_key_secret`, together, the write keys' secrets in `write_environment` when they have names of their own (default: none: the store is kept in the CI provider's cache)"
                 },
                 "save_branch": {
                   "description": "the only branch that saves the kache store; other branches read it (default: the repository's default branch on GitHub, `main` on CircleCI)"
@@ -790,10 +851,10 @@
                   "description": "cache the package manager's downloads (default: `true`)"
                 },
                 "install": {
-                  "description": "run a frozen install (`npm ci`, `pnpm install --frozen-lockfile`, `yarn install --immutable`) (default: `true`)"
+                  "description": "run a frozen install (`npm ci`, `pnpm install --frozen-lockfile`, `yarn install --frozen-lockfile` for Yarn 1, `yarn install --immutable`) (default: `true`)"
                 },
                 "package_manager": {
-                  "description": "`npm`, `pnpm` or `yarn` (default: `package.json`'s `packageManager`, else the one lockfile present, else an error)"
+                  "description": "`npm`, `pnpm` or `yarn` (default: `package.json`'s `packageManager`, else the one lockfile present, else an error; Yarn 1 without `packageManager` takes its version from a `yarn` line in `.tool-versions`)"
                 },
                 "path": {
                   "description": "the directory holding `package.json` and the lockfile (default: `.`)"
@@ -802,7 +863,7 @@
                   "description": "GitHub: the only branch that saves the download cache; other branches restore it. `\"*\"`: every branch saves (GitHub only) (default: the repository's default branch)"
                 },
                 "version": {
-                  "description": "a Node version, or `preinstalled` for the Node the image or runner already has (default: what `.nvmrc` or `.node-version` in `path` or the root says, else `package.json`'s `engines.node`, else an error)"
+                  "description": "a Node version, or `preinstalled` for the Node the image or runner already has; version files beside it must name the same version (default: what `.nvmrc`, `.node-version` or a `nodejs` line in `.tool-versions` in `path` or the root says, else `package.json`'s `engines.node`, else an error)"
                 }
               },
               "additionalProperties": false
@@ -895,7 +956,7 @@
                   "description": "on GitHub, the only branch that saves the gem cache, which other branches restore; on CircleCI, the only branch whose saved gems other branches restore. `\"*\"`: every branch saves (GitHub only) (default: the repository's default branch on GitHub, `main` on CircleCI)"
                 },
                 "version": {
-                  "description": "a Ruby version (`3.4.1`, `3.4`, `jruby-9.4`), or `preinstalled` for the Ruby the image or runner already has (default: what `.ruby-version` or `.tool-versions` in `path` or the nearest folder above it says, else an error)"
+                  "description": "a Ruby version (`3.4.1`, `3.4`, `jruby-9.4`), or `preinstalled` for the Ruby the image or runner already has; version files beside it must name the same version (default: what `.ruby-version` or `.tool-versions` in `path` or the nearest folder above it says, else an error)"
                 },
                 "with": {
                   "description": "optional Bundler groups to install too (`BUNDLE_WITH`), such as `[pam_authentication]` (default: `[]`)"
@@ -1034,12 +1095,17 @@
       ]
     },
     "PlannerConfig": {
-      "description": "The planner's and the gate's settings, at the top level (every workflow) or on a workflow.",
+      "description": "The planner's and the gate's settings, at the top level (every workflow) or on a workflow.\nEach key a workflow's own `planner:` sets wins over the top level's; a key it leaves out comes\nfrom the top level, else its default.",
       "type": "object",
       "properties": {
         "checkout": {
           "description": "How the planner checks the repository out: `full` (the default), or `sparse`, only the\nconfig's folder, `.cigen/` and `.github/cigen/` with the root's files, as a blobless partial\nclone. cigen then reads every other file it hashes from git, fetching its blob, so the\nhashes are a full checkout's. Worth it for a repository whose full checkout takes longer\nthan a few seconds: each fetch costs a round trip.",
-          "$ref": "#/$defs/PlannerCheckout"
+          "$ref": "#/$defs/PlannerCheckout",
+          "default": "full"
+        },
+        "gate_name": {
+          "description": "On a workflow only: the name the gate reports its check under (GitHub's job `name:`), such\nas the name of the required check the gate replaces, so branch protection needs no change.\nThe job's id stays `cigen_gate` (`cigen_gate_<workflow>` beside other planned workflows).",
+          "type": "string"
         },
         "runs_on": {
           "description": "The runner both the planner and the gate run on, as GitHub's `runs-on` takes it: one\nlabel (`ubuntu-24.04-arm`, a larger or third-party runner's) or a list of labels a\nself-hosted runner must all have (`[self-hosted, linux]`). A Linux runner; the default is\n`ubuntu-latest`.",
@@ -1481,6 +1547,27 @@
       "additionalProperties": true,
       "required": [
         "uses"
+      ]
+    },
+    "WhenSkipped": {
+      "description": "The stand-in for a job its skip flow skips.",
+      "type": "object",
+      "properties": {
+        "checkout": {
+          "description": "Check the repository out first. Off by default: most stand-ins only post a status.",
+          "type": "boolean"
+        },
+        "steps": {
+          "description": "The steps, as a job's steps are written",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Step"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "steps"
       ]
     },
     "WorkflowCondition": {

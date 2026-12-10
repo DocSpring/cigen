@@ -73,7 +73,8 @@ pub fn validate_command(args: ValidateArgs) -> Result<bool> {
             if refused.is_empty() {
                 Ok((path, config))
             } else {
-                Err(ConfigErrors(refused))
+                let file = config_path.as_deref().unwrap_or(path);
+                Err(cigen::config::located(file, ConfigErrors(refused)))
             }
         })
         .and_then(|(path, config)| {
@@ -161,6 +162,14 @@ pub fn validate_command(args: ValidateArgs) -> Result<bool> {
                         }),
                 )
                 .chain(unmatched_inputs(config, root))
+                .chain(
+                    cigen::config::command_inputs::env::warnings(config)
+                        .into_iter()
+                        .map(|message| cigen::report::Warning {
+                            code: cigen::config::command_inputs::env::CODE.to_string(),
+                            message,
+                        }),
+                )
                 .chain(
                     cigen::config::template_excludes::warnings(config, root)
                         .into_iter()

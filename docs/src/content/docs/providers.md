@@ -49,6 +49,38 @@ config it came from and the command that regenerates it (`cigen generate`, with 
 - Steps keep every key they're given; a key a GitHub step can't have is an error (see
   [other step keys](/docs/steps-and-commands/#other-step-keys)).
 
+### Linting the generated workflows
+
+The steps cigen writes pass actionlint with ShellCheck, and zizmor's `template-injection` check (unreleased, on main):
+a value from a GitHub expression reaches a `run:` script through the step's `env:`, read as `"$VAR"`, never pasted
+into the script. cigen's tests run the versions pinned in its `scripts/tool` over every generated example workflow.
+zizmor's other findings judge your config, not cigen's steps: a workflow with no `permissions:` (set them in the
+workflow's `github:` block), or an `image` given by tag.
+
+One actionlint error is expected. GitHub runs a service container's `command` and `entrypoint`, which the
+[services module](/docs/modules/#the-services-module) sets, but actionlint 1.7.12, the latest release, doesn't know them yet and
+reports `unexpected key "command" for "services" section`. Its fix,
+[rhysd/actionlint#645](https://github.com/rhysd/actionlint/pull/645), is merged but not released. Until a release has
+it, ignore that one error in the generated files, with the flag:
+
+```sh
+actionlint -ignore 'unexpected key "(command|entrypoint)" for "services" section'
+```
+
+or, where actionlint runs from a wrapper, in its config file, scoped to the generated workflows:
+
+```yaml
+# fragment
+# .github/actionlint.yaml
+paths:
+  .github/workflows/ci.yml:
+    ignore:
+      - 'unexpected key "(command|entrypoint)" for "services" section'
+```
+
+List each generated workflow that has services under `paths:` (a glob such as `.github/workflows/*.yml` works too, but
+covers your own workflows as well). Drop the ignore once you run an actionlint release that includes the fix.
+
 ## CircleCI
 
 `cigen generate` writes two files:

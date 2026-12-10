@@ -63,7 +63,8 @@ pub fn reports_ran(job: &JobDefinition) -> bool {
 
 /// The jobs that must have run their steps before `job` records its pass: each job it waits
 /// for, directly or not, that may upload, checks its own pass in the job (a skip flow, and not
-/// `is_planned`, or a planned GitHub matrix, whose entries still do), and doesn't run only on `failure()` or `cancelled()` (it skips on every green
+/// `is_planned`: a planned GitHub matrix's entries run their steps whenever a downloader runs),
+/// and doesn't run only on `failure()` or `cancelled()` (it skips on every green
 /// run, the only kind that records). Empty when none of `job`'s downloads can pass on nothing
 /// (or it downloads nothing). `None` when one of them can't say (a GitHub matrix), so `job`
 /// never records.
@@ -77,8 +78,9 @@ pub fn producers<'a>(
     }
     let mut found = Vec::new();
     for need in needs_of(job, jobs) {
-        // A planned GitHub matrix still checks each entry's own pass in the job.
-        let in_job = need.skip_flow && (!is_planned(&need.id) || super::runs_github_matrix(need));
+        // A planned GitHub matrix's entries check their own pass only when no downloader of
+        // theirs runs (#608), so for this one they run their steps.
+        let in_job = need.skip_flow && !is_planned(&need.id);
         let failure_only = configured_condition(need)
             .ok()
             .flatten()

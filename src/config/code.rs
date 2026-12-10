@@ -99,6 +99,9 @@ error_codes! {
     InvalidPlannerRunner,
     /// A `planner:` no workflow uses
     UnusedPlanner,
+    /// A `planner: { gate_name }` that can't name its gate's check: at the top level, an
+    /// expression, one two workflows share, or another job's name in the workflow
+    InvalidGateName,
     /// An `act:` in a config that generates no GitHub Actions workflow
     UnusedAct,
     /// A workflow `runs_on` that names a container image, or that GitHub Actions doesn't run
@@ -135,6 +138,10 @@ error_codes! {
     /// the checkout, one in a config with a `pass_store`, or one on a matrix job; or a step's own
     /// upload named `cigen-outputs-...`
     InvalidArtifacts,
+    /// A job's `when_skipped:` that can never run or that takes what the skipped job makes: on a
+    /// job that never skips, with no steps, reading `needs` or downloading artifacts, or in a
+    /// config that generates for CircleCI
+    InvalidWhenSkipped,
     /// A provider plugin's own error, with its code in `provider_code`
     ProviderError,
     /// Any other failure (the file system, the network)
@@ -195,6 +202,7 @@ mod tests {
         "no_planner",
         "invalid_planner_runner",
         "unused_planner",
+        "invalid_gate_name",
         "unused_act",
         "invalid_workflow_runner",
         "invalid_triggers",
@@ -209,6 +217,7 @@ mod tests {
         "invalid_flag",
         "invalid_template",
         "invalid_artifacts",
+        "invalid_when_skipped",
         "provider_error",
         "error",
     ];
