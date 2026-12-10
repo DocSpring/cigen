@@ -98,7 +98,14 @@ pub fn located(path: &Path, errors: ConfigErrors) -> ConfigErrors {
             errors
                 .0
                 .into_iter()
-                .map(|error| lower::locate(error, &document))
+                // An error at no key (a provider's) belongs to no one file.
+                .map(|error| {
+                    if error.path.is_empty() {
+                        error
+                    } else {
+                        lower::locate(error, &document)
+                    }
+                })
                 .collect(),
         ),
         Err(_) => errors,
