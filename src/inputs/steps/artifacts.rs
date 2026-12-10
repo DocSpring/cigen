@@ -9,6 +9,7 @@
 //! (`path: dist/app.tar.gz`): it lands in the download's directory under its own name.
 
 mod names;
+mod outside;
 
 use crate::schema::CigenConfig;
 use serde_json::{Map, Value};
@@ -57,15 +58,24 @@ pub fn needed_uploads(config: &CigenConfig, job_id: &str) -> Uploads {
         let mut steps = Vec::new();
         upload_steps(config, &job.steps, 0, &mut steps);
         for step in &steps {
+            let uses = step.get("uses").and_then(Value::as_str).unwrap_or_default();
             let with = step.get("with");
             let input = |key: &str| with.and_then(|with| with.get(key));
-            // upload-artifact's default name.
-            let name = input("name").and_then(Value::as_str).unwrap_or("artifact");
-            let expanded = names::expanded(name, combinations.as_deref());
             if mine {
-                uploads.add(expanded, input("path").and_then(Value::as_str));
+                // Only a plain upload-artifact step is a needed upload a download can rely on.
+                if outside::upload_action(uses) == Some("artifact") {
+                    let name = input("name").and_then(Value::as_str).unwrap_or("artifact");
+                    let expanded = names::expanded(name, combinations.as_deref());
+                    uploads.add(expanded, input("path").and_then(Value::as_str));
+                }
                 continue;
             }
+            // A local action (the only other kind of step listed) may upload any name.
+            let default = outside::upload_action(uses).unwrap_or_default();
+            let name = input("name").and_then(Value::as_str).unwrap_or(default);
+            let expanded = (!name.is_empty())
+                .then(|| names::outside_expanded(name, job))
+                .flatten();
             // A needed job's upload is never certain (an `if:` skips it, a skipped job uploads
             // nothing, `continue-on-error` hides a failure): any other job's upload of the name,
             // whatever its version or `overwrite`, may be the one the download takes. Artifact
@@ -113,7 +123,7 @@ impl Uploads {
     }
 }
 
-/// The `actions/upload-artifact` steps in `steps`, and in the commands they use (`- upload_bin`,
+/// The upload steps (and local action steps) in `steps`, and in the commands they use (`- upload_bin`,
 /// or with parameters `- upload_bin: { … }`), `depth` commands deep.
 fn upload_steps(
     config: &CigenConfig,
@@ -136,8 +146,10 @@ fn upload_steps(
             }
             continue;
         }
-        let upload = (step.get("uses").and_then(Value::as_str))
-            .is_some_and(|uses| uses.trim().split('@').next() == Some("actions/upload-artifact"));
+        // An upload action, or a local action, which may run one.
+        let upload = (step.get("uses").and_then(Value::as_str)).is_some_and(|uses| {
+            outside::upload_action(uses).is_some() || uses.trim().starts_with("./")
+        });
         if let Value::Object(map) = step
             && upload
         {

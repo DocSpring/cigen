@@ -1,0 +1,147 @@
+//! Round 5 of #579's review: every upload by a job outside the needed ones must be seen, since
+//! any may supply the download. An upload action is matched by owner and repository without
+//! case, with its sub-actions and `upload-pages-artifact`, and any local action may upload (the
+//! walk that decides whether a job's steps can be placed reads the config alone). Another job's
+//! upload name that uses a matrix with an `include`, an `exclude` or a value that isn't a string
+//! matches every name: GitHub compares and renders those by rules cigen doesn't model.
+
+mod support;
+
+use support::fixture_repo::FixtureRepo;
+use support::working_directory::always_runs_warning;
+
+/// `test`'s warning: it needs `build`, which uploads `assets`, downloads `assets` and runs a
+/// script; `other` (not needed) runs `other_steps` with `other_extra` keys, and `files` are
+/// written too.
+fn warning(other_extra: &str, other_steps: &str, files: &[(&str, &str)]) -> Option<String> {
+    let repo = FixtureRepo::new();
+    repo.write(
+        ".cigen/config.yml",
+        &format!(
+            "provider: github\nworkflows:\n  ci:\n    jobs:\n      build:\n        image: rust:latest\n        \
+             inputs: ['build/**']\n        steps:\n          - run: sh build/make.sh\n          \
+             - uses: actions/upload-artifact@v4\n            with:\n              name: assets\n              \
+             path: dist/artifacts.tar.gz\n      other:\n        image: rust:latest\n        \
+             inputs: ['other/**']\n{other_extra}        steps:\n          - run: sh other/make.sh\n{other_steps}      \
+             test:\n        image: rust:latest\n        inputs: ['src/**']\n        needs: [build]\n        steps:\n          \
+             - uses: actions/download-artifact@v4\n            with:\n              name: assets\n              \
+             path: ./\n          - run: tar xzf artifacts.tar.gz\n          - run: sh tools/check.sh\n"
+        ),
+    )
+    .write("tools/check.sh", "echo checking\n")
+    .write("build/make.sh", "echo building\n")
+    .write("other/make.sh", "echo other\n")
+    .write("src/lib.rs", "pub fn one() {}\n");
+    for (path, text) in files {
+        repo.write(path, text);
+    }
+    repo.generate();
+    always_runs_warning(&repo)
+}
+
+/// An upload step with `uses` and the name `name` (none when empty).
+fn upload(uses: &str, name: &str) -> String {
+    let name = if name.is_empty() {
+        String::new()
+    } else {
+        format!("              name: {name}\n")
+    };
+    format!("          - uses: {uses}\n            with:\n{name}              path: dist\n")
+}
+
+/// `other`'s matrix of `v` values, with `more` lines under it.
+fn matrix(values: &str, more: &str) -> String {
+    format!(
+        "        github:\n          strategy:\n            matrix:\n              v: [{values}]\n{more}"
+    )
+}
+
+const COMPOSITE: &str = "runs:\n  using: composite\n  steps:\n    - uses: actions/upload-artifact@v4\n      with:\n        \
+                         name: assets\n        path: dist\n";
+
+#[test]
+fn every_outside_upload_is_seen() {
+    assert_eq!(warning("", "", &[]), None, "baseline");
+    let local = "          - uses: ./.github/actions/up\n";
+    for (what, steps, files) in [
+        (
+            "a local composite action",
+            local.to_string(),
+            vec![(".github/actions/up/action.yml", COMPOSITE)],
+        ),
+        (
+            "a JavaScript local action",
+            local.to_string(),
+            vec![(
+                ".github/actions/up/action.yml",
+                "runs:\n  using: node20\n  main: index.js\n",
+            )],
+        ),
+        (
+            "upload-artifact/merge",
+            upload("actions/upload-artifact/merge@v4", "assets"),
+            vec![],
+        ),
+        (
+            "owner and repository in capitals",
+            upload("Actions/Upload-Artifact@v4", "assets"),
+            vec![],
+        ),
+        (
+            "upload-pages-artifact",
+            upload("actions/upload-pages-artifact@v3", "assets"),
+            vec![],
+        ),
+    ] {
+        assert!(warning("", &steps, &files).is_some(), "{what}: no warning");
+    }
+    // A sub-action whose default name cigen doesn't know may upload any name.
+    let unknown = upload("actions/upload-artifact/other@v4", "");
+    assert!(
+        warning("", &unknown, &[]).is_some(),
+        "an unknown sub-action"
+    );
+    // Controls: other names, and merge's and pages' default names, leave it skipping.
+    assert_eq!(
+        warning("", &upload("actions/upload-artifact/merge@v4", ""), &[]),
+        None
+    );
+    assert_eq!(
+        warning("", &upload("actions/upload-pages-artifact@v3", ""), &[]),
+        None
+    );
+    assert_eq!(
+        warning("", &upload("Actions/Upload-Artifact@v4", "docs"), &[]),
+        None
+    );
+}
+
+#[test]
+fn an_outside_matrix_github_reads_differently_matches_everything() {
+    let named = upload("actions/upload-artifact@v4", "o-${{ matrix.v }}");
+    for (what, extra) in [
+        ("a boolean", matrix("true", "")),
+        ("a float", matrix("1.0", "")),
+        ("a number", matrix("16", "")),
+        (
+            "an include",
+            matrix(
+                "'a'",
+                "              include:\n                - v: '0x10'\n",
+            ),
+        ),
+        (
+            "an exclude",
+            matrix(
+                "'a', 'b'",
+                "              exclude:\n                - v: 'b'\n",
+            ),
+        ),
+    ] {
+        assert!(warning(&extra, &named, &[]).is_some(), "{what}: no warning");
+    }
+    // A matrix of strings alone expands exactly, and a name with no matrix value is literal.
+    assert_eq!(warning(&matrix("'1', a", ""), &named, &[]), None);
+    let literal = upload("actions/upload-artifact@v4", "docs");
+    assert_eq!(warning(&matrix("true", ""), &literal, &[]), None);
+}

@@ -2245,8 +2245,12 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
    less `exclude`, `include` added as GitHub does, a missing key empty),
    `github.sha`/`run_id`/`run_number`/`run_attempt` as text, any other expression unknown, matrix values compared
    loosely as GitHub's `==`, `steps/artifacts/names.rs`; or a name a job outside the needed ones may also upload, any
-   version or `overwrite`, case ignored, or with a name it can't expand, `steps/artifacts.rs`,
-   `tests/artifact_names.rs`; a third-party downloader) and a build tool reading a carried build file
+   version or `overwrite`, case ignored, or with a name it can't expand (an `include`, an `exclude` or a value that
+   isn't a string in the matrix its name uses), by upload-artifact in any case, its sub-actions, upload-pages-artifact,
+   or any local action (the config-only walk that decides placement can't read one), `steps/artifacts.rs`,
+   `steps/artifacts/outside.rs`, `tests/artifact_outside.rs`, `tests/artifact_names.rs` (a remote action that uploads by
+   itself, or github-script calling `@actions/artifact`, isn't seen); a third-party downloader) and a build tool reading
+   a carried build file
    (`carried::across::reads_carried`) count too
    (#512,
    `tests/uncounted_writes.rs`); a cache restore is taken as given (inputs.md). When the needed upload's `path:` is one

@@ -40,6 +40,30 @@ pub(super) fn combinations(job: &Job) -> Option<Vec<Combination>> {
     expand(matrix.as_mapping()?)
 }
 
+/// The names another job's upload of `name` may take (#579 review): [`expanded`], but `None`
+/// when the name uses a matrix value and that matrix has an `include` or `exclude`, or a value
+/// that isn't a YAML string, since GitHub compares and renders those by rules cigen doesn't
+/// model (a float `1.0` names `-1`, `0x10` equals `16`, `"1"` doesn't equal `"1.0"`).
+pub(super) fn outside_expanded(name: &str, job: &Job) -> Option<Vec<String>> {
+    if MATRIX.is_match(name) {
+        let matrix = (job.github.as_ref())
+            .and_then(|block| block.get("strategy"))
+            .and_then(|strategy| strategy.get("matrix"));
+        if let Some(matrix) = matrix {
+            let matrix = matrix.as_mapping()?;
+            // `include` and `exclude` hold mappings, never strings, so they're caught too.
+            let exact = matrix.values().all(|values| {
+                (values.as_sequence())
+                    .is_some_and(|values| values.iter().all(serde_yaml::Value::is_string))
+            });
+            if !exact {
+                return None;
+            }
+        }
+    }
+    expanded(name, combinations(job).as_deref())
+}
+
 /// GitHub's expansion: every combination of the keys' lists, less each one an `exclude` entry
 /// matches, then each `include` entry added to every original combination whose original values
 /// it doesn't change (replacing a value an earlier entry added), or run as a combination of its
