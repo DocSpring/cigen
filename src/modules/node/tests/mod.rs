@@ -84,7 +84,10 @@ const PNPM: &[(&str, &str)] = &[
 
 mod cache;
 mod circleci;
+mod given;
 mod hashed;
+mod tool_versions;
+mod yarn1;
 
 #[test]
 fn pnpm_on_github() {

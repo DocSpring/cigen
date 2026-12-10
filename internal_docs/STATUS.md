@@ -852,8 +852,18 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
   Modules:
   - `node`: installs Node from `.nvmrc` or `.node-version` (both, when they name the same version, a leading `v`
     aside: setup-node reads `.nvmrc` and both are hashed, `Version::File::also`; two that disagree fail naming the
-    file to change, #368, `tests/node_version_files.rs`) (or `version:`, or the image's with `preinstalled`) and the
-    package manager `packageManager` pins (npm, pnpm through `pnpm/action-setup`, Yarn through Corepack), runs a frozen
+    file to change, #368, `tests/node_version_files.rs`), or a `nodejs` line in `.tool-versions` under the same rule
+    (`node/tool_versions.rs`; only a file with that line pins Node or becomes an input; a line setup-node can't read,
+    with a comment or a second version, passes the version itself; #594, `tests/node_tool_versions.rs`) (or
+    `version:`, which version files beside it must match after the same `v`-only normalisation, all hashed through
+    `Version::Given::files`, a mismatch naming each; or the image's with `preinstalled`) and
+    the package manager `packageManager` pins (npm, pnpm through
+    `pnpm/action-setup`, Yarn through Corepack), or Yarn 1 without `packageManager`: a `# yarn lockfile v1` header
+    and an exact `yarn 1.x.y` line in `.tool-versions`, installed with `corepack install --global` and hashed through
+    that file (`node/yarn1.rs`; unpinned, it refuses; what else Corepack 0.36 reads in `path` and above is checked in
+    `node/corepack_scope.rs`: a `packageManager` above `path`, a `devEngines.packageManager` that isn't yarn at the
+    pinned release, a `.corepack.env`, each refused; a Yarn project's `.yarnrc` `yarn-path` target is an input and must
+    be tracked, `node/yarnrc.rs`, `tests/node_yarn1.rs`), runs a frozen
     install and caches downloads (`restore_cache`/`save_cache` on CircleCI). On GitHub setup-node's own cache is off
     (`package-manager-cache: false`, since it saves on every ref) and `node/cache.rs` asks the package manager for
     its cache folder as setup-node does, restores it with `actions/cache/restore` keyed as setup-node keyed it (OS,
@@ -2780,6 +2790,12 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
     group's pass, and that work never runs for the hash. A step-level `if:` in the config, or any mention of the
     variable or a counted git command in the job's config, puts the job back on `main` (skipping.md, "`main` after
     the queue").
+63. **The node module can't see Yarn's and Corepack's files above the checkout.** Yarn reads `.yarnrc` and `.yarnrc.yml`
+    in every folder from where it runs up to the filesystem root, and in the home folder and `/etc`; Corepack reads each
+    `package.json` and the first `.corepack.env` up to the filesystem root. The module checks them from `path` up to the
+    project root, and tracked ones under `path` (`node/yarnrc.rs`, `node/corepack_scope.rs`), but not above the
+    checkout, nor untracked ones a step writes under `path` before Yarn runs. A hosted runner's fresh checkout has none
+    of these; a self-hosted runner's home folder or work folder can (#594).
 
 ## Next
 
