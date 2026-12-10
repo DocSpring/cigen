@@ -2110,6 +2110,8 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
    `docker run -v "$PWD/…"` stays refused: the container may run project scripts. It refuses a
    carriage return, whitespace other than spaces, tabs and newlines and `$[` before it reads anything (`strict/lex.rs`),
    any here-doc (`strict/lex/redirect.rs`: where its body ends is something bash and a reader can disagree on),
+   a checksum check of a checklist cigen can't follow (`strict/checksums.rs`, #620: `sha256sum -c FILE`, `-c < FILE`,
+   `{ sha256sum -c; } < FILE`, through a wrapper or not; the check reads the files the list names, unhashed),
    a value cigen can't see where it may name a script (`strict/expansions.rs`: a variable, command substitution,
    template or glob other than the workspace root, or a `$` or backtick in quoted text another program may expand, such
    as `bash -c 'sh $0' x`, anywhere but an assignment, an output target or the arguments of a command that runs nothing:

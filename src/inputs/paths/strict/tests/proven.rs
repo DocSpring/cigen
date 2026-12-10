@@ -29,9 +29,10 @@ fn a_checksum_check_of_downloads_may_read_a_checklist_echo_prints() {
         "echo \"abc  ${HOME}/tool.tar.gz\" | sha256sum -c",
         "after a pipe",
     );
+    // A checklist file in place of the pipe's (#620).
     refuses(
         "echo \"abc  /tmp/t\" | sha256sum -c vendor/SHA256SUMS",
-        "after a pipe",
+        "a checksum check",
     );
     // The check reads the files its checklist names: one in the project isn't hashed.
     refuses(
