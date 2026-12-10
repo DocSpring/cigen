@@ -117,3 +117,77 @@ fn a_newer_lockfile_without_package_manager_fails_as_before() {
          `\"packageManager\": \"yarn@<version>\"` (Corepack's convention)"
     ));
 }
+
+/// `devEngines.packageManager` in a `package.json` without `packageManager` decides the Yarn
+/// Corepack runs, so it must name the pinned release exactly.
+#[test]
+fn dev_engines_must_name_the_pinned_yarn_exactly() {
+    let accepted = project(&[
+        (
+            "package.json",
+            r#"{"devEngines": {"packageManager": {"name": "yarn", "version": "1.22.22"}}}"#,
+        ),
+        ("yarn.lock", V1_LOCK),
+        (".tool-versions", "nodejs 22.11.0\nyarn 1.22.22\n"),
+    ]);
+    assert!(node("{}", &accepted).is_ok());
+    for (dev_engines, problem) in [
+        (
+            r#"{"name": "yarn", "version": "1.22.10"}"#,
+            "names Yarn `1.22.10`",
+        ),
+        (
+            r#"{"name": "yarn", "version": "^1.22.20"}"#,
+            "names Yarn `^1.22.20`",
+        ),
+        (
+            r#"[{"name": "yarn", "version": "1.22.22"}]"#,
+            "lists several package managers",
+        ),
+    ] {
+        let package_json = format!(r#"{{"devEngines": {{"packageManager": {dev_engines}}}}}"#);
+        let dir = project(&[
+            ("package.json", package_json.as_str()),
+            ("yarn.lock", V1_LOCK),
+            (".tool-versions", "nodejs 22.11.0\nyarn 1.22.22\n"),
+        ]);
+        let error = error(node("{}", &dir));
+        assert!(
+            error.contains(&format!(
+                "`devEngines.packageManager` in `package.json` {problem}"
+            )),
+            "{dev_engines}: {error}"
+        );
+    }
+}
+
+#[test]
+fn what_else_corepack_reads_above_the_package_is_refused() {
+    let web: &[(&str, &str)] = &[
+        ("web/package.json", r#"{"name": "web"}"#),
+        ("web/yarn.lock", V1_LOCK),
+        ("web/.tool-versions", "nodejs 22.11.0\nyarn 1.22.22\n"),
+    ];
+    let dir = project(
+        &[
+            web,
+            &[("package.json", r#"{"packageManager": "yarn@4.5.0"}"#)],
+        ]
+        .concat(),
+    );
+    assert!(error(node("{ path: web }", &dir)).contains(
+        "`package.json` sets `packageManager`, which Corepack follows when it runs Yarn in `web`"
+    ));
+    let dir = project(&[web, &[(".corepack.env", "COREPACK_HOME=/tmp/elsewhere\n")]].concat());
+    assert!(
+        error(node("{ path: web }", &dir)).contains("`.corepack.env` sets Corepack's variables")
+    );
+    let dir = project(&[web, &[("package.json", r#"{"private": true}"#)]].concat());
+    assert!(node("{ path: web }", &dir).is_ok());
+}
+
+#[test]
+fn a_v_before_the_yarn_release_is_named_as_the_problem() {
+    let dir = rails("nodejs 22.11.0\nyarn v1.22.22\n");
+    assert!(error(node("{}", &dir)).contains("write the release without the `v` (`yarn 1.22.22`)"));
+}

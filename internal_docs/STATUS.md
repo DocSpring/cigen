@@ -815,7 +815,10 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
     the package manager `packageManager` pins (npm, pnpm through
     `pnpm/action-setup`, Yarn through Corepack), or Yarn 1 without `packageManager`: a `# yarn lockfile v1` header
     and an exact `yarn 1.x.y` line in `.tool-versions`, installed with `corepack install --global` and hashed through
-    that file (`node/yarn1.rs`; unpinned, it refuses), runs a frozen
+    that file (`node/yarn1.rs`; unpinned, it refuses; what else Corepack 0.36 reads in `path` and above is checked in
+    `node/corepack_scope.rs`: a `packageManager` above `path`, a `devEngines.packageManager` that isn't yarn at the
+    pinned release, a `.corepack.env`, each refused; a Yarn project's `.yarnrc` `yarn-path` target is an input and must
+    be tracked, `node/yarnrc.rs`, `tests/node_yarn1.rs`), runs a frozen
     install and caches downloads (`restore_cache`/`save_cache` on CircleCI). On GitHub setup-node's own cache is off
     (`package-manager-cache: false`, since it saves on every ref) and `node/cache.rs` asks the package manager for
     its cache folder as setup-node does, restores it with `actions/cache/restore` keyed as setup-node keyed it (OS,

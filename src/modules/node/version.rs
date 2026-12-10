@@ -51,6 +51,7 @@ impl Version {
                 let read = read_versions(root, &files)?;
                 if read.iter().any(|pinned| bare(pinned) != bare(version)) {
                     let pins: Vec<String> = (files.iter().zip(&read))
+                        .filter(|(_, pinned)| bare(pinned) != bare(version))
                         .map(|(file, pinned)| format!("`{file}` pins `{pinned}`"))
                         .collect();
                     bail!(

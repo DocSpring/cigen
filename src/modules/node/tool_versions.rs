@@ -36,16 +36,24 @@ pub fn find(root: &Path, path: &str, tools: &[&str]) -> Result<Option<(String, S
 }
 
 fn pin(text: &str, file: &str, tools: &[&str]) -> Result<Option<String>> {
-    for line in text.lines() {
+    for (number, line) in text.lines().enumerate() {
+        let number = number + 1;
         let line = line.split('#').next().unwrap_or("");
         let mut words = line.split_whitespace();
         let Some(tool) = words.next().filter(|tool| tools.contains(tool)) else {
             continue;
         };
-        return match words.next() {
-            Some(version) => Ok(Some(version.to_string())),
-            None => bail!("`{file}` has a `{tool}` line with no version; add one"),
+        let Some(version) = words.next() else {
+            bail!("`{file}` line {number} names `{tool}` with no version; add one");
         };
+        // asdf's and mise's other kinds of version: what the machine has, a git ref built from
+        // source, a local folder. None is a release cigen can hash or install.
+        if version == "system" || version.starts_with("ref:") || version.starts_with("path:") {
+            bail!(
+                "`{file}` line {number} pins {tool} `{version}`, which isn't a release, so cigen can't install or hash it; pin a release such as `{tool} <version>`"
+            );
+        }
+        return Ok(Some(version.to_string()));
     }
     Ok(None)
 }
@@ -87,7 +95,33 @@ mod tests {
         assert_eq!(pin("ruby 3.4.1\n# nodejs 22\n", FILE, NODE).unwrap(), None);
         assert_eq!(pin("node 24\n", FILE, NODE).unwrap().as_deref(), Some("24"));
         let error = pin("nodejs\n", FILE, NODE).unwrap_err().to_string();
-        assert!(error.contains("a `nodejs` line with no version"), "{error}");
+        assert!(
+            error.contains("line 1 names `nodejs` with no version"),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn a_version_that_is_not_a_release_is_refused_naming_the_file_and_line() {
+        for (text, tool, version) in [
+            ("ruby 3.4.1\nnodejs system\n", NODE, "nodejs `system`"),
+            ("nodejs ref:v22.11.0\n", NODE, "nodejs `ref:v22.11.0`"),
+            (
+                "yarn 1.22.22\nnode path:/opt/node\n",
+                NODE,
+                "node `path:/opt/node`",
+            ),
+            ("nodejs 22\nyarn system\n", &["yarn"][..], "yarn `system`"),
+        ] {
+            let error = pin(text, "web/.tool-versions", tool)
+                .unwrap_err()
+                .to_string();
+            let line = if text.starts_with("nodejs ref") { 1 } else { 2 };
+            assert!(
+                error.contains(&format!("`web/.tool-versions` line {line} pins {version}")),
+                "{error}"
+            );
+        }
     }
 
     #[test]

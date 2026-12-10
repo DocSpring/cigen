@@ -15,4 +15,11 @@
   (`# yarn lockfile v1`) and `.tool-versions` pins an exact Yarn 1 release (`yarn 1.22.22`). Corepack installs that
   release, the install is `yarn install --frozen-lockfile`, and `.tool-versions` is an input, so a new Yarn reruns the
   job. Without a pinned Yarn, the module refuses and names both ways to pin it, since the runner's own Yarn could change
-  while the hash stays the same. A Yarn 2 or later lockfile without `packageManager` is refused as before.
+  while the hash stays the same. A Yarn 2 or later lockfile without `packageManager` is refused as before. So is
+  anything else that would make Corepack run another release: a `packageManager` in a `package.json` above the
+  package, a `devEngines.packageManager` that doesn't name `yarn` at exactly the pinned release, and a `.corepack.env`.
+- For a Yarn project, the file a `.yarnrc` `yarn-path` names (in the package's folder, a folder above it or a nested
+  package) is an input, so a new release there reruns the job. A path outside the project, or a file git doesn't
+  track, is an error. Before, only `.yarn/releases/**` was hashed.
+- A `.tool-versions` Node or Yarn version that isn't a release (`system`, `ref:…`, `path:…`) is an error naming the
+  file and line.

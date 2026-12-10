@@ -30,6 +30,11 @@ pub fn without_package_manager(
             "`{lockfile}` is a Yarn 1 lockfile, but nothing pins Yarn's version, and the runner's own Yarn can change while the job's hash stays the same; set `\"packageManager\": \"yarn@<version>\"` in `{package_json}`, or add a `yarn <version>` line to `.tool-versions`"
         );
     };
+    if let Some(bare) = version.strip_prefix('v') {
+        bail!(
+            "`{file}` pins Yarn `{version}`; write the release without the `v` (`yarn {bare}`), as asdf and Corepack name it"
+        );
+    }
     if !version.starts_with("1.") {
         bail!(
             "`{file}` pins Yarn `{version}`, but `{lockfile}` is a Yarn 1 lockfile; pin the Yarn 1 release that wrote it, or set `packageManager` in `{package_json}` for a newer Yarn"
@@ -40,6 +45,7 @@ pub fn without_package_manager(
             "`{file}` pins Yarn `{version}`, which Corepack resolves to the newest matching release, so the Yarn that runs could change while the job's hash stays the same; pin an exact release, such as `yarn 1.<minor>.<patch>`"
         );
     }
+    super::corepack_scope::check(root, path, &version, &file)?;
     Ok(PackageManager {
         manager: Manager::Yarn,
         version: Some(version),

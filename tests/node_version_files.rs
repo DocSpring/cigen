@@ -3,9 +3,13 @@
 //! reruns the job; when they disagree, it fails, saying which file to change.
 //!
 //! The package is in `web/`, whose version files aren't among the root toolchain pins every job
-//! hashes, and no step names `web`, so only the node module makes them inputs. CircleCI with an
-//! exact image: a GitHub job resolves Node's release over the network, and offline each hash is
-//! used once, so a moved hash there proves nothing.
+//! hashes, and no step names `web`, so only the node module makes them inputs. It does so twice:
+//! `inputs.rs` lists `.nvmrc` and `.node-version` in `path` and each folder above it, and
+//! `Version::File` adds the files it read. This test guards the two together: it fails when both
+//! are gone, not when only one is. `Version::File` alone matters for `.tool-versions`, which
+//! `tests/node_tool_versions.rs` guards. CircleCI with an exact image: a GitHub job resolves
+//! Node's release over the network, and offline each hash is used once, so a moved hash there
+//! proves nothing.
 
 mod support;
 

@@ -60,10 +60,13 @@ fn a_mismatch_names_each_file_and_version() {
             "{error}"
         );
     }
-    // One file out of line is a mismatch too.
+    // One file out of line is a mismatch too, and only that file is named.
     let dir = npm(&[(".nvmrc", "22.11.0\n"), (".node-version", "22.12.0\n")]);
     let error = error(node("{ version: '22.11.0' }", &dir));
-    assert!(error.contains("`.node-version` pins `22.12.0`"), "{error}");
+    assert!(
+        error.contains("Node's version files: `.node-version` pins `22.12.0`; make them"),
+        "{error}"
+    );
 }
 
 #[test]

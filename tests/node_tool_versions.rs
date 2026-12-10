@@ -183,9 +183,9 @@ fn version_beside_matching_files_hashes_every_file_and_a_mismatch_fails() {
     assert!(!output.status.success(), "{stderr}");
     assert!(
         stderr.contains(
-            "`version: 22.11` doesn't match Node's version files: `web/.nvmrc` pins `22`, \
-             `web/.tool-versions` pins `22.11`"
+            "`version: 22.11` doesn't match Node's version files: `web/.nvmrc` pins `22`"
         ),
         "{stderr}"
     );
+    assert!(!stderr.contains("`web/.tool-versions` pins"), "{stderr}");
 }

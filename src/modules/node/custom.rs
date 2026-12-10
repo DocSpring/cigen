@@ -1,8 +1,8 @@
 //! Files the package manager's config names at paths of the project's choosing: a pnpmfile
-//! named in `pnpm-workspace.yaml` or `.npmrc`, and Yarn's `yarnPath`, plugins, cache and patch
-//! folders in `.yarnrc.yml`. They're read in `path` and every folder above it, and from every
-//! tracked `.yarnrc.yml` under `path`; each path is relative to the folder of the config that
-//! names it.
+//! named in `pnpm-workspace.yaml` or `.npmrc`, Yarn's `yarnPath`, plugins, cache and patch
+//! folders in `.yarnrc.yml`, and Yarn 1's `yarn-path` in `.yarnrc` (`yarnrc.rs`). They're read
+//! in `path` and every folder above it, and from every tracked `.yarnrc.yml` and `.yarnrc` under
+//! `path`; each path is relative to the folder of the config that names it.
 use crate::modules::in_path;
 use crate::modules::paths::dirs_up;
 use anyhow::{Result, bail};
@@ -10,13 +10,30 @@ use serde_yaml::Value;
 use std::path::Path;
 
 /// Input patterns for every such file, relative to the project root.
-pub fn custom_inputs(root: &Path, path: &str) -> Result<Vec<String>> {
+/// `yarn` says whether the package manager is Yarn, the only one that reads `.yarnrc`.
+pub fn custom_inputs(root: &Path, path: &str, yarn: bool) -> Result<Vec<String>> {
     let mut found = Vec::new();
     let above = dirs_up(path);
     for dir in &above {
         pnpm_workspace(root, dir, &mut found)?;
         npmrc(root, dir, &mut found)?;
         yarnrc(root, dir, &mut found)?;
+        if yarn {
+            found.extend(super::yarnrc::yarn_path(root, dir)?);
+        }
+    }
+    // And a nested package's Yarn 1 `.yarnrc`, for the same reason.
+    let nested = match yarn {
+        true => crate::pathspec::list_files(root, &in_path(path, "**/.yarnrc"))?,
+        false => Vec::new(),
+    };
+    crate::tree::prefetch(root, &nested)?;
+    for file in nested {
+        let file = file.to_string_lossy().replace('\\', "/");
+        let dir = file.strip_suffix("/.yarnrc").unwrap_or(".").to_string();
+        if !above.contains(&dir) {
+            found.extend(super::yarnrc::yarn_path(root, &dir)?);
+        }
     }
     // A step can run Yarn inside a nested package, which reads that package's `.yarnrc.yml`.
     let nested = crate::pathspec::list_files(root, &in_path(path, "**/.yarnrc.yml"))?;
@@ -172,7 +189,7 @@ mod tests {
             "yarnPath: .yarn/releases/yarn.cjs\ncacheFolder: ./cache\npatchFolder: ../patches\nplugins:\n  - path: plugins/a.cjs\n  - b.cjs\n",
         )]);
         assert_eq!(
-            custom_inputs(dir.path(), "web").unwrap(),
+            custom_inputs(dir.path(), "web", true).unwrap(),
             [
                 "patches/**",
                 "web/.yarn/releases/yarn.cjs",
@@ -192,7 +209,9 @@ mod tests {
             (".yarnrc.yml", "cacheFolder: ${YARN_CACHE}\n"),
         ] {
             let dir = project(&[(file, contents)]);
-            let error = custom_inputs(dir.path(), ".").unwrap_err().to_string();
+            let error = custom_inputs(dir.path(), ".", true)
+                .unwrap_err()
+                .to_string();
             assert!(
                 error.contains("isn't a plain path inside the project"),
                 "{contents}: {error}"

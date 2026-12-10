@@ -11,6 +11,7 @@ use std::path::Path;
 use version::Version;
 
 mod cache;
+mod corepack_scope;
 mod custom;
 mod expand;
 mod image;
@@ -20,6 +21,7 @@ mod manifest;
 mod tool_versions;
 mod version;
 mod yarn1;
+mod yarnrc;
 
 use manager::{Manager, PackageManager};
 
@@ -139,7 +141,7 @@ fn load(params: &Mapping, context: &Context) -> Result<Box<dyn Module>> {
         );
     }
     let circleci_image_error = image::circleci_image_error(context.image, &version);
-    let mut custom_inputs = custom::custom_inputs(root, &path)?;
+    let mut custom_inputs = custom::custom_inputs(root, &path, manager.manager == Manager::Yarn)?;
     let manifest = manifest::manifest_inputs(root, &path)?;
     custom_inputs.extend(manifest.patterns);
     custom_inputs.sort();
