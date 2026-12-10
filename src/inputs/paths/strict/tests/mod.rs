@@ -172,6 +172,7 @@ fn the_line_in_a_refusal_is_cut_short() {
 }
 
 mod checksums;
+mod downloaders;
 mod expansions;
 mod grammar;
 mod hints;

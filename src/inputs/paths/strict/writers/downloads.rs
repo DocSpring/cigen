@@ -40,7 +40,11 @@ pub(in crate::inputs::paths::strict) fn fetches(name: &str, args: &[Word]) -> bo
                 || (has(&["install"])
                     && (short('t') || option(&["--target", "--prefix", "--root"])))
         }
-        "aria2c" => true,
+        "aria2c" | "axel" => true,
+        // A copy from a bucket into a local file or folder (#634); an upload writes nothing here.
+        name if super::buckets::destinations(name, args).is_some_and(|found| !found.is_empty()) => {
+            true
+        }
         "http" | "https" | "xh" | "xhs" => option(&["--download"]) || short('d'),
         "curl" => option(&["--config"]) || short('K'),
         "svn" => has(&["checkout", "co", "export", "update", "up", "switch", "sw"]),

@@ -159,6 +159,9 @@ impl Parser<'_> {
         }
         if expansions::reads_without_running(program)
             || RUN_NO_ARGUMENTS.contains(&program)
+            // A cloud copy runs none of its words (`az storage blob download -c container`);
+            // rclone's `--password-command` runs one.
+            || (program != "rclone" && super::writers::buckets::destinations(program, args).is_some())
             || programs::is_shell(program)
             || matches!(manager, managers::Read::Trusted)
         {
