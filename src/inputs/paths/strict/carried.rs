@@ -16,6 +16,7 @@ use super::lex::Word;
 use super::writers::Made;
 
 pub(super) mod across;
+mod archives;
 pub(super) mod targets;
 
 /// What the steps read so far left for the ones after them: the names of files they wrote,
@@ -25,6 +26,9 @@ pub(super) mod targets;
 pub(in crate::inputs) struct Carried {
     pub names: Vec<String>,
     pub restored: Vec<String>,
+    /// Project directories an artifact from this run downloaded into (`./`, `dist`): extracting
+    /// an archive there writes what a needed job, whose hash is in this one's, put in it (#512).
+    pub artifacts: Vec<String>,
     /// An earlier step wrote a file cigen can't name (`curl -o "$OUT"`): every later step reads
     /// as one after a write it can't follow, as within one step (#500).
     pub unnamed: bool,

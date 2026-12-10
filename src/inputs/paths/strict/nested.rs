@@ -50,6 +50,13 @@ impl Parser<'_> {
             written: std::mem::take(&mut self.written),
             carried: std::mem::take(&mut self.carried),
             restored: self.restored,
+            // After a change of directory a name no longer leads to the artifact (#579).
+            artifacts: if self.moves.iter().any(|step| step.changes_directory()) {
+                &[]
+            } else {
+                self.artifacts
+            },
+            tainted: std::mem::take(&mut self.tainted),
             outside: std::mem::take(&mut self.outside),
             listed: std::mem::take(&mut self.listed),
             climbs: Default::default(),
@@ -76,6 +83,7 @@ impl Parser<'_> {
             }
         });
         self.written = nested.written;
+        self.tainted = nested.tainted;
         self.hooks |= nested.hooks;
         self.installs_hooks |= nested.installs_hooks;
         self.carried = nested.carried;

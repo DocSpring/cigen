@@ -34,6 +34,7 @@ const BASH_WITHOUT_ERREXIT: Shell = Shell {
 };
 
 mod actions;
+mod artifacts;
 mod conditional;
 mod docker;
 mod env_files;
@@ -51,6 +52,7 @@ mod text;
 mod through_links;
 mod trusted;
 mod value;
+pub use artifacts::needed_uploads;
 pub(crate) use matrix::values as github_matrix_values;
 use shells::runner_shell;
 
@@ -92,6 +94,8 @@ pub(super) struct Walk<'a> {
     /// What the steps read so far left for later ones (`Carried`, `strict_moves_after`): files
     /// they wrote, by name, and directories a cache or an artifact restored into.
     outside_written: std::cell::RefCell<super::paths::Carried>,
+    /// What the job's needed jobs upload, so a same-run artifact comes from a job it waits for.
+    pub uploads: artifacts::Uploads,
     /// How deep in a step's mappings the walk is: 0 between steps. Only a step's own mapping
     /// holds its `trust_inputs`.
     depth: usize,
@@ -129,6 +133,7 @@ impl<'a> Walk<'a> {
             written_steps: Vec::new(),
             reading: Vec::new(),
             outside_written: Default::default(),
+            uploads: artifacts::Uploads::default(),
             depth: 0,
             resolved_env: Vec::new(),
         }

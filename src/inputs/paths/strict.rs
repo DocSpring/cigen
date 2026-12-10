@@ -140,6 +140,8 @@ fn read(
         written: Vec::new(),
         carried: outside.names.clone(),
         restored: &outside.restored,
+        artifacts: &outside.artifacts,
+        tainted: Vec::new(),
         outside: Vec::new(),
         listed: Vec::new(),
         climbs: Default::default(),
@@ -167,6 +169,7 @@ fn read(
         parser.read_on(single.is_none());
     }
     outside.listed.extend(parser.listed);
+    let tainted = parser.tainted;
     outside.climbs.extend(parser.climbs.into_inner());
     outside.links.extend(parser.links);
     outside.made.extend(parser.made);
@@ -188,9 +191,14 @@ fn read(
             outside.names.push(name);
         }
     }
+    let moves = parser.moves;
+    // An archive tainted before or after a refusal is tainted for later steps (`read_on`).
+    outside
+        .artifacts
+        .retain(|archive| !tainted.contains(archive));
     match refusal {
         Some(refusal) => Err(refusal),
-        None => Ok(parser.moves),
+        None => Ok(moves),
     }
 }
 
@@ -207,6 +215,11 @@ struct Parser<'a> {
     carried: Vec<String>,
     /// Temporary directories a cache or an artifact restored into (`restored`)
     restored: &'a [String],
+    /// Where artifacts from this run were downloaded (`Carried::artifacts`).
+    artifacts: &'a [String],
+    /// Those a command other than an extraction named, which may have replaced them
+    /// (`az storage blob download -f app.tar.gz`): no longer trusted, here or later (#579).
+    tainted: Vec<String>,
     /// Files this step writes outside the project, by name, for the steps after it (`carried`)
     outside: Vec<String>,
     /// The globs each `compgen -G` lists (`Carried::listed`)

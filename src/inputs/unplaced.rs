@@ -106,6 +106,7 @@ fn walks<'a>(
                 walk.modules_ran(&modules.runs);
             }
         }
+        walk.uploads = super::steps::needed_uploads(config, job_id);
         walk.job(config, job_id, &job, &super::commands_used(config, &job)?)?;
         walks.push((name, job, walk));
     }

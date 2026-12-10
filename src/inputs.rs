@@ -19,7 +19,8 @@
 //!   action (`uses: ./path` or `$/path`) brings every file in its directory and what its
 //!   `action.yml` names, and a `uses:` cigen can't place is refused too (see `named`). Under
 //!   `strict_inputs`, a refusal no `trust_inputs` covers makes the job always run
-//!   (`crate::skip_flow`). Files other files mention are not followed.
+//!   (`crate::skip_flow`). Files other files mention are not followed, except what Rust sources
+//!   compile in (`compiled_in`) and what Ruby and shell files load (`loaded`).
 //! - **Toolchain pins and lockfiles** in the project root (`rust-toolchain.toml`, `.ruby-version`,
 //!   `Cargo.lock`, `pnpm-lock.yaml`, and so on), `package.json`'s `packageManager`, and every
 //!   tracked `package.json` (its scripts are what `npm run` runs), for every job: cigen can't
@@ -32,6 +33,7 @@ mod commands;
 pub mod compiled_in;
 pub mod families;
 mod images;
+pub mod loaded;
 mod named;
 pub mod narrow;
 mod packages;
@@ -175,6 +177,7 @@ pub fn derive(config: &CigenConfig, job_id: &str, project_root: &Path) -> Result
         .map(|path| crate::pathspec::slash(&path))
         .collect();
     let mut walk = steps::Walk::new(Some(project_root)).with_submodules(submodules.clone());
+    walk.uploads = steps::needed_uploads(config, job_id);
     walk.modules_ran(&modules.runs);
     walk.job(config, job_id, job, &commands)?;
     // Local actions, and what can't be hashed in them (`named`), each from its step: only those

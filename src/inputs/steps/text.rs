@@ -92,6 +92,14 @@ impl Walk<'_> {
                 }
                 // The write cigen can't name, as the config wrote it (#595).
                 let quoted = outside.unnamed_line.is_some();
+                // A same-run artifact's archives are trusted only from the root (#579).
+                let away =
+                    !starts.start.is_empty() || starts.dirs.iter().any(|dir| !dir.is_empty());
+                let artifacts = if away {
+                    std::mem::take(&mut outside.artifacts)
+                } else {
+                    Vec::new()
+                };
                 let moves =
                     strict_moves_after(&normalized, shell.windows, &self.rules, &mut outside)
                         .into_iter()
@@ -104,6 +112,9 @@ impl Walk<'_> {
                         .collect::<Vec<_>>();
                 if !quoted && let Some(line) = &outside.unnamed_line {
                     outside.unnamed_line = Some(templates_restored(text, line));
+                }
+                if away {
+                    outside.artifacts = artifacts;
                 }
                 listed.borrow_mut().append(&mut outside.listed);
                 climbs.borrow_mut().append(&mut outside.climbs);
