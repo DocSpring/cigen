@@ -1,147 +1,129 @@
 //! Where a file's text moves before it runs something (#556): the directory after `cd` or
-//! `pushd`, or after `-C`, `--directory`, `--prefix`, `--cwd` or `--dir` in a command of a
-//! program that moves by them (`cd sub; sh ../tools/b.sh`, `make -C sub`, `npm --prefix pkg run
-//! setup`). A script it then runs finds its relative names and its task runner's files there,
-//! so the search adds each to the directories it resolves from (`scan.rs`), all the way down
-//! the chain.
+//! `pushd`, or after an option that names the directory a program runs in (`-C`, `--directory`,
+//! `--prefix`, `--cwd`, `--dir`, `--chdir`, `--cd`, and sudo's `-D`: `cd sub; sh ../tools/b.sh`,
+//! `make -C sub`, `npm --prefix pkg run setup`, `uv --directory sub run`). A script it then runs
+//! finds its relative names and its task runner's files there, so the search adds each to the
+//! directories it resolves from (`scan.rs`), all the way down the chain. A literal option value
+//! counts for any program: one that doesn't move by it only adds a directory to search.
 //!
-//! A target with a variable takes each literal value the same text assigns it (`D=sub`,
-//! `UI_PATH = web/ui`); `$PWD` and npm's `$INIT_CWD` are where the command runs. Any other
-//! (a command substitution, a variable assigned a computed value or not at all) can't be known,
-//! and the text counts as a write.
-
-use once_cell::sync::Lazy;
-use regex::Regex;
-use std::collections::{BTreeMap, BTreeSet};
+//! A target with anything computed (a variable, a command substitution, a backquote) counts as
+//! a write, since cigen can't know where it leads: the value a variable holds may come from the
+//! job's environment, a sourced file, `read`, a loop or make's command line. `$PWD`, npm's
+//! `$INIT_CWD` and make's `$(CURDIR)` are where the command runs. A computed option value
+//! counts as a write only for a program known to move by it (`make -C "$D"`), never for one
+//! that doesn't (`tar -C $(TMP)`).
 
 /// Words after which the next word is a directory to run in.
 const MOVES: &[&str] = &["cd", "pushd"];
 
-/// Options that name the directory a program runs in, and the programs that take them so.
-const OPTIONS: &[&str] = &["-C", "--directory", "--prefix", "--cwd", "--dir"];
+/// Options that name the directory a program runs in.
+const OPTIONS: &[&str] = &[
+    "-C",
+    "--directory",
+    "--prefix",
+    "--cwd",
+    "--dir",
+    "--chdir",
+    "--cd",
+];
+
+/// Programs known to move by those options (and sudo by `-D`): a computed value refuses only
+/// in one of their commands.
 const MOVERS: &[&str] = &[
-    "make", "gmake", "git", "npm", "pnpm", "yarn", "bun", "env", "just", "task",
+    "make", "gmake", "git", "npm", "npx", "pnpm", "pnpx", "yarn", "bun", "bunx", "corepack", "env",
+    "just", "task", "uv", "uvx", "mise", "poetry", "deno", "sudo",
 ];
 
 /// Characters around a word that aren't part of it: quotes, brackets, a JSON string's comma.
 const AROUND: &[char] = &['"', '\'', '(', ')', '[', ']', '{', '}', ','];
 
-/// Variables that hold where the command runs.
-const HERE: &[&str] = &["PWD", "INIT_CWD"];
-
-/// A variable assigned in a shell (`D=sub`, `export D=sub`) or a Makefile (`D = sub`,
-/// `D := sub`, `D ?= sub`).
-static ASSIGNED: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(r"(?m)(?:^|[\s;&|])(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)[ \t]*(?:::=|:=|\?=|\+=|=)[ \t]*([^\s;&|#]*)")
-        .expect("a valid regex")
-});
-
-/// A variable in a move's target: `$D`, `${D}`, `$(D)`.
-static VARIABLE: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(
-        r"\$(?:\{([A-Za-z_][A-Za-z0-9_]*)\}|\(([A-Za-z_][A-Za-z0-9_]*)\)|([A-Za-z_][A-Za-z0-9_]*))",
-    )
-    .expect("a valid regex")
-});
+/// Where the command runs, in each spelling: the shell's and npm's variables, and make's.
+const HERE: &[&str] = &[
+    "${PWD}",
+    "$PWD",
+    "${INIT_CWD}",
+    "$INIT_CWD",
+    "$(CURDIR)",
+    "${CURDIR}",
+    "$(PWD)",
+];
 
 /// The directories `text` names to move into, as written (`sub`, `../pkg`). `None` when one is
-/// computed in a way cigen can't follow (`cd "$(git rev-parse --show-toplevel)"`, `` cd `pwd` ``,
-/// `cd "$D"` with `D` never assigned a literal).
+/// computed (`cd "$D"`, `cd "$(git rev-parse --show-toplevel)"`, `` cd `pwd` ``, `make -C $(D)`).
 pub(super) fn moves(text: &str) -> Option<Vec<String>> {
-    let values = assignments(text);
     let bare = |word: &str| word.trim_matches(AROUND).to_string();
     let mut found = Vec::new();
     for command in text.split(|c: char| ";&|\n\0\u{feff}\u{fffd}".contains(c)) {
         let words: Vec<&str> = (command.split_whitespace())
             .filter(|word| !word.is_empty())
             .collect();
-        let mover = words.iter().any(|word| {
-            let program = bare(word);
-            MOVERS.contains(&program.rsplit('/').next().unwrap_or_default())
-        });
+        let program = |word: &&str| {
+            bare(word)
+                .rsplit('/')
+                .next()
+                .unwrap_or_default()
+                .to_string()
+        };
+        let mover = words
+            .iter()
+            .any(|word| MOVERS.contains(&program(word).as_str()));
+        let sudo = words.iter().any(|word| program(word) == "sudo");
         for (at, word) in words.iter().enumerate() {
             let word = bare(word);
-            let value = if MOVES.contains(&word.as_str()) {
+            let next = || words.get(at + 1).map(|next| next.to_string());
+            let (value, refuses) = if MOVES.contains(&word.as_str()) {
                 // `cd -P sub`, `cd -- sub`, `pushd -n sub`: the operand comes after the options.
-                (words[at + 1..].iter())
+                let operand = (words[at + 1..].iter())
                     .find(|next| !next.starts_with('-') || **next == "-")
-                    .map(|next| next.to_string())
-            } else if !mover {
-                None
-            } else if OPTIONS.contains(&word.as_str()) {
-                words.get(at + 1).map(|next| next.to_string())
+                    .map(|next| next.to_string());
+                (operand, true)
+            } else if OPTIONS.contains(&word.as_str()) || (sudo && word == "-D") {
+                (next(), mover)
             } else if let Some((flag, value)) = word.split_once('=')
                 && OPTIONS.contains(&flag)
             {
-                Some(value.to_string())
+                (Some(value.to_string()), mover)
+            } else if let Some(value) = (word.strip_prefix("-C"))
+                .or_else(|| word.strip_prefix("-D").filter(|_| sudo))
+                .filter(|value| !value.is_empty())
+            {
+                (Some(value.to_string()), mover)
             } else {
-                (word.strip_prefix("-C"))
-                    .filter(|value| !value.is_empty())
-                    .map(str::to_string)
+                (None, false)
             };
             let Some(value) = value else {
                 continue;
             };
-            for value in targets(&value, &values)? {
-                let value = bare(&value);
-                if !value.is_empty() && !value.starts_with('-') {
-                    found.push(value);
-                }
+            match target(&value) {
+                Some(value) if !value.is_empty() && !value.starts_with('-') => found.push(value),
+                Some(_) => {}
+                None if refuses => return None,
+                None => {}
             }
         }
     }
     Some(found)
 }
 
-/// Each literal value `text` assigns a variable; a variable it ever assigns a computed value
-/// (one with `$` or a backquote) holds `None`.
-fn assignments(text: &str) -> BTreeMap<&str, Option<BTreeSet<String>>> {
-    let mut values: BTreeMap<&str, Option<BTreeSet<String>>> = BTreeMap::new();
-    for found in ASSIGNED.captures_iter(text) {
-        let (name, value) = (found.get(1).map_or("", |m| m.as_str()), &found[2]);
-        let value = value.trim_matches(AROUND);
-        let entry = values.entry(name).or_insert_with(|| Some(BTreeSet::new()));
-        match entry {
-            Some(known) if !value.contains(['$', '`']) => {
-                known.insert(value.to_string());
+/// The directory `value` names, its quotes and escapes taken out (`"su"b` is `sub`), and
+/// where the command runs put in for `$PWD` and its kind. `None` when anything else in it is
+/// computed.
+fn target(value: &str) -> Option<String> {
+    let mut value = value.trim_matches(AROUND).to_string();
+    for here in HERE {
+        // Only the whole name: `$PWD_OLD` is another variable.
+        while let Some(at) = value.find(here) {
+            let after = value[at + here.len()..].chars().next();
+            if after.is_some_and(|c| c.is_ascii_alphanumeric() || c == '_') {
+                return None;
             }
-            _ => *entry = None,
+            value.replace_range(at..at + here.len(), ".");
         }
     }
-    values
-}
-
-/// The directories `value` may be: itself, or each way its variables' literal values put it.
-/// `None` when it holds a command substitution, a backquote, or a variable without one.
-fn targets(value: &str, values: &BTreeMap<&str, Option<BTreeSet<String>>>) -> Option<Vec<String>> {
-    if value.contains('`') || value.contains("$((") {
+    if value.contains(['$', '`']) {
         return None;
     }
-    let mut targets = vec![value.to_string()];
-    while let Some(found) = targets.iter().find_map(|target| VARIABLE.captures(target)) {
-        let whole = found[0].to_string();
-        let name = (1..=3)
-            .find_map(|group| found.get(group))
-            .map_or("", |m| m.as_str());
-        let choices: Vec<String> = if HERE.contains(&name) {
-            vec![".".to_string()]
-        } else {
-            values.get(name)?.as_ref()?.iter().cloned().collect()
-        };
-        if choices.is_empty() || targets.len() * choices.len() > 64 {
-            return None;
-        }
-        let whole = whole.as_str();
-        targets = (targets.iter())
-            .flat_map(|target| {
-                choices
-                    .iter()
-                    .map(move |choice| target.replacen(whole, choice, 1))
-            })
-            .collect();
-    }
-    // A command substitution (`$(git rev-parse …)`), which the pattern above doesn't read.
-    (!targets.iter().any(|target| target.contains('$'))).then_some(targets)
+    Some(value.replace(['"', '\'', '\\'], ""))
 }
 
 #[cfg(test)]

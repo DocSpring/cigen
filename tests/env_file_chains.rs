@@ -152,21 +152,18 @@ fn a_move_in_a_nested_file_reaches_the_scripts_it_runs() {
             ],
         ),
         (
-            "cd to a variable with a literal value",
+            "uv --directory in a script",
             "sh tools/a.sh",
             vec![
-                ("tools/a.sh", "D=sub; cd \"$D\"; sh ../tools/b.sh\n"),
+                ("tools/a.sh", "uv run --directory=sub sh ../tools/b.sh\n"),
                 ("tools/b.sh", "make s\n"),
             ],
         ),
         (
-            "cd to a Makefile variable",
-            "make t",
+            "env --chdir in a script",
+            "sh tools/a.sh",
             vec![
-                (
-                    "Makefile",
-                    "SUBDIR = sub\nt:\n\tcd $(SUBDIR) && sh ../tools/b.sh\n",
-                ),
+                ("tools/a.sh", "env --chdir sub sh ../tools/b.sh\n"),
                 ("tools/b.sh", "make s\n"),
             ],
         ),
@@ -216,6 +213,19 @@ fn a_move_to_a_computed_directory_may_write_one() {
             ),
         ),
         (
+            "cd to a variable the script gives a literal value",
+            "sh tools/a.sh",
+            (
+                "tools/a.sh",
+                "[ -n \"$D\" ] || D=sub; cd \"$D\"; sh ../tools/b.sh\n",
+            ),
+        ),
+        (
+            "cd to a command substitution in the step itself",
+            "cd \"$(git rev-parse --show-toplevel)/sub\" && sh ../tools/b.sh",
+            ("tools/a.sh", "true\n"),
+        ),
+        (
             "cd in a loop",
             "sh tools/a.sh",
             (
@@ -228,7 +238,7 @@ fn a_move_to_a_computed_directory_may_write_one() {
             "make t",
             (
                 "Makefile",
-                "SUBDIR := $(shell echo sub)\nt:\n\tcd $(SUBDIR) && sh ../tools/b.sh\n",
+                "SUBDIR = sub\nt:\n\tcd $(SUBDIR) && sh ../tools/b.sh\n",
             ),
         ),
     ] {

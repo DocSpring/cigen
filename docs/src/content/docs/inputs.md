@@ -423,23 +423,23 @@ file an inline `python -c` or `awk` program opens), list it.
   on main). A nested script's names and task runners are looked up where the step runs it too
   (`cd sub && sh ../tools/a.sh`, where `a.sh` runs `make` or `./b.sh`, reads `sub/Makefile` and `sub/b.sh`), and so are
   those of every file reached after a file the search reads moves (`cd sub; sh ../tools/b.sh` in a script, a `Makefile`
-  recipe or a `package.json` script, or `make -C sub`), all the way down; a variable in the directory takes each literal
-  value the same file assigns it (`D=sub; cd "$D"`, `UI_PATH = web/ui`), and one cigen can't know (a command
-  substitution, a variable assigned a computed value or never) counts as a write, since cigen can't tell where the files
-  run after it lead. `-C`, `--prefix`, `--cwd`, `--dir` and `--directory` count only for programs that move by them
-  (make, git, npm, pnpm, yarn, bun, env, just, task). A file inside a submodule, named directly or through a tracked
-  link to one, counts as one that writes: cigen doesn't read inside one. Every file is read as UTF-8 (or byte for byte
-  as Latin-1) and, when it holds a NUL, also as UTF-16 of either byte order at either alignment, so a script with a NUL,
-  a compiled helper or a `.pyc` is searched and its names followed in each reading; a word is followed only when it
-  names a file in the project. A compressed file (a `.jar`, `.zip` or `.gz`) and UTF-32 text aren't searched
-  (unreleased, on main). It misses a name the script builds (`"GITHUB_""PATH"`),
-  a file named only by a variable or a glob (`for f in setup.d/*.sh`), a module an interpreter imports by name (python's
-  `import helper`, `require('./helper')`, `require_relative 'helper'`), a move an interpreter makes itself (python's
-  `os.chdir`, node's `process.chdir`), a name in another letter case (Windows reads `github_path`), runners it doesn't
-  read (mise, tox, nox, `deno task`, composer, `cargo make`, invoke, poe, `uv run`, gradlew, turbo, nx, lerna), and a
-  runner's own ways to more files: make's `$(MAKE) -C sub` and an `include` by a glob, a `Rakefile`'s own `Dir[...]`,
-  just's `mod`, and a run across workspaces (`pnpm -r run`, `npm run --workspaces`, `yarn workspaces foreach`). A
-  variable that makes a
+  recipe or a `package.json` script, or `make -C sub`), all the way down, as does an option that names where a program
+  runs (`-C`, `--directory`, `--prefix`, `--cwd`, `--dir`, `--chdir`, `--cd`, sudo's `-D`: `uv --directory sub run`,
+  `env --chdir=sub`). A move to a directory with a variable or a command substitution in it (`cd "$D"`,
+  `make -C $(SUBDIR)`) counts as a write, since its value may come from the job's environment, a sourced file or make's
+  command line; only `$PWD`, npm's `$INIT_CWD` and make's `$(CURDIR)` are followed, as where the command runs. A file
+  inside a submodule, named directly or through a tracked link to one, counts as one that writes: cigen doesn't read
+  inside one. Every file is read as UTF-8 (or byte for byte as Latin-1) and, when it holds a NUL, also as UTF-16 of
+  either byte order at either alignment, so a script with a NUL, a compiled helper or a `.pyc` is searched and its names
+  followed in each reading; a word is followed only when it names a file in the project. A compressed file (a `.jar`,
+  `.zip` or `.gz`) and UTF-32 text aren't searched (unreleased, on main). It misses a name the script builds
+  (`"GITHUB_""PATH"`), a file named only by a variable or a glob (`for f in setup.d/*.sh`), a module an interpreter
+  imports by name (python's `import helper`, `require('./helper')`, `require_relative 'helper'`), a move an interpreter
+  makes itself (python's `os.chdir`, node's `process.chdir`), a name in another letter case (Windows reads
+  `github_path`), runners it doesn't read (mise, tox, nox, `deno task`, composer, `cargo make`, invoke, poe, `uv run`,
+  gradlew, turbo, nx, lerna, ninja, meson, `cmake --build`), and a runner's own ways to more files: make's
+  `$(MAKE) -C sub` and an `include` by a glob, a `Rakefile`'s own `Dir[...]`, just's `mod`, and a run across workspaces
+  (`pnpm -r run`, `npm run --workspaces`, `yarn workspaces foreach`). A variable that makes a
   program run another one or load files (`RUSTC_WRAPPER`, `RUSTC`, `CC`, `CC_<target>`, `TARGET_CC`,
   `CARGO_TARGET_<triple>_RUNNER` or `_LINKER`, `RUSTUP_TOOLCHAIN`, `GOCACHEPROG`, `GIT_SSH`; directories and files such
   as `CARGO_HOME`, `RUSTUP_HOME`, `GOROOT`, `GOENV`, `GOWORK` (but a value the `go` module resolved in an
