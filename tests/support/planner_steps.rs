@@ -55,6 +55,8 @@ pub fn run_step_printing(
     (script, env): (&str, Vec<(String, String)>),
 ) -> (BTreeMap<String, String>, String, String) {
     let output_file = tempfile::NamedTempFile::new().unwrap();
+    // A hash step with `--export-env github` appends its command inputs' values here.
+    let env_file = tempfile::NamedTempFile::new().unwrap();
     // Its own `RUNNER_TEMP`, as each job has on GitHub: the hash step keeps its file-hash cache
     // there, and a shared fallback (`/tmp/cigen`) would mix every test's and checkout's caches.
     let runner_temp = tempfile::tempdir().unwrap();
@@ -76,9 +78,12 @@ pub fn run_step_printing(
         .env("CIGEN_NODE_DIST_URL", super::node_dist_url())
         .env("CIGEN_RUST_DIST_URL", super::rust_dist_url())
         .env("CIGEN_IMAGE_DIGESTS", super::image_digests_url())
+        .env("GITHUB_ENV", env_file.path())
+        .env("CIGEN_COMMAND_OUTPUTS_FILE", super::command_outputs_url())
         .envs(env.iter().cloned());
     let mut keep: Vec<&str> = env.iter().map(|(name, _)| name.as_str()).collect();
     keep.push("GITHUB_OUTPUT");
+    keep.push("GITHUB_ENV");
     for name in super::inherited_to_drop(&keep) {
         command.env_remove(name);
     }

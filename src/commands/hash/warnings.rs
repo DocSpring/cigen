@@ -107,6 +107,23 @@ pub(super) fn planned_action_refs(json: Option<&str>) -> BTreeMap<String, String
         .collect()
 }
 
+/// `CIGEN_COMMAND_OUTPUTS`: a JSON object of command text → what its plan's run printed (its
+/// digest, or why it failed). Anything else is ignored with a warning: the job runs its
+/// commands itself.
+pub(super) fn planned_command_outputs(
+    json: Option<&str>,
+) -> BTreeMap<String, cigen::hashing::command::Handed> {
+    let Some(json) = json.map(str::trim).filter(|json| !json.is_empty()) else {
+        return BTreeMap::new();
+    };
+    serde_json::from_str(json).unwrap_or_else(|error| {
+        println!(
+            "::warning title=cigen hash::the planner's command outputs aren't valid JSON ({error}), so this job runs its commands itself"
+        );
+        BTreeMap::new()
+    })
+}
+
 /// Why a job's hash can differ from its plan's without a bug: what it resolved again.
 pub(super) struct Moved<'a> {
     /// Image references by tag, whose digests it resolved again
@@ -115,6 +132,8 @@ pub(super) struct Moved<'a> {
     pub rust_channel: bool,
     /// Whether it resolved an action's tag or branch the plan didn't hand it
     pub action_ref: bool,
+    /// Whether it ran a command input the plan didn't hand it the output of
+    pub command: bool,
 }
 
 /// The `::warning::` annotation for a job whose hash differs from the planner's, if it does, or
@@ -148,6 +167,12 @@ pub(super) fn expect_warning(
         if moved.action_ref {
             reasons.push(
                 "an action's tag or branch it resolved itself (the plan didn't hand it one) may have moved"
+                    .to_string(),
+            );
+        }
+        if moved.command {
+            reasons.push(
+                "a command input it ran itself (the plan didn't hand it the output) may have printed something else"
                     .to_string(),
             );
         }

@@ -114,6 +114,12 @@ cigen can't check that an endpoint from a variable is `https://`, but kache refu
 `access_key_secret` and `secret_key_secret` name the secrets holding the keys, when they aren't `KACHE_S3_ACCESS_KEY`
 and `KACHE_S3_SECRET_KEY`: the same names in the repository's secrets (read-only) and the write environment's
 (read-write).
+`write_access_key_secret` and `write_secret_key_secret`, set together, name the write keys' secrets when they're stored
+under names of their own, such as `KACHE_RW_ACCESS_KEY_ID` beside a read-only `KACHE_RO_ACCESS_KEY_ID`. Each key is
+then one expression, `${{ secrets.KACHE_RW_ACCESS_KEY_ID || secrets.KACHE_RO_ACCESS_KEY_ID }}`: only the job that names
+the write environment has the write secret, so every other run gets the read-only key. Store the write secrets **only**
+in the write environment, never as repository secrets, or every ref gets write access. A write name equal to its read
+name, or one set with `write_environment: null`, is an error.
 `manifest_key` (with `remote`) sets kache-action's `manifest-key`, the name of the list of what the job compiled,
 which the next run prefetches. It also turns on kache-action's sharded prefetch and upload. Give each kind of build
 its own key (clippy, test, release), as kache-action advises. On CircleCI, all of these are errors: write the values
@@ -126,8 +132,10 @@ out, and leave out `manifest_key`.
       bucket: ${{ vars.KACHE_BUCKET }}
       endpoint: ${{ vars.KACHE_ENDPOINT }}
       region: auto
-      access_key_secret: KACHE_RW_ACCESS_KEY
-      secret_key_secret: KACHE_RW_SECRET_KEY
+      access_key_secret: KACHE_RO_ACCESS_KEY_ID
+      secret_key_secret: KACHE_RO_SECRET_ACCESS_KEY
+      write_access_key_secret: KACHE_RW_ACCESS_KEY_ID
+      write_secret_key_secret: KACHE_RW_SECRET_ACCESS_KEY
     manifest_key: rust-test
 ```
 
