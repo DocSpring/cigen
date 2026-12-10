@@ -193,3 +193,89 @@ fn a_clash_names_the_file_it_is_in() {
         "{text}"
     );
 }
+
+/// GitHub writes a numeric `name:` as .NET does: `1.0` as "1", `1e3` as "1000". A gate name that
+/// reads as the same number clashes too.
+#[test]
+fn a_numeric_name_clashes_as_github_shows_it() {
+    for (name, gate_name) in [
+        ("1.0", "\"1\""),
+        ("1e3", "\"1000\""),
+        ("1000", "\"1000.0\""),
+        ("2.5", "\"2.50\""),
+    ] {
+        let extra = format!("        github:\n          name: {name}\n");
+        refused(&config(gate_name, "", &extra, "", ""), "job `test`");
+    }
+    // A GitHub matrix's checks start with the name as shown.
+    let matrix = "        github:\n          name: 1.0\n          strategy:\n            matrix:\n              x: [a]\n";
+    refused(&config("\"1 (a)\"", "", matrix, "", ""), "GitHub matrix");
+}
+
+/// Characters a name doesn't show as themselves, such as a right-to-left override that makes a
+/// name display as "ci-required", are refused.
+#[test]
+fn invisible_characters_are_refused() {
+    for name in [
+        "\"ci-\\u202Ederiuqer\"",
+        "\"ci\\u00A0required\"",
+        "\"ci\\u2028required\"",
+        "\"ci\\uFFF9required\"",
+        "\"ci\\u00ADrequired\"",
+        "\"ci\\u2066required\"",
+        "\"ci\\uFE0Frequired\"",
+    ] {
+        refused(&config(name, "", "", "", ""), "invisible characters");
+    }
+}
+
+/// A job name with a no-break space compares as one with a space.
+#[test]
+fn a_no_break_space_in_a_job_name_compares_as_a_space() {
+    let other = job(
+        "other",
+        "        github:\n          name: \"ci\\u00A0required\"\n",
+    );
+    refused(&config("ci required", "", "", &other, ""), "job `other`");
+}
+
+/// In a split config the clash names the workflow's own file, for validate and generate alike.
+#[test]
+fn a_clash_in_a_split_config_names_the_workflows_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let write = |path: &str, text: &str| {
+        let path = root.join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    };
+    write(".cigen/config.yml", "provider: github\n");
+    write(
+        ".cigen/workflows/ci/config.yml",
+        "skip: planner\nplanner:\n  gate_name: ci-required\n",
+    );
+    write(
+        ".cigen/workflows/ci/jobs/test.yml",
+        "image: rust:latest\ninputs: ['src/**']\nsteps:\n  - run: cargo test\n",
+    );
+    write(
+        ".cigen/workflows/ci/jobs/ci-required.yml",
+        "image: rust:latest\nsteps:\n  - run: echo hi\n",
+    );
+    for args in [
+        &["validate", "--config", ".cigen"][..],
+        &["generate", "--config", ".cigen"][..],
+    ] {
+        let output = support::cigen()
+            .current_dir(root)
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(!output.status.success(), "{args:?}");
+        let text = String::from_utf8(output.stderr).unwrap();
+        assert!(
+            text.contains(".cigen/workflows/ci/config.yml (at workflows.ci.planner.gate_name)"),
+            "{args:?}: {text}"
+        );
+    }
+}

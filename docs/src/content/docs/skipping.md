@@ -285,10 +285,10 @@ workflows:
 The gate's job is still `cigen_gate` (or `cigen_gate_<workflow>`), and it reports its check as `ci-required`, GitHub's
 job `name:`, so a renamed gate (above) leaves the check's name as it was. A required check matches by name in every
 workflow of the repository, ignoring case, so `cigen validate` refuses (`invalid_gate_name`) a `gate_name` at the top
-level, an expression, one with spaces at either end or a line break, one that starts with `cigen_` (the jobs cigen
+level, an expression, one with spaces at either end or invisible characters (control, zero-width and bidirectional characters, no-break spaces), one that starts with `cigen_` (the jobs cigen
 adds, such as another workflow's `cigen_gate_<workflow>`), one two workflows share, and one any job of any workflow
 can report a check under: its generated id (a staged job's `lint` or `check_lint`, each instance of a `matrix:`), its
-`name:` (a `${{ }}` in it matches anything), its GitHub matrix's checks (`<name> (…)`) or its `when_skipped`
+`name:` (a `${{ }}` in it matches anything; a number, as GitHub writes it, such as `1.0` as `1`), its GitHub matrix's checks (`<name> (…)`) or its `when_skipped`
 stand-in's (`<name> (skipped)`). Any of those could pass the required check in the gate's place.
 
 The gate records the passes, not each job, because the Actions cache files an entry under a version that includes its
@@ -586,6 +586,20 @@ itself a link to a folder outside the checkout doesn't load, so every job runs.
 planner:
   checkout: sparse
 ```
+
+On CircleCI the setup job is the planner, and it plans every workflow, so only the top-level `planner:` sets its
+checkout: `planner: { checkout: sparse }` checks out the config's folder, `.cigen/` and `.circleci/` (where the
+continuation reads the generated config), with every file at the root, as a blobless partial clone. The setup job
+starts the repository itself (a step named "Prepare a sparse checkout") and then runs the usual shallow checkout
+command, with `--filter=blob:none` added to its fetch options: `circleci: { checkout: { fetch_options } }` if you set
+them, otherwise the command's `--depth 10`. In place of CircleCI's built-in checkout, the preparing step writes the
+published SSH host keys of github.com, bitbucket.org and gitlab.com and, when CircleCI provides one, the project's
+checkout key (`$CHECKOUT_KEY`), which the repository is set to use. cigen fetches each blob it reads over the same
+remote with that key, so no token is needed. A remote on another host needs its host key added, with
+`circleci: { checkout: { keyscan_* } }` or a step of your own. Every other job's checkout, the recorder's included,
+stays whole. `runs_on` and a workflow's own `planner:` don't apply on CircleCI: set the setup job's image with
+`circleci: { setup_options: { image, resource_class } }`. With both providers, a workflow's planner can't set a
+`checkout:` other than the top-level one.
 
 It's off by default because each file cigen reads from git costs a fetch, and on a small repository the fetches cost
 more than the checkout saves. Measured on a Linux build machine, three runs each, with the planned jobs' real
