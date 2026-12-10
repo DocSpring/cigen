@@ -2241,7 +2241,13 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
    Each link a step makes (`writers/links.rs::made`: the destination, or `-t` folder and name, under both readings) is
    kept as a project path, read from each directory the step may be in, in `Carried::made_links`; a path that goes on
    through one, in that step or a later one, is refused (`steps/through_links.rs`, `pops_a_link`), and so is a link
-   text through one an earlier step made.
+   text through one an earlier step made. A `cp`, `mv`, `rsync` or hard `ln` is recorded too (`Made::Copy`,
+   `writers/copies.rs`, #580): where each source lands becomes a link when the source is one (the job's, or the
+   checkout's by `tree::is_link`; a failed question counts), and each link under a source folder, the job's or the
+   checkout's (`tree::links_under`, from the index, so sparse-safe), lands under the destination, under both readings of
+   a destination that may be a folder. Made links are stored and matched lowercased, as a disk that ignores case reads
+   them. A source under a tracked link or a submodule, or one holding a submodule, counts as holding links, since the
+   index can't list them by its name (`tests/copied_links.rs`).
    Each name written there is carried into the job's later steps (`strict/carried.rs`, `strict_moves_after`), and so is
    each file the step wrote in the project, a download's output and a copy's destination included (#500,
    `strict/carried/across.rs`). A writer whose files cigen can't list (a download named by its URL, a git work-tree
