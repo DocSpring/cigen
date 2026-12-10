@@ -31,13 +31,6 @@ fn version_pins_are_checked() {
     let message = error(ruby("{}", &dir));
     assert!(message.contains("nothing pins Ruby"), "{message}");
 
-    let dir = project(&[
-        APP[0],
-        APP[1],
-        (".ruby-version", "3.4.1"),
-        (".tool-versions", "ruby 3.4.1\n"),
-    ]);
-    assert!(error(ruby("{}", &dir)).contains("both pin Ruby"));
     // A `.tool-versions` with no Ruby doesn't pin it.
     let dir = project(&[
         APP[0],
@@ -172,4 +165,86 @@ fn path_gems_add_their_gemspecs_as_inputs() {
         ),
     ]);
     assert!(error(ruby("{}", &dir)).contains("outside the repository"));
+}
+
+/// #593: `.ruby-version` (rbenv, chruby) and `.tool-versions` (asdf, mise) that name the same Ruby
+/// are both accepted, the `ruby-` prefix aside, and both are inputs. setup-ruby reads
+/// `.ruby-version`.
+#[test]
+fn version_files_that_agree_are_both_hashed() {
+    for (ruby_version, tool_versions) in [
+        ("4.0.10\n", "ruby 4.0.10\n"),
+        ("ruby-4.0.10\n", "nodejs 22.11.0\nruby 4.0.10 # for asdf\n"),
+        (" 4.0.10 \n", "  ruby   ruby-4.0.10\nyarn 1.22.22\n"),
+    ] {
+        let dir = project(&[
+            APP[0],
+            APP[1],
+            (".ruby-version", ruby_version),
+            (".tool-versions", tool_versions),
+        ]);
+        let module = ruby("{}", &dir).unwrap();
+        let resolved = module.resolved();
+        assert_eq!(resolved["version"]["file"], ".ruby-version", "{resolved}");
+        assert_eq!(
+            resolved["version"]["also"],
+            serde_json::json!([".tool-versions"]),
+            "{resolved}"
+        );
+        let inputs = module.inputs();
+        for file in ["/.ruby-version", "/.tool-versions"] {
+            assert!(inputs.contains(&file.to_string()), "{file}: {inputs:?}");
+        }
+    }
+    // A pair in `path` wins over the root's, which needn't agree with it.
+    let dir = project(&[
+        ("api/Gemfile", ""),
+        ("api/Gemfile.lock", ""),
+        ("api/.ruby-version", "3.3.6\n"),
+        ("api/.tool-versions", "ruby 3.3.6\n"),
+        (".ruby-version", "4.0.10\n"),
+    ]);
+    let resolved = ruby("{ path: api }", &dir).unwrap().resolved();
+    assert_eq!(
+        resolved["version"],
+        serde_json::json!({
+            "file": "api/.ruby-version",
+            "version": "3.3.6",
+            "also": ["api/.tool-versions"],
+        })
+    );
+}
+
+#[test]
+fn version_files_that_disagree_fail_naming_both() {
+    let dir = project(&[
+        APP[0],
+        APP[1],
+        (".ruby-version", "4.0.10\n"),
+        (".tool-versions", "ruby 3.4.1\n"),
+    ]);
+    assert_eq!(
+        error(ruby("{}", &dir)),
+        "`.ruby-version` pins Ruby `4.0.10` but `.tool-versions` pins `3.4.1`; setup-ruby reads \
+         `.ruby-version`, so change the `ruby` line in `.tool-versions` to `ruby 4.0.10` (or delete that line)"
+    );
+}
+
+/// As in the node module, `version:` and a version file both pin Ruby, so the two together are
+/// an error, whether one file or two that agree.
+#[test]
+fn version_with_version_files_fails_naming_them() {
+    let dir = project(&[
+        APP[0],
+        APP[1],
+        (".ruby-version", "4.0.10\n"),
+        (".tool-versions", "ruby 4.0.10\n"),
+    ]);
+    assert_eq!(
+        error(ruby("{ version: 4.0.10 }", &dir)),
+        "`version: 4.0.10`, `.ruby-version` and `.tool-versions` all pin Ruby; remove `version:`, or both \
+         files' pins"
+    );
+    let module = ruby("{ version: preinstalled }", &dir).unwrap();
+    assert_eq!(module.resolved()["version"], "preinstalled");
 }

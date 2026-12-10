@@ -937,7 +937,10 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
     jobs hash as before (`src/modules/kache/remote_tests.rs`, `tests/module_kache_remote.rs`). No other remote stores,
     and no Windows yet.
   - `ruby`: Ruby, a frozen `bundle install` and the gem cache. The version comes from `version:`, else `.ruby-version`
-    or a `ruby` line in `.tool-versions` in `path` or the nearest folder above it; nightly builds (`head`, `ruby-head`,
+    or a `ruby` line in `.tool-versions` in `path` or the nearest folder above it (both in one folder when they name
+    the same Ruby, a `ruby-` prefix aside: setup-ruby reads `.ruby-version`, both are inputs, `Version::File::also`;
+    two that disagree fail naming both, #593, `tests/module_ruby_version_files.rs`; a file and `version:` fail, as in
+    the node module); nightly builds (`head`, `ruby-head`,
     `debug`, …) and `system` are refused, since they change under one name. Gems go to `<path>/vendor/bundle`, cached
     under a key with the Ruby that runs, the OS release, the Bundler groups and the lockfile, saved right after the
     install, after `bundle clean`. The groups are `without`, `with` and `only` (`BUNDLE_WITHOUT`, `BUNDLE_WITH`,

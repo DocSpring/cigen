@@ -25,8 +25,11 @@ jobs:
 | `save_branch` | the repository's default branch on GitHub, `main` on CircleCI                                         | on GitHub, the only branch that saves the gem cache, which other branches restore; on CircleCI, the only branch whose saved gems other branches restore. `"*"`: every branch saves (GitHub only) |
 
 - The version file is `.ruby-version` (its first line), or the `ruby` line of `.tool-versions`, in `path`, else in the
-  nearest folder above it, up to the root. Both in one directory, or a file and `version:`, are an error.
-  `version: preinstalled` ignores them. `system` is an error: it's whatever Ruby the machine has.
+  nearest folder above it, up to the root. Both in one directory are fine when they name the same Ruby (a `ruby-`
+  prefix aside): setup-ruby reads `.ruby-version`, and both are hashed. When they disagree, it's an error naming both
+  files and versions and the `ruby` line to change. A file and `version:` are an error, as in the node module: remove
+  `version:` and the files pin Ruby. `version: preinstalled` ignores them. `system` is an error: it's whatever Ruby the
+  machine has.
 - A nightly build (`head`, `ruby-head`, `jruby-head`, `debug`, `asan` and the rest of what setup-ruby builds every day)
   is an error: it changes under the same name, so cigen would skip a job that fails on today's build. Run nightly Ruby
   in a job without the module.

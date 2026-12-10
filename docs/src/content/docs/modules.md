@@ -543,6 +543,11 @@ workflows:
 | `path`        | `.`                                                                                                   | the directory holding the `Gemfile`                                                                                                                                                              |
 | `save_branch` | the repository's default branch on GitHub, `main` on CircleCI                                         | on GitHub, the only branch that saves the gem cache, which other branches restore; on CircleCI, the only branch whose saved gems other branches restore. `"*"`: every branch saves (GitHub only) |
 
+Ruby's version comes from `.ruby-version` or a `ruby` line in `.tool-versions` beside the `Gemfile`, else in the
+nearest folder above it. A project may hold both files when they name the same Ruby (unreleased, on main), as rbenv
+reads one and asdf or mise the other; both are hashed, and two that disagree are an error naming both. A version file
+and `version:` together are an error.
+
 The gems go to `vendor/bundle`, cached under a key that names the Ruby that runs, the OS release, the Bundler groups and
 the lockfile, so gems built for one Ruby never load in another, and gems installed for one set of groups never restore
 into a job that installs another. The groups are `without`, `with` and `only`, else the `BUNDLE_WITHOUT`, `BUNDLE_WITH`
