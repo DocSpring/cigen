@@ -209,7 +209,7 @@ impl Parser<'_> {
         let filter = super::inline::proven_filter(&name, rest, &rooted);
         let reads = filter
             || programs::reads_piped(&name, rest)
-            || (self.piped_checklist && super::proven::checks_sums(&name, rest))
+            || (self.piped_checklist && super::proven::checks_sums(&name, rest, &redirects))
             || unwrap::unwrapped(&name, rest)
                 .is_some_and(|(program, _)| expansions::reads_without_running(program));
         if matches!(context, Context::Piped { .. }) && !reads {

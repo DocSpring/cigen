@@ -33,8 +33,13 @@ const CHECKED_PLACES: &[&str] = &["$RUNNER_TEMP/", "${RUNNER_TEMP}/", "/tmp/"];
 
 /// Whether `name` with `args` checks checksums: it reads the list a pipe gives it, and the files
 /// that list names, and runs none of them. Only after a pipe from [`checklist`].
-/// A file operand other than `-` reads a checklist from that file, not the pipe (#620).
-pub(super) fn checks_sums(name: &str, args: &[Word]) -> bool {
+/// A file operand other than `-` reads a checklist from that file, not the pipe (#620), and so
+/// does a redirection that reads (`-c - < vendor/SHA256SUMS`). After `--` every word but `-` is a
+/// file operand.
+pub(super) fn checks_sums(name: &str, args: &[Word], redirects: &[Redirect]) -> bool {
+    if redirects.iter().any(|redirect| redirect.reads) {
+        return false;
+    }
     let check = args.iter().any(|word| {
         let text = word.text.as_str();
         text == "--check"
@@ -42,10 +47,13 @@ pub(super) fn checks_sums(name: &str, args: &[Word]) -> bool {
     });
     let mut words = args.iter().map(|word| word.text.as_str());
     let mut stdin_only = true;
+    let mut ended = false;
     while let Some(text) = words.next() {
-        if matches!(text, "-a" | "--algorithm") {
+        if !ended && text == "--" {
+            ended = true;
+        } else if !ended && matches!(text, "-a" | "--algorithm") {
             words.next();
-        } else if text != "-" && !text.starts_with('-') {
+        } else if text != "-" && (ended || !text.starts_with('-')) {
             stdin_only = false;
         }
     }
@@ -135,7 +143,10 @@ pub(super) fn known_place(words: &[Word], index: usize) -> bool {
         && KNOWN_PLACES
             .iter()
             .find_map(|place| text.strip_prefix(place))
-            .is_some_and(|rest| !rest.contains(['*', '?', '[', '{', '$']))
+            .is_some_and(|rest| {
+                !rest.contains(['*', '?', '[', '{', '$'])
+                    && !rest.split('/').any(|part| part == "..")
+            })
 }
 
 /// The words of `rest`, the end of `words`, that aren't a [`known_place`].

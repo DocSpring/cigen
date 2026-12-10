@@ -117,3 +117,28 @@ fn a_known_place_holds_no_glob() {
         assert!(refused(step).is_some(), "{step}");
     }
 }
+
+#[test]
+fn a_checklist_from_a_redirect_or_after_dashes_refuses() {
+    // The check would read a committed file in place of the echoed list (#618 review).
+    for step in [
+        "echo \"abc  /tmp/t\" | sha256sum -c - < vendor/SHA256SUMS",
+        "echo \"abc  /tmp/t\" | sha256sum -c 0< vendor/SHA256SUMS",
+        "echo \"abc  /tmp/t\" | sha256sum -c <vendor/SHA256SUMS",
+        "echo \"abc  /tmp/t\" | sha256sum -c -- -SUMS",
+    ] {
+        assert!(refused(step).is_some(), "{step}");
+    }
+    reads("echo \"abc  /tmp/t\" | sha256sum -c -- -");
+    reads("echo \"abc  /tmp/t\" | sha256sum -c 2>/dev/null");
+}
+
+#[test]
+fn a_known_place_never_climbs() {
+    for step in [
+        "tools/check.sh \"$RUNNER_TEMP/../r/r/vendor/x\"",
+        "tools/check.sh \"${RUNNER_TEMP}/a/../../x\"",
+    ] {
+        assert!(refused(step).is_some(), "{step}");
+    }
+}
