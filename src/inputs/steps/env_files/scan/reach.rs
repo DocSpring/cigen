@@ -11,10 +11,16 @@ impl Scan<'_> {
     /// The project directories `text` (with its own directories already put as paths,
     /// `own_dirs_replaced`), in a file in `dir`, moves into (`moves.rs`), each resolved from
     /// every directory a name in it is.
-    /// `npm`: `text` is a `package.json`'s (`moves.rs`).
-    pub(super) fn moves(&self, dir: &str, text: &str, npm: bool) -> Option<Vec<String>> {
+    /// `npm`: `text` is a `package.json`'s; `binary`: a binary file's (`moves.rs`).
+    pub(super) fn moves(
+        &self,
+        dir: &str,
+        text: &str,
+        npm: bool,
+        binary: bool,
+    ) -> Option<Vec<String>> {
         let forms: BTreeSet<&str> = self.dirs.iter().map(String::as_str).chain([dir]).collect();
-        let moves = crate::inputs::steps::env_files::moves::moves(text, npm)?;
+        let moves = crate::inputs::steps::env_files::moves::moves(text, npm, binary)?;
         Some(
             (moves.iter())
                 .flat_map(|word| forms.iter().filter_map(move |from| resolve(from, word)))

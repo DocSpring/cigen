@@ -1,7 +1,7 @@
 use super::moves;
 
 fn found(text: &str) -> Vec<String> {
-    moves(text, false).unwrap_or_else(|| panic!("a computed move in {text}"))
+    moves(text, false, false).unwrap_or_else(|| panic!("a computed move in {text}"))
 }
 
 #[test]
@@ -56,19 +56,19 @@ fn a_computed_option_refuses_but_for_a_known_non_mover() {
         "env --chdir=$D sh b.sh",
         "sudo -D \"$D\" sh b.sh",
     ] {
-        assert_eq!(moves(text, false), None, "{text}");
+        assert_eq!(moves(text, false, false), None, "{text}");
     }
 }
 
 #[test]
 fn where_the_command_runs_is_here() {
     assert_eq!(
-        moves("\"lint\": \"cd $INIT_CWD && eslint\"", true),
+        moves("\"lint\": \"cd $INIT_CWD && eslint\"", true, false),
         Some(vec![".".to_string()])
     );
     assert_eq!(found("cd \"$PWD/sub\""), ["./sub"]);
     assert_eq!(found("cd ${PWD}/a; cd $(CURDIR)/b"), ["./a", "./b"]);
-    assert_eq!(moves("cd \"$PWD_OLD/sub\"", false), None);
+    assert_eq!(moves("cd \"$PWD_OLD/sub\"", false, false), None);
 }
 
 /// Every variable is computed, however the text assigns it: its value may come from the job's
@@ -88,7 +88,7 @@ fn a_computed_move_is_none() {
         "pushd \"$DIR\"",
         "cd -P \"$D\"",
     ] {
-        assert_eq!(moves(text, false), None, "{text}");
+        assert_eq!(moves(text, false, false), None, "{text}");
     }
 }
 
@@ -104,15 +104,53 @@ fn a_computed_value_refuses_off_the_list_and_here_only_in_context() {
         "cd ~/work/r/r/sub && make s",
         "cd ~",
         "$(MAKE) -C $(SUB) s",
+        "gem build -C \"$D\" a.gemspec",
+        // A wrapper's own option before the program it runs.
+        "env -C \"$D\" tar -xf a.tar",
+        "sudo -D \"$D\" tar -xf a.tar",
+        "npm install --prefix \"$D\"",
+        "npm install --global --cwd \"$D\" x",
+        "cmake -E chdir \"$D\" make",
+        "cmake --install . --prefix \"$P\"",
+        "start-stop-daemon --chdir \"$D\" --name install --exec /bin/sh",
+        "FOO=1 sudo -u ci start-stop-daemon --chdir \"$D\" --name tar",
     ] {
-        assert_eq!(moves(text, false), None, "{text}");
+        assert_eq!(moves(text, false, false), None, "{text}");
     }
-    assert_eq!(moves("export INIT_CWD=other\ncd $INIT_CWD", true), None);
+    assert_eq!(
+        moves("export INIT_CWD=other\ncd $INIT_CWD", true, false),
+        None
+    );
     for text in [
         "tar -xzf a.tgz -C \"$T\"",
         "$(PROMU) build --prefix $(PREFIX)",
-        "cmake --install . --prefix \"$P\"",
+        "FOO=1 sudo -u ci tar -C \"$T\" -xf a.tar",
+        "timeout -s KILL 5m nice -n 5 rsync -a --chdir=\"$D\" a b",
+        "npm install --global --prefix \"$RUNNER_TEMP/corepack\" corepack",
+        "yarn global add x --prefix=\"$P\"",
     ] {
-        assert_eq!(moves(text, false), Some(Vec::new()), "{text}");
+        assert_eq!(moves(text, false, false), Some(Vec::new()), "{text}");
     }
+    assert_eq!(
+        moves("cmake -E chdir sub make", false, false),
+        Some(vec!["sub".to_string()])
+    );
+    // A lone closing backquote ends a substitution; one that opens one is computed.
+    let prose = "running `gem install idn -- --with-dir=$(brew --prefix libidn)`, then";
+    assert_eq!(moves(prose, false, false), Some(vec!["libidn".to_string()]));
+    assert_eq!(moves("make -C `pwd`/sub", false, false), None);
+    assert_eq!(moves("make -C `pwd", false, false), None);
+    // A binary file's reading: a computed target is dropped, a literal one counts.
+    assert_eq!(moves("x -C$Q y", false, true), Some(Vec::new()));
+    assert_eq!(moves("x -C$Q y", false, false), None);
+    assert_eq!(moves("\u{1f}cd\u{1e}`x", false, true), Some(Vec::new()));
+    assert_eq!(moves("cd sub", false, true), Some(vec!["sub".to_string()]));
+    assert_eq!(
+        moves("\u{7f}ELF\0cd sub", false, true),
+        Some(vec!["sub".to_string()])
+    );
+    // A compact package.json.
+    let compact = "{\"scripts\":{\"a\":\"x\",\"s\":\"cd $INIT_CWD/sub && make\"}}";
+    assert_eq!(moves(compact, true, false), Some(vec!["./sub".to_string()]));
+    assert_eq!(moves(compact, false, false), None);
 }

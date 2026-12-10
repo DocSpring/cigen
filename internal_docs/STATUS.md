@@ -2064,11 +2064,12 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
    reads moves into (`cd`, `pushd`, `-C`, `--directory`, `--prefix`, `--cwd`, `--dir`, `--chdir`, `--cd`, sudo's `-D`:
    `env_files/moves.rs`) joins them, the search starting again until none is new (any `$`, backquote or leading `~` in a
    `cd` target refuses but `$PWD` and `$(CURDIR)`, and `$INIT_CWD` in a `package.json`, unless the text assigns one; a
-   literal option value counts for any program, a computed one refuses for all but known non-movers such as tar, cp and
-   cmake; moves aren't read in a binary file; options before a `cd` operand are skipped); a file inside a submodule, as
-   written or through a tracked link, counts as a write (`tests/env_file_chains.rs`); an interpreter's own move
-   (`os.chdir`, `process.chdir`) isn't seen; compressed files and UTF-32 aren't searched, names match case-sensitively
-   (#570); it misses a built name, a glob, an interpreter's import by
+   literal option value counts for any program, a computed one refuses unless the command's own program, after
+   assignments and wrappers, is a known non-mover such as tar, cp or rsync; `cmake -E chdir` moves; a binary file's
+   computed targets are dropped, its literal moves followed; options before a `cd` operand are skipped); a file inside a
+   submodule, as written or through a tracked link, counts as a write (`tests/env_file_chains.rs`); an interpreter's own
+   move (`os.chdir`, `process.chdir`) isn't seen; compressed files and UTF-32 aren't searched, names match
+   case-sensitively (#570); it misses a built name, a glob, an interpreter's import by
    name, the runners the docs list and their own reach: `$(MAKE) -C`, make's glob `include`, a Rakefile's `Dir[]`,
    just's `mod`, workspace runs, #570), a change to `PATH` or a `$GITHUB_PATH` line that may name a project directory
    (only runner directories and absolute paths under a system or home directory may join it, read with `.` and `//`

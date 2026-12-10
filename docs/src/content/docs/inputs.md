@@ -429,22 +429,25 @@ file an inline `python -c` or `awk` program opens), list it.
   `make -C $(SUBDIR)`) counts as a write, since its value may come from the job's environment, a sourced file or make's
   command line, as does a home directory's `~`; only `$PWD` and make's `$(CURDIR)`, and npm's `$INIT_CWD` in a
   `package.json` script, are followed, as where the command runs, unless the file assigns one of them. A computed option
-  value counts as a write for any program but one known to take it for something else (`tar -C "$T"`,
-  `cmake --prefix "$P"`). A literal absolute move (`cd /home/runner/work/r/r/sub`) isn't followed. Moves aren't read in
-  a binary file (not UTF-8, or holding a NUL). A file inside a submodule, named directly or through a tracked link to
-  one, counts as one that writes: cigen doesn't read inside one. Every file is read as UTF-8 (or byte for byte as
-  Latin-1) and, when it holds a NUL, also as UTF-16 of either byte order at either alignment, so a script with a NUL, a
-  compiled helper or a `.pyc` is searched and its names followed in each reading; a word is followed only when it names
-  a file in the project. A compressed file (a `.jar`, `.zip` or `.gz`) and UTF-32 text aren't searched (unreleased, on
-  main). It misses a name the script builds
-  (`"GITHUB_""PATH"`), a file named only by a variable or a glob (`for f in setup.d/*.sh`), a module an interpreter
-  imports by name (python's `import helper`, `require('./helper')`, `require_relative 'helper'`), a move an interpreter
-  makes itself (python's `os.chdir`, node's `process.chdir`), a name in another letter case (Windows reads
-  `github_path`), runners it doesn't read (mise, tox, nox, `deno task`, composer, `cargo make`, invoke, poe, `uv run`,
-  gradlew, turbo, nx, lerna, ninja, meson, `cmake --build`), and a runner's own ways to more files: make's
-  `$(MAKE) -C sub` and an `include` by a glob, a `Rakefile`'s own `Dir[...]`, just's `mod`, and a run across workspaces
-  (`pnpm -r run`, `npm run --workspaces`, `yarn workspaces foreach`). A variable that makes a
-  program run another one or load files (`RUSTC_WRAPPER`, `RUSTC`, `CC`, `CC_<target>`, `TARGET_CC`,
+  value counts as a write unless the command's own program (its first word after assignments and wrappers such as
+  `sudo`, `env`, `nice`, `timeout`) is one known to take it for something else (`tar -C "$T"`, `rsync`, `pip`), or it's
+  a global install's `--prefix` (`npm install --global --prefix "$P"`), and `cmake -E chdir <dir>` is a move. A literal
+  absolute move (`cd /home/runner/work/r/r/sub`) isn't followed. In a binary file (not UTF-8 and holding a NUL) a
+  computed target is dropped, being more often bytes that look like one, and literal moves count. A file inside a
+  submodule, named directly or through a tracked link to one, counts as one that writes: cigen doesn't read inside one.
+  Every file is read as UTF-8 (or byte for byte as Latin-1) and, when it holds a NUL, also as UTF-16 of either byte
+  order at either alignment, so a script with a NUL, a compiled helper or a `.pyc` is searched and its names followed in
+  each reading; a word is followed only when it names a file in the project. A compressed file (a `.jar`, `.zip` or
+  `.gz`) and UTF-32 text aren't searched (unreleased, on main). It misses a name
+  the script builds (`"GITHUB_""PATH"`), a file named only by a variable or a glob (`for f in setup.d/*.sh`), a module
+  an interpreter imports by name (python's `import helper`, `require('./helper')`, `require_relative 'helper'`), a move
+  an interpreter makes itself (python's `os.chdir`, node's `process.chdir`), a name in another letter case (Windows
+  reads `github_path`), runners it doesn't read (mise, tox, nox, `deno task`, composer, `cargo make`, invoke, poe,
+  `uv run`, gradlew, turbo, nx, lerna, ninja, meson, `cmake --build`, `cmake -S` and `cmake -C`'s initial-cache script),
+  and a runner's own ways to more files: make's `$(MAKE) -C sub` and an `include` by a glob, a `Rakefile`'s own
+  `Dir[...]`, just's `mod`, and a run across workspaces (`pnpm -r run`, `npm run --workspaces`,
+  `yarn workspaces foreach`). A variable that makes a program run another one or load files (`RUSTC_WRAPPER`, `RUSTC`,
+  `CC`, `CC_<target>`, `TARGET_CC`,
   `CARGO_TARGET_<triple>_RUNNER` or `_LINKER`, `RUSTUP_TOOLCHAIN`, `GOCACHEPROG`, `GIT_SSH`; directories and files such
   as `CARGO_HOME`, `RUSTUP_HOME`, `GOROOT`, `GOENV`, `GOWORK` (but a value the `go` module resolved in an
   `env:`), `MAKEFILES`, `LD_PRELOAD`, `PYTHONPATH` and apt's `APT_CONFIG`; flags such as `RUSTFLAGS`, `CFLAGS`,
