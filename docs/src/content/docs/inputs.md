@@ -510,8 +510,9 @@ file an inline `python -c` or `awk` program opens), list it.
   (`sha256sum -c vendor/SHA256SUMS`, `-c < vendor/SHA256SUMS`, `{ sha256sum -c; } < vendor/SHA256SUMS`), through a
   wrapper, `!` or not, in any spelling (`--ch`, `cksum -a sha256 -c`), makes the job always run (unreleased, on main).
   Write the sums into the step for files it downloads and pipe them in, or vouch for the step. `rhash -c`,
-  `sha3sum -c` and a `gpg --verify` that names only the signature (`gpg --verify file.asc`) still leave the job
-  skipping (#637). Naming the data file as well (`gpg --verify file.asc file`) moves the hash.
+  `sha3sum -c` and a gpg check that names only the signature (`gpg --verify file.asc`, `gpg --verify-files`,
+  `gpgv file.asc`, a bare `gpg file.asc`) still leave the job skipping (#637). Naming the data file as well
+  (`gpg --verify file.asc file`, `gpgv file.asc file`) moves the hash.
 - A committed symbolic link named like a log (`ci.log` pointing at `Makefile`) lets a step write through it to a file
   a program reads, and cigen takes the write for a log.
 - A job whose steps may change directory in a way cigen can't follow exactly always runs, and `cigen generate` warns
