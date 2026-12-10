@@ -39,11 +39,29 @@ workflows:
           - run: sh out/run.sh
           - name: Run tests
             run: sh src/check.sh
+      lint:
+        image: ubuntu-latest
+        inputs: ['lint/**']
+        needs: [build]
+        steps:
+          - run: sh lint/check.sh
 ";
 
-fn fixture() -> FixtureRepo {
+/// `test` downloads through a command, with `continue-on-error`: it may pass having downloaded
+/// nothing, so the entries must run in full for it too (#617 review).
+const COMMAND: &str = "steps:
+  - uses: actions/download-artifact@v4
+    continue-on-error: true
+    with:
+      name: build-linux
+      path: out
+";
+
+fn fixture(config: &str) -> FixtureRepo {
     let repo = FixtureRepo::new();
-    repo.write(".cigen/config.yml", CONFIG)
+    repo.write(".cigen/config.yml", config)
+        .write(".cigen/commands/fetch.yml", COMMAND)
+        .write("lint/check.sh", "echo lint\n")
         .write("build/run.sh", "echo build\n")
         .write("src/check.sh", "echo checked\n")
         .write("README.md", "first\n")
@@ -70,7 +88,7 @@ fn tested(run: &RunReport) -> bool {
 
 #[test]
 fn a_planned_matrix_runs_in_full_for_a_downloader_the_plan_runs() {
-    let repo = fixture();
+    let repo = fixture(CONFIG);
     let mut sim = simulator(&repo);
     let run = sim.run(WORKFLOW, &push(&repo.commit("initial"))).unwrap();
     assert!(tested(&run), "{run}");
@@ -87,4 +105,49 @@ fn a_planned_matrix_runs_in_full_for_a_downloader_the_plan_runs() {
     let run = sim.run(WORKFLOW, &push(&repo.commit("readme"))).unwrap();
     assert_eq!(run.job("test").result, Outcome::Skipped, "{run}");
     assert_eq!(run.job("build").result, Outcome::Skipped, "{run}");
+}
+
+#[test]
+fn a_download_in_a_command_counts_too() {
+    let config = CONFIG.replace(
+        "          - uses: actions/download-artifact@v4\n            with:\n              name: build-linux\n              path: out\n",
+        "          - fetch\n",
+    );
+    assert_ne!(config, CONFIG);
+    let repo = fixture(&config);
+    let mut sim = simulator(&repo);
+    let run = sim.run(WORKFLOW, &push(&repo.commit("initial"))).unwrap();
+    assert!(tested(&run), "{run}");
+    repo.write("src/check.sh", "echo checked again\n");
+    let run = sim.run(WORKFLOW, &push(&repo.commit("src only"))).unwrap();
+    assert_eq!(build_skipped(&run), [false, false], "{run}");
+    assert!(tested(&run), "{run}");
+}
+
+/// When the plan runs the matrix only for a job that downloads nothing, its entries skip their
+/// steps on their pass, as before.
+#[test]
+fn the_entries_skip_when_no_downloader_runs() {
+    let repo = fixture(CONFIG);
+    let mut sim = simulator(&repo);
+    let run = sim.run(WORKFLOW, &push(&repo.commit("initial"))).unwrap();
+    assert!(tested(&run), "{run}");
+    repo.write("lint/check.sh", "echo linted\n");
+    let run = sim.run(WORKFLOW, &push(&repo.commit("lint only"))).unwrap();
+    assert_eq!(run.job("test").result, Outcome::Skipped, "{run}");
+    assert_eq!(run.job("lint").result, Outcome::Success, "{run}");
+    assert_eq!(build_skipped(&run), [true, true], "{run}");
+}
+
+/// The entries' lookup waits on the downloaders' plans only for a matrix that may upload.
+#[test]
+fn a_matrix_that_uploads_nothing_looks_up_as_before() {
+    let condition = "outputs.plan_test == 'skip'";
+    let workflow = |repo: &FixtureRepo| {
+        std::fs::read_to_string(repo.path().join(".github/workflows/ci.yml")).unwrap()
+    };
+    assert!(workflow(&fixture(CONFIG)).contains(condition));
+    let silent = CONFIG.replace("uses: actions/upload-artifact@v4", "uses: actions/cache@v4");
+    assert_ne!(silent, CONFIG);
+    assert!(!workflow(&fixture(&silent)).contains(condition));
 }
