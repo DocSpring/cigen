@@ -2059,9 +2059,9 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
    value expands only runner directories (`strict/env_files.rs`). Loops, `case`, `{ }` groups, functions and `&` are
    read in full and accepted only when nothing inside moves or sets an option (`strict/compound.rs`). Three common forms
    are proven harmless where they stand (`strict/proven.rs`, #613): `sha256sum -c` and its kin after a pipe from `echo`
-   of a checklist whose every file is under `$RUNNER_TEMP`, `$HOME` or `/tmp` (`proven::checklist`,
+   of a checklist whose every file is under `$RUNNER_TEMP` or `/tmp` (`proven::checklist`,
    `Parser::piped_checklist`; the check reads those files, so one in the project would go unhashed),
-   `command -v`/`-V` (read as `type`), and `$RUNNER_TEMP` or `$HOME` at the start of a glob-free argument to a literal
+   `command -v`/`-V` (read as `type`), and `$RUNNER_TEMP` at the start of a glob-free argument to a literal
    project script (`known_place`, left out of the built-path, directory-option and unseen-value checks).
    `docker run -v "$PWD/…"` stays refused: the container may run project scripts. It refuses a
    carriage return, whitespace other than spaces, tabs and newlines and `$[` before it reads anything (`strict/lex.rs`),

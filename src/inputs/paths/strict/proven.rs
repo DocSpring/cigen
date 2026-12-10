@@ -21,29 +21,35 @@ const CHECKSUMS: &[&str] = &[
     "shasum",
 ];
 
-/// Variables cigen knows the value of at the start of a path: the runner's temporary directory
-/// and the home directory.
-const KNOWN_PLACES: &[&str] = &["$RUNNER_TEMP/", "${RUNNER_TEMP}/", "$HOME/", "${HOME}/"];
+/// Variables cigen knows the value of at the start of a path outside the project: the runner's
+/// temporary directory. Not `$HOME`: a GitHub-hosted runner checks the project out under it
+/// (`/home/runner/work/<repo>/<repo>`).
+const KNOWN_PLACES: &[&str] = &["$RUNNER_TEMP/", "${RUNNER_TEMP}/"];
 
-/// Where a checksum checklist may name files: the runner's temporary directories and the home
-/// directory, outside the project, where a step downloads a tool to check.
-const CHECKED_PLACES: &[&str] = &[
-    "$RUNNER_TEMP/",
-    "${RUNNER_TEMP}/",
-    "$HOME/",
-    "${HOME}/",
-    "/tmp/",
-];
+/// Where a checksum checklist may name files: the runner's temporary directories, outside the
+/// project, where a step downloads a tool to check. Not `$HOME`, which holds the checkout on a
+/// GitHub-hosted runner.
+const CHECKED_PLACES: &[&str] = &["$RUNNER_TEMP/", "${RUNNER_TEMP}/", "/tmp/"];
 
 /// Whether `name` with `args` checks checksums: it reads the list a pipe gives it, and the files
 /// that list names, and runs none of them. Only after a pipe from [`checklist`].
+/// A file operand other than `-` reads a checklist from that file, not the pipe (#620).
 pub(super) fn checks_sums(name: &str, args: &[Word]) -> bool {
-    CHECKSUMS.contains(&name)
-        && args.iter().any(|word| {
-            let text = word.text.as_str();
-            text == "--check"
-                || (text.starts_with('-') && !text.starts_with("--") && text.contains('c'))
-        })
+    let check = args.iter().any(|word| {
+        let text = word.text.as_str();
+        text == "--check"
+            || (text.starts_with('-') && !text.starts_with("--") && text.contains('c'))
+    });
+    let mut words = args.iter().map(|word| word.text.as_str());
+    let mut stdin_only = true;
+    while let Some(text) = words.next() {
+        if matches!(text, "-a" | "--algorithm") {
+            words.next();
+        } else if text != "-" && !text.starts_with('-') {
+            stdin_only = false;
+        }
+    }
+    CHECKSUMS.contains(&name) && check && stdin_only
 }
 
 /// Whether `name` with `args` is `echo` of a checksum checklist cigen sees whole, each of whose
@@ -113,7 +119,7 @@ fn project_script(word: &Word) -> bool {
 }
 
 /// Whether `words[index]` is a known place cigen proves harmless where it stands: an argument of a
-/// literal project script that starts at `$RUNNER_TEMP` or `$HOME` and holds no glob
+/// literal project script that starts at `$RUNNER_TEMP` and holds no glob
 /// (`tools/collect "$RUNNER_TEMP/out"`).
 pub(super) fn known_place(words: &[Word], index: usize) -> bool {
     let Some(lead) = words.iter().position(|word| !word.assignment) else {

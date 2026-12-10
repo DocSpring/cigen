@@ -19,7 +19,20 @@ fn a_checksum_check_of_downloads_may_read_a_checklist_echo_prints() {
     reads("echo \"abc  $RUNNER_TEMP/tool.tar.gz\" | sha256sum -c");
     reads("echo \"abc  ${RUNNER_TEMP}/tool.tar.gz\" | sha256sum --check --strict");
     reads("echo \"abc  /tmp/tool.tar.gz\" | shasum -a 256 -c");
-    reads("echo \"abc  $HOME/tool.tar.gz\" | sha512sum -c -");
+    reads("echo \"abc  /tmp/tool.tar.gz\" | sha512sum -c -");
+    // A GitHub-hosted runner checks the project out under `$HOME` (#618 review).
+    refuses(
+        "echo \"abc  $HOME/work/r/r/vendor/tool.bin\" | sha256sum -c",
+        "after a pipe",
+    );
+    refuses(
+        "echo \"abc  ${HOME}/tool.tar.gz\" | sha256sum -c",
+        "after a pipe",
+    );
+    refuses(
+        "echo \"abc  /tmp/t\" | sha256sum -c vendor/SHA256SUMS",
+        "after a pipe",
+    );
     // The check reads the files its checklist names: one in the project isn't hashed.
     refuses(
         "echo \"abc  vendor/tool.bin\" | sha256sum -c",
@@ -62,7 +75,9 @@ fn command_may_look_a_program_up() {
 fn a_literal_script_may_take_a_known_place() {
     reads("scripts/collect-skills \"$RUNNER_TEMP/skills\"");
     reads("./tools/check.sh \"${RUNNER_TEMP}/out\" --fast");
-    reads("tools/check.sh \"$HOME/out\"");
+    // `$HOME` holds the checkout on a GitHub-hosted runner (#618 review).
+    refuses("tools/check.sh \"$HOME/out\"", "");
+    refuses("tools/check.sh \"$HOME/work/r/r/vendor/x\"", "");
     refuses("tools/check.sh \"$X/out\"", "built from a variable");
     refuses(
         "tools/check.sh \"$RUNNER_TEMP/$X\"",
