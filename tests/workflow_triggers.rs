@@ -351,3 +351,23 @@ fn a_merge_queue_runs_only_for_the_pull_requests_base_branches() {
         assert_eq!(report.triggered, triggered, "{base}\n{report}");
     }
 }
+
+/// The warning names the check a workflow's `gate_name` gives its gate (#577): that's the check a
+/// project requires.
+#[test]
+fn the_warning_names_the_gate_name() {
+    let messages: Vec<String> = warnings_for(&format!(
+        "provider: github\nworkflows:\n  ci:\n    skip: planner\n    planner:\n      gate_name: \
+         ci-required\n    triggers:\n      pushes: [main]\n{}",
+        job("build")
+    ))
+    .into_iter()
+    .filter(|(code, _)| code == "gate_without_pull_requests")
+    .map(|(_, message)| message)
+    .collect();
+    assert_eq!(messages.len(), 1, "{messages:?}");
+    assert!(
+        messages[0].contains("(`ci-required` on GitHub Actions)"),
+        "{messages:?}"
+    );
+}

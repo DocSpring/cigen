@@ -305,7 +305,7 @@ fn github_on(triggers: &Triggers) -> Mapping {
 /// Actions only a `skip: planner` workflow has a gate; on CircleCI every workflow does, and
 /// `pushes` that take every branch run it on a pull request's branch too. Each provider names the
 /// gate `cigen_gate`, or `cigen_gate_<workflow>` when it has several: GitHub counts the planned
-/// workflows, CircleCI every workflow.
+/// workflows, CircleCI every workflow. On GitHub a workflow's `gate_name` names its check instead.
 pub fn gate_warnings(config: &CigenConfig) -> Vec<String> {
     let has = |provider: &str| config.providers.iter().any(|p| p == provider);
     let planned = config
@@ -334,7 +334,12 @@ pub fn gate_warnings(config: &CigenConfig) -> Vec<String> {
         }
         let mut gates = Vec::new();
         if has("github") && workflow.skip_mode() == SkipMode::Planner {
-            gates.push(format!("{} on GitHub Actions", gate(name, planned > 1)));
+            // The check is reported under the workflow's `gate_name` when it has one (#577).
+            let shown = config.planner_gate_name(name).map_or_else(
+                || gate(name, planned > 1),
+                |gate_name| format!("`{gate_name}`"),
+            );
+            gates.push(format!("{shown} on GitHub Actions"));
         }
         if has("circleci") && !every_branch(triggers.pushes.as_deref()) {
             gates.push(format!(

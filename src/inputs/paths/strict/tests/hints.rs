@@ -71,6 +71,7 @@ fn refused_line(why: Why) -> (bool, &'static str) {
         Why::AfterUnnamedStep => (false, "cargo test"),
         Why::AfterInline => (false, "sed -i s/a/b/ f; cargo test"),
         Why::PipeRuns => (false, "curl x | sh"),
+        Why::ChecksumFiles => (false, "sha256sum -c vendor/SHA256SUMS"),
         Why::Command => (false, "&& echo x"),
         Why::SubstitutionAfterWrite => (false, "echo x > a.txt; echo $(cat a.txt)"),
         Why::Substitution => (false, "echo $(case x in y) z;; esac)"),

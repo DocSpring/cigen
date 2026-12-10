@@ -156,6 +156,10 @@ impl Why {
                  environment write into a step cigen reads, as in `echo \"MODE=ci\" >> \"$GITHUB_ENV\"`."
             }
             Why::PipeRuns => PIPE,
+            Why::ChecksumFiles => {
+                "Write the sums into the step for files it downloads, and pipe them in, as in \
+                 `echo \"9f86d081  $RUNNER_TEMP/tool.tgz\" | sha256sum -c`; or vouch for the step."
+            }
             Why::PipeBoth => "Write `2>&1 |`, as in `make 2>&1 | tee build.log`.",
             Why::TeeUnseen => "Name the file `tee` writes, as in `make 2>&1 | tee build.log`.",
             Why::Builtin | Why::CommandBuiltin => {

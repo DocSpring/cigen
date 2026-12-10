@@ -133,7 +133,10 @@ What the code does today, checked against the code in December 2026. Where cigen
   everything), with its own `if:` ANDed on, checks its hash with `--expect` and outputs it, and ends with a
   `cigen_passed` step (`if: success()`); an unplanned job that needs a planned one, directly or not, gets the same
   condition without the plan (GitHub's implicit `success()` covers every ancestor, so a failed planner would skip it);
-  and `cigen_gate` (on the planner's runner, `if: always()`, needing every job and `cigen_plan`) runs
+  and `cigen_gate` (on the planner's runner, `if: always()`, needing every job and `cigen_plan`; its job `name:` is the
+  workflow's `planner: { gate_name }` when set, checked in `src/config/gate_name/` against every check name a job of any workflow is generated with, case ignored,
+  `collisions.rs` from `orchestrator::after_checks::check`, with `cigen_` reserved, so a project's existing required
+  check can name it; a workflow's `planner:` resolves key by key over the top level's) runs
   `cigen gate-check` (`src/commands/gate_check.rs`), which fails on any job that failed or was cancelled
   (a cancel turns jobs that hadn't started into `cancelled`, as observed on GitHub) or skipped against its skip rule
   (`src/gate.rs`, each job's own rule decided at generate time: `if` when its own `if` may be false with every need
@@ -2101,9 +2104,17 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
    `cd`, `pushd` and `popd`, and
    `echo NAME=value` into `$GITHUB_ENV` or `$BASH_ENV` when NAME can't change how a later script starts or moves and the
    value expands only runner directories (`strict/env_files.rs`). Loops, `case`, `{ }` groups, functions and `&` are
-   read in full and accepted only when nothing inside moves or sets an option (`strict/compound.rs`). It refuses a
+   read in full and accepted only when nothing inside moves or sets an option (`strict/compound.rs`). Three common forms
+   are proven harmless where they stand (`strict/proven.rs`, #613): `sha256sum -c` and its kin after a pipe from `echo`
+   of a checklist whose every file is under `$RUNNER_TEMP` or `/tmp` (`proven::checklist`,
+   `Parser::piped_checklist`; the check reads those files, so one in the project would go unhashed),
+   `command -v`/`-V` (read as `type`), and `$RUNNER_TEMP` at the start of a glob-free argument to a literal
+   project script (`known_place`, left out of the built-path, directory-option and unseen-value checks).
+   `docker run -v "$PWD/…"` stays refused: the container may run project scripts. It refuses a
    carriage return, whitespace other than spaces, tabs and newlines and `$[` before it reads anything (`strict/lex.rs`),
    any here-doc (`strict/lex/redirect.rs`: where its body ends is something bash and a reader can disagree on),
+   a checksum check of a checklist cigen can't follow (`strict/checksums.rs`, #620: `sha256sum -c FILE`, `-c < FILE`,
+   `{ sha256sum -c; } < FILE`, through a wrapper or not; the check reads the files the list names, unhashed),
    a value cigen can't see where it may name a script (`strict/expansions.rs`: a variable, command substitution,
    template or glob other than the workspace root, or a `$` or backtick in quoted text another program may expand, such
    as `bash -c 'sh $0' x`, anywhere but an assignment, an output target or the arguments of a command that runs nothing:

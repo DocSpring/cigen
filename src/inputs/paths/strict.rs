@@ -9,6 +9,7 @@ mod background;
 mod built;
 mod carried;
 mod checks;
+mod checksums;
 mod compound;
 mod env_files;
 mod expansions;
@@ -22,8 +23,10 @@ mod lex;
 mod nested;
 mod path_var;
 mod patterns;
+mod piped;
 mod programs;
 mod project_text;
+mod proven;
 mod refusals;
 mod restored;
 mod subshell;
@@ -169,6 +172,8 @@ fn read(
         seen_output: None,
         piped_seen: false,
         after_bar: false,
+        checklist: None,
+        piped_checklist: false,
     };
     parser.list()?;
     if parser.index < parser.tokens.len() {
@@ -249,6 +254,11 @@ struct Parser<'a> {
     piped_seen: bool,
     /// The command being read comes after a `|`, so its standard input is a pipe.
     after_bar: bool,
+    /// The token after the last plain command when it printed a checklist of files outside the
+    /// project (`proven::checklist`), as `printed`.
+    checklist: Option<usize>,
+    /// The pipe hands the command being read such a checklist.
+    piped_checklist: bool,
 }
 
 impl Parser<'_> {

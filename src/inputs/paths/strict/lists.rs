@@ -115,6 +115,7 @@ impl Parser<'_> {
                 .map(|(_, text)| text);
             self.piped_seen = self.seen_output.take() == Some(bar);
             self.after_bar = true;
+            self.piped_checklist = self.checklist.take() == Some(bar);
             self.index += 1;
             self.skip_newlines();
             let at = self.at();
@@ -124,6 +125,7 @@ impl Parser<'_> {
             self.piped = None;
             self.piped_seen = false;
             self.after_bar = false;
+            self.piped_checklist = false;
             read?;
             if self.moves.len() != before + 1 || self.moves.pop() != Some(Move::Command) {
                 return Err((Why::PipeBesideMove, at));

@@ -188,6 +188,7 @@ impl Parser<'_> {
         let piped = !redirects.iter().any(|r| r.writes);
         let seen = printed.is_some() || self.reads_project_text(program, given, redirects);
         self.seen_output = (piped && seen).then_some(self.index);
+        self.checklist = (piped && super::proven::checklist(program, given)).then_some(self.index);
         self.printed = printed.filter(|_| piped).map(|text| (self.index, text));
         self.record_shell_text(name, rest, at)
     }

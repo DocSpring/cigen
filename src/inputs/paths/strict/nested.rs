@@ -70,6 +70,8 @@ impl Parser<'_> {
             seen_output: None,
             piped_seen: false,
             after_bar: false,
+            checklist: None,
+            piped_checklist: false,
         };
         let read = nested.list().and_then(|()| {
             if nested.index < nested.tokens.len() {
