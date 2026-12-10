@@ -17,15 +17,48 @@ pub use collisions::collisions;
 /// `cigen_skipped_<job>`), which no gate name may take.
 const RESERVED: &str = "cigen_";
 
-/// A name as a required check is matched: trimmed, case ignored.
+/// A name as a required check is matched: trimmed, case ignored, a no-break space read as a space.
 pub(super) fn folded(name: &str) -> String {
-    name.trim().to_lowercase()
+    name.trim()
+        .chars()
+        .map(|c| if no_break_space(c) { ' ' } else { c })
+        .collect::<String>()
+        .to_lowercase()
 }
 
-/// A character a check's name shows as nothing: a control character, or a zero-width or
-/// byte-order mark that would make two names that look the same differ.
+/// A space that looks like any other but compares differently.
+fn no_break_space(c: char) -> bool {
+    matches!(c, '\u{00A0}' | '\u{2007}' | '\u{202F}')
+}
+
+/// A character a check's name doesn't show as itself, so two names that look the same could
+/// differ, or one could look like another: a control character, a no-break space, Unicode's
+/// default-ignorable code points (zero-width characters, joiners, the bidirectional controls a
+/// name can be spoofed with, variation selectors, tags), the line and paragraph separators, and
+/// the interlinear annotation marks.
 fn invisible(c: char) -> bool {
-    c.is_control() || matches!(c, '\u{200B}'..='\u{200D}' | '\u{2060}' | '\u{FEFF}')
+    c.is_control()
+        || no_break_space(c)
+        || matches!(
+            c,
+            '\u{00AD}'
+                | '\u{034F}'
+                | '\u{061C}'
+                | '\u{115F}'..='\u{1160}'
+                | '\u{17B4}'..='\u{17B5}'
+                | '\u{180B}'..='\u{180F}'
+                | '\u{200B}'..='\u{200F}'
+                | '\u{2028}'..='\u{202E}'
+                | '\u{2060}'..='\u{206F}'
+                | '\u{3164}'
+                | '\u{FE00}'..='\u{FE0F}'
+                | '\u{FEFF}'
+                | '\u{FFA0}'
+                | '\u{FFF0}'..='\u{FFFB}'
+                | '\u{1BCA0}'..='\u{1BCA3}'
+                | '\u{1D173}'..='\u{1D17A}'
+                | '\u{E0000}'..='\u{E0FFF}'
+        )
 }
 
 /// Each workflow's `gate_name`, with the path it's set at.
@@ -56,9 +89,9 @@ pub fn check(config: &CigenConfig) -> Vec<ConfigError> {
         } else if gate_name.trim() != gate_name || gate_name.chars().any(invisible) {
             Some((
                 format!(
-                    "workflow `{name}`'s `gate_name` {gate_name:?} has spaces at an end, a control character or an invisible one, which GitHub doesn't show in a check's name"
+                    "workflow `{name}`'s `gate_name` {gate_name:?} has spaces at an end or invisible characters (control characters, zero-width and bidirectional ones, no-break spaces), which a check's name doesn't show as themselves"
                 ),
-                "Write the name as it appears in the required checks, without spaces at either end or line breaks.",
+                "Write the name as it appears in the required checks, in plain characters, without spaces at either end.",
             ))
         } else if gate_name.contains("${{") {
             Some((
