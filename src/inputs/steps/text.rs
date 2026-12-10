@@ -223,6 +223,7 @@ impl Walk<'_> {
             if script {
                 self.docker_builds(&tokens, &dirs);
                 self.docker_mounts(&tokens, &dirs);
+                self.docker_composes(&tokens, &dirs);
             }
             return;
         };
@@ -253,6 +254,7 @@ impl Walk<'_> {
         if script {
             self.docker_builds(&tokens, &dirs);
             self.docker_mounts(&tokens, &dirs);
+            self.docker_composes(&tokens, &dirs);
         }
         // A glob `compgen -G` matches: whether a tracked file matches it decides the step.
         for glob in listed.borrow().iter() {

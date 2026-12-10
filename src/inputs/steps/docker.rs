@@ -15,8 +15,10 @@ use serde_json::{Map, Value};
 use std::collections::BTreeSet;
 use std::path::Path;
 
+mod compose;
 mod mounts;
 mod parse;
+mod routes;
 mod substitutions;
 pub(super) use parse::{Build, builds};
 
@@ -41,6 +43,7 @@ impl Walk<'_> {
     /// doesn't run in a step's `working-directory`). With no `context` it builds the commit's
     /// whole tree (its Git context), as `.` does.
     pub(super) fn docker_action(&mut self, step: &Map<String, Value>) {
+        self.docker_uses(step);
         let Some(Value::String(uses)) = step.get("uses") else {
             return;
         };

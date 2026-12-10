@@ -527,7 +527,15 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
   checkout (`/`, a home folder, a `work` or `_work` folder, a Windows drive, and on CircleCI a folder holding the
   working directory or any other home or absolute folder: `mounts/place.rs`) makes the job unhashable; `$( )` and
   backticks are read with their quotes and backslashes, in `paths/shell.rs` too:
-  `src/inputs/steps/docker/mounts.rs`, #619),
+  `src/inputs/steps/docker/mounts.rs`, #619), the same for a compose command's services (`docker compose run|up|create`,
+  `docker-compose`, `podman compose`: the compose file and its override, which become inputs, and every bind-mount
+  source, build context, Dockerfile, `env_file` and `configs` or `secrets` file they name, from the compose project's
+  folder; an `-f` cigen can't place, `--project-directory`, `COMPOSE_FILE`, `include`, `extends`, a remote context or a
+  variable in a path makes the job unhashable: `steps/docker/compose.rs`, #632), and for the other routes into a
+  container (`steps/docker/routes.rs`, #636): a job's GitHub `container:` and `services:` and the top-level services it
+  names (`volumes`, and `-v`, `--volume` or `--mount` in `options`), a `docker://` action's `args` and `entrypoint`
+  naming `/github/workspace`, `docker cp` of a project path into a container, `nerdctl`, and the command a shell is
+  given with `-c`,
   toolchain pins, lockfiles and `package.json` `packageManager`, every tracked `package.json` (its
   scripts are what `npm run` runs; `src/inputs/packages.rs`), plus each module's resolved parameters, its steps for
   every provider the config names, and the files it contributes. Each rule includes too much rather than too little.
@@ -1935,6 +1943,11 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
 - `tests/docker_run_mounts_escapes.rs`: a `..` from outside the project, a folder holding CircleCI's working
   directory, a Windows drive (`-v "D:\a\r\r:/w"`), a quote, apostrophe or `${ }` around or inside `$( )`, nested
   backticks and a committed link out of the project each make the job run.
+- `tests/compose_mounts.rs`: editing a file a compose service is given (a bind mount, a build context, an `env_file`)
+  makes the job run; named volumes leave it; `-f` from a variable, `include` and `extends` make it unhashable.
+- `tests/container_routes.rs`: a job container's `volumes` and `options: -v`, a service's, a top-level service's, a
+  `docker://` action's `args` naming `/github/workspace`, `docker cp`, `nerdctl` and `sh -c` or `bash -c` each change
+  the job's hash when the file they hand over changes; a copy out, a named volume and a plain `sh -c` leave it.
 - `tests/working_directory_inputs.rs`: editing a script a step runs from its `working-directory` (with `..` too, and
   written from `${{ github.workspace }}` or `$GITHUB_WORKSPACE`), a job's, workflow's or the top-level
   `defaults.run.working-directory`, or after a `cd` (several in a row, on one line or several, with a flag) makes the
@@ -2876,13 +2889,6 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
     project root, and tracked ones under `path` (`node/yarnrc.rs`, `node/corepack_scope.rs`), but not above the
     checkout, nor untracked ones a step writes under `path` before Yarn runs. A hosted runner's fresh checkout has none
     of these; a self-hosted runner's home folder or work folder can (#594).
-64. **Compose mounts and other routes into a container aren't read.** `docker compose run` or `up` (and
-    `docker-compose`) mounts what its compose file
-    names, which cigen doesn't read, so a job whose compose service bind-mounts a project folder or file (an init
-    script, `./init.sql`) can skip when that file changes: a false skip. `docker run` and `create` mounts are read
-    (`steps/docker/mounts.rs`, #619). The same holds for a job's `container:` `volumes` and `options: -v`, a service's
-    `volumes`, a `docker://` action's `args` that name `/github/workspace`, `docker cp`, `nerdctl`, and a `docker run`
-    inside `sh -c` (a false skip on each). Until they're read, declare those files in `inputs`.
 
 ## Next
 

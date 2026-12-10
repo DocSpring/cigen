@@ -12,10 +12,8 @@
 
 use super::super::Walk;
 use super::parse::{GLOBAL_FLAGS, GLOBAL_VALUES, without_redirections};
-use crate::inputs::paths::{ROOT, SEPARATORS, resolve_dir_each};
-use place::{Place, place};
+use crate::inputs::paths::{ROOT, SEPARATORS};
 use std::collections::BTreeSet;
-use std::path::Path;
 
 mod place;
 
@@ -60,10 +58,14 @@ pub(in crate::inputs::steps) fn mounts(tokens: &[String]) -> Vec<Mount> {
 fn mounts_in(words: &[&str]) -> Vec<Mount> {
     for (index, word) in words.iter().enumerate() {
         let program = word.rsplit('/').next().unwrap_or(word);
-        if matches!(program, "docker" | "podman")
-            && let Some(args) = run_args(&words[index + 1..])
-        {
+        if !matches!(program, "docker" | "podman" | "nerdctl") {
+            continue;
+        }
+        if let Some(args) = run_args(&words[index + 1..]) {
             return read_mounts(program, args);
+        }
+        if let Some(copied) = super::routes::copied_in(&words[index + 1..]) {
+            return vec![copied];
         }
     }
     Vec::new()
@@ -226,74 +228,17 @@ impl Walk<'_> {
     ) {
         let tokens = self.with_substitutions(tokens);
         for found in mounts(&tokens) {
-            let source = match found {
+            match found {
                 Mount::Unreadable(why) => {
                     self.unplaced.insert(why);
-                    continue;
                 }
-                Mount::Source(source) => match place(&source, &self.rules) {
-                    Place::Project(path) => path,
-                    Place::Outside => continue,
-                    Place::Unknown(why) => {
-                        self.unplaced.insert(why);
-                        continue;
-                    }
-                },
-            };
-            let paths: BTreeSet<String> = dirs
-                .iter()
-                .flat_map(|dir| resolve_dir_each(dir, &source))
-                .collect();
-            if paths.is_empty() {
-                self.unplaced.insert(format!(
-                    "`{source}`, a container mount that climbs out of the project"
-                ));
-                continue;
-            }
-            let Some(root) = self.root else {
-                continue;
-            };
-            // A committed link the mount goes through leads where Docker mounts from: out of the
-            // project, it may hold the checkout (`up -> ..`); a `..` after one climbs from where
-            // it leads.
-            let made = BTreeSet::new();
-            if dirs
-                .iter()
-                .any(|dir| crate::inputs::paths::pops_a_link(root, dir, &source, &made))
-            {
-                self.unplaced.insert(format!(
-                    "`{source}`, a container mount with a `..` after a symbolic link"
-                ));
-                continue;
-            }
-            if let Some(link) = paths
-                .iter()
-                .find_map(|path| super::super::links_out::link_out_of(root, path))
-            {
-                self.unplaced.insert(format!(
-                    "`{source}`, a container mount through `{link}`, a symbolic link out of the project"
-                ));
-                continue;
-            }
-            // A folder or file the commit doesn't have was made by an earlier step, from what
-            // the job's inputs hold; one it has counts whole.
-            for path in paths {
-                match crate::tree::files_under(root, Path::new(&path)) {
-                    Ok(files) => {
-                        for file in files {
-                            let file = crate::pathspec::slash(&file);
-                            let counted = self.submodule_holding(&file).unwrap_or(file);
-                            self.files.insert(counted);
-                        }
-                    }
-                    Err(error) => {
-                        self.unplaced.insert(format!("`{path}`: {error}"));
-                    }
-                }
+                Mount::Source(source) => self.mount_source(&source, dirs),
             }
         }
     }
 }
+
+mod source;
 
 #[cfg(test)]
 mod tests;

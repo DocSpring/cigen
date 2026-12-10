@@ -162,6 +162,7 @@ impl<'a> Walk<'a> {
                 .unwrap_or("~/project");
             self.rules = Rules::new(Some(working_directory));
         }
+        self.job_containers(config, job);
         self.matrix = matrix::values(job.github.as_ref());
         self.resolved_env = (crate::modules::resolved_env(config, job).into_iter())
             .map(|(name, value)| (name.to_string(), value.trim().to_string()))

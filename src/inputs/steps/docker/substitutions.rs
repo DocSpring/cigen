@@ -12,17 +12,43 @@ impl Walk<'_> {
     pub(in crate::inputs::steps) fn with_substitutions(&self, tokens: &[String]) -> Vec<String> {
         let mut all = tokens.to_vec();
         let mut pending: Vec<String> = tokens.iter().flat_map(|token| inner(token)).collect();
+        pending.extend(shell_commands(tokens));
         while let Some(text) = pending.pop() {
             let words: Vec<String> = shell_tokens(&text, false)
                 .iter()
                 .map(|word| self.rules.rooted(word))
                 .collect();
             pending.extend(words.iter().flat_map(|word| inner(word)));
+            pending.extend(shell_commands(&words));
             all.push(";".to_string());
             all.extend(words);
         }
         all
     }
+}
+
+/// The command text a shell is given with `-c` (`sh -c "docker run …"`, `bash -ec '…'`), which it
+/// runs as surely as the script's own.
+fn shell_commands(tokens: &[String]) -> Vec<String> {
+    let mut found = Vec::new();
+    for (index, token) in tokens.iter().enumerate() {
+        let program = token.rsplit('/').next().unwrap_or(token);
+        if !matches!(program, "sh" | "bash" | "dash" | "zsh" | "ksh" | "ash") {
+            continue;
+        }
+        let mut at = index + 1;
+        while let Some(flag) = tokens.get(at).filter(|flag| flag.starts_with('-')) {
+            at += 1;
+            // `-c`, or a cluster with `c` in it (`-ec`, `-lc`): the next word is the command.
+            if !flag.starts_with("--") && flag.contains('c') {
+                if let Some(command) = tokens.get(at) {
+                    found.push(command.clone());
+                }
+                break;
+            }
+        }
+    }
+    found
 }
 
 /// The text of each command substitution `word` holds at its top level: `$( … )` and

@@ -378,10 +378,14 @@ On top of the job's `inputs`, a job's hash covers:
   and any other home or absolute folder), and for
   spellings the strict reader refuses before the mount is read: `$PWD`, `$(pwd)`, `--mount` and `-w`.
 
-  Other routes into a container aren't read yet, so a job can skip when a file they hand the container changes:
-  `docker compose` (its compose file names the mounts), a job's `container:` `volumes` and `options: -v`, a service's
-  `volumes`, a `docker://` action's `args` naming `/github/workspace`, `docker cp`, `nerdctl`, and a `docker run`
-  inside `sh -c`. Declare the files they use in `inputs`.
+  The other routes into a container are read the same way: a compose command's services (`docker compose run`, `up` or
+  `create`, `docker-compose`, `podman compose`), whose compose file and override file become inputs with every
+  bind-mount source, build context, Dockerfile, `env_file` and `configs` or `secrets` file they name, from the compose
+  file's folder; a job's GitHub `container:` and `services:`, and the top-level services it names (`volumes`, and `-v`,
+  `--volume` or `--mount` in `options`); a `docker://` action's `args` and `entrypoint` naming `/github/workspace`;
+  `docker cp` of a project path into a container; `nerdctl`; and the command a shell is given with `sh -c` or
+  `bash -c`. The job always runs for a compose file cigen can't find or place (`-f` from a variable,
+  `--project-directory`, `COMPOSE_FILE`), `include`, `extends`, a remote build context, and a variable in a path.
 
 - **Actions from the repository.** A local action, `uses: ./path` (from the workspace) or `uses: $/path` (the workflow's
   own repository at the running commit), both resolved from the repository's root, brings every file in its directory,
