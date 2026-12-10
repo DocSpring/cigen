@@ -1,30 +1,48 @@
-//! What a compose command takes from its environment. `COMPOSE_FILE` names the compose files when
-//! no `-f` does: cigen reads a literal value from the step's or the job's `env:` (the step's
-//! first; an earlier step's `$GITHUB_ENV` write would win over the job's). Set anywhere else (such
-//! a write, an env file, a value with a variable, or an environment cigen can't see), it's a file
-//! cigen can't know, so the job always runs. The env files compose reads (`.env` from where it runs and from the project folder, and
-//! each `--env-file`) fill the compose file's `${X}`, so each one there is an input; one that sets
-//! `COMPOSE_FILE` itself makes the job always run.
+//! What a compose command takes from its environment. `COMPOSE_FILE` names the compose files
+//! when no `-f` does, `COMPOSE_ENV_FILES` the env files when no `--env-file` does, and
+//! `COMPOSE_PATH_SEPARATOR` what splits `COMPOSE_FILE`. cigen reads a literal value from the
+//! step's `env:` (or a CircleCI step's `environment:`) or from the job's environment, every
+//! source each provider merges into it (`steps/job_env.rs`); the step's first, and an earlier
+//! step's `$GITHUB_ENV` write would win over the job's. Set anywhere else (such a write, an env
+//! file, a value with a variable, providers that disagree, or an environment cigen can't see),
+//! it's a value cigen can't know, so the job always runs. The env files compose reads (`.env`
+//! from where it runs and from the project folder, and each `--env-file` or `COMPOSE_ENV_FILES`
+//! file) fill the compose file's `${X}`, so each one there is an input; one that sets a variable
+//! above makes the job always run.
 
 use super::super::super::Walk;
+use super::super::super::job_env::Layer;
 use crate::inputs::paths::resolve_each;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 /// The variable that names the compose files.
-const VARIABLE: &str = "COMPOSE_FILE";
+const FILE: &str = "COMPOSE_FILE";
+/// The variable that names the env files.
+const ENV_FILES: &str = "COMPOSE_ENV_FILES";
+/// The variable that splits `COMPOSE_FILE`.
+const SEPARATOR: &str = "COMPOSE_PATH_SEPARATOR";
+/// Every variable compose reads that cigen follows.
+const VARIABLES: [&str; 3] = [FILE, ENV_FILES, SEPARATOR];
 
-/// Where `COMPOSE_FILE` comes from for the step being read.
+/// Where one variable comes from for the step being read.
 #[derive(Debug, Clone, Default)]
-pub(in crate::inputs::steps) struct ComposeEnv {
-    /// The job's `env:` (the most specific block that sets it): its value, or None when cigen
-    /// can't read it.
+struct Variable {
+    /// The job's environment: its value, or None when cigen can't read it.
     job: Option<Option<String>>,
     /// The step's own `env:`, the same way.
     step: Option<Option<String>>,
-    /// Whether any step's text (the job's own or a command's) names `COMPOSE_FILE`, as a write to
+    /// Whether any step's text (the job's own or a command's) names it, as a write to
     /// `$GITHUB_ENV` would.
     written: bool,
 }
+
+/// Where each compose variable comes from for the step being read.
+#[derive(Debug, Clone, Default)]
+pub(in crate::inputs::steps) struct ComposeEnv(BTreeMap<&'static str, Variable>);
+
+/// The step's own values, to restore after it.
+pub(in crate::inputs::steps) type StepValues = Vec<(&'static str, Option<Option<String>>)>;
 
 /// `value` when cigen can read it as written: no variable, expression or substitution.
 fn literal(value: Option<&str>) -> Option<String> {
@@ -33,98 +51,132 @@ fn literal(value: Option<&str>) -> Option<String> {
         .map(str::to_string)
 }
 
-/// Whether `value` names `COMPOSE_FILE` anywhere but as a key of an `env:` mapping.
-fn names_variable(value: &serde_json::Value) -> bool {
+/// Whether a mapping key holds a step's environment.
+fn is_env(key: &str) -> bool {
+    key == "env" || key == "environment"
+}
+
+/// Whether `value` names `variable` anywhere but as a key of an `env:` mapping.
+fn names_variable(value: &serde_json::Value, variable: &str) -> bool {
     match value {
-        serde_json::Value::String(text) => text.contains(VARIABLE),
-        serde_json::Value::Array(items) => items.iter().any(names_variable),
-        serde_json::Value::Object(map) => map.iter().any(|(key, item)| match key.as_str() {
-            "env" => item
-                .as_object()
-                .is_some_and(|env| env.values().any(names_variable)),
-            _ => names_variable(item),
+        serde_json::Value::String(text) => text.contains(variable),
+        serde_json::Value::Array(items) => items.iter().any(|item| names_variable(item, variable)),
+        serde_json::Value::Object(map) => map.iter().any(|(key, item)| match item.as_object() {
+            Some(env) if is_env(key) => env.values().any(|item| names_variable(item, variable)),
+            _ => names_variable(item, variable),
         }),
         _ => false,
     }
 }
 
+/// The value the job's environment gives `variable`: each provider's most specific source that
+/// sets it. Providers that disagree give a value cigen can't know.
+fn job_value(providers: &[Vec<Layer>], variable: &str) -> Option<Option<String>> {
+    let values: BTreeSet<Option<Option<String>>> = (providers.iter())
+        .map(|layers| {
+            (layers.iter()).find_map(|layer| Some(literal(layer.get(variable)?.as_deref())))
+        })
+        .collect();
+    match values.len() {
+        1 => values.into_iter().next().flatten(),
+        _ => Some(None),
+    }
+}
+
+/// `value` split on `separator`, empty pieces dropped.
+fn split(value: &str, separator: &str) -> Vec<String> {
+    (value.split(separator))
+        .filter(|piece| !piece.is_empty())
+        .map(str::to_string)
+        .collect()
+}
+
 impl Walk<'_> {
-    /// Reads where `COMPOSE_FILE` may come from in `job`: its `env:` and its GitHub blocks'
-    /// (`blocks`, most specific first), and every step in `calls`.
+    /// Reads where each compose variable may come from in a job: its environment for each
+    /// provider (`providers`) and every step in `calls`.
     pub(in crate::inputs::steps) fn compose_env(
         &mut self,
-        env: &std::collections::BTreeMap<String, String>,
-        blocks: &[Option<&serde_yaml::Mapping>],
+        providers: &[Vec<Layer>],
         calls: &[serde_json::Value],
     ) {
-        let from_blocks = blocks.iter().flatten().find_map(|block| {
-            let value = block.get("env")?.get(VARIABLE)?;
-            Some(literal(value.as_str()))
-        });
-        self.compose = ComposeEnv {
-            job: env
-                .get(VARIABLE)
-                .map(|value| literal(Some(value)))
-                .or(from_blocks),
-            step: None,
-            written: calls.iter().any(names_variable),
-        };
+        self.compose = ComposeEnv(
+            (VARIABLES.iter())
+                .map(|variable| {
+                    let found = Variable {
+                        job: job_value(providers, variable),
+                        step: None,
+                        written: calls.iter().any(|call| names_variable(call, variable)),
+                    };
+                    (*variable, found)
+                })
+                .collect(),
+        );
     }
 
-    /// Sets the step's own `COMPOSE_FILE` from its `env:`, if it has one (a mapping without
-    /// `env:` inside a step leaves the step's), and returns what was there before.
+    /// Sets the step's own values from its `env:` (or `environment:`), if it has one (a mapping
+    /// without one inside a step leaves the step's), and returns what was there before.
     pub(in crate::inputs::steps) fn compose_step_env(
         &mut self,
-        env: Option<&serde_json::Map<String, serde_json::Value>>,
-    ) -> Option<Option<String>> {
-        let before = self.compose.step.clone();
-        if let Some(env) = env {
-            self.compose.step = env.get(VARIABLE).map(|value| literal(value.as_str()));
+        map: &serde_json::Map<String, serde_json::Value>,
+    ) -> StepValues {
+        let env = (map.iter()).find_map(|(key, value)| value.as_object().filter(|_| is_env(key)));
+        let mut before = Vec::new();
+        for (variable, found) in &mut self.compose.0 {
+            before.push((*variable, found.step.clone()));
+            if let Some(env) = env {
+                found.step = env.get(*variable).map(|value| literal(value.as_str()));
+            }
         }
         before
     }
 
-    /// Restores the step's `COMPOSE_FILE` to `before`.
-    pub(in crate::inputs::steps) fn compose_step_restore(
-        &mut self,
-        before: Option<Option<String>>,
-    ) {
-        self.compose.step = before;
+    /// Restores the step's own values to `before`.
+    pub(in crate::inputs::steps) fn compose_step_restore(&mut self, before: StepValues) {
+        for (variable, step) in before {
+            if let Some(found) = self.compose.0.get_mut(variable) {
+                found.step = step;
+            }
+        }
+    }
+
+    /// The value `variable` has for the step (None when it's unset), or why cigen can't tell.
+    fn compose_variable(&self, variable: &str) -> Result<Option<String>, String> {
+        let found = self.compose.0.get(variable).cloned().unwrap_or_default();
+        // The step's `env:` wins over a `$GITHUB_ENV` write, which wins over the job's.
+        let unseen = found.written || self.outside_written.borrow().unknown_env;
+        let set = match (found.step, unseen) {
+            (Some(step), _) => Some(step),
+            (None, true) => Some(None),
+            (None, false) => found.job,
+        };
+        match set {
+            Some(Some(value)) => Ok(Some(value)),
+            Some(None) => Err(format!(
+                "`{variable}`, which compose reads, set where cigen can't read its value"
+            )),
+            None => Ok(None),
+        }
     }
 
     /// The compose files `COMPOSE_FILE` names for the step (none when it's unset), or why cigen
     /// can't tell.
     pub(super) fn compose_file_env(&self) -> Result<Vec<String>, String> {
-        let unknown = || {
-            format!(
-                "`{VARIABLE}`, which names the compose files, set where cigen can't read its value"
-            )
+        let Some(value) = self.compose_variable(FILE)? else {
+            return Ok(Vec::new());
         };
-        // The step's `env:` wins over a `$GITHUB_ENV` write, which wins over the job's.
-        let unseen = self.compose.written || self.outside_written.borrow().unknown_env;
-        let set = match (&self.compose.step, unseen) {
-            (Some(step), _) => Some(step.clone()),
-            (None, true) => Some(None),
-            (None, false) => self.compose.job.clone(),
+        // Compose splits it on `COMPOSE_PATH_SEPARATOR`, else `:` (`;` on Windows, where a drive
+        // holds a `:`).
+        let separator = match self.compose_variable(SEPARATOR)? {
+            Some(separator) => separator,
+            None if value.contains(';') => ";".to_string(),
+            None => ":".to_string(),
         };
-        match set {
-            Some(Some(value)) => {
-                // Compose splits it on `:` (`;` on Windows, where a drive holds a `:`).
-                let separator = if value.contains(';') { ';' } else { ':' };
-                Ok(value
-                    .split(separator)
-                    .filter(|file| !file.is_empty())
-                    .map(str::to_string)
-                    .collect())
-            }
-            Some(None) => Err(unknown()),
-            None => Ok(Vec::new()),
-        }
+        Ok(split(&value, &separator))
     }
 
     /// The env files compose reads for a command run from `dir` with its project in `project`:
-    /// `.env` in each, and each of `named` (`--env-file`) from `dir`. Each one there is an input,
-    /// and one that sets `COMPOSE_FILE` makes the job always run.
+    /// `.env` in each, and each of `named` (`--env-file`, else `COMPOSE_ENV_FILES`) from `dir`. Each
+    /// one there is an input, and one that sets a compose variable makes the job always run.
     pub(super) fn compose_env_files(
         &mut self,
         root: &Path,
@@ -132,6 +184,19 @@ impl Walk<'_> {
         project: &str,
         named: &[String],
     ) {
+        // Without `--env-file`, compose reads `COMPOSE_ENV_FILES`, split on commas.
+        let from_env;
+        let named = match (named.is_empty(), self.compose_variable(ENV_FILES)) {
+            (true, Ok(Some(value))) => {
+                from_env = split(&value, ",");
+                &from_env[..]
+            }
+            (true, Err(why)) => {
+                self.unplaced.insert(why);
+                named
+            }
+            _ => named,
+        };
         let mut files: Vec<String> = [dir, project]
             .iter()
             .flat_map(|folder| resolve_each(folder, ".env"))
@@ -141,14 +206,14 @@ impl Walk<'_> {
         for file in files {
             match crate::tree::read_to_string(root, Path::new(&file)) {
                 Ok(Some(text)) => {
-                    if text.contains(VARIABLE) {
+                    if let Some(variable) = VARIABLES.iter().find(|name| text.contains(*name)) {
                         self.unplaced.insert(format!(
-                            "`{file}`, an env file that sets `{VARIABLE}`, which names the compose files"
+                            "`{file}`, an env file that sets `{variable}`, which compose reads"
                         ));
                     }
                     // Placed as a mount's source is, from the root: a link out of the project
                     // can't be hashed.
-                    self.mount_source(&file, &std::collections::BTreeSet::from([String::new()]));
+                    self.mount_source(&file, &BTreeSet::from([String::new()]));
                 }
                 Ok(None) => {
                     // A named env file that isn't there fails compose; `.env` is optional.

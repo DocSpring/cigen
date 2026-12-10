@@ -31,6 +31,7 @@ fn each_way_to_start_services_is_found() {
         "podman-compose up",
         "sudo docker compose -p ci --profile test up --wait",
         "docker --context ci compose up",
+        "docker -H=unix:///d.sock compose -p=ci up",
         "nerdctl compose up",
         "nerdctl --namespace k8s.io compose up",
         "docker compose watch",
@@ -173,4 +174,22 @@ fn a_local_bind_volume_is_a_source() {
     let variable =
         "volumes:\n  src:\n    driver_opts: { type: none, o: bind, device: '${PWD}/ci' }\n";
     assert!(sources(variable).is_err());
+    // `type: none` binds whatever `o` says, and `rbind` binds whatever `type` says.
+    for options in [
+        "{ type: none, o: rbind, device: ./ci }",
+        "{ type: none, o: 'ro,rbind', device: ./ci }",
+        "{ type: none, device: ./ci }",
+        "{ o: rbind, device: ./ci }",
+    ] {
+        let yaml = format!("volumes:\n  src:\n    driver_opts: {options}\n");
+        assert_eq!(sources(&yaml).unwrap(), ["./ci"], "{options}");
+    }
+    // Another driver reads its own options; an NFS mount holds nothing of the commit's.
+    for volume in [
+        "driver: other\n    driver_opts: { type: none, o: bind, device: ./ci }",
+        "driver_opts: { type: nfs, o: 'addr=10.0.0.1', device: ':/export' }",
+    ] {
+        let yaml = format!("volumes:\n  src:\n    {volume}\n");
+        assert!(sources(&yaml).unwrap().is_empty(), "{volume}");
+    }
 }

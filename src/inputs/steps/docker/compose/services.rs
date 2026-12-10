@@ -173,11 +173,16 @@ fn local_binds(volumes: Option<&Value>, found: &mut Vec<String>) -> Result<(), W
         let Some(options) = volume.get("driver_opts") else {
             continue;
         };
-        let bind = options
-            .get("o")
-            .and_then(Value::as_str)
-            .is_some_and(|o| o.split(',').any(|option| option.trim() == "bind"));
-        if !bind {
+        // The local driver mounts `device` with `type` and `o`: `type: none` binds it, whatever
+        // `o` says (`bind`, `rbind`, `ro,rbind`). Another driver reads its options itself.
+        let local =
+            (volume.get("driver").and_then(Value::as_str)).is_none_or(|driver| driver == "local");
+        let none = options.get("type").and_then(Value::as_str) == Some("none");
+        let bind = (options.get("o").and_then(Value::as_str)).is_some_and(|o| {
+            o.split(',')
+                .any(|option| matches!(option.trim(), "bind" | "rbind"))
+        });
+        if !local || !(none || bind) {
             continue;
         }
         match options.get("device").and_then(Value::as_str) {

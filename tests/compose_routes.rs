@@ -11,6 +11,11 @@ use support::container_mounts::{Outcome, hash, write};
 /// What editing `edited` does to the hash of job `test`, whose lines below `test:` (indented
 /// eight spaces) are `body`, among `files`.
 fn outcome(body: &str, files: &[(&str, &str)], edited: &str) -> Outcome {
+    outcome_for("github", body, files, edited)
+}
+
+/// [`outcome`] for `provider` (GitHub with its planner, or CircleCI).
+fn outcome_for(provider: &str, body: &str, files: &[(&str, &str)], edited: &str) -> Outcome {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
     let git = |args: &[&str]| {
@@ -18,8 +23,13 @@ fn outcome(body: &str, files: &[(&str, &str)], edited: &str) -> Outcome {
         assert!(status.success(), "git {args:?}");
     };
     git(&["init", "-q"]);
+    let skip = if provider == "github" {
+        "    skip: planner\n"
+    } else {
+        ""
+    };
     let config = format!(
-        "provider: github\nworkflows:\n  ci:\n    skip: planner\n    jobs:\n      test:\n        \
+        "provider: {provider}\nworkflows:\n  ci:\n{skip}    jobs:\n      test:\n        \
          image: rust:latest\n        inputs: ['src/**']\n{body}"
     );
     write(root, "cigen.yml", &config);
@@ -149,6 +159,13 @@ fn env_files_are_inputs() {
 
 #[test]
 fn a_local_bind_volume_is_a_mount() {
+    let rbind = service("    volumes: [src:/w]\n")
+        + "volumes:\n  src:\n    driver_opts: { type: none, o: 'ro,rbind', device: ./ci }\n";
+    changed(
+        &steps(&["docker compose up"]),
+        &[("compose.yaml", rbind.as_str())],
+        "ci/test.sh",
+    );
     let compose = service("    volumes: [src:/w]\n")
         + "volumes:\n  src:\n    driver: local\n    driver_opts: { type: none, o: bind, device: ./ci }\n";
     changed(
@@ -217,4 +234,79 @@ fn a_project_in_a_subfolder_is_read() {
     let working =
         "        steps:\n          - run: docker compose up\n            working-directory: app\n";
     changed(working, &files, "app/ci/test.sh");
+}
+
+#[test]
+fn compose_env_files_from_env_are_inputs() {
+    let compose = service("    environment:\n      X: ${X}\n");
+    let files = [
+        ("compose.yaml", compose.as_str()),
+        ("ci/a.env", "X=1\n"),
+        ("ci/b.env", "X=2\n"),
+    ];
+    let job_env = format!(
+        "        env:\n          COMPOSE_ENV_FILES: ci/a.env,ci/b.env\n{}",
+        steps(&["docker compose up"])
+    );
+    for edited in ["ci/a.env", "ci/b.env"] {
+        changed(&job_env, &files, edited);
+    }
+    let unseen = steps(&[
+        "echo COMPOSE_ENV_FILES=ci/a.env >> \"$GITHUB_ENV\"",
+        "docker compose up",
+    ]);
+    unhashable(&unseen, &files);
+}
+
+#[test]
+fn a_circleci_jobs_environment_is_read() {
+    let plain = service("");
+    let mounting = service(MOUNTS_CI);
+    let files = [
+        ("compose.yaml", plain.as_str()),
+        ("b.yml", mounting.as_str()),
+    ];
+    let body = format!(
+        "        circleci:\n          environment:\n            COMPOSE_FILE: b.yml\n{}",
+        steps(&["docker compose up"])
+    );
+    assert_eq!(
+        outcome_for("circleci", &body, &files, "ci/test.sh"),
+        Outcome::Changed
+    );
+    let variable = format!(
+        "        circleci:\n          environment:\n            COMPOSE_FILE: $F\n{}",
+        steps(&["docker compose up"])
+    );
+    assert_eq!(
+        outcome_for("circleci", &variable, &files, "ci/test.sh"),
+        Outcome::Unhashable
+    );
+    // The checks of what any `env:` sets read the same environment.
+    let shell = format!(
+        "        circleci:\n          environment:\n            BASH_ENV: ci/test.sh\n{}",
+        steps(&["echo hi"])
+    );
+    assert_eq!(
+        outcome_for("circleci", &shell, &files, "ci/test.sh"),
+        Outcome::Unhashable
+    );
+}
+
+#[test]
+fn an_unknown_global_option_before_compose_always_runs() {
+    let compose = service(MOUNTS_CI);
+    let files = [("compose.yaml", compose.as_str())];
+    for command in [
+        "docker --weird x compose up",
+        "nerdctl --weird x compose up",
+    ] {
+        unhashable(&steps(&[command]), &files);
+    }
+    // A short option's value after `=` is read.
+    changed(
+        &steps(&["docker -H=unix:///d.sock compose -p=ci up"]),
+        &files,
+        "ci/test.sh",
+    );
 }

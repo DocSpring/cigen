@@ -115,7 +115,10 @@ fn options(program: &str, args: &[&str]) -> Option<Compose> {
         } else if VALUES.contains(&arg) {
             index += 1;
             continue;
-        } else if FLAGS.contains(&arg) || (arg.starts_with("--") && arg.contains('=')) {
+        } else if FLAGS.contains(&arg)
+            || (arg.split_once('='))
+                .is_some_and(|(name, _)| name.starts_with("--") || VALUES.contains(&name))
+        {
             continue;
         } else {
             // An option cigen doesn't know may take a value it would read as the subcommand.

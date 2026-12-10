@@ -36,6 +36,7 @@ mod conditional;
 mod docker;
 mod env_files;
 mod follow;
+mod job_env;
 mod lines;
 mod links_out;
 mod matrix;
@@ -175,19 +176,13 @@ impl<'a> Walk<'a> {
             workflow.and_then(|workflow| workflow.github.as_ref()),
             config.github.as_ref(),
         ];
+        let environments = job_env::providers(config, job);
+        let every = job_env::every(&environments);
         self.env_vars(
-            job.env
+            every
                 .iter()
-                .map(|(key, value)| (key.as_str(), Some(value.as_str()))),
+                .map(|(key, value)| (key.as_str(), value.as_deref())),
         );
-        for block in blocks.iter().flatten() {
-            if let Some(env) = block.get("env").and_then(|env| env.as_mapping()) {
-                self.env_vars(
-                    env.iter()
-                        .filter_map(|(key, value)| Some((key.as_str()?, value.as_str()))),
-                );
-            }
-        }
         // The most specific `defaults.run.shell` decides, else the runner.
         let written = blocks.iter().find_map(|block| {
             (*block)?
@@ -243,7 +238,7 @@ impl<'a> Walk<'a> {
         for name in commands {
             calls.push(serde_json::to_value(&config.commands[name].steps)?);
         }
-        self.compose_env(&job.env, &blocks, &calls);
+        self.compose_env(&environments, &calls);
         self.own_steps(config, job, &starts)?;
         self.commands(config, commands, &calls, &starts)?;
         // Commands are read in name order, after the job's own steps, not in the order the job

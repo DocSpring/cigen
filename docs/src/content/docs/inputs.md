@@ -384,11 +384,13 @@ On top of the job's `inputs`, a job's hash covers:
     `build` (`up --build` too), from `docker-compose`, `podman compose`, `podman-compose` or `nerdctl compose`, inside
     `sh -c` or a command substitution too. Its compose file and override file become inputs, with every bind-mount
     source, build context, Dockerfile, `env_file`, `configs` or `secrets` file and local bind volume
-    (`driver_opts: { o: bind, device: ./ci }`) they name, merge keys (`<<`) applied, from the compose file's folder;
+    (`driver_opts: { type: none, o: bind, device: ./ci }`, or `rbind`) they name, merge keys (`<<`) applied, from the compose file's folder;
     `run`'s own `-v`, `--volume` and `--mount`; and the env files that fill its variables (`.env` where it runs and in
     the compose file's folder, and each `--env-file`). cigen looks for the compose file from each folder the step may
-    be in, as compose does, so `cd app && docker compose up` reads `app/compose.yaml`. `COMPOSE_FILE` is read from the
-    step's or the job's `env:` when its value is written out.
+    be in, as compose does, so `cd app && docker compose up` reads `app/compose.yaml`. `COMPOSE_FILE`, `COMPOSE_ENV_FILES` and
+    `COMPOSE_PATH_SEPARATOR` are read from the step's or the job's `env:` (CircleCI's `circleci: { environment }`
+    too) when the value is written out. Variables set in a CircleCI context or project, or on a self-hosted runner,
+    aren't seen: set them in the config.
   - A job's GitHub `container:` and `services:`, and the top-level services it names (`volumes`, and `-v`, `--volume`
     or `--mount` in `options`).
   - A `docker://` action's `args` and `entrypoint` naming `/github/workspace`.
@@ -400,8 +402,8 @@ On top of the job's `inputs`, a job's hash covers:
   - The command a shell is given with `-c` (`sh`, `bash`, `dash`, `zsh`, `ksh`, `ash`), past the shell's own options
     (`bash -euxo pipefail -c '…'`, `sh -c -- '…'`).
 
-  The job always runs for a compose file cigen can't find or place (`-f` from a variable, `--project-directory`, a
-  `COMPOSE_FILE` set anywhere but a literal in `env:`, such as an earlier step's `$GITHUB_ENV` write or an env file),
+  The job always runs for a compose file cigen can't find or place (`-f` from a variable, `--project-directory`, one of
+  those variables set anywhere but a literal in `env:`, such as an earlier step's `$GITHUB_ENV` write or an env file),
   `include`, `extends`, a remote build context, a variable in a path, and `docker cp -` with input from anything but a
   file.
 

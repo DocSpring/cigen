@@ -530,13 +530,17 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
   `src/inputs/steps/docker/mounts.rs`, #619), the same for a compose command's services (`docker compose
   run|up|create|watch|build`, `docker-compose`, `podman compose`, `podman-compose`, `nerdctl compose`, inside `sh -c`
   and `$( )` too: the compose file and its override, which become inputs, and every bind-mount source (short syntax
-  split as `-v` is, a drive's colon kept), build context, Dockerfile, `env_file`, `configs` or `secrets` file and local
-  bind volume's `device` they name, merge keys applied, from the compose project's folder; `run`'s own `-v`,
-  `--volume` and `--mount`; `.env` where it runs and in the project folder and each `--env-file`, hashed whole; the
-  compose file found from each folder the step may be in, only none found anywhere refused; `COMPOSE_FILE` read from a
-  literal in the step's or the job's `env:` (`compose/env.rs`). An `-f` cigen can't place, `--project-directory`,
-  `COMPOSE_FILE` anywhere else (a run text naming it, as a `$GITHUB_ENV` write would, an env file setting it, a value
-  with a variable, an environment an unread step may have set), `include`, `extends`, a remote context or a variable
+  split as `-v` is, so a drive's colon stays in the source), build context, Dockerfile, `env_file`, `configs` or
+  `secrets` file and local-driver volume's `device` (`type: none`, or `bind` or `rbind` in `o`) they name, merge keys applied, from the compose project's folder; `run`'s own `-v`,
+  `--volume` and `--mount`; `.env` where it runs and in the project folder and each `--env-file` (else each `COMPOSE_ENV_FILES` file), hashed
+  whole; the
+  compose file found from each folder the step may be in, only none found anywhere refused; `COMPOSE_FILE`,
+  `COMPOSE_ENV_FILES` and `COMPOSE_PATH_SEPARATOR` read from a literal in the step's `env:` (or `environment:`) or the
+  job's environment, every source its providers merge into it, CircleCI's `circleci: { environment }` included
+  (`steps/job_env.rs`, which the checks of what any `env:` sets read too; `compose/env.rs`). An `-f` cigen can't place,
+  `--project-directory`, one of those variables anywhere else (a run text naming it, as a `$GITHUB_ENV` write would,
+  an env file setting it, a value with a variable, providers that disagree, an environment an unread step may have
+  set), `include`, `extends`, a remote context or a variable
   in a path makes the job unhashable: `steps/docker/compose.rs`, #632), and for the other routes into a container
   (`steps/docker/routes.rs`, #636): a job's GitHub `container:` and `services:` and the top-level services it names
   (`volumes`, and `-v`, `--volume` or `--mount` in `options`), a `docker://` action's `args` and `entrypoint` naming
@@ -1960,7 +1964,8 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
 - `tests/compose_routes.rs`: merge keys, `compose run -v`, `COMPOSE_FILE` from job or step `env:` (read) or from
   `.env`, `--env-file` or a `$GITHUB_ENV` write (unhashable), `.env` and `--env-file` edits, a local bind volume,
   compose in `sh -c` and `$( )`, `nerdctl compose`, `watch`, `up --build` and `build`, a Windows drive and a project in
-  a subfolder (#650's review).
+  a subfolder (#650's review); `COMPOSE_ENV_FILES`, a CircleCI job's `environment`, `rbind` volumes, `-H=` and an
+  unknown global option before compose (its second round).
 - `tests/working_directory_inputs.rs`: editing a script a step runs from its `working-directory` (with `..` too, and
   written from `${{ github.workspace }}` or `$GITHUB_WORKSPACE`), a job's, workflow's or the top-level
   `defaults.run.working-directory`, or after a `cd` (several in a row, on one line or several, with a flag) makes the
@@ -2906,7 +2911,8 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
     `$PWD` or `$(pwd)` is refused by the strict reader, vouched or not, and `docker cp -` reads only a file its input
     is redirected from (`< ci/files.tar`), not a pipe. Other programs that run containers or commands (`finch`,
     `script -c`, `su -c`) aren't read: a project file they hand over doesn't change the hash. A compose file's
-    long-form bind with no `type` is left out, as compose's schema refuses it (#650).
+    long-form bind with no `type` is left out, as compose's schema refuses it. Variables cigen can't see (a CircleCI
+    context's or project's, a self-hosted runner's own) are taken as unset, `COMPOSE_FILE` among them (#650).
 
 ## Next
 

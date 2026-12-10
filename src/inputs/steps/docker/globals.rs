@@ -96,7 +96,10 @@ pub(super) fn after_globals<'a>(
         if !arg.starts_with('-') {
             break;
         }
-        if flags(program).contains(arg) || (arg.starts_with("--") && arg.contains('=')) {
+        // `--name=value`, and `-H=value`: Docker takes a short option's value after `=` too.
+        let joined = (arg.split_once('='))
+            .is_some_and(|(name, _)| name.starts_with("--") || values(program).contains(&name));
+        if flags(program).contains(arg) || joined {
             index += 1;
         } else if values(program).contains(arg) {
             index += 2;
@@ -128,6 +131,15 @@ mod tests {
             after_globals("nerdctl", &["--namespace", "k8s.io", "run", "x"]),
             Ok(&["run", "x"][..])
         );
+        for joined in ["-H=unix:///d.sock", "--host=unix:///d.sock", "-c=ci"] {
+            assert_eq!(
+                after_globals("docker", &[joined, "cp", "a", "b:/c"]),
+                Ok(&["cp", "a", "b:/c"][..]),
+                "{joined}"
+            );
+        }
+        // A flag takes no value, so `-D=x` is nothing Docker reads.
+        assert!(after_globals("docker", &["-D=x", "cp"]).is_err());
         assert_eq!(
             after_globals("podman", &["--remote", "--url=ssh://h", "run"]),
             Ok(&["run"][..])
