@@ -105,13 +105,7 @@ impl Parser<'_> {
             || matches!(words.first(), Some(word) if word.literal
             && expansions::runs_nothing(&word.text)
             && !matches!(word.text.as_str(), "cd" | "pushd" | "popd"));
-        let built = words
-            .iter()
-            .any(|w| self.builds_a_path(w, !w.assignment && !prints))
-            || redirects
-                .iter()
-                .any(|r| self.builds_a_path(&r.target, r.reads));
-        if !env_write && built {
+        if !env_write && self.builds_unknown_path(&words, &redirects, prints) {
             return Err((Why::BuiltPath, at));
         }
         // A move in any other word (a quoted script, a substitution, an alias) changes where
@@ -180,9 +174,10 @@ impl Parser<'_> {
                 word.text.clone()
             }
         };
-        if let Some((_, what)) = REFUSED
-            .iter()
-            .find(|(word, _)| *word == named(&words[first]))
+        // `command -v tmux` looks a program up, as `type` does (#613).
+        let lookup = super::proven::lookup(&words[first..]);
+        if let Some((_, what)) = (REFUSED.iter()).find(|(word, _)| *word == named(&words[first]))
+            && !lookup
         {
             return Err((*what, at));
         }
@@ -202,7 +197,10 @@ impl Parser<'_> {
         if matches!(name.as_str(), "then" | "elif" | "else" | "fi" | "{" | "}") {
             return Err((Why::KeywordOutOfPlace, at));
         }
-        let rest = &words[first + 1..];
+        let (name, rest) = match lookup {
+            true => ("type".to_string(), &words[first + 2..]),
+            false => (name, &words[first + 1..]),
+        };
         let after_find = matches!(context, Context::Piped { after_find: true });
         programs::check(&name, rest, at, &unseen_word, after_find)?;
         // What a pipe carries is text cigen doesn't see, and a command may run it (`| sh`,
@@ -251,8 +249,10 @@ impl Parser<'_> {
             .collect();
         // The workspace root before a path (`"$GITHUB_WORKSPACE"`) is no option.
         // A number as an option's value (`make -j$(nproc)`) is no directory.
+        let known = |index: usize| super::proven::known_place(&words, index);
         let expanding_arg = (words[first + 1..].iter().enumerate()).any(|(index, word)| {
             word.expands
+                && !known(first + 1 + index)
                 && !self.rules.rooted(&word.text).starts_with(ROOT)
                 && !expansions::number_value(&name, &words[first + 1..], index)
         });
@@ -274,8 +274,12 @@ impl Parser<'_> {
         };
         // A value cigen doesn't see may name a script wherever it stands, except in a command
         // that runs nothing (`expansions`); a proven filter's own arguments are its program text.
+        let unknown: Vec<Word> = (rest.iter().enumerate())
+            .filter(|(index, _)| !known(words.len() - rest.len() + index))
+            .map(|(_, word)| word.clone())
+            .collect();
         if !allowed
-            && expansions::names_unseen(&name, &words[first], rest, &redirects, filter, &rooted)
+            && expansions::names_unseen(&name, &words[first], &unknown, &redirects, filter, &rooted)
         {
             return Err((Why::Unseen, at));
         }

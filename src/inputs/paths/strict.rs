@@ -23,6 +23,7 @@ mod nested;
 mod path_var;
 mod patterns;
 mod programs;
+mod proven;
 mod refusals;
 mod restored;
 mod subshell;

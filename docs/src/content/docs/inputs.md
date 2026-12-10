@@ -485,7 +485,13 @@ file an inline `python -c` or `awk` program opens), list it.
   `set` with `-e`, `-u`, `-x`, `-v` or `-o pipefail` and with positional parameters after `--` that don't expand
   (`set -- tests/*.rs`; `$1` is then a value cigen can't see, as any variable is), `exit`, and
   `cd`, `pushd` and `popd` with literal arguments. Loops, `case`, `{ }` groups, functions and a list sent to the
-  background are read too, but only when nothing inside them changes directory or sets an option. A write to
+  background are read too, but only when nothing inside them changes directory or sets an option. A few common forms
+  are read because what they do is proven (unreleased, on main): a checksum check after a pipe
+  (`echo "<sum>  $RUNNER_TEMP/tool.tgz" | sha256sum -c`, and `shasum -a 256 -c`), which runs nothing it reads; a
+  lookup through `command` (`command -v tmux`); `$RUNNER_TEMP` or `$HOME` at the start of an argument to a script the
+  project holds, named literally (`scripts/collect "$RUNNER_TEMP/out"`); and `$PWD` at the start of a `docker run -v`
+  source. Their neighbours still make the job always run: `sha256sum` without `-c` before a command that runs what it
+  reads, `command ls`, a script named by a variable, any other variable, and `docker run -w`. A write to
   `$GITHUB_ENV` or `$BASH_ENV` is read only as
   `echo NAME=value >> "$GITHUB_ENV"` (on `$BASH_ENV`, `export NAME=value` too), where the value's only expansions are
   `$PWD`, `$GITHUB_WORKSPACE`, `$HOME` and `$RUNNER_TEMP`, and NAME isn't one that changes how a later script starts or

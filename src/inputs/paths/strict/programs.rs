@@ -273,6 +273,7 @@ pub(super) fn takes_unseen(name: &str, args: &[Word], unseen: &dyn Fn(&Word) -> 
 pub(super) fn reads_piped(name: &str, args: &[Word]) -> bool {
     let texts: Vec<&str> = args.iter().map(|word| word.text.as_str()).collect();
     expansions::reads_without_running(name)
+        || super::proven::checks_sums(name, args)
         || name == "xargs"
         || (name == "docker"
             && texts.first() == Some(&"login")
