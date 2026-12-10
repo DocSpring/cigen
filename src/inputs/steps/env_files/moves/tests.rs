@@ -154,3 +154,40 @@ fn a_computed_value_refuses_off_the_list_and_here_only_in_context() {
     assert_eq!(moves(compact, true, false), Some(vec!["./sub".to_string()]));
     assert_eq!(moves(compact, false, false), None);
 }
+
+/// #556 round 9: a global install's `--prefix` only with an install command, a lone opening
+/// backquote computed, a binary's text before its first NUL read as text, and a listed name
+/// the text defines as a function or alias not exempt.
+#[test]
+fn round_nine_holes_refuse() {
+    for text in [
+        "npm --prefix \"$D\" run global",
+        "npm --prefix \"$D\" -g run x",
+        "npm --prefix=\"$D\" run x --global",
+        "yarn --cwd \"$D\" add global",
+        "yarn add x --prefix \"$D\"",
+        "cd ` echo sub `",
+        "cd \"` echo sub`\"",
+        "cd `\necho sub`",
+        "cp() { start-stop-daemon \"$@\"; }\ncp --chdir \"$D\" x",
+        "function tar { start-stop-daemon \"$@\"; }\ntar --chdir \"$D\"",
+        "alias install='start-stop-daemon'\ninstall --chdir \"$D\"",
+        "exec -a tar start-stop-daemon --chdir \"$D\"",
+    ] {
+        assert_eq!(moves(text, false, false), None, "{text}");
+    }
+    for text in [
+        "npm install --global --prefix \"$P\" x",
+        "npm i -g --prefix \"$P\" x",
+        "yarn global add x --prefix \"$P\"",
+    ] {
+        assert_eq!(moves(text, false, false), Some(Vec::new()), "{text}");
+    }
+    // A binary: its text before the first NUL is text, the rest a binary's.
+    assert_eq!(moves("cd \"$D\"\0\u{ff}cd \"$E\"", false, true), None);
+    assert_eq!(moves("\u{89}PNG\0cd `x", false, true), Some(Vec::new()));
+    assert_eq!(
+        moves("cd sub\0cd \"$E\"", false, true),
+        Some(vec!["sub".to_string()])
+    );
+}

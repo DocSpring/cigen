@@ -137,3 +137,24 @@ fn init_cwd_is_where_an_npm_script_runs_only() {
     ];
     assert!(always_runs("sh a.sh", &sh, &[]));
 }
+
+/// Round 9: a binary file's text before its first NUL is read as text (a makeself installer's
+/// shell header, a Makefile with a NUL after its recipe), and a Latin-1 Makefile's computed
+/// `cd` refuses.
+#[test]
+fn a_binary_s_text_before_its_first_nul_is_text() {
+    let installer = [
+        b"#!/bin/sh\ncd \"$D\"; make s\n".as_slice(),
+        b"\x00\xff\xfe payload",
+    ]
+    .concat();
+    assert!(always_runs(
+        "sh tools/install.sh",
+        &[],
+        &[("tools/install.sh", installer)]
+    ));
+    let makefile = [b"t:\n\tcd \"$D\" && make s\n".as_slice(), b"\x00\xff"].concat();
+    assert!(always_runs("make t", &[], &[("Makefile", makefile)]));
+    let latin1 = b"# calf\xe9\nt:\n\tcd \"$D\" && make s\n".to_vec();
+    assert!(always_runs("make t", &[], &[("Makefile", latin1)]));
+}

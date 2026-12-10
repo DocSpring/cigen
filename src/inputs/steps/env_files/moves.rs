@@ -63,8 +63,29 @@ const WRAPPERS: &[&str] = &[
 
 /// Options of those wrappers that take a value (`sudo -u user`, `nice -n 5`, `env -C dir`).
 const WRAPPER_VALUES: &[&str] = &[
-    "-u", "-g", "-n", "-C", "-D", "-k", "-s", "--chdir", "--signal", "--user",
+    "-u", "-g", "-n", "-C", "-D", "-k", "-s", "-a", "--chdir", "--signal", "--user",
 ];
+
+/// npm's commands that install, where `-g`/`--global` makes `--prefix` the install location.
+const INSTALLS: &[&str] = &[
+    "install",
+    "i",
+    "add",
+    "ci",
+    "uninstall",
+    "rm",
+    "update",
+    "link",
+];
+
+/// A shell function or alias definition: the name it defines (`cp() {`, `function tar`,
+/// `alias install=`), which then isn't the program of that name.
+static DEFINES: Lazy<Regex> = Lazy::new(|| {
+    Regex::new(
+        r"(?m)(?:^|[\s;&|({])(?:function\s+([A-Za-z0-9_.:-]+)|([A-Za-z0-9_.:-]+)\s*\(\s*\)|alias\s+([A-Za-z0-9_.:-]+)=)",
+    )
+    .expect("a valid regex")
+});
 
 /// A text that assigns one of the names [`HERE`] reads makes it a variable like any other.
 static ASSIGNS_HERE: Lazy<Regex> = Lazy::new(|| {
@@ -88,6 +109,22 @@ const NPM_HERE: &[&str] = &["${INIT_CWD}", "$INIT_CWD"];
 /// target is more often bytes that look like one (`-C…$` in a compressed file, `cd` and a
 /// backquote between control bytes in a PNG) and is dropped; literal moves count.
 pub(super) fn moves(text: &str, npm: bool, binary: bool) -> Option<Vec<String>> {
+    // A binary file's text before its first NUL (a makeself installer's shell header) is text.
+    if binary && let Some((head, rest)) = text.split_once('\0') {
+        let mut found = moves(head, npm, false)?;
+        found.extend(moves_in(rest, npm, true)?);
+        return Some(found);
+    }
+    moves_in(text, npm, binary)
+}
+
+/// [`moves`] for one reading.
+fn moves_in(text: &str, npm: bool, binary: bool) -> Option<Vec<String>> {
+    // Names the text defines as a function or an alias: never the listed program of that name.
+    let defined: Vec<String> = (DEFINES.captures_iter(text))
+        .filter_map(|found| (1..=3).find_map(|at| found.get(at)))
+        .map(|name| name.as_str().to_lowercase())
+        .collect();
     let mut here: Vec<&str> = HERE.to_vec();
     if npm {
         here.extend(NPM_HERE);
@@ -115,14 +152,24 @@ pub(super) fn moves(text: &str, npm: bool, binary: bool) -> Option<Vec<String>> 
         let own_at = own_program(&words).unwrap_or(words.len());
         let own = words.get(own_at).map(program);
         let cmake = own.as_deref() == Some("cmake");
-        let not_mover = (own.as_deref()).is_some_and(|own| NOT_MOVERS.contains(&own));
+        let not_mover = (own.as_deref()).is_some_and(|own| {
+            NOT_MOVERS.contains(&own) && !defined.iter().any(|name| name == own)
+        });
         // `npm install --global --prefix "$P" pkg`: a global install's location, not a directory
         // to run in.
-        let global = own
-            .as_deref()
-            .is_some_and(|own| ["npm", "pnpm", "yarn", "bun"].contains(&own))
-            && (words.iter())
-                .any(|word| ["-g", "--global", "global"].contains(&bare(word).as_str()));
+        // npm's `install` and the like with `-g` or `--global` (pnpm's and bun's too), or
+        // `yarn global add`: the command after the program decides.
+        let after = (words.get(own_at + 1..).unwrap_or_default().iter())
+            .map(|word| bare(word))
+            .find(|word| !word.starts_with('-'));
+        let global = match own.as_deref() {
+            Some("npm" | "pnpm" | "bun") => {
+                after.is_some_and(|after| INSTALLS.contains(&after.as_str()))
+                    && (words.iter()).any(|word| ["-g", "--global"].contains(&bare(word).as_str()))
+            }
+            Some("yarn") => after.as_deref() == Some("global"),
+            _ => false,
+        };
         // A computed option value refuses but for a non-mover's own option, a global install's
         // `--prefix`, or in a binary file.
         let mover = |at: usize, word: &str| {
@@ -215,7 +262,7 @@ fn target(value: &str, heres: &[&str]) -> Option<String> {
     let mut value = value.trim_matches(AROUND).to_string();
     // A lone closing backquote ends the substitution the command sits in (`` `make -C sub` ``,
     // `` `brew --prefix libidn)` ``): it isn't part of the value.
-    if value.ends_with('`') && value.matches('`').count() == 1 {
+    if value.len() > 1 && value.ends_with('`') && value.matches('`').count() == 1 {
         value = value.trim_end_matches('`').trim_matches(AROUND).to_string();
     }
     // A home directory (`~/sub`, `~user`): outside the project, where its files lead isn't known.
