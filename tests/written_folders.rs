@@ -212,12 +212,12 @@ fn a_project_folder_a_download_filled_always_runs() {
         let run = format!("run: '{second}'");
         assert!(explained_after(root, &run).contains(RUNS), "{second}");
     }
-    // Another folder, or a project file in a filled folder, still reads; so does the root after
-    // a write that isn't a download.
+    // Another folder, or a project file in a filled folder, still reads. Any write counts, not
+    // only a download (#635's third review).
     for second in ["tools/check.sh other", "tools/check.sh src"] {
         let run = format!("run: '{second}'");
         assert!(!explained_after(first, &run).contains(RUNS), "{second}");
     }
     let copy = "cp src/lib.rs dl/lib.rs";
-    assert!(!explained_after(copy, "run: 'tools/check.sh .'").contains(RUNS));
+    assert!(explained_after(copy, "run: 'tools/check.sh .'").contains(RUNS));
 }

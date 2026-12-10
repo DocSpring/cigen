@@ -692,10 +692,17 @@ file an inline `python -c` or `awk` program opens), list it.
   (`//tmp/dl`, `"$RUNNER_TEMP/./dl"`), a short option or an `@` file holding the path (`-I/tmp/dl`,
   `@/tmp/dl/args`), and a local composite action's `run:` step naming it, `${{ runner.temp }}` included. Case is
   ignored and `/private/tmp` is `/tmp`, as on a macOS runner (`/tmp/DL`), and a `..` there counts wherever it leads
-  (`/tmp/x/../dl`). Its other folders (`"$RUNNER_TEMP/other"`) don't count. A download into the project counts the
-  same way: after `curl -o dl/x.sh …`, a later word ending in that folder (`dl`, `./dl/`, `"$GITHUB_WORKSPACE/dl"`,
-  `${{ github.workspace }}/dl`) or naming the project's root (`.`, `"$GITHUB_WORKSPACE"`) makes the job always run,
-  while a path under the folder (`dl/y.sh`, a file the project holds) doesn't.
+  (`/tmp/x/../dl`). Its other folders (`"$RUNNER_TEMP/other"`) don't count. A write into the project counts the
+  same way, whatever makes it (a download, a copy, `scp`, `rsync`, `install`, `mv`, `dd of=`, a redirection): after
+  `curl -o tools/dl/x.sh …`, a later word ending in that folder or one above it (`dl`, `tools`, `./tools/dl/`,
+  `"$GITHUB_WORKSPACE/dl"`, `${{ github.workspace }}/dl`), a short option holding one (`perl -Idl`, `-Ddl`) or naming
+  the project's root (`.`, `"$GITHUB_WORKSPACE"`) makes the job always run, while a path under the folder (`dl/y.sh`,
+  a file the project holds) doesn't. A copy counts the folder it copies into, not its sources' folders. The runner's
+  own paths name the roots too (`/home/runner/work/_temp`, `/Users/runner/work/_temp`,
+  `/home/runner/work/<repo>/<repo>`). In a local composite action, any expression that mentions the temporary
+  directory or the workspace (`${{ format('{0}/dl', runner.temp) }}`, `${{ runner['temp'] }}`) counts as naming
+  either, and so does a `with:` value that names a written folder or file, since its `run:` may use it through
+  `inputs` (unreleased, on main).
   In apt's files that's a few settings such as `Acquire::Retries` (never `DPkg::Post-Invoke` or
   `Dir::Bin::*`), and `deb` lines and mirrors with an `http` or `https` URL whose host is a domain name (no `[…]`
   options, `file:`, `localhost` or address). In daemon.json it's `registry-mirrors`, `log-driver`, `log-opts`, `dns` and

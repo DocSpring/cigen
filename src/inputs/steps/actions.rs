@@ -29,7 +29,7 @@ impl Walk<'_> {
         for path in crate::tree::files_under(root, Path::new(&relative))? {
             self.files.insert(crate::pathspec::slash(&path));
         }
-        self.action_runs_written(root, &relative)?;
+        self.action_runs_written(root, &relative, map)?;
         self.local_action_hooks(root, &relative)
     }
 
@@ -85,8 +85,15 @@ impl Walk<'_> {
     }
 
     /// A composite action's `run:` steps after earlier steps of the job wrote files (#500): one
-    /// that names a file they wrote may run it, and after a write cigen can't name, any may.
-    fn action_runs_written(&mut self, root: &Path, relative: &str) -> Result<()> {
+    /// that names a file they wrote may run it, and after a write cigen can't name, any may. The
+    /// step's `with:` values count as its text too, since a `run:` may use them through
+    /// `inputs` (#635's third review).
+    fn action_runs_written(
+        &mut self,
+        root: &Path,
+        relative: &str,
+        map: &Map<String, Value>,
+    ) -> Result<()> {
         let (names, unnamed) = {
             let carried = self.outside_written.borrow();
             (carried.names.clone(), carried.unnamed)
@@ -108,8 +115,16 @@ impl Walk<'_> {
             .collect();
         let names_folder =
             |run: &String| crate::inputs::paths::folders::names_folder(&folders, run);
+        let given: Vec<String> = (map.get("with").and_then(Value::as_object))
+            .into_iter()
+            .flat_map(|with| with.values())
+            .map(|value| match value {
+                Value::String(text) => text.clone(),
+                other => other.to_string(),
+            })
+            .collect();
         if (unnamed && !runs.is_empty())
-            || runs.iter().any(|run| names_one(run) || names_folder(run))
+            || (runs.iter().chain(&given)).any(|run| names_one(run) || names_folder(run))
         {
             self.unplaced.insert(format!(
                 "a local action (`./{relative}`) whose steps may run a file an earlier step wrote"

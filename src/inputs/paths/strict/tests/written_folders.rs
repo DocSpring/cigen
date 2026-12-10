@@ -2,7 +2,7 @@
 //! a download refuses already, so these test the folders noted and matched; `tests/written_folders.rs`
 //! tests them across steps.
 
-use super::super::carried::folders::{download_folders, folders, names_folder};
+use super::super::carried::folders::{folders, names_folder, written_folders};
 
 #[test]
 fn the_folders_between_a_temporary_root_and_a_file_are_noted() {
@@ -107,23 +107,24 @@ fn a_climb_a_macos_spelling_or_an_expression_names_the_folder() {
 }
 
 #[test]
-fn a_download_notes_its_project_folders_and_the_root() {
+fn a_write_notes_its_project_folders_their_parents_and_the_root() {
     assert_eq!(
-        download_folders("tools/dl/x.sh"),
+        written_folders("tools/dl/x.sh"),
         [
             "github_workspace/",
+            "github_workspace/tools",
             "github_workspace/tools/dl",
             "github_workspace/dl"
         ]
     );
-    assert_eq!(download_folders("x.sh"), ["github_workspace/"]);
+    assert_eq!(written_folders("x.sh"), ["github_workspace/"]);
     assert_eq!(
-        download_folders("\"$GITHUB_WORKSPACE/dl/x.sh\""),
+        written_folders("\"$GITHUB_WORKSPACE/dl/x.sh\""),
         ["github_workspace/", "github_workspace/dl"]
     );
-    assert_eq!(download_folders("/tmp/dl/x.sh"), ["/tmp/dl"]);
+    assert_eq!(written_folders("/tmp/dl/x.sh"), ["/tmp/dl"]);
     assert!(folders("dl/x.sh").is_empty());
-    let noted = download_folders("tools/dl/x.sh");
+    let noted = written_folders("tools/dl/x.sh");
     for text in [
         "tools/dl",
         "./tools/dl/",
@@ -137,12 +138,20 @@ fn a_download_notes_its_project_folders_and_the_root() {
         "\"${GITHUB_WORKSPACE}/\"",
         "${{ github.workspace }}",
         "../dl",
+        // A parent, which a script may walk down from (#635's third review).
+        "tools",
+        "./tools/",
+        // A short option's value attached (`perl -Idl`, `gcc -Idl`, `-Ddl`).
+        "-Idl",
+        "-Itools/dl",
+        "-Ddl",
     ] {
         assert!(names_folder(&noted, text), "{text}");
     }
     for text in [
-        "tools",
+        "tools/check.sh",
         "tools/dl/y.sh",
+        "-Isrc",
         "dl2",
         "src",
         "/opt/dl",

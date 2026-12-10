@@ -29,6 +29,33 @@ static EXPRESSIONS: LazyLock<Regex> = LazyLock::new(|| {
         .expect("a valid regex")
 });
 
+/// The runner's temporary directory written out: on a Linux or macOS runner, and in a container.
+static RUNNER_TEMP_PATH: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)(/(home|users)/runner/work|/__w)/_temp\b").expect("a valid regex")
+});
+
+/// The workspace written out (`/home/runner/work/<repo>/<repo>`), when both names agree.
+static WORKSPACE_PATH: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r#"(?i)(?:/(?:home|users)/runner/work|/__w)/([^/\s"']+)/([^/\s"']+)"#)
+        .expect("a valid regex")
+});
+
+/// Any expression.
+static ANY_EXPRESSION: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?s)\$\{\{(.*?)\}\}").expect("a valid regex"));
+
+/// Whether `text` holds an expression other than the bare forms [`spelled`] reads that mentions
+/// the temporary directory or the workspace in any form (`format('{0}/dl', runner.temp)`,
+/// `runner['temp']`, `runner.temp || '/x'`, `env['RUNNER_TEMP']`): it may name either root, or a
+/// folder in one.
+fn names_a_root(text: &str) -> bool {
+    let rest = EXPRESSIONS.replace_all(text, "");
+    ANY_EXPRESSION.captures_iter(&rest).any(|found| {
+        let body = found[1].to_ascii_lowercase();
+        (body.contains("runner") && body.contains("temp")) || body.contains("workspace")
+    })
+}
+
 /// `text` with each expression naming a root written as its variable, and the workspace as the
 /// grammar marks it (`crate::inputs::paths::ROOT`) as `$GITHUB_WORKSPACE`.
 fn spelled(text: &str) -> String {
@@ -36,6 +63,13 @@ fn spelled(text: &str) -> String {
         match found[1].to_ascii_lowercase().contains("temp") {
             true => "$RUNNER_TEMP",
             false => "$GITHUB_WORKSPACE",
+        }
+    });
+    let text = RUNNER_TEMP_PATH.replace_all(&text, "$$RUNNER_TEMP");
+    let text = WORKSPACE_PATH.replace_all(&text, |found: &regex::Captures| {
+        match found[1] == found[2] {
+            true => "$GITHUB_WORKSPACE".to_string(),
+            false => found[0].to_string(),
         }
     });
     text.replace(crate::inputs::paths::ROOT, "$GITHUB_WORKSPACE")
@@ -96,20 +130,19 @@ pub(in crate::inputs) fn folders(path: &str) -> Vec<String> {
     }
 }
 
-/// [`folders`] for a download, which notes the project's folders too: the root, as
-/// [`WORKSPACE`], and every run of names ending where the file's folder does, from it
-/// (`a/b/x.sh` gives `a/b` and `b`), since it may have been written from a directory a `cd` or a
-/// `working-directory` chose.
-pub(in crate::inputs) fn download_folders(path: &str) -> Vec<String> {
+/// [`folders`] for a write, which notes the project's folders too: the root, as [`WORKSPACE`],
+/// and every run of names between it and the file (`a/b/x.sh` gives `a`, `a/b` and `b`), since it
+/// may have been written from a directory a `cd` or a `working-directory` chose, and a script
+/// given a parent may walk into the folder.
+pub(in crate::inputs) fn written_folders(path: &str) -> Vec<String> {
     match placed(path) {
         Some((WORKSPACE, parts)) if !parts.contains(&"..".to_string()) => {
             let folder = &parts[..parts.len().saturating_sub(1)];
-            std::iter::once(WORKSPACE.to_string())
-                .chain(
-                    (0..folder.len())
-                        .map(|start| format!("{WORKSPACE}{}", folder[start..].join("/"))),
-                )
-                .collect()
+            let runs = (0..folder.len()).flat_map(|start| {
+                (start + 1..=folder.len())
+                    .map(move |end| format!("{WORKSPACE}{}", folder[start..end].join("/")))
+            });
+            std::iter::once(WORKSPACE.to_string()).chain(runs).collect()
         }
         _ => folders(path),
     }
@@ -120,6 +153,9 @@ pub(in crate::inputs) fn download_folders(path: &str) -> Vec<String> {
 pub(in crate::inputs) fn names_folder(folders: &[String], text: &str) -> bool {
     if folders.is_empty() {
         return false;
+    }
+    if names_a_root(text) {
+        return true;
     }
     let text = spelled(text);
     let raw = text.split(|c: char| c.is_whitespace() || ";&|<>()=:,`\"'".contains(c));
@@ -162,16 +198,24 @@ fn names(folders: &[String], candidate: &str) -> bool {
         })
 }
 
-/// The paths a word may name: itself, and for a short option or an `@` file (`-I/tmp/dl`,
-/// `-d$RUNNER_TEMP/dl`, `@/tmp/dl/args`), its text from where a root starts.
+/// The paths a word may name: itself; for a short option or an `@` file (`-I/tmp/dl`,
+/// `-d$RUNNER_TEMP/dl`, `@/tmp/dl/args`), its text from where a root starts; and for a short
+/// option, its text after each letter (`-Idl`, `-qIdl`, `-Ddl`), as a project folder's value.
 fn candidates(word: &str) -> Vec<String> {
     let mut found = vec![word.to_string()];
-    let attached = (word.starts_with('-') && !word.starts_with("--")) || word.starts_with('@');
-    if attached {
+    let short = word.starts_with('-') && !word.starts_with("--");
+    if short || word.starts_with('@') {
         let starts = ["$RUNNER_TEMP", "${RUNNER_TEMP}", "RUNNER_TEMP", "/"];
         if let Some(at) = starts.iter().filter_map(|start| word.find(start)).min() {
             found.push(word[at..].to_string());
         }
+    }
+    if short {
+        found.extend(
+            (word.char_indices().skip(2))
+                .map(|(at, _)| word[at..].to_string())
+                .filter(|rest| !rest.is_empty()),
+        );
     }
     found
 }
