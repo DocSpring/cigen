@@ -63,18 +63,35 @@ pub fn language(path: &str, text: &str) -> Option<Language> {
     }
 }
 
-/// The project paths `text`, the file at `source` (relative to the project root, `/`-separated),
-/// may load. `entry` is the directory of the script whose run reached `source` through other
-/// loads, if it differs: in a sourced shell file `$0` is still that script. Each is a path the
-/// caller checks the checkout for; one that isn't a file adds nothing.
-pub fn loads(source: &str, text: &str, language: Language, entry: Option<&str>) -> Vec<String> {
+/// What a file loads: the paths it may load, each relative to the project root (`/`-separated,
+/// starting `../` when it climbs out of the project into the repository round it), and the loads
+/// that can only name a project file but whose path cigen can't work out (`require_relative`
+/// with interpolation or a variable), each described for the job's hash to be a value used once.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Loads {
+    pub paths: Vec<String>,
+    pub unresolved: Vec<String>,
+    /// The paths among `paths` found from the working directory, as written: the hasher also
+    /// joins each with the job's own working directories
+    pub cwd: Vec<String>,
+}
+
+/// What `text`, the file at `source` (relative to the project root, `/`-separated), may load.
+/// `entry` is the directory of the script whose run reached `source` through other loads, if it
+/// differs: in a sourced shell file `$0` is still that script. Each path is one the caller checks
+/// the checkout for; one that isn't a file adds nothing.
+pub fn loads(source: &str, text: &str, language: Language, entry: Option<&str>) -> Loads {
     let dir = parent(source);
     let mut found = match language {
         Language::Ruby => ruby::loads(source, dir, text),
         Language::Shell => shell::loads(dir, text, entry),
     };
-    found.sort();
-    found.dedup();
+    found.paths.sort();
+    found.paths.dedup();
+    found.unresolved.sort();
+    found.unresolved.dedup();
+    found.cwd.sort();
+    found.cwd.dedup();
     found
 }
 
@@ -83,8 +100,9 @@ pub fn parent(path: &str) -> &str {
     path.rsplit_once('/').map_or("", |(dir, _)| dir)
 }
 
-/// `path` from the directory `base` (relative to the project root), as a project path, or `None`
-/// when it's absolute or climbs out of the project.
+/// `path` from the directory `base` (relative to the project root), as a project path: `None`
+/// when it's empty or absolute. One that climbs out of the project starts with `../`; the caller
+/// hashes it only when it's still inside the repository.
 pub fn join(base: &str, path: &str) -> Option<String> {
     if path.is_empty() || path.starts_with('/') || std::path::Path::new(path).is_absolute() {
         return None;
@@ -93,11 +111,27 @@ pub fn join(base: &str, path: &str) -> Option<String> {
     for part in base.split('/').chain(path.split('/')) {
         match part {
             "" | "." => {}
-            ".." => {
-                parts.pop()?;
+            ".." if parts.last().is_some_and(|last| *last != "..") => {
+                parts.pop();
             }
             part => parts.push(part),
         }
     }
     (!parts.is_empty()).then(|| parts.join("/"))
+}
+
+/// `path` as a path from the working directory a script in `dir` may run in: the project root,
+/// where CI runs, or any directory between it and `dir` (a step's `working-directory` is almost
+/// always one of them). Each counts: an extra input costs a rerun, a missing one a false skip.
+fn from_working_directory(dir: &str, path: &str) -> Vec<String> {
+    let mut found: Vec<String> = join("", path).into_iter().collect();
+    let mut at = String::new();
+    for part in dir.split('/').filter(|part| !part.is_empty()) {
+        if !at.is_empty() {
+            at.push('/');
+        }
+        at.push_str(part);
+        found.extend(join(&at, path));
+    }
+    found
 }

@@ -218,7 +218,7 @@ fn a_loaded_file_already_in_the_inputs_hashes_once() {
 #[test]
 fn loads_cigen_cant_resolve_add_nothing() {
     let origin = origin(
-        "require 'json'\nrequire_relative \"#{ENV['X']}/lib/format\"\n",
+        "require 'json'\nrequire \"#{ENV['X']}/lib/format\"\n",
         ". \"$HOME/.cargo/env\"\nsource /etc/os-release\n. \"$LIB/common.sh\"\n",
     );
     let before = both(&origin, "build");
@@ -267,6 +267,134 @@ fn a_script_reached_through_a_link_counts_its_loads() {
     let full = PartialClone::new(&origin, &["/*"], false);
     let before = cigen(&full.path(), &["hash", "--job", "build"]);
     edit(&origin, "tools/lib/format.rb", "FORMAT = 2\n");
+    let full = PartialClone::new(&origin, &["/*"], false);
+    assert_ne!(before, cigen(&full.path(), &["hash", "--job", "build"]));
+}
+
+/// A project in `app/` of a larger repository, whose scripts load files from beyond `app/`.
+fn nested(check: &str, report: &str) -> FixtureRepo {
+    let origin = FixtureRepo::new();
+    origin
+        .write(
+            "app/cigen.yml",
+            "provider: github\nworkflows:\n  ci:\n    jobs:\n      build:\n        image: ruby:latest\n        \
+             inputs: ['scripts/check.sh', 'tools/r.rb']\n        steps:\n          - run: echo build\n",
+        )
+        .write("app/scripts/check.sh", check)
+        .write("app/tools/r.rb", report)
+        .write("shared/lib.sh", "LIB=1\n")
+        .write("shared/x.rb", "X = 1\n");
+    serve(&origin);
+    origin.commit("initial");
+    origin
+}
+
+fn nested_hash(origin: &FixtureRepo) -> String {
+    let full = PartialClone::new(origin, &["/*"], false);
+    cigen(&full.path().join("app"), &["hash", "--job", "build"])
+}
+
+/// A load that climbs out of the project with `..` into the repository round it counts: that
+/// file changes with the commit (review of #639, x10 and x11).
+#[test]
+fn a_load_into_the_repository_round_the_project_counts() {
+    let origin = nested(
+        ". \"$(dirname \"$0\")/../../shared/lib.sh\"\n",
+        "require_relative '../../shared/x'\n",
+    );
+    let before = nested_hash(&origin);
+    assert_eq!(before, nested_hash(&origin), "a stable hash");
+    edit(&origin, "shared/lib.sh", "LIB=2\n");
+    let after_shell = nested_hash(&origin);
+    assert_ne!(before, after_shell, "sourced from beyond the project");
+    edit(&origin, "shared/x.rb", "X = 2\n");
+    assert_ne!(
+        after_shell,
+        nested_hash(&origin),
+        "required from beyond the project"
+    );
+}
+
+/// A loop of links where a load leads adds nothing, and never overflows the stack (review of
+/// #639, y03 and y05); nor does a step that runs a looping link (y02).
+#[cfg(unix)]
+#[test]
+fn a_loop_of_links_at_a_loaded_path_adds_nothing() {
+    let origin = FixtureRepo::new();
+    origin
+        .write(
+            "cigen.yml",
+            "provider: github\nworkflows:\n  ci:\n    jobs:\n      build:\n        image: ruby:latest\n        \
+             inputs: ['tools/r.rb', 'scripts/c.sh']\n        steps:\n          - run: echo build\n      \
+             step:\n        image: ruby:latest\n        steps:\n          - run: sh scripts/self.sh\n",
+        )
+        .write("tools/r.rb", "require_relative 'a'\n")
+        .write("scripts/c.sh", ". scripts/self.sh\n");
+    std::os::unix::fs::symlink("b.rb", origin.path().join("tools/a.rb")).unwrap();
+    std::os::unix::fs::symlink("a.rb", origin.path().join("tools/b.rb")).unwrap();
+    std::os::unix::fs::symlink("self.sh", origin.path().join("scripts/self.sh")).unwrap();
+    serve(&origin);
+    origin.commit("initial");
+    let full = PartialClone::new(&origin, &["/*"], false);
+    let hash = cigen(&full.path(), &["hash", "--job", "build"]);
+    assert_eq!(hash, cigen(&full.path(), &["hash", "--job", "build"]));
+    let output = support::cigen()
+        .current_dir(full.path())
+        .args(["hash", "--job", "step"])
+        .output()
+        .unwrap();
+    assert!(
+        !String::from_utf8_lossy(&output.stderr).contains("overflow"),
+        "{output:?}"
+    );
+}
+
+/// Only the scripts a step runs and the files the inputs name one by one are read: a file under a
+/// glob is an input already, and reading every one would read a project's whole tree.
+#[test]
+fn files_under_a_glob_arent_read_for_loads() {
+    let origin = FixtureRepo::new();
+    origin
+        .write(
+            "cigen.yml",
+            "provider: github\nworkflows:\n  ci:\n    jobs:\n      build:\n        image: ruby:latest\n        \
+             inputs: ['tools/**']\n        steps:\n          - run: echo build\n",
+        )
+        .write("tools/report.rb", "require_relative '../lib/format'\n")
+        .write("lib/format.rb", "FORMAT = 1\n");
+    serve(&origin);
+    origin.commit("initial");
+    assert!(loaded_by(&explain(&origin, "build")).is_empty());
+}
+
+/// A `require_relative` whose path cigen can't work out can only name a project file, so the job
+/// runs: its hash is a value used once.
+#[test]
+fn a_require_relative_cigen_cant_read_makes_the_job_run() {
+    let origin = origin("require_relative \"#{ENV['LIB']}/format\"\n", "echo hi\n");
+    let full = PartialClone::new(&origin, &["/*"], false);
+    let first = cigen(&full.path(), &["hash", "--job", "build"]);
+    assert_ne!(first, cigen(&full.path(), &["hash", "--job", "build"]));
+}
+
+/// A path from the working directory counts from a step's own `working-directory` too, though
+/// that's not a directory on the way to the script (review of #639, s12).
+#[test]
+fn a_path_from_a_steps_working_directory_counts() {
+    let origin = FixtureRepo::new();
+    origin
+        .write(
+            "cigen.yml",
+            "provider: github\nworkflows:\n  ci:\n    jobs:\n      build:\n        image: ruby:latest\n        \
+             steps:\n          - working-directory: sub\n            run: bash ../scripts/check.sh\n",
+        )
+        .write("scripts/check.sh", ". ./lib.sh\n")
+        .write("sub/lib.sh", "L=1\n");
+    serve(&origin);
+    origin.commit("initial");
+    let full = PartialClone::new(&origin, &["/*"], false);
+    let before = cigen(&full.path(), &["hash", "--job", "build"]);
+    edit(&origin, "sub/lib.sh", "L=2\n");
     let full = PartialClone::new(&origin, &["/*"], false);
     assert_ne!(before, cigen(&full.path(), &["hash", "--job", "build"]));
 }

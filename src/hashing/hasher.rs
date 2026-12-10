@@ -16,6 +16,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 mod action_pins;
+mod beyond;
 mod commands;
 mod compiled_in;
 mod declared;
@@ -27,7 +28,6 @@ mod needed;
 mod tolerating;
 
 use job_json::hashed_json;
-use loaded::hashed_files;
 
 /// The format of every hash cigen computes: bumped when a file's digest changes meaning, so a
 /// pass recorded under one format is never found under another. 2: files hash by git object ID
@@ -214,22 +214,14 @@ impl<'a, 'f> JobHasher<'a, 'f> {
             self.tolerating(|this| this.declared_inputs(job_id, &job.inputs, &mut hasher));
         let declared = declared?;
         unreadable.extend(more);
-        // What its Rust sources compile in from beyond those files (#554).
-        let (compiled, more) = self.tolerating(|this| {
-            this.compiled_in(&declared, &derived_patterns, &derived.files, &mut hasher)
-        });
-        let compiled = compiled?;
-        unreadable.extend(more);
-        unreadable.extend(compiled.outside);
-        // What its Ruby and shell files load from beyond those files (#631).
-        let hashed = hashed_files(
+        // What its Rust sources compile in and its scripts load, beyond those files.
+        let (beyond, more) = self.beyond_inputs(
             &declared,
             &derived_patterns,
             &derived.files,
-            &compiled.files,
-        );
-        let (loaded, more) = self.tolerating(|this| this.loaded(&hashed, &mut hasher));
-        let loaded = loaded?;
+            job,
+            &mut hasher,
+        )?;
         unreadable.extend(more);
         let unreadable: Vec<FloatingPin> = unreadable
             .into_iter()
@@ -271,8 +263,7 @@ impl<'a, 'f> JobHasher<'a, 'f> {
             derived: DerivedInputs {
                 config: derived.config.into_iter().map(|(label, _)| label).collect(),
                 files: (derived.files.into_iter().map(DerivedFile::new))
-                    .chain(compiled.files)
-                    .chain(loaded)
+                    .chain(beyond)
                     .collect(),
                 patterns: derived_patterns,
                 toolchains: derived.narrowing.reported(),

@@ -1591,6 +1591,7 @@ simple keys, which stay:
   job's variants, each generated ahead of time and hashed. It never skips a job on its own or writes config.
 
 `flags:` and `run_if_flag` stay as the simple option, with facts and Starlark the option for projects that need more:
-more than one way to do it, from the simple to the custom. DocSpring uses `strict_inputs: false` together with the
-files its scripts load (#631), which cover what its generator hashes today. The switch is one step: when cigen's
-output does everything the generator does, it replaces the generator.
+more than one way to do it, from the simple to the custom. For steps the strict reader refuses, the plan is that a
+project may opt out of strict reading (a planned setting) and rely on its declared inputs plus the files its scripts
+load (#631). The switch is one step: when cigen's output does everything the generator does, it replaces the
+generator.

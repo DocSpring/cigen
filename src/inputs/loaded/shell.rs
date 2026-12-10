@@ -8,7 +8,7 @@
 //! pwd)"`) stands for it later (`. "$ROOT_DIR/lib/env.sh"`). Anything else with a `$` or a
 //! backquote isn't read.
 
-use super::join;
+use super::{Loads, from_working_directory, join};
 use once_cell::sync::Lazy;
 use regex::Regex;
 use std::collections::BTreeMap;
@@ -26,7 +26,16 @@ static DIRNAME: Lazy<Regex> = Lazy::new(|| {
     .expect("dirname pattern")
 });
 
-/// A wrapper that keeps a directory a directory: `$(cd D && pwd)`, `$(realpath D)`.
+/// The script's own path with links resolved: `$(realpath "$0")`, `$(readlink -f "$0")`, and
+/// the `BASH_SOURCE` forms (after quotes are removed).
+static SCRIPT: Lazy<Regex> = Lazy::new(|| {
+    Regex::new(
+        r"\$\( ?(?:realpath|readlink -[fe]) (?:-- )?(?:\$0|\$\{0\}|\$BASH_SOURCE|\$\{BASH_SOURCE(?:\[0\])?\}) ?\)",
+    )
+    .expect("script pattern")
+});
+
+/// A wrapper whose result is the same directory: `$(cd D && pwd)`, `$(realpath D)`.
 static WRAPPED: Lazy<Regex> = Lazy::new(|| {
     Regex::new(concat!(
         r"\$\( ?cd (?:-P )?(?:-- )?(?P<cd>\x01[^ ;&|()$`]*) ?",
@@ -39,7 +48,7 @@ static WRAPPED: Lazy<Regex> = Lazy::new(|| {
 static ASSIGNMENT: Lazy<Regex> =
     Lazy::new(|| Regex::new(r"^([A-Za-z_][A-Za-z0-9_]*)=(.*)$").expect("assignment pattern"));
 
-pub(super) fn loads(dir: &str, text: &str, entry: Option<&str>) -> Vec<String> {
+pub(super) fn loads(dir: &str, text: &str, entry: Option<&str>) -> Loads {
     // Where `$0`'s directory may be: this file's, and the script's whose run sourced it.
     let mut heres = vec![dir];
     if let Some(entry) = entry
@@ -48,7 +57,7 @@ pub(super) fn loads(dir: &str, text: &str, entry: Option<&str>) -> Vec<String> {
         heres.push(entry);
     }
     let mut variables: BTreeMap<String, String> = BTreeMap::new();
-    let mut found = Vec::new();
+    let mut found = Loads::default();
     for line in text.lines() {
         let words = words(line);
         let mut at_command = true;
@@ -66,7 +75,7 @@ pub(super) fn loads(dir: &str, text: &str, entry: Option<&str>) -> Vec<String> {
                 };
             } else if at_command && (word == "." || word == "source") {
                 if let Some(path) = words.get(i + 1) {
-                    found.extend(resolve(path, &heres, &variables));
+                    resolve(path, &heres, &variables, &mut found);
                 }
                 at_command = false;
             } else {
@@ -78,21 +87,23 @@ pub(super) fn loads(dir: &str, text: &str, entry: Option<&str>) -> Vec<String> {
     found
 }
 
-/// The project paths a sourced `word` may name.
-fn resolve(word: &str, heres: &[&str], variables: &BTreeMap<String, String>) -> Vec<String> {
+/// The project paths a sourced `word` may name, into `found`: a path from the working directory
+/// goes in `cwd` as well, for the job's own working directories.
+fn resolve(word: &str, heres: &[&str], variables: &BTreeMap<String, String>, found: &mut Loads) {
     if let Some(path) = here_relative(word, variables) {
-        return heres.iter().filter_map(|here| join(here, &path)).collect();
+        found
+            .paths
+            .extend(heres.iter().filter_map(|here| join(here, &path)));
+        return;
     }
     let path = unquoted(word);
     if path.contains(['$', '`', '*', '?', '[', '~']) || path.starts_with('/') {
-        return Vec::new();
+        return;
     }
     // A relative path is found from the working directory (or `PATH`, for a bare name): the
-    // project root, where CI runs, and the script's own directory both count.
-    [join("", &path), join(heres[0], &path)]
-        .into_iter()
-        .flatten()
-        .collect()
+    // project root, where CI runs, and each directory down to the script's own count.
+    found.paths.extend(from_working_directory(heres[0], &path));
+    found.cwd.push(path);
 }
 
 /// `word` as a path from the script's directory, when it starts with that directory written one
@@ -108,6 +119,9 @@ fn here_relative(word: &str, variables: &BTreeMap<String, String>) -> Option<Str
             }
         }
     }
+    // `$(realpath "$0")` names the script as `$0` does, but with links resolved: its directory is
+    // the script's as well (the link's target's, which a link to the script reads the same).
+    let text = SCRIPT.replace_all(&text, "$$0").into_owned();
     let mut text = DIRNAME.replace_all(&text, HERE.to_string()).into_owned();
     loop {
         let next = WRAPPED
@@ -135,7 +149,7 @@ fn here_relative(word: &str, variables: &BTreeMap<String, String>) -> Option<Str
     })
 }
 
-/// The shell words of one line, outside comments: quotes kept, `$( )`, `${ }` and backquotes
+/// The shell words of one line, outside comments: quotes left in, `$( )`, `${ }` and backquotes
 /// held together, and `;`, `&&`, `||`, `|`, `&`, `(` and `)` words of their own.
 fn words(line: &str) -> Vec<String> {
     let mut words = Vec::new();
