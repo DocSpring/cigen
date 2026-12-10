@@ -285,10 +285,10 @@ workflows:
 The gate's job is still `cigen_gate` (or `cigen_gate_<workflow>`), and it reports its check as `ci-required`, GitHub's
 job `name:`, so a renamed gate (above) leaves the check's name as it was. A required check matches by name in every
 workflow of the repository, ignoring case, so `cigen validate` refuses (`invalid_gate_name`) a `gate_name` at the top
-level, an expression, one with spaces at either end or a line break, one that starts with `cigen_` (the jobs cigen
+level, an expression, one with spaces at either end or invisible characters (control, zero-width and bidirectional characters, no-break spaces), one that starts with `cigen_` (the jobs cigen
 adds, such as another workflow's `cigen_gate_<workflow>`), one two workflows share, and one any job of any workflow
 can report a check under: its generated id (a staged job's `lint` or `check_lint`, each instance of a `matrix:`), its
-`name:` (a `${{ }}` in it matches anything), its GitHub matrix's checks (`<name> (…)`) or its `when_skipped`
+`name:` (a `${{ }}` in it matches anything; a number, as GitHub writes it, such as `1.0` as `1`), its GitHub matrix's checks (`<name> (…)`) or its `when_skipped`
 stand-in's (`<name> (skipped)`). Any of those could pass the required check in the gate's place.
 
 The gate records the passes, not each job, because the Actions cache files an entry under a version that includes its
