@@ -16,7 +16,7 @@ use super::lex::Word;
 use super::writers::Made;
 
 pub(super) mod across;
-pub(super) mod folders;
+pub(in crate::inputs) mod folders;
 pub(super) mod targets;
 
 /// What the steps read so far left for the ones after them: the names of files they wrote,

@@ -100,7 +100,17 @@ impl Walk<'_> {
                 .flat_map(|part| part.split('/'))
                 .any(|part| names.iter().any(|name| name == part))
         };
-        if (unnamed && !runs.is_empty()) || runs.iter().any(names_one) {
+        // A folder an earlier step filled under a temporary root, or the root itself (#635's review).
+        let folders: Vec<String> = names
+            .iter()
+            .filter(|name| name.contains('/'))
+            .cloned()
+            .collect();
+        let names_folder =
+            |run: &String| crate::inputs::paths::folders::names_folder(&folders, run);
+        if (unnamed && !runs.is_empty())
+            || runs.iter().any(|run| names_one(run) || names_folder(run))
+        {
             self.unplaced.insert(format!(
                 "a local action (`./{relative}`) whose steps may run a file an earlier step wrote"
             ));

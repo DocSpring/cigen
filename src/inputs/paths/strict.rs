@@ -8,6 +8,7 @@
 mod background;
 mod built;
 mod carried;
+pub(in crate::inputs) use carried::folders;
 mod checks;
 mod compound;
 mod env_files;

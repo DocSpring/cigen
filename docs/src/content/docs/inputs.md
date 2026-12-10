@@ -643,8 +643,11 @@ file an inline `python -c` or `awk` program opens), list it.
   a path under it, however it runs (`nohup /tmp/d/x`); a restore elsewhere (`~/.cache/d`) isn't checked. Run scripts
   from the project. A later word naming a folder under a temporary directory that a download or copy filled, or a path
   under it, makes the job always run too: after `curl -o "$RUNNER_TEMP/dl/x.sh" …`, a script may run what's in the
-  folder `tools/check.sh "$RUNNER_TEMP/dl"` names (unreleased, on main). The temporary directory itself and its other
-  folders (`"$RUNNER_TEMP/other"`) don't count.
+  folder `tools/check.sh "$RUNNER_TEMP/dl"` names (unreleased, on main). So does the temporary directory itself
+  (`"$RUNNER_TEMP"`, `/tmp/`), since a script may walk into the folder from it, a spelling with `//` or `.` parts
+  (`//tmp/dl`, `"$RUNNER_TEMP/./dl"`), a short option or an `@` file holding the path (`-I/tmp/dl`,
+  `@/tmp/dl/args`), and a local composite action's `run:` step naming it. Its other folders
+  (`"$RUNNER_TEMP/other"`) don't count.
   In apt's files that's a few settings such as `Acquire::Retries` (never `DPkg::Post-Invoke` or
   `Dir::Bin::*`), and `deb` lines and mirrors with an `http` or `https` URL whose host is a domain name (no `[…]`
   options, `file:`, `localhost` or address). In daemon.json it's `registry-mirrors`, `log-driver`, `log-opts`, `dns` and
