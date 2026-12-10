@@ -17,6 +17,9 @@ pub struct ReplayChannels {
     /// Count image tags as never changing (`--assume-fixed-images`), for an upper bound. By
     /// default replay can't know a tag's past digests, so a job with one runs on every commit.
     assume_fixed_images: bool,
+    /// Count command inputs' outputs as never changing (`--assume-fixed-commands`). By default
+    /// replay can't know what a command printed in the past, so a job with one runs every time.
+    assume_fixed_commands: bool,
 }
 
 impl ReplayChannels {
@@ -26,6 +29,18 @@ impl ReplayChannels {
             assume_fixed_images: true,
             ..Self::default()
         }
+    }
+
+    /// These channels, counting command inputs' outputs as never changing.
+    pub fn assuming_fixed_commands(self) -> Self {
+        Self {
+            assume_fixed_commands: true,
+            ..self
+        }
+    }
+
+    pub(in crate::hashing) fn assume_fixed_commands(&self) -> bool {
+        self.assume_fixed_commands
     }
 
     pub(super) fn assume_fixed_images(&self) -> bool {

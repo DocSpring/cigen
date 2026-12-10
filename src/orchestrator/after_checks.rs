@@ -105,7 +105,8 @@ pub fn consumption(
     reasons(config, provider, &used, &producers, need_id, need)
 }
 
-/// The refusals for each provider `config` generates for, as `cigen validate` reports them: the
+/// The refusals for each provider `config` generates for, as `cigen validate` reports them (and
+/// [`super::command_env`]'s): the
 /// config expanded the way generation expands it. A config that doesn't expand reports nothing
 /// here; generation reports why.
 pub fn check_providers(config: &CigenConfig, project_root: &std::path::Path) -> Vec<ConfigError> {
@@ -127,6 +128,10 @@ pub fn check_providers(config: &CigenConfig, project_root: &std::path::Path) -> 
                     .entry(error.to_string())
                     .or_insert_with(|| error.clone());
             }
+        }
+        // A named command input on a job that always runs (`super::command_env`).
+        for error in super::command_env::errors(&provider_config, provider) {
+            errors.entry(error.to_string()).or_insert(error);
         }
     }
     errors.into_values().collect()

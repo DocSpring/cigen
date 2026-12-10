@@ -48,9 +48,36 @@ pub(super) fn write_outputs(outputs: &[(String, String)]) -> Result<()> {
     }
 }
 
+/// The command inputs the plan ran (#242), one line each (the command, its exit status, its
+/// output's SHA-256 and length, how long it took; never the output), in the step summary and on
+/// stdout. Nothing when it ran none.
+pub(super) fn summarize_commands(lines: &[String]) {
+    if lines.is_empty() {
+        return;
+    }
+    let mut list = String::new();
+    for line in lines {
+        let _ = writeln!(list, "- {line}");
+    }
+    print!("Command inputs:\n{list}");
+    if let Ok(path) = std::env::var("GITHUB_STEP_SUMMARY") {
+        let written = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(path)
+            .and_then(|mut file| {
+                file.write_all(format!("### cigen plan: command inputs\n\n{list}\n").as_bytes())
+            });
+        if let Err(error) = written {
+            println!("::warning title=cigen plan::can't write the step summary: {error}");
+        }
+    }
+}
+
 /// What the plan hands the job `name` besides its hash, as outputs its hash step reads: the
-/// Node releases it hashed (the job installs them too), and the Rust manifests and action
-/// commits it resolved, which the job hashes without fetching them.
+/// Node releases it hashed (the job installs them too), the Rust manifests and action commits
+/// it resolved, which the job hashes without fetching them, and what its command inputs printed
+/// (their digests, and the output of those with `name:`), which it hashes without running them.
 pub(super) fn handed(name: &str, job_hash: &JobHash) -> Vec<(String, String)> {
     let tags: BTreeMap<&String, String> = job_hash
         .node_releases
@@ -61,6 +88,7 @@ pub(super) fn handed(name: &str, job_hash: &JobHash) -> Vec<(String, String)> {
         ("node_releases", json(&tags)),
         ("rust_channels", json(&job_hash.rust_channels)),
         ("action_refs", json(&job_hash.action_refs)),
+        ("command_outputs", json(&job_hash.command_outputs)),
     ]
     .into_iter()
     .filter_map(|(output, value)| value.map(|value| (format!("{output}_{name}"), value)))
