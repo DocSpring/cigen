@@ -55,7 +55,7 @@ fn refused_line(why: Why) -> (bool, &'static str) {
         Why::Brace => (false, "echo a}"),
         Why::BraceBesideExpansion => (false, "echo $X{a,b}"),
         Why::BraceInRedirection => (false, "echo x > {a,b}"),
-        Why::BraceNotLiteral => (false, "echo {a}"),
+        Why::BraceNotLiteral => (false, "echo {1..3}"),
         Why::BuildAfterWrite => (false, "echo x > out.txt; make"),
         Why::CarriageReturn => (false, "echo x\r"),
         Why::MoveInLoop => (false, "for x in a; do cd a; done"),
