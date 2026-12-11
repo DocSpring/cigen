@@ -26,12 +26,21 @@ workflows:
         inputs: ["src/**", "tests/**"]
         github:
           if: github.actor != 'dependabot[bot]'
+        # A stand-in: runs in place of `test` when the plan skips it, with the hash and the commit
+        # that passed in `CIGEN_SKIPPED_HASH` and `CIGEN_SKIPPED_PASSED_SHA`.
+        when_skipped:
+          steps:
+            - run: echo "skipped at $CIGEN_SKIPPED_HASH, passed at $CIGEN_SKIPPED_PASSED_SHA"
         steps:
           - run: cargo test
       lint:
         image: rust:latest
         skip: in_job
         inputs: ["src/**"]
+        # In the job: its steps after the skip read the marker for the commit.
+        when_skipped:
+          steps:
+            - run: echo "skipped at $CIGEN_SKIPPED_HASH, passed at $CIGEN_SKIPPED_PASSED_SHA"
         steps:
           - run: cargo clippy
       platforms:
