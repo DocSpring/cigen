@@ -1,6 +1,6 @@
 //! What a GitHub planner step writes: its outputs, and the plan as a table in the step summary.
 
-use super::decide::Decision;
+use super::decide::{Decision, Lookups};
 use anyhow::{Context, Result};
 use cigen::hashing::JobHash;
 use std::collections::BTreeMap;
@@ -106,4 +106,41 @@ pub(super) fn handed(name: &str, job_hash: &JobHash) -> Vec<(String, String)> {
 /// `map` as JSON, or `None` when it's empty.
 fn json<K: serde::Serialize, V: serde::Serialize>(map: &BTreeMap<K, V>) -> Option<String> {
     (!map.is_empty()).then(|| serde_json::to_string(map).expect("a map of strings serializes"))
+}
+
+/// What `--github-decide` writes: `plan_<job>=run|skip` for each planned job, `queued_<job>` for
+/// each that skips on the merge group's pass alone (the gate records `main`'s pass for it), and
+/// `passed_sha_<job>` for each skipped job with a stand-in whose passing commit is known
+/// (`passed.rs`).
+pub(super) fn decided(
+    plan: &BTreeMap<String, Decision>,
+    lookups: &Lookups,
+    stand_ins: &[String],
+) -> Vec<(String, String)> {
+    let mut outputs: Vec<(String, String)> = plan
+        .iter()
+        .map(|(job, decision)| {
+            let value = if decision.skip { "skip" } else { "run" };
+            (format!("plan_{job}"), value.to_string())
+        })
+        .collect();
+    outputs.extend(
+        plan.iter()
+            .filter(|(job, decision)| {
+                decision.skip
+                    && lookups.queued.contains_key(*job)
+                    && lookups.planned.get(*job).map(String::as_str) != Some("true")
+            })
+            .map(|(job, _)| (format!("queued_{job}"), "true".to_string())),
+    );
+    let home = std::env::var_os("HOME").map(std::path::PathBuf::from);
+    let this_commit = std::env::var("GITHUB_SHA").unwrap_or_default();
+    outputs.extend(super::passed::outputs(
+        plan,
+        lookups,
+        stand_ins,
+        home.as_deref(),
+        &this_commit,
+    ));
+    outputs
 }

@@ -376,7 +376,17 @@ in_job`, or any job the planner leaves out) runs the steps itself, after its own
   its steps, the commands they call or the job keys it takes (and the job's `if`) read `needs` or a step it doesn't
   set, or its steps download artifacts (`download-artifact`, `gh run download`) or use a local action, all lowercased;
   and in a config that generates for CircleCI, which has none yet (#573). The step checks (`always_run` on a step,
-  `vouch`, reserved artifact names) cover its steps too.
+  `vouch`, reserved artifact names) cover its steps too. The stand-in's steps get `CIGEN_SKIPPED_HASH` and
+  `CIGEN_SKIPPED_PASSED_SHA` (#642; `stand_in::add_env`, on the stand-in job's `env` from `cigen_plan`'s `hash_<job>`
+  and `passed_sha_<job>`, or on each in-job stand-in step from the hash step and a `cigen_skipped` step that reads the
+  restored marker's second line). Pass markers hold the date and then `$GITHUB_SHA` (`state_paths::record_lines`).
+  `cigen plan --github-decide` writes `passed_sha_<job>` for a skipped job with a stand-in
+  (`src/commands/plan_github/passed.rs`): the pass store record's `sha`, else the marker the plan job restores after
+  the lookup-only lookup only for such a job (`planner/lookup.rs`, `continue-on-error`, read by the hash
+  `--github-hashes` left), else this commit when it skips on a merge group's pass; only 40 or 64 lowercase hex
+  digits, and nothing when unknown (a date-only marker, a job that saves its own record, a failed restore). None of it
+  changes a plan. Tests: `tests/when_skipped_env.rs` (both modes, and a date-only marker skipping as before with the
+  commit empty) and `plan_github/passed_tests.rs`.
 - **Order-only needs** (`after:`, `src/schema/job.rs`): jobs that must succeed first and give the job nothing it uses.
   Loading adds them to `needs` (`src/config/lower.rs` `merge_after`), so generation, the hash, the skip flow and every
   generated condition treat them as needs; validation refuses an id in both lists (`needs_and_after`), the job itself
