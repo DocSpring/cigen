@@ -49,7 +49,7 @@ mod through_links;
 mod unvouchable;
 mod value;
 mod vouch;
-pub use artifacts::needed_uploads;
+pub use artifacts::{UNLISTED_RELEASE_CODE, needed_uploads, unlisted_releases};
 pub(crate) use matrix::values as github_matrix_values;
 use shells::runner_shell;
 pub use vouch::Vouched;

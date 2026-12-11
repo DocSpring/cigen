@@ -134,6 +134,15 @@ pub(super) fn render(
             format!("warning: {note}"),
         );
     }
+    // An upload-artifact commit cigen doesn't list (a newer release): only noted, since updating
+    // cigen fixes it.
+    for note in cigen::inputs::unlisted_releases(&config) {
+        cigen::report::warn(
+            cigen::inputs::UNLISTED_RELEASE_CODE,
+            note.clone(),
+            format!("warning: {note}"),
+        );
+    }
     for warning in config.circleci_runs_on_warnings() {
         cigen::report::warn(
             CIRCLECI_RUNS_ON,

@@ -55,8 +55,8 @@ use paths::words;
 pub(crate) use paths::{after_vouched, leaves_outside, project_path, refusal_hint};
 use std::collections::BTreeSet;
 use std::path::Path;
-pub use steps::Vouched;
 pub(crate) use steps::github_matrix_values;
+pub use steps::{UNLISTED_RELEASE_CODE, Vouched, unlisted_releases};
 pub use unplaced::{unplaced_directories, unplaced_instances, vouched_steps};
 
 /// Toolchain version files, hashed into every job that has them in its project root.

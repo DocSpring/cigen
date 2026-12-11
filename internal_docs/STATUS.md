@@ -2554,7 +2554,8 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
    `steps/artifacts.rs`, `steps/artifacts/outside.rs`, `tests/artifact_outside.rs`, `tests/artifact_names.rs`,
    `tests/artifact_immutable.rs` (a remote action that uploads by itself, or github-script calling `@actions/artifact`,
    isn't seen); an upload that can't replace an artifact (`steps/artifacts/immutable.rs`: upload-artifact v4 or later by
-   tag or by a listed release commit, `overwrite` absent or literally false) counts only against a name no needed upload
+   tag or by a release commit listed up to v7.0.2, 11 Dec 2026, with a note from `validate` and `generate` for an
+   unlisted commit, `upload_artifact_unlisted_release`; `overwrite` absent or literally false) counts only against a name no needed upload
    certainly makes (v4 or later, no `if:` or `continue-on-error`, `if-no-files-found: error`), or for a downloader whose
    `if` calls `always()`, `failure()` or `cancelled()` (#579's rule reversed for those uploads, VisualCI's CI); a
    third-party downloader)
