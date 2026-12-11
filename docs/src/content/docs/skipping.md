@@ -594,7 +594,9 @@ starts the repository itself (a step named "Prepare a sparse checkout") and then
 command, with `--filter=blob:none` added to its fetch options: `circleci: { checkout: { fetch_options } }` if you set
 them, otherwise the command's `--depth 10`. In place of CircleCI's built-in checkout, the preparing step writes the
 published SSH host keys of github.com, bitbucket.org and gitlab.com and, when CircleCI provides one, the project's
-checkout key (`$CHECKOUT_KEY`), which the repository is set to use. cigen fetches each blob it reads over the same
+checkout key (`$CHECKOUT_KEY`), which the repository is set to use. Without one, ssh uses the keys in the job's SSH
+agent, where CircleCI may load the checkout key instead, and the step warns only when the agent holds no key either
+(unreleased, on main). cigen fetches each blob it reads over the same
 remote with that key, so no token is needed. A remote on another host needs its host key added, with
 `circleci: { checkout: { keyscan_* } }` or a step of your own. Every other job's checkout, the recorder's included,
 stays whole. `runs_on` and a workflow's own `planner:` don't apply on CircleCI: set the setup job's image with

@@ -104,10 +104,11 @@ if [ -n "${{CHECKOUT_KEY:-}}" ]; then
   (umask 077; printf '%s\n' "$CHECKOUT_KEY" > "$key")
   # Only this key, and only the hosts known above, whatever the image's ssh_config says.
   git config core.sshCommand "ssh -i '$key' -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes"
-else
+elif ! ssh-add -l >/dev/null 2>&1; then
+  # CircleCI may load the checkout key into the job's SSH agent instead, which ssh uses.
   case "$CIRCLE_REPOSITORY_URL" in
     git@*|ssh://*)
-      echo "WARNING: \$CHECKOUT_KEY isn't set, so an SSH checkout of $CIRCLE_REPOSITORY_URL works only with a key of the job's own (add_ssh_keys): if it fails, check the project has a checkout key (Project Settings, SSH Keys)" >&2
+      echo "WARNING: \$CHECKOUT_KEY isn't set and the SSH agent holds no key, so an SSH checkout of $CIRCLE_REPOSITORY_URL may fail: check the project has a checkout key (Project Settings, SSH Keys), or add one with add_ssh_keys" >&2
       ;;
   esac
 fi
@@ -206,11 +207,17 @@ mod tests {
             .unwrap();
         let remote = command.find("git remote add origin").unwrap();
         assert!(init < key && key < remote, "{command}");
-        // With no key and an SSH remote, the step names the missing key first.
+        // With no key, no key in the SSH agent and an SSH remote, the step names the missing key
+        // first. A key in the agent (where CircleCI may load the checkout key) gives no warning.
+        let agent = command
+            .find("elif ! ssh-add -l >/dev/null 2>&1; then")
+            .unwrap();
+        let warning = command.find("$CHECKOUT_KEY isn't set").unwrap();
         assert!(
-            command.contains("git@*|ssh://*)") && command.contains("$CHECKOUT_KEY isn't set"),
+            key < agent && agent < warning && warning < remote,
             "{command}"
         );
+        assert!(command.contains("git@*|ssh://*)"), "{command}");
         assert!(
             command.contains(
                 r#"git config core.sshCommand "ssh -i '$key' -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes""#
