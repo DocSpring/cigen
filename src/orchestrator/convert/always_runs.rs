@@ -1,40 +1,12 @@
 //! The warning for a job that always runs: why, and what to change so it can skip.
 
-/// What to change for a step refused for a reason the strict grammar doesn't give (it gives its
-/// own hint: `crate::inputs::refusal_hint`), by the reason: the first entry whose key it holds.
-const ADVICE: &[(&str, &str)] = &[
-    (
-        "a program another one runs",
-        "Set it to a program by name (`RUSTC_WRAPPER=sccache`) or one outside the checkout: a program cargo, go or a compiler runs from the project is a script cigen can't see named. Run a project script by its path in the step instead.",
-    ),
-    (
-        "an expression",
-        "Pass the value in through the step's `env:` and use the variable where it can't name a script.",
-    ),
-    (
-        "which a module adds at the end of the job",
-        "A module adds that step at the end of the job, so it can't move: rewrite the vouched step so cigen reads all of it, and drop the vouch.",
-    ),
-    (
-        "which may have replaced programs it runs",
-        "Move the `uses:` or `- modules:` step before the vouched step, or rewrite the vouched step so cigen reads it.",
-    ),
-    (
-        "whose text goes into a system file",
-        "Commit the file the text comes from, name it from where the command runs, and write nothing into it earlier in the job, as in `cat ci/hosts | sudo tee -a /etc/hosts`.",
-    ),
-    (
-        "a `..` after a symbolic link",
-        "Write the path without `..` past the link, to the directory it means.",
-    ),
-];
+/// The way out for a step the config knows is covered by the job's inputs.
+const TRUST: &str = "Or, if a step's effects are covered by the job's inputs, add `trust_inputs: \"<why>\"` \
+                     beside its `run:` or `uses:`";
 
-/// What to change for any other refused step.
-const GENERAL: &str = "Name each script literally (`sh tools/check.sh`), or move the logic into a script file the step names.";
-
-/// The way out for a `run:` step the grammar refuses that the config knows is safe.
-const VOUCH: &str = "Or, for a `run:` step that runs no project file cigen doesn't hash, vouch for it: add \
-                     `vouch: \"<why>\"` beside its `run:`, and the refusal becomes a note.";
+/// The other way out, for a step cigen can't read: not for one it knows runs a file it never
+/// saw, which makes the job run even then (#626).
+const SET_ASIDE: &str = ", or set `strict_inputs: false` to set it aside";
 
 /// Why a job always runs, with what to change: a directory written as a word (`` `$APP` ``) can
 /// be written as a path, and each step cigen won't read gets the advice for its reason.
@@ -58,21 +30,16 @@ pub(super) fn why(unplaced: &[String], provider: &str) -> String {
     let mut groups: Vec<(&str, Vec<&String>)> = Vec::new();
     for entry in refused {
         // The grammar's own hint for its reason, else the advice for one it doesn't give.
-        let advice = crate::inputs::refusal_hint(entry).unwrap_or_else(|| {
-            ADVICE
-                .iter()
-                .find(|(key, _)| entry.contains(key))
-                .map_or(GENERAL, |(_, advice)| advice)
-        });
+        let advice = crate::inputs::trust::report::advice(entry);
         match groups.iter_mut().find(|(seen, _)| *seen == advice) {
             Some((_, entries)) => entries.push(entry),
             None => groups.push((advice, vec![entry])),
         }
     }
-    // A step after a vouched one has its own hint to vouch for it.
-    let grammar = groups.iter().flat_map(|(_, entries)| entries).any(|entry| {
-        crate::inputs::refusal_hint(entry).is_some() && !crate::inputs::after_vouched(entry)
-    });
+    let refused = !groups.is_empty() || !directories.is_empty();
+    let unread = !directories.is_empty()
+        || (groups.iter().flat_map(|(_, entries)| entries))
+            .any(|entry| !crate::inputs::trust::runs_unseen(entry));
     for (advice, entries) in groups {
         let what = if entries
             .iter()
@@ -87,8 +54,8 @@ pub(super) fn why(unplaced: &[String], provider: &str) -> String {
             join(&entries)
         ));
     }
-    if grammar {
-        why.push(VOUCH.to_string());
+    if refused {
+        why.push(format!("{TRUST}{}.", if unread { SET_ASIDE } else { "" }));
     }
     why.join(" ")
 }
@@ -101,6 +68,41 @@ pub fn unplaced_why(config: &crate::schema::CigenConfig, id: &str, provider: &st
         Err(error) => vec![format!("a step cigen couldn't read ({error:#})")],
     };
     why(&unplaced, provider)
+}
+
+/// Why a job that needs `id`'s needs always runs, naming the first need, breadth first, that
+/// always runs and makes it: one without `inputs`, one calling a reusable workflow, or one with
+/// a step cigen refuses, named with where it is (#614).
+pub fn need_why(
+    skip_flows: &crate::skip_flow::SkipFlows,
+    config: &crate::schema::CigenConfig,
+    id: &str,
+    provider: &str,
+) -> String {
+    use crate::skip_flow::AlwaysRuns;
+    let mut seen = std::collections::BTreeSet::new();
+    let mut queue: std::collections::VecDeque<String> = skip_flows.needs_of(id).cloned().collect();
+    while let Some(need) = queue.pop_front() {
+        if !seen.insert(need.clone()) {
+            continue;
+        }
+        let why = match skip_flows.of(&need, provider) {
+            Err(AlwaysRuns::UnplacedDirectory) => {
+                match crate::inputs::trust::first_refused(config, &need) {
+                    Some(refused) => format!("cigen can't read its {refused}"),
+                    None => AlwaysRuns::UnplacedDirectory.to_string(),
+                }
+            }
+            Err(AlwaysRuns::NeedAlwaysRuns) | Ok(()) => {
+                queue.extend(skip_flows.needs_of(&need).cloned());
+                continue;
+            }
+            Err(AlwaysRuns::InstallBuilder | AlwaysRuns::Configured) => continue,
+            Err(reason) => reason.to_string(),
+        };
+        return format!("`{need}`, a job it needs, always runs: {why}");
+    }
+    AlwaysRuns::NeedAlwaysRuns.to_string()
 }
 
 fn join(entries: &[&String]) -> String {

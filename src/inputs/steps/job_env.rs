@@ -11,9 +11,11 @@
 //! too: a CircleCI context's or project's variables, and a self-hosted runner's own
 //! environment.
 
+use super::Walk;
 use crate::schema::{CigenConfig, Job};
+use anyhow::Result;
 use serde_yaml::Value;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// One source of variables: each name, with its value when it's a string.
 pub(super) type Layer = BTreeMap<String, Option<String>>;
@@ -135,4 +137,29 @@ pub(super) fn every(providers: &[Vec<Group>]) -> Vec<(String, Option<String>)> {
     all.sort();
     all.dedup();
     all
+}
+
+impl Walk<'_> {
+    /// Reads each variable of `providers` that isn't among those `read` from an `env:` already
+    /// (CircleCI's `environment` of the job, its image and its executor), each as a job key the
+    /// job's `trust_inputs:` can name (`env.HOME`).
+    pub(super) fn other_env(
+        &mut self,
+        providers: &[Vec<Group>],
+        read: &BTreeSet<(String, Option<String>)>,
+        job_at: &[String],
+    ) -> Result<()> {
+        for (key, value) in every(providers) {
+            if read.contains(&(key.clone(), value.clone())) {
+                continue;
+            }
+            let at = [job_at, &["circleci".to_string()]].concat();
+            let origin = self.policy.job_key(&format!("env.{key}"), at);
+            self.as_origin(origin, |walk| {
+                walk.env_vars([(key.as_str(), value.as_deref())]);
+                Ok(())
+            })?;
+        }
+        Ok(())
+    }
 }

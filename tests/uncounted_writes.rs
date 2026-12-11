@@ -25,7 +25,7 @@ fn warning_with(needs: &str, steps: &str) -> Option<String> {
     )
     .write("tools/check.sh", "echo checking\n")
     .write("src/lib.rs", "pub fn one() {}\n")
-    .generate();
+    .generate_unless_refused();
     always_runs_warning(&repo)
 }
 

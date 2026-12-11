@@ -39,21 +39,20 @@ impl Walk<'_> {
     /// runs git, and whether one may install them for later steps (#533).
     fn local_action_hooks(&mut self, root: &Path, relative: &str) -> Result<()> {
         let runs = action_runs(root, relative)?;
-        if self.outside_written.borrow().hooks
-            && runs
-                .iter()
-                .any(|run| crate::inputs::paths::text_runs_git(run))
-        {
-            self.unplaced.insert(format!(
-                "a local action (`./{relative}`) whose steps run git after an earlier step may have \
-                 installed hooks"
-            ));
+        let runs_git = (runs.iter()).any(|run| crate::inputs::paths::text_runs_git(run));
+        // Worded as a script's git command is, so it's blamed on the installer (#595).
+        let why = crate::inputs::paths::after_hooks(&format!("uses: ./{relative}"));
+        if runs_git && self.outside_written.borrow().hooks {
+            self.unplaced.insert(why);
+        } else if runs_git && self.trusted_left().is_some_and(|left| left.hooks) {
+            // Refused but for a trusted step's hooks: that trust is needed (`origins`).
+            self.needed_trusted_for(crate::inputs::paths::EarlierStep::Hooks, &why);
         }
         if runs
             .iter()
             .any(|run| crate::inputs::paths::text_installs_hooks(run))
         {
-            self.outside_written.borrow_mut().hooks = true;
+            self.installs_hooks();
         }
         Ok(())
     }
@@ -65,7 +64,7 @@ impl Walk<'_> {
             .iter()
             .any(|run| crate::inputs::paths::text_installs_hooks(run))
         {
-            self.outside_written.borrow_mut().hooks = true;
+            self.installs_hooks();
         }
     }
 
@@ -87,7 +86,7 @@ impl Walk<'_> {
             Err(_) => true,
         };
         if installs {
-            self.outside_written.borrow_mut().hooks = true;
+            self.installs_hooks();
         }
     }
 
@@ -132,16 +131,25 @@ impl Walk<'_> {
                 other => other.to_string(),
             })
             .collect();
-        if (unnamed && !runs.is_empty())
-            || (runs.iter().chain(&given)).any(|run| names_one(run) || names_folder(run))
-        {
+        // One that names a written file or folder runs what cigen never saw: the job runs even
+        // with `strict_inputs: false` (#626). After a write cigen can't name, it only may.
+        if (runs.iter().chain(&given)).any(|run| names_one(run) || names_folder(run)) {
+            (self.unplaced).insert(format!(
+                "a local action (`./{relative}`) {RUNS_WRITTEN_ACTION}"
+            ));
+        } else if unnamed && !runs.is_empty() {
             self.unplaced.insert(format!(
-                "a local action (`./{relative}`) whose steps may run a file an earlier step wrote"
+                "a local action (`./{relative}`) whose steps run after an earlier step wrote a file \
+                 cigen can't name or changed `PATH` or the environment where cigen can't read it"
             ));
         }
         Ok(())
     }
 }
+
+/// What a local action is refused for when its steps may run a file an earlier step wrote.
+pub(in crate::inputs) const RUNS_WRITTEN_ACTION: &str =
+    "whose steps run a file an earlier step wrote";
 
 /// The `run:` texts of the composite action in `relative`.
 fn action_runs(root: &Path, relative: &str) -> Result<Vec<String>> {

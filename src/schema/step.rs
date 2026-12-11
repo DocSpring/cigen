@@ -56,17 +56,18 @@ pub struct RunStep {
     #[serde(default, rename = "if", skip_serializing_if = "Option::is_none")]
     pub condition: Option<String>,
 
-    /// Why this step is safe to skip although cigen can't read all of it: its refusals become
-    /// notes, and the job can skip. The reason and the step's text are hashed; the key never
-    /// reaches the generated workflow. `config::vouch` checks it's text (`Value` here, so a
-    /// `vouch:` with no reason or with a number is an error naming the step).
+    /// Why this step's effects are covered by the job's inputs although cigen can't read all of
+    /// it (`crate::inputs::trust`): its refusals become notes, and later steps are read as if it
+    /// changed nothing. The reason and the step's text are hashed; the key never reaches the
+    /// generated workflow. `config::trust_inputs` checks it's text (`Value` here, so one with no
+    /// reason or with a number is an error naming the step).
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
         deserialize_with = "present"
     )]
     #[schemars(with = "Option<String>")]
-    pub vouch: Option<Value>,
+    pub trust_inputs: Option<Value>,
 
     /// Every other key (`id`, `shell`, `working-directory`, ...), passed through untouched
     #[serde(flatten)]
@@ -74,7 +75,8 @@ pub struct RunStep {
     pub extra: BTreeMap<String, Value>,
 }
 
-/// A key that's present, even as `null` (`vouch:` with nothing after it), so a check can refuse it.
+/// A key that's present, even as `null` (`trust_inputs:` with nothing after it), so a check can
+/// refuse it.
 fn present<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Option<Value>, D::Error> {
     Value::deserialize(deserializer).map(Some)
 }
@@ -145,6 +147,17 @@ pub struct UsesStep {
     /// Conditional execution
     #[serde(default, rename = "if")]
     pub condition: Option<String>,
+
+    /// Why this step's effects are covered by the job's inputs although cigen can't read all of
+    /// it (a local action it can't place, say), as on a `run:` step. Never reaches the generated
+    /// workflow.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    #[schemars(with = "Option<String>")]
+    pub trust_inputs: Option<Value>,
 
     /// Every other key (`id`, `env`, `continue-on-error`, ...), passed through untouched
     #[serde(flatten)]

@@ -45,7 +45,7 @@ fn named(
     for (path, text) in files {
         repo.write(path, text);
     }
-    repo.generate();
+    repo.generate_unless_refused();
     always_runs_warning(&repo)
 }
 
@@ -199,7 +199,7 @@ fn an_entry_with_two_spellings_of_a_key_is_unnamed() {
         .write("tools/check.sh", "echo checking\n")
         .write("other/x", "x\n")
         .write("src/lib.rs", "pub fn one() {}\n");
-        repo.generate();
+        repo.generate_unless_refused();
         assert!(always_runs_warning(&repo).is_some(), "{list}");
     }
 }

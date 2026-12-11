@@ -42,7 +42,8 @@ fn repo(steps: &[String], script: &str) -> FixtureRepo {
     repo
 }
 
-/// `validate`'s `job_never_skips` warning for the job, if any.
+/// Why the job can't skip: `validate`'s error for a refused step, or its `job_never_skips`
+/// warning; None when it can skip.
 fn never_skips(steps: &[String]) -> Option<String> {
     let repo = repo(steps, "echo one\n");
     let output = support::cigen()
@@ -50,14 +51,8 @@ fn never_skips(steps: &[String]) -> Option<String> {
         .args(["validate", "--format", "json"])
         .output()
         .unwrap();
-    assert!(output.status.success(), "{output:?}");
     let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
-    report["warnings"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|warning| warning["code"] == "job_never_skips")
-        .map(|warning| warning["message"].as_str().unwrap().to_string())
+    support::validate::cant_skip(&report)
 }
 
 fn hash(steps: &[String], script: &str) -> String {

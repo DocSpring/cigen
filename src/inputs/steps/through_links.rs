@@ -42,7 +42,7 @@ impl Walk<'_> {
         let why = if through(path, &BTreeSet::new()) {
             "a `..` after a symbolic link"
         } else {
-            "a path through a symbolic link the job made"
+            crate::inputs::paths::THROUGH_LINK
         };
         Some(format!("`{path}`, {why}"))
     }

@@ -43,7 +43,7 @@ fn warning(jobs: &str, extra: &str, name: &str, extract: &str) -> Option<String>
     .write("build/make.sh", "echo building\n")
     .write("other/make.sh", "echo other\n")
     .write("src/lib.rs", "pub fn one() {}\n")
-    .generate();
+    .generate_unless_refused();
     always_runs_warning(&repo)
 }
 

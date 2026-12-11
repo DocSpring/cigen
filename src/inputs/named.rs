@@ -15,6 +15,8 @@
 mod action;
 mod directory;
 mod escape;
+mod in_steps;
+pub(super) use in_steps::in_steps;
 
 use super::{project_path, words};
 use anyhow::Result;

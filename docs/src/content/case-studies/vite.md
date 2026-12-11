@@ -67,6 +67,9 @@ The whole config, written by reading `.github/workflows/ci.yml` at the commit ab
 ```yaml
 # cigen.yml
 provider: github
+# cigen can't read all of a few steps (the Playwright path, `pnpm format` after an install
+# that may add git hooks); what they run is covered by the inputs, so they're set aside.
+strict_inputs: false
 
 input_groups:
   # What building and testing Vite reads: the packages (create-vite's templates included,
