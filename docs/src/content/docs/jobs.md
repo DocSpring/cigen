@@ -453,7 +453,13 @@ accepts "no new results" with a reason:
   [pass store](/docs/skipping/)'s record, or from the pass marker in the Actions cache (the plan restores it only for
   a job with a stand-in), or it's this commit when a merge group's pass of it is reused. It's empty when that commit
   isn't known: a pass recorded by an earlier cigen, a job that saves its outputs as its own pass record
-  (`artifacts:`), or a marker that couldn't be restored. An empty value never changes whether the job skips.
+  (`artifacts:`), or a marker that couldn't be restored. An empty value never changes whether the job skips. It's
+  the commit the passing run checked out: on a `pull_request` run, GitHub's test merge commit
+  (`refs/pull/<n>/merge`), not the pull request's head.
+
+A job whose `env:` is one expression (`env: ${{ fromJSON(vars.JOB_ENV) }}`) can't take two more variables, so its
+stand-in's steps get them instead. `cigen generate` refuses a stand-in step whose own `env:` is one expression: write
+it as a mapping.
 
 ```yaml
 # fragment

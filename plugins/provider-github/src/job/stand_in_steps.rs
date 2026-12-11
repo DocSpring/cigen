@@ -34,11 +34,14 @@ pub(super) fn in_job_stand_in(
     )));
     for mut step in crate::stand_in::steps(job, context, false)? {
         apply_step_condition(&mut step, &skipped);
-        crate::stand_in::add_env(
+        let added = crate::stand_in::add_env(
             &mut step,
             "steps.compute_hash.outputs.job_hash",
             &format!("steps.{READ_STEP}.outputs.passed_sha"),
         );
+        if !added {
+            return Err(crate::stand_in::env_expression(job));
+        }
         steps.push(Value::Mapping(step));
     }
     Ok(())
