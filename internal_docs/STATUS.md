@@ -2556,7 +2556,8 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
    upload-artifact in any case, its sub-actions, upload-pages-artifact, the upload steps of a local composite action
    (read from the project by the hash's walk, `steps/artifacts/local.rs`, a path under the job's checkout `path` read
    from the project's root; the config-only walk that decides placement leaves local actions to it), any other local
-   action or an unknown sub-action, whatever its inputs, or a name using a key some combination lacks,
+   action or an unknown sub-action, whatever its inputs, or a name using a key some combination lacks (a name with no
+   matrix value is that one name in every instance, a cigen `matrix:` job's included, `tests/artifact_names_cigen_matrix.rs`),
    `steps/artifacts.rs`, `steps/artifacts/outside.rs`, `tests/artifact_outside.rs`, `tests/artifact_names.rs`,
    `tests/artifact_immutable.rs` (a remote action that uploads by itself, or github-script calling `@actions/artifact`,
    isn't seen); an upload that can't replace an artifact (`steps/artifacts/immutable.rs`: upload-artifact v4 or later by

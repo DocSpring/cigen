@@ -45,20 +45,23 @@ pub(super) fn combinations(job: &Job) -> Option<Vec<Combination>> {
 /// that isn't a YAML string, since GitHub compares and renders those by rules cigen doesn't
 /// model (a float `1.0` names `-1`, `0x10` equals `16`, `"1"` doesn't equal `"1.0"`).
 pub(super) fn outside_expanded(name: &str, job: &Job) -> Option<Vec<String>> {
-    if MATRIX.is_match(name) {
-        let matrix = (job.github.as_ref())
-            .and_then(|block| block.get("strategy"))
-            .and_then(|strategy| strategy.get("matrix"));
-        if let Some(matrix) = matrix {
-            let matrix = matrix.as_mapping()?;
-            // `include` and `exclude` hold mappings, never strings, so they're caught too.
-            let exact = matrix.values().all(|values| {
-                (values.as_sequence())
-                    .is_some_and(|values| values.iter().all(serde_yaml::Value::is_string))
-            });
-            if !exact {
-                return None;
-            }
+    // A name with no matrix value is the same in every instance, whatever the matrix (a cigen
+    // `matrix:` job's `test-logs`, Mastodon's `test-search`).
+    if !MATRIX.is_match(name) {
+        return expanded(name, None);
+    }
+    let matrix = (job.github.as_ref())
+        .and_then(|block| block.get("strategy"))
+        .and_then(|strategy| strategy.get("matrix"));
+    if let Some(matrix) = matrix {
+        let matrix = matrix.as_mapping()?;
+        // `include` and `exclude` hold mappings, never strings, so they're caught too.
+        let exact = matrix.values().all(|values| {
+            (values.as_sequence())
+                .is_some_and(|values| values.iter().all(serde_yaml::Value::is_string))
+        });
+        if !exact {
+            return None;
         }
     }
     let combinations = combinations(job)?;
