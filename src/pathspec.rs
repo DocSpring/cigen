@@ -134,6 +134,9 @@ fn list(
     files.sort();
     files.dedup();
     check_matched(pattern, &files)?;
+    if files.is_empty() {
+        braces::check_names(base_dir, pattern)?;
+    }
     Ok(Listed {
         files,
         links: texts,
@@ -168,14 +171,12 @@ fn globs(pattern: &str) -> Result<[String; 2]> {
     Ok([glob, under])
 }
 
-/// `globs` as git's glob pathspecs: each brace alternative its own (git's globs have none,
-/// `braces.rs`), written as [`git_glob`] writes it.
+/// `globs` as git's glob pathspecs ([`braces::expanded`]), written as [`git_glob`] writes them.
 fn pathspecs(globs: &[String; 2]) -> Result<Vec<String>> {
-    let mut out = Vec::new();
-    for glob in globs {
-        out.extend(braces::expand(glob)?.iter().map(|one| git_glob(one)));
-    }
-    Ok(out)
+    Ok(braces::expanded(globs)?
+        .iter()
+        .map(|one| git_glob(one))
+        .collect())
 }
 
 /// `glob` as git reads it: each escape (`\*`, `\[`) as a one-character class (`[*]`, `[[]`),

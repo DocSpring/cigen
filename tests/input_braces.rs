@@ -51,6 +51,7 @@ fn an_include_counts_each_alternative() {
         "['src/{a,b}/**']",
         "['src/{a,b}']",
         "['/src/{b,x}/*.sh', 'src/a/**']",
+        r"['src/{x\,y,b}/**']",
     ] {
         assert!(counts(&project(inputs, ""), "src/b/lib.sh"), "{inputs}");
         assert!(!counts(&project(inputs, ""), "src/c/other.sh"), "{inputs}");
@@ -135,6 +136,33 @@ fn braces_cigen_cant_read_are_refused() {
             "{inputs}: {text}"
         );
     }
+}
+
+/// A file with braces in its name (`paths/pets_{petId}.yaml`), named as written, matched before
+/// braces were expanded. It matches nothing now, so it's refused, with the escape to write.
+#[test]
+fn a_file_named_with_braces_is_refused_with_its_escape() {
+    for inputs in ["['lit/{x}.txt']", "['lit/*{x}.txt']"] {
+        let repo = project(inputs, "");
+        repo.write("lit/{x}.txt", "x\n");
+        repo.commit("lit");
+        for args in [&["validate"][..], &["hash", "--job", "test"]] {
+            let output = (support::cigen().current_dir(repo.path()))
+                .args(args)
+                .output()
+                .unwrap();
+            let text = String::from_utf8_lossy(&output.stderr);
+            assert!(!output.status.success(), "{inputs} {args:?}: {text}");
+            assert!(
+                text.contains(r"`lit/{x}.txt` has its braces"),
+                "{inputs}: {text}"
+            );
+        }
+    }
+    let repo = project(r"['lit/\{x\}.txt']", "");
+    repo.write("lit/{x}.txt", "x\n");
+    repo.commit("lit");
+    assert!(counts(&repo, "lit/{x}.txt"));
 }
 
 /// In CI: a push that changes a file under the second alternative runs the job; one that

@@ -88,9 +88,9 @@ pub(super) fn files_on_disk(
 /// `icase` ignores case.
 pub(super) fn matcher(pattern: &str, globs: &[String; 2], icase: bool) -> Result<GlobSet> {
     let mut set = GlobSetBuilder::new();
-    for glob in globs {
+    for glob in super::braces::expanded(globs)? {
         set.add(
-            GlobBuilder::new(glob)
+            GlobBuilder::new(&glob)
                 .literal_separator(true)
                 .backslash_escape(true)
                 .case_insensitive(icase)

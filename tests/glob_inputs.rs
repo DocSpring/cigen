@@ -264,3 +264,16 @@ fn an_escaped_glob_character_still_matches_its_file() {
     write(dir.path(), "docs/[x].md", "changed");
     check(before != hash(dir.path()), "outside git");
 }
+
+/// A brace group stands for each of its alternatives, an empty one included, the same in git
+/// and on disk (#687).
+#[test]
+fn a_brace_group_matches_each_alternative() {
+    assert!(changes_hash("['docs/{x,guide}/*.md']", "docs/guide/b.md"));
+    assert!(!changes_hash("['docs/{x,guide}/*.md']", "docs/a.md"));
+    // An empty alternative: `{,.}README.md` is `README.md` and `.README.md`, at any depth.
+    assert!(changes_hash("['{,.}README.md']", "README.md"));
+    assert!(changes_hash("['{,.}README.md']", "docs/.README.md"));
+    // An empty directory leaves `docs//a.md`, which is `docs/a.md`.
+    assert!(changes_hash("['docs/{,guide}/a.md']", "docs/a.md"));
+}

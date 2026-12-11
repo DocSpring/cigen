@@ -7,11 +7,47 @@
 //! character class (`[{]`), a comma outside a group is a plain comma, and a group inside another
 //! is refused, as is a brace without its pair.
 
+use super::{files_on_disk, globs, slash, tracked_files};
 use anyhow::{Result, bail};
+use std::path::Path;
 
 /// The most patterns one glob may stand for: `{a,b}/{c,d}` is four, and each is a pathspec on
 /// git's command line.
 const MOST: usize = 1024;
+
+/// Each of `globs`' brace alternatives, as its own glob (below). git's globs have no
+/// braces and globset drops an empty alternative, so git, the walk on disk and the case check
+/// all match these, never the braces.
+pub(super) fn expanded(globs: &[String; 2]) -> Result<Vec<String>> {
+    let mut out = Vec::new();
+    for glob in globs {
+        out.extend(expand(glob)?);
+    }
+    Ok(out)
+}
+
+/// Refuses a pattern that matches nothing through its braces when, read with them as plain
+/// characters, it matches a file: `lit/{x}.txt` named that file before braces were expanded
+/// (#687), and skipping its changes silently would be a false skip.
+pub(super) fn check_names(base_dir: &Path, pattern: &str) -> Result<()> {
+    let plain = escaped(pattern);
+    if plain == pattern {
+        return Ok(());
+    }
+    let globs = globs(&plain)?;
+    let named = match tracked_files(base_dir, &plain, &globs, false)? {
+        Some(files) => files,
+        None => files_on_disk(base_dir, &plain, &globs)?,
+    };
+    if let Some(file) = named.first() {
+        bail!(
+            "`{pattern}` matches no files, but `{}` has its braces in its name: a brace group \
+             stands for its alternatives, so write `{plain}` for the braces themselves",
+            slash(file)
+        );
+    }
+    Ok(())
+}
 
 /// The patterns `glob`'s brace groups stand for, in order; `glob` itself when it has none.
 pub(super) fn expand(glob: &str) -> Result<Vec<String>> {
@@ -28,7 +64,11 @@ fn expand_into(whole: &str, glob: &str, out: &mut Vec<String>) -> Result<()> {
                  several patterns, or list the directories it means"
             );
         }
-        out.push(glob.to_string());
+        out.push(if glob == whole {
+            glob.to_string()
+        } else {
+            folded(glob)
+        });
         return Ok(());
     };
     let (before, after) = (&glob[..group.open], &glob[group.close + 1..]);
@@ -36,6 +76,49 @@ fn expand_into(whole: &str, glob: &str, out: &mut Vec<String>) -> Result<()> {
         expand_into(whole, &format!("{before}{}{after}", &glob[start..end]), out)?;
     }
     Ok(())
+}
+
+/// `glob` with each brace written as the plain character (`\{`), as a file name with braces in
+/// it (`paths/pets_{petId}.yaml`) needs it: escapes, classes and GitHub expressions stay.
+pub(super) fn escaped(glob: &str) -> String {
+    let mut out = String::with_capacity(glob.len() + 4);
+    let mut rest = glob;
+    while let Some(c) = rest.chars().next() {
+        let taken = if c == '\\' {
+            rest.chars().take(2).map(char::len_utf8).sum()
+        } else if rest.starts_with("${{") {
+            rest.find("}}").map_or(rest.len(), |end| end + 2)
+        } else if c == '[' {
+            class_end(rest).map_or(1, |end| end + 1)
+        } else {
+            if matches!(c, '{' | '}') {
+                out.push('\\');
+            }
+            c.len_utf8()
+        };
+        out.push_str(&rest[..taken]);
+        rest = &rest[taken..];
+    }
+    out
+}
+
+/// Where a class that opens `glob` (`[...]`) closes: its first `]` after its first character
+/// (`[]a]`, `[!]a]`). `None` when nothing closes it, and the `[` is a plain one.
+fn class_end(glob: &str) -> Option<usize> {
+    let mut body = 1;
+    if glob[body..].starts_with(['!', '^']) {
+        body += 1;
+    }
+    let first = glob[body..].chars().next()?;
+    let from = body + first.len_utf8();
+    Some(from + glob[from..].find(']')?)
+}
+
+/// An alternative with its separators as git reads them: an empty one leaves `src//y.sh`,
+/// which git folds to `src/y.sh` and globset doesn't, or `/y.sh` at an end.
+fn folded(glob: &str) -> String {
+    let parts: Vec<&str> = glob.split('/').filter(|part| !part.is_empty()).collect();
+    parts.join("/")
 }
 
 /// A brace group: where it opens and closes, and each alternative's byte range.
@@ -56,20 +139,10 @@ fn first_group(whole: &str, glob: &str) -> Result<Option<Group>> {
                 chars.next();
             }
             '[' => {
-                // A class runs to its first `]` after its first character (`[]a]`, `[!]a]`);
-                // a `[` nothing closes is a plain one.
-                let mut body = at + 1;
-                if glob[body..].starts_with(['!', '^']) {
-                    body += 1;
-                }
-                let Some(first) = glob[body..].chars().next() else {
+                let Some(end) = class_end(&glob[at..]) else {
                     continue;
                 };
-                let from = body + first.len_utf8();
-                let Some(end) = glob[from..].find(']') else {
-                    continue;
-                };
-                let close = from + end;
+                let close = at + end;
                 while chars.next_if(|(next, _)| *next <= close).is_some() {}
             }
             // A GitHub expression (`src/${{ matrix.os }}/**`) is a matrix value still to be put
@@ -139,6 +212,8 @@ mod tests {
             ["a/c.rs", "a/d.rs", "b/c.rs", "b/d.rs"]
         );
         assert_eq!(ok("a,b/{x,y}"), ["a,b/x", "a,b/y"]);
+        assert_eq!(ok("src/{,b}/y.sh"), ["src/y.sh", "src/b/y.sh"]);
+        assert_eq!(ok("{,src}/y.sh"), ["y.sh", "src/y.sh"]);
     }
 
     #[test]
@@ -150,6 +225,18 @@ mod tests {
         assert_eq!(ok(r"{a\,b,c}"), [r"a\,b", "c"]);
         assert_eq!(ok("x[/{a,b}"), ["x[/a", "x[/b"]);
         assert_eq!(ok("[é{]/{a,b}"), ["[é{]/a", "[é{]/b"]);
+    }
+
+    #[test]
+    fn escaping_writes_each_brace_as_the_plain_one() {
+        use super::escaped;
+        assert_eq!(escaped("lit/{x}.txt"), r"lit/\{x\}.txt");
+        assert_eq!(escaped(r"a/\{b/{c,d}"), r"a/\{b/\{c,d\}");
+        assert_eq!(
+            escaped("[{]/${{ matrix.a }}/{x}"),
+            r"[{]/${{ matrix.a }}/\{x\}"
+        );
+        assert_eq!(escaped("é{x}"), r"é\{x\}");
     }
 
     #[test]
