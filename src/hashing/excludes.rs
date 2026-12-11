@@ -130,7 +130,10 @@ fn job_warnings(job_id: &str, job: &JobHash) -> Vec<String> {
                 .iter()
                 .map(move |file| (file.as_str(), why.clone()))
         }));
+    // The files each set of excludes covers, for one reason, warned once with the first few
+    // named: a workspace's every `package.json` under one exclude is one line, not hundreds.
     let mut warned = BTreeSet::new();
+    let mut grouped: BTreeMap<(Vec<String>, String), Vec<&str>> = BTreeMap::new();
     for (path, why) in derived {
         // Every exclude that covers the file, not just the first.
         let covering: Vec<String> = removed
@@ -141,13 +144,29 @@ fn job_warnings(job_id: &str, job: &JobHash) -> Vec<String> {
         if covering.is_empty() || !warned.insert(path) {
             continue;
         }
+        grouped.entry((covering, why)).or_default().push(path);
+    }
+    for ((covering, why), paths) in grouped {
         let (excludes, cover, them) = match covering.len() {
             1 => ("exclude", "covers", "the exclude"),
             _ => ("excludes", "cover", "the excludes"),
         };
+        let (files, stay) = match paths.as_slice() {
+            [one] => (format!("`{one}`"), "it stays an input"),
+            [first, second, third] => (
+                format!("`{first}`, `{second}` and `{third}`"),
+                "they stay inputs",
+            ),
+            [first, second] => (format!("`{first}` and `{second}`"), "they stay inputs"),
+            [first, second, rest @ ..] => (
+                format!("`{first}`, `{second}` and {} more", rest.len()),
+                "they stay inputs",
+            ),
+            [] => continue,
+        };
         out.push(format!(
-            "job `{job_id}`: {excludes} {} {cover} `{path}`, which the job derives ({why}), so it \
-             stays an input; narrow {them} to say so",
+            "job `{job_id}`: {excludes} {} {cover} {files}, which the job derives ({why}), so \
+             {stay}; narrow {them} to say so",
             covering.join(" and ")
         ));
     }
