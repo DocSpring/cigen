@@ -80,3 +80,39 @@ fn an_action_called_more_than_16_deep_always_runs() {
     let (first, second, _) = hashes(&[(".github/actions/x/action.yml", x)]);
     assert_ne!(first, second);
 }
+
+/// A refusal in a nested local action names the innermost action, once.
+#[test]
+fn a_nested_refusal_names_the_innermost_action_once() {
+    let repo = FixtureRepo::new();
+    repo.write(
+        ".cigen/config.yml",
+        "provider: github\nworkflows:\n  ci:\n    jobs:\n      test:\n        image: ubuntu-latest\n        \
+         inputs: ['src/**']\n        steps:\n          - uses: ./.github/actions/x\n",
+    )
+    .write("src/lib.rs", "pub fn one() {}\n")
+    .write(
+        ".github/actions/x/action.yml",
+        "name: x\nruns:\n  using: composite\n  steps:\n    - uses: ./.github/actions/y\n",
+    )
+    .write(
+        ".github/actions/y/action.yml",
+        "name: y\nruns:\n  using: composite\n  steps:\n    - run: $T run\n      shell: bash\n",
+    );
+    repo.commit("a job");
+    let output = (support::cigen().current_dir(repo.path()))
+        .args(["validate"])
+        .output()
+        .unwrap();
+    let text = String::from_utf8_lossy(&output.stderr).into_owned()
+        + &String::from_utf8_lossy(&output.stdout);
+    assert!(
+        text.contains("(`$T run`), in a step of the local action `./.github/actions/y`"),
+        "{text}"
+    );
+    assert_eq!(
+        text.matches(", in a step of the local action").count(),
+        1,
+        "{text}"
+    );
+}

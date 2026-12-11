@@ -9,7 +9,10 @@ use serde_json::Value;
 use std::collections::BTreeSet;
 use std::path::Path;
 
-/// How deep local actions are read inside each other, as `named/directory.rs` bounds them.
+/// How deep local actions are read inside each other, as `named/directory.rs` bounds them. That
+/// walk's refusal doesn't stop this one, so without its own bound an action that calls itself
+/// with ever-new inputs would be read until the stack overflows
+/// (`tests/local_action_calls.rs`).
 const CALLS: usize = 16;
 
 impl Walk<'_> {
@@ -84,8 +87,13 @@ impl Walk<'_> {
             .collect::<Vec<_>>()
         {
             self.unplaced.remove(&why);
-            self.unplaced
-                .insert(format!("{why}, in a step of {action}"));
+            // A nested action's refusal names the innermost action only.
+            let why = if why.contains(", in a step of the local action `") {
+                why
+            } else {
+                format!("{why}, in a step of {action}")
+            };
+            self.unplaced.insert(why);
         }
         Ok(())
     }

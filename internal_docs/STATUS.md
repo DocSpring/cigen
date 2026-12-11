@@ -2740,8 +2740,7 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
     setting vouches for one. A literal file named through the action path counts only as the command itself with a `sh`
     or `bash` shebang or none, or after `sh`, `bash`, `source` or `.` (`src/inputs/named/action/position.rs`); only
     composite and Docker actions hash, and a Docker `entrypoint` only as `sh` or `bash`. These routes are still known to
-    false-skip: a job's own run step's `shell:` other than bash or sh (`python`, `python {0}`), which reads the step and
-    the files it names as another language; a backslash-continued line, a backtick, or a `(` or `{` inside a word before the
+    false-skip: a backslash-continued line, a backtick, or a `(` or `{` inside a word before the
     action path, which hides what runs the file; a path to the action's files relative to the workspace
     (`python3 .github/actions/x/main.sh`), a bare name under a `working-directory:` into the action, or such references
     inside the action's shell files, none of which name the action path; a runner called `sh` or `bash` that isn't the

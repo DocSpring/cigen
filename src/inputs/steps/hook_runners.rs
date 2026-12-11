@@ -23,6 +23,21 @@ use crate::inputs::paths::{resolve, text_hook_runners};
 use serde_json::Value;
 use std::path::Path;
 
+/// Whether a `pyproject.toml` or `Cargo.toml` holds prek settings: `[tool.prek]`, or
+/// `[package.metadata.prek]` (or the workspace's).
+fn prek_settings(table: &toml::Table) -> bool {
+    let at = |path: &[&str]| {
+        let mut value = table.get(path[0]);
+        for key in &path[1..] {
+            value = value.and_then(|value| value.get(key));
+        }
+        value.is_some()
+    };
+    at(&["tool", "prek"])
+        || at(&["package", "metadata", "prek"])
+        || at(&["workspace", "metadata", "prek"])
+}
+
 /// The configs a hook runner reads at the root, in its documented names.
 fn configs(runner: &str) -> Vec<String> {
     match runner {
@@ -250,9 +265,12 @@ impl Walk<'_> {
                 continue;
             }
             match crate::tree::read_to_string(root, Path::new(&path)) {
-                Ok(Some(text)) if text.contains("prek") => {
-                    return Some(format!("with prek settings in `{path}`"));
-                }
+                // A dependency on prek (`prek>=0.4`) is no setting: only its tables are.
+                Ok(Some(text)) if text.contains("prek") => match text.parse::<toml::Table>() {
+                    Ok(table) if !prek_settings(&table) => {}
+                    Ok(_) => return Some(format!("with prek settings in `{path}`")),
+                    Err(_) => return Some(format!("with `{path}`, which cigen can't parse")),
+                },
                 Ok(_) => {}
                 Err(_) => return Some(format!("with `{path}`, which cigen can't read")),
             }

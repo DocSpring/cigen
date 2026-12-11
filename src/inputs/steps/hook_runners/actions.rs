@@ -65,9 +65,14 @@ fn runs(action: &str, reference: &str, with: Option<&Map<String, Value>>) -> Run
                 "`{action}` with its input `{key}` set by an expression"
             ));
         }
-        inputs.insert(key.as_str(), text);
+        // GitHub matches input names case-insensitively (`EXTRA_ARGS:` sets `extra_args`).
+        inputs.insert(key.to_lowercase(), text);
     }
     let input = |key: &str| inputs.get(key).cloned();
+    // Two spellings of one input: GitHub keeps one, and cigen can't tell which.
+    if inputs.len() < with.len() {
+        return Runs::Refused(format!("`{action}` with an input given twice"));
+    }
     let options = "run --show-diff-on-failure --color=always";
     if action == "pre-commit/action" {
         let extra = input("extra_args").unwrap_or_else(|| "--all-files".into());

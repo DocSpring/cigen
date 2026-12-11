@@ -15,6 +15,11 @@ fn config(entry: &str) -> String {
 
 /// The job's hash on two runs of one commit, then after its pre-commit config's hook changes.
 fn hashes(step: &str) -> (Vec<u8>, Vec<u8>, Vec<u8>) {
+    hashes_with(step, &[])
+}
+
+/// As [`hashes`], with `files` in the repository too.
+fn hashes_with(step: &str, files: &[(&str, &str)]) -> (Vec<u8>, Vec<u8>, Vec<u8>) {
     let repo = FixtureRepo::new();
     repo.write(
         ".cigen/config.yml",
@@ -24,7 +29,11 @@ fn hashes(step: &str) -> (Vec<u8>, Vec<u8>, Vec<u8>) {
         ),
     )
     .write("src/lib.rs", "pub fn one() {}\n")
-    .write(".pre-commit-config.yaml", &config("echo"));
+    .write(".pre-commit-config.yaml", &config("echo"))
+    .write("ci.yaml", &config("echo"));
+    for (path, text) in files {
+        repo.write(path, text);
+    }
     repo.commit("a job");
     let hash = || {
         let output = (support::cigen().current_dir(repo.path()))
@@ -35,7 +44,8 @@ fn hashes(step: &str) -> (Vec<u8>, Vec<u8>, Vec<u8>) {
         output.stdout
     };
     let (first, second) = (hash(), hash());
-    repo.write(".pre-commit-config.yaml", &config("false"));
+    repo.write(".pre-commit-config.yaml", &config("false"))
+        .write("ci.yaml", &config("false"));
     repo.commit("the hook changes");
     (first, second, hash())
 }
@@ -90,5 +100,50 @@ fn a_runner_action_cigen_cannot_read_always_runs() {
     ] {
         let (first, second, _) = hashes(&step);
         assert_ne!(first, second, "{step}: should always run");
+    }
+}
+
+/// GitHub matches input names case-insensitively, so a capitalised key is the input itself.
+#[test]
+fn a_runner_actions_inputs_are_read_in_any_case() {
+    for step in [
+        format!("{PRE_COMMIT}\n            with:\n              EXTRA_ARGS: -cci.yaml"),
+        format!("{PREK}\n            with:\n              EXTRA-ARGS: -cci.yaml"),
+        format!("{PREK}\n            with:\n              Extra_Args: -cci.yaml"),
+        format!("{PREK}\n            with:\n              Working-Directory: web"),
+        format!("{PREK}\n            with:\n              Install-Only: maybe"),
+        // Two spellings of one input.
+        format!(
+            "{PRE_COMMIT}\n            with:\n              extra_args: --all-files\n              EXTRA_ARGS: -cci.yaml"
+        ),
+    ] {
+        let (first, second, _) = hashes(&step);
+        assert_ne!(first, second, "{step}: should always run");
+    }
+    let step = format!("{PREK}\n            with:\n              INSTALL-ONLY: true");
+    let (first, second, edited) = hashes(&step);
+    assert_eq!(first, second);
+    assert_eq!(first, edited, "{step}: nothing reads the config");
+}
+
+/// A `pyproject.toml` that depends on prek holds no prek settings: no workspace mode.
+#[test]
+fn a_dependency_on_prek_is_no_setting() {
+    let pyproject = "[project]\nname = \"x\"\ndependencies = [\"prek>=0.4.11,<0.6\"]\n";
+    for files in [
+        [("pyproject.toml", pyproject)],
+        [("Cargo.toml", "[package]\nname = \"prek-user\"\n")],
+    ] {
+        let (first, second, edited) = hashes_with(PREK, &files);
+        assert_eq!(first, second, "{files:?}: should be able to skip");
+        assert_ne!(first, edited, "{files:?}");
+    }
+    for files in [
+        [("pyproject.toml", "[tool.prek]\nrepos = []\n")],
+        [("Cargo.toml", "[workspace.metadata.prek]\n")],
+        [("pyproject.toml", "prek = [\n")],
+    ] {
+        let (first, second, _) = hashes_with(PREK, &files);
+        assert_ne!(first, second, "{files:?}: should always run");
     }
 }
