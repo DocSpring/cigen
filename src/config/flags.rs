@@ -73,22 +73,28 @@ pub fn check(config: &CigenConfig) -> Vec<ConfigError> {
                 .suggest("Name it with lowercase letters, digits and `_`, starting with a letter (`run_all`)."),
             );
         }
-        if flag.subject.trim().is_empty() || flag.subject.contains(['\n', '\r']) {
+        let no_subject = flag.subject.is_empty() && flag.parameter.is_some();
+        if !no_subject && (flag.subject.trim().is_empty() || flag.subject.contains(['\n', '\r'])) {
             errors.push(
                 ConfigError::new(
                     ErrorCode::InvalidFlag,
-                    format!("flag `{name}` needs a `subject` of one line to look for"),
+                    format!("flag `{name}` needs a `subject` of one line to look for, or a `parameter`"),
                 )
                 .at(&["flags", name, "subject"])
                 .suggest(
-                    "Give the text a commit's subject contains to set it, such as `[run all]`.",
+                    "Give the text a commit's subject contains to set it, such as `[run all]`, or a pipeline parameter that sets it (`parameter: weekly`).",
                 ),
             );
         }
     }
+    errors.extend(super::flag_parameters::check(config));
 
     let mut by_subject: BTreeMap<&str, &str> = BTreeMap::new();
-    for (name, flag) in &config.flags {
+    for (name, flag) in config
+        .flags
+        .iter()
+        .filter(|(_, flag)| !flag.subject.is_empty())
+    {
         if let Some(first) = by_subject.insert(flag.subject.as_str(), name) {
             errors.push(
                 ConfigError::new(
@@ -207,6 +213,7 @@ pub fn warnings(config: &CigenConfig) -> Vec<String> {
     for (name, flag) in &config.flags {
         for (other, inner) in &config.flags {
             if name != other
+                && !inner.subject.is_empty()
                 && flag.subject != inner.subject
                 && flag.subject.contains(inner.subject.as_str())
             {

@@ -8,6 +8,7 @@ pub mod built_images;
 mod code;
 pub mod command_inputs;
 mod error;
+pub mod flag_parameters;
 pub mod flags;
 pub mod gate_name;
 mod inline_commands;

@@ -1,5 +1,11 @@
 use super::decide;
 use crate::schema::CigenConfig;
+use std::collections::BTreeSet;
+
+/// No flag set by a pipeline parameter.
+fn none() -> BTreeSet<String> {
+    BTreeSet::new()
+}
 
 fn config(yaml: &str) -> CigenConfig {
     let mut config: CigenConfig = crate::config::from_str(yaml).unwrap();
@@ -28,12 +34,12 @@ workflows:
 
 #[test]
 fn no_flag_leaves_out_every_gated_job() {
-    let decision = decide(&config(CONFIG), "Fix a typo", false);
+    let decision = decide(&config(CONFIG), "Fix a typo", false, &none());
     assert!(decision.set.is_empty() && !decision.rerun);
     let off: Vec<&str> = decision.off.iter().map(String::as_str).collect();
     assert_eq!(off, ["docs", "extra_tests-amd64", "extra_tests-arm64"]);
     // Every gated job, set or not.
-    let all = decide(&config(CONFIG), "[extra] [docs]", false);
+    let all = decide(&config(CONFIG), "[extra] [docs]", false, &none());
     assert!(all.off.is_empty());
     assert_eq!(all.gated, decision.off);
 }
@@ -42,14 +48,14 @@ fn no_flag_leaves_out_every_gated_job() {
 fn a_flag_is_a_literal_substring_with_case() {
     let config = config(CONFIG);
     assert!(
-        decide(&config, "Speed up [extra] tests", false)
+        decide(&config, "Speed up [extra] tests", false, &none())
             .set
             .contains("extra")
     );
-    assert!(decide(&config, "[EXTRA]", false).set.is_empty());
+    assert!(decide(&config, "[EXTRA]", false, &none()).set.is_empty());
     // `[` is no pattern: `[extra]` doesn't match `e`.
-    assert!(decide(&config, "e", false).set.is_empty());
-    let all = decide(&config, "x [run all]", false);
+    assert!(decide(&config, "e", false, &none()).set.is_empty());
+    let all = decide(&config, "x [run all]", false, &none());
     assert!(all.rerun && all.set.contains("run_all"));
     assert_eq!(
         all.off.iter().map(String::as_str).collect::<Vec<_>>(),
@@ -59,7 +65,7 @@ fn a_flag_is_a_literal_substring_with_case() {
 
 #[test]
 fn a_fork_sets_only_flags_that_allow_forks() {
-    let decision = decide(&config(CONFIG), "[run all] [extra] [docs]", true);
+    let decision = decide(&config(CONFIG), "[run all] [extra] [docs]", true, &none());
     assert_eq!(
         decision.set.iter().map(String::as_str).collect::<Vec<_>>(),
         ["docs"]
@@ -106,7 +112,11 @@ fn the_subject_is_the_first_line_of_the_head_commit() {
         subject, "Fix a typo",
         "only the head commit's first line counts"
     );
-    assert!(decide(&config(CONFIG), &subject, false).set.is_empty());
+    assert!(
+        decide(&config(CONFIG), &subject, false, &none())
+            .set
+            .is_empty()
+    );
 }
 
 /// A revert's or a merge's subject quotes the original, and a flag in it matches like any
@@ -114,8 +124,49 @@ fn the_subject_is_the_first_line_of_the_head_commit() {
 #[test]
 fn revert_and_merge_subjects_match_as_substrings() {
     let config = config(CONFIG);
-    let revert = decide(&config, "Revert \"Speed up [extra] tests\"", false);
+    let revert = decide(&config, "Revert \"Speed up [extra] tests\"", false, &none());
     assert!(revert.set.contains("extra"));
-    let merge = decide(&config, "Merge pull request #7 from a/[docs]-fix", false);
+    let merge = decide(
+        &config,
+        "Merge pull request #7 from a/[docs]-fix",
+        false,
+        &none(),
+    );
     assert!(merge.set.contains("docs"));
+}
+
+const PARAMETER_CONFIG: &str = "provider: circleci
+flags:
+  run_all: { subject: '[run all]', parameter: run_all_jobs }
+  weekly: { parameter: weekly }
+workflows:
+  ci:
+    jobs:
+      build:
+        steps: [{ run: make }]
+      arm:
+        run_if_flag: [run_all, weekly]
+        steps: [{ run: make arm }]
+";
+
+/// A flag's pipeline parameter sets it whatever the subject says, a fork's pull request
+/// included: whoever started the pipeline set the parameter, not the commit's author. A flag
+/// with only a parameter is never set by a subject, an empty one included.
+#[test]
+fn a_parameter_sets_its_flag() {
+    let config = config(PARAMETER_CONFIG);
+    let weekly = BTreeSet::from(["weekly".to_string()]);
+    let decision = decide(&config, "Fix a typo", true, &weekly);
+    assert_eq!(decision.set, weekly);
+    assert!(decision.off.is_empty(), "{decision:?}");
+
+    let nothing = decide(&config, "", false, &none());
+    assert!(nothing.set.is_empty(), "{nothing:?}");
+    assert!(nothing.off.contains("arm"));
+    // The subject still sets a flag that has both.
+    assert!(
+        decide(&config, "[run all]", false, &none())
+            .set
+            .contains("run_all")
+    );
 }

@@ -79,6 +79,11 @@ pub fn config_to_proto(
         act_node: config.act.as_ref().is_some_and(|act| act.node),
         commit_flags: !config.flags.is_empty(),
         planner_reads: crate::config::command_inputs::planner_reads(config),
+        flag_parameters: config
+            .flags
+            .iter()
+            .filter_map(|(name, flag)| Some((name.clone(), flag.parameter.clone()?)))
+            .collect(),
         cigen_install_job: match &config.cigen_install {
             schema::CigenInstall::Release => String::new(),
             schema::CigenInstall::Job(job) => job.clone(),

@@ -1,0 +1,20 @@
+# Commit flags set by a commit's subject or by a pipeline parameter. `weekly` has only a
+# parameter, for a schedule that passes `weekly: true`.
+provider: circleci
+flags:
+  run_all: { subject: "[run all]", parameter: run_all_jobs, effect: rerun }
+  weekly: { parameter: weekly }
+workflows:
+  ci:
+    jobs:
+      build:
+        image: cimg/base:current
+        inputs: ["src/**"]
+        steps:
+          - run: sh src/build.sh
+      weekly_build:
+        image: cimg/base:current
+        run_if_flag: [run_all, weekly]
+        inputs: ["src/**"]
+        steps:
+          - run: sh src/build.sh weekly

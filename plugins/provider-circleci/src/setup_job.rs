@@ -72,7 +72,10 @@ pub(crate) fn build_setup_job(
         })
         .unwrap_or_default();
     if context.schema.commit_flags {
-        steps.push(flag_steps::flags_step(&context.config_flag));
+        steps.push(flag_steps::flags_step(
+            &context.config_flag,
+            &context.schema.flag_parameters,
+        ));
         steps.push(flag_steps::flagged_plan_step(
             context.scheduled_signal,
             &after.concat(),

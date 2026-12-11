@@ -320,15 +320,19 @@
           "description": "Whether a pull request from a fork may set the flag. Off by default, so a fork's author\ncan't make the pipeline run more than its defaults",
           "type": "boolean"
         },
+        "parameter": {
+          "description": "A boolean pipeline parameter that sets the flag when a pipeline is started with it\n`true`, a scheduled one included. cigen declares it, with `false` by default",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "subject": {
-          "description": "The text that sets the flag when the commit's subject contains it, matched literally\nand with case (`[run all]`)",
+          "description": "The text that sets the flag when the commit's subject contains it, matched literally\nand with case (`[run all]`). A flag needs a `subject`, a `parameter` or both",
           "type": "string"
         }
       },
-      "additionalProperties": false,
-      "required": [
-        "subject"
-      ]
+      "additionalProperties": false
     },
     "FlagEffect": {
       "description": "What a flag does to the whole pipeline.",
