@@ -50,6 +50,8 @@ pub(super) fn read(
         opaque: outside.opaque,
         checklist: None,
         piped_checklist: false,
+        downloaded: None,
+        piped_download: false,
     };
     let mut refusal = single
         .or_else(|| parser.list().err())

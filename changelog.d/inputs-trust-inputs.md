@@ -19,7 +19,8 @@
   mention needs nothing. What cigen does follow in it (files written by name, links made) is carried as from any step,
   before the refused command and after it: a later step that runs a named download or a path through such a link is
   refused on its own, trusted, set aside or neither. That includes the refused command's own write
-  (`curl -o a.sh && curl -o b.sh`), the file name a download takes from its URL (`curl -O`, `wget URL`), a cloud
+  (`curl -o a.sh && curl -o b.sh`), a download sent to a file by `>` or `tee` (`curl … > /opt/x.sh`), the file name a
+  download takes from its URL (`curl -O`, `wget URL`), a cloud
   copy's `file://` or out-of-project destination, and each place a downloader cigen doesn't model may write
   (`fetchtool -qO ci/gen.sh URL`). A line cigen can't split into commands (`<<<`, `<(…)`, `|&`) is read a piece at a
   time between its `;`, `&&`, `||`, `|` and `&`.
@@ -30,8 +31,9 @@
   earlier step or the same one wrote (`apt-get -c` on a settings file it wrote included), a path through a symbolic
   link the job made, a script in a temporary directory, what a pipe hands a shell (`curl … | sh`), and a local action
   whose steps run a file an earlier step wrote. So does a download to, or an in-place edit of, a file outside the
-  project (`curl -o ~/.npmrc …`, `sed -i … /etc/…`, a downloader cigen doesn't model), since what it leaves can differ
-  between runs with the same hash, even after a part of the step cigen can't read (a here-doc, an `eval`).
+  project (`curl -o ~/.npmrc …`, `curl … > ~/.npmrc`, `wget -qO- … | sudo tee /etc/apt/…`, `curl -o ../x.cfg`,
+  `sed -i … /etc/…`, a downloader cigen doesn't model), since what it leaves can differ between runs with the same
+  hash, even after a part of the step cigen can't read (a here-doc, an `eval`).
 - A step refused only because an earlier step left something cigen can't follow (a write to a file it can't name, such
   as `cp a.json a-${{ job.check_run_id }}.json`, a script that writes `$GITHUB_ENV`, `$GITHUB_PATH` or `$BASH_ENV`, or
   git hooks it may have installed) is blamed on every earlier step that left it, in one error each, where

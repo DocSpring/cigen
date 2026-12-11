@@ -71,3 +71,65 @@ fn a_download_outside_the_project_after_an_eval_runs_again() {
         format!("eval \"$SETUP\"; curl -sSLo ~/.npmrc {url}")
     });
 }
+
+#[test]
+fn a_download_sent_outside_by_a_redirect_or_tee_runs_again() {
+    runs_again("npmrc", |url| format!("curl -sSL {url} > ~/.npmrc"));
+    runs_again("npmrc", |url| format!("curl -sSL {url} | tee ~/.npmrc"));
+}
+
+#[test]
+fn a_download_that_climbs_out_of_the_project_runs_again() {
+    runs_again("npmrc", |url| {
+        format!("curl -sSLo ../x.cfg {url} && cp ../x.cfg ~/.npmrc")
+    });
+}
+
+/// `cigen validate`'s warnings for a set-aside job whose one step runs `setup`.
+fn lenient_warnings(setup: &str) -> Vec<serde_json::Value> {
+    let repo = FixtureRepo::new();
+    repo.write(
+        ".cigen/config.yml",
+        &format!(
+            "provider: github\nstrict_inputs: false\nworkflows:\n  ci:\n    jobs:\n      test:\n        \
+             image: rust:latest\n        inputs: ['src/**']\n        steps:\n          \
+             - run: {{ name: Set up, command: '{setup}' }}\n          - run: sh src/test.sh\n"
+        ),
+    )
+    .write("src/test.sh", "echo testing\n");
+    repo.commit("initial");
+    let output = support::cigen()
+        .current_dir(repo.path())
+        .args(["validate", "--format", "json"])
+        .output()
+        .unwrap();
+    let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["valid"], true, "{setup}: {report}");
+    report["warnings"].as_array().unwrap().clone()
+}
+
+#[test]
+fn a_download_outside_the_project_in_any_form_never_skips() {
+    for setup in [
+        "curl -sSL https://example.com/npmrc > ~/.npmrc",
+        "curl -sSL https://example.com/npmrc | tee ~/.npmrc",
+        "wget -qO- https://example.com/k.asc | sudo tee /etc/apt/trusted.gpg.d/k.asc",
+        "curl -o ../x.cfg https://example.com/x.cfg",
+        "wget -qO ../x.cfg https://example.com/x.cfg",
+        "aws s3 cp s3://bucket/x.cfg ../x.cfg",
+    ] {
+        let warnings = lenient_warnings(setup);
+        let codes: Vec<&str> = (warnings.iter())
+            .filter_map(|warning| warning["code"].as_str())
+            .collect();
+        assert!(codes.contains(&"job_never_skips"), "{setup}: {warnings:#?}");
+        // A later step may still be set aside for a write cigen can't name, never this one for
+        // the write outside the project.
+        let aside_outside = warnings.iter().any(|warning| {
+            warning["code"] == "step_set_aside"
+                && (warning["message"].as_str())
+                    .is_some_and(|text| text.contains("outside the project"))
+        });
+        assert!(!aside_outside, "{setup}: {warnings:#?}");
+    }
+}

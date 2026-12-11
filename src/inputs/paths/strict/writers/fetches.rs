@@ -8,6 +8,9 @@ use super::super::lex::Word;
 use super::super::why::Why;
 use super::{Parser, cluster, harmless_output, outputs};
 
+mod stdout;
+pub(super) use stdout::prints_download;
+
 impl Parser<'_> {
     /// Why the download or in-place edit `name` with `args` counts: one of the files or folders
     /// it writes is outside the project, by `outside_write`'s rule. Each is then carried by
@@ -25,7 +28,14 @@ impl Parser<'_> {
             true => self.copied_outside(args, target),
             false => self.outside(args, target),
         };
-        if !targets.iter().any(outside) {
+        let climbs = self.climbs.borrow().len();
+        let found = targets.iter().any(outside);
+        // A relative target that climbs out of the project (`curl -o ../x.cfg`) is placed by the
+        // step walk: as a download's, it's never set aside either.
+        if why == Why::DownloadOutside {
+            self.mark_fetched(climbs);
+        }
+        if !found {
             return None;
         }
         for target in targets {

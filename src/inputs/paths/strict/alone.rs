@@ -47,6 +47,8 @@ impl Parser<'_> {
             opaque: self.opaque,
             checklist: None,
             piped_checklist: false,
+            downloaded: None,
+            piped_download: false,
         };
         let _ = alone.list();
         self.written.extend(alone.written);

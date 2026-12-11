@@ -80,6 +80,8 @@ impl Parser<'_> {
             opaque: self.opaque,
             checklist: None,
             piped_checklist: false,
+            downloaded: None,
+            piped_download: false,
         };
         let read = nested.list().and_then(|()| {
             if nested.index < nested.tokens.len() {
@@ -103,7 +105,7 @@ impl Parser<'_> {
             step.changes_directory() || matches!(step, Move::Lost(_) | Move::Unreadable(_))
         });
         if moves && !climbs.is_empty() && read.is_ok() {
-            return Err((Why::SystemSettings, at));
+            return Err((super::carried::climbs_why(&climbs), at));
         }
         let here = self.moves.len();
         (self.climbs.get_mut()).extend(climbs.into_iter().map(|(_, path)| (here, path)));

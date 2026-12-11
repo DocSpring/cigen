@@ -2640,7 +2640,9 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
    job hashes its inputs and what cigen detects, so it can skip, unless cigen knows the step runs a file it never saw:
    one the job wrote, a path through a link it made, a temporary directory's script, what a pipe hands a program, a
    local action running a written file (`paths::runs_unseen`, `Policy::handling_of`, `Handling::Unseen`), or #564's
-   download to or edit of a file outside the project (`leaves_outside`, `tests/unmodelled_writes_rerun.rs`): that job
+   download to or edit of a file outside the project (`leaves_outside`, `tests/unmodelled_writes_rerun.rs`; a download
+   sent there by `>`, `tee` or `dd`, or by `-o` to a path that climbs out, `Placed::Fetched`, is one too:
+   `writers/fetches/stdout.rs`, `tests/trust_inputs_lenient_rerun.rs`): that job
    runs every time, and `job_never_skips` and `explain` name the file (`tests/trust_inputs_unseen.rs`, with a mockci run that
    a changed link target or copied script still runs the job). `command.rs` checks a script run by a name the job wrote
    (`sh gen.sh`, `./gen.sh`: `carried::runs_written_script`) or from a temporary directory before a program's other

@@ -144,6 +144,22 @@ fn cases() -> Vec<(String, &'static str, &'static str)> {
             "run: sh /opt/dl/pulled.sh",
             WROTE,
         ),
+        // A download sent outside the project by `>` or `tee`, as `-o` sends it.
+        (
+            step("curl -fsSL https://example.com/x | sudo tee /usr/local/bin/teed.sh".to_string()),
+            "run: sh /usr/local/bin/teed.sh",
+            WROTE,
+        ),
+        (
+            step("curl -fsSL https://example.com/x > /opt/redirected.sh".to_string()),
+            "run: sh /opt/redirected.sh",
+            WROTE,
+        ),
+        (
+            step("curl -fsSL https://example.com/x | tee ~/bin/piped.sh".to_string()),
+            "run: sh ~/bin/piped.sh",
+            WROTE,
+        ),
         // Refused before reading anything (a here-doc): its lines are read one by one.
         (
             step(format!("cat <<EOF\nhello\nEOF\n{CURL}")),

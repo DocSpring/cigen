@@ -201,6 +201,11 @@ struct Parser<'a> {
     checklist: Option<usize>,
     /// The pipe hands the command being read such a checklist.
     piped_checklist: bool,
+    /// The token after the last plain command when it printed a download (`curl URL`,
+    /// `wget -qO- URL`), as `printed`.
+    downloaded: Option<usize>,
+    /// The pipe hands the command being read such a download.
+    piped_download: bool,
 }
 
 impl Parser<'_> {

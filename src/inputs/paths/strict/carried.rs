@@ -100,9 +100,21 @@ impl Left {
 pub(in crate::inputs) enum Placed {
     /// A write target that climbs above the command's directory (`cp a ../build/app`, #551).
     Climb(String),
+    /// A download's write target that climbs above the command's directory (`curl -o ../x.cfg`):
+    /// what the server held can differ between runs with the same hash (#564).
+    Fetched(String),
     /// A file the command writes into a system file as text cigen sees (`cat ci/hosts >>
     /// /etc/hosts`, #602): only a file the job's hash reads is seen.
     Text(String),
+}
+
+/// Why writes in `climbs` (#551) that can't be placed are refused: a download's never is set
+/// aside.
+pub(super) fn climbs_why(climbs: &[(usize, Placed)]) -> super::why::Why {
+    match (climbs.iter()).any(|(_, placed)| matches!(placed, Placed::Fetched(_))) {
+        true => super::why::Why::DownloadOutside,
+        false => super::why::Why::SystemSettings,
+    }
 }
 
 impl Parser<'_> {
