@@ -388,14 +388,20 @@ workflows:
 
 Here `hold` and `deploy` each wait for `lint` and `test`. `after_all` leaves out:
 
-- jobs with `gates: false`, which only report on the run (`notify`);
+- jobs with `gates: false`, which only report on the run (`notify`). It covers only the job that sets it: a job that
+  needs `notify` is still waited for, unless it sets `gates: false` too;
 - CircleCI approval jobs, and other `after_all` jobs (`deploy` waits for `hold` only because it needs it);
 - jobs that wait for this one, directly or through others (`smoke`), which would make a cycle;
 - jobs the job already has in `needs` or `after`.
 
 A matrix job counts with every instance. The added jobs are hashed like any `after` job, so a change to a CI job runs an
 `after_all` job again. `cigen explain <job>` lists them under "After", each marked "added by `after_all`". The checks
-on `after` apply to each added job too: one the job takes something from must move to `needs`.
+on `after` apply to each added job too: when one fails, the error says `after_all` added the job, and suggests
+`gates: false` or `after_all: true` on it.
+
+`cigen generate` and `cigen validate` warn about an `after_all` job left with nothing to wait for
+(`after_all_waits_for_nothing`), and about `gates: false` in a workflow with no `after_all` job, where it does
+nothing (`gates_false_unseen`).
 
 ## `always_run`
 

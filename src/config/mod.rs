@@ -1,7 +1,7 @@
 //! Finding and loading a config. One schema, two layouts: a `cigen.yml` file, or the same
 //! document split into files under `.cigen/` (see `layout`).
 
-mod after_all;
+pub mod after_all;
 mod always_run;
 mod artifacts;
 mod code;

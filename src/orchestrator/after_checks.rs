@@ -54,8 +54,19 @@ pub fn check(config: &CigenConfig, provider: &str) -> Result<()> {
                 }
             }
             for reason in reasons(config, provider, &used, &producers, after_id, after) {
-                let message =
-                    format!("job `{dependent_id}` has `{after_id}` in its `after`, but {reason}");
+                let message = format!(
+                    "job `{dependent_id}` has `{after_id}` in its `after`{}, but {reason}",
+                    added_by_after_all(dependent, after_id)
+                );
+                let suggestion = if dependent.after_all_added.iter().any(|id| id == after_id) {
+                    after_all_suggestion(dependent_id, after_id, after)
+                } else {
+                    format!(
+                        "Move `{after_config_id}` from `after` to `needs`: `{dependent_id}` uses \
+                         what it produces, so `{after_config_id}` can't skip while `{dependent_id}` runs.",
+                        after_config_id = config_id(after_id, after)
+                    )
+                };
                 let error = ConfigError::new(ErrorCode::AfterConsumed, message.clone())
                     .at(&[
                         "workflows",
@@ -64,11 +75,7 @@ pub fn check(config: &CigenConfig, provider: &str) -> Result<()> {
                         config_id(dependent_id, dependent),
                         "after",
                     ])
-                    .suggest(format!(
-                        "Move `{after_config_id}` from `after` to `needs`: `{dependent_id}` uses \
-                         what it produces, so `{after_config_id}` can't skip while `{dependent_id}` runs.",
-                        after_config_id = config_id(after_id, after)
-                    ));
+                    .suggest(suggestion);
                 errors.entry(message).or_insert(error);
             }
         }
@@ -160,8 +167,9 @@ fn approval_error(
     ConfigError::new(
         ErrorCode::AfterApproval,
         format!(
-            "job `{dependent_id}` has `{after_id}` in its `after`, but {label} is an approval: \
-             when `{after_id}` skips it's left out too, and `{dependent_id}` would run unapproved"
+            "job `{dependent_id}` has `{after_id}` in its `after`{}, but {label} is an approval: \
+             when `{after_id}` skips it's left out too, and `{dependent_id}` would run unapproved",
+            added_by_after_all(dependent, after_id)
         ),
     )
     .at(&[
@@ -171,10 +179,34 @@ fn approval_error(
         config_id(dependent_id, dependent),
         "after",
     ])
-    .suggest(format!(
-        "Move `{after_config_id}` from `after` to `needs`, or add `{approval}` to `{dependent_id}`'s \
-         `needs` so the approval holds it back directly."
-    ))
+    .suggest(if dependent.after_all_added.iter().any(|id| id == after_id) {
+        after_all_suggestion(dependent_id, after_id, after)
+    } else {
+        format!(
+            "Move `{after_config_id}` from `after` to `needs`, or add `{approval}` to `{dependent_id}`'s \
+             `needs` so the approval holds it back directly."
+        )
+    })
+}
+
+/// " (added by `after_all`)" when `after_all` put `after_id` in the dependent's `after`, which
+/// the user never wrote.
+fn added_by_after_all(dependent: &Job, after_id: &str) -> &'static str {
+    if dependent.after_all_added.iter().any(|id| id == after_id) {
+        " (added by `after_all`)"
+    } else {
+        ""
+    }
+}
+
+/// The fix for an entry `after_all` added: leave the job out of the wait, or wait for it fully.
+fn after_all_suggestion(dependent_id: &str, after_id: &str, after: &Job) -> String {
+    let after_config_id = config_id(after_id, after);
+    format!(
+        "`{dependent_id}` sets `after_all`, which added `{after_config_id}`. Set `gates: false` on \
+         `{after_config_id}` to leave it out of every `after_all` wait, or `after_all: true` to make \
+         it wait for the others too; or add `{after_config_id}` to `{dependent_id}`'s `needs`."
+    )
 }
 
 fn config_id<'a>(instance_id: &'a str, job: &'a Job) -> &'a str {
