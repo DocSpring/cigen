@@ -9,6 +9,9 @@ use serde_json::Value;
 use std::collections::BTreeSet;
 use std::path::Path;
 
+/// How deep local actions are read inside each other, as `named/directory.rs` bounds them.
+const CALLS: usize = 16;
+
 impl Walk<'_> {
     /// The steps of the local composite action in `relative`, called with `with`. Each is read
     /// as a step of the job: its `${{ inputs.X }}` filled with the call's literal value or the
@@ -28,14 +31,22 @@ impl Walk<'_> {
             return Ok(());
         };
         let action = format!("the local action `./{relative}`");
-        // An action that calls itself, through others or not, is read once: the walk that hashes
-        // local actions (`named/directory.rs`) bounds one called again with other inputs.
-        if self.actions.iter().any(|seen| seen == relative) {
-            return Ok(());
-        }
         let Ok(steps) = substituted(steps, &values(&metadata, with)) else {
             return Ok(());
         };
+        // An action that calls itself, through others or not, with the same inputs runs the
+        // steps already being read. With other inputs it runs other steps, so it's read again,
+        // as deep as the walk that hashes local actions goes (`named/directory.rs`).
+        let call = (relative.to_string(), steps.to_string());
+        if self.actions.contains(&call) {
+            return Ok(());
+        }
+        if self.actions.len() >= CALLS {
+            self.unplaced.insert(format!(
+                "{action}, called through more than {CALLS} local actions"
+            ));
+            return Ok(());
+        }
         // The action path, in a plain spelling, is the action's directory: a step starts in the
         // workspace, so `./<dir>` names it in a `run:` that can't move. In one that may, the
         // spelling is left to refuse, and any other use of it is the other walk's to refuse
@@ -60,7 +71,7 @@ impl Walk<'_> {
             shell: None,
         };
         let before = self.unplaced.clone();
-        self.actions.push(relative.to_string());
+        self.actions.push(call);
         let read = (steps.iter())
             .filter_map(Value::as_object)
             .try_for_each(|step| self.object(step, &starts));

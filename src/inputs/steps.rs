@@ -32,6 +32,7 @@ const BASH_WITHOUT_ERREXIT: Shell = Shell {
 
 mod actions;
 mod artifacts;
+mod commands;
 mod conditional;
 mod docker;
 mod env_files;
@@ -99,9 +100,9 @@ pub(super) struct Walk<'a> {
     /// Variables in `env:` blocks a module of the job resolved and hashes what they name
     /// (`crate::modules::resolved_env`), each with its value trimmed: accepted as set there.
     resolved_env: Vec<(String, String)>,
-    /// The local composite actions whose steps the walk is reading, outermost first
-    /// (`actions/composite.rs`).
-    actions: Vec<String>,
+    /// The local composite actions whose steps the walk is reading, outermost first, each with
+    /// its steps as filled for the call (`actions/composite.rs`).
+    actions: Vec<(String, String)>,
 }
 
 /// Where a step's script may be: `start`, where it starts, `dirs`, every directory it might
@@ -268,36 +269,6 @@ impl<'a> Walk<'a> {
             self.own_steps(config, job, &starts)?;
             self.commands(config, commands, &calls, &starts)?;
             self.rereading = false;
-        }
-        Ok(())
-    }
-
-    /// The steps of each of `commands`, and their parameters' defaults. `calls` is every step
-    /// that may call one, for the values its parameters may take.
-    fn commands(
-        &mut self,
-        config: &CigenConfig,
-        commands: &BTreeSet<String>,
-        calls: &[serde_json::Value],
-        starts: &Starts,
-    ) -> Result<()> {
-        for name in commands {
-            let command = &config.commands[name];
-            self.parameters = parameters::values(name, command, calls);
-            self.command = Some(name.clone());
-            self.value(&serde_json::to_value(&command.steps)?, starts)?;
-            self.parameters.clear();
-            // A parameter's default fills `<< parameters.x >>` when a call leaves it out, so
-            // it's read like any other step string (a call's own values are in its step). It's
-            // never a step of its own, so a `vouch` in it counts for nothing.
-            self.depth += 1;
-            for parameter in command.parameters.values() {
-                if let Some(default) = &parameter.default {
-                    self.value(&serde_json::to_value(default)?, starts)?;
-                }
-            }
-            self.depth -= 1;
-            self.command = None;
         }
         Ok(())
     }

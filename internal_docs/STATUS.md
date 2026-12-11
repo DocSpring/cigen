@@ -536,11 +536,16 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
   writes (`Carried::names`), `LEFTHOOK_CONFIG` in the script or `env:`, a `working-directory`, a move the walk saw or
   any `cd`/`pushd`/`--chdir` word in the step, prek's workspace mode (a nested config, prek in any `pyproject.toml` or
   `Cargo.toml`), lefthook's `extends`, `remotes`, `source_dir(_local)` and `root` in any layout or a config with an
-  escape or the parse (a key through an alias), `pre-commit/action`, `j178/prek-action`,
-  `cloudposse/github-action-pre-commit` (in a step, or a local action's steps at any depth, checked by the walk that
-  hashes local actions, `named/directory.rs` with `hook_runners/actions.rs`), a local action that runs a runner,
+  escape or the parse (a key through an alias), `pre-commit/action` and `j178/prek-action` at a version cigen hasn't
+  read or with an input that's an expression, `cloudposse/github-action-pre-commit` (in a step, or a local action's
+  steps at any depth, checked by the walk that hashes local actions, `named/directory.rs` with
+  `hook_runners/actions.rs`), a local action that runs a runner,
   `--config`'s prefixes that argparse accepts, a runner a config's command runs, and a config or file cigen can't read
-  or parse all make the job always run, `tests/hook_runner_limits.rs`, `tests/hook_runner_layouts.rs`; the runner is
+  or parse all make the job always run, `tests/hook_runner_limits.rs`, `tests/hook_runner_layouts.rs`;
+  `pre-commit/action` (v3.0.0, v3.0.1) and `j178/prek-action` (v3.1.0, v3.1.1), by tag or commit, with literal
+  inputs, are read as the command each runs at the root (`pre-commit run`/`prek run --show-diff-on-failure
+  --color=always` and the extra arguments, `--all-files` by default; prek's `working-directory` other than `.` always
+  runs and `install-only: true` runs nothing), `tests/hook_runner_actions.rs`; the runner is
   found in each text the step may be, so a matrix value or a command parameter naming one is read; the configs'
   commands, lefthook's `run:`, `files:`, `runner:` and `templates:` and a local hook's `entry` with `args`, merge keys
   applied, are read as a step's, `tests/hook_runner_reach.rs`, `hook_runners/commands.rs`; a remote hook repo counts as
@@ -2722,9 +2727,12 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
     `run:`, a `shell:`, or an `env:` variable the `run:` expands or whose value may name a file a program runs (judged
     as a job's own `env:` is, `paths::wrapper_safe`), makes the job unhashable; in an `if:`, a nested action's `with:`
     or a token in `env:` it's left as written. A bare unknown value (`NAME: ${{ inputs.name }}`) read only inside a
-    script the step runs (`sh tools/${NAME}.sh` in it) isn't caught, the same as at job level. Still not followed: a
-    composite step's `working-directory:` (#654, a false skip without inputs too), and a nested local action's steps
-    aren't read by the strict reader (#647). A local action hashes only when it's YAML and POSIX shell: any file besides
+    script the step runs (`sh tools/${NAME}.sh` in it) isn't caught, the same as at job level. A composite action's
+    steps are read by the step reader as the job's own are, its nested local actions' too (#558 round 5): a composite
+    step's `working-directory:` applies to what its `run:` names (#654), a nested action that runs a file an earlier
+    step downloaded always runs (#647), and so does a composite step whose `shell:` isn't bash or sh. An action that
+    calls itself with the same inputs is read once; with other inputs it's read again, up to 16 deep, then the job
+    always runs (`steps/actions/composite.rs`). A local action hashes only when it's YAML and POSIX shell: any file besides
     its `action.yml`
     that isn't a UTF-8 shell script (`.sh`, or a `sh` or `bash` shebang) or a `Dockerfile`, and any shell file holding
     one of those or `$0` in any form, `BASH_SOURCE`, `BASH_ARGV0`, `caller`, `declare -F`, `/proc/`, `ps`, `__dirname`,
@@ -2732,8 +2740,8 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
     setting vouches for one. A literal file named through the action path counts only as the command itself with a `sh`
     or `bash` shebang or none, or after `sh`, `bash`, `source` or `.` (`src/inputs/named/action/position.rs`); only
     composite and Docker actions hash, and a Docker `entrypoint` only as `sh` or `bash`. These routes are still known to
-    false-skip: a run step's `shell:` other than bash or sh (`python`, `python {0}`), which reads the step and the files
-    it names as another language; a backslash-continued line, a backtick, or a `(` or `{` inside a word before the
+    false-skip: a job's own run step's `shell:` other than bash or sh (`python`, `python {0}`), which reads the step and
+    the files it names as another language; a backslash-continued line, a backtick, or a `(` or `{` inside a word before the
     action path, which hides what runs the file; a path to the action's files relative to the workspace
     (`python3 .github/actions/x/main.sh`), a bare name under a `working-directory:` into the action, or such references
     inside the action's shell files, none of which name the action path; a runner called `sh` or `bash` that isn't the

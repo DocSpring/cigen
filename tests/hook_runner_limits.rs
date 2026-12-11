@@ -82,7 +82,7 @@ fn what_cigen_doesnt_model_always_runs() {
         ("remotes", run("lefthook run pre-commit"), vec![lh("remotes:\n  - git_url: x\n")]),
         ("source_dir", run("lefthook run pre-commit"), vec![lh("source_dir: hooks/\n")]),
         ("root", run("lefthook run pre-commit"), vec![lh("pre-commit:\n  commands:\n    a:\n      root: web/\n")]),
-        ("pre-commit/action", "          - uses: pre-commit/action@v3.0.1\n".into(), vec![pc]),
+        ("pre-commit/action at a version cigen hasn't read", "          - uses: pre-commit/action@v2.0.3\n".into(), vec![pc]),
         (
             "local action",
             "          - uses: ./.github/actions/hooks\n".into(),

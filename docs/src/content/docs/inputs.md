@@ -415,8 +415,10 @@ On top of the job's `inputs`, a job's hash covers:
   run where it reaches a command: a step's `run:` or `shell:`, or an `env:` variable the `run:` expands or whose value
   may name a file a program runs (`SCRIPT: tools/${{ inputs.name }}.sh`, read by `run: sh "$SCRIPT"`, a script or a
   nested action), judged as a job's own `env:` is. In an `if:`, a nested action's `with:` or a token in `env:`
-  (`GH_TOKEN`), it's left as written. A composite step's `working-directory:` isn't applied yet (#654).
-  A local action hashes only when it's YAML and POSIX shell: every file besides its `action.yml` must be a shell script
+  (`GH_TOKEN`), it's left as written. The steps are read as a job's own are, those of a local action they use too: a
+  step's `working-directory:` applies to the files its `run:` names, and a step whose `shell:` isn't bash or sh always
+  runs. An action that calls itself, directly or through another, is read again for each set of inputs, up to 16 deep. A
+  local action hashes only when it's YAML and POSIX shell: every file besides its `action.yml` must be a shell script
   (`.sh`, or no extension and a `sh` or `bash` shebang) or a `Dockerfile`, in UTF-8, with none of those, nor `$0` in any
   form (`${0%/*}`), `BASH_SOURCE`, `BASH_ARGV0`, `caller`, `declare -F`, `/proc/`, `ps`, `__dirname`, `__filename` or
   `import.meta`. Any other file (Python, JavaScript, Ruby, PowerShell, a binary, a README, text that isn't UTF-8) makes
@@ -539,9 +541,13 @@ a prefix pre-commit accepts, `--conf`) or `LEFTHOOK_CONFIG`, a config an earlier
 step, `--chdir`, prek's `--cd`), prek's workspace mode (a config below the root, or prek settings in any
 `pyproject.toml` or `Cargo.toml`), lefthook's `extends`, `remotes`, `source_dir` and `root` in any layout (a flow
 mapping, JSON on one line, a TOML inline table, a key spelled through an alias) or a lefthook config with an escape, a
-config cigen can't parse, `pre-commit/action`, `j178/prek-action` and the `cloudposse/github-action-pre-commit` fork (in
-a step or in a local action's steps, however deeply local actions nest), a local action that runs a runner, and a runner
-a config's command runs. A local composite action's `run:` steps are read like the job's own, so a program they name
+config cigen can't parse, the `cloudposse/github-action-pre-commit` fork, `pre-commit/action` and `j178/prek-action` at
+other versions than below or with an input set by an expression (in a step or in a local action's steps, however deeply
+local actions nest), a local action that runs a runner, and a runner a config's command runs. In a job's step,
+`pre-commit/action` v3.0.0 and v3.0.1 and `j178/prek-action` v3.1.0 and v3.1.1 (by tag or by commit) count as the
+`pre-commit run` or `prek run` they run from the root, with their `extra_args` (`--all-files` by default), so the config
+is hashed as for a step that runs it; prek's `working-directory` other than `.` always runs, and `install-only: true`
+runs nothing. A local composite action's `run:` steps are read like the job's own, so a program they name
 through an expression or a variable (`${{ inputs.tool }} run`, `$T run`) makes the job always run too. A remote hook
 (`repo: https://github.com/pre-commit/pre-commit-hooks`) counts as its config's text: a new `rev:` changes the hash, but
 what a `rev:` that names a branch points to is taken as given. Any other remote action that runs a hook runner reads
