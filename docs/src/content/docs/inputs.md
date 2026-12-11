@@ -543,6 +543,10 @@ file an inline `python -c` or `awk` program opens), list it.
 
 - Files that a named script reads aren't followed, apart from the Ruby and shell loads above, and neither are the
   scripts it runs.
+- Build output to a path built from a value cigen can't see (`go build -o "$OUT/x"`, `cargo build --target-dir "$X"`)
+  leaves the job skipping, though it may land somewhere else on each run (#616).
+- A download outside the project by a tool cigen doesn't model (`aria2c -d /usr/local/bin URL`,
+  `http --download -o ~/.npmrc URL`) leaves the job skipping (#634).
 - A program written in a step's arguments is read only to tell what it may do: the files it opens
   aren't inputs unless you declare them. A `sed` script of filter commands, an `awk` program with no `system`, pipe or
   `@`, and a `python -c`, `ruby -e` or `node -p`/`-e` that only prints literals and names, with no option after the
@@ -743,7 +747,33 @@ file an inline `python -c` or `awk` program opens), list it.
   directories, `cat f | sudo tee`, content off the allow-list, any other file in `/etc`, `/usr/local/bin` or another
   directory, a dotfile or folder in the home directory, a target built from a variable or a relative path that climbs
   out of the checkout) makes the job always run, even
-  as a step's last command, since a later step may run what it wrote. Such a path is read with
+  as a step's last command, since a later step may run what it wrote. A download to, or an in-place edit of, a file
+  outside the project counts the same way (`curl -o ~/.npmrc URL`, `wget -P /usr/local/bin URL`,
+  `gh release download -D ~/.local/bin`, `git clone URL /opt/x`, `sed -i … /etc/…`, `xxd -r`), since what's
+  downloaded can change and the runner's copy of an edited file isn't hashed. So does a file `touch`, `mkdir`, `rm`,
+  `chmod` or `chown` changes at a path built from a value cigen can't see (`touch "$OUT"`, `rm -rf "$(cat list)"`), a
+  glob outside the project (`rm -rf ~/.cache/*`), or an assignment before a program that may name where it writes,
+  built from such a value (`DESTDIR=$X make install`, `PIP_TARGET=$X pip install x`, `MODEL_DIR="$(…)" bin/rake`): a
+  name holding `DIR`, `PATH`, `ROOT`, `PREFIX`, `TARGET`, `DEST`, `HOME`, `BIN` or the like, or a value holding a
+  `/`. Each may change something different on each run. cigen sees `$HOME`, `$RUNNER_TEMP`, `$RUNNER_TOOL_CACHE`,
+  `$TMPDIR`, `$CARGO_HOME`, `$PWD` and `$(mktemp -d)`, and a variable the step's leading assignments set to such a
+  value, before any other command (`T=$RUNNER_TEMP/x; rm -rf "$T"`), when nothing else in the step sets it. Text
+  cigen can't see written into `/etc/hosts` or `/etc/apt/preferences.d/` counts too
+  (`echo "$ip db.local" | sudo tee -a /etc/hosts`); literal text there leaves the job skipping, and so does the text
+  of committed files `cat` names literally (`cat ci/hosts | sudo tee -a /etc/hosts`), unless `cat` also reads its
+  input (`-`, `/dev/stdin`, a pipe or a redirection into it), `tee` reads a redirection, a file is one git ignores or
+  doesn't have, or the job may have written one of the files earlier, in that step or another: a download
+  (`curl -o ci/hosts URL`, `gh run download -D ci`), an action or a module's step (an artifact or a cache restored),
+  or any command whose writes cigen doesn't model (`aws s3 sync s3://b/ ci/`, `make`). `cat`'s own `2>/dev/null` or
+  `2>&1` changes nothing. Any other writer into those files counts the same way: a download (`curl -o /etc/hosts URL`,
+  `wget -O`, `gh release download -O`, `aws s3 cp`), a remote copy (`scp`, `rsync h:…`), a link, a move, an in-place
+  edit, or a copy from outside the project (`cp /tmp/h /etc/hosts`) makes the job always run, while a `cp` or `install`
+  of committed project files under the same terms as `cat` (`cp ci/hosts /etc/hosts`) leaves it skipping
+  (unreleased, on main).
+  A literal `touch`, `chmod`, `mkdir`, `rm` or `git config` outside the project does the same on every run, so it
+  leaves the job skipping, and so do reads of system files, install prefixes (`./configure --prefix=/usr/local`) and
+  build output (`cargo build --target-dir /mnt/target`). In a container job `/__w/_temp`, the runner's temporary
+  directory there, is a temporary directory too (unreleased, on main). Such a path is read with
   `.`, `..` and repeated `/` resolved. A relative target with `..` is read from where the command runs (the step's
   `working-directory` and any `cd` before it), so `cp app ../build/app` from `server/` writes in the project
   (unreleased, on main); one in a function is refused, since a function may be called from anywhere. A symbolic link's
@@ -752,7 +782,8 @@ file an inline `python -c` or `awk` program opens), list it.
   job: a path through it (`ln -s ../.. a/up && echo x >> a/up/../../.bashrc`, in that step or a later one) makes the
   job always run, since the system follows the link where cigen can't. So does a path through a copy, move or hard link
   of a link (`cp -P`, `cp -a`, `mv`, `rsync -a`, `ln`), the checkout's or the job's, or through a copy of a folder that
-  holds one (unreleased, on main). Links are matched in any case, as a macOS or Windows disk reads them.
+  holds one (unreleased, on main). A source under a link or a submodule, or one holding a submodule, counts as holding
+  links. Links are matched in any case, as a macOS or Windows disk reads them.
   The exceptions are anything but a dotfile in or under `/tmp` or `$RUNNER_TEMP` (`/tmp/junit.xml`,
   `cp coverage.xml /tmp/artifacts/`, `tar -C /tmp -x`) and a log or
   report (the extensions above) directly in the home directory (`~/test.log`). On CircleCI, a `persist_to_workspace`

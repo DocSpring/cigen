@@ -20,6 +20,10 @@ const ADVICE: &[(&str, &str)] = &[
         "Move the `uses:` or `- modules:` step before the vouched step, or rewrite the vouched step so cigen reads it.",
     ),
     (
+        "whose text goes into a system file",
+        "Commit the file the text comes from, name it from where the command runs, and write nothing into it earlier in the job, as in `cat ci/hosts | sudo tee -a /etc/hosts`.",
+    ),
+    (
         "a `..` after a symbolic link",
         "Write the path without `..` past the link, to the directory it means.",
     ),
@@ -70,8 +74,16 @@ pub(super) fn why(unplaced: &[String], provider: &str) -> String {
         crate::inputs::refusal_hint(entry).is_some() && !crate::inputs::after_vouched(entry)
     });
     for (advice, entries) in groups {
+        let what = if entries
+            .iter()
+            .all(|entry| crate::inputs::leaves_outside(entry))
+        {
+            "what they leave outside the project may differ between runs with the same hash"
+        } else {
+            "cigen can't tell which scripts they run"
+        };
         why.push(format!(
-            "its steps hold {}, so cigen can't tell which scripts they run. {advice}",
+            "its steps hold {}, so {what}. {advice}",
             join(&entries)
         ));
     }

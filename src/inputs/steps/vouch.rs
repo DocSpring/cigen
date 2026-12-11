@@ -144,6 +144,7 @@ impl Walk<'_> {
         outside.unknown = true;
         outside.unnamed = true;
         outside.vouched_write = true;
+        outside.opaque = true;
         let env = changes_later_steps(text);
         outside.unknown_env |= env;
         self.unread_vouch = Some(index);

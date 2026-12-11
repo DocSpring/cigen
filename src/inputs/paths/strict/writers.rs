@@ -11,6 +11,7 @@
 
 mod copies;
 pub(super) mod downloads;
+mod fetches;
 mod links;
 
 pub(in crate::inputs) use copies::Made;
@@ -45,14 +46,14 @@ const INLINE: Why = Why::AfterInline;
 
 impl Parser<'_> {
     /// Checks the command `name` with `args` for a write it makes itself, and keeps the step
-    /// from running anything after one.
+    /// from running anything after one. Returns whether it makes one.
     pub(super) fn record_writer(
         &mut self,
         name: &str,
         args: &[Word],
         at: usize,
         direct: bool,
-    ) -> Result<(), Refusal> {
+    ) -> Result<bool, Refusal> {
         options::check(name, args, at)?;
         let writes = match name {
             "git" => self.git_writes(args, at)?.then_some(WROTE),
@@ -75,6 +76,8 @@ impl Parser<'_> {
                         || (index == 0 && !text.starts_with('-') && text.contains('x'))
                 })
                 .then_some(WROTE),
+            // Into the project too (`oras pull … -o ci`), as outside it (`fetches`).
+            "oras" if args.first().is_some_and(|word| word.text == "pull") => Some(WROTE),
             name if WRITERS.contains(&name) => Some(WROTE),
             name if COMPRESSORS.contains(&name) => (!args.iter().any(|word| {
                 let text = word.text.as_str();
@@ -100,8 +103,13 @@ impl Parser<'_> {
                 Some(Inline::Filter) | None => None,
             },
         };
+        // A download to, or an edit of, a file outside the project leaves what cigen didn't see
+        // there: the runner image's copy of an edited file isn't hashed (#564).
+        if let Some(why) = self.fetches_outside(name, args) {
+            return Err((why, at));
+        }
         let Some(why) = writes else {
-            return Ok(());
+            return Ok(false);
         };
         if self.background {
             return Err((Why::BackgroundWrite, at));
@@ -116,9 +124,7 @@ impl Parser<'_> {
         // A copy, link, move or extracted archive outside the project writes what cigen didn't
         // see where a program may run or read it in a later step. A download writes no project
         // file, and git, `find` and the rest write in the project.
-        let copies = WRITERS.contains(&name)
-            || COMPRESSORS.contains(&name)
-            || matches!(name, "tar" | "bsdtar" | "gtar");
+        let copies = copies(name);
         let paths = super::carried::targets::paths(name, args);
         // A symbolic link's text is read where the link lives (#551).
         let texts: Vec<String> = args.iter().map(|word| word.text.clone()).collect();
@@ -153,7 +159,7 @@ impl Parser<'_> {
         }
         // Within the step nothing may follow; a later step may not run what it wrote (#500).
         self.carry_writer(name, args, direct);
-        Ok(())
+        Ok(true)
     }
 
     /// Applies the write rules to the command `name` with `rest` and `redirects`, reading the
@@ -170,7 +176,11 @@ impl Parser<'_> {
         // A function named like a writer (`install() { … }`) may not exist where it's called: it
         // may have been defined in a branch not taken or a subshell, or unset. Its body is read
         // already, and the program's rules apply as well.
-        self.record_writer(program, given, at, true)?;
+        // A write into `/etc/hosts` or apt's pin priorities of content cigen can't see.
+        self.record_system_files(program, given, at)?;
+        let wrote = self.record_writer(program, given, at, true)?;
+        // A file changed at a path cigen can't see (#564).
+        self.record_unmodelled(program, given, at)?;
         self.record_wrapped(program, given, at)?;
         if program != name {
             self.check_after_write(program, at)?;
@@ -181,8 +191,14 @@ impl Parser<'_> {
             super::system::printed(program, given)
         };
         self.record_written(Some(program), given, redirects, printed.as_deref(), at)?;
-        // What it prints goes down a pipe unless a redirection takes it.
-        let piped = !redirects.iter().any(|r| r.writes);
+        // What it prints goes down a pipe unless a redirection takes it (`2>/dev/null` doesn't).
+        let piped = !redirects.iter().any(|r| r.stdout);
+        let seen = match printed {
+            Some(_) => Some(Vec::new()),
+            None => self.reads_project_text(program, given, redirects),
+        };
+        self.seen_output = seen.filter(|_| piped).map(|files| (self.index, files));
+        self.note_modelled(program, wrote);
         self.checklist = (piped && super::proven::checklist(program, given)).then_some(self.index);
         self.printed = printed.filter(|_| piped).map(|text| (self.index, text));
         self.record_shell_text(name, rest, at)
@@ -198,8 +214,15 @@ impl Parser<'_> {
     }
 }
 
+/// Whether `name` copies, links, moves or extracts files, whose targets `record_writer` reads.
+fn copies(name: &str) -> bool {
+    WRITERS.contains(&name)
+        || COMPRESSORS.contains(&name)
+        || matches!(name, "tar" | "bsdtar" | "gtar")
+}
+
 /// The letters of a cluster of short options (`-Ei` holds `E` and `i`).
-fn cluster(text: &str) -> Option<&str> {
+pub(super) fn cluster(text: &str) -> Option<&str> {
     text.strip_prefix('-')
         .filter(|letters| !letters.is_empty() && !letters.starts_with('-'))
 }
@@ -232,7 +255,11 @@ fn downloads_always(args: &[Word], long: &str, short: char) -> bool {
 
 /// The files output options name: `--output FILE`, `--output=FILE`, `-o FILE`, `-oFILE` and a
 /// cluster ending in the option (`-fsSo FILE`).
-fn outputs<'a>(args: &'a [Word], long: &'a str, short: char) -> impl Iterator<Item = &'a str> {
+pub(super) fn outputs<'a>(
+    args: &'a [Word],
+    long: &'a str,
+    short: char,
+) -> impl Iterator<Item = &'a str> {
     args.iter().enumerate().filter_map(move |(index, word)| {
         let text = word.text.as_str();
         let next = || args.get(index + 1).map_or("", |word| word.text.as_str());
@@ -255,7 +282,7 @@ fn outputs<'a>(args: &'a [Word], long: &'a str, short: char) -> impl Iterator<It
 }
 
 /// An output that writes no file: stdout (`-`) or a device.
-fn harmless_output(target: &str) -> bool {
+pub(super) fn harmless_output(target: &str) -> bool {
     let target = target.trim_matches(['"', '\'']);
     target == "-" || super::targets::device(target)
 }

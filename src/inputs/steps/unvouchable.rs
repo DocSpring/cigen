@@ -28,7 +28,11 @@ impl Walk<'_> {
             let step = serde_json::to_value(step)?;
             if !job.module_steps.contains(&index) {
                 self.value(&step, starts)?;
-            } else if job.placed_module_steps.contains(&index)
+                continue;
+            }
+            // A module's step may restore a cache into the project (#602).
+            self.note_opaque();
+            if job.placed_module_steps.contains(&index)
                 && let Value::Object(map) = &step
             {
                 let placed = "`- modules:` (the steps it places)".to_string();

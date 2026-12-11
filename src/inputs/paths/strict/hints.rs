@@ -4,6 +4,8 @@
 
 use super::why::Why;
 
+mod outside;
+
 const SCRIPT: &str = "Move these commands into a script file the step runs by name, and add the files it runs or \
                       reads to the job's `inputs`: cigen hashes the script's text, not what it runs, as in \
                       `bash ci/step.sh`.";
@@ -93,13 +95,7 @@ impl Why {
                 "Restore the cache or artifact into the project, or run what the step needs from committed files: \
                  cigen hashes a committed script, as in `sh tools/build.sh`."
             }
-            Why::SystemSettings => {
-                "Write system settings with `printf` or `echo` of text written out, piped into `tee` (with `sudo` if \
-                 needed) with no other input: cigen reads that text and allows settings that run nothing. Any other \
-                 write outside the project (a copy into `/etc/apt/` or `/usr/local/bin/`, a home dotfile) is refused, \
-                 since a later step may run what it wrote; write files in the project, under `/tmp` or `$RUNNER_TEMP`, \
-                 as in `echo 'deb http://archive.example.com/ubuntu noble main' | sudo tee /etc/apt/sources.list.d/a.list`."
-            }
+            Why::SystemSettings => outside::SYSTEM_SETTINGS,
             Why::FunctionAfterWrite => {
                 "Write the files before defining the function, as in `echo x > out.log; f() { cat out.log; }; f`."
             }
@@ -206,6 +202,10 @@ impl Why {
             }
             Why::Unseen | Why::CommandWord | Why::BuiltPath => UNSEEN,
             Why::ScriptList => "Run each script by name, as in `bash ci/a.sh && bash ci/b.sh`.",
+            Why::DownloadOutside => outside::DOWNLOAD,
+            Why::EditOutside => outside::EDIT,
+            Why::UnseenContent => outside::CONTENT,
+            Why::UnseenTarget => outside::TARGET,
             Why::ConfigDirectory => {
                 "Commit the file where git or cargo reads it, rather than copying, linking or editing it into \
                  `.git` or `.cargo` in the step, as in `cargo build`."

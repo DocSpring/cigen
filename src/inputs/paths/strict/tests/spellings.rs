@@ -63,7 +63,11 @@ fn a_write_is_read_behind_any_spelling() {
             "a write outside the project",
         ),
         ("printf x > /dev/shm/gen.sh\nmake", "a "),
-        ("curl -o /dev/shm/gen.sh https://example.com/x\nmake", WROTE),
+        // A download outside the project is refused where it stands (#564).
+        (
+            "curl -o /dev/shm/gen.sh https://example.com/x\nmake",
+            "a download to a file outside the project",
+        ),
         ("echo x > \"$(cp a b)\"\nmake", "a "),
     ] {
         let refusal = refused(text);

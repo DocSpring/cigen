@@ -32,6 +32,10 @@ pub(super) struct Redirect {
     /// It replaces the command's standard input: any `<` operator without a descriptor
     /// (`<`, `<&3`, `<>`), or one on descriptor 0 (`0<`, `0>&3`).
     pub stdin: bool,
+    /// It replaces the command's standard output: any `>` or `&>` operator without a
+    /// descriptor (`>`, `>>`, `>&2`, `&>`), or one on descriptor 1 (`1>`). `2>/dev/null` and
+    /// `2>&1` leave it going down a pipe.
+    pub stdout: bool,
 }
 
 /// A word, quotes removed.

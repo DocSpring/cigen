@@ -3,8 +3,8 @@
 use super::parameters::Filled;
 use super::{BACKSLASH, BASH_WITHOUT_ERREXIT, MAX_CDS, Starts, Walk};
 use crate::inputs::paths::{
-    Move, Place, Shell, cd_moves, climbs_out, lines_joined, may_change_directory, normalize,
-    shell_tokens, strict_moves_after, templates_restored,
+    Move, Place, Shell, cd_moves, lines_joined, may_change_directory, normalize, shell_tokens,
+    strict_moves_after, templates_restored,
 };
 use crate::templates;
 use std::collections::BTreeSet;
@@ -211,7 +211,7 @@ impl Walk<'_> {
         let mut reached: BTreeSet<String> = followed.iter().cloned().collect();
         reached.insert(starts.start.clone());
         let out = (climbs.iter())
-            .find_map(|(_, path)| reached.iter().find_map(|dir| climbs_out(dir, path)));
+            .find_map(|(_, placed)| reached.iter().find_map(|dir| self.placed_out(dir, placed)));
         if let Some(why) = out {
             self.unplaced.insert(why);
             return;
