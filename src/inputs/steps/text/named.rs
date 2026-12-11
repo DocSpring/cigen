@@ -1,0 +1,64 @@
+//! The files a script's words name: each word, from every directory the script may be in, that
+//! is a tracked file (through links inside the project; a submodule's by its pin).
+
+use super::super::Walk;
+use crate::inputs::paths::{resolve_each, words};
+use std::collections::BTreeSet;
+use std::path::Path;
+
+impl Walk<'_> {
+    /// Every tracked file `text` (read as `tokens`) names from `dirs`; with `unread` (a vouched
+    /// step cigen couldn't read), the directories it names too. `script` says it's a step's `run`.
+    pub(super) fn named_files(
+        &mut self,
+        root: &Path,
+        text: &str,
+        tokens: &[String],
+        unread: bool,
+        dirs: &BTreeSet<String>,
+        script: bool,
+    ) {
+        let raw = words(text);
+        let shell = tokens.iter().flat_map(|token| words(token));
+        // A whole shell word too: a quoted name may hold a space (`"tools/a b.sh"`).
+        let whole = tokens.iter().map(String::as_str);
+        let named: BTreeSet<&str> = raw.chain(shell).chain(whole).collect();
+        if unread {
+            self.vouched_directories(root, &named, dirs);
+        }
+        for word in named {
+            for relative in dirs.iter().flat_map(|dir| resolve_each(dir, word)) {
+                // A symbolic link out of the project (`tools/x.log -> /etc/apt/apt.conf.d/x`)
+                // makes a project path name a file outside it, which a write may reach.
+                if let Some(link) = super::super::links_out::link_out_of(root, &relative) {
+                    self.unplaced.insert(format!(
+                        "`{word}`, through `{link}`, a symbolic link out of the project"
+                    ));
+                    continue;
+                }
+                // A path through a link inside the project (`bin/run.sh`, `bin -> scripts`) is
+                // the file it leads to (`scripts/run.sh`): named the same in a full checkout and
+                // a sparse one, which may have left the link's target out of the disk.
+                let relative = super::super::super::real_path(root, &relative).unwrap_or(relative);
+                // A file inside a submodule counts by the submodule's pin, as git tracks it,
+                // whether the submodule is checked out or not.
+                if let Some(submodule) = self.submodule_holding(&relative) {
+                    self.files.insert(submodule);
+                    continue;
+                }
+                // An ignored file isn't one: CI's checkout never has it. One cigen can't read
+                // (a sparse checkout left it out) makes the job run.
+                self.notes_env_file(script, root, &relative, dirs);
+                match crate::tree::is_file(root, Path::new(&relative)) {
+                    Ok(true) => {
+                        self.files.insert(relative);
+                    }
+                    Ok(false) => {}
+                    Err(error) => {
+                        self.unplaced.insert(format!("`{relative}`: {error}"));
+                    }
+                }
+            }
+        }
+    }
+}
