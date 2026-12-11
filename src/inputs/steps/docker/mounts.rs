@@ -11,11 +11,9 @@
 //! Named and anonymous volumes and tmpfs hold nothing of the commit's.
 
 use super::super::Walk;
-use super::parse::{GLOBAL_FLAGS, GLOBAL_VALUES, without_redirections};
-use crate::inputs::paths::{ROOT, SEPARATORS, resolve_dir_each};
-use place::{Place, place};
+use super::parse::without_redirections;
+use crate::inputs::paths::{ROOT, SEPARATORS};
 use std::collections::BTreeSet;
-use std::path::Path;
 
 mod place;
 
@@ -52,45 +50,71 @@ const SHORT_FLAGS: &str = "ditPq";
 pub(in crate::inputs::steps) fn mounts(tokens: &[String]) -> Vec<Mount> {
     tokens
         .split(|token| SEPARATORS.contains(&token.as_str()))
-        .flat_map(|command| mounts_in(&without_redirections(command)))
+        .flat_map(|command| mounts_in(&without_redirections(command), stdin_file(command)))
         .collect()
 }
 
-/// The mounts of the container a command starts, wherever `docker` or `podman` stands in it.
-fn mounts_in(words: &[&str]) -> Vec<Mount> {
+/// The file a command's standard input is redirected from (`< ci/test.sh`, `<ci/test.sh`), if
+/// any: not a here-document (`<<`) or a process substitution (`<(…)`).
+fn stdin_file(command: &[String]) -> Option<&str> {
+    let mut words = command.iter().map(String::as_str);
+    while let Some(word) = words.next() {
+        let operator = word.strip_prefix('0').unwrap_or(word);
+        if operator == "<" {
+            return words.next();
+        }
+        if let Some(file) = operator.strip_prefix('<')
+            && !file.is_empty()
+            && !file.starts_with(['<', '(', '&', '>'])
+        {
+            return Some(file);
+        }
+    }
+    None
+}
+
+/// The mounts of the container a command starts, or the path it copies into one, wherever
+/// `docker`, `podman` or `nerdctl` stands in it. `stdin` is the file its input comes from.
+fn mounts_in(words: &[&str], stdin: Option<&str>) -> Vec<Mount> {
     for (index, word) in words.iter().enumerate() {
         let program = word.rsplit('/').next().unwrap_or(word);
-        if matches!(program, "docker" | "podman")
-            && let Some(args) = run_args(&words[index + 1..])
-        {
+        if !super::globals::is_tool(program) {
+            continue;
+        }
+        let rest = &words[index + 1..];
+        let args = match super::globals::after_globals(program, rest) {
+            Ok(args) => args,
+            // An option cigen doesn't know may hide the subcommand behind its value.
+            Err(why) => {
+                if rest
+                    .iter()
+                    .any(|word| matches!(*word, "run" | "create" | "cp"))
+                {
+                    return vec![Mount::Unreadable(why)];
+                }
+                continue;
+            }
+        };
+        if let Some(args) = run_args(args) {
             return read_mounts(program, args);
+        }
+        if let Some(copied) = super::routes::copied_in(args, stdin) {
+            return vec![copied];
         }
     }
     Vec::new()
 }
 
-/// The words after `run` or `create` (or `container run|create`), past the global options.
+/// The words after `run` or `create` (or `container run|create`), from the subcommand on.
 fn run_args<'a>(args: &'a [&'a str]) -> Option<&'a [&'a str]> {
-    let mut index = 0;
-    while let Some(arg) = args.get(index) {
-        if !arg.starts_with('-') {
-            break;
-        }
-        // An option cigen doesn't know: look for the subcommand among the words anyway.
-        index += if GLOBAL_VALUES.contains(arg) && !GLOBAL_FLAGS.contains(arg) {
-            2
-        } else {
-            1
-        };
-    }
-    match args.get(index..).unwrap_or_default() {
+    match args {
         ["run" | "create", tail @ ..] | ["container", "run" | "create", tail @ ..] => Some(tail),
         _ => None,
     }
 }
 
 /// Each mount source among a run's options, up to the image.
-fn read_mounts(program: &str, args: &[&str]) -> Vec<Mount> {
+pub(super) fn read_mounts(program: &str, args: &[&str]) -> Vec<Mount> {
     let mut found = Vec::new();
     let mut index = 0;
     while let Some(arg) = args.get(index).copied() {
@@ -154,7 +178,7 @@ fn read_mounts(program: &str, args: &[&str]) -> Vec<Mount> {
 }
 
 /// `-v source:target[:options]`: the source, unless it's a named or anonymous volume.
-fn volume(spec: &str) -> Option<Mount> {
+pub(super) fn volume(spec: &str) -> Option<Mount> {
     // The root's own spelling holds colons.
     let (rooted, rest) = match spec.strip_prefix(ROOT) {
         Some(rest) => (true, rest),
@@ -226,74 +250,17 @@ impl Walk<'_> {
     ) {
         let tokens = self.with_substitutions(tokens);
         for found in mounts(&tokens) {
-            let source = match found {
+            match found {
                 Mount::Unreadable(why) => {
                     self.unplaced.insert(why);
-                    continue;
                 }
-                Mount::Source(source) => match place(&source, &self.rules) {
-                    Place::Project(path) => path,
-                    Place::Outside => continue,
-                    Place::Unknown(why) => {
-                        self.unplaced.insert(why);
-                        continue;
-                    }
-                },
-            };
-            let paths: BTreeSet<String> = dirs
-                .iter()
-                .flat_map(|dir| resolve_dir_each(dir, &source))
-                .collect();
-            if paths.is_empty() {
-                self.unplaced.insert(format!(
-                    "`{source}`, a container mount that climbs out of the project"
-                ));
-                continue;
-            }
-            let Some(root) = self.root else {
-                continue;
-            };
-            // A committed link the mount goes through leads where Docker mounts from: out of the
-            // project, it may hold the checkout (`up -> ..`); a `..` after one climbs from where
-            // it leads.
-            let made = BTreeSet::new();
-            if dirs
-                .iter()
-                .any(|dir| crate::inputs::paths::pops_a_link(root, dir, &source, &made))
-            {
-                self.unplaced.insert(format!(
-                    "`{source}`, a container mount with a `..` after a symbolic link"
-                ));
-                continue;
-            }
-            if let Some(link) = paths
-                .iter()
-                .find_map(|path| super::super::links_out::link_out_of(root, path))
-            {
-                self.unplaced.insert(format!(
-                    "`{source}`, a container mount through `{link}`, a symbolic link out of the project"
-                ));
-                continue;
-            }
-            // A folder or file the commit doesn't have was made by an earlier step, from what
-            // the job's inputs hold; one it has counts whole.
-            for path in paths {
-                match crate::tree::files_under(root, Path::new(&path)) {
-                    Ok(files) => {
-                        for file in files {
-                            let file = crate::pathspec::slash(&file);
-                            let counted = self.submodule_holding(&file).unwrap_or(file);
-                            self.files.insert(counted);
-                        }
-                    }
-                    Err(error) => {
-                        self.unplaced.insert(format!("`{path}`: {error}"));
-                    }
-                }
+                Mount::Source(source) => self.mount_source(&source, dirs),
             }
         }
     }
 }
+
+mod source;
 
 #[cfg(test)]
 mod tests;
