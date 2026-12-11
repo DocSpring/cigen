@@ -52,7 +52,7 @@ use commands::commands_used;
 pub use packages::PACKAGE_FILES;
 use packages::package_manager;
 use paths::words;
-pub(crate) use paths::{after_vouched, project_path, refusal_hint};
+pub(crate) use paths::{after_vouched, leaves_outside, project_path, refusal_hint};
 use std::collections::BTreeSet;
 use std::path::Path;
 pub use steps::Vouched;

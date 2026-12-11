@@ -11,6 +11,7 @@
 //! later command but one that runs nothing is refused. The grammar also keeps every literal
 //! target, and refuses a later command that names one unless it only reads or prints it.
 
+use super::carried::Placed;
 use super::env_files::ENV_FILES;
 use super::expansions;
 use super::lex::{Redirect, Word};
@@ -118,6 +119,27 @@ impl Parser<'_> {
             .into_iter()
             .map(|(word, text, content)| (word, self.named(word, text), content))
             .collect();
+        // Text cigen didn't see all of, into a system file any text may go into
+        // (`echo "$ip db" | sudo tee -a /etc/hosts`): what it leaves differs between runs (#564).
+        let unseen = |(_, path, content): &&(&Word, Option<String>, Option<&str>)| {
+            content.is_none() && path.as_deref().is_some_and(super::system::any_content)
+        };
+        let seen = name
+            .and_then(|name| self.reads_project_text(name, args, redirects))
+            .or_else(|| {
+                (name == Some("tee"))
+                    .then(|| self.tee_reads_seen(redirects))
+                    .flatten()
+            });
+        if targets.iter().any(|target| unseen(&target)) {
+            let Some(files) = seen else {
+                return Err((Why::UnseenContent, at));
+            };
+            // Seen only if each is a file the job's hash reads, from where this command runs.
+            let here = self.moves.len();
+            (self.climbs.get_mut())
+                .extend(files.into_iter().map(|file| (here, Placed::Text(file))));
+        }
         // A write outside the project that a program may run or read later, in this step or
         // another: refused where it stands, even as the step's last command.
         if (targets.iter())
