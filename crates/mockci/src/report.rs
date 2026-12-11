@@ -56,6 +56,8 @@ pub struct JobReport {
     pub cache_events: Vec<CacheEvent>,
     /// The environment the job ran in, if its `environment` named one (GitHub only).
     pub environment: Option<String>,
+    /// The image the job's steps ran in: its first `docker` image (CircleCI only).
+    pub image: Option<String>,
     /// Why GitHub failed the job before its first step (an environment's protection rules), or
     /// gave it no entries (a `strategy` that can't be evaluated).
     pub error: Option<String>,

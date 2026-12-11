@@ -171,6 +171,47 @@
         }
       ]
     },
+    "ImageOutput": {
+      "description": "The image a job builds and pushes. Its tag comes from the job, so a job that runs in the image\n(`image: { built_by: <job> }`) runs in the one this commit's build made.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "description": "The image's name, without a tag: `example/ci`, `ghcr.io/example/app`.",
+          "type": "string"
+        },
+        "tag": {
+          "description": "The tag, with placeholders: `{hash}` (the job's cigen hash), `{arch}` (`amd64`, or `arm64`\non an Arm resource class) and `{NAME}` (the output of the job's command input named\n`NAME`). The job's steps get the whole reference as `$CIGEN_IMAGE`.",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "tag"
+      ]
+    },
+    "ImageValue": {
+      "description": "Where a job runs: an image or runner label, or the image another job of the workflow builds.",
+      "anyOf": [
+        {
+          "description": "A Docker image or runner label (`rust:latest`, `ubuntu-latest`)",
+          "type": "string"
+        },
+        {
+          "description": "The image another job of the workflow builds (`image_output`). CircleCI only.",
+          "type": "object",
+          "properties": {
+            "built_by": {
+              "description": "The job that builds it",
+              "type": "string"
+            }
+          },
+          "required": [
+            "built_by"
+          ]
+        }
+      ]
+    },
     "IncludeExclude": {
       "description": "`{ include: [...], exclude: [...] }`.",
       "type": "object",
@@ -305,9 +346,20 @@
           }
         },
         "image": {
-          "description": "Docker image or runner label (e.g. \"rust:latest\", \"ubuntu-latest\")",
-          "type": "string",
+          "description": "Docker image or runner label (e.g. \"rust:latest\", \"ubuntu-latest\"), or `{ built_by: <job> }`\nfor the image another job of the workflow builds",
+          "$ref": "#/$defs/ImageValue",
           "default": "ubuntu-latest"
+        },
+        "image_output": {
+          "description": "The image this job builds and pushes, for other jobs of its workflow to run in (`image: {\nbuilt_by: <job> }`). CircleCI only.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ImageOutput"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "inputs": {
           "description": "What the job's result depends on: globs, or `@group` references to `input_groups`, or\n`{ include: [...], exclude: [...] }`",

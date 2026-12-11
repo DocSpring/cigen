@@ -4,6 +4,7 @@
 mod after_all;
 mod always_run;
 mod artifacts;
+pub mod built_images;
 mod code;
 pub mod command_inputs;
 mod error;

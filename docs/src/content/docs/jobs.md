@@ -45,6 +45,7 @@ workflows:
 | `after`           | Jobs that must succeed first, from which the job takes nothing. See below.                                                                      |
 | `after_all`       | `true`: wait for every other job in the workflow, as if each were in `after`. See below.                                                        |
 | `gates`           | `false` leaves the job out of every `after_all` job's wait.                                                                                     |
+| `image_output`    | CircleCI only: the image the job builds and pushes, for other jobs to run in (unreleased, on main). See below.                                  |
 | `inputs`          | What the job's result depends on: globs, or `@group` references. See [inputs](/docs/inputs/).                                                   |
 | `env`             | Environment variables for every step, as text. Numbers and booleans need 0.2.1.                                                                 |
 | `services`        | Names from the top-level `services`.                                                                                                            |
@@ -235,6 +236,81 @@ looks like a container image, or one in a config without the GitHub provider. Wi
 A `runs_on` can be an expression, like a job's own `runs-on` above: each job that takes it, a container job included,
 states its platform with
 `runner_platform`, and cigen treats it as it would that job's own expression.
+
+## Images built in the workflow
+
+CircleCI only, so far (unreleased, on main).
+
+Many projects build their own CI images (a base image with the right Ruby, then a test image built on it) and run most
+jobs in them. A build job names the image it pushes with `image_output`. A job runs in that image with
+`image: { built_by: <job> }`:
+
+```yaml
+# cigen.yml
+provider: circleci
+workflows:
+  ci:
+    jobs:
+      build_base:
+        image: cimg/base:current
+        inputs:
+          - docker/base/**
+          - command: sh scripts/image_tag.sh base
+            name: BASE_TAG
+        image_output: { name: example/base, tag: 'base-{BASE_TAG}-{arch}' }
+        steps:
+          - setup_remote_docker
+          - run: docker buildx build --push -t "$CIGEN_IMAGE" docker/base
+      build_ci:
+        image: cimg/base:current
+        needs: [build_base]
+        inputs: ['docker/ci/**']
+        image_output: { name: example/ci, tag: 'ci-{hash}' }
+        steps:
+          - setup_remote_docker
+          - run: docker buildx build --push -t "$CIGEN_IMAGE" docker/ci
+      test:
+        image: { built_by: build_ci }
+        inputs: ['src/**']
+        steps:
+          - run: make test
+```
+
+A `tag` holds letters, digits, `_`, `.` and `-`, and these placeholders:
+
+- `{hash}` is the build job's cigen hash. It covers the job's inputs, its steps and its needs' hashes, so a change to a
+  parent image's build (`build_base` above) gives the child (`build_ci`) a new tag.
+- `{NAME}` is the output of the build job's [command input](/docs/inputs/) named `NAME`, less one trailing newline. Use
+  it when your project already computes its image tags with a script that your Dockerfiles' `FROM` lines and local tools
+  use too. The tag is then exactly the script's.
+- `{arch}` is `amd64`, or `arm64` when the build job's `resource_class` is an Arm one.
+
+How it runs:
+
+- **The setup job fills in the tag.** Its plan hashes the build job and runs the command inputs. Then it writes the full
+  reference into the config it continues with, as the image of each job that runs in it and as `$CIGEN_IMAGE` for the
+  build job's steps. The committed config holds a placeholder tag, so it doesn't change with every Dockerfile edit.
+- **A job that runs in the image waits for its build**, as if the build job were in its [`after`](#after). Its hash
+  covers the build job's, so a new tag reruns it and the same tag lets it skip.
+- **A build that passed skips**, like any job, even while a job that runs in its image runs. That job pulls the image
+  the build pushed before.
+- **A tag the plan can't fill in fails the setup job.** That happens when a command input fails or prints something a
+  tag can't hold. No job then runs in an image nobody pushed.
+- **A sparse planner checkout holds what the tags need.** With `planner: { checkout: sparse }`, the checkout adds the
+  folders of the build jobs' inputs and of each path their command inputs name (`scripts/` for
+  `sh scripts/image_tag.sh`). A command that reads a file outside them fails or prints a different tag, never the full
+  checkout's. Name the file in the command, or move it beside the script.
+
+If your registry deletes old images while the build job's pass is still recorded, the build skips and the jobs that run
+in its image fail to pull. Run a pipeline with the `skip_cache` parameter set to `true`: every job runs, the build
+included.
+
+A build job must be one cigen can hash, since its tag needs the hash step: `cigen generate` refuses one that always
+runs and names the line that makes it. `docker push "$CIGEN_IMAGE"` is such a line (cigen reads the variable as a path
+it can't place), so build and push in one `docker buildx build --push`, or vouch for the push step.
+
+`built_by` must name another job of the same workflow that has `image_output`. A build job can't be a `matrix` job,
+since every instance would push the same tag.
 
 ## `needs`
 

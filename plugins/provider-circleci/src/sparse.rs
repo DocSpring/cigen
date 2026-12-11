@@ -29,9 +29,10 @@ const DEFAULT_FETCH: &str = "--depth 10";
 const KNOWN_HOSTS: &str = include_str!("known_hosts");
 
 /// The folders a sparse setup checkout holds, beside the root's files: the config's folder,
-/// `.cigen/` (both in the project, `base_dir`), and `.circleci/`, where the continuation reads the
-/// generated config.
-pub(crate) fn sparse_set(config_file: &str, base_dir: &str) -> Vec<String> {
+/// `.cigen/` (both in the project, `base_dir`), `.circleci/`, where the continuation reads the
+/// generated config, and the folders the plan reads to fill in built images' tags (`reads`,
+/// from the project).
+pub(crate) fn sparse_set(config_file: &str, base_dir: &str, reads: &[String]) -> Vec<String> {
     let in_project = |path: &str| match base_dir.trim_matches('/') {
         "" | "." => path.to_string(),
         base => format!("{base}/{path}"),
@@ -50,6 +51,9 @@ pub(crate) fn sparse_set(config_file: &str, base_dir: &str) -> Vec<String> {
     set.insert(in_project(".cigen"));
     set.insert(in_project(".circleci"));
     set.insert(".circleci".to_string());
+    for folder in reads {
+        set.insert(in_project(folder));
+    }
     set.into_iter().collect()
 }
 
@@ -131,14 +135,24 @@ mod tests {
     #[test]
     fn the_set_is_the_config_folder_cigen_and_circleci() {
         assert_eq!(
-            sparse_set(".cigen/config.yml", "."),
+            sparse_set(".cigen/config.yml", ".", &[]),
             [".cigen", ".circleci"]
         );
         assert_eq!(
-            sparse_set("ci/cigen.yml", "app"),
+            sparse_set("ci/cigen.yml", "app", &[]),
             [".circleci", "app/.cigen", "app/.circleci", "app/ci"]
         );
-        assert_eq!(sparse_set("cigen.yml", ""), [".cigen", ".circleci"]);
+        assert_eq!(sparse_set("cigen.yml", "", &[]), [".cigen", ".circleci"]);
+        // The folders the plan reads to fill in built images' tags, in the project.
+        assert_eq!(
+            sparse_set(".cigen/config.yml", "app", &["scripts/docker".into()]),
+            [
+                ".circleci",
+                "app/.cigen",
+                "app/.circleci",
+                "app/scripts/docker"
+            ]
+        );
     }
 
     #[test]

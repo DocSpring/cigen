@@ -108,6 +108,7 @@ const CIGEN_JOB_KEYS: &[&str] = &[
     "extends",
     "gates",
     "image",
+    "image_output",
     "inputs",
     "matrix",
     "modules",

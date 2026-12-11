@@ -429,6 +429,20 @@ in_job`, or any job the planner leaves out) runs the steps itself, after its own
   `requires`), the hash and the `after` checks. Neither key is in the job's hashed JSON (`hasher/job_json.rs`); the
   resolved list is. `cigen explain` marks each added job ("added by `after_all`", `NeededJob.after_all`). For the jobs a
   deploy and its approval wait for (a deploy that waits for all of CI). Tests: `tests/after_all.rs`.
+- **Images built in the workflow** (`image_output`, `image: { built_by }`, `src/config/built_images.rs`, unreleased,
+  CircleCI only): a build job names the image it pushes, `{ name, tag }`, its tag made of `{hash}` (the job's hash),
+  `{arch}` (`amd64`, or `arm64` for an Arm `resource_class`) and `{NAME}`, a named command input's output. Loading
+  reads `image: { built_by: <job> }` (the same id or a sibling in the workflow, with `image_output`), puts the build
+  job in the job's `after`, writes the image with a placeholder tag and the template into the build job's environment
+  (`CIGEN_IMAGE_TEMPLATE`, `CIGEN_IMAGE_INPUTS`). A matrix build job, a bad tag or placeholder, an unknown job or the
+  GitHub provider are errors. The hasher doesn't look the consumer's image up in the registry; it hashes the build
+  job's hash through `after`. The setup job's last step before continuing, `cigen plan --circleci-fill-images`
+  (`src/commands/plan_circleci/images.rs`), fills each tag in from the hash files and `.command-outputs/`, writing
+  `CIGEN_IMAGE` for the build job, planned config or not, and fails the setup job when a tag can't be filled in. A
+  sparse planner checkout adds the build jobs' input folders and the folders of paths their command inputs name
+  (`planner_reads` in `CigenSchema`). `tests/circleci_built_images.rs` runs it in mockci (whose job reports now carry
+  the CircleCI image): a parent image's change reruns both builds and the consumer in the new image, an unrelated
+  change skips all three, and a failed tag command fails the setup job.
 - **Restored needs** (`src/orchestrator/after_checks/restores.rs`): `restored_needs` gives the needs
   (not `after`) with `artifacts:` that a job could restore in place of running them: neither it nor any job downstream
   of it takes anything else from them (a `needs` read, a download, a cache a need or a job upstream of it saves, a

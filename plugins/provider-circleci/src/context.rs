@@ -158,7 +158,7 @@ fn build_context<'a>(schema: &'a CigenSchema, core_version: &str) -> Result<Circ
             .iter()
             .any(|workflow| workflow.planner_sparse_checkout)
         {
-            crate::sparse::sparse_set(&schema.config_file, &schema.base_dir)
+            crate::sparse::sparse_set(&schema.config_file, &schema.base_dir, &schema.planner_reads)
         } else {
             Vec::new()
         },
