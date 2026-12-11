@@ -5,6 +5,7 @@ mod guard;
 mod moves;
 mod shell;
 mod strict;
+pub(in crate::inputs) use strict::folders;
 
 use once_cell::sync::Lazy;
 use regex::Regex;

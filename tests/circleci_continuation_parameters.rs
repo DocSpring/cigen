@@ -1,8 +1,8 @@
-//! The setup job passes the pipeline's parameters on to the continued pipeline unchanged,
-//! whatever their text: a string holding a double quote, a newline or a backslash, an empty
-//! string, a boolean and an integer. The parameters JSON used to be built by putting each value
-//! inside quotes, so a quote or a newline made it invalid and the pipeline never continued, and
-//! a backslash arrived as a JSON escape (`a\tb` as a tab).
+//! Pipeline parameters reach the continued pipeline unchanged, whatever their text: a string
+//! holding a double quote, a newline or a backslash, an empty string, a boolean and an integer.
+//! CircleCI passes them on itself; the setup job passing them again failed every pipeline
+//! triggered with a value other than the default ("Conflicting pipeline parameters."), and before
+//! that, building their JSON inside quotes broke on a quote or a newline.
 
 mod support;
 

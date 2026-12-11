@@ -191,6 +191,7 @@ impl Why {
             Why::ScriptList => "Run each script by name, as in `bash ci/a.sh && bash ci/b.sh`.",
             Why::DownloadOutside => outside::DOWNLOAD,
             Why::EditOutside => outside::EDIT,
+            Why::UnlistedDownload => outside::UNLISTED,
             Why::UnseenContent => outside::CONTENT,
             Why::UnseenTarget => outside::TARGET,
             Why::ConfigDirectory => {

@@ -101,3 +101,23 @@ fn an_artifact_download_alone_is_blamed_for_the_steps_after_it() {
         "{message}"
     );
 }
+
+/// A download whose inputs cigen can't read: `name` set in two cases (#672).
+const TWO_CASES: &str = "uses: actions/download-artifact@v4\n            with:\n              name: assets\n              \
+                         Name: other";
+
+#[test]
+fn a_download_whose_inputs_cigen_cant_read_is_blamed_too() {
+    let steps = [TWO_CASES.to_string(), "run: sh tools/check.sh".to_string()];
+    let report = validate(&config(&steps));
+    assert_eq!(error_paths(&report), ["\"0\""], "{report}");
+    for writer in trusted_writers() {
+        let steps = [
+            TWO_CASES.to_string(),
+            format!("{writer}\n            trust_inputs: covered by the inputs"),
+            "run: sh tools/check.sh".to_string(),
+        ];
+        let report = validate(&config(&steps));
+        assert_eq!(report["valid"], false, "{writer}: {report}");
+    }
+}

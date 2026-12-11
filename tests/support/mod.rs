@@ -165,7 +165,13 @@ pub fn node_dist_url() -> String {
 /// the commands). A command input in a golden fixture (`gh release view`) then gives the same
 /// output in every test and on every machine, as the generated steps' `run_step` gives it.
 pub fn cigen() -> Command {
-    let mut cmd = Command::cargo_bin("cigen").expect("cigen binary not found");
+    Command::from_std(cigen_std())
+}
+
+/// [`cigen`] as a `std::process::Command`, whose program and environment a test can read to run
+/// cigen through another program (a shell that sets a limit first).
+pub fn cigen_std() -> std::process::Command {
+    let mut cmd = std::process::Command::new(assert_cmd::cargo::cargo_bin("cigen"));
     cmd.env("CIGEN_PLUGIN_DIR", plugin_dir())
         .env("CIGEN_RUST_DIST_URL", rust_dist_url())
         .env("CIGEN_NODE_DIST_URL", node_dist_url())

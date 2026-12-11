@@ -1,6 +1,7 @@
 //! Finding and loading a config. One schema, two layouts: a `cigen.yml` file, or the same
 //! document split into files under `.cigen/` (see `layout`).
 
+pub mod after_all;
 mod always_run;
 mod artifacts;
 mod code;
@@ -113,6 +114,40 @@ pub fn located(path: &Path, errors: ConfigErrors) -> ConfigErrors {
     }
 }
 
+/// Where a `.star` file built a job, and what the `.star` files read from the project.
+pub struct BuiltBy {
+    /// The `.star` file that registered the job
+    pub file: PathBuf,
+    /// The line of its `cigen.*` call, 1-based
+    pub line: usize,
+    /// The project files `repo.read` read and `repo.exists` looked for, and the patterns
+    /// `repo.glob` listed, sorted: the evaluation looks at them for every job at once, so a change
+    /// to any of them can change this one
+    pub reads: Vec<String>,
+}
+
+/// The `.star` call that built `workflow`'s `job`, or `None` when YAML defines it.
+pub fn built_by(path: &Path, workflow: &str, job: &str) -> Option<BuiltBy> {
+    let document = read(path).ok()?;
+    let key = ["workflows", workflow, "jobs", job];
+    let line = document.line(&key)?;
+    let reads = &document.star_reads;
+    let mut read: Vec<String> = reads
+        .files
+        .keys()
+        .chain(reads.exists.keys())
+        .chain(reads.globs.keys())
+        .cloned()
+        .collect();
+    read.sort();
+    read.dedup();
+    Some(BuiltBy {
+        file: document.source(&key).to_path_buf(),
+        line,
+        reads: read,
+    })
+}
+
 /// [`load_for`] for `cigen hash`, which checks the inputs of each job it hashes as it lists them,
 /// so loading doesn't check every job's (#301: on a large project that doubled a hash's time).
 pub fn load_for_hashing(path: &Path, project_dir: &Path) -> Result<CigenConfig, ConfigErrors> {
@@ -137,6 +172,9 @@ fn check(
     // Every step and key cigen refuses, once the rest of the config holds: under
     // `strict_inputs`, one no `trust_inputs` covers is an error (`inputs::trust`).
     if inputs && errors.is_empty() {
+        // Every path question shares one listing of the tree, under a command's own snapshot
+        // or this one (`generate` and `explain` take none of their own).
+        let _snapshot = crate::pathspec::Snapshot::begin();
         let report = crate::inputs::trust::report::check(&config, project_dir);
         errors.extend(report.errors.into_iter().map(|error| {
             let path: Vec<&str> = error.path.iter().map(String::as_str).collect();

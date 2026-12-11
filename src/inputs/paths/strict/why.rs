@@ -8,16 +8,33 @@
 /// can't read, but a run cigen knows of.
 pub(in crate::inputs) const THROUGH_LINK: &str = "a path through a symbolic link the job made";
 
+/// The reasons that say a step runs a file cigen never saw.
+pub(super) const RUNS: [Why; 4] = [
+    Why::RunsWritten,
+    Why::RunsTemporary,
+    Why::NamesRestored,
+    Why::PipeRuns,
+];
+
+/// The reasons that say a step leaves outside the project, or where cigen can't tell, what can
+/// differ between runs with the same hash (#564, #667): a download or an in-place edit.
+pub(super) const LEAVES_OUTSIDE: [Why; 5] = [
+    Why::DownloadOutside,
+    Why::EditOutside,
+    Why::UnseenTarget,
+    Why::UnseenContent,
+    Why::UnlistedDownload,
+];
+
+/// Whether `why` is one `strict_inputs: false` never sets aside ([`RUNS`], [`LEAVES_OUTSIDE`]):
+/// the reason a step gives when any part of it has one (`read_on`).
+pub(super) fn never_aside(why: Why) -> bool {
+    RUNS.contains(&why) || LEAVES_OUTSIDE.contains(&why)
+}
+
 /// Whether the refusal `why` says the step runs a file cigen never saw ([`THROUGH_LINK`]).
 pub(in crate::inputs) fn runs_unseen(why: &str) -> bool {
-    [
-        Why::RunsWritten,
-        Why::RunsTemporary,
-        Why::NamesRestored,
-        Why::PipeRuns,
-    ]
-    .iter()
-    .any(|known| why.contains(known.text()))
+    RUNS.iter().any(|known| why.contains(known.text()))
         || why.contains(THROUGH_LINK)
         || why.contains(crate::inputs::steps::RUNS_WRITTEN_ACTION)
 }
@@ -143,6 +160,7 @@ reasons! {
     UnseenContent => "a write of text cigen can't see to a file outside the project, which may differ on each run",
     UnseenTarget => "a file changed at a path built from a value cigen can't see, which may name another file on each run",
     DownloadOutside => "a download to a file outside the project, whose content may differ on each run",
+    UnlistedDownload => "a download by a program cigen doesn't model, given a URL and a place to write it",
     EditOutside => "an in-place edit of a file outside the project, whose copy on the runner cigen doesn't hash",
     PipeBesideMove => "a pipe beside a move",
     ProcessSubstitution => "a process substitution",

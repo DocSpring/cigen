@@ -110,6 +110,9 @@ pub(super) fn render(
             format!("warning: {warning}"),
         );
     }
+    for (code, warning) in cigen::config::after_all::warnings(&config) {
+        cigen::report::warn(code, warning.clone(), format!("warning: {warning}"));
+    }
     for warning in &config.unused_templates {
         cigen::report::warn(
             cigen::config::templates::UNUSED_WARNING_CODE,
@@ -122,6 +125,15 @@ pub(super) fn render(
     for note in cigen::config::unmatched_inputs::check(&config, &root).notes {
         cigen::report::warn(
             cigen::config::unmatched_inputs::GLOB_CODE,
+            note.clone(),
+            format!("warning: {note}"),
+        );
+    }
+    // An upload-artifact commit cigen doesn't list (a newer release): only noted, since updating
+    // cigen fixes it.
+    for note in cigen::inputs::unlisted_releases(&config) {
+        cigen::report::warn(
+            cigen::inputs::UNLISTED_RELEASE_CODE,
             note.clone(),
             format!("warning: {note}"),
         );

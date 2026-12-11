@@ -13,8 +13,19 @@ impl Parser<'_> {
     /// it writes is outside the project, by `outside_write`'s rule. Each is then carried by
     /// name, so a later step that runs one is refused even when this one is trusted (#626).
     pub(super) fn fetches_outside(&mut self, name: &str, args: &[Word]) -> Option<Why> {
-        let (targets, why) = targets(name, args)?;
-        if !targets.iter().any(|target| self.outside(args, target)) {
+        // A cloud copy's destinations pass `cp`'s check (#602): one cigen can't name, or that
+        // climbs out of the project (`$GITHUB_WORKSPACE/../gen.sh`), counts too.
+        let cloud = super::buckets::destinations(name, args);
+        let copied = cloud.is_some();
+        let (targets, why) = match cloud {
+            Some(found) => (found, Why::DownloadOutside),
+            None => targets(name, args)?,
+        };
+        let outside = |target: &&str| match copied {
+            true => self.copied_outside(args, target),
+            false => self.outside(args, target),
+        };
+        if !targets.iter().any(outside) {
             return None;
         }
         for target in targets {
@@ -23,9 +34,23 @@ impl Parser<'_> {
                 let path = (self.named(word, &text))
                     .or_else(|| text.starts_with(['/', '~']).then(|| text.clone()));
                 self.note_outside(word, path.as_deref());
+                // One cigen can't name or that climbs out (`$GITHUB_WORKSPACE/../gen.sh`) by its
+                // file name.
+                self.note_written_args(std::iter::once(text.as_str()), Vec::new());
             }
         }
         Some(why)
+    }
+
+    /// Whether `target`, one of `args` or the end of one, is a file or folder outside the project
+    /// by `cp`'s rule: one cigen can't name counts.
+    fn copied_outside(&self, args: &[Word], target: &str) -> bool {
+        let Some(word) = args.iter().find(|word| word.text.ends_with(target)) else {
+            return true;
+        };
+        let text = home(target.trim_matches(['"', '\'']));
+        !harmless_output(&text)
+            && self.outside_write(word, self.named(word, &text).as_deref(), None)
     }
 
     /// Whether `target`, one of `args`, is a file or folder outside the project. `$HOME` and
@@ -60,7 +85,7 @@ fn targets<'a>(name: &str, args: &'a [Word]) -> Option<(Vec<&'a str>, Why)> {
                 .chain(outputs(args, "--output-dir", '\0'))
                 .collect(),
         ),
-        "wget" => download(
+        "wget" | "wget2" => download(
             outputs(args, "--output-document", 'O')
                 .chain(outputs(args, "--directory-prefix", 'P'))
                 .collect(),
@@ -74,6 +99,18 @@ fn targets<'a>(name: &str, args: &'a [Word]) -> Option<(Vec<&'a str>, Why)> {
             ["run", "download"] => download(outputs(args, "--dir", 'D').collect()),
             _ => None,
         },
+        // aria2c's `-o` is a name inside `-d`'s folder, or the working directory without one.
+        "aria2c" => {
+            let dirs: Vec<&str> = outputs(args, "--dir", 'd').collect();
+            if dirs.is_empty() {
+                download(outputs(args, "--out", 'o').collect())
+            } else {
+                download(dirs)
+            }
+        }
+        "http" | "https" | "xh" | "xhs" | "axel" => {
+            download(outputs(args, "--output", 'o').collect())
+        }
         "oras" if texts.first() == Some(&"pull") => {
             download(outputs(args, "--output", 'o').collect())
         }

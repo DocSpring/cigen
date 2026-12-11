@@ -126,6 +126,7 @@ pub fn choose(job: &Job, texts: &[(String, String)]) -> Narrowing {
 pub fn scan(texts: &[(String, String)]) -> BTreeMap<&'static str, String> {
     let mut found = BTreeMap::new();
     for (origin, text) in texts {
+        let lower = text.to_ascii_lowercase();
         for family in FAMILIES {
             if found.contains_key(family.name) {
                 continue;
@@ -134,9 +135,11 @@ pub fn scan(texts: &[(String, String)]) -> BTreeMap<&'static str, String> {
                 .iter()
                 .filter(|(_, name)| *name == family.name)
                 .map(|(action, _)| *action);
+            // An action's owner and repository match in any case, as GitHub resolves them
+            // (#668); a command only as written.
             let word = (family.commands.iter().chain(family.tasks).copied())
-                .chain(action)
-                .find(|word| holds_word(text, word));
+                .find(|word| holds_word(text, word))
+                .or_else(|| action.into_iter().find(|word| holds_word(&lower, word)));
             if let Some(word) = word {
                 found.insert(family.name, format!("`{word}` in {origin}"));
             }
@@ -157,4 +160,18 @@ pub(super) fn holds_word(text: &str, word: &str) -> bool {
 /// The family names a job's `toolchains` may hold.
 pub fn names() -> Vec<&'static str> {
     FAMILIES.iter().map(|family: &Family| family.name).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::scan;
+
+    #[test]
+    fn a_setup_action_counts_whatever_its_case() {
+        // GitHub resolves an action's owner and repository in any case (#668).
+        for uses in ["actions/setup-python@v5", "Actions/Setup-Python@v5"] {
+            let found = scan(&[("a step".to_string(), format!("uses: {uses}"))]);
+            assert!(found.contains_key("python"), "{uses}: {found:?}");
+        }
+    }
 }

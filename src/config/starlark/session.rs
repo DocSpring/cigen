@@ -1,7 +1,7 @@
 //! One run of `cigen-starlark`: the version check, then its requests answered until it's done.
 //! Every request is recorded ([`Reads`]), so cigen knows what the config was built from.
 
-use super::protocol::{Answer, FromEvaluator, PROTOCOL, ToEvaluator};
+use super::protocol::{Answer, Failure, FromEvaluator, PROTOCOL, ToEvaluator};
 use super::{Evaluation, Reads, Registration, repo};
 use crate::config::code::ErrorCode;
 use crate::config::error::ConfigError;
@@ -165,11 +165,11 @@ fn converse(
                 Answer::Text(text)
             }),
             FromEvaluator::RepoRead { path } => repo::read(project, &path).map(|text| {
-                reads.files.insert(path, digest(&text));
+                reads.files.insert(repo::normal(&path), digest(&text));
                 Answer::Text(text)
             }),
             FromEvaluator::RepoExists { path } => repo::exists(project, &path).map(|found| {
-                reads.exists.insert(path, found);
+                reads.exists.insert(repo::normal(&path), found);
                 Answer::Bool(found)
             }),
             FromEvaluator::RepoGlob { pattern } => repo::glob(project, &pattern).map(|files| {
@@ -191,28 +191,39 @@ fn converse(
                     reads,
                 });
             }
-            FromEvaluator::Failed(failure) => {
-                let mut error = ConfigError::new(ErrorCode::StarlarkError, failure.message);
-                if let Some(file) = failure.file {
-                    error = error.in_file(&dir.join(file));
-                }
-                if let Some(line) = failure.line {
-                    error = error.on_line(line);
-                }
-                if let Some(suggestion) = failure.suggestion {
-                    error = error.suggest(suggestion);
-                }
-                return Err(Stop::Config(error));
-            }
+            FromEvaluator::Failed(failure) => return Err(failed(dir, failure)),
             FromEvaluator::Hello { .. } => {
                 return Err(anyhow::anyhow!("it said hello twice").into());
             }
         };
-        pipe.send(&match answer {
+        let sent = pipe.send(&match answer {
             Ok(value) => ToEvaluator::Ok(value),
             Err(error) => ToEvaluator::Error(format!("{error:#}")),
-        })?;
+        });
+        // The evaluator may have stopped while a long answer was on its way (a step past its
+        // memory ceiling answers `failed` and exits), closing the pipe: its `failed` says why.
+        if let Err(error) = sent {
+            return Err(match pipe.receive() {
+                Ok(FromEvaluator::Failed(failure)) => failed(dir, failure),
+                _ => error.into(),
+            });
+        }
     }
+}
+
+/// The evaluator's `failed`, as cigen reports it, at the `.star` file and line.
+fn failed(dir: &Path, failure: Failure) -> Stop {
+    let mut error = ConfigError::new(ErrorCode::StarlarkError, failure.message);
+    if let Some(file) = failure.file {
+        error = error.in_file(&dir.join(file));
+    }
+    if let Some(line) = failure.line {
+        error = error.on_line(line);
+    }
+    if let Some(suggestion) = failure.suggestion {
+        error = error.suggest(suggestion);
+    }
+    Stop::Config(error)
 }
 
 fn digest(text: &str) -> String {
@@ -289,9 +300,28 @@ fn star_file(dir: &Path, file: &str) -> Result<String> {
 fn yaml_decode(text: &str) -> Result<serde_yaml::Value> {
     let value = crate::config::layout::parse_yaml(text, Path::new("yaml.decode"))
         .map_err(|error| anyhow::anyhow!("{}", error.message))?;
-    // The evaluator reads JSON: only string keys go.
-    serde_json::to_string(&value).context("`yaml.decode`: cigen reads only string keys")?;
+    // Config files refuse a key that isn't a string (`non_string_key`), and the evaluator reads
+    // JSON, which would turn `1:` or `true:` into a string: refuse it here too, at any depth.
+    if let Some(key) = non_string_key(&value) {
+        bail!("config keys must be strings, found {key:?}: quote the key in the YAML");
+    }
     Ok(value)
+}
+
+/// The first mapping key in `value` that isn't a string, depth first.
+fn non_string_key(value: &serde_yaml::Value) -> Option<&serde_yaml::Value> {
+    match value {
+        serde_yaml::Value::Mapping(map) => map.iter().find_map(|(key, item)| {
+            if key.is_string() {
+                non_string_key(item)
+            } else {
+                Some(key)
+            }
+        }),
+        serde_yaml::Value::Sequence(items) => items.iter().find_map(non_string_key),
+        serde_yaml::Value::Tagged(tagged) => non_string_key(&tagged.value),
+        _ => None,
+    }
 }
 
 fn registration_from(dir: &Path, wire: super::protocol::Registration) -> Result<Registration> {

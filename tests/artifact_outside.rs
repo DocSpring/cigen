@@ -1,7 +1,7 @@
 //! Round 5 of #579's review: every upload by a job outside the needed ones must be seen, since
 //! any may supply the download. An upload action is matched by owner and repository without
-//! case, with its sub-actions and `upload-pages-artifact`, and any local action may upload (the
-//! walk that decides whether a job's steps can be placed reads the config alone). Another job's
+//! case, with its sub-actions and `upload-pages-artifact`. A local action is read from the
+//! project when the job is hashed (`artifact_immutable.rs` tests that, end to end). Another job's
 //! upload name that uses a matrix with an `include`, an `exclude` or a value that isn't a string
 //! matches every name: GitHub compares and renders those by rules cigen doesn't model.
 
@@ -66,27 +66,10 @@ fn matrix(values: &str, more: &str) -> String {
     )
 }
 
-const COMPOSITE: &str = "runs:\n  using: composite\n  steps:\n    - uses: actions/upload-artifact@v4\n      with:\n        \
-                         name: assets\n        path: dist\n";
-
 #[test]
 fn every_outside_upload_is_seen() {
     assert_eq!(warning("", "", &[]), None, "baseline");
-    let local = "          - uses: ./.github/actions/up\n";
     for (what, steps, files) in [
-        (
-            "a local composite action",
-            local.to_string(),
-            vec![(".github/actions/up/action.yml", COMPOSITE)],
-        ),
-        (
-            "a JavaScript local action",
-            local.to_string(),
-            vec![(
-                ".github/actions/up/action.yml",
-                "runs:\n  using: node20\n  main: index.js\n",
-            )],
-        ),
         (
             "upload-artifact/merge",
             upload("actions/upload-artifact/merge@v4", "assets"),
@@ -156,14 +139,11 @@ fn an_outside_matrix_github_reads_differently_matches_everything() {
     assert_eq!(warning(&matrix("true", ""), &literal, &[]), None);
 }
 
-/// Round 6: a local action or an unknown sub-action matches every name whatever its inputs,
+/// Round 6: an unknown sub-action matches every name whatever its inputs,
 /// matrix keys match without case, a key the matrix lacks matches everything, and merge's
 /// default name supplies a download of it.
 #[test]
 fn inputs_key_case_and_default_names_are_read_as_github_reads_them() {
-    let local = "          - uses: ./.github/actions/up\n            with:\n              name: Upload the build\n";
-    let action = "runs:\n  using: node20\n  main: index.js\n";
-    assert!(warning("", local, &[(".github/actions/up/action.yml", action)]).is_some());
     let sub = upload("actions/upload-artifact/other@v4", "Upload the build");
     assert!(
         warning("", &sub, &[]).is_some(),

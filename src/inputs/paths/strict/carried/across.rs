@@ -85,23 +85,71 @@ impl Parser<'_> {
             !text.ends_with('/') && text.rsplit('/').next().unwrap_or("").contains('.')
         });
         let skip = if to_file { named.len() - 1 } else { 0 };
-        self.note_written_args(named.into_iter().skip(skip).map(|(_, text)| text));
+        // The folders it fills, in the project too (#635's third review): a copy's destination
+        // (its `-t` folder, or its last path, a folder itself unless it names a file), any other
+        // writer's every path.
+        let copies = matches!(
+            name,
+            "cp" | "mv" | "ln" | "link" | "install" | "scp" | "rsync"
+        );
+        // rsync's and scp's `-t` is another option (`--times`).
+        let target = matches!(name, "cp" | "mv" | "ln" | "install")
+            .then(|| super::targets::target_directory(args))
+            .flatten();
+        let destination = target.or(named.last().map(|(_, text)| *text));
+        // A copy from outside the project or another host fills it with what cigen can't see; a
+        // copy of a project file with what the hash covers (`cp .env.example .env`).
+        let sources: Vec<&str> = (named.iter())
+            .map(|(_, text)| *text)
+            .filter(|text| Some(*text) != destination)
+            .collect();
+        let unseen_copy = super::unseen::unseen_source(name, &sources);
+        let folders: Vec<String> = if copies {
+            let into = target.is_some() || !to_file;
+            destination
+                .map(|text| match into {
+                    true => format!("{}/x", text.trim_end_matches('/')),
+                    false => text.to_string(),
+                })
+                .map(|text| super::folders::written_folders(&text, unseen_copy))
+                .unwrap_or_default()
+        } else {
+            // A download, an extraction or another writer: content cigen can't see.
+            (named.iter())
+                .flat_map(|(_, text)| super::folders::written_folders(text, true))
+                .collect()
+        };
+        self.note_written_args(named.into_iter().skip(skip).map(|(_, text)| text), folders);
+        // A download named by its URL (`curl -O`, `wget URL`) writes the URL's file name.
+        if matches!(name, "curl" | "wget" | "wget2") && writes_unnamed(name, args) {
+            self.carry_url_names(args);
+        }
     }
 
     /// Notes the name of each file a copy or download writes (`curl -o gen.sh`, `cp x.sh
-    /// tools/`): a later step that runs one runs what cigen didn't see. A URL names no file.
-    fn note_written_args<'a>(&mut self, texts: impl Iterator<Item = &'a str>) {
-        for text in texts {
-            let text = text.trim_matches(['"', '\'']);
-            if text.contains("://") {
-                continue;
-            }
-            let name = text.rsplit('/').find(|part| !part.is_empty()).unwrap_or("");
+    /// tools/`), and the `folders` it fills: a later step that runs one runs what cigen didn't
+    /// see. A URL names no file; a `file://` one is a local path.
+    pub(in crate::inputs::paths::strict) fn note_written_args<'a>(
+        &mut self,
+        texts: impl Iterator<Item = &'a str>,
+        folders: Vec<String>,
+    ) {
+        let names = texts.filter_map(|text| {
+            let text = text.trim_matches(['"', '\'']).trim_start_matches("file://");
+            (!text.contains("://")).then(|| {
+                text.rsplit('/')
+                    .find(|part| !part.is_empty())
+                    .unwrap_or("")
+                    .to_string()
+            })
+        });
+        let names: Vec<String> = names.chain(folders).collect();
+        for name in names {
             if !name.is_empty()
-                && !matches!(name, "." | "..")
-                && !self.written.iter().any(|known| known == name)
+                && !matches!(name.as_str(), "." | "..")
+                && !self.written.contains(&name)
             {
-                self.written.push(name.to_string());
+                self.written.push(name);
             }
         }
     }

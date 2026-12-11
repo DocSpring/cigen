@@ -28,7 +28,14 @@ mod extended;
 mod merge;
 
 pub const MAP_KEYS: &[&str] = &["env", "github", "circleci", "checkout"];
-pub const SCALAR_KEYS: &[&str] = &["image", "runner_platform", "always_run", "skip"];
+pub const SCALAR_KEYS: &[&str] = &[
+    "image",
+    "runner_platform",
+    "always_run",
+    "skip",
+    "after_all",
+    "gates",
+];
 pub const JOINED_KEYS: &[&str] = &["inputs", "services", "after"];
 pub const ONE_PLACE_KEYS: &[&str] = &["modules", "artifacts", "when_skipped"];
 /// Job keys a template can't hold.

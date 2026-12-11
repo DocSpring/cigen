@@ -17,7 +17,10 @@ use super::writers::Made;
 
 pub(super) mod across;
 mod archives;
+pub(in crate::inputs) mod folders;
+mod git_reads;
 pub(super) mod targets;
+pub(in crate::inputs) mod unseen;
 
 /// What the steps read so far left for the ones after them: the names of files they wrote,
 /// outside the project or in it (`carried`, #500), and the temporary directories a cache or an
@@ -121,8 +124,11 @@ impl Parser<'_> {
     /// Carries `path`'s last name (`/tmp/` carries `tmp`, `$RUNNER_TEMP/x.log` carries `x.log`).
     fn carry(&mut self, path: &str) {
         let name = component(path.rsplit('/').find(|part| !part.is_empty()).unwrap_or(""));
-        if !name.is_empty() && !self.outside.iter().any(|known| known == name) {
-            self.outside.push(name.to_string());
+        let names = std::iter::once(name.to_string()).chain(folders::folders(path));
+        for name in names {
+            if !name.is_empty() && !self.outside.contains(&name) {
+                self.outside.push(name);
+            }
         }
     }
 

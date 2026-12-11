@@ -4,21 +4,20 @@
 //! it leaves, and the moves it reads are thrown away.
 
 use super::lex::Token;
-use super::why::Why;
 use super::{Carried, Parser, Refusal, Rules};
 
 /// The tokens of `text`, and the refusal of a runner that may be Windows for more than one plain
 /// command. When the text can't be split into tokens at all, its lines are read one at a time
-/// for what they leave (`read_lines`) before the refusal returns.
+/// for what they leave (`read_lines`) before the refusal returns: theirs, when one of them is a
+/// refusal `strict_inputs: false` never sets aside (`curl … | sh` after a here-doc).
 pub(super) fn tokens(
     text: &str,
     windows: bool,
     rules: &Rules,
     outside: &mut Carried,
 ) -> Result<(Vec<Token>, Option<Refusal>), Refusal> {
-    let tokens = super::lex::tokens(text, windows).inspect_err(|_| {
-        read_lines(text, windows, rules, outside);
-    })?;
+    let tokens = super::lex::tokens(text, windows)
+        .map_err(|refusal| read_lines(text, text, windows, rules, outside).unwrap_or(refusal))?;
     let single = match windows {
         true => super::windows::single_plain_command(&tokens).err(),
         false => None,
@@ -30,8 +29,9 @@ impl Parser<'_> {
     /// Reads every command after the refusal that stopped [`Parser::list`], one list item at a
     /// time from the next separator, for what it writes and links. What it refuses is skipped.
     /// `refused` says a command was refused where the parser stands, so reading resumes after
-    /// it; otherwise it starts from the first token. Returns the first refusal there that says
-    /// the step runs a file cigen never saw (`sh gen.sh` after `dd of=gen.sh`), if any.
+    /// it; otherwise it starts from the first token. Returns the first refusal there that
+    /// `strict_inputs: false` never sets aside (`sh gen.sh` after `dd of=gen.sh`, `curl -o
+    /// ~/.npmrc …`), if any.
     pub(super) fn read_on(&mut self, refused: bool) -> Option<Refusal> {
         let mut unseen = None;
         if refused {
@@ -51,13 +51,7 @@ impl Parser<'_> {
             }
             let start = self.index;
             if let Err(refusal) = self.list() {
-                let runs = [
-                    Why::RunsWritten,
-                    Why::RunsTemporary,
-                    Why::NamesRestored,
-                    Why::PipeRuns,
-                ];
-                if unseen.is_none() && runs.contains(&refusal.0) {
+                if unseen.is_none() && super::why::never_aside(refusal.0) {
                     unseen = Some(refusal);
                 }
                 self.record_alone();
@@ -88,24 +82,52 @@ impl Parser<'_> {
 /// other line is cut at its command separators, outside quotes and substitutions, and each piece
 /// that can is read. A piece that can't is read for the commands of its substitutions
 /// (`cat <<< "$(curl -o a.sh …)"`). A here-doc's body may read as commands too, which can only
-/// add to what is carried.
-pub(super) fn read_lines(text: &str, windows: bool, rules: &Rules, outside: &mut Carried) {
+/// add to what is carried. Returns the first refusal of a line or piece that `strict_inputs:
+/// false` never sets aside, placed in `whole`, the step's text.
+pub(super) fn read_lines(
+    whole: &str,
+    text: &str,
+    windows: bool,
+    rules: &Rules,
+    outside: &mut Carried,
+) -> Option<Refusal> {
+    let mut unseen = None;
+    // A refusal of `part`, placed in `whole`: every part is a slice of it.
+    let note = |part: &str, result: Result<_, Refusal>, unseen: &mut Option<Refusal>| {
+        if let Err((why, at)) = result
+            && unseen.is_none()
+            && super::why::never_aside(why)
+        {
+            let offset = part.as_ptr() as usize - whole.as_ptr() as usize;
+            *unseen = Some((why, at.saturating_add(offset)));
+        }
+    };
     for line in text.lines() {
         if super::lex::tokens(line, windows).is_ok() {
-            let _ = super::read(line, windows, rules, outside);
+            note(
+                line,
+                super::read(line, windows, rules, outside),
+                &mut unseen,
+            );
             continue;
         }
         let (pieces, _) = scan(line);
         for piece in pieces {
             if super::lex::tokens(piece, windows).is_ok() {
-                let _ = super::read(piece, windows, rules, outside);
+                note(
+                    piece,
+                    super::read(piece, windows, rules, outside),
+                    &mut unseen,
+                );
                 continue;
             }
             for body in scan(piece).1 {
-                read_lines(body, windows, rules, outside);
+                let found = read_lines(whole, body, windows, rules, outside);
+                unseen = unseen.or(found);
             }
         }
     }
+    unseen
 }
 
 /// Where a scan of a line stands: in a quote, or in a substitution or parenthesis opened at

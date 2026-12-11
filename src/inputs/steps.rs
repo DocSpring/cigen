@@ -55,7 +55,7 @@ mod through_links;
 mod trusted;
 mod value;
 pub(in crate::inputs) use actions::RUNS_WRITTEN_ACTION;
-pub use artifacts::needed_uploads;
+pub use artifacts::{UNLISTED_RELEASE_CODE, needed_uploads, unlisted_releases};
 pub(crate) use matrix::values as github_matrix_values;
 use shells::runner_shell;
 

@@ -79,9 +79,9 @@ fn any_other_find_or_xargs_stays_refused() {
             "{text}: {got}"
         );
     }
-    // `{}` inside a word is still a brace expansion, and PowerShell's is a script block.
-    refused_because("echo a{}b", "a brace expansion");
-    refused_because("echo {}x", "a brace expansion");
+    // `{}` inside a word is text bash leaves as written (`plain_braces.rs`).
+    read("echo a{}b");
+    read("echo {}x");
     // An unquoted glob is the shell's to expand, and `\;` inside a word is still an escape.
     refused_because("find . -name *.pyc -delete", "a value cigen can't see");
     refused_because("echo a\\;b", "a backslash escape");

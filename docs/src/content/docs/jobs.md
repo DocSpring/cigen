@@ -43,6 +43,8 @@ workflows:
 | `steps`           | What the job does. See [steps and commands](/docs/steps-and-commands/).                                                                                                                                                              |
 | `needs`           | Jobs that must finish first: one id or a list.                                                                                                                                                                                       |
 | `after`           | Jobs that must succeed first, from which the job takes nothing. See below.                                                                                                                                                           |
+| `after_all`       | `true`: wait for every other job in the workflow, as if each were in `after`. See below.                                                                                                                                             |
+| `gates`           | `false` leaves the job out of every `after_all` job's wait.                                                                                                                                                                          |
 | `inputs`          | What the job's result depends on: globs, or `@group` references. See [inputs](/docs/inputs/).                                                                                                                                        |
 | `env`             | Environment variables for every step, as text. Numbers and booleans need 0.2.1.                                                                                                                                                      |
 | `services`        | Names from the top-level `services`.                                                                                                                                                                                                 |
@@ -352,6 +354,56 @@ artifacts through the API. If `build` does take something from a job in its `aft
 runs and leave nothing new, so `build` fails, or reads what the job's earlier pass left behind. Because the `after` job
 stays in `build`'s hash, a change to it always runs `build` again: a missed dependency shows up as a failure, never as a
 pass reused without it.
+
+### `after_all`
+
+`after_all: true` makes a job wait for every other job in its workflow, as if each were in its `after` (unreleased, on
+main). It suits the jobs that should wait for the whole of CI: a deploy, an approval, an image push, or a notice that
+the run passed. The list stays right as CI jobs come and go, and a job the plan skips drops out of the wait, as from
+any `after`.
+
+```yaml
+# cigen.yml
+provider: circleci
+workflows:
+  ci:
+    jobs:
+      lint:
+        steps: [{ run: ./lint }]
+      test:
+        steps: [{ run: ./test }]
+      notify:
+        gates: false
+        after: [test]
+        steps: [{ run: ./notify }]
+      hold:
+        circleci: { type: approval }
+        after_all: true
+      deploy:
+        needs: [hold]
+        after_all: true
+        steps: [{ run: ./deploy }]
+      smoke:
+        needs: [deploy]
+        steps: [{ run: ./smoke }]
+```
+
+Here `hold` and `deploy` each wait for `lint` and `test`. `after_all` leaves out:
+
+- jobs with `gates: false`, which only report on the run (`notify`). It covers only the job that sets it: a job that
+  needs `notify` is still waited for, unless it sets `gates: false` too;
+- CircleCI approval jobs, and other `after_all` jobs (`deploy` waits for `hold` only because it needs it);
+- jobs that wait for this one, directly or through others (`smoke`), which would make a cycle;
+- jobs the job already has in `needs` or `after`.
+
+A matrix job counts with every instance. The added jobs are hashed like any `after` job, so a change to a CI job runs an
+`after_all` job again. `cigen explain <job>` lists them under "After", each marked "added by `after_all`". The checks
+on `after` apply to each added job too: when one fails, the error says `after_all` added the job, and suggests
+`gates: false` or `after_all: true` on it.
+
+`cigen generate` and `cigen validate` warn about an `after_all` job left with nothing to wait for
+(`after_all_waits_for_nothing`), and about `gates: false` in a workflow with no `after_all` job, where it does
+nothing (`gates_false_unseen`).
 
 ## `always_run`
 

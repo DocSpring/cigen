@@ -7,8 +7,8 @@ use std::collections::BTreeSet;
 use std::path::Path;
 
 impl Walk<'_> {
-    /// Every tracked file `text` (read as `tokens`) names from `dirs`; with `unread` (a vouched
-    /// step cigen couldn't read), the directories it names too. `script` says it's a step's `run`.
+    /// Every tracked file `text` (read as `tokens`) names from `dirs`; with `unread` (a trusted
+    /// or set-aside step cigen couldn't read), the directories it names too. `script` says it's a step's `run`.
     pub(super) fn named_files(
         &mut self,
         root: &Path,

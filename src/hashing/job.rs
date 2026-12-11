@@ -102,6 +102,9 @@ pub struct NeededJob {
     /// planned run may skip it while the job runs.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub after: bool,
+    /// `after_all` put it in the job's `after`.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub after_all: bool,
 }
 
 /// Hashes `job_id`. `base_dir` is the project root, where patterns and step paths are looked up.

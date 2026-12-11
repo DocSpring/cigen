@@ -41,12 +41,17 @@ pub fn generate_command(args: GenerateArgs) -> Result<bool> {
             println!("{line}");
         }
     };
-    let rendered = render(
-        args.config.as_deref(),
-        args.output.as_deref(),
-        args.base_dir.as_deref(),
-        &say,
-    )?;
+    // One listing of the tree for every path question while rendering (#626): the tree doesn't
+    // change until the files are written.
+    let rendered = {
+        let _snapshot = cigen::pathspec::Snapshot::begin();
+        render(
+            args.config.as_deref(),
+            args.output.as_deref(),
+            args.base_dir.as_deref(),
+            &say,
+        )?
+    };
     if args.check {
         let fresh = check::run(&rendered, &args, json)?;
         return Ok(fresh);

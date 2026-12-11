@@ -29,7 +29,7 @@ impl Walk<'_> {
         for path in crate::tree::files_under(root, Path::new(&relative))? {
             self.files.insert(crate::pathspec::slash(&path));
         }
-        self.action_runs_written(root, &relative)?;
+        self.action_runs_written(root, &relative, map)?;
         self.notes_action_env_file(root, &relative);
         self.local_action_hooks(root, &relative)
     }
@@ -73,20 +73,32 @@ impl Walk<'_> {
         let Some(Value::String(uses)) = map.get("uses") else {
             return;
         };
-        let install = map.get("with").and_then(|with| with.get("run_install"));
-        let installs = uses.starts_with("pnpm/action-setup@")
-            && install.is_some_and(|value| {
+        if !crate::action_inputs::is_action(uses, "pnpm/action-setup") {
+            return;
+        }
+        // Inputs cigen can't read (one set in two cases) may install too.
+        let installs = match crate::action_inputs::json_inputs(map.get("with")) {
+            Ok(with) => with.get("run_install").is_some_and(|value| {
                 !matches!(value, Value::Bool(false) | Value::Null)
                     && value.as_str() != Some("false")
-            });
+            }),
+            Err(_) => true,
+        };
         if installs {
             self.installs_hooks();
         }
     }
 
     /// A composite action's `run:` steps after earlier steps of the job wrote files (#500): one
-    /// that names a file they wrote may run it, and after a write cigen can't name, any may.
-    fn action_runs_written(&mut self, root: &Path, relative: &str) -> Result<()> {
+    /// that names a file they wrote may run it, and after a write cigen can't name, any may. The
+    /// step's `with:` values count as its text too, since a `run:` may use them through
+    /// `inputs` (#635's third review).
+    fn action_runs_written(
+        &mut self,
+        root: &Path,
+        relative: &str,
+        map: &Map<String, Value>,
+    ) -> Result<()> {
         // After a script wrote an environment file, any of its steps may run with a `PATH` cigen
         // didn't see (#529).
         let (names, unnamed) = {
@@ -102,9 +114,25 @@ impl Walk<'_> {
                 .flat_map(|part| part.split('/'))
                 .any(|part| names.iter().any(|name| name == part))
         };
-        // One that names a written file runs what cigen never saw: the job runs even with
-        // `strict_inputs: false` (#626). After a write cigen can't name, it only may.
-        if runs.iter().any(names_one) {
+        // A folder an earlier step filled under a temporary root, or the root itself (#635's review).
+        let folders: Vec<String> = names
+            .iter()
+            .filter(|name| name.contains('/'))
+            .cloned()
+            .collect();
+        let names_folder =
+            |run: &String| crate::inputs::paths::folders::names_folder(&folders, run);
+        let given: Vec<String> = (map.get("with").and_then(Value::as_object))
+            .into_iter()
+            .flat_map(|with| with.values())
+            .map(|value| match value {
+                Value::String(text) => text.clone(),
+                other => other.to_string(),
+            })
+            .collect();
+        // One that names a written file or folder runs what cigen never saw: the job runs even
+        // with `strict_inputs: false` (#626). After a write cigen can't name, it only may.
+        if (runs.iter().chain(&given)).any(|run| names_one(run) || names_folder(run)) {
             (self.unplaced).insert(format!(
                 "a local action (`./{relative}`) {RUNS_WRITTEN_ACTION}"
             ));

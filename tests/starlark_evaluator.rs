@@ -120,16 +120,12 @@ fn star_files_without_the_evaluator_fail_loudly() {
 #[cfg(unix)]
 #[test]
 fn an_evaluator_of_another_version_is_refused() {
-    use std::os::unix::fs::PermissionsExt;
     let repo = project();
     repo.write(".cigen/jobs.star", "");
-    let fake = repo.path().join("cigen-starlark");
-    std::fs::write(
-        &fake,
+    let fake = program(
+        &repo,
         "#!/bin/sh\necho '{\"hello\":{\"protocol\":1,\"version\":\"0.0.1\"}}'\ncat >/dev/null\n",
-    )
-    .unwrap();
-    std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+    );
     let error = evaluate_with(&repo.path().join(".cigen"), &fake).unwrap_err();
     assert_eq!(error.code, ErrorCode::StarlarkError);
     let ours = env!("CARGO_PKG_VERSION");
@@ -255,6 +251,24 @@ fn a_loop_past_the_tick_budget_says_what_to_look_for() {
     let error = failure(&repo);
     assert_eq!(error.file, Some(repo.path().join(".cigen/lib/slow.star")));
 
+    // In a helper's function called from an entry, the error names the function and its file.
+    repo.write(
+        ".cigen/jobs.star",
+        "load(\"//lib/slow.star\", \"spin\")\nspin()\n",
+    )
+    .write(
+        ".cigen/lib/slow.star",
+        "def spin():\n    for i in range(100000000):\n        pass\n",
+    );
+    let error = failure(&repo);
+    assert!(error.message.ends_with(", in `spin`"), "{error}");
+    assert_eq!(error.file, Some(repo.path().join(".cigen/lib/slow.star")));
+    assert_eq!(
+        error.line.map(|line| line.get()),
+        Some(2),
+        "the loop: {error}"
+    );
+
     // An error with a line in a helper's top level is at that line, not at the `load()`.
     repo.write(".cigen/lib/slow.star", "x = 0\nfail(\"no shards\")\n");
     let error = failure(&repo);
@@ -314,6 +328,9 @@ fn every_read_is_recorded() {
 load("//lib/x.star", "x")
 cigen.command("a", run = repo.read("suite/shards.txt"),
               found = [repo.exists("suite/none.txt")], files = repo.glob("suite/*"))
+# The same file and path named another way are recorded once, as above.
+cigen.command("b", run = repo.read("./suite/../suite/shards.txt"),
+              found = [repo.exists("./suite/none.txt")])
 "#,
     )
     .write(".cigen/lib/x.star", "x = 1\n");
@@ -328,7 +345,9 @@ cigen.command("a", run = repo.read("suite/shards.txt"),
         ["jobs.star", "lib/x.star"]
     );
     assert_eq!(reads.star_files["lib/x.star"], sha("x = 1\n"));
+    assert_eq!(reads.files.keys().collect::<Vec<_>>(), ["suite/shards.txt"]);
     assert_eq!(reads.files["suite/shards.txt"], sha("unit\nfeature\n"));
+    assert_eq!(reads.exists.keys().collect::<Vec<_>>(), ["suite/none.txt"]);
     assert!(!reads.exists["suite/none.txt"]);
     assert_eq!(reads.globs["suite/*"], ["suite/shards.txt"]);
 }
@@ -336,18 +355,57 @@ cigen.command("a", run = repo.read("suite/shards.txt"),
 /// A value nested past the limit is an error at its key, well before the pipe's JSON limit.
 #[test]
 fn a_value_nested_too_deep_is_refused_at_its_key() {
+    // `lists` lists, one inside the next.
+    let nested = |lists: usize| {
+        format!(
+            "v = []\nfor i in range({}):\n    v = [v]\ncigen.command(\"a\", run = \"true\", deep = v)\n",
+            lists - 1
+        )
+    };
     let repo = project();
-    repo.write(
-        ".cigen/jobs.star",
-        "v = []\nfor i in range(200):\n    v = [v]\ncigen.command(\"a\", run = \"true\", deep = v)\n",
-    );
+    repo.write(".cigen/jobs.star", &nested(64));
+    assert_eq!(evaluate(&repo).unwrap().len(), 1, "64 deep is the limit");
+
+    repo.write(".cigen/jobs.star", &nested(65));
     let error = failure(&repo);
+    // The 65th list is the one refused, at the key it's under.
+    let at = format!("`commands.a.deep{}`", "[0]".repeat(64));
     assert!(
-        error.message.contains("`commands.a.deep[0][0]")
-            && error.message.contains("more than 64 deep"),
+        error.message.contains(&at) && error.message.contains("more than 64 deep"),
         "{error}"
     );
     assert_eq!(error.file, Some(repo.path().join(".cigen/jobs.star")));
+}
+
+/// Config files refuse a key that isn't a string; `yaml.decode` refuses it the same way, at any
+/// depth, rather than turning it into a string on the way to the evaluator.
+#[test]
+fn yaml_decode_refuses_keys_that_are_not_strings_as_config_files_do() {
+    let repo = project();
+    repo.write(
+        ".cigen/jobs.star",
+        r#"yaml.decode(repo.read("suite/keys.yml"))"#,
+    );
+    for (yaml, key) in [
+        ("1: unit\n", "Number(1)"),
+        ("env:\n  true: x\n", "Bool(true)"),
+        ("shards:\n  - 1.5: feature\n", "Number(1.5)"),
+    ] {
+        repo.write("suite/keys.yml", yaml);
+        repo.commit(yaml);
+        let error = failure(&repo);
+        assert!(
+            error
+                .message
+                .contains(&format!("config keys must be strings, found {key}")),
+            "{yaml}: {error}"
+        );
+    }
+
+    // Quoted, they're strings and read.
+    repo.write("suite/keys.yml", "\"1\": unit\nenv:\n  \"true\": x\n");
+    repo.commit("quoted");
+    assert!(evaluate(&repo).is_ok());
 }
 
 #[test]
@@ -402,19 +460,33 @@ fn an_entry_that_is_a_link_is_refused_as_one() {
 /// `then`.
 #[cfg(unix)]
 fn fake(repo: &FixtureRepo, protocol: u32, then: &str) -> PathBuf {
-    use std::os::unix::fs::PermissionsExt;
     repo.write(".cigen/jobs.star", "");
-    let fake = repo.path().join("cigen-starlark");
-    std::fs::write(
-        &fake,
-        format!(
+    program(
+        repo,
+        &format!(
             "#!/bin/sh\necho '{{\"hello\":{{\"protocol\":{protocol},\"version\":\"{}\"}}}}'\n{then}\n",
             env!("CARGO_PKG_VERSION")
         ),
     )
-    .unwrap();
-    std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
-    fake
+}
+
+/// `script` as an executable `cigen-starlark` in the repo. `cp` writes it, not this process:
+/// a handle open for writing here could pass to another test's fork, and running the program
+/// would fail with "Text file busy" until that child execs.
+#[cfg(unix)]
+fn program(repo: &FixtureRepo, script: &str) -> PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    let source = repo.path().join("cigen-starlark.sh");
+    std::fs::write(&source, script).unwrap();
+    let program = repo.path().join("cigen-starlark");
+    let copied = std::process::Command::new("cp")
+        .arg(&source)
+        .arg(&program)
+        .status()
+        .unwrap();
+    assert!(copied.success());
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    program
 }
 
 #[cfg(unix)]

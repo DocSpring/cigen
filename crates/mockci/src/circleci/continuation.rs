@@ -8,6 +8,7 @@ use crate::yaml::scalar;
 use anyhow::{Context, Result, bail};
 use serde_yaml::{Mapping, Value as Yaml};
 use std::collections::BTreeMap;
+use std::collections::BTreeSet;
 
 fn parameter(kind: &str, default: Option<&str>, allowed: &[&str]) -> Parameter {
     Parameter {
@@ -75,6 +76,7 @@ fn take_continuation<'a>(job: &'a mut JobRun) -> Result<&'a mut Option<Continued
     let Some(slot) = job.continuation.as_deref_mut() else {
         return Err(StepResult::failed(NO_KEY));
     };
+    let slot = &mut slot.continued;
     if slot.is_some() {
         return Err(StepResult::failed(
             "The continue API refused: this pipeline has already been continued",
@@ -129,6 +131,15 @@ fn continue_pipeline(
             "The continue API refused: {error:#}"
         )));
     }
+    // CircleCI's rule (its dynamic config docs): a parameter the trigger set to a value other
+    // than the setup config's default, passed again, fails the continue request.
+    if let Some(slot) = job.continuation.as_deref()
+        && values.keys().any(|name| slot.set_by_trigger.contains(name))
+    {
+        return Ok(StepResult::failed(
+            "{\"message\":\"Conflicting pipeline parameters.\"}",
+        ));
+    }
     let slot = match take_continuation(job) {
         Ok(slot) => slot,
         Err(result) => return Ok(result),
@@ -175,4 +186,37 @@ pub fn json_to_yaml(
             Ok((name.clone(), value))
         })
         .collect()
+}
+
+/// The pipeline parameters the trigger set to a value other than the setup config's default.
+pub fn set_by_trigger(
+    setup: &config::Config,
+    given: &serde_json::Map<String, serde_json::Value>,
+) -> Result<BTreeSet<String>> {
+    Ok(json_to_yaml(given)?
+        .into_iter()
+        .filter(|(name, value)| {
+            setup
+                .parameters
+                .get(name)
+                .is_none_or(|declared| declared.default.as_ref() != Some(value))
+        })
+        .map(|(name, _)| name)
+        .collect())
+}
+
+/// The continued pipeline's parameters: the trigger's, which CircleCI passes on itself (those
+/// the continued config declares), then those the continue request passed.
+pub fn carried_over(
+    continued: &config::Config,
+    given: &serde_json::Map<String, serde_json::Value>,
+    passed: serde_json::Map<String, serde_json::Value>,
+) -> serde_json::Map<String, serde_json::Value> {
+    let mut parameters: serde_json::Map<_, _> = given
+        .iter()
+        .filter(|(name, _)| continued.parameters.contains_key(*name))
+        .map(|(name, value)| (name.clone(), value.clone()))
+        .collect();
+    parameters.extend(passed);
+    parameters
 }
