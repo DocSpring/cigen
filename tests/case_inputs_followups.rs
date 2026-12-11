@@ -181,13 +181,15 @@ fn a_job_with_too_many_globs_for_one_set_is_still_checked() {
 }
 
 /// A glob too big to match even alone (globset's size limit) can't be checked, so it's an
-/// error naming it, never "matches nothing", which would refuse nothing.
+/// error naming it, never "matches nothing", which would refuse nothing. Its classes are one
+/// run, not brace alternatives: a glob with more than 1024 of those is refused before this
+/// (`tests/input_braces.rs`).
 #[test]
 fn a_glob_too_big_to_check_is_an_error() {
     let parts: Vec<String> = (0..12000)
         .map(|i| format!("alpha{i}*[!x]*[a-z]?[0-9]*"))
         .collect();
-    let huge = format!("p/**/{{{}}}/**", parts.join(","));
+    let huge = format!("p/**/{}/**", parts.join(""));
     let repo = FixtureRepo::new();
     repo.write(
         "cigen.yml",
@@ -202,7 +204,7 @@ fn a_glob_too_big_to_check_is_an_error() {
         "{}",
         &stderr[..stderr.len().min(300)]
     );
-    assert!(stderr.contains("`p/**/{alpha0*"));
+    assert!(stderr.contains("`p/**/alpha0*"));
     // The glob is over 300 KB: the error quotes its start and its length.
     assert!(
         stderr.contains(&format!("…` ({} bytes)", huge.len())),
@@ -213,5 +215,5 @@ fn a_glob_too_big_to_check_is_an_error() {
     // `hash` fails before the check, listing the glob, and names it there.
     let (ok, stderr) = cigen(repo.path(), &["hash", "--job", "test"]);
     assert!(!ok);
-    assert!(stderr.contains("`p/**/{alpha0*"));
+    assert!(stderr.contains("`p/**/alpha0*"));
 }

@@ -101,7 +101,7 @@ pub fn check_separators(pattern: &str) -> Result<()> {
         }
         let escapes = match chars.next().map(|(_, next)| next) {
             Some('*') => chars.peek().map(|(_, next)| *next) != Some('*'),
-            Some('?' | '[' | ']' | '{' | '}') => true,
+            Some('?' | '[' | ']' | '{' | '}' | ',') => true,
             Some('!') => return Err(bang::escaped_bang(pattern, at, in_class)),
             _ => false,
         };

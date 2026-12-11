@@ -99,7 +99,7 @@ fn unmatched(root: &Path, pattern: &str) -> Option<Kind> {
     if !pathspec::list_inputs(root, pattern).ok()?.is_empty() {
         return None;
     }
-    let Some(glob) = pattern.find(['*', '?', '[']) else {
+    let Some(glob) = pattern.find(['*', '?', '[', '{']) else {
         // A file not committed yet is the user's to add, not a typo; an ignored one CI's
         // checkout never has, so it doesn't count.
         if crate::tree::exists(root, Path::new(pattern.trim_start_matches('/'))).unwrap_or(false) {

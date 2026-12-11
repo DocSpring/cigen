@@ -708,7 +708,12 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
   `**/*.md`), a leading `/` or `./` anchors it to the root, a glob with a `/` elsewhere starts at the root with `*`
   staying in one directory, `**/` is zero or more directories, and a glob that matches a directory matches everything
   under it. In git that's `git ls-files -z -- ':(glob)<glob>' ':(glob)<glob>/**'` (tracked files only); outside git
-  the same globs are applied to the files on disk with `globset`. Any other git error fails the command. A path is
+  the same globs are applied to the files on disk with `globset`. git's globs have no brace alternatives, so each
+  `{a,b}` group is expanded by `pathspec/braces.rs` (#687: before, `src/{a,b}/**` matched nothing and a job skipped
+  when those files changed): one git pathspec per alternative, and the disk walk and case check match the same
+  alternatives (globset drops an empty one), with `//` folded as git folds it. A group inside another, an unpaired
+  brace, more than 1024 alternatives, and a brace pattern that matches nothing but names a file with braces in its name
+  are refused, `validate` included (`tests/input_braces.rs`, `tests/glob_inputs.rs`). Any other git error fails the command. A path is
   matched, hashed and used as a cache key as git writes it, with `/` (`pathspec::slash`), so on Windows a file a
   directory walk lists (`docs\guide\b.md`) matches and hashes as it would from git (#45); a link's text is read the
   same way there. Provider plugins are looked up with the platform's executable suffix (`plugin::provider_binary`,

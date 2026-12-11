@@ -3,7 +3,7 @@
 //! several jobs share is matched once. The case-ignoring pass runs only for the patterns that
 //! need it.
 
-use super::super::{gitlinks, globs};
+use super::super::{braces::expanded, gitlinks, globs};
 use globset::{GlobBuilder, GlobSetBuilder};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
@@ -126,7 +126,11 @@ fn pass<'a>(
             valid.push(None);
             continue;
         };
-        let built: Option<Vec<_>> = pair
+        let Ok(alternatives) = expanded(&pair) else {
+            valid.push(None);
+            continue;
+        };
+        let built: Option<Vec<_>> = alternatives
             .iter()
             .map(|glob| {
                 GlobBuilder::new(glob)
@@ -244,12 +248,13 @@ mod tests {
         }
     }
 
-    /// One glob too big for globset even alone (a 12,000-way alternation of heavy parts).
+    /// One glob too big for globset even alone (12,000 heavy parts in a row; braces stand for
+    /// at most 1024 patterns, so not an alternation).
     fn huge() -> String {
         let parts: Vec<String> = (0..12000)
             .map(|i| format!("alpha{i}*[!x]*[a-z]?[0-9]*"))
             .collect();
-        format!("p/**/{{{}}}/**", parts.join(","))
+        format!("p/**/{}/**", parts.join(""))
     }
 
     /// Halving ends at one pattern: one that still won't build is reported as too big, never

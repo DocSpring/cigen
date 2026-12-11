@@ -107,6 +107,7 @@ inputs changed.
 | `docs/**`      | Every file under `docs/`.                                                                                 |
 | `/docs`        | Every file under `docs/`: a glob that matches a directory matches every file under it.                    |
 | `docs`         | Every file under each directory named `docs`, at the root or deeper (`site/docs/`).                       |
+| `src/{a,b}/**` | Every file under `src/a/` and under `src/b/`: a brace group stands for each of its alternatives.          |
 
 A file name with no `/` matches that name in every directory: `Cargo.lock` includes `tools/Cargo.lock`. Write
 `/Cargo.lock` for the root one only.
@@ -115,6 +116,14 @@ Separate directories with `/`, on Windows too. In a glob `\` escapes the next ch
 `docs/[x].md`), so `docs\guide` would match nothing and the job would skip whatever changed there. cigen refuses a `\`
 that doesn't escape a glob character, a `\\`, and any glob with a `\` that matches no files, and suggests the `/`
 spelling.
+
+A brace group (`{a,b}`) stands for each of its comma-separated alternatives, in includes, excludes, input groups and
+`repo.glob` alike, and one alternative may be empty (`{,.}env` is `env` and `.env`). One glob may stand for at most
+1024 patterns. A group inside another, or a brace without its pair, is an error. Write `\{` or `\}` for a brace in a
+file name: a pattern that matches nothing through its braces, but names a file with them in its name, is an error that
+says so. A matrix value (`${{ matrix.os }}`) isn't a group. Brace expansion is new (unreleased, on main): in 0.4.0
+and earlier, a glob with braces matched nothing, so a job whose inputs used one skipped when those files changed
+(#687).
 
 A glob that starts with `!` is an error. In gitignore it would exclude files, but in a list of inputs it would be a glob
 of its own that matches nothing. Use an [exclude](#excludes) instead. A `!` later in a glob is an ordinary character
@@ -1425,7 +1434,7 @@ ignoring case, such as `Split/**` with `split/two.rs`, which a Windows or macOS 
 (`input_matches_more_ignoring_case`).
 
 A glob too big for cigen to check its case is an error too, since it can't be hashed safely: a
-glob over globset's size limit even on its own, such as a brace list of thousands of alternatives. Split it into
+glob over globset's size limit even on its own, such as a long run of `**` and classes. Split it into
 smaller globs. The error quotes the glob's first 80 characters and its length.
 
 Case is compared in ASCII only, as git's case-insensitive matching does: `É.md` and `é.md` count as different names, so
