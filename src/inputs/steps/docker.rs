@@ -15,14 +15,17 @@ use serde_json::{Map, Value};
 use std::collections::BTreeSet;
 use std::path::Path;
 
+mod mounts;
 mod parse;
+mod substitutions;
 pub(super) use parse::{Build, builds};
 
 impl Walk<'_> {
     /// The context and Dockerfile of each Docker build in a script's shell words, from each
     /// directory in `dirs` the script may be in when it runs it.
     pub(super) fn docker_builds(&mut self, tokens: &[String], dirs: &BTreeSet<String>) {
-        for build in builds(tokens) {
+        let tokens = self.with_substitutions(tokens);
+        for build in builds(&tokens) {
             match build {
                 Build::Unreadable(why) => {
                     self.unplaced.insert(why);

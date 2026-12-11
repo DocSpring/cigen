@@ -13,6 +13,7 @@ use std::path::{Component, Path};
 
 pub(super) use guard::{lines_joined, may_change_directory, normalize, templates_restored};
 pub(super) use moves::{Move, Shell, cd_moves};
+pub(in crate::inputs) use shell::group_end;
 pub(super) use shell::{SEPARATORS, UNREADABLE, shell_tokens, unquote};
 pub(super) use strict::{
     Carried, EarlierStep, Left, Made, UNSECURE_COMMANDS, after_earlier_step, climbs_out,
@@ -81,6 +82,23 @@ impl Rules {
     /// Whether the job runs on CircleCI.
     pub(super) fn circleci(&self) -> bool {
         self.circleci.is_some()
+    }
+
+    /// Whether `path` (absolute or from home) is CircleCI's working directory or a folder that
+    /// holds it, however the working directory is spelled: a mount of `/tmp` holds the project
+    /// when it's checked out to `/tmp/project`.
+    pub(super) fn holds_working_directory(&self, path: &str) -> bool {
+        let parts = |path: &str| -> Vec<String> {
+            path.split('/')
+                .filter(|part| !part.is_empty() && *part != ".")
+                .map(str::to_string)
+                .collect()
+        };
+        let path = parts(path);
+        self.circleci
+            .iter()
+            .flatten()
+            .any(|spelling| parts(spelling).starts_with(&path))
     }
 
     /// `word` (quotes already removed) with the workspace, however it's written, as [`ROOT`].

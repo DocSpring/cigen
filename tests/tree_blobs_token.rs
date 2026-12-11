@@ -8,6 +8,9 @@
 //!   any git's arguments, never in another variable, never in `.git/config`.
 //! - Redirects are off on every fetch.
 //! - A remote that isn't https:// never gets the token.
+//!
+//! The fake fails a fetch without reading the IDs cigen writes to its stdin, so cigen's write may
+//! find the pipe closed: that's a failed fetch like any other, and the count is exact (#598).
 #![cfg(unix)]
 
 mod support;

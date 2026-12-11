@@ -587,6 +587,20 @@ planner:
   checkout: sparse
 ```
 
+On CircleCI the setup job is the planner, and it plans every workflow, so only the top-level `planner:` sets its
+checkout: `planner: { checkout: sparse }` checks out the config's folder, `.cigen/` and `.circleci/` (where the
+continuation reads the generated config), with every file at the root, as a blobless partial clone. The setup job
+starts the repository itself (a step named "Prepare a sparse checkout") and then runs the usual shallow checkout
+command, with `--filter=blob:none` added to its fetch options: `circleci: { checkout: { fetch_options } }` if you set
+them, otherwise the command's `--depth 10`. In place of CircleCI's built-in checkout, the preparing step writes the
+published SSH host keys of github.com, bitbucket.org and gitlab.com and, when CircleCI provides one, the project's
+checkout key (`$CHECKOUT_KEY`), which the repository is set to use. cigen fetches each blob it reads over the same
+remote with that key, so no token is needed. A remote on another host needs its host key added, with
+`circleci: { checkout: { keyscan_* } }` or a step of your own. Every other job's checkout, the recorder's included,
+stays whole. `runs_on` and a workflow's own `planner:` don't apply on CircleCI: set the setup job's image with
+`circleci: { setup_options: { image, resource_class } }`. With both providers, a workflow's planner can't set a
+`checkout:` other than the top-level one.
+
 It's off by default because each file cigen reads from git costs a fetch, and on a small repository the fetches cost
 more than the checkout saves. Measured on a Linux build machine, three runs each, with the planned jobs' real
 arguments and identical hashes in both checkouts:

@@ -30,6 +30,7 @@ impl Walk<'_> {
             self.files.insert(crate::pathspec::slash(&path));
         }
         self.action_runs_written(root, &relative)?;
+        self.notes_action_env_file(root, &relative);
         self.local_action_hooks(root, &relative)
     }
 
@@ -86,9 +87,11 @@ impl Walk<'_> {
     /// A composite action's `run:` steps after earlier steps of the job wrote files (#500): one
     /// that names a file they wrote may run it, and after a write cigen can't name, any may.
     fn action_runs_written(&mut self, root: &Path, relative: &str) -> Result<()> {
+        // After a script wrote an environment file, any of its steps may run with a `PATH` cigen
+        // didn't see (#529).
         let (names, unnamed) = {
             let carried = self.outside_written.borrow();
-            (carried.names.clone(), carried.unnamed)
+            (carried.names.clone(), carried.unnamed || carried.env_file)
         };
         if names.is_empty() && !unnamed {
             return Ok(());
@@ -99,9 +102,16 @@ impl Walk<'_> {
                 .flat_map(|part| part.split('/'))
                 .any(|part| names.iter().any(|name| name == part))
         };
-        if (unnamed && !runs.is_empty()) || runs.iter().any(names_one) {
+        // One that names a written file runs what cigen never saw: the job runs even with
+        // `strict_inputs: false` (#626). After a write cigen can't name, it only may.
+        if runs.iter().any(names_one) {
             (self.unplaced).insert(format!(
                 "a local action (`./{relative}`) {RUNS_WRITTEN_ACTION}"
+            ));
+        } else if unnamed && !runs.is_empty() {
+            self.unplaced.insert(format!(
+                "a local action (`./{relative}`) whose steps run after an earlier step wrote a file \
+                 cigen can't name or changed `PATH` or the environment where cigen can't read it"
             ));
         }
         Ok(())
@@ -110,7 +120,7 @@ impl Walk<'_> {
 
 /// What a local action is refused for when its steps may run a file an earlier step wrote.
 pub(in crate::inputs) const RUNS_WRITTEN_ACTION: &str =
-    "whose steps may run a file an earlier step wrote";
+    "whose steps run a file an earlier step wrote";
 
 /// The `run:` texts of the composite action in `relative`.
 fn action_runs(root: &Path, relative: &str) -> Result<Vec<String>> {
