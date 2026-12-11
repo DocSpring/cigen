@@ -155,7 +155,10 @@ fn circleci_keeps_the_escape_and_refuses_a_passed_template() {
         "      - modules: all\n",
         "      - modules: all\n      - run: \"cat \\\\<<EOF\\nhi \\\\<< parameters.label >>\\nEOF\"\n",
     );
+    // A here-doc is refused for skipping (`strict_inputs`); set aside, the text generates.
     let (ok, said) = run(&heredoc, "generate");
+    assert!(!ok && said.contains(support::REFUSED), "{said}");
+    let (ok, said) = run(&format!("strict_inputs: false\n{heredoc}"), "generate");
     assert!(ok, "{said}");
     assert!(said.contains("cat \\<<EOF"), "{said}");
     // An escaped template stays as written, as CircleCI reads it.

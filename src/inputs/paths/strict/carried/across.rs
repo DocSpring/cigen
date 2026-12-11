@@ -50,24 +50,32 @@ impl Parser<'_> {
     /// whether it may write a file cigen can't name, after which they may run nothing. A writer
     /// found among another command's words (`flock l cp …`, `aws s3 cp …`) isn't `direct`: what
     /// it writes is unnamed, except `install`, which there is a package tool's subcommand
-    /// (`npx playwright install chromium`), not the program that copies files.
+    /// (`npx playwright install chromium`), not the program that copies files. `at` is where the
+    /// command stands.
     pub(in crate::inputs::paths::strict) fn carry_writer(
         &mut self,
         name: &str,
         args: &[Word],
         direct: bool,
+        at: usize,
     ) {
+        // The first write cigen can't name, where it stands (#595).
         if !direct {
-            self.unnamed_write |= name != "install";
+            if name != "install" && self.unnamed_write.is_none() {
+                self.unnamed_write = Some(at);
+            }
             return;
         }
         let named = writes_to(name, args);
-        self.unnamed_write |= (writes_unnamed(name, args) && !self.extracts_artifact(name, args))
+        let unnamed = (writes_unnamed(name, args) && !self.extracts_artifact(name, args))
             || named.iter().any(|(word, text)| {
                 !super::super::written::runner_target(word)
                     && (self.named(word, text).is_none()
                         || super::super::expansions::token_only(word))
             });
+        if unnamed && self.unnamed_write.is_none() {
+            self.unnamed_write = Some(at);
+        }
         // A copy, move or link to a file (`cp a.sh b.sh`) writes only that file; to a directory,
         // a file named like each source in it.
         let to_file = matches!(
@@ -86,7 +94,7 @@ impl Parser<'_> {
         );
         // rsync's and scp's `-t` is another option (`--times`).
         let target = matches!(name, "cp" | "mv" | "ln" | "install")
-            .then(|| target_directory(args))
+            .then(|| super::targets::target_directory(args))
             .flatten();
         let destination = target.or(named.last().map(|(_, text)| *text));
         // A copy from outside the project or another host fills it with what cigen can't see; a
@@ -112,18 +120,22 @@ impl Parser<'_> {
                 .collect()
         };
         self.note_written_args(named.into_iter().skip(skip).map(|(_, text)| text), folders);
+        // A download named by its URL (`curl -O`, `wget URL`) writes the URL's file name.
+        if matches!(name, "curl" | "wget" | "wget2") && writes_unnamed(name, args) {
+            self.carry_url_names(args);
+        }
     }
 
     /// Notes the name of each file a copy or download writes (`curl -o gen.sh`, `cp x.sh
     /// tools/`), and the `folders` it fills: a later step that runs one runs what cigen didn't
-    /// see. A URL names no file.
-    fn note_written_args<'a>(
+    /// see. A URL names no file; a `file://` one is a local path.
+    pub(in crate::inputs::paths::strict) fn note_written_args<'a>(
         &mut self,
         texts: impl Iterator<Item = &'a str>,
         folders: Vec<String>,
     ) {
         let names = texts.filter_map(|text| {
-            let text = text.trim_matches(['"', '\'']);
+            let text = text.trim_matches(['"', '\'']).trim_start_matches("file://");
             (!text.contains("://")).then(|| {
                 text.rsplit('/')
                     .find(|part| !part.is_empty())
@@ -141,19 +153,6 @@ impl Parser<'_> {
             }
         }
     }
-}
-
-/// The value of GNU `cp`'s, `mv`'s, `ln`'s or `install`'s `-t` or `--target-directory` option,
-/// the folder it copies into.
-fn target_directory(args: &[Word]) -> Option<&str> {
-    args.iter().enumerate().find_map(|(index, word)| {
-        let text = word.text.as_str();
-        if text == "-t" || text == "--target-directory" {
-            return args.get(index + 1).map(|next| next.text.as_str());
-        }
-        text.strip_prefix("--target-directory=")
-            .or_else(|| text.strip_prefix("-t").filter(|rest| !rest.is_empty()))
-    })
 }
 
 /// The files a writer `name` with `args` writes: a download's output option's value (`curl -o

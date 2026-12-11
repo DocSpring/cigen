@@ -2,6 +2,43 @@
 //! gives and the hint that names a spelling it reads ([`super::hints`]). A new reason is a new
 //! variant, so it can't go without a hint or the test that shows the hint's spelling is read.
 
+/// The texts of what cigen knows runs a file it never saw: one an earlier step or the same one
+/// wrote, a temporary directory's, a link's target, what a pipe hands a program. Such a refusal
+/// makes the job run every time even under `strict_inputs: false` (#626): it's no text cigen
+/// can't read, but a run cigen knows of.
+pub(in crate::inputs) const THROUGH_LINK: &str = "a path through a symbolic link the job made";
+
+/// The reasons that say a step runs a file cigen never saw.
+pub(super) const RUNS: [Why; 4] = [
+    Why::RunsWritten,
+    Why::RunsTemporary,
+    Why::NamesRestored,
+    Why::PipeRuns,
+];
+
+/// The reasons that say a step leaves outside the project, or where cigen can't tell, what can
+/// differ between runs with the same hash (#564, #667): a download or an in-place edit.
+pub(super) const LEAVES_OUTSIDE: [Why; 5] = [
+    Why::DownloadOutside,
+    Why::EditOutside,
+    Why::UnseenTarget,
+    Why::UnseenContent,
+    Why::UnlistedDownload,
+];
+
+/// Whether `why` is one `strict_inputs: false` never sets aside ([`RUNS`], [`LEAVES_OUTSIDE`]):
+/// the reason a step gives when any part of it has one (`read_on`).
+pub(super) fn never_aside(why: Why) -> bool {
+    RUNS.contains(&why) || LEAVES_OUTSIDE.contains(&why)
+}
+
+/// Whether the refusal `why` says the step runs a file cigen never saw ([`THROUGH_LINK`]).
+pub(in crate::inputs) fn runs_unseen(why: &str) -> bool {
+    RUNS.iter().any(|known| why.contains(known.text()))
+        || why.contains(THROUGH_LINK)
+        || why.contains(crate::inputs::steps::RUNS_WRITTEN_ACTION)
+}
+
 /// Defines [`Why`], its text and the list of every variant.
 macro_rules! reasons {
     ($($name:ident => $text:literal,)*) => {
@@ -79,7 +116,6 @@ reasons! {
     AfterScriptEnv => "a command after an earlier step ran a file that writes `$GITHUB_PATH`, `$GITHUB_ENV` or `$BASH_ENV`",
     PipeRuns => "a command after a pipe that may run what it reads",
     ChecksumFiles => "a checksum check of a checklist's files, which cigen doesn't hash",
-    AfterVouchedWrite => "a command that may run something after a vouched step cigen couldn't read, which may have written project files (a vouch covers its own step, not what it leaves behind)",
     AfterUnnamedStep => "a command after an earlier step wrote a file cigen can't name (a clone, a download by URL, an extraction or a directory copy)",
     AfterWrite => "a command after a write to a file a program may read (anything but a log or report in the project)",
     AfterInline => "a command after an inline program that writes a file (`sed -i`, `awk` with a `>`)",
@@ -94,8 +130,6 @@ reasons! {
     DatabaseRuns => "a database client's option or command that may run a program or write a file (`\\!`, `.shell`, `COPY`, `-o`)",
     RunsWritten => "a file the step wrote, run or read by a command that may run it",
     RunsTemporary => "a script run from a temporary directory (`sh /tmp/d/x.sh`), which an earlier step, a cache or an artifact may have filled with files cigen never saw",
-    AfterVouched => "a path outside the project after a vouched step cigen couldn't read, which may have written it",
-    AfterVouchedEnv => "a step after a vouched step cigen couldn't read that names `$GITHUB_ENV`, `$GITHUB_PATH`, `$BASH_ENV` or a workflow command (`::add-path::`, `::set-env::`), which may change what runs here",
     NamesRestored => "a path under a temporary directory a cache or an artifact restored (`/tmp/d` from `actions/cache`), which holds files cigen never saw",
     SystemSettings => "a write outside the project, where a program may run or read it in a later step (`/etc/apt/…`, `/usr/local/bin/…`, `~/.bashrc`), of content cigen didn't see or doesn't allow",
     FunctionAfterWrite => "a function called after a write it may run",

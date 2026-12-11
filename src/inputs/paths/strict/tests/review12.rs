@@ -93,13 +93,18 @@ fn arithmetic_on_a_value_cigen_cant_see_is_refused() {
 
 #[test]
 fn a_file_the_step_wrote_is_not_run() {
+    // A script run by the name the step wrote it as says so, whatever else refuses it (#626).
     for text in [
         "printf 'sh tools/%s.sh' run_me > gen.sh; sh gen.sh",
         "echo \"sh tools/$S.sh\" > gen.sh; bash ./gen.sh",
         "echo x | tee gen.sh; sh gen.sh",
         "echo x | tee -a l; cat < l; sh l",
-        "echo x > l; bash < l",
         "echo x > gen.sh; chmod +x gen.sh; ./gen.sh",
+    ] {
+        refused_because(text, "a file the step wrote, run or read");
+    }
+    for text in [
+        "echo x > l; bash < l",
         "{ echo x; } > l; while read f; do echo \"$f\"; done < l",
         "echo x > gen.sh; sh -c 'sh gen.sh'",
     ] {

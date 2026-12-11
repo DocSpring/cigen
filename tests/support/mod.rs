@@ -40,6 +40,18 @@ pub mod validate;
 pub mod working_directory;
 
 use assert_cmd::Command;
+
+/// What `generate` and `validate` say about a step cigen refuses under `strict_inputs`.
+pub const REFUSED: &str = "cigen can't read all of it";
+
+/// What they say about a step refused for what it leaves for later steps (#595).
+pub const LEAVES_REFUSED: &str = "cigen can't follow what it leaves for later steps";
+
+/// Whether `text` says a step is refused, either way.
+#[allow(dead_code)]
+pub fn says_refused(text: &str) -> bool {
+    text.contains(REFUSED) || text.contains(LEAVES_REFUSED)
+}
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 

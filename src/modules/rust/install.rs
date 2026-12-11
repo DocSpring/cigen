@@ -39,7 +39,7 @@ impl Rust {
             name: Some("Install Rust toolchain".to_string()),
             env: BTreeMap::new(),
             condition: None,
-            vouch: None,
+            trust_inputs: None,
             extra: BTreeMap::new(),
         })
     }

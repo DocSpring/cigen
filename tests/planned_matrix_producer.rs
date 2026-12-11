@@ -147,7 +147,14 @@ fn a_matrix_that_uploads_nothing_looks_up_as_before() {
         std::fs::read_to_string(repo.path().join(".github/workflows/ci.yml")).unwrap()
     };
     assert!(workflow(&fixture(CONFIG)).contains(condition));
-    let silent = CONFIG.replace("uses: actions/upload-artifact@v4", "uses: actions/cache@v4");
-    assert_ne!(silent, CONFIG);
+    // With no upload, `test`'s download is a write cigen can't list (#579): set aside here, as
+    // the producer's lookup is what's checked.
+    let silent = CONFIG
+        .replace("uses: actions/upload-artifact@v4", "uses: actions/cache@v4")
+        .replace(
+            "        needs: [build]\n        steps:\n          - uses: actions/download-artifact@v4",
+            "        needs: [build]\n        strict_inputs: false\n        steps:\n          - uses: actions/download-artifact@v4",
+        );
+    assert!(silent.contains("strict_inputs"));
     assert!(!workflow(&fixture(&silent)).contains(condition));
 }

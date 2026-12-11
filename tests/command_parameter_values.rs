@@ -29,7 +29,7 @@ fn repo(calls: &str, run: &str) -> FixtureRepo {
     )
     .write("tools/check.sh", "echo checking\n")
     .write("src/lib.rs", "pub fn one() {}\n")
-    .generate();
+    .generate_unless_refused();
     repo
 }
 
@@ -76,8 +76,8 @@ fn a_literal_argument_is_read_as_the_text_it_makes() {
     assert!(warning.is_some_and(|w| w.contains("a value cigen can't see")));
 }
 
-/// An argument that comes from the run isn't a literal: where it may name a script, the job
-/// always runs.
+/// An argument that comes from the run isn't a literal: where it may name a script, cigen
+/// refuses the step.
 #[test]
 fn an_argument_from_the_run_always_runs() {
     for value in ["${{ github.event.inputs.script }}", "$SCRIPT"] {
@@ -86,7 +86,7 @@ fn an_argument_from_the_run_always_runs() {
         assert!(
             warning
                 .as_deref()
-                .is_some_and(|w| w.contains("always runs")),
+                .is_some_and(|w| w.contains(support::REFUSED)),
             "{value}: {warning:?}"
         );
     }

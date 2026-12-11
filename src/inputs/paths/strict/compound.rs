@@ -84,7 +84,10 @@ impl Parser<'_> {
         // It runs where it's called, which may be anywhere: a write in it that climbs (#551) can't
         // be placed.
         if self.climbs.get_mut().len() > climbs {
-            return Err((Why::SystemSettings, at));
+            return Err((
+                super::carried::climbs_why(&self.climbs.get_mut()[climbs..]),
+                at,
+            ));
         }
         self.functions
             .push((name.text.clone(), self.written.len(), self.unseen_write));

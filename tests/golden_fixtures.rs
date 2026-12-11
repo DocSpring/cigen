@@ -24,6 +24,7 @@ const FIXTURES: &[(&str, &[&str])] = &[
     ("circleci_node_simple_split", &[".circleci"]),
     ("circleci_rails", &[".circleci"]),
     ("circleci_pass_store", &[".circleci"]),
+    ("circleci_flag_parameters", &[".circleci"]),
     ("command_inputs", &[".circleci", ".github"]),
     ("github_planner", &[".github"]),
     ("github_planner_runner", &[".github"]),
@@ -39,7 +40,7 @@ const FIXTURES: &[(&str, &[&str])] = &[
     ("module_rust", &[".circleci", ".github"]),
     ("module_services", &[".circleci", ".github"]),
     ("services_command", &[".circleci", ".github"]),
-    ("vouched_steps", &[".circleci", ".github"]),
+    ("trusted_steps", &[".circleci", ".github"]),
 ];
 
 /// The output directories of a fixture.

@@ -109,6 +109,13 @@
       "additionalProperties": true,
       "default": {}
     },
+    "strict_inputs": {
+      "description": "Whether a step cigen refuses to read, with no `trust_inputs`, is an error in `generate`\nand `validate` (`true`, the default) or set aside with a warning so its job can still skip\n(`false`). A workflow or a job can set its own",
+      "type": [
+        "boolean",
+        "null"
+      ]
+    },
     "templates": {
       "description": "Job templates, by name: settings several jobs share, which a job takes with `extends:`",
       "type": "object",
@@ -553,6 +560,13 @@
             "$ref": "#/$defs/Step"
           }
         },
+        "strict_inputs": {
+          "description": "Whether a step cigen refuses to read, with no `trust_inputs`, is an error (`true`) or set\naside with a warning so the job can still skip (`false`). Overrides the workflow's and the\nproject's `strict_inputs`; the default is `true`",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
         "toolchains": {
           "description": "The toolchains this job uses, each one of go, java, node, php, python, ruby, rust,\nterraform. The job then hashes the lockfiles and pins of only these, its modules' and\nthose whose commands its steps name. You vouch for the list: if a script, hook, alias or\ntool the job runs uses another toolchain (a package script that runs `cargo`), the job\nskips when that toolchain's lockfile changes. Without the key a job hashes every\ntoolchain's.",
           "type": "array",
@@ -560,6 +574,13 @@
             "type": "string"
           },
           "minItems": 1
+        },
+        "trust_inputs": {
+          "description": "Why each of the job's own keys that cigen refuses (a variable an `env:` sets, such as\n`env.HOME`, or `defaults.run.working-directory`) is covered by the job's inputs: the key's\nname, then the reason. It covers only that key, never a step",
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
         },
         "when_skipped": {
           "description": "Steps that run in the job's place when it skips (GitHub Actions): `{ checkout, steps }`.\nThey aren't in the job's hash, and never record a pass",
@@ -1240,8 +1261,8 @@
           "description": "The command, or a mapping with the command and its options",
           "$ref": "#/$defs/RunCommand"
         },
-        "vouch": {
-          "description": "Why this step is safe to skip although cigen can't read all of it: its refusals become\nnotes, and the job can skip. The reason and the step's text are hashed; the key never\nreaches the generated workflow. `config::vouch` checks it's text (`Value` here, so a\n`vouch:` with no reason or with a number is an error naming the step).",
+        "trust_inputs": {
+          "description": "Why this step's effects are covered by the job's inputs although cigen can't read all of\nit (`crate::inputs::trust`): its refusals become notes, and later steps are read as if it\nchanged nothing. The reason and the step's text are hashed; the key never reaches the\ngenerated workflow. `config::trust_inputs` checks it's text (`Value` here, so one with no\nreason or with a number is an error naming the step).",
           "type": [
             "string",
             "null"
@@ -1548,6 +1569,13 @@
             "null"
           ]
         },
+        "trust_inputs": {
+          "description": "Why this step's effects are covered by the job's inputs although cigen can't read all of\nit (a local action it can't place, say), as on a `run:` step. Never reaches the generated\nworkflow.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "uses": {
           "description": "The reference, with its version (`actions/setup-node@v7`)",
           "type": "string"
@@ -1717,6 +1745,13 @@
           "items": {
             "$ref": "#/$defs/StageDefinition"
           }
+        },
+        "strict_inputs": {
+          "description": "Whether a step cigen refuses to read, with no `trust_inputs`, is an error (`true`) or set\naside with a warning (`false`), for each job that doesn't set its own. Overrides the\nproject's `strict_inputs`",
+          "type": [
+            "boolean",
+            "null"
+          ]
         },
         "triggers": {
           "description": "What starts the workflow, on every provider: `pushes`, `tags`, `pull_requests`,\n`schedules` and `manual`. Can't be set with an `on` in the workflow's `github:` block",

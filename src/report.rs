@@ -55,3 +55,20 @@ pub fn line(text: impl Display) {
     // A failed write to stderr has nowhere to be reported.
     let _ = std::io::stderr().lock().write_all(line.as_bytes());
 }
+
+/// The lines [`once`] printed so far.
+static PRINTED: Mutex<std::collections::BTreeSet<String>> =
+    Mutex::new(std::collections::BTreeSet::new());
+
+/// Prints `text` like [`line`], unless this process printed it already: a config is converted
+/// more than once in one command (validating, then generating), and each note says it once.
+pub fn once(text: impl Display) {
+    let text = text.to_string();
+    if PRINTED
+        .lock()
+        .expect("the printed lock")
+        .insert(text.clone())
+    {
+        line(text);
+    }
+}

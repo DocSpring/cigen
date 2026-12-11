@@ -79,11 +79,9 @@ pub fn flags_command(args: FlagsArgs) -> Result<()> {
     }
 
     let list = |names: &BTreeSet<String>| names.iter().cloned().collect::<Vec<_>>().join(", ");
-    let (by_parameter, by_subject): (BTreeSet<String>, BTreeSet<String>) = decision
-        .set
-        .iter()
-        .cloned()
-        .partition(|flag| parameters.contains(flag));
+    // A flag both set is listed under both.
+    let by_parameter: BTreeSet<String> = decision.set.intersection(&parameters).cloned().collect();
+    let by_subject = decide(&config, &subject, fork, &BTreeSet::new()).set;
     if !by_parameter.is_empty() {
         println!(
             "cigen flags: the pipeline's parameters set {}",
