@@ -74,6 +74,8 @@ pub(super) struct Walk<'a> {
     /// Globs whose matching tracked files decide what a step does (`compgen -G`), relative to
     /// the root: the job's inputs hash what they match.
     pub patterns: BTreeSet<String>,
+    /// Every directory a step is placed in, relative to the root (`dir_pins`, #701).
+    pub dirs: BTreeSet<String>,
     /// What the steps refused that makes the job run every time: each refusal under
     /// `strict_inputs` that no `trust_inputs` covers (`trust`). While a step or key is read, what
     /// it alone refused so far (`Walk::as_origin`).
@@ -131,6 +133,7 @@ impl<'a> Walk<'a> {
             parameters: BTreeMap::new(),
             files: BTreeSet::new(),
             patterns: BTreeSet::new(),
+            dirs: BTreeSet::new(),
             unplaced: BTreeSet::new(),
             refusals: Vec::new(),
             trusted: BTreeSet::new(),

@@ -112,6 +112,8 @@ impl Walk<'_> {
     /// The keys of the step (or mapping) `map` besides those that decide where it runs, read
     /// from `starts`.
     fn rest(&mut self, map: &serde_json::Map<String, Value>, starts: &Starts) -> Result<()> {
+        self.dirs.insert(starts.start.clone());
+        self.dirs.extend(starts.dirs.iter().cloned());
         // A step's name is a label, not a command, and its `trust_inputs` a reason.
         for (key, item) in map {
             match (key.as_str(), item) {

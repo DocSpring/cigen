@@ -32,6 +32,7 @@ mod canonical;
 mod checkout_path;
 mod commands;
 pub mod compiled_in;
+mod dir_pins;
 pub mod families;
 mod images;
 pub mod loaded;
@@ -217,6 +218,7 @@ pub fn derive(config: &CigenConfig, job_id: &str, project_root: &Path) -> Result
         .extend(named.images.into_iter().map(FloatingPin::image));
     let mut files = named.files;
     files.extend(walk.files);
+    let step_dirs = walk.dirs;
     derived.step_patterns = (walk.patterns.iter())
         .filter(|pattern| !derived.patterns.contains(pattern))
         .cloned()
@@ -256,6 +258,7 @@ pub fn derive(config: &CigenConfig, job_id: &str, project_root: &Path) -> Result
             files.insert((*pin).to_string());
         }
     }
+    dir_pins::add(project_root, &step_dirs, &derived.narrowing, &mut files)?;
     derived.config.sort();
     derived.files = files.into_iter().collect();
     Ok(derived)
