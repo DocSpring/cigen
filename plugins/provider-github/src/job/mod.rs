@@ -22,6 +22,7 @@ mod container;
 mod flow;
 mod install;
 mod mapping;
+mod needs;
 mod planned_hash;
 mod stand_in_steps;
 use caller::reusable_caller;
@@ -63,33 +64,7 @@ pub(crate) fn render_job(
         Some("bash")
     };
 
-    if !job.needs.is_empty() {
-        job_map.insert(
-            Value::String("needs".into()),
-            Value::Sequence(job.needs.iter().cloned().map(Value::String).collect()),
-        );
-    }
-
-    // A job that takes cigen from the install job waits for it.
-    if let Some(builder) = cigen_from {
-        let needs_key = Value::String("needs".into());
-        match job_map.get_mut(&needs_key) {
-            Some(Value::Sequence(seq)) => {
-                if !seq
-                    .iter()
-                    .any(|value| matches!(value, Value::String(s) if s == builder))
-                {
-                    seq.push(Value::String(builder.into()));
-                }
-            }
-            _ => {
-                job_map.insert(
-                    needs_key,
-                    Value::Sequence(vec![Value::String(builder.into())]),
-                );
-            }
-        }
-    }
+    needs::insert_needs(job, cigen_from, &mut job_map);
 
     if !job.env.is_empty() {
         let env_key = Value::String("env".into());
@@ -114,6 +89,13 @@ pub(crate) fn render_job(
     // A planned GitHub matrix is looked up and recorded as one unit, and each entry still checks
     // its own pass in the job (`cigen::planning::matrix`).
     let planned_matrix = planned && matrix == Matrix::Provider;
+    // A job that takes cigen from the install job's artifact has it on PATH; else its
+    // `skip-start` step installs the release.
+    let version = match (&context.install, cigen_from) {
+        (Install::Release { version }, None) => Some(version.as_str()),
+        _ => None,
+    };
+    let actions = cigen::skip_actions::uses_actions(job, planned).then_some(version);
     let skip_flow = if !job.skip_flow || (planned && !planned_matrix) {
         None
     } else {
@@ -126,6 +108,7 @@ pub(crate) fn render_job(
             matrix: &matrix,
             runs_on: resolved_runners,
             planned_matrix,
+            actions,
         };
         Some(flow.build()?)
     };
@@ -167,6 +150,7 @@ pub(crate) fn render_job(
             prepare_cigen_step(scripts),
         )));
     } else if (skip_flow.is_some() || planned)
+        && actions.is_none()
         && let Install::Release { version } = &context.install
     {
         steps.push(Value::Mapping(with_shell(
@@ -186,7 +170,11 @@ pub(crate) fn render_job(
             planned_matrix,
         )
     });
-    if let Some(flow) = &skip_flow {
+    let actions_flow = skip_flow.as_ref().and_then(|flow| flow.actions.as_ref());
+    if let Some(actions) = actions_flow {
+        crate::skip::actions::check_step_ids(job, &user_steps)?;
+        steps.push(Value::Mapping(actions.start.clone()));
+    } else if let Some(flow) = &skip_flow {
         // A planned matrix's entries hash once: the entry's hash for its own pass, and the
         // unit's, checked against the plan's, for the gate.
         let compute = match &planned_hash {
@@ -254,8 +242,16 @@ pub(crate) fn render_job(
     // PHASE 5: Record completion (only if not skipped)
     if let Some(flow) = skip_flow {
         crate::producers::add_ran_output(job, &flow, &mut job_map, jobs, planning)?;
-        steps.push(Value::Mapping(with_shell(shell, flow.record_step)));
-        steps.push(Value::Mapping(flow.save_step));
+        match flow.actions {
+            Some(actions) => {
+                crate::skip::actions::read_outputs_in(&job.id, &mut steps)?;
+                steps.push(Value::Mapping(actions.end));
+            }
+            None => {
+                steps.push(Value::Mapping(with_shell(shell, flow.record_step)));
+                steps.push(Value::Mapping(flow.save_step));
+            }
+        }
     }
 
     // PHASE 6: A planned job says it passed, for the gate to record (only if every step

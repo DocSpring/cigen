@@ -39,6 +39,21 @@ hashes each of its instances, so it reruns when any one of them does. The steps:
    saves one. In 0.2.0, one `actions/cache` step restores and saves, and a passing job records under any trigger: if a
    workflow runs on one of those other triggers, generate it with 0.2.1 or later before giving its jobs `inputs`.
 
+Most jobs run these steps through two local composite actions
+([#628](https://github.com/DocSpring/cigen/issues/628)) that `cigen generate` writes beside the workflows
+(unreleased, on main): `.github/cigen/skip-start` installs
+cigen, computes the hash, restores the skip cache and decides, and `.github/cigen/skip-end` records the pass and saves
+it. The job carries one `uses:` step for each, in place of six steps, and each of its own steps carries
+`if: steps.cigen.outputs.run != 'false'`, so a skippable job takes about 1,600 to 2,300 fewer bytes of the workflow
+(1,600 for a job with one step). The steps
+inside the actions retain the names above, and GitHub's log shows them under the `uses:` step. The workflow passes
+`skip-start` a digest of both files as generated. Its hash step (`cigen hash --skip-actions <digest>`) fails the job
+when either file is missing or isn't the generated one (edited by hand, or left from another `cigen generate`), and
+adds the digest to the job's hash, so a change to the actions reruns every job that uses them, whatever cigen's
+version. `cigen plan` shows the hash with the digest; `cigen explain` shows it without, and says so. A job whose
+checkout may not hold the files ([below](#installing-cigen-on-the-runner)) and the entries of a planned GitHub matrix
+carry the steps inline instead. 0.4.0 and earlier carry them inline in every job.
+
 Every run step cigen generates says `shell: bash`, and so do the run steps [modules](/docs/modules/) add: GitHub runs a
 step without one with PowerShell on a Windows runner (bash there is Git Bash), and with bash already on Linux and macOS.
 A job with a `container:` is the exception: its steps say no shell, so unless the workflow sets `defaults.run.shell`
@@ -48,6 +63,27 @@ build (Arm or x64, from `uname -s`), so from 0.2.1 a Windows job skips like any 
 ([#45](https://github.com/DocSpring/cigen/issues/45)).
 
 The generated steps look like this (trimmed):
+
+```yaml
+# generated: .github/workflows/ci.yml
+- id: cigen
+  uses: ./.github/cigen/skip-start
+  with:
+    job: test
+    digest: <the digest of both actions>
+    hash-args: --job test --base-dir .
+    cigen-version: <version>
+- run: cargo test
+  if: steps.cigen.outputs.run != 'false'
+- if: success() && steps.cigen.outputs.run != 'false'
+  uses: ./.github/cigen/skip-end
+  with:
+    job: test
+    hash: ${{ steps.cigen.outputs.job_hash }}
+    hit: ${{ steps.cigen.outputs.hit }}
+```
+
+Inline, the same job's steps are:
 
 ```yaml
 # generated: .github/workflows/ci.yml
@@ -76,11 +112,11 @@ The hash step finds a `cigen.yml` or `.cigen/` config by itself. For a config wi
 
 The hash step runs `cigen`, so the jobs that skip need it on the runner. `cigen_install` says how they get it.
 
-By default (`release`), a step `Install cigen <version>` downloads the cigen release whose version generated the
-workflow, for the runner's OS and architecture (Linux or macOS, x86_64 or arm64), checks it against the release's
-`.sha256`, and puts it on `PATH`. A download that doesn't match its checksum fails the job, before anything can skip.
-The `.sha256` comes from the same release as the archive, so this catches a corrupt or truncated download, not a
-release someone replaced.
+By default (`release`), a step `Install cigen <version>` (`skip-start`'s `Install cigen` step, in a job that uses the
+skip actions) downloads the cigen release whose version generated the workflow, for the runner's OS and architecture
+(Linux or macOS, x86_64 or arm64), checks it against the release's `.sha256`, and puts it on `PATH`. A download that
+doesn't match its checksum fails the job, before anything can skip. The `.sha256` comes from the same release as the
+archive, so this catches a corrupt or truncated download, not a release someone replaced.
 Set `CIGEN_RELEASE_URL` on the runner to download from a mirror with the same layout as the GitHub releases.
 
 The script lives in one file that `cigen generate` writes beside the workflows, `.github/cigen/install.sh`, and each
@@ -93,19 +129,29 @@ runs, with a `.github/cigen/.gitattributes` that keeps their line endings LF in 
 the version it was generated for, and the script fails it when it installs another, so a file left from another
 `cigen generate` stops the job rather than install the wrong cigen.
 
-A job whose checkout may not hold these files, or holds another commit's, has the scripts in its steps instead: a job on
-Windows (or a runner cigen can't resolve), a job whose `checkout:` sets `ref`, `repository`, `path`, `sparse-checkout`
-or `filter`, and the planner's gate job, which checks nothing out. If the files are missing anyway (`.github/cigen/`
+The skip actions are files `cigen generate` writes there too, `.github/cigen/skip-start/action.yml` and
+`.github/cigen/skip-end/action.yml`, under the same rules, and a job refers to them from the workspace's root
+(`./.github/cigen/skip-start`).
+
+A job whose checkout may not hold these files, or holds another commit's, has the scripts in its steps instead, and
+the skip steps inline rather than the skip actions: a job on Windows (or a runner cigen can't resolve), a job whose
+`checkout:` sets `ref`, `repository`, `path`, `sparse-checkout` or `filter`, and the planner's gate job, which checks
+nothing out. If the files are missing anyway (`.github/cigen/`
 deleted or not committed, or a later step that checks out a ref without them over the workspace), the step that runs one
 fails, and so does the job, which records no pass: it never skips on a missing script.
 
 GitHub refuses a workflow file over 512,000 bytes (500 KiB) as a "workflow file issue", and the workflow never runs.
 GitHub documents the limit as 500 KB; measured on 5 Dec 2026, a one-job workflow padded with comment lines to exactly
 512,000 bytes ran, and the same padded to 512,001 bytes didn't. `cigen generate` checks each workflow it writes against
-that limit. Over it, generate fails and writes nothing, and says to split the jobs into more than one workflow. At 90%
-of it (460,800 bytes) generate warns (code `workflow_size` in `--format json`), so a workflow that grows is caught
-before it breaks. A simple job with skipping takes about 2,660 bytes, since its actions are pinned to commits, so a
-workflow warns at about 174 such jobs and fails at 193. A simple `skip: planner` job takes about 3,340 bytes: a warning at about 137 such jobs and a failure at 152. Under a merge queue, which the default `on:` includes, it takes about 3,280 bytes, with [`main` after the queue](#main-after-the-queue): a warning at about 138 such jobs and a failure at 154.
+that limit. Over it, generate fails and writes nothing, and says how many bytes the skip steps take and what to do:
+split the jobs into more than one workflow, by groups of jobs that don't need each other, shrink a matrix, or set
+`always_run: true` on jobs not worth skipping. At 90% of it (460,800 bytes) generate warns (code `workflow_size` in
+`--format json`), so a workflow that grows is caught before it breaks. A simple job with skipping takes about 770
+bytes, since its skip steps are in the two actions, so a workflow warns at about 596 such jobs and fails at 662. With
+the six steps inline (a job on Windows, say) it takes about 2,400 bytes. A simple `skip: planner` job takes about
+3,340 bytes: a warning at about 137 such jobs and a failure at 152. Under a merge queue, which the default `on:`
+includes, it takes about 3,280 bytes, with [`main` after the queue](#main-after-the-queue): a warning at about 138
+such jobs and a failure at 154.
 
 A repository that builds cigen itself, as cigen's own does to test the commit under review, names the job that builds
 it:

@@ -82,7 +82,7 @@ pub fn run(
         &requests,
         &cigen::hashing::PipelineValues::default(),
     )?;
-    let hashes: BTreeMap<String, Hashed> = jobs
+    let mut hashes: BTreeMap<String, Hashed> = jobs
         .iter()
         .zip(hashed)
         .map(|(job, hashed)| {
@@ -92,6 +92,7 @@ pub fn run(
             (job.id.clone(), hashed)
         })
         .collect();
+    with_skip_actions(&mut hashes, &workflows, install, &root)?;
 
     let plans: Vec<WorkflowPlan> = workflows
         .iter()
@@ -107,6 +108,36 @@ pub fn run(
             Ok(())
         }
     }
+}
+
+/// Each job that checks its own pass with cigen's skip actions hashes their files too
+/// (`cigen::skip_actions`), as its CI hash step does: its hash, with the digest of the files in
+/// the project, or why it can't hash when they're missing.
+fn with_skip_actions(
+    hashes: &mut BTreeMap<String, Hashed>,
+    workflows: &BTreeMap<String, Vec<cigen::plugin::protocol::JobDefinition>>,
+    install: Option<&str>,
+    root: &Path,
+) -> Result<()> {
+    let digest = cigen::skip_actions::read_digest(root).map_err(|error| format!("{error:#}"));
+    for jobs in workflows.values() {
+        let install_job = cigen::planning::install_job(jobs, install)?;
+        let reasons = cigen::planning::workflow_planning(jobs, install_job)?.reasons;
+        for job in jobs {
+            let planned = reasons.get(job.id.as_str()).is_some_and(Option::is_none);
+            if !cigen::skip_actions::uses_actions(job, planned) {
+                continue;
+            }
+            if let Some(Ok(hash)) = hashes.get(&job.id) {
+                let mixed = digest
+                    .as_ref()
+                    .map(|digest| cigen::skip_actions::mix(hash, digest))
+                    .map_err(Clone::clone);
+                hashes.insert(job.id.clone(), mixed);
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Why the keys may not be the ones CI computes: CI hashes a git checkout of a commit, so keys

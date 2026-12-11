@@ -1318,6 +1318,31 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
       `tests/github_record_script.rs` checks the record script writes the job's marker and makes the pass): inlined in
       every job, the scripts once took a real
       repository's workflow past the limit.
+    - A job that checks its own pass in the job (not planned; a planned GitHub matrix's entries aside) and whose
+      checkout holds the shared files (`cigen::skip_actions::shared_files`, the same rule as the scripts) runs the
+      flow through two local composite actions `cigen generate` writes (`src/skip_actions.rs`,
+      `plugins/provider-github/src/skip/actions.rs`, #628): `.github/cigen/skip-start/action.yml` (install, hash,
+      restore, skip decision; outputs `run`, `job_hash`, `hit` and `hash-outputs`, every hash-step output as JSON) and
+      `skip-end/action.yml` (record and save, the record only under a recording event). The job carries `id: cigen`
+      `uses: ./.github/cigen/skip-start` with the job's name, the actions' digest, its `cigen hash` arguments as shell
+      words (`HashStep::words`, which the action `eval`s), the release to install and its matrix entry and stated
+      runners (`<index>=<value>` lines, refused with a line break), then its own steps under
+      `steps.cigen.outputs.run != 'false'` (so a failed `skip-start` leaves `failure()` steps to run, as a failed
+      inline hash step does), and `uses: ./.github/cigen/skip-end` under `success() && steps.cigen.outputs.run !=
+'false'` plus the conditions the inline record step gets (`SkipFlow::recording_steps`). A step that reads
+      `steps.compute_hash.outputs.<x>` (a module's release) reads `fromJSON(steps.cigen.outputs.hash-outputs).<x>`
+      instead, and `job_hash` from `steps.cigen`; a user step with `id: cigen` is refused. `cigen hash --skip-actions
+<digest>` reads both files from the current directory, fails on a missing file or a digest other than the
+      workflow's (a hand edit, or another `cigen generate`'s files), and mixes the digest into the hash
+      (`skip_actions::check_and_mix`), so editing an action moves the hash of every job that uses it; `cigen plan`
+      mixes in the digest of the files in the project for those jobs, and `cigen explain` notes it. The inner steps
+      retain the inline names. A job on Windows, with a checkout option that moves the files, or an entry of a planned
+      GitHub matrix carries the six steps inline as before; CircleCI is unchanged. mockci runs composite actions with
+      inputs, outputs, `if:`, `id`, expressions and the actions it simulates, fails a step whose local action has no
+      `action.yml` (as GitHub does), and reports an action's steps after the step that used it
+      (`StepReport::action`; `tests/skip_actions_e2e.rs`). `workflow_too_large` and `workflow_size` say how many bytes
+      the skip machinery takes, measured from the text (`src/workflow_size/skip_bytes.rs`), and what to do: split by
+      groups of jobs that don't need each other, shrink a matrix, or `always_run: true` on jobs not worth skipping.
     - Jobs with a skip flow get cigen from `cigen_install`. By default (`release`) a step downloads the release that
       generated the workflow (its version is baked in) for the runner's OS and architecture, checks it against the
       release's `.sha256`, and puts it on `PATH`; a checksum mismatch fails the job. `cigen_install: { job: <id> }`

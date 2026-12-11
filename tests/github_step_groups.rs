@@ -54,7 +54,10 @@ fn a_parallel_group_passes_through_and_its_steps_skip_with_the_job() {
     assert_eq!(inner.len(), 2);
     for step in inner {
         let condition = step["if"].as_str().unwrap();
-        assert!(condition.contains("cache-hit != 'true'"), "{condition}");
+        assert!(
+            condition.contains("steps.cigen.outputs.run != 'false'"),
+            "{condition}"
+        );
     }
     assert!(group.get("if").is_none(), "{group:?}");
     // GitHub refuses `if:` on a wait step.
@@ -94,7 +97,10 @@ fn a_job_with_a_background_step_waits_for_it_before_recording_its_pass() {
         "Wait for background steps before recording the pass",
     );
     assert_eq!(step["wait-all"], Value::Null);
-    let (record, _) = named(&steps, "Record job completion");
+    // The step that records the pass: skip-end.
+    let record = (steps.iter())
+        .position(|step| step["uses"] == "./.github/cigen/skip-end")
+        .unwrap_or_else(|| panic!("no skip-end in {steps:?}"));
     assert!(wait < record, "{steps:?}");
 
     let planned = self::repo("    skip: planner\n", BACKGROUND);
@@ -157,7 +163,10 @@ fn a_background_step_from_an_expression_is_waited_for() {
         &steps,
         "Wait for background steps before recording the pass",
     );
-    let (record, _) = named(&steps, "Record job completion");
+    // The step that records the pass: skip-end.
+    let record = (steps.iter())
+        .position(|step| step["uses"] == "./.github/cigen/skip-end")
+        .unwrap_or_else(|| panic!("no skip-end in {steps:?}"));
     assert!(wait < record, "{steps:?}");
 }
 

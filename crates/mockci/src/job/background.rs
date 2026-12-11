@@ -91,6 +91,7 @@ pub(super) fn start(
         outcome: Outcome::Skipped,
         conclusion: Outcome::Skipped,
         log: String::new(),
+        action: None,
     });
     let report = state.reports.len() - 1;
     let snapshot = Snapshot::take(ctx, report)?;

@@ -17,58 +17,30 @@ jobs:
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         persist-credentials: false
-    - name: Install cigen 0.4.0
-      run: |
-        sh "$GITHUB_WORKSPACE/.github/cigen/install.sh" 0.4.0
-    - name: Compute source hash
-      id: compute_hash
-      run: |
-        set -eu
-        mkdir -p "${RUNNER_TEMP:-/tmp}/cigen"
-        cigen hash \
-          --job docs \
-          --base-dir . \
-          --modules-digest b2ee5229903f1717 \
-          --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json" \
-          --output job_hash \
-          --cache "${RUNNER_TEMP:-/tmp}/cigen/file-hashes.json"
-    - name: Restore skip cache
-      id: job_skip_cache
-      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+    - id: cigen
+      uses: ./.github/cigen/skip-start
       with:
-        path: ~/.cache/cigen/skip-cache/docs
-        key: job-skip-${{ runner.os }}-${{ runner.arch }}-docs-${{ steps.compute_hash.outputs.job_hash }}
-      if: ${{ env.ACT != 'true' }}
-    - name: Skip job (cached)
-      if: steps.job_skip_cache.outputs.cache-hit == 'true' && github.event_name != 'schedule'
-      run: echo 'Job cache hit; skipping remaining steps.' && exit 0
+        job: docs
+        digest: aa940805112256c4bb68c9ecf59c5445e6ce90fd183a1b3e9d5af7f4901bd1f4
+        hash-args: --job docs --base-dir . --modules-digest b2ee5229903f1717 --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json"
+        cigen-version: 0.4.0
     - name: Set up Node
       uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
       with:
         package-manager-cache: false
-      if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
+      if: steps.cigen.outputs.run != 'false'
     - name: Install dependencies
       run: cd docs && npm ci
-      if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
+      if: steps.cigen.outputs.run != 'false'
     - run: cd docs && npm run build
-      if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
-    - name: Record job completion
-      id: cigen_record
-      if: success() && (steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule') && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
-      run: |
-        if ! cigen check-toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json" --hash "${JOB_HASH:-}"; then
-          exit 0
-        fi
-        sh "$GITHUB_WORKSPACE/.github/cigen/record.sh" docs
-        echo 'recorded=true' >> "$GITHUB_OUTPUT"
-      env:
-        JOB_HASH: ${{ steps.compute_hash.outputs.job_hash }}
-    - name: Save skip cache
-      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      if: steps.cigen.outputs.run != 'false'
+    - if: success() && steps.cigen.outputs.run != 'false'
+      uses: ./.github/cigen/skip-end
       with:
-        path: ~/.cache/cigen/skip-cache/docs
-        key: job-skip-${{ runner.os }}-${{ runner.arch }}-docs-${{ steps.compute_hash.outputs.job_hash }}
-      if: env.ACT != 'true' && success() && steps.job_skip_cache.outputs.cache-hit != 'true' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && steps.cigen_record.outputs.recorded == 'true'
+        job: docs
+        hash: ${{ steps.cigen.outputs.job_hash }}
+        hit: ${{ steps.cigen.outputs.hit }}
+        checked: 'true'
   lint:
     runs-on: ubuntu-latest
     container:
@@ -78,42 +50,24 @@ jobs:
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         persist-credentials: false
-    - name: Install cigen 0.4.0
-      run: |
-        sh "$GITHUB_WORKSPACE/.github/cigen/install.sh" 0.4.0
-    - name: Compute source hash
-      id: compute_hash
-      run: |
-        set -eu
-        mkdir -p "${RUNNER_TEMP:-/tmp}/cigen"
-        cigen hash \
-          --job lint \
-          --base-dir . \
-          --modules-digest 30e10450129af7a1 \
-          --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json" \
-          --output job_hash \
-          --cache "${RUNNER_TEMP:-/tmp}/cigen/file-hashes.json"
-    - name: Restore skip cache
-      id: job_skip_cache
-      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+    - id: cigen
+      uses: ./.github/cigen/skip-start
       with:
-        path: ~/.cache/cigen/skip-cache/lint
-        key: job-skip-${{ runner.os }}-${{ runner.arch }}-lint-${{ steps.compute_hash.outputs.job_hash }}
-      if: ${{ env.ACT != 'true' }}
-    - name: Skip job (cached)
-      if: steps.job_skip_cache.outputs.cache-hit == 'true' && github.event_name != 'schedule'
-      run: echo 'Job cache hit; skipping remaining steps.' && exit 0
+        job: lint
+        digest: aa940805112256c4bb68c9ecf59c5445e6ce90fd183a1b3e9d5af7f4901bd1f4
+        hash-args: --job lint --base-dir . --modules-digest 30e10450129af7a1 --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json"
+        cigen-version: 0.4.0
     - name: Install pnpm
       uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
+      if: steps.cigen.outputs.run != 'false'
     - name: Set up Node
       uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
       with:
         check-latest: true
-        node-version: ${{ steps.compute_hash.outputs.node_release_cdb4ee2aea69 }}
-        node-version-file: ${{ steps.compute_hash.outputs.node_release_cdb4ee2aea69 == '' && '.nvmrc' || '' }}
+        node-version: ${{ fromJSON(steps.cigen.outputs.hash-outputs).node_release_cdb4ee2aea69 }}
+        node-version-file: ${{ fromJSON(steps.cigen.outputs.hash-outputs).node_release_cdb4ee2aea69 == '' && '.nvmrc' || '' }}
         package-manager-cache: false
-      if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
+      if: steps.cigen.outputs.run != 'false'
     - name: Find the pnpm cache
       run: |
         dir=$(pnpm store path --silent)
@@ -123,7 +77,7 @@ jobs:
         fi
         echo "dir=$dir" >> "$GITHUB_OUTPUT"
       id: node_cache_dir
-      if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
+      if: steps.cigen.outputs.run != 'false'
     - name: Restore the pnpm cache
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
@@ -131,32 +85,22 @@ jobs:
         path: ${{ steps.node_cache_dir.outputs.dir }}
         restore-keys: node-v1-${{ runner.os }}-${{ runner.arch }}-pnpm-
       id: node_cache
-      if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
+      if: steps.cigen.outputs.run != 'false'
     - name: Install dependencies
       run: pnpm install --frozen-lockfile
-      if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
+      if: steps.cigen.outputs.run != 'false'
     - name: Save the pnpm cache
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         key: node-v1-${{ runner.os }}-${{ runner.arch }}-pnpm-${{ hashFiles('pnpm-lock.yaml') }}
         path: ${{ steps.node_cache_dir.outputs.dir }}
-      if: ((github.event_name == 'schedule' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch)) && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && steps.node_cache.outputs.cache-hit != 'true') && (steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule')
+      if: ((github.event_name == 'schedule' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch)) && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && steps.node_cache.outputs.cache-hit != 'true') && (steps.cigen.outputs.run != 'false')
     - run: pnpm lint
-      if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
-    - name: Record job completion
-      id: cigen_record
-      if: success() && (steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule') && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
-      run: |
-        if ! cigen check-toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json" --hash "${JOB_HASH:-}"; then
-          exit 0
-        fi
-        sh "$GITHUB_WORKSPACE/.github/cigen/record.sh" lint
-        echo 'recorded=true' >> "$GITHUB_OUTPUT"
-      env:
-        JOB_HASH: ${{ steps.compute_hash.outputs.job_hash }}
-    - name: Save skip cache
-      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      if: steps.cigen.outputs.run != 'false'
+    - if: success() && steps.cigen.outputs.run != 'false'
+      uses: ./.github/cigen/skip-end
       with:
-        path: ~/.cache/cigen/skip-cache/lint
-        key: job-skip-${{ runner.os }}-${{ runner.arch }}-lint-${{ steps.compute_hash.outputs.job_hash }}
-      if: env.ACT != 'true' && success() && steps.job_skip_cache.outputs.cache-hit != 'true' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && steps.cigen_record.outputs.recorded == 'true'
+        job: lint
+        hash: ${{ steps.cigen.outputs.job_hash }}
+        hit: ${{ steps.cigen.outputs.hit }}
+        checked: 'true'

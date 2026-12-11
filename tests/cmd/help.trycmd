@@ -154,6 +154,8 @@ Options:
           Give the job's later steps each of its command inputs with `name:` as that environment variable, holding the output its hash covers less one trailing newline (empty when the command failed): `github` appends them to `$GITHUB_ENV`, `bash` exports them in `$BASH_ENV` (CircleCI) [possible values: github, bash]
       --toolchains <FILE>
           Write the checksum each of the job's own Rust channels resolved to here, as JSON, for `cigen check-toolchains` to compare with the toolchains the job installs
+      --skip-actions <DIGEST>
+          For a job that checks its own pass with cigen's skip actions: the digest of `.github/cigen/skip-start/action.yml` and `skip-end/action.yml` when the workflow was generated. The files are read from the current directory (the checkout's root); a missing or different file fails the hash, and their digest goes into the hash
   -h, --help
           Print help
 

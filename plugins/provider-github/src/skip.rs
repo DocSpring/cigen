@@ -26,53 +26,25 @@ pub(crate) struct SkipFlow {
     pub(crate) skip_step: Mapping,
     pub(crate) record_step: Mapping,
     pub(crate) save_step: Mapping,
+    /// When the job's own steps run: it didn't find its pass.
     pub(crate) condition: String,
+    /// When it skipped its steps, for its stand-in's steps (`when_skipped:`).
+    pub(crate) skipped: String,
+    /// The job's `skip-start` and `skip-end` steps, in place of the five above, when it uses
+    /// cigen's skip actions ([`SkipFlow::use_actions`]).
+    pub(crate) actions: Option<ActionSteps>,
+    /// The hash step's `cigen hash` arguments as shell words, and its variables, which a
+    /// `skip-start` step passes on.
+    hash_args: String,
+    hash_env: Mapping,
+    /// It checks its toolchains before recording.
+    checked: bool,
 }
 
-/// Every job a job needs ended `success`, as a condition: none failed, was cancelled, or was
-/// skipped (in a job there's no plan to skip one, so a skipped need didn't run because one
-/// before it failed, or its own `if` was false).
-const NEEDS_SUCCEEDED: &str = "!contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && !contains(needs.*.result, 'skipped')";
-
-impl SkipFlow {
-    /// For a job whose own `if` decides for itself (`always()`, `!cancelled()`, `failure()`):
-    /// it can succeed when a job it needs failed or was cancelled, and then passed on a broken
-    /// job's output, so it records its pass only when every job it needs succeeded. Otherwise
-    /// a `failure()` job would skip its steps the next time the same failure came.
-    pub(crate) fn record_only_when_needs_succeeded(&mut self) {
-        for step in [&mut self.record_step, &mut self.save_step] {
-            if let Some(Value::String(condition)) = step.get_mut("if") {
-                condition.push_str(&format!(" && {NEEDS_SUCCEEDED}"));
-            }
-        }
-    }
-
-    /// Records only when `condition` holds too.
-    pub(crate) fn record_only_when(&mut self, condition: &str) {
-        for step in [&mut self.record_step, &mut self.save_step] {
-            if let Some(Value::String(existing)) = step.get_mut("if") {
-                existing.push_str(&format!(" && {condition}"));
-            }
-        }
-    }
-
-    /// Looks up its pass only when `condition` holds too: when it doesn't, the restore step
-    /// doesn't run, nothing is a hit, and the job runs every step.
-    pub(crate) fn look_up_only_when(&mut self, condition: &str) {
-        self.restore_step.insert(
-            "if".into(),
-            Value::String(format!("${{{{ env.ACT != 'true' && {condition} }}}}")),
-        );
-    }
-
-    /// For such a job when another job whose `if` decides for itself is among the jobs it waits
-    /// for: that one can succeed after a failure behind it, which the job can't see (`needs`
-    /// names only its direct needs), so it never records.
-    pub(crate) fn never_record(&mut self) {
-        for step in [&mut self.record_step, &mut self.save_step] {
-            step.insert("if".into(), Value::String("false".into()));
-        }
-    }
+/// A job's two steps that run cigen's skip actions (`skip/actions.rs`).
+pub(crate) struct ActionSteps {
+    pub(crate) start: Mapping,
+    pub(crate) end: Mapping,
 }
 
 /// What a skip flow does beyond the defaults.
@@ -101,7 +73,7 @@ pub(crate) fn build_skip_flow(
         export_env,
     }: FlowFlags,
 ) -> SkipFlow {
-    let compute_step = HashStep {
+    let hash = HashStep {
         config_id,
         config_flag,
         modules_digest,
@@ -114,8 +86,9 @@ pub(crate) fn build_skip_flow(
         command_outputs: None,
         export_env,
         unit: false,
-    }
-    .render();
+    };
+    let compute_step = hash.render();
+    let (hash_args, hash_env) = hash.words();
 
     let mut cache_with = Mapping::new();
     cache_with.insert(
@@ -244,6 +217,11 @@ pub(crate) fn build_skip_flow(
         Value::String("echo 'Job cache hit; skipping remaining steps.' && exit 0".into()),
     );
 
+    let skipped = skip_step
+        .get("if")
+        .and_then(Value::as_str)
+        .expect("the skip step has a condition")
+        .to_string();
     SkipFlow {
         compute_step,
         restore_step,
@@ -251,8 +229,15 @@ pub(crate) fn build_skip_flow(
         record_step,
         save_step,
         condition,
+        skipped,
+        actions: None,
+        hash_args,
+        hash_env,
+        checked,
     }
 }
 
+pub(crate) mod actions;
+mod conditions;
 #[cfg(test)]
 mod tests;

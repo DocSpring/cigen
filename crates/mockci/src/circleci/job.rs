@@ -164,6 +164,7 @@ impl<'a> JobRun<'a> {
                 outcome: result.outcome,
                 conclusion: result.outcome,
                 log: result.log,
+                action: None,
             });
             if self.halt_marker().exists() {
                 break;

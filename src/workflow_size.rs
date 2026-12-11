@@ -11,6 +11,14 @@ use crate::config::{ConfigError, ErrorCode};
 use anyhow::Result;
 use std::path::{Path, PathBuf};
 
+mod skip_bytes;
+pub use skip_bytes::{SkipBytes, measure};
+
+/// What a project can do about a workflow that's too large.
+const WHAT_TO_DO: &str = "split its jobs into more than one workflow, by groups of jobs that don't need each other \
+     (`needs` can't name a job in another workflow); shrink a matrix (each entry is a job); or set \
+     `always_run: true` on jobs not worth skipping, which drops their skip steps";
+
 /// The largest workflow file GitHub runs, in bytes.
 pub const LIMIT: usize = 512_000;
 
@@ -34,6 +42,7 @@ pub fn check<'a>(
         }
         let size = content.len();
         let jobs = jobs(content);
+        let skip = skip_note(content);
         if size > LIMIT {
             let name = Path::new(path)
                 .file_stem()
@@ -41,21 +50,34 @@ pub fn check<'a>(
             return Err(ConfigError::new(
                 ErrorCode::WorkflowTooLarge,
                 format!(
-                    "workflow `{name}` would generate {path} at {size} bytes ({jobs}), over {LIMIT} bytes (500 KiB), the most GitHub runs in a workflow file: it would never run"
+                    "workflow `{name}` would generate {path} at {size} bytes ({jobs}), over {LIMIT} bytes (500 KiB), the most GitHub runs in a workflow file: it would never run{skip}"
                 ),
             )
             .in_file(&source(config, &name))
-            .suggest("split its jobs into more than one workflow")
+            .suggest(WHAT_TO_DO)
             .into());
         }
         if size >= WARN_AT {
             warnings.push(format!(
-                "{path} is {size} bytes ({jobs}), {}% of the {LIMIT} bytes GitHub allows a workflow file; split its jobs into more than one workflow before it stops running",
+                "{path} is {size} bytes ({jobs}), {}% of the {LIMIT} bytes GitHub allows a workflow file{skip}. Before it stops running, {WHAT_TO_DO}",
                 size * 100 / LIMIT
             ));
         }
     }
     Ok(warnings)
+}
+
+/// What the workflow's skip machinery takes of it, for the message: nothing when it has none.
+fn skip_note(content: &str) -> String {
+    let SkipBytes { jobs, bytes } = measure(content);
+    if jobs == 0 {
+        return String::new();
+    }
+    let noun = if jobs == 1 { "job" } else { "jobs" };
+    format!(
+        ". The skip machinery of its {jobs} skippable {noun} takes {bytes} bytes of it (about {} per job)",
+        bytes / jobs
+    )
 }
 
 fn is_workflow(path: &str) -> bool {
@@ -148,5 +170,32 @@ mod tests {
             "{}",
             warnings[0]
         );
+    }
+
+    #[test]
+    fn the_error_says_what_the_skip_machinery_takes_and_what_to_do() {
+        let step = "    - id: cigen\n      uses: ./.github/cigen/skip-start\n";
+        let head = format!(
+            "on: push\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n{step}    - run: echo\n"
+        );
+        let over = format!("{head}{}", "#".repeat(LIMIT + 1 - head.len()));
+        let error = format!(
+            "{:#}",
+            check(
+                [(".github/workflows/ci.yml", over.as_str())],
+                Path::new(CONFIG)
+            )
+            .unwrap_err()
+        );
+        assert!(
+            error.contains(&format!(
+                "The skip machinery of its 1 skippable job takes {} bytes of it (about {} per job)",
+                step.len(),
+                step.len()
+            )),
+            "{error}"
+        );
+        assert!(error.contains("`always_run: true`"), "{error}");
+        assert!(error.contains("shrink a matrix"), "{error}");
     }
 }

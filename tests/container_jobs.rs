@@ -44,8 +44,10 @@ fn run_step_shells(repo: &FixtureRepo) -> Vec<Option<String>> {
 
 #[test]
 fn a_container_jobs_generated_steps_say_no_shell() {
+    // The skip steps run inside cigen's skip actions (`shell: sh`, which a container runs as
+    // its own `sh`); the job's own run steps say nothing.
     let container = run_step_shells(&fixture("rust:1.90-alpine"));
-    assert!(container.len() >= 5, "{container:?}");
+    assert!(container.len() >= 2, "{container:?}");
     assert!(container.iter().all(Option::is_none), "{container:?}");
 
     let runner = run_step_shells(&fixture("ubuntu-latest"));
@@ -93,23 +95,26 @@ fn a_container_jobs_hash_step_is_posix_sh() {
     let workflow: serde_yaml::Value =
         serde_yaml::from_str(&std::fs::read_to_string(repo.path().join(WORKFLOW)).unwrap())
             .unwrap();
-    let step = workflow["jobs"]["test"]["steps"]
+    // The job runs it inside cigen's skip-start action, with the job's arguments as an input.
+    let start = workflow["jobs"]["test"]["steps"]
         .as_sequence()
         .unwrap()
         .iter()
-        .find(|step| step["id"].as_str() == Some("compute_hash"))
+        .find(|step| step["id"].as_str() == Some("cigen"))
         .unwrap_or_else(|| panic!("{workflow:?}"));
-    assert!(step.get("shell").is_none(), "{step:?}");
     assert_eq!(
-        step["run"].as_str().unwrap(),
-        concat!(
-            "set -eu\n",
-            "mkdir -p \"${RUNNER_TEMP:-/tmp}/cigen\"\n",
-            "cigen hash \\\n",
-            "  --job test \\\n",
-            "  --base-dir . \\\n",
-            "  --output job_hash \\\n",
-            "  --cache \"${RUNNER_TEMP:-/tmp}/cigen/file-hashes.json\"\n",
-        )
+        start["with"]["hash-args"].as_str(),
+        Some("--job test --base-dir .")
+    );
+    let step = support::skip_actions::hash_step(repo.path(), &workflow, "test");
+    let script = step["run"].as_str().unwrap();
+    assert!(script.starts_with("set -eu\n"), "{script}");
+    assert!(!script.contains("pipefail"), "{script}");
+    let action =
+        std::fs::read_to_string(repo.path().join(".github/cigen/skip-start/action.yml")).unwrap();
+    assert!(
+        action
+            .contains("    - name: Compute source hash\n      id: compute_hash\n      shell: sh\n"),
+        "{action}"
     );
 }
