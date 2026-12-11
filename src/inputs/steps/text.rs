@@ -222,6 +222,7 @@ impl Walk<'_> {
         let Some(root) = self.root else {
             if script {
                 self.docker_builds(&tokens, &dirs);
+                self.docker_mounts(&tokens, &dirs);
             }
             return;
         };
@@ -251,6 +252,7 @@ impl Walk<'_> {
         }
         if script {
             self.docker_builds(&tokens, &dirs);
+            self.docker_mounts(&tokens, &dirs);
         }
         // A glob `compgen -G` matches: whether a tracked file matches it decides the step.
         for glob in listed.borrow().iter() {
@@ -292,9 +294,9 @@ impl Walk<'_> {
                 }
                 // An ignored file isn't one: CI's checkout never has it. One cigen can't read
                 // (a sparse checkout left it out) makes the job run.
+                self.notes_env_file(script, root, &relative, &dirs);
                 match crate::tree::is_file(root, Path::new(&relative)) {
                     Ok(true) => {
-                        self.notes_env_file(script, root, &relative);
                         self.files.insert(relative);
                     }
                     Ok(false) => {}

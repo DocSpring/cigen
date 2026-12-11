@@ -10,11 +10,15 @@
 
 use super::code::ErrorCode;
 use super::error::ConfigError;
-use crate::schema::{CigenConfig, PlannerConfig, SkipMode};
+use crate::schema::{CigenConfig, PlannerCheckout, PlannerConfig, SkipMode};
 
 pub fn check(config: &CigenConfig) -> Vec<ConfigError> {
     let mut errors = Vec::new();
     let github = config.providers.iter().any(|provider| provider == "github");
+    let circleci = config
+        .providers
+        .iter()
+        .any(|provider| provider == "circleci");
     if config.act.is_some() && !github {
         errors.push(
             ConfigError::new(
@@ -46,14 +50,32 @@ pub fn check(config: &CigenConfig) -> Vec<ConfigError> {
                         || (planner.checkout.is_some() && own.checkout.is_none())
                 })
         });
-        if !planned || !github {
+        // On CircleCI the setup job plans every workflow, and takes only `checkout` from the
+        // top-level `planner:`: its image is `circleci: { setup_options }`'s.
+        let circleci_sparse = circleci && planner.checkout == Some(PlannerCheckout::Sparse);
+        if !(planned && github) && !circleci_sparse {
             errors.push(
                 ConfigError::new(ErrorCode::UnusedPlanner, "no workflow uses the top-level `planner:`")
                     .at(&["planner"])
-                    .suggest("Only GitHub Actions workflows with `skip: planner` use it, for each key their own `planner:` leaves out: set `skip: planner` on a workflow, or remove the top-level `planner:` (or the keys every workflow sets itself)."),
+                    .suggest("GitHub Actions workflows with `skip: planner` use it, for each key their own `planner:` leaves out, and on CircleCI the setup job uses its `checkout: sparse`: set `skip: planner` on a workflow, set `checkout: sparse`, or remove the top-level `planner:` (or the keys every workflow sets itself)."),
+            );
+        }
+        if circleci && !github && planner.runs_on.is_some() {
+            errors.push(
+                ConfigError::new(
+                    ErrorCode::UnusedPlanner,
+                    "`planner: { runs_on }` names a GitHub Actions runner, and this config generates only CircleCI",
+                )
+                .at(&["planner", "runs_on"])
+                .suggest("Set the setup job's image with `circleci: { setup_options: { image, resource_class } }`, and remove `runs_on`."),
             );
         }
     }
+    let top_checkout = config
+        .planner
+        .as_ref()
+        .and_then(|planner| planner.checkout)
+        .unwrap_or_default();
     for (name, workflow) in &config.workflows {
         let Some(planner) = &workflow.planner else {
             continue;
@@ -62,7 +84,28 @@ pub fn check(config: &CigenConfig) -> Vec<ConfigError> {
             planner,
             &["workflows", name, "planner", "runs_on"],
         ));
-        if workflow.skip_mode() != SkipMode::Planner {
+        if circleci && !github {
+            errors.push(
+                ConfigError::new(
+                    ErrorCode::UnusedPlanner,
+                    format!("workflow `{name}` sets `planner:`, but on CircleCI one setup job plans every workflow"),
+                )
+                .at(&["workflows", name, "planner"])
+                .suggest("Move `checkout: sparse` to a top-level `planner:`, and remove the workflow's `planner:`."),
+            );
+        } else if circleci && planner.checkout.is_some_and(|own| own != top_checkout) {
+            // One setup job plans every workflow on CircleCI, from the top-level `planner:`'s
+            // checkout; a workflow's own would apply on GitHub only, and read as if it applied
+            // to both.
+            errors.push(
+                ConfigError::new(
+                    ErrorCode::UnusedPlanner,
+                    format!("workflow `{name}` sets its planner's `checkout:`, but CircleCI's setup job plans every workflow from the top-level `planner:`'s"),
+                )
+                .at(&["workflows", name, "planner", "checkout"])
+                .suggest("Set `checkout:` in the top-level `planner:` only, so both providers check out the same way."),
+            );
+        } else if workflow.skip_mode() != SkipMode::Planner {
             errors.push(
                 ConfigError::new(
                     ErrorCode::UnusedPlanner,

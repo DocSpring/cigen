@@ -68,12 +68,42 @@ pub(crate) fn planned_job(
             stand_in.insert((*key).into(), value.clone());
         }
     }
+    let plan = format!("needs.{PLAN_JOB}.outputs");
+    add_env(
+        &mut stand_in,
+        &format!("{plan}.hash_{}", job.id),
+        &format!("{plan}.passed_sha_{}", job.id),
+    );
     let steps = steps(job, context, true)?;
     stand_in.insert(
         "steps".into(),
         Value::Sequence(steps.into_iter().map(Value::Mapping).collect()),
     );
     Ok(stand_in)
+}
+
+/// The variable that holds the skipped job's hash, for its stand-in (#642).
+pub(crate) const HASH_VAR: &str = "CIGEN_SKIPPED_HASH";
+
+/// The variable that holds the commit whose run passed at that hash, which the skip reuses, or
+/// nothing when that isn't known (#642).
+pub(crate) const PASSED_SHA_VAR: &str = "CIGEN_SKIPPED_PASSED_SHA";
+
+/// Sets [`HASH_VAR`] and [`PASSED_SHA_VAR`] in `target`'s `env` (a job's or a step's) from the
+/// GitHub expressions `hash` and `passed_sha`, beside any `env` it has. An `env` that is one
+/// expression (`${{ fromJSON(...) }}`) can't take more, so it's left as it is, without them.
+pub(crate) fn add_env(target: &mut Mapping, hash: &str, passed_sha: &str) {
+    if !target.contains_key("env") {
+        target.insert("env".into(), Value::Mapping(Mapping::new()));
+    }
+    let Some(Value::Mapping(env)) = target.get_mut("env") else {
+        return;
+    };
+    env.insert(HASH_VAR.into(), Value::String(format!("${{{{ {hash} }}}}")));
+    env.insert(
+        PASSED_SHA_VAR.into(),
+        Value::String(format!("${{{{ {passed_sha} }}}}")),
+    );
 }
 
 /// The error for a job with `when_skipped:` that this workflow never skips.

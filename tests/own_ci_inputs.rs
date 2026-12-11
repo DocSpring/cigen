@@ -202,3 +202,36 @@ fn each_test_shard_has_its_own_hash() {
         .collect();
     assert_eq!(hashes.len(), SHARDS.len(), "{hashes:?}");
 }
+
+/// Every job of cigen's own CI can skip but the changelog check, which always runs on purpose:
+/// CHANGELOG.md's prose names `$GITHUB_PATH`, and a documentation file a script reaches is read
+/// whole (#556). A job that stopped skipping (lint did, when the check was one of its steps)
+/// shows up as a `never skips` warning.
+#[test]
+fn every_job_skips_but_the_changelog_check() {
+    let copy = checkout();
+    let root = copy.path();
+    let output = support::cigen()
+        .args(["validate"])
+        .current_dir(root)
+        .output()
+        .expect("run cigen validate");
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(output.status.success(), "{text}");
+    assert!(!text.contains("never skips"), "{text}");
+    let jobs = root.join(".cigen/workflows/ci/jobs");
+    let always: Vec<String> = (std::fs::read_dir(&jobs).unwrap())
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| {
+            std::fs::read_to_string(path)
+                .unwrap()
+                .contains("\nalways_run: true")
+        })
+        .map(|path| path.file_stem().unwrap().to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(always, ["changelog"]);
+}

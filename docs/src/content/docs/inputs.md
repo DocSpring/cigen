@@ -361,6 +361,28 @@ On top of the job's `inputs`, a job's hash covers:
   hashed by the name its `FROM` gives: pin a digest. Remote content a Dockerfile fetches (`ADD` with a URL or a Git address)
   isn't hashed either. A build cigen doesn't see isn't followed: one in a local action (beyond the action's directory),
   in a script a step runs (beyond the script itself), inside `sh -c '…'` or `bash -c "…"`, and `buildah bud`.
+- **Containers given part of the project** (unreleased, on main). A container started with a bind mount of a project
+  folder runs whatever it finds there (`docker run -v "$GITHUB_WORKSPACE:/w" img /w/ci/test.sh`), so every file under
+  the mounted folder or file is in the hash, as a build context's are. cigen reads `docker run` and `docker create`
+  (`container run|create`, or `podman`) wherever `docker` stands in a script's command, inside a command substitution
+  too (`CID=$(docker run -d …)`), with `-v` and `--volume` up to the image (a `-v` after it is the container's own
+  command's), from each directory the step may be in: `$GITHUB_WORKSPACE` and `${{ github.workspace }}` are the whole
+  project, `.` and a relative path start from the step's folder, and on CircleCI `~/project` (the working directory,
+  however it's spelled) is the whole project. Named and anonymous volumes, tmpfs, the runner's temporary folders and
+  the system's (`/tmp`, `$RUNNER_TEMP`, `/var/run/docker.sock`) hold nothing of the commit's, unless a CircleCI job's
+  `working_directory` is under one (`/tmp/project`). The job always runs when cigen can't place a mount's source (a
+  variable, `--volumes-from`, a path that climbs out of the project, a `..` in a path from outside it such as
+  `/tmp/../home`, a committed symbolic link out of the project), when the source may hold the checkout (`/`, a home
+  folder such as `$HOME` or `~`, where a hosted runner's checkout is `$HOME/work`, a runner's `work` or `_work`
+  folder, a Windows drive such as `D:\a` or Git Bash's `/d/a`; on CircleCI the folders holding the working directory
+  and any other home or absolute folder), and for
+  spellings the strict reader refuses before the mount is read: `$PWD`, `$(pwd)`, `--mount` and `-w`.
+
+  Other routes into a container aren't read yet, so a job can skip when a file they hand the container changes:
+  `docker compose` (its compose file names the mounts), a job's `container:` `volumes` and `options: -v`, a service's
+  `volumes`, a `docker://` action's `args` naming `/github/workspace`, `docker cp`, `nerdctl`, and a `docker run`
+  inside `sh -c`. Declare the files they use in `inputs`.
+
 - **Actions from the repository.** A local action, `uses: ./path` (from the workspace) or `uses: $/path` (the workflow's
   own repository at the running commit), both resolved from the repository's root, brings every file in its directory,
   symbolic links included (hashed by where they point and what they reach, a file or a whole directory), and what its
@@ -558,24 +580,65 @@ file an inline `python -c` or `awk` program opens), list it.
   to allow them on its own (its own environment) isn't seen. cigen doesn't read a script a step runs, so it searches the
   text of each file a step names for `GITHUB_PATH`, `GITHUB_ENV` and `BASH_ENV`: one that holds any of them (a script
   that writes one, `sh tools/setup_path.sh`), or that isn't text, makes the job always run if a later step runs a
-  command. Write such lines in the step instead. The search misses a name the script builds
-  (`"GITHUB_""PATH"`), a script that the named one runs, a task runner's file the step doesn't name (`package.json` for
-  `npm run`, a `Makefile`, a `Rakefile`), and a local action's steps (#529). A variable that makes a
-  program run another one or load files (`RUSTC_WRAPPER`, `RUSTC`, `CC`, `CC_<target>`, `TARGET_CC`,
-  `CARGO_TARGET_<triple>_RUNNER` or `_LINKER`, `RUSTUP_TOOLCHAIN`, `GOCACHEPROG`, `GIT_SSH`; directories and files such
-  as `CARGO_HOME`, `RUSTUP_HOME`, `GOROOT`, `GOENV`, `GOWORK` (but a value the `go` module resolved in an
-  `env:`), `MAKEFILES`, `LD_PRELOAD`, `PYTHONPATH` and apt's `APT_CONFIG`; flags such as `RUSTFLAGS`, `CFLAGS`,
-  `GOFLAGS=-toolexec=…`, `NODE_OPTIONS` and `MAKEFLAGS`;
-  and `GIT_CONFIG_*`) may name only a
-  program by name or a path outside the checkout, wherever it's set (in the step, in `$GITHUB_ENV`, in `env:`):
-  `RUSTC_WRAPPER=sccache` is read, `RUSTC_WRAPPER=$W/check.sh`, `CARGO_HOME=ch` and `RUSTFLAGS=@args` aren't. Any other
-  variable a program can read (in `env:`, `$GITHUB_ENV`, `export`, `env`, or set for one command) may not name a
-  script, module or library that may be in the checkout (`SCRIPT=tools/check.sh`, `X=$W/x.js`); a directory there
-  (`BUNDLE_PATH=$PWD/vendor/bundle`) is fine. A step that sets `$GITHUB_WORKSPACE`, `$RUNNER_TEMP` or GitHub's output
-  files is refused. Writes are an allow-list too: a write may be to `$GITHUB_OUTPUT` and its kin (quoted or not), a
-  device (`/dev/null`, `/dev/stdout`, `/dev/stderr`, `/dev/tty`, `/dev/fd/N`), or a log or report in the project
-  (`.log`, `.out`, `.txt`, `.csv`, `.tsv`, `.html`, `.md`,
-  `.sarif`, `.lcov`), outside `.git`, `.cargo`, `.bundle`, `.config` and `.husky` (any write into those, such as
+  command. Write such lines in the step instead. The search follows every name a file holds, however deep, including a
+  script by its own directory in these spellings only: `$(dirname "$0")`, `$(dirname $0)`,
+  `$(dirname "${BASH_SOURCE[0]}")`, `$(dirname "$BASH_SOURCE")`, `${BASH_SOURCE%/*}`, `${0%/*}`,
+  `$(cd "$(dirname "$0")" && pwd)` (or with `${BASH_SOURCE[0]}`), a variable set to one of them, and an action's
+  `$GITHUB_ACTION_PATH` or `${{ github.action_path }}`; others (`dirname --`, `readlink -f`) are missed. A nested script
+  that runs one by a directory cigen can't see (`. "$D/b.sh"`) makes the job always run. It reads the files of a task
+  runner the step or a nested script runs, where it runs and in each directory the text names (`cd sub; make`,
+  `npm --prefix sub run`, `npm -w packages/a`): `make` a `Makefile`, `rake`, `bin/rake` and `bin/rails` a `Rakefile`,
+  `rakelib/*.rake` and `lib/tasks/**/*.rake`, `just`, `task`, and `npm`, `pnpm`, `yarn` or `bun` a `package.json`. A
+  local action's steps are read in order, nested local actions included: one that writes such a line, or prints
+  `::add-path::`, changes the job's later steps, and a step of the action after it makes the job always run (unreleased,
+  on main). A nested script's names and task runners are looked up where the step runs it too
+  (`cd sub && sh ../tools/a.sh`, where `a.sh` runs `make` or `./b.sh`, reads `sub/Makefile` and `sub/b.sh`), and so are
+  those of every file reached after a file the search reads moves (`cd sub; sh ../tools/b.sh` in a script, a `Makefile`
+  recipe or a `package.json` script, or `make -C sub`), all the way down, as does an option that names where a program
+  runs (`-C`, `--directory`, `--prefix`, `--cwd`, `--dir`, `--chdir`, `--cd`, sudo's `-D`: `uv --directory sub run`,
+  `env --chdir=sub`). A move to a directory with a variable or a command substitution in it (`cd "$D"`,
+  `make -C $(SUBDIR)`) counts as a write, since its value may come from the job's environment, a sourced file or make's
+  command line, as does a home directory's `~`; only `$PWD` and make's `$(CURDIR)`, and npm's `$INIT_CWD` in a
+  `package.json` script, are followed, as where the command runs, unless the file assigns one of them. A computed option
+  value counts as a write for any program, but for a global install's `--prefix` (npm's `install`, `ci` and the like
+  with `-g` or `--global`, after the program and wrappers such as `sudo`, `env` and `timeout`; `yarn global add`) and an
+  archive extractor's destination (`tar`, `gtar` or `bsdtar` `-C "$T"` or `--directory`, named bare or by a system path
+  such as `/usr/bin/tar`, when the file defines no function or alias, runs no `eval`, `source`, `.`, `hash -p` or
+  `enable`, and changes `PATH` (any bare `PATH` word: an assignment, `read PATH`, `printf -v PATH`) neither before the
+  command nor in a loop), and `cmake -E chdir <dir>` is a move. A trailing backquote closes a substitution only when one
+  (not escaped, not in single quotes) opened before the value's word (`` `make -C sub` ``); one that opens inside it
+  (`` cd sub` echo /inner` ``) makes the value computed. A literal absolute move (`cd /home/runner/work/r/r/sub`) isn't
+  followed. In a binary file (not UTF-8 and holding a NUL), a computed target in a command holding control bytes before
+  its comment is dropped, being more often bytes that look like one, while one on a clean line (a self-extracting
+  installer's shell header) counts, and literal moves count. A documentation file a script reaches (a `CHANGELOG.md` it
+  reads) is read whole, prose included, like any other file: prose that names `$GITHUB_PATH` makes the job always run.
+  To keep such a job skipping, vouch for the step ([Vouching for a step](#vouching-for-a-step)). A file inside a
+  submodule, named directly or through a tracked link to one, counts as one that writes: cigen doesn't read inside one.
+  Every file is read as UTF-8 (or byte for byte as Latin-1) and, when it holds a NUL, also as UTF-16 of either byte
+  order at either alignment, so a script with a NUL, a compiled helper or a `.pyc` is searched and its names followed in
+  each reading; a word is followed only when it names a file in the project. A compressed file (a `.jar`, `.zip` or
+  `.gz`) and UTF-32 text aren't searched (unreleased, on main). It
+  misses a name the script builds (`"GITHUB_""PATH"`), a file named only by a variable or a glob
+  (`for f in setup.d/*.sh`), a module an interpreter imports by name (python's `import helper`, `require('./helper')`,
+  `require_relative 'helper'`), a move an interpreter makes itself (python's `os.chdir`, node's `process.chdir`), a name
+  in another letter case (Windows reads `github_path`), runners it doesn't read (mise, tox, nox, `deno task`, composer,
+  `cargo make`, invoke, poe, `uv run`, gradlew, turbo, nx, lerna, ninja, meson, `cmake --build`, `cmake -S` and
+  `cmake -C`'s initial-cache script), and a runner's own ways to more files: make's `$(MAKE) -C sub` and an `include` by
+  a glob, a `Rakefile`'s own `Dir[...]`, just's `mod`, and a run across workspaces (`pnpm -r run`,
+  `npm run --workspaces`, `yarn workspaces foreach`). A variable that makes a program run another one or load files
+  (`RUSTC_WRAPPER`, `RUSTC`, `CC`, `CC_<target>`, `TARGET_CC`, `CARGO_TARGET_<triple>_RUNNER` or `_LINKER`,
+  `RUSTUP_TOOLCHAIN`, `GOCACHEPROG`, `GIT_SSH`; directories and files such as `CARGO_HOME`, `RUSTUP_HOME`, `GOROOT`,
+  `GOENV`, `GOWORK` (but a value the `go` module resolved in an `env:`), `MAKEFILES`, `LD_PRELOAD`, `PYTHONPATH` and
+  apt's `APT_CONFIG`; flags such as `RUSTFLAGS`, `CFLAGS`, `GOFLAGS=-toolexec=…`, `NODE_OPTIONS` and `MAKEFLAGS`; and
+  `GIT_CONFIG_*`) may name only a program by name or a path outside the checkout, wherever it's set (in the step, in
+  `$GITHUB_ENV`, in `env:`): `RUSTC_WRAPPER=sccache` is read, `RUSTC_WRAPPER=$W/check.sh`, `CARGO_HOME=ch` and
+  `RUSTFLAGS=@args` aren't. Any other variable a program can read (in `env:`, `$GITHUB_ENV`, `export`, `env`, or set for
+  one command) may not name a script, module or library that may be in the checkout (`SCRIPT=tools/check.sh`,
+  `X=$W/x.js`); a directory there (`BUNDLE_PATH=$PWD/vendor/bundle`) is fine. A step that sets `$GITHUB_WORKSPACE`,
+  `$RUNNER_TEMP` or GitHub's output files is refused. Writes are an allow-list too: a write may be to `$GITHUB_OUTPUT`
+  and its kin (quoted or not), a device (`/dev/null`, `/dev/stdout`, `/dev/stderr`, `/dev/tty`, `/dev/fd/N`), or a log
+  or report in the project (`.log`, `.out`, `.txt`, `.csv`, `.tsv`, `.html`, `.md`, `.sarif`, `.lcov`), outside `.git`,
+  `.cargo`, `.bundle`, `.config` and `.husky` (any write into those, such as
   `echo x > .git/hooks/pre-commit`, makes the job always run), and not `CMakeLists.txt` or a pip
   requirements file. After any other write (a script, a `Makefile`, any config file, a file in `$RUNNER_TEMP`, `/tmp`
   or the home directory, a target cigen can't see), only a command that runs nothing or a filter may follow, and no
