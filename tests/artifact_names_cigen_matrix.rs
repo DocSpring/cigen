@@ -13,8 +13,8 @@ use support::fixture_repo::FixtureRepo;
 const SHA_PINNED: &str = "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9";
 const REPLACEABLE: &str = "actions/upload-artifact@v3";
 
-/// A `logs` job with a cigen matrix that uploads `name` with `uses`, then `validate`'s warning
-/// that the `test` job never skips: it needs `build`, which uploads `assets` by a pinned commit, downloads it into the
+/// A `logs` job with a cigen matrix that uploads `name` with `uses`, then `validate`'s refusal
+/// of the `test` job's extraction: it needs `build`, which uploads `assets` by a pinned commit, downloads it into the
 /// root, extracts it and runs a script.
 fn warning(uses: &str, name: &str) -> Option<String> {
     let repo = FixtureRepo::new();
@@ -42,18 +42,21 @@ fn warning(uses: &str, name: &str) -> Option<String> {
     never_skips(&repo)
 }
 
-/// `validate`'s warning that `test` never skips. The refusal is found when the job is hashed,
-/// so `validate` reports it, not `generate`.
+/// What `validate` says refuses `test`'s extraction: an error under the default `strict_inputs`.
+/// The refusal is found when the job is hashed, so `validate` reports it, not `generate`. None
+/// when `validate` passes.
 fn never_skips(repo: &FixtureRepo) -> Option<String> {
     let output = (support::cigen().current_dir(repo.path()))
         .arg("validate")
         .output()
         .unwrap();
-    assert!(output.status.success(), "{output:?}");
-    String::from_utf8_lossy(&output.stderr)
+    let stderr = String::from_utf8_lossy(&output.stderr).to_string();
+    let refusal = stderr
         .lines()
-        .find(|line| line.contains("job `test` never skips"))
-        .map(str::to_string)
+        .find(|line| line.contains("job `test`") && line.contains("can't name"))
+        .map(str::to_string);
+    assert_eq!(output.status.success(), refusal.is_none(), "{output:?}");
+    refusal
 }
 
 #[test]
@@ -88,11 +91,8 @@ fn an_upload_that_may_replace_the_artifact_still_runs_the_job() {
 #[test]
 fn an_upload_named_by_a_command_parameter_still_runs_the_job() {
     for matrix in ["        matrix:\n          os: [linux, mac]\n", ""] {
-        let repo = FixtureRepo::new();
-        repo.write(
-            ".cigen/config.yml",
-            &format!(
-                "provider: github\ncommands:\n  upload_named:\n    parameters:\n      name:\n        type: string\n    \
+        let config = format!(
+            "provider: github\ncommands:\n  upload_named:\n    parameters:\n      name:\n        type: string\n    \
                  steps:\n      - uses: {REPLACEABLE}\n        with:\n          name: << parameters.name >>\n          \
                  path: log/\nworkflows:\n  ci:\n    jobs:\n      build:\n        image: rust:latest\n        \
                  inputs: ['build/**']\n        steps:\n          - run: sh build/make.sh\n          \
@@ -103,12 +103,13 @@ fn an_upload_named_by_a_command_parameter_still_runs_the_job() {
                  inputs: ['src/**']\n        needs: [build]\n        steps:\n          \
                  - uses: actions/download-artifact@v4\n            with:\n              name: assets\n              \
                  path: ./\n          - run: tar xzf artifacts.tar.gz\n          - run: sh tools/check.sh\n"
-            ),
-        )
-        .write("tools/check.sh", "echo checking\n")
-        .write("build/make.sh", "echo building\n")
-        .write("other/make.sh", "echo other\n")
-        .write("src/lib.rs", "pub fn one() {}\n");
+        );
+        let repo = FixtureRepo::new();
+        repo.write(".cigen/config.yml", &config)
+            .write("tools/check.sh", "echo checking\n")
+            .write("build/make.sh", "echo building\n")
+            .write("other/make.sh", "echo other\n")
+            .write("src/lib.rs", "pub fn one() {}\n");
         repo.commit("project");
         let warning = never_skips(&repo);
         assert!(

@@ -42,6 +42,31 @@ impl FixtureRepo {
         self
     }
 
+    /// Runs `cigen generate`, which may fail only for a step cigen refuses (`strict_inputs`):
+    /// then it writes no workflow, and the job can't skip.
+    pub fn generate_unless_refused(&self) -> &Self {
+        if let Err(error) = self.try_generate() {
+            assert!(super::says_refused(&error), "{error}");
+        }
+        self
+    }
+
+    /// Generates as if the config set `strict_inputs: false`, for a test of the text it writes
+    /// for a step cigen refuses, then puts the config back.
+    pub fn generate_set_aside(&self) -> &Self {
+        let path = [".cigen/config.yml", "cigen.yml"]
+            .into_iter()
+            .map(|path| self.path().join(path))
+            .find(|path| path.is_file())
+            .expect("a config file");
+        let text = std::fs::read_to_string(&path).expect("read the config");
+        std::fs::write(&path, format!("strict_inputs: false\n{text}")).expect("write the config");
+        let generated = self.try_generate();
+        std::fs::write(&path, text).expect("put the config back");
+        generated.expect("generate with the step set aside");
+        self
+    }
+
     /// Runs `cigen generate` like [`Self::generate`], returning its error output when it fails.
     pub fn try_generate(&self) -> Result<(), String> {
         let output = super::cigen()

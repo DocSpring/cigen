@@ -16,6 +16,8 @@ use support::skip::{TEST_STEP, WORKFLOW, push, simulator};
 use support::working_directory::{always_runs_warning, fixture};
 
 const UNNAMED: &str = "an earlier step wrote a file cigen can't name";
+/// A copy to a named file is carried, so the step that runs it is refused for that.
+const RUNS_WRITTEN: &str = "a file the step wrote, run or read by a command that may run it";
 
 /// The job's warning, for a step running `first` and then one running `second`.
 fn two_steps(first: &str, second: &str) -> Option<String> {
@@ -42,7 +44,10 @@ fn a_copy_from_a_bucket_into_the_project_is_a_write_for_later_steps() {
     ] {
         let said =
             two_steps(first, "sh tools/check.sh").unwrap_or_else(|| panic!("{first}: no warning"));
-        assert!(said.contains(UNNAMED), "{first}: {said}");
+        assert!(
+            said.contains(UNNAMED) || said.contains(RUNS_WRITTEN),
+            "{first}: {said}"
+        );
     }
     for upload in [
         "aws s3 sync tools/ s3://bucket/",
@@ -79,7 +84,7 @@ fn repo_with(setup: &str, test: &str) -> FixtureRepo {
     )
     .write("ci/gen.sh", "echo committed\n")
     .write("src/lib.rs", "pub fn one() {}\n")
-    .generate();
+    .generate_set_aside();
     repo
 }
 

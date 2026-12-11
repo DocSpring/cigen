@@ -27,12 +27,12 @@ fn repo(calls: &str, command: &str) -> FixtureRepo {
     .write("tools/check.sh", "echo checking\n")
     .write("tools/other.sh", "echo other\n")
     .write("src/lib.rs", "pub fn one() {}\n")
-    .generate();
+    .generate_unless_refused();
     repo
 }
 
-/// Either cigen always runs the job (it generates no skip step), or the job runs on its first
-/// push, skips on the same commit, and runs again after `tools/check.sh` changes.
+/// Either cigen refuses the step or always runs the job, or the job runs on its first push,
+/// skips on the same commit, and runs again after `tools/check.sh` changes.
 fn editing_the_hidden_script_reruns(repo: &FixtureRepo) {
     if let Some(warning) = always_runs_warning(repo) {
         eprintln!("always runs: {warning}");
@@ -50,8 +50,9 @@ fn editing_the_hidden_script_reruns(repo: &FixtureRepo) {
     );
 }
 
-/// The generated text of the step `Run tests`.
+/// The generated text of the step `Run tests`, with any refused step set aside.
 fn generated(repo: &FixtureRepo) -> String {
+    repo.generate_set_aside();
     let workflow = std::fs::read_to_string(repo.path().join(".github/workflows/ci.yml")).unwrap();
     workflow
         .lines()
@@ -173,7 +174,7 @@ fn a_forwarded_parameter_always_runs() {
     )
     .write("tools/check.sh", "echo checking\n")
     .write("src/lib.rs", "pub fn one() {}\n")
-    .generate();
+    .generate_unless_refused();
     assert!(
         generated(&repo).contains("sh tools/check.sh"),
         "{}",
@@ -204,7 +205,7 @@ fn circleci_reads_its_own_escape() {
         )
         .write("tools/check.sh", "echo checking\n")
         .write("src/lib.rs", "pub fn one() {}\n")
-        .generate();
+        .generate_unless_refused();
         always_runs_warning(&repo)
     };
     let escaped = circleci("\"cat \\\\<< parameters.extra >>\"").expect("a here-doc always runs");
@@ -230,7 +231,7 @@ fn circleci_text_holding_a_tag_after_the_fill_always_runs() {
     )
     .write("tools/check.sh", "echo checking\n")
     .write("src/lib.rs", "pub fn one() {}\n")
-    .generate();
+    .generate_unless_refused();
     let warning = always_runs_warning(&repo).expect("the job always runs");
     assert!(warning.contains("parameters.extra"), "{warning}");
 }

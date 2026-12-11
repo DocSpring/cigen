@@ -44,12 +44,17 @@ fn run(repo: &FixtureRepo, args: &[&str]) -> String {
         .args(args)
         .output()
         .unwrap();
-    assert!(output.status.success(), "{args:?}: {output:?}");
-    format!(
+    let said = format!(
         "{}{}",
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
-    )
+    );
+    // A step cigen refuses fails under `strict_inputs`: the job can't skip.
+    assert!(
+        output.status.success() || said.contains(support::REFUSED),
+        "{args:?}: {output:?}"
+    );
+    said
 }
 
 fn hash(repo: &FixtureRepo) -> String {
@@ -75,7 +80,10 @@ fn an_expression_with_operators_lets_the_job_skip() {
     ] {
         let repo = repo(line);
         let said = run(&repo, &["validate"]);
-        assert!(!said.contains("never skips"), "{line}: {said}");
+        assert!(
+            !(said.contains("never skips") || said.contains(support::REFUSED)),
+            "{line}: {said}"
+        );
     }
 }
 
@@ -87,7 +95,7 @@ fn any_other_expression_still_never_skips() {
         "sh scripts/test.sh ${{ matrix.project == 'webkit' && github.event.inputs.flags || '' }}",
     );
     let said = run(&repo, &["validate"]);
-    assert!(said.contains("never skips"), "{said}");
+    assert!(said.contains(support::REFUSED), "{said}");
 }
 
 #[test]
@@ -122,7 +130,7 @@ workflows:
     .write("src/lib.rs", "lib\n");
     repo.commit("initial");
     let said = run(&repo, &["validate"]);
-    assert!(said.contains("never skips"), "{said}");
+    assert!(said.contains(support::REFUSED), "{said}");
 }
 
 /// A GitHub `strategy.matrix`'s instances and the literals share one limit of 64 reads of a
@@ -157,6 +165,10 @@ workflows:
             .write("src/lib.rs", "lib\n");
         repo.commit("initial");
         let said = run(&repo, &["validate"]);
-        assert_eq!(!said.contains("never skips"), skips, "{count}: {said}");
+        assert_eq!(
+            !(said.contains("never skips") || said.contains(support::REFUSED)),
+            skips,
+            "{count}: {said}"
+        );
     }
 }

@@ -538,8 +538,8 @@
           "description": "The command, or a mapping with the command and its options",
           "$ref": "#/$defs/RunCommand"
         },
-        "vouch": {
-          "description": "Why this step is safe to skip although cigen can't read all of it: its refusals become\nnotes, and the job can skip. The reason and the step's text are hashed; the key never\nreaches the generated workflow. `config::vouch` checks it's text (`Value` here, so a\n`vouch:` with no reason or with a number is an error naming the step).",
+        "trust_inputs": {
+          "description": "Why this step's effects are covered by the job's inputs although cigen can't read all of\nit (`crate::inputs::trust`): its refusals become notes, and later steps are read as if it\nchanged nothing. The reason and the step's text are hashed; the key never reaches the\ngenerated workflow. `config::trust_inputs` checks it's text (`Value` here, so one with no\nreason or with a number is an error naming the step).",
           "type": [
             "string",
             "null"
@@ -695,6 +695,13 @@
         },
         "name": {
           "description": "Step name",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "trust_inputs": {
+          "description": "Why this step's effects are covered by the job's inputs although cigen can't read all of\nit (a local action it can't place, say), as on a `run:` step. Never reaches the generated\nworkflow.",
           "type": [
             "string",
             "null"

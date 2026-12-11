@@ -26,7 +26,6 @@ pub const SPEC: ModuleSpec = ModuleSpec {
     family: "",
     providers: &["circleci", "github"],
     requires: &[],
-    ends_with_shell: &[],
     parameters: &[
         Parameter {
             name: "postgres",

@@ -23,9 +23,10 @@ pub struct Report {
     /// `if:`, and the jobs that need it, with why.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub left_out_jobs: BTreeMap<String, String>,
-    /// The steps each job vouches for (`vouch:`) at any commit it was counted at, by job id
+    /// The steps and keys each job trusts (`trust_inputs`) or sets aside (`strict_inputs:
+    /// false`) at any commit it was counted at, by job id: its skips rest on the config's word
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
-    pub vouched: BTreeMap<String, BTreeSet<String>>,
+    pub trusted: BTreeMap<String, BTreeSet<String>>,
     pub totals: Totals,
 }
 
@@ -177,11 +178,12 @@ pub struct Totals {
     /// Jobs with no entry in the durations file, left out of the minutes
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub minutes_unknown: Vec<String>,
-    /// Steps vouched for (`vouch:`) in the jobs counted, and the jobs that hold them
+    /// Steps and keys trusted (`trust_inputs`) or set aside (`strict_inputs: false`) in the jobs
+    /// counted, and the jobs that hold them
     #[serde(skip_serializing_if = "is_zero")]
-    pub vouched_steps: u64,
+    pub trusted_steps: u64,
     #[serde(skip_serializing_if = "is_zero")]
-    pub vouched_jobs: u64,
+    pub trusted_jobs: u64,
 }
 
 fn is_zero(count: &u64) -> bool {
