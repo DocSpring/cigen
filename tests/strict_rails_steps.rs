@@ -72,11 +72,6 @@ fn skippable(steps: &[&str]) {
 #[test]
 fn the_rows_cigen_can_read_leave_the_job_skipping() {
     for row in [
-        // 2: a substitution's value goes only into the environment of a literal program.
-        "MODEL_DIR=\"$(echo \"${dirs}\" | tr '\\n' ',')\" sh tools/run_me.sh annotate:clean",
-        // 3: a filter after a pipe, and a write to `/etc/hosts`.
-        "ip=\"$(getent ahostsv4 storage | awk 'NR == 1 { print $1 }')\"\n\
-         echo \"$ip storage.local\" | sudo tee -a /etc/hosts\nsh tools/run_me.sh",
         // 6: a subshell around a literal command, after `!`.
         "if ! (SKIP_DB=1 sh tools/run_me.sh \"puts 'booted'\"); then echo no; exit 1; fi",
         // 7: an allocator outside the project and a one-line print.
@@ -96,6 +91,11 @@ fn the_rows_cigen_can_read_leave_the_job_skipping() {
 #[test]
 fn the_rows_that_need_a_vouch_still_make_the_job_run() {
     for row in [
+        // 3: text cigen can't see written into `/etc/hosts`, which may differ on each run (#564).
+        "ip=\"$(getent ahostsv4 storage | awk 'NR == 1 { print $1 }')\"\n\
+         echo \"$ip storage.local\" | sudo tee -a /etc/hosts\nsh tools/run_me.sh",
+        // 2: a path a program may write to, built from a value cigen can't see (#564, ruling B).
+        "MODEL_DIR=\"$(echo \"${dirs}\" | tr '\\n' ',')\" sh tools/run_me.sh annotate:clean",
         // 1: links written into the project at names cigen can't see.
         "for dir in /opt/app/plugins/*/gems; do name=$(basename \"$(dirname \"$dir\")\"); \
          ln -s \"$dir\" \"plugins/$name/gems\"; done",

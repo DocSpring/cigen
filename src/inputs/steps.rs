@@ -39,6 +39,7 @@ mod follow;
 mod lines;
 mod links_out;
 mod matrix;
+mod opaque;
 mod parameters;
 mod restored;
 mod shells;
@@ -162,6 +163,7 @@ impl<'a> Walk<'a> {
                 .unwrap_or("~/project");
             self.rules = Rules::new(Some(working_directory));
         }
+        self.rules.container = job.runs_in_github_container();
         self.matrix = matrix::values(job.github.as_ref());
         self.resolved_env = (crate::modules::resolved_env(config, job).into_iter())
             .map(|(name, value)| (name.to_string(), value.trim().to_string()))
@@ -252,6 +254,7 @@ impl<'a> Walk<'a> {
                 unnamed: true,
                 vouched_write: true,
                 unknown_env: env,
+                opaque: true,
                 ..Default::default()
             };
             self.unread_vouch = Some(index);
