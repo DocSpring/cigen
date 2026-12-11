@@ -66,6 +66,8 @@ fn a_job_containers_volumes_and_options_are_read() {
 fn a_docker_action_given_a_workspace_path_reads_it() {
     let body = "        steps:\n          - uses: docker://alpine:3\n            with:\n              args: sh /github/workspace/ci/test.sh\n";
     assert_eq!(outcome(body), Outcome::Changed);
+    // `Args` too: GitHub matches inputs in any case (#668).
+    assert_eq!(outcome(&body.replace("args:", "Args:")), Outcome::Changed);
 }
 
 fn changed(commands: &[&str]) {

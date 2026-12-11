@@ -10,7 +10,7 @@ parameters:
     default: false
     description: Run every job, even those that already passed with the same inputs
 orbs:
-  continuation: circleci/continuation@1.0.0
+  continuation: circleci/continuation@2.0.2
 commands:
   cigen_shallow_checkout:
     description: |

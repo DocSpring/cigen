@@ -40,12 +40,15 @@ const RELEASES: &[&str] = &[
 
 /// Whether `uses` with `with` is an `actions/upload-artifact` upload that can't replace an
 /// artifact of the same name: v4 or later (a `v4`… tag, or a release commit listed above), with
-/// `overwrite` absent or literally false.
+/// `overwrite` (in any case) absent or literally false.
 pub(super) fn immutable(uses: &str, with: Option<&Value>) -> bool {
     let (action, reference) = uses.trim().split_once('@').unwrap_or((uses.trim(), ""));
     let action = action.trim_end_matches('/').to_ascii_lowercase();
-    let overwrite = with.and_then(|with| with.get("overwrite"));
-    let never_overwrites = match overwrite {
+    // Inputs are read in any case, as GitHub reads them; one set in two cases can't be read.
+    let Ok(inputs) = crate::action_inputs::json_inputs(with) else {
+        return false;
+    };
+    let never_overwrites = match inputs.get("overwrite").copied() {
         None | Some(Value::Bool(false)) => true,
         Some(Value::String(text)) => text.trim() == "false",
         Some(_) => false,

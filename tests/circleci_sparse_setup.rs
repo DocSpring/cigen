@@ -12,7 +12,7 @@ mod support;
 
 use cigen_mockci::{Event, Outcome, PipelineReport, Simulator};
 use support::fixture_repo::FixtureRepo;
-use support::partial_clone::serve;
+use support::partial_clone::{git, serve};
 
 const BUILD: &str = "image: cimg/base:current\ninputs: \"src/**/*\"\nsteps:\n  - run:\n      name: Build\n      command: sh src/build.sh\n";
 
@@ -142,4 +142,59 @@ fn the_default_fetch_reads_a_file_older_than_the_depth() {
     repo.write("src/build.sh", "echo building more\n");
     let changed = repo.commit("a file only git has in the setup job");
     assert!(run_green(&mut sim, &changed).ran("build"));
+}
+
+/// A job a `.star` file builds from a file outside `.cigen/`, which the sparse setup checkout
+/// leaves out: the evaluator reads it from git, so the setup job builds the job a full checkout
+/// builds. Its input (`e2e/run.sh`) never changes, so its definition alone decides: a pass skips, an edit that leaves the job the same skips, and one that changes it runs.
+#[test]
+fn a_star_job_reads_what_the_checkout_left_out_from_git() {
+    let repo = FixtureRepo::new();
+    repo.write(
+        ".cigen/config.yml",
+        "provider: circleci\nplanner:\n  checkout: sparse\n",
+    )
+    .write(
+        ".cigen/jobs.star",
+        r#"
+browsers = yaml.decode(repo.read("e2e/browsers.yml"))["browsers"]
+cigen.job("ci", "e2e", image = "cimg/base:current", inputs = "e2e/run.sh",
+          steps = [{"run": {"name": "E2E", "command": "echo " + " ".join(browsers)}}])
+"#,
+    )
+    .write("e2e/browsers.yml", "browsers: [chrome, firefox]\n")
+    .write("e2e/run.sh", "echo e2e\n")
+    .write("README.md", "# fixture\n");
+    // `repo.*` sees tracked files only.
+    git(repo.path(), &["add", "--all"]);
+    repo.generate();
+    serve(&repo);
+    let main = std::fs::read_to_string(repo.path().join(".circleci/main.yml")).unwrap();
+    assert!(main.contains("echo chrome firefox"), "{main}");
+
+    let mut sim = simulator(&repo);
+    let first = repo.commit("initial");
+    assert!(run_green(&mut sim, &first).ran("e2e"));
+    let report = run_green(&mut sim, &first);
+    assert!(!report.ran("e2e"), "a pass skips: {report}");
+
+    repo.write(
+        "e2e/browsers.yml",
+        "# reviewed\nbrowsers: [chrome, firefox]\n",
+    );
+    let comment = repo.commit("a comment: the job resolves the same");
+    let report = run_green(&mut sim, &comment);
+    assert!(!report.ran("e2e"), "{report}");
+
+    // Nothing is regenerated: the committed `main.yml` still has the old job. The setup job
+    // evaluates the `.star` files from the commit under test, so it hashes the new definition.
+    repo.write("e2e/browsers.yml", "browsers: [chrome, firefox, webkit]\n");
+    let changed = repo.commit("a browser more");
+    assert_eq!(
+        std::fs::read_to_string(repo.path().join(".circleci/main.yml")).unwrap(),
+        main,
+        "the generated file is the one committed before the change"
+    );
+    let report = run_green(&mut sim, &changed);
+    assert!(report.ran("e2e"), "the changed job runs: {report}");
 }

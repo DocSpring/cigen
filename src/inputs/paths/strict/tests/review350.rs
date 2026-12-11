@@ -65,7 +65,6 @@ fn literal_alternatives_in_braces_are_words() {
 #[test]
 fn any_other_brace_is_refused() {
     for text in [
-        "echo {a}",
         "echo {1..3}",
         "echo {a..z}",
         "echo {a,{b,c}}",

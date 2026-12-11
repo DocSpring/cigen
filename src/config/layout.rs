@@ -28,6 +28,10 @@ type Result<T> = std::result::Result<T, ConfigError>;
 pub struct Document {
     pub root: Mapping,
     sources: BTreeMap<Vec<String>, PathBuf>,
+    /// The line of each key a `.star` file registered (its `cigen.*` call), 1-based
+    lines: BTreeMap<Vec<String>, usize>,
+    /// What the `.star` files read to build their config (empty without them)
+    pub star_reads: super::starlark::Reads,
     /// The directory a split config was read from (`.cigen/`); `None` for a single file.
     pub directory: Option<PathBuf>,
 }
@@ -46,7 +50,20 @@ impl Document {
         }
     }
 
-    /// An error about the value at `path`, in the file that defined it.
+    /// The line that defined the value at `path`, or the nearest enclosing value, when a `.star`
+    /// file defined it; `None` for YAML.
+    pub fn line(&self, path: &[&str]) -> Option<usize> {
+        let mut path: Vec<String> = path.iter().map(|s| s.to_string()).collect();
+        loop {
+            if self.sources.contains_key(&path) {
+                return self.lines.get(&path).copied();
+            }
+            path.pop()?;
+        }
+    }
+
+    /// An error about the value at `path`, in the file (and for a `.star`, the line) that
+    /// defined it.
     pub fn error_at<S: AsRef<str>>(
         &self,
         code: ErrorCode,
@@ -54,9 +71,51 @@ impl Document {
         message: impl Into<String>,
     ) -> ConfigError {
         let refs: Vec<&str> = path.iter().map(AsRef::as_ref).collect();
-        ConfigError::new(code, message)
+        let error = ConfigError::new(code, message)
             .in_file(self.source(&refs))
-            .at(path)
+            .at(path);
+        match self.line(&refs) {
+            Some(line) => error.on_line(line),
+            None => error,
+        }
+    }
+
+    /// [`Self::insert`] for a value a `.star` file registered at `line` of `file`: the same
+    /// rule, so a key YAML defines can't be defined again. With `whole`, the key itself (a job,
+    /// command or template) mustn't exist yet, rather than merging its keys into one that does.
+    fn insert_from_code(
+        &mut self,
+        path: &[String],
+        value: Value,
+        file: &Path,
+        line: Option<usize>,
+        whole: bool,
+    ) -> Result<()> {
+        if whole && self.sources.contains_key(path) {
+            let error = self.conflict(path, file);
+            return Err(match line {
+                Some(line) => error.on_line(line),
+                None => error,
+            });
+        }
+        self.insert(path, value, file).map_err(|error| match line {
+            Some(line) if error.file.as_deref() == Some(file) => error.on_line(line),
+            _ => error,
+        })?;
+        if let Some(line) = line {
+            // The key itself, or each key it added to a mapping YAML defined.
+            let added: Vec<Vec<String>> = self
+                .sources
+                .range(path.to_vec()..)
+                .take_while(|(key, _)| key.starts_with(path))
+                .filter(|(key, source)| source.as_path() == file && !self.lines.contains_key(*key))
+                .map(|(key, _)| key.clone())
+                .collect();
+            for key in added {
+                self.lines.insert(key, line);
+            }
+        }
+        Ok(())
     }
 
     fn insert(&mut self, path: &[String], value: Value, file: &Path) -> Result<()> {
@@ -141,6 +200,8 @@ pub fn read(path: &Path) -> Result<Document> {
         Ok(Document {
             root,
             sources,
+            lines: BTreeMap::new(),
+            star_reads: Default::default(),
             directory: None,
         })
     }
@@ -157,6 +218,8 @@ pub fn parse(text: &str, label: &str) -> Result<Document> {
     Ok(Document {
         root,
         sources: BTreeMap::from([(Vec::new(), PathBuf::from(label))]),
+        lines: BTreeMap::new(),
+        star_reads: Default::default(),
         directory: None,
     })
 }
@@ -174,6 +237,8 @@ fn read_directory(dir: &Path) -> Result<Document> {
     let mut document = Document {
         root: Mapping::new(),
         sources: BTreeMap::from([(Vec::new(), config_file.clone())]),
+        lines: BTreeMap::new(),
+        star_reads: Default::default(),
         directory: Some(dir.to_path_buf()),
     };
     merge_top_level(&mut document, &config_file)?;
@@ -205,7 +270,29 @@ fn read_directory(dir: &Path) -> Result<Document> {
             document.insert(&path(&["workflows", &name]), read_value(&entry)?, &entry)?;
         }
     }
+    let evaluation = super::starlark::evaluate(dir)?;
+    for registration in evaluation.registrations {
+        insert_registration(&mut document, registration)?;
+    }
+    document.star_reads = evaluation.reads;
     Ok(document)
+}
+
+/// A value a `.star` file registered, inserted where YAML's would be. A workflow's keys may join
+/// the ones its YAML sets; a job, command or template is whole, so YAML and a `.star` file both
+/// defining one is DefinedTwice.
+fn insert_registration(
+    document: &mut Document,
+    registration: super::starlark::Registration,
+) -> Result<()> {
+    let super::starlark::Registration {
+        path,
+        value,
+        file,
+        line,
+    } = registration;
+    let whole = !(path.len() == 2 && path[0] == "workflows");
+    document.insert_from_code(&path, value, &file, line, whole)
 }
 
 fn merge_top_level(document: &mut Document, file: &Path) -> Result<()> {

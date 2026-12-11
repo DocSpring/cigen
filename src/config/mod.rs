@@ -1,6 +1,7 @@
 //! Finding and loading a config. One schema, two layouts: a `cigen.yml` file, or the same
 //! document split into files under `.cigen/` (see `layout`).
 
+mod after_all;
 mod always_run;
 mod artifacts;
 mod code;
@@ -111,6 +112,40 @@ pub fn located(path: &Path, errors: ConfigErrors) -> ConfigErrors {
         ),
         Err(_) => errors,
     }
+}
+
+/// Where a `.star` file built a job, and what the `.star` files read from the project.
+pub struct BuiltBy {
+    /// The `.star` file that registered the job
+    pub file: PathBuf,
+    /// The line of its `cigen.*` call, 1-based
+    pub line: usize,
+    /// The project files `repo.read` read and `repo.exists` looked for, and the patterns
+    /// `repo.glob` listed, sorted: the evaluation looks at them for every job at once, so a change
+    /// to any of them can change this one
+    pub reads: Vec<String>,
+}
+
+/// The `.star` call that built `workflow`'s `job`, or `None` when YAML defines it.
+pub fn built_by(path: &Path, workflow: &str, job: &str) -> Option<BuiltBy> {
+    let document = read(path).ok()?;
+    let key = ["workflows", workflow, "jobs", job];
+    let line = document.line(&key)?;
+    let reads = &document.star_reads;
+    let mut read: Vec<String> = reads
+        .files
+        .keys()
+        .chain(reads.exists.keys())
+        .chain(reads.globs.keys())
+        .cloned()
+        .collect();
+    read.sort();
+    read.dedup();
+    Some(BuiltBy {
+        file: document.source(&key).to_path_buf(),
+        line,
+        reads: read,
+    })
 }
 
 /// [`load_for`] for `cigen hash`, which checks the inputs of each job it hashes as it lists them,

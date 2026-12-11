@@ -112,19 +112,27 @@ fn a_checkout_step_with_a_ref_runs_the_job_when_the_ref_moves_in_both_modes() {
 /// whatever its case, so `Actions/Checkout` is read as `actions/checkout`.
 #[test]
 fn cigen_plan_names_a_checkout_step_that_moves_the_tree_in_both_modes() {
-    for uses in ["actions/checkout@v4", "Actions/Checkout@v4"] {
+    // `Ref` too: GitHub matches inputs in any case (#668).
+    for (uses, key) in [
+        ("actions/checkout@v4", "ref"),
+        ("Actions/Checkout@v4", "ref"),
+        ("actions/checkout@v4", "Ref"),
+    ] {
         for mode in MODES {
             let (repo, config) = fixture_in(mode, "");
             let config = config.replace(
                 "          - run: { name: Run tests, command: sh tests/test.sh }",
                 &format!(
-                    "          - uses: {uses}\n            with: {{ ref: stable }}\n          \
+                    "          - uses: {uses}\n            with: {{ {key}: stable }}\n          \
                      - run: {{ name: Run tests, command: sh tests/test.sh }}"
                 ),
             );
             repo.write(".cigen/config.yml", &config).generate();
             let (_, reason) = reason_of(&repo, "test");
-            assert!(reason.contains("sets `ref`"), "{uses} {mode}: {reason}");
+            assert!(
+                reason.contains("sets `ref`"),
+                "{uses} {key} {mode}: {reason}"
+            );
         }
     }
 }

@@ -22,20 +22,22 @@ pub fn fields(fields: SmallMap<String, Value<'_>>, path: &[String]) -> Result<Js
     let mut map = Map::new();
     for (key, value) in fields {
         let at = format!("{}.{key}", path.join("."));
-        let value = to_json(value, &at, 1)?;
+        let value = to_json(value, &at, 0)?;
         map.insert(key, value);
     }
     Ok(Json::Object(map))
 }
 
+/// `value` as JSON. `depth` counts the dicts and lists around it.
 fn to_json(value: Value<'_>, at: &str, depth: usize) -> Result<Json> {
-    if depth > MAX_DEPTH {
+    let kind = value.get_type();
+    if matches!(kind, "list" | "tuple" | "dict") && depth >= MAX_DEPTH {
         bail!(
             "`{at}` nests dicts and lists more than {MAX_DEPTH} deep, which no config needs: look \
              for a value that contains itself or a recursion that builds one"
         );
     }
-    Ok(match value.get_type() {
+    Ok(match kind {
         "NoneType" => Json::Null,
         "bool" => Json::Bool(value.unpack_bool().unwrap_or_default()),
         "int" => {

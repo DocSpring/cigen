@@ -11,9 +11,16 @@ mod error;
 mod eval;
 mod host;
 mod loader;
+pub mod memory;
 pub mod protocol;
 
+pub use eval::exit_with;
 pub use host::Host;
+
+/// The stack evaluation runs on. The tick budget allows nesting a value about a million levels
+/// deep, and starlark's `str()`, `repr` and freezing recurse once per level, so this is room for
+/// that at the deepest (tests/starlark_config.rs). Only the pages a deep value touches are used.
+pub const STACK: usize = 1 << 30;
 use loader::Loader;
 use protocol::{In, Out, PROTOCOL};
 
@@ -89,10 +96,10 @@ mod tests {
         );
     }
 
-    /// The budget leaves ten times the room a large config takes: a thousand jobs, each built
-    /// by a helper with defaults, a matrix and a few steps, from a list of shards.
+    /// The budget and the heap limit leave ten times the room a large config takes: a thousand
+    /// jobs, each built by a helper with defaults, a matrix and a few steps, from a list of shards.
     #[test]
-    fn the_tick_budget_fits_a_large_config_ten_times() {
+    fn the_tick_budget_and_heap_limit_fit_a_large_config_ten_times() {
         let helper = r#"
 def suite_job(suite, shard, shards, image = "node:latest", needs = ["build"]):
     steps = [{"run": "npm ci"}]
@@ -129,6 +136,30 @@ for suite in ["unit", "api", "browser", "worker"]:
             "a thousand jobs took {ticks} ticks; the budget is {}",
             eval::TICK_BUDGET
         );
-        eprintln!("a thousand jobs: {ticks} ticks");
+        let peak = eval::peak();
+        assert!(
+            peak * 10 <= memory::HEAP_LIMIT,
+            "a thousand jobs held {peak} bytes; the limit is {}",
+            memory::HEAP_LIMIT
+        );
+        eprintln!("a thousand jobs: {ticks} ticks, {peak} bytes of heap");
+    }
+
+    /// A file that grows a little at a time stops at the heap limit, at the statement that grew
+    /// it, with the limit in the suggestion. (A single step past the ceiling is the binary's
+    /// allocator's, tested through cigen in tests/starlark_config.rs.)
+    #[test]
+    fn a_file_that_outgrows_the_heap_limit_fails_at_its_statement() {
+        let entry =
+            "parts = []\nfor i in range(200):\n    parts.append(\"x\" * 4000000 + str(i))\n";
+        let lines = serve_lines(&[
+            serde_json::json!({"evaluate": {"entries": ["grow.star"]}}),
+            serde_json::json!({"ok": entry}),
+        ]);
+        let failed = &lines[2]["failed"];
+        assert_eq!(failed["message"], memory::exceeded(), "{failed}");
+        assert_eq!(failed["file"], "grow.star");
+        assert_eq!(failed["line"], 3);
+        assert_eq!(failed["suggestion"], memory::suggestion());
     }
 }

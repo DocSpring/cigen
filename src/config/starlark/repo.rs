@@ -67,6 +67,20 @@ fn outside_git(project: &Path) -> String {
     )
 }
 
+/// `path` as cigen records a read: from the project's top, with `.` and `..` resolved and `/`
+/// between parts, so `./a.txt` and `a.txt` are the same file. Only called once a read succeeded.
+pub(super) fn normal(path: &str) -> String {
+    relative(path).map_or_else(
+        |_| path.to_string(),
+        |rel| {
+            rel.components()
+                .map(|part| part.as_os_str().to_string_lossy())
+                .collect::<Vec<_>>()
+                .join("/")
+        },
+    )
+}
+
 /// `path` as a path inside the project.
 fn relative(path: &str) -> Result<PathBuf> {
     let mut rel = PathBuf::new();

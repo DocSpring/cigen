@@ -229,3 +229,28 @@ fn overlapping_excludes_count_a_file_once_and_are_all_named() {
         "{err}"
     );
 }
+
+/// Derived files one exclude covers for one reason are one warning, naming the first two and
+/// counting the rest, not one line each (Discourse's workspace gave 510).
+#[test]
+fn derived_files_an_exclude_covers_are_one_warning() {
+    let inputs = "{ include: ['**'], exclude: ['tools/**'] }";
+    let run = "sh tools/a.sh && sh tools/b.sh && sh tools/c.sh && sh tools/d.sh";
+    let repo = FixtureRepo::new();
+    repo.write("cigen.yml", &config(inputs, run))
+        .write("src/main.rs", "fn main() {}\n");
+    for name in ["a", "b", "c", "d"] {
+        repo.write(&format!("tools/{name}.sh"), "echo\n");
+    }
+    repo.commit("tree");
+    let (ok, _, err) = cigen(repo.path(), &["validate"]);
+    assert!(ok, "{err}");
+    assert_eq!(err.matches("which the job derives").count(), 1, "{err}");
+    assert!(
+        err.contains(
+            "exclude `tools/**` (in inputs) covers `tools/a.sh`, `tools/b.sh` and 2 more, which \
+             the job derives"
+        ) && err.contains("so they stay inputs"),
+        "{err}"
+    );
+}

@@ -12,6 +12,10 @@ pub(super) const SYSTEM_SETTINGS: &str = "Write system settings with `printf` or
 pub(super) const DOWNLOAD: &str = "Download into the project or `/tmp`, and commit what a later step reads, as in \
      `curl -sSLo /tmp/tool.tgz https://example.com/tool.tgz`.";
 
+/// A download by a program cigen doesn't model (`Why::UnlistedDownload`).
+pub(super) const UNLISTED: &str = "Download with `curl` or `wget` into the project or `/tmp`, whose targets cigen reads, as in \
+     `curl -sSLo /tmp/chart.tgz https://example.com/chart.tgz`.";
+
 /// An edit in place of a file outside the project (`Why::EditOutside`).
 pub(super) const EDIT: &str = "Write the file whole from text cigen reads, or commit it and copy it into place, as in \
      `printf 'registry=https://registry.npmjs.org/\\n' > .npmrc`.";

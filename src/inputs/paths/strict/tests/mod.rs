@@ -172,11 +172,13 @@ fn the_line_in_a_refusal_is_cut_short() {
 }
 
 mod checksums;
+mod downloaders;
 mod env_file_options;
 mod expansions;
 mod grammar;
 mod hints;
 mod negation;
+mod plain_braces;
 mod positional;
 mod proven;
 mod review12;
@@ -197,3 +199,4 @@ mod system_files;
 mod unmodelled;
 mod vouched;
 mod windows;
+mod written_folders;

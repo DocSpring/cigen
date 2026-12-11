@@ -87,13 +87,18 @@ pub fn needed_uploads(config: &CigenConfig, job_id: &str, root: Option<&Path>) -
         upload_steps(config, &job.steps, 0, &mut steps);
         for step in &steps {
             let uses = step.get("uses").and_then(Value::as_str).unwrap_or_default();
-            let with = step.get("with");
-            let input = |key: &str| with.and_then(|with| with.get(key));
+            // Inputs cigen can't read (one set in two cases) give no name: a needed job's
+            // upload a download can't rely on, and another job's that may be any name.
+            let with = crate::action_inputs::json_inputs(step.get("with"));
+            let readable = with.is_ok();
+            let with = with.unwrap_or_default();
+            let input = |key: &str| with.get(key).copied();
             if mine {
                 // Only a plain upload-artifact step is a needed upload a download can rely on.
                 if outside::upload_action(uses) == Some("artifact") {
                     let name = input("name").and_then(Value::as_str).unwrap_or("artifact");
-                    let expanded = names::expanded(name, combinations.as_deref());
+                    let expanded =
+                        (names::expanded(name, combinations.as_deref())).filter(|_| readable);
                     if certain(step) {
                         (uploads.certain)
                             .extend(expanded.iter().flatten().map(|name| name.to_lowercase()));
@@ -129,13 +134,16 @@ impl Uploads {
     /// Notes the upload step `step` of `job`, a job the downloader doesn't need.
     fn foreign(&mut self, step: &Map<String, Value>, job: &Job, past_failure: bool) {
         let uses = step.get("uses").and_then(Value::as_str).unwrap_or_default();
-        let with = step.get("with");
-        let immutable = !past_failure && immutable::immutable(uses, with);
+        let immutable = !past_failure && immutable::immutable(uses, step.get("with"));
+        // Inputs cigen can't read (one set in two cases) may give any name.
+        let with = crate::action_inputs::json_inputs(step.get("with"));
+        let readable = with.is_ok();
+        let with = with.unwrap_or_default();
         // A sub-action whose default cigen doesn't know may upload any name, whatever its inputs
         // say.
         let expanded = match outside::upload_action(uses) {
-            Some(default) if !default.is_empty() => {
-                let name = (with.and_then(|with| with.get("name")))
+            Some(default) if !default.is_empty() && readable => {
+                let name = (with.get("name").copied())
                     .and_then(Value::as_str)
                     .unwrap_or(default);
                 names::outside_expanded(name, job)
@@ -195,11 +203,13 @@ impl Uploads {
 /// when it finds no files.
 fn certain(step: &Map<String, Value>) -> bool {
     let uses = step.get("uses").and_then(Value::as_str).unwrap_or_default();
-    let with = step.get("with");
-    let no_files = (with.and_then(|with| with.get("if-no-files-found")))
+    let Ok(with) = crate::action_inputs::json_inputs(step.get("with")) else {
+        return false;
+    };
+    let no_files = (with.get("if-no-files-found").copied())
         .and_then(Value::as_str)
         .map(str::trim);
-    immutable::immutable(uses, with)
+    immutable::immutable(uses, step.get("with"))
         && step.get("if").is_none_or(Value::is_null)
         && step.get("continue-on-error").is_none_or(Value::is_null)
         && no_files == Some("error")

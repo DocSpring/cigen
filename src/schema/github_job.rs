@@ -101,10 +101,12 @@ const STEPS_JOB_KEYS: &[&str] = &[
 /// cigen's own job keys GitHub has no key for: one of these in `github:` is in the wrong block.
 const CIGEN_JOB_KEYS: &[&str] = &[
     "after",
+    "after_all",
     "always_run",
     "artifacts",
     "checkout",
     "extends",
+    "gates",
     "image",
     "inputs",
     "matrix",

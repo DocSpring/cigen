@@ -11,6 +11,7 @@ fn a_download_a_remote_copy_a_link_or_an_outside_copy_into_a_system_file_counts(
         // Downloads.
         "curl -sSLo /etc/hosts https://example.com/h",
         "curl -o/etc/hosts https://example.com/h",
+        "curl --output=\"/etc/hosts\" https://example.com/h",
         "sudo curl --output=/etc/hosts https://example.com/h",
         "wget -O /etc/apt/preferences.d/pin https://example.com/p",
         "gh release download v1 -p hosts -O /etc/hosts",
@@ -60,4 +61,25 @@ fn a_copy_of_project_files_or_a_read_of_a_system_file_is_read() {
             "{step}: {read:?}"
         );
     }
+}
+
+#[test]
+fn the_hosts_file_is_matched_whole() {
+    // #667's first review pins `holds_path`: the file in any value form, never a longer name.
+    for step in [
+        "curl -o /etc/hosts/ https://example.com/h",
+        "curl -o \"/etc/hosts\" https://example.com/h",
+        "curl --output=/etc/hosts https://example.com/h",
+    ] {
+        let why = refused(step);
+        assert!(
+            why.as_deref().is_some_and(|why| why.starts_with(UNSEEN)),
+            "{step}: {why:?}"
+        );
+    }
+    let why = refused("rclone copyto remote:b/hosts /etc/hosts.d/x");
+    assert!(
+        why.as_deref().is_some_and(|why| !why.starts_with(UNSEEN)),
+        "{why:?}"
+    );
 }

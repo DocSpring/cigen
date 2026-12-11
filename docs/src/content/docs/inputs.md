@@ -347,8 +347,9 @@ On top of the job's `inputs`, a job's hash covers:
 - **Docker builds.** A build reads every file in its context and its Dockerfile, so both are in
   the hash. cigen reads `docker build`, `docker buildx build`, `docker image build` and `docker builder build` (or
   `podman`) wherever `docker` stands in a script's command (`sudo docker build`, `timeout 600 docker build`), and the
-  `docker/build-push-action` action. A script's context and `-f` file are looked up from each directory the step may be
-  in, as other paths are, the step's start included: `cd img && docker build .` hashes the whole project, while
+  `docker/build-push-action` action. GitHub reads an action's owner, repository and inputs in any case, and so does
+  cigen (unreleased, on main): `Docker/Build-Push-Action` with `Build-Contexts:` is read too. A script's context and
+  `-f` file are looked up from each directory the step may be in, as other paths are, the step's start included: `cd img && docker build .` hashes the whole project, while
   `docker build img` hashes only `img`. The action's are looked up from
   the workspace: no `context` (the commit's tree) or `.` is the whole project, and `{{defaultContext}}:img` is `img`.
   cigen doesn't read `.dockerignore`: every file under the context counts, so editing one the build ignores still
@@ -541,12 +542,15 @@ something it can't follow, but no reader of shell finds every route to a file. T
 contract. If a job depends on a file that no step names (one a script reads, a config file a tool finds by itself, a
 file an inline `python -c` or `awk` program opens), list it.
 
+- A script given no arguments that reaches a downloaded file from its working directory (`tools/check.sh` running
+  `dl/*.sh` after `curl -o dl/x.sh …`) leaves the job skipping: only a word naming the folder or the root counts.
+- In a local composite action, any expression mentioning the temporary directory or the workspace counts as naming a
+  folder written there, even one that only prints it (`echo ${{ runner.temp }}`), so such a job always runs more often
+  than it needs to.
 - Files that a named script reads aren't followed, apart from the Ruby and shell loads above, and neither are the
   scripts it runs.
 - Build output to a path built from a value cigen can't see (`go build -o "$OUT/x"`, `cargo build --target-dir "$X"`)
   leaves the job skipping, though it may land somewhere else on each run (#616).
-- A download outside the project by a tool cigen doesn't model (`aria2c -d /usr/local/bin URL`,
-  `http --download -o ~/.npmrc URL`) leaves the job skipping (#634).
 - A program written in a step's arguments is read only to tell what it may do: the files it opens
   aren't inputs unless you declare them. A `sed` script of filter commands, an `awk` program with no `system`, pipe or
   `@`, and a `python -c`, `ruby -e` or `node -p`/`-e` that only prints literals and names, with no option after the
@@ -560,8 +564,10 @@ file an inline `python -c` or `awk` program opens), list it.
 - A checksum check reads the files its checklist names, which cigen doesn't hash, so one from a file
   (`sha256sum -c vendor/SHA256SUMS`, `-c < vendor/SHA256SUMS`, `{ sha256sum -c; } < vendor/SHA256SUMS`), through a
   wrapper, `!` or not, in any spelling (`--ch`, `cksum -a sha256 -c`), makes the job always run (unreleased, on main).
-  Write the sums into the step for files it downloads and pipe them in, or vouch for the step. Other checkers
-  (`rhash -c`, `sha3sum -c`, `gpg --verify` of a detached signature) still leave the job skipping (#637).
+  Write the sums into the step for files it downloads and pipe them in, or vouch for the step. `rhash -c`,
+  `sha3sum -c` and a gpg check that names only the signature (`gpg --verify file.asc`, `gpg --verify-files`,
+  `gpgv file.asc`, a bare `gpg file.asc`) still leave the job skipping (#637). Naming the data file as well
+  (`gpg --verify file.asc file`, `gpgv file.asc file`) moves the hash.
 - A committed symbolic link named like a log (`ci.log` pointing at `Makefile`) lets a step write through it to a file
   a program reads, and cigen takes the write for a log.
 - A job whose steps may change directory in a way cigen can't follow exactly always runs, and `cigen generate` warns
@@ -750,7 +756,16 @@ file an inline `python -c` or `awk` program opens), list it.
   as a step's last command, since a later step may run what it wrote. A download to, or an in-place edit of, a file
   outside the project counts the same way (`curl -o ~/.npmrc URL`, `wget -P /usr/local/bin URL`,
   `gh release download -D ~/.local/bin`, `git clone URL /opt/x`, `sed -i … /etc/…`, `xxd -r`), since what's
-  downloaded can change and the runner's copy of an edited file isn't hashed. So does a file `touch`, `mkdir`, `rm`,
+  downloaded can change and the runner's copy of an edited file isn't hashed. That covers aria2c, HTTPie, axel and
+  copies from cloud storage too (`aria2c -d /usr/local/bin URL`, `http --download -o ~/.npmrc URL`,
+  `aws s3 cp s3://b/x ~/.npmrc`, `gsutil cp`, `gcloud storage cp`, `rclone copy`, `azcopy copy`,
+  `az storage blob download -f`) (unreleased, on main). Any other program given a URL and an output option (`-o`, `-O`,
+  `-qO`, `-d`, `--output`, `--out-file`, `--save-to`, `--dir`, `--dest` and the like) or any later word that isn't an
+  option (`helm pull URL -d charts`, `npx degit https://github.com/o/r ci`) makes the job always run wherever it
+  writes, since cigen can't tell where that is, and so does a subcommand of `aws`, `az`, `gcloud`, `gh`, `pip`, `go` or
+  `cargo` cigen doesn't model (`az storage copy -s URL -d ci/x`) (unreleased, on main). That also makes some commands
+  that write nothing always run, since a later word may be a destination: `kubectl --server=URL get pods`,
+  `lychee URL docs`, `npx wait-on URL tools`. So does a file `touch`, `mkdir`, `rm`,
   `chmod` or `chown` changes at a path built from a value cigen can't see (`touch "$OUT"`, `rm -rf "$(cat list)"`), a
   glob outside the project (`rm -rf ~/.cache/*`), or an assignment before a program that may name where it writes,
   built from such a value (`DESTDIR=$X make install`, `PIP_TARGET=$X pip install x`, `MODEL_DIR="$(…)" bin/rake`): a
@@ -802,7 +817,34 @@ file an inline `python -c` or `awk` program opens), list it.
   `python3 $RUNNER_TEMP/x.py`) makes the job always run in any step. After an `actions/cache` or
   `actions/download-artifact` step restores into a temporary directory (`path: /tmp/d`), so does any later word naming
   a path under it, however it runs (`nohup /tmp/d/x`); a restore elsewhere (`~/.cache/d`) isn't checked. Run scripts
-  from the project.
+  from the project. A later word naming a folder under a temporary directory that a download or copy filled, or a path
+  under it, makes the job always run too: after `curl -o "$RUNNER_TEMP/dl/x.sh" …`, a script may run what's in the
+  folder `tools/check.sh "$RUNNER_TEMP/dl"` names (unreleased, on main). So does the temporary directory itself
+  (`"$RUNNER_TEMP"`, `/tmp/`), since a script may walk into the folder from it, a spelling with `//` or `.` parts
+  (`//tmp/dl`, `"$RUNNER_TEMP/./dl"`), a short option or an `@` file holding the path (`-I/tmp/dl`,
+  `@/tmp/dl/args`), and a local composite action's `run:` step naming it, `${{ runner.temp }}` included. Case is
+  ignored and `/private/tmp` is `/tmp`, as on a macOS runner (`/tmp/DL`), and a `..` there counts wherever it leads
+  (`/tmp/x/../dl`). Its other folders (`"$RUNNER_TEMP/other"`) don't count. A write into the project counts the
+  same way, whatever makes it (a download, a copy, `scp`, `rsync`, `install`, `mv`, `dd of=`, a redirection): after
+  `cp src/a.sh dl/a.sh`, a later word ending in that folder (`dl`, `./dl/`, `"$GITHUB_WORKSPACE/dl"`,
+  `${{ github.workspace }}/dl`) or a short option holding it (`perl -Idl`, `-Ddl`) makes the job always run, while a
+  path under the folder (`dl/y.sh`, a file the project holds) doesn't. A copy counts the folder it copies into, not its
+  sources' folders. When cigen can't see what the write put there (a download, a copy from another host or from
+  outside the project, `cat /tmp/x.sh > dl/x.sh`, the output of a program that reads the network, a container or another
+  git ref, such as `gh api … > dl/x.sh`, `git show origin/main:x.sh > dl/x.sh` or `docker run …` (git reading the commit
+  being tested, such as `git rev-parse HEAD > sha.txt` or `git show HEAD:x > f`, doesn't count; any other revision,
+  such as `HEAD~1`, `main` or a tag, does, and so does a word before `--` git might read as one, such as
+  `git diff src/a.rs`), of a command whose
+  words hold a variable or an expression, such as `echo "$SCRIPT" > dl/x.sh`, or of a pipe from any of them), the
+  folders above it and the project's root count too: after
+  `curl -o tools/dl/x.sh …`, `tools` and `.` (however it's spelled: `./.`, `.//`, `"$GITHUB_WORKSPACE"`) do. A copy
+  of a project file, or a command's output written to a file, holds what the hash already covers, so `npx eslint .`
+  after `cp .env.example .env` or `cargo test > test.log` still skips. The runner's
+  own paths name the roots too (`/home/runner/work/_temp`, `/Users/runner/work/_temp`,
+  `/home/runner/work/<repo>/<repo>`). In a local composite action, any expression that mentions the temporary
+  directory or the workspace (`${{ format('{0}/dl', runner.temp) }}`, `${{ runner['temp'] }}`) counts as naming
+  either, and so does a `with:` value that names a written folder or file, since its `run:` may use it through
+  `inputs` (unreleased, on main).
   In apt's files that's a few settings such as `Acquire::Retries` (never `DPkg::Post-Invoke` or
   `Dir::Bin::*`), and `deb` lines and mirrors with an `http` or `https` URL whose host is a domain name (no `[…]`
   options, `file:`, `localhost` or address). In daemon.json it's `registry-mirrors`, `log-driver`, `log-opts`, `dns` and
@@ -910,8 +952,8 @@ file an inline `python -c` or `awk` program opens), list it.
   `find .. -delete` or `find -L . -delete` makes the job always run. A pattern after `-name`, `-iname`, `-path`
   or `-ipath` may be a quoted glob (`-name '*.pyc'`); an unquoted one is the shell's to expand, so it's refused.
   `xargs` must be `xargs -0 [-r] rm` straight after one plain `find … -print0`: not a `{ }` group or a redirection, and
-  a step that defines a function named `find` anywhere always runs. Any other `find -exec` or `xargs rm` still makes the job always run. A lone `{}` is a plain
-  word, as bash reads it; inside a word (`a{}b`) it's still a brace expansion.
+  a step that defines a function named `find` anywhere always runs. Any other `find -exec` or `xargs rm` still makes the job always run. A `{}` is text, as bash
+  reads it, alone or inside a word (`xargs -I{}`), and so is any group without a comma or `..` (`{name}`).
 
   The hash is taken before any of the job's steps run, so a delete can't hide a change from it. A delete can still
   widen what a later tool reads: removing `.eslintignore`, `.dockerignore` or a `tsconfig.json` with `exclude` makes
@@ -959,7 +1001,9 @@ file an inline `python -c` or `awk` program opens), list it.
   that writes files cigen can't list: a download named by its URL (`wget URL`, `curl -O`), `git clone`, `checkout` or
   `pull`, an extraction, a directory copy, or a name it can't see (`curl -o "$OUT"`), a download, checkout or install
   whose files its source names (`gh release download`, `gh run download`, `gh repo clone`, `gh repo fork --clone`,
-  `gh pr checkout`, `pip download`, `pip install -t`, `aria2c`, `http --download`, `curl -K`, `svn checkout`,
+  `gh pr checkout`, `pip download`, `pip install -t`, `aria2c`, `http --download`, `axel`, a copy from cloud storage
+  into the project (`aws s3 cp`/`sync`, `gsutil cp`, `gcloud storage cp`, `rclone copy`, `azcopy copy`,
+  `az storage blob download`; an upload writes nothing here), `curl -K`, `svn checkout`,
   `svn switch`, `hg clone`, `hg pull`, `cargo vendor`, `cargo install --root`, `go get`, `go mod vendor`,
   `go work vendor`, `apt-get download`, `cmake --install --prefix`, `make install DESTDIR=`; a subcommand counts after
   global options too, `svn --username u checkout`, and a short option in a cluster, `pip install -qt`), or an artifact
