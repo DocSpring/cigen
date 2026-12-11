@@ -413,3 +413,75 @@ fn runaway_loops_and_recursion_stop_with_an_error() {
     let error = expand(&repo).unwrap_err();
     assert!(error.contains("deep.star"), "{error}");
 }
+
+/// Each step that asks for far more memory than a config needs fails with an error, never a
+/// panic or an abort. Starlark checks its heap limit between instructions, after a step has
+/// allocated, so a single step this large is the evaluator's allocator's to refuse.
+#[test]
+fn steps_that_ask_for_huge_amounts_of_memory_fail_cleanly() {
+    let clean = |text: &str| -> Value {
+        let repo = project();
+        repo.write(".cigen/huge.star", text);
+        repo.commit("huge");
+        let error = expand(&repo).unwrap_err();
+        for crash in ["panicked", "memory allocation", "SIGABRT", "signal"] {
+            assert!(!error.contains(crash), "{text}: {error}");
+        }
+        let json = &error[error.find('{').unwrap()..=error.rfind('}').unwrap()];
+        let first = serde_json::from_str::<Value>(json).unwrap()["errors"][0].clone();
+        assert_eq!(first["code"], "starlark_error", "{text}: {error}");
+        assert_eq!(first["file"], ".cigen/huge.star", "{text}: {error}");
+        first
+    };
+    // In a helper, at run time: at the step's line and in its function, past the ceiling.
+    for probe in ["'x' * n", "list(range(n // 10))", "[0] * n"] {
+        let error = clean(&format!(
+            "def make(n):\n    return {probe}\nbig = make(1000000000)\n"
+        ));
+        assert_eq!(error["line"], 2, "{probe}: {error}");
+        let message = error["message"].as_str().unwrap();
+        assert!(message.contains("256 MiB"), "{probe}: {error}");
+        assert!(message.ends_with(", in `make`"), "{probe}: {error}");
+    }
+    // At a file's top level, starlark builds a value from constants and variables it already
+    // knows as it compiles the statement, before the statement starts: the file is right, and the
+    // line, when there is one, is the statement before.
+    for probe in [
+        "'x' * 1000000000",
+        "list(range(100000000))",
+        "[0] * 1000000000",
+    ] {
+        clean(&format!("big = {probe}\n"));
+    }
+    // Written with a float, as `1e9`, each is a type error.
+    for probe in ["'x' * 1e9", "list(range(1e8))", "[0] * 1e9"] {
+        let error = clean(&format!("n = 1\nbig = {probe}\n"));
+        assert_eq!(error["line"], 2, "{probe}: {error}");
+    }
+}
+
+/// A value nested as deep as the tick budget allows can be printed and frozen (a helper's top
+/// level is frozen when it's loaded) without overflowing the evaluator's stack, and comparing it
+/// stops at starlark's own recursion limit with an error.
+#[test]
+fn a_value_nested_as_deep_as_the_budget_allows_is_printed_without_a_crash() {
+    let nest = "v = []\nfor i in range(990000):\n    v = [v]\n";
+    let deep = |more: &str| {
+        let repo = project();
+        repo.write(".cigen/lib/deep.star", nest).write(
+            ".cigen/deep.star",
+            &format!(
+                "load(\"//lib/deep.star\", deep = \"v\")\n{nest}\
+                 s = str(v) + repr(deep)\n{more}\
+                 cigen.command(\"size\", run = \"echo %d\" % len(s))\n"
+            ),
+        );
+        repo.commit("deep");
+        expand(&repo)
+    };
+    let config = deep("").unwrap();
+    assert_eq!(config["commands"]["size"]["run"], "echo 3960004");
+    let error = deep("same = v == deep\n").unwrap_err();
+    assert!(error.contains("Too many recursion levels"), "{error}");
+    assert!(error.contains("\"line\": 6"), "{error}");
+}

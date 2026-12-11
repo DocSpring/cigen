@@ -476,8 +476,11 @@ in_job`, or any job the planner leaves out) runs the steps itself, after its own
     git; leaving the project, absolute paths and tracked links are refused. `yaml.decode` uses the loader's
     `parse_yaml`. Values: dicts (string keys), lists, tuples, strings, ints, bools, `None`; floats and anything else
     refused at their key path. Limits: call stack 200, 1,000,000 ticks per file (a thousand helper-built jobs take
-    about 9,000). A run costs about 5 ms for one job and 17 ms for a thousand, spawn included. Errors:
-    `starlark_error` at the file and line, with the Starlark call stack (`tests/starlark_evaluator.rs`,
+    about 9,000), 128 MiB of starlark heap per file (they hold under 1 MiB), and a 256 MiB ceiling on the process,
+    which the evaluator's allocator holds (`memory.rs`): a step past it answers `failed` and exits, never aborts.
+    Evaluation runs on a 1 GiB stack, so a value nested as deep as the ticks allow prints without overflowing, and a
+    panic answers `failed` too (#656). A run costs about 5 ms for one job and 17 ms for a thousand, spawn included.
+    Errors: `starlark_error` at the file and line, with the Starlark call stack (`tests/starlark_evaluator.rs`,
     `tests/starlark_config.rs`, `tests/starlark_hash.rs`, and `circleci_sparse_setup.rs` for a sparse setup job).
     `explain` names the `.star` line that built a job and lists the files and patterns the `.star` files read.
   - Job templates (`templates:`, `src/config/templates.rs`): a job's `extends` (one name or a list) merges them, in
@@ -3093,11 +3096,6 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
     `script -c`, `su -c`) aren't read: a project file they hand over doesn't change the hash. A compose file's
     long-form bind with no `type` is left out, as compose's schema refuses it. Variables cigen can't see (a CircleCI
     context's or project's, a self-hosted runner's own) are taken as unset, `COMPOSE_FILE` among them (#650).
-65. **The `.star` evaluator's memory isn't capped** (#656). The tick budget bounds loops and the call stack bounds
-    recursion, but a `.star` file can allocate gigabytes (`"x" * 1000000000`) or overflow the evaluator's stack
-    with a deeply nested value passed to `str()`. A panic in starlark (`[0] * 1000000000` in a release build), an
-    allocation failure or a stack overflow ends the evaluator, and cigen reports that it stopped answering, with its
-    exit status. Registered values are limited to 64 levels of nesting.
 
 ## Next
 
