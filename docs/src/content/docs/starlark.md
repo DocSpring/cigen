@@ -71,9 +71,13 @@ The rules:
   project, an absolute path and a tracked link are refused.
 - **The `.star` files themselves are read from disk,** like the YAML beside them, so `cigen generate` sees an edit to
   one before it's committed. Only what `repo` reads is limited to tracked files.
-- **Limits.** Calls nest at most 200 deep, and one file's evaluation may take 1,000,000 ticks (loop iterations and
-  calls). A thousand jobs built by a helper take about 9,000, and the whole evaluation about 17 ms. Both limits are
-  fixed, so a config that fits fits everywhere. Running out names the file, line and function the evaluation was in.
+- **Limits.** Calls nest at most 200 deep, one file's evaluation may take 1,000,000 ticks (loop iterations and
+  calls) and hold 128 MiB, and no single step may take the evaluator past 256 MiB (`"x" * 1000000000` asks for
+  about a gigabyte at once). A thousand jobs built by a helper take about 9,000 ticks and under 1 MiB, and the whole
+  evaluation about 17 ms. The limits are fixed, so a config that fits fits everywhere. Running out names the file,
+  line and function the evaluation was in. A step Starlark works out as it reads the file, such as `"x" * 1000000000`
+  written with constants at a file's top level, runs before its own line starts, so the line named is the one
+  before.
 - `print()` writes to stderr, never into generated files.
 
 An error in a `.star` file, or a key a job doesn't take, is reported at the file and line of the `cigen.*` call, with

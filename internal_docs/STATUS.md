@@ -428,8 +428,12 @@ in_job`, or any job the planner leaves out) runs the steps itself, after its own
   an ordinary `after` list: generation, both planners (a passed CI job leaves the approval's and the deploy's
   `requires`), the hash and the `after` checks. Neither key is in the job's hashed JSON (`hasher/job_json.rs`); the
   resolved list is. `cigen explain` marks each added job ("added by `after_all`", `NeededJob.after_all`). For the jobs a
-  deploy and its approval wait for (a deploy that waits for all of CI). Tests: `tests/after_all.rs`.
-- **Images built in the workflow** (`image_output`, `image: { built_by }`, `src/config/built_images.rs`, unreleased,
+  deploy and its approval wait for (a deploy that waits for all of CI). An `after` check that fails on an added job
+  says so and suggests `gates: false` or `after_all: true` on it (`after_all_suggestion` in
+  `src/orchestrator/after_checks.rs`). `generate` and `validate` warn about an `after_all` job that added nothing
+  (`after_all_waits_for_nothing`) and `gates: false` in a workflow with no `after_all` job (`gates_false_unseen`).
+  `gates: false` leaves out only the job that sets it, not the jobs that need it. Tests: `tests/after_all.rs`.
+- **Images built in the workflow** (`image_output`, `image: { built_by }`, `src/config/built_images/`, unreleased,
   CircleCI only): a build job names the image it pushes, `{ name, tag }`, its tag made of `{hash}` (the job's hash),
   `{arch}` (`amd64`, or `arm64` for an Arm `resource_class`) and `{NAME}`, a named command input's output. Loading
   reads `image: { built_by: <job> }` (the same id or a sibling in the workflow, with `image_output`), puts the build
@@ -490,8 +494,11 @@ in_job`, or any job the planner leaves out) runs the steps itself, after its own
     git; leaving the project, absolute paths and tracked links are refused. `yaml.decode` uses the loader's
     `parse_yaml`. Values: dicts (string keys), lists, tuples, strings, ints, bools, `None`; floats and anything else
     refused at their key path. Limits: call stack 200, 1,000,000 ticks per file (a thousand helper-built jobs take
-    about 9,000). A run costs about 5 ms for one job and 17 ms for a thousand, spawn included. Errors:
-    `starlark_error` at the file and line, with the Starlark call stack (`tests/starlark_evaluator.rs`,
+    about 9,000), 128 MiB of starlark heap per file (they hold under 1 MiB), and a 256 MiB ceiling on the process,
+    which the evaluator's allocator holds (`memory.rs`): a step past it answers `failed` and exits, never aborts.
+    Evaluation runs on a 1 GiB stack, so a value nested as deep as the ticks allow prints without overflowing, and a
+    panic answers `failed` too (#656). A run costs about 5 ms for one job and 17 ms for a thousand, spawn included.
+    Errors: `starlark_error` at the file and line, with the Starlark call stack (`tests/starlark_evaluator.rs`,
     `tests/starlark_config.rs`, `tests/starlark_hash.rs`, and `circleci_sparse_setup.rs` for a sparse setup job).
     `explain` names the `.star` line that built a job and lists the files and patterns the `.star` files read.
   - Job templates (`templates:`, `src/config/templates.rs`): a job's `extends` (one name or a list) merges them, in
@@ -2475,8 +2482,10 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
    `rclone copy|copyto|sync|move|moveto|copyurl`, `azcopy copy|sync`, `az storage … download|download-batch`) are
    refused outside the project too; a cloud copy's destinations are its operands after the first remote one (any URL,
    `s3://` for gsutil too; an option of `AWS_VALUES`, `GS_VALUES` or `RCLONE_VALUES` takes the next word, any other
-   none, and `az`'s `-fX` is read as `-f X`), so an upload or a copy between buckets writes nothing, and one into the
-   project is a download whose files its source names; with no operand read as remote, every operand counts. HTTPie's
+   none, and `az`'s `-fX` is read as `-f X`; `file://` is a local path, its prefix dropped), so an upload or a copy
+   between buckets writes nothing, and one into the project is a download whose files its source names; with no operand
+   read as remote, every operand counts. Each destination passes `cp`'s outside check (`fetches_outside`,
+   `copied_outside`: one that climbs out, such as `$GITHUB_WORKSPACE/../x`, or that cigen can't name, counts). HTTPie's
    and xh's `-o`/`--output` and `wget2` are writes wherever they land (#667's first review). Any other program given a
    URL among its words and either a later word that isn't an option or an option that may name where it writes (a
    short one holding `o`, `O`, `d`, `D` or `P`, clustered or with its value attached; a long one whose name holds
@@ -3107,11 +3116,6 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
     `script -c`, `su -c`) aren't read: a project file they hand over doesn't change the hash. A compose file's
     long-form bind with no `type` is left out, as compose's schema refuses it. Variables cigen can't see (a CircleCI
     context's or project's, a self-hosted runner's own) are taken as unset, `COMPOSE_FILE` among them (#650).
-65. **The `.star` evaluator's memory isn't capped** (#656). The tick budget bounds loops and the call stack bounds
-    recursion, but a `.star` file can allocate gigabytes (`"x" * 1000000000`) or overflow the evaluator's stack
-    with a deeply nested value passed to `str()`. A panic in starlark (`[0] * 1000000000` in a release build), an
-    allocation failure or a stack overflow ends the evaluator, and cigen reports that it stopped answering, with its
-    exit status. Registered values are limited to 64 levels of nesting.
 
 ## Next
 

@@ -12,11 +12,29 @@ impl Parser<'_> {
     /// Why the download or in-place edit `name` with `args` counts: one of the files or folders
     /// it writes is outside the project, by `outside_write`'s rule.
     pub(super) fn fetches_outside(&self, name: &str, args: &[Word]) -> Option<Why> {
+        // A cloud copy's destinations pass `cp`'s check (#602): one cigen can't name, or that
+        // climbs out of the project (`$GITHUB_WORKSPACE/../gen.sh`), counts too.
+        if let Some(found) = super::buckets::destinations(name, args) {
+            return (found.into_iter())
+                .any(|target| self.copied_outside(args, target))
+                .then_some(Why::DownloadOutside);
+        }
         let (targets, why) = targets(name, args)?;
         targets
             .into_iter()
             .any(|target| self.outside(args, target))
             .then_some(why)
+    }
+
+    /// Whether `target`, one of `args` or the end of one, is a file or folder outside the project
+    /// by `cp`'s rule: one cigen can't name counts.
+    fn copied_outside(&self, args: &[Word], target: &str) -> bool {
+        let Some(word) = args.iter().find(|word| word.text.ends_with(target)) else {
+            return true;
+        };
+        let text = home(target.trim_matches(['"', '\'']));
+        !harmless_output(&text)
+            && self.outside_write(word, self.named(word, &text).as_deref(), None)
     }
 
     /// Whether `target`, one of `args`, is a file or folder outside the project. `$HOME` and
@@ -77,7 +95,6 @@ fn targets<'a>(name: &str, args: &'a [Word]) -> Option<(Vec<&'a str>, Why)> {
         "http" | "https" | "xh" | "xhs" | "axel" => {
             download(outputs(args, "--output", 'o').collect())
         }
-        name if let Some(found) = super::buckets::destinations(name, args) => download(found),
         "oras" if texts.first() == Some(&"pull") => {
             download(outputs(args, "--output", 'o').collect())
         }
