@@ -12,6 +12,8 @@ input_groups:
     - "plugins/**/*.rs"
     - "crates/**/*.rs"
     - "crates/**/Cargo.toml"
+    # cigen-starlark's own lock: it's outside the workspace.
+    - "crates/**/Cargo.lock"
     - "build.rs"
     - "proto/**/*.proto"
     - "Cargo.toml"

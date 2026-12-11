@@ -253,3 +253,21 @@ fn each_snapshot_has_its_own_case_check() {
         "a later snapshot reused an earlier one's case check"
     );
 }
+
+#[test]
+fn another_modules_memo_lives_only_as_long_as_the_snapshot() {
+    let count = |add: usize| {
+        super::memo("test", |n: &mut usize| {
+            *n += add;
+            *n
+        })
+    };
+    assert_eq!(count(1), None, "kept outside a snapshot");
+    {
+        let _snapshot = super::Snapshot::begin();
+        assert_eq!(count(1), Some(1));
+        assert_eq!(count(1), Some(2));
+    }
+    let _snapshot = super::Snapshot::begin();
+    assert_eq!(count(1), Some(1), "kept after its snapshot ended");
+}

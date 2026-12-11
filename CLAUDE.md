@@ -162,9 +162,11 @@ Cite public GitHub issues, never Shortcut story ids.
 
 ## Releases
 
-1. Update the version in `Cargo.toml`, `plugins/provider-circleci/Cargo.toml` and `plugins/provider-github/Cargo.toml`.
-2. Run `cargo update -p cigen`, then `CIGEN_UPDATE_GOLDEN=1 cargo test --test golden_fixtures`: generated install steps
-   pin the version, so fixture workflows with skip jobs change.
+1. Update the version in `Cargo.toml`, `plugins/provider-circleci/Cargo.toml`, `plugins/provider-github/Cargo.toml` and
+   `crates/cigen-starlark/Cargo.toml` (cigen refuses a `cigen-starlark` of another version).
+2. Run `cargo update -p cigen` and `cargo update --manifest-path crates/cigen-starlark/Cargo.toml -p cigen-starlark`,
+   then `CIGEN_UPDATE_GOLDEN=1 cargo test --test golden_fixtures`: generated install steps pin the version, so fixture
+   workflows with skip jobs change.
 3. Run `sh scripts/changelog preview` to read the release notes, then `sh scripts/changelog assemble X.Y.Z`: it writes
    the fragments in `changelog.d/` into CHANGELOG.md as `## X.Y.Z` and deletes them, leaving earlier releases
    unchanged. Remove every `(unreleased, on main)` marker from `docs/` (`grep -rn "(unreleased, on main)" docs/src`),

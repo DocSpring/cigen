@@ -33,6 +33,7 @@ pub use checks::{
 pub use disk::files_under;
 pub use gitlinks::{pins as submodule_pins, unchecked_submodule};
 pub use snapshot::Snapshot;
+pub(crate) use snapshot::memo as snapshot_memo;
 #[cfg(test)]
 pub(crate) use snapshot::reads as git_reads;
 pub(crate) use snapshot::{
@@ -47,6 +48,17 @@ use std::path::{Path, PathBuf};
 /// The files under `base_dir` that `pattern` matches, relative to `base_dir` and sorted.
 pub fn list_files(base_dir: &Path, pattern: &str) -> Result<Vec<PathBuf>> {
     Ok(list(base_dir, pattern, None, None)?.files)
+}
+
+/// The files git tracks under `base_dir` that `pattern` matches, sorted, or `None` outside a
+/// git repository. Nothing untracked, and no error when nothing matches (`repo.glob`, #648).
+pub fn list_tracked(base_dir: &Path, pattern: &str) -> Result<Option<Vec<PathBuf>>> {
+    let Some(mut files) = tracked_files(base_dir, pattern, &globs(pattern)?, false)? else {
+        return Ok(None);
+    };
+    files.sort();
+    files.dedup();
+    Ok(Some(files))
 }
 
 /// What a pattern lists for hashing: its files (and submodules), and the links to directories

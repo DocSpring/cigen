@@ -40,7 +40,15 @@ impl Parser<'_> {
                 files.push(word);
             }
         }
-        let alone = !files.is_empty()
+        self.project_files(&files)
+    }
+
+    /// The texts of `files` when each is a file the project holds, named literally (no
+    /// expansion, glob, absolute path, `-` or `..`), that no earlier command or step wrote, and
+    /// no earlier one may have written into the project where cigen can't tell (`opaque`).
+    pub(super) fn project_files(&self, files: &[&Word]) -> Option<Vec<String>> {
+        let alone = !self.opaque
+            && !files.is_empty()
             && files.iter().all(|word| {
                 let text = word.text.as_str();
                 text != "-"

@@ -20,6 +20,10 @@ const ADVICE: &[(&str, &str)] = &[
         "Move the `uses:` or `- modules:` step before the vouched step, or rewrite the vouched step so cigen reads it.",
     ),
     (
+        "whose text goes into a system file",
+        "Commit the file the text comes from, name it from where the command runs, and write nothing into it earlier in the job, as in `cat ci/hosts | sudo tee -a /etc/hosts`.",
+    ),
+    (
         "a `..` after a symbolic link",
         "Write the path without `..` past the link, to the directory it means.",
     ),

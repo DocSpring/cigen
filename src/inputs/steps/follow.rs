@@ -47,13 +47,13 @@ impl Walk<'_> {
         match placed {
             Placed::Climb(path) => crate::inputs::paths::climbs_out(dir, path),
             Placed::Text(path) => {
+                // A walk without the checkout (the config's own, `unplaced`) can't tell which
+                // files the hash reads; the one with it decides.
+                let root = self.root?;
                 let relative = crate::inputs::paths::resolve(dir, path);
-                let hashed = match (self.root, &relative) {
-                    (Some(root), Some(relative)) => {
-                        crate::tree::is_file(root, std::path::Path::new(relative)).unwrap_or(false)
-                    }
-                    _ => false,
-                };
+                let hashed = relative.as_ref().is_some_and(|relative| {
+                    crate::tree::is_file(root, std::path::Path::new(relative)).unwrap_or(false)
+                });
                 (!hashed).then(|| {
                     format!(
                         "`{}`, whose text goes into a system file, isn't a file the job's hash reads",

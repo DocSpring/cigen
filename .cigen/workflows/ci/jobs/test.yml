@@ -22,17 +22,23 @@ steps:
         apt-get install -y protobuf-compiler jq
   - run:
       name: Build workspace
-      command: cargo build --workspace --all-targets --all-features
+      command: |
+        set -e
+        cargo build --workspace --all-targets --all-features
+        # The tests run it beside cigen (tests/support builds it too, when it's missing).
+        cargo build --locked --manifest-path crates/cigen-starlark/Cargo.toml --target-dir target
   - run:
       name: Run tests
       command: scripts/tool cargo-nextest nextest run --workspace --all-features --no-fail-fast --partition hash:${{ matrix.shard }}/3
   # nextest doesn't run doctests, so the first shard does. (An `if:` on the step would be a
   # constant in each shard's job, which actionlint refuses.)
   - run:
-      name: Run doctests
+      name: Run doctests and cigen-starlark's tests
       command: |
+        set -e
         if [ "$SHARD" = 1 ]; then
           cargo test --workspace --all-features --doc
+          cargo test --locked --manifest-path crates/cigen-starlark/Cargo.toml --target-dir target
         fi
       env:
         SHARD: ${{ matrix.shard }}

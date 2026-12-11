@@ -114,6 +114,7 @@ option, a missing argument) isn't JSON: it exits 2 with the usage error on stder
 | `both_layouts`               | Both a `cigen.yml` and a `.cigen/` directory                                                                                                                                     |
 | `unreadable`                 | A config file or directory that can't be read                                                                                                                                    |
 | `invalid_yaml`               | A file that isn't valid YAML                                                                                                                                                     |
+| `starlark_error`             | A `.star` file that fails: a syntax or runtime error, `fail()`, a refused `load()` or `repo.*` path, a value that isn't config, or the tick budget used up                       |
 | `matrix_value_rewritten`     | A matrix value YAML would read as something other than what's written                                                                                                            |
 | `not_a_mapping`              | A file or key that must be a mapping and isn't                                                                                                                                   |
 | `non_string_key`             | A key or name that isn't a string                                                                                                                                                |

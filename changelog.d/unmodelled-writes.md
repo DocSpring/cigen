@@ -19,3 +19,7 @@
   skipping only when every file is one the job's hash reads and nothing earlier in the job may have written into the
   project where cigen can't tell what: an action, a module's step, or a command it doesn't model (`aws s3 sync`,
   `gh run download -D ci`). Otherwise the job always runs.
+- Any writer into `/etc/hosts` or apt's pin priorities passes the same check, not only a redirection or `tee`: a
+  download (`curl -o /etc/hosts URL`, `aws s3 cp … /etc/hosts`), a remote copy, a link, a move, an in-place edit or a
+  copy from outside the project makes the job always run. These skipped before. A `cp` or `install` of committed
+  project files leaves it skipping, as `cat` of them does.
