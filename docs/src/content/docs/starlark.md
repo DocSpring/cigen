@@ -103,5 +103,6 @@ workflow is committed, and a plain data file outside `.cigen/` that a `.star` fi
 changes such a file without regenerating runs the old commands. That job then runs every time and records no pass
 until the workflow is regenerated, with a warning to regenerate (unreleased, on main). See
 [a workflow older than its config](/docs/skipping/#a-workflow-older-than-its-config). `cigen generate --check` in CI
-or a pre-commit hook catches it before the commit lands. `cigen hash` evaluates the `.star` files from the commit being tested in every job, sparse checkouts included, so the hash follows
-the job the generator would build from that commit, never an older committed one.
+or a pre-commit hook catches it before the commit lands. `cigen hash` evaluates the `.star` files from the commit
+being tested in every job, sparse checkouts included, so the hash follows the job the generator would build from that
+commit, never an older committed one.

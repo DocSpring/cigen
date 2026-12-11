@@ -108,7 +108,7 @@ fn a_container_jobs_hash_step_is_posix_sh() {
             "cigen hash \\\n",
             "  --job test \\\n",
             "  --base-dir . \\\n",
-            "  --definition-digest da550d137ad26d3d \\\n",
+            "  --definition-digest 78ee67ca03fb406e \\\n",
             "  --output job_hash \\\n",
             "  --cache \"${RUNNER_TEMP:-/tmp}/cigen/file-hashes.json\"\n",
         )

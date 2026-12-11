@@ -122,3 +122,66 @@ fn a_data_file_a_star_script_reads_changed_without_regenerating_runs_the_job() {
         });
     }
 }
+
+/// `test` needs `build`; `other` needs nothing.
+fn needs_config(mode: &str, build: &str) -> String {
+    format!(
+        "provider: github\nworkflows:\n  ci:\n    skip: {mode}\n    jobs:\n      build:\n        \
+         image: rust:latest\n        inputs: ['src/**']\n        steps:\n          - run: {{ \
+         name: Run build, command: '{build}' }}\n      test:\n        image: rust:latest\n        \
+         needs: build\n        inputs: ['src/**']\n        steps:\n          - run: {{ name: Run \
+         tests, command: 'echo test' }}\n      other:\n        image: rust:latest\n        \
+         inputs: ['src/**']\n        steps:\n          - run: {{ name: Run other, command: \
+         'echo other' }}\n"
+    )
+}
+
+/// A job that needs a stale job ran against the need's old commands: it's stale too, and its
+/// pass doesn't let it skip once the workflow is regenerated.
+#[test]
+fn a_job_that_needs_a_stale_job_records_no_pass_either() {
+    for mode in ["in_job", "planner"] {
+        let repo = FixtureRepo::new();
+        repo.write(".cigen/config.yml", &needs_config(mode, "echo one"))
+            .write("src/lib.rs", "pub fn one() {}\n")
+            .generate();
+        let mut sim = simulator(&repo);
+        let mut step = |message: &str| {
+            let sha = repo.commit(message);
+            let report = sim.run(WORKFLOW, &push(&sha)).unwrap();
+            let ran = [
+                ran(&report, "build", "Run build"),
+                ran(&report, "test", TEST_STEP),
+                ran(&report, "other", OTHER_STEP),
+            ];
+            (ran, report)
+        };
+        let (ran, report) = step("initial");
+        assert_eq!(ran, [true, true, true], "{mode}\n{report}");
+        let (ran, report) = step("nothing changed");
+        assert_eq!(ran, [false, false, false], "{mode}\n{report}");
+
+        repo.write(".cigen/config.yml", &needs_config(mode, "echo two"));
+        let (ran, report) = step("build changed, not regenerated");
+        assert_eq!(
+            ran,
+            [true, true, false],
+            "{mode}: build and test run\n{report}"
+        );
+        let said = logs(&report);
+        assert!(
+            said.contains("job `test`'s generated workflow"),
+            "{mode}: {said}"
+        );
+
+        repo.generate();
+        let (ran, report) = step("regenerated");
+        assert_eq!(
+            ran,
+            [true, true, false],
+            "{mode}: test last ran against the old build, so it runs again\n{report}"
+        );
+        let (ran, report) = step("regenerated again");
+        assert_eq!(ran, [false, false, false], "{mode}\n{report}");
+    }
+}

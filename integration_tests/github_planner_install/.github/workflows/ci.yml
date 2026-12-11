@@ -40,7 +40,7 @@ jobs:
       run: |
         set -euo pipefail
         cigen plan --github-hashes \
-          --github-job 'lint:lint@1a2844fb678d79a9'
+          --github-job 'lint:lint@5b4545c11ab557d5'
       shell: bash
     - name: Look up lint
       id: lookup_lint
@@ -167,7 +167,7 @@ jobs:
         cigen hash \
           --job lint \
           --base-dir . \
-          --definition-digest 1a2844fb678d79a9 \
+          --definition-digest 5b4545c11ab557d5 \
           --expect "$CIGEN_EXPECT" \
           --output job_hash \
           --cache "${RUNNER_TEMP:-/tmp}/cigen/file-hashes.json"

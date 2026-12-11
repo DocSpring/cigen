@@ -192,7 +192,7 @@ type GithubJob = (String, String, Option<String>, Option<String>);
 /// A [`GithubJob`] from `<name>:<id>[=<modules digest>][@<definition digest>]`. Names and ids
 /// never hold `=` or `@`, and digests are hex.
 fn parse_job(job: &str) -> Result<GithubJob> {
-    let (rest, definition) = match job.split_once('@') {
+    let (rest, definition) = match job.rsplit_once('@') {
         Some((rest, definition)) => (rest, Some(definition.to_string())),
         None => (job, None),
     };

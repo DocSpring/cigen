@@ -14,13 +14,79 @@
 //! without an entry. Not cigen's version, which the workflow pins, and not files: a `.star`
 //! script's data files count through the definition they evaluate to. An edit to the generated
 //! workflow alone isn't seen: `cigen generate --check` finds it.
+//!
+//! A job's digest also folds in the digests of the jobs its hash takes in (its `needs`, through
+//! theirs): a need generated from an older config ran its old commands, so a job that needs it
+//! ran against them, and its pass must not count either.
 
 use crate::schema::CigenConfig;
 use anyhow::{Context, Result};
 use sha2::{Digest, Sha256};
+use std::collections::{BTreeMap, BTreeSet};
 
-/// `job_id`'s definition digest in `config`: 16 hex digits.
+/// `job_id`'s definition digest in `config`, its needs' included: 16 hex digits.
 pub fn definition_digest(config: &CigenConfig, job_id: &str) -> Result<String> {
+    let needs = crate::hashing::never_skips::needed_jobs(config);
+    Digests::new(config, &needs).of(job_id)
+}
+
+/// Every job's definition digest in `config`, by job id.
+pub fn definition_digests(config: &CigenConfig) -> Result<BTreeMap<String, String>> {
+    let needs = crate::hashing::never_skips::needed_jobs(config);
+    let mut digests = Digests::new(config, &needs);
+    let ids: Vec<&String> = config.jobs.keys().collect();
+    ids.into_iter()
+        .map(|id| Ok((id.clone(), digests.of(id)?)))
+        .collect()
+}
+
+/// Digests computed once each, a job's after its needs'.
+struct Digests<'a> {
+    config: &'a CigenConfig,
+    needs: &'a BTreeMap<String, BTreeSet<String>>,
+    done: BTreeMap<String, String>,
+    open: BTreeSet<String>,
+}
+
+impl<'a> Digests<'a> {
+    fn new(config: &'a CigenConfig, needs: &'a BTreeMap<String, BTreeSet<String>>) -> Self {
+        Self {
+            config,
+            needs,
+            done: BTreeMap::new(),
+            open: BTreeSet::new(),
+        }
+    }
+
+    fn of(&mut self, job_id: &str) -> Result<String> {
+        if let Some(digest) = self.done.get(job_id) {
+            return Ok(digest.clone());
+        }
+        // The graph has no cycles (the DAG refuses them); a need met again adds nothing.
+        if !self.open.insert(job_id.to_string()) {
+            return Ok(String::new());
+        }
+        let mut hasher = Sha256::new();
+        hasher.update(own_digest(self.config, job_id)?.as_bytes());
+        let needs = self.needs.get(job_id).cloned().unwrap_or_default();
+        for need in needs
+            .iter()
+            .filter(|need| self.config.jobs.contains_key(*need))
+        {
+            hasher.update(b"\0needs\0");
+            hasher.update(need.as_bytes());
+            hasher.update([0u8]);
+            hasher.update(self.of(need)?.as_bytes());
+        }
+        self.open.remove(job_id);
+        let digest = hex::encode(hasher.finalize())[..16].to_string();
+        self.done.insert(job_id.to_string(), digest.clone());
+        Ok(digest)
+    }
+}
+
+/// `job_id`'s own part of the digest: its definition and the config parts it uses.
+fn own_digest(config: &CigenConfig, job_id: &str) -> Result<String> {
     let job = (config.jobs.get(job_id)).with_context(|| format!("job `{job_id}` isn't defined"))?;
     let workflow = job.workflow.clone().unwrap_or_else(|| "ci".to_string());
     let mut hasher = Sha256::new();
@@ -47,7 +113,7 @@ pub fn definition_digest(config: &CigenConfig, job_id: &str) -> Result<String> {
         hasher.update([0u8]);
         hasher.update(json.as_bytes());
     }
-    Ok(hex::encode(hasher.finalize())[..16].to_string())
+    Ok(hex::encode(hasher.finalize()))
 }
 
 /// The warning for `job_id`, whose workflow was generated with `generated` and whose config

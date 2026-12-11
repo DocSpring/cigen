@@ -262,7 +262,7 @@ jobs:
         command: |
           set -eu
           mkdir -p "${MOCKCI_TMP:-/tmp}/cigen/hashes"
-          hash=$(cigen hash --job cross_browser --modules-digest e822f8a6285dc1bf --definition-digest 178d6920617d92a3 --toolchains "${MOCKCI_TMP:-/tmp}/cigen/toolchains/cross_browser.json")
+          hash=$(cigen hash --job cross_browser --modules-digest e822f8a6285dc1bf --definition-digest 7c6edabbbaef5627 --toolchains "${MOCKCI_TMP:-/tmp}/cigen/toolchains/cross_browser.json")
           printf '%s' "$hash" > "${MOCKCI_TMP:-/tmp}/cigen/hashes/cross_browser"
           echo "Hash: $hash"
     - run:
@@ -420,7 +420,7 @@ jobs:
         command: |
           set -eu
           mkdir -p "${MOCKCI_TMP:-/tmp}/cigen/hashes"
-          hash=$(cigen hash --job e2e --modules-digest 2301d0efbcaa996b --definition-digest 599d445e767025d5 --toolchains "${MOCKCI_TMP:-/tmp}/cigen/toolchains/e2e.json")
+          hash=$(cigen hash --job e2e --modules-digest 2301d0efbcaa996b --definition-digest b879b76d3097f49f --toolchains "${MOCKCI_TMP:-/tmp}/cigen/toolchains/e2e.json")
           printf '%s' "$hash" > "${MOCKCI_TMP:-/tmp}/cigen/hashes/e2e"
           echo "Hash: $hash"
     - run:

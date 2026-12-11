@@ -270,7 +270,7 @@ jobs:
         command: |
           set -eu
           mkdir -p "${MOCKCI_TMP:-/tmp}/cigen/hashes"
-          hash=$(cigen hash --job test --definition-digest 473bd82c701ffea1)
+          hash=$(cigen hash --job test --definition-digest c8abbb975f620c38)
           printf '%s' "$hash" > "${MOCKCI_TMP:-/tmp}/cigen/hashes/test"
           echo "Hash: $hash"
     - link_gems

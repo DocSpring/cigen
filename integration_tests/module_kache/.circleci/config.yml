@@ -269,7 +269,7 @@ jobs:
           set -eu
           dir="${MOCKCI_TMP:-/tmp}/cigen/hashes"
           mkdir -p "$dir"
-          cigen plan --hash-dir "$dir" --job release=9726f6e526a23f8f@338b9f5591a89a43 --job shared=df97127205858161@bc996ffa2c2a713d --job test=f83b65d822e1651b@5a4b813d9eeec716 || echo "cigen plan failed, so every job runs"
+          cigen plan --hash-dir "$dir" --job release=9726f6e526a23f8f@059ead91e829122f --job shared=df97127205858161@a92ddda62f9d87a0 --job test=f83b65d822e1651b@fdd05991a29c5828 || echo "cigen plan failed, so every job runs"
           [ -s "$dir/release" ] || echo "unplanned-$CIRCLE_BUILD_NUM" > "$dir/release"
           [ -s "$dir/shared" ] || echo "unplanned-$CIRCLE_BUILD_NUM" > "$dir/shared"
           [ -s "$dir/test" ] || echo "unplanned-$CIRCLE_BUILD_NUM" > "$dir/test"

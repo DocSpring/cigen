@@ -94,13 +94,11 @@ pub(super) fn render(
     say(format!("Parsed config with {} job(s)", config.jobs.len()));
     // Each job's definition digest, from the config as `cigen hash` loads it, before anything
     // below changes it: the planner and the job compare it with their own (#671).
-    let ids: Vec<String> = config.jobs.keys().cloned().collect();
-    for id in ids {
-        let digest = cigen::hashing::definition::definition_digest(&config, &id)?;
+    for (id, digest) in cigen::hashing::definition::definition_digests(&config)? {
         config
             .jobs
             .get_mut(&id)
-            .expect("listed above")
+            .expect("a job of the config")
             .definition_digest = Some(digest);
     }
     let vouched = cigen::inputs::vouched::skipping(&config);

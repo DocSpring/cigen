@@ -77,3 +77,50 @@ fn a_command_changed_without_regenerating_runs_the_job_until_it_passes_as_genera
     let (test, _, report) = run(&repo, &mut sim, "regenerated again");
     assert!(!test, "the new definition's pass counts\n{report}");
 }
+
+/// `test` needs `build`.
+fn needs_config(build: &str) -> String {
+    format!(
+        "provider: circleci\nworkflows:\n  ci:\n    jobs:\n      build:\n        image: \
+         cimg/base:current\n        inputs: ['src/**']\n        steps:\n          - run: {{ \
+         name: Run build, command: '{build}' }}\n      test:\n        image: cimg/base:current\n        \
+         needs: build\n        inputs: ['src/**']\n        steps:\n          - run: {{ name: Run \
+         tests, command: 'echo test' }}\n"
+    )
+}
+
+/// A job that needs a stale job ran against the need's old commands, so it records no pass a
+/// later run uses either.
+#[test]
+fn a_job_that_needs_a_stale_job_records_no_pass_either() {
+    let repo = FixtureRepo::new();
+    repo.write(".cigen/config.yml", &needs_config("echo one"))
+        .write("src/lib.rs", "pub fn one() {}\n")
+        .generate();
+    let mut sim = simulator(&repo);
+    let mut step = |message: &str| {
+        let sha = repo.commit(message);
+        let push = Event::Push {
+            branch: "main".into(),
+            sha,
+        };
+        let report = sim.run_circleci(&push).expect("run the pipeline");
+        ([report.ran("build"), report.ran("test")], report)
+    };
+    let (ran, report) = step("initial");
+    assert_eq!(ran, [true, true], "{report}");
+    let (ran, report) = step("nothing changed");
+    assert_eq!(ran, [false, false], "{report}");
+    repo.write(".cigen/config.yml", &needs_config("echo two"));
+    let (ran, report) = step("build changed, not regenerated");
+    assert_eq!(ran, [true, true], "{report}");
+    repo.generate();
+    let (ran, report) = step("regenerated");
+    assert_eq!(
+        ran,
+        [true, true],
+        "test last ran against the old build, so it runs again\n{report}"
+    );
+    let (ran, report) = step("regenerated again");
+    assert_eq!(ran, [false, false], "{report}");
+}

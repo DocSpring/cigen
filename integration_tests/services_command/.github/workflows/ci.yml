@@ -33,7 +33,7 @@ jobs:
         cigen hash \
           --job test \
           --base-dir . \
-          --definition-digest f585f56d15a50abc \
+          --definition-digest eabb5ef62f674c9e \
           --output job_hash \
           --cache "${RUNNER_TEMP:-/tmp}/cigen/file-hashes.json"
     - name: Restore skip cache

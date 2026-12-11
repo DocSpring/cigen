@@ -31,8 +31,8 @@ jobs:
       run: |
         set -euo pipefail
         cigen plan --github-hashes \
-          --github-job 'cli:cli@4908457fe30de6a1' \
-          --github-job 'image:image@3355bd6d2b35a0b5'
+          --github-job 'cli:cli@07edf2509de9f79d' \
+          --github-job 'image:image@54781d4ce4193c50'
       shell: bash
     - name: Look up cli
       id: lookup_cli
@@ -95,7 +95,7 @@ jobs:
         cigen hash \
           --job cli \
           --base-dir . \
-          --definition-digest 4908457fe30de6a1 \
+          --definition-digest 07edf2509de9f79d \
           --expect "$CIGEN_EXPECT" \
           --export-env github \
           --output job_hash \
@@ -135,7 +135,7 @@ jobs:
         cigen hash \
           --job image \
           --base-dir . \
-          --definition-digest 3355bd6d2b35a0b5 \
+          --definition-digest 54781d4ce4193c50 \
           --expect "$CIGEN_EXPECT" \
           --export-env github \
           --output job_hash \
@@ -177,7 +177,7 @@ jobs:
         cigen hash \
           --job lint \
           --base-dir . \
-          --definition-digest d0ffca423a62a9e5 \
+          --definition-digest 1f2d3ca14d47b3d9 \
           --output job_hash \
           --cache "${RUNNER_TEMP:-/tmp}/cigen/file-hashes.json"
       shell: bash

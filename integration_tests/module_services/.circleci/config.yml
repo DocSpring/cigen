@@ -269,7 +269,7 @@ jobs:
           set -eu
           dir="${MOCKCI_TMP:-/tmp}/cigen/hashes"
           mkdir -p "$dir"
-          cigen plan --hash-dir "$dir" --job migrate-16:migrate=eb25c59fe3354d9d@0db0b268d4573921 --matrix 'migrate-16={"postgres":"16"}' --job migrate-17:migrate=3451724d27afa954@0db0b268d4573921 --matrix 'migrate-17={"postgres":"17"}' --job mysql=8d1b355f9494931a@3c38a7afd4065a07 --job test=7f59697ba7a2a98a@361661965ac5bbdb || echo "cigen plan failed, so every job runs"
+          cigen plan --hash-dir "$dir" --job migrate-16:migrate=eb25c59fe3354d9d@04c5d682fa5ddff4 --matrix 'migrate-16={"postgres":"16"}' --job migrate-17:migrate=3451724d27afa954@04c5d682fa5ddff4 --matrix 'migrate-17={"postgres":"17"}' --job mysql=8d1b355f9494931a@a1b8461b4ce51a9f --job test=7f59697ba7a2a98a@abc38c9f29dacdf3 || echo "cigen plan failed, so every job runs"
           [ -s "$dir/migrate-16" ] || echo "unplanned-$CIRCLE_BUILD_NUM" > "$dir/migrate-16"
           [ -s "$dir/migrate-17" ] || echo "unplanned-$CIRCLE_BUILD_NUM" > "$dir/migrate-17"
           [ -s "$dir/mysql" ] || echo "unplanned-$CIRCLE_BUILD_NUM" > "$dir/mysql"

@@ -58,15 +58,15 @@ jobs:
       run: |
         set -euo pipefail
         cigen plan --github-hashes \
-          --github-job 'build:build@59e57bc138392716' \
-          --github-job 'package:package@f5c27f26a4b88f8e' \
-          --github-job 'platforms:platforms@d7e75817aba960f7' \
-          --github-job 'test:test@f8ea8db1533cc97c' \
-          --github-job 'toolchains-beta:toolchains@fb797694f7179d15' \
+          --github-job 'build:build@50844500fd44e5db' \
+          --github-job 'package:package@2fc19f8171466217' \
+          --github-job 'platforms:platforms@20fbeb74b870e234' \
+          --github-job 'test:test@930dcaa32a4a04fd' \
+          --github-job 'toolchains-beta:toolchains@64fbc66b57bf20ec' \
           --github-matrix 'toolchains-beta={"toolchain":"beta"}' \
-          --github-job 'toolchains-stable:toolchains@fb797694f7179d15' \
+          --github-job 'toolchains-stable:toolchains@64fbc66b57bf20ec' \
           --github-matrix 'toolchains-stable={"toolchain":"stable"}' \
-          --github-job 'web:web=843100b47a9f9abb@39dd13084545a7b2'
+          --github-job 'web:web=843100b47a9f9abb@9f93056f043091f2'
       shell: bash
     - name: Look up build
       id: lookup_build
@@ -224,7 +224,7 @@ jobs:
         cigen hash \
           --job build \
           --base-dir . \
-          --definition-digest 59e57bc138392716 \
+          --definition-digest 50844500fd44e5db \
           --expect "$CIGEN_EXPECT" \
           --output job_hash \
           --cache "${RUNNER_TEMP:-/tmp}/cigen/file-hashes.json"
@@ -263,7 +263,7 @@ jobs:
         cigen hash \
           --job lint \
           --base-dir . \
-          --definition-digest 379a8d8e71af1303 \
+          --definition-digest fee98867e3b643d5 \
           --output job_hash \
           --cache "${RUNNER_TEMP:-/tmp}/cigen/file-hashes.json"
     - name: Restore skip cache
@@ -354,7 +354,7 @@ jobs:
         cigen hash \
           --job package \
           --base-dir . \
-          --definition-digest f5c27f26a4b88f8e \
+          --definition-digest 2fc19f8171466217 \
           --expect "$CIGEN_EXPECT" \
           --output job_hash \
           --cache "${RUNNER_TEMP:-/tmp}/cigen/file-hashes.json"
@@ -400,7 +400,7 @@ jobs:
         cigen hash \
           --job platforms \
           --base-dir . \
-          --definition-digest d7e75817aba960f7 \
+          --definition-digest 20fbeb74b870e234 \
           --matrix "$CIGEN_MATRIX" \
           --unit-output unit_hash \
           --expect-unit "$CIGEN_EXPECT" \
@@ -482,7 +482,7 @@ jobs:
         cigen hash \
           --job test \
           --base-dir . \
-          --definition-digest f8ea8db1533cc97c \
+          --definition-digest 930dcaa32a4a04fd \
           --expect "$CIGEN_EXPECT" \
           --output job_hash \
           --cache "${RUNNER_TEMP:-/tmp}/cigen/file-hashes.json"
@@ -537,7 +537,7 @@ jobs:
         cigen hash \
           --job toolchains \
           --base-dir . \
-          --definition-digest fb797694f7179d15 \
+          --definition-digest 64fbc66b57bf20ec \
           --matrix "$CIGEN_MATRIX" \
           --expect "$CIGEN_EXPECT" \
           --output job_hash \
@@ -578,7 +578,7 @@ jobs:
         cigen hash \
           --job toolchains \
           --base-dir . \
-          --definition-digest fb797694f7179d15 \
+          --definition-digest 64fbc66b57bf20ec \
           --matrix "$CIGEN_MATRIX" \
           --expect "$CIGEN_EXPECT" \
           --output job_hash \
@@ -619,7 +619,7 @@ jobs:
           --job web \
           --base-dir . \
           --modules-digest 843100b47a9f9abb \
-          --definition-digest 39dd13084545a7b2 \
+          --definition-digest 9f93056f043091f2 \
           --expect "$CIGEN_EXPECT" \
           --node-releases "$CIGEN_NODE_RELEASES" \
           --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json" \

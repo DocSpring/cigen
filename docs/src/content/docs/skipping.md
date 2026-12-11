@@ -1056,13 +1056,14 @@ These behaviours are covered by end-to-end tests that run generated workflows in
 
 The generated workflow is committed beside `.cigen/`, and someone may change the config without running
 `cigen generate`. That includes a data file a [`.star` script](/docs/starlark/) reads. The workflow then runs each job
-as it was generated, while `cigen hash` reads the config as it is now. Before (unreleased, on main), such a job's pass
-was recorded under the new definition's hash. Once someone regenerated the workflow, the job skipped, and the new
-definition never ran.
+as it was generated, while `cigen hash` reads the config as it is now. In 0.4.0 such a job's pass was recorded under
+the new definition's hash. Once someone regenerated the workflow, the job skipped, and the new definition never ran.
 
-Now `cigen generate` writes each job's definition digest into the workflow (`--definition-digest` on its hash step,
+Since (unreleased, on main) `cigen generate` writes each job's definition digest into the workflow (`--definition-digest` on its hash step,
 and `@<digest>` in the planner's job list). It covers what the job's hash reads from the config: the job's
-definition, its workflow's settings, and the commands, services and provider blocks it uses. The planner, the job
+definition, its workflow's settings, and the commands, services and provider blocks it uses. It also covers the
+digests of the jobs it needs, so a job that needs a stale job is stale too: it ran against its need's old commands.
+The planner, the job
 itself, and CircleCI's setup job each compute it again. When it differs, the job's hash is a value used once: the job
 runs, and its pass matches no later run. A warning names the job and says to run `cigen generate`. On GitHub it shows
 as an annotation on the run, and on CircleCI it's in the setup job's output. Other jobs, whose definitions didn't

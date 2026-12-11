@@ -137,8 +137,7 @@ pub fn hash_job(
             let current = super::definition::definition_digest(config, job_id)?;
             (generated != current).then(|| {
                 let warning = super::definition::stale_warning(job_id, generated, &current);
-                warn_stale(&warning);
-                (job_id.to_string(), warning)
+                (job_id.to_string(), say_stale(job_id, warning))
             })
         }
         None => None,
@@ -193,13 +192,18 @@ pub fn hash_job(
     Ok(explained)
 }
 
-/// Says `warning` in the job's log: as an annotation on GitHub Actions, where the run's summary
-/// lists it, and on stderr elsewhere (a CircleCI setup job's output, a terminal).
-fn warn_stale(warning: &str) {
+/// Says `warning` once in the job's log, and returns the reason its hash is used once. The
+/// used-once path prints that reason on stderr as a warning, which carries `warning` itself
+/// everywhere but GitHub Actions. There `warning` is an annotation, which the run's summary
+/// lists, and the reason only points at it, so the summary shows one.
+fn say_stale(job_id: &str, warning: String) -> String {
     if std::env::var("GITHUB_ACTIONS").is_ok_and(|value| value == "true") {
         println!("::warning title=cigen: stale workflow::{warning}");
+        format!(
+            "job `{job_id}`'s generated workflow is older than its config (the annotation above)"
+        )
     } else {
-        crate::report::warn("stale_workflow", warning, format!("warning: {warning}"));
+        warning
     }
 }
 
