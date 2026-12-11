@@ -33,6 +33,7 @@ pub use checks::{
 pub use disk::files_under;
 pub use gitlinks::{pins as submodule_pins, unchecked_submodule};
 pub use snapshot::Snapshot;
+pub(crate) use snapshot::memo as snapshot_memo;
 #[cfg(test)]
 pub(crate) use snapshot::reads as git_reads;
 pub(crate) use snapshot::{

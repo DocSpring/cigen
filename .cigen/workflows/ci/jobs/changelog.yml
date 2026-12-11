@@ -1,0 +1,11 @@
+image: ubuntu-latest
+# CHANGELOG.md's prose names `$GITHUB_PATH`, and cigen reads a documentation file a script reaches whole, so this check
+# can never skip: it has a job of its own, which is quick, and lint skips again. Once trust_inputs lands (#626), it can
+# vouch for this step instead.
+inputs: ["CHANGELOG.md", "changelog.d/**", "scripts/changelog"]
+always_run: true
+
+steps:
+  - run:
+      name: Changelog
+      command: sh scripts/changelog check

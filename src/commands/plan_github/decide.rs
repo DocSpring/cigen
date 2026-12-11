@@ -45,6 +45,11 @@ pub struct Lookups {
     /// The planned jobs the merge group that tested this commit recorded with the hash the
     /// planner computed (`queue.rs`), each with that group's run id
     pub queued: BTreeMap<String, String>,
+    /// With a pass store, each planned job with a pass the run may trust, and the commit the
+    /// store says it was recorded for (`PassRecord::sha`, as the store gave it)
+    pub store_commits: BTreeMap<String, String>,
+    /// Each planned job's hash, when the planner has it (`--hash`, or the hashes step's file)
+    pub hashes: BTreeMap<String, String>,
 }
 
 pub fn decide(lookups: &Lookups) -> BTreeMap<String, Decision> {

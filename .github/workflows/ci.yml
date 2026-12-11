@@ -166,8 +166,10 @@ jobs:
           --github-job test-3 \
           --hit "test-3=$CIGEN_PLANNED_4" \
           --always 'build_cigen=it builds the cigen the planner runs' \
+          --always "changelog=it sets \`always_run\`" \
           --always 'self_check=it has no inputs to check' \
           --always 'windows=it has no inputs to check' \
+          --needs changelog=build_cigen \
           --needs clippy=build_cigen \
           --needs lint=build_cigen \
           --needs self_check=build_cigen \
@@ -237,6 +239,31 @@ jobs:
       with:
         name: cigen-bin
         path: .cigen/bin
+  changelog:
+    runs-on: ubuntu-latest
+    needs:
+    - build_cigen
+    steps:
+    - name: Checkout repository
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
+    - name: Download cigen binary
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      with:
+        name: cigen-bin
+        path: ${{ runner.temp }}/cigen/bin
+    - name: Prepare cigen binary
+      run: |
+        sh "$GITHUB_WORKSPACE/.github/cigen/prepare.sh"
+      shell: bash
+    - name: Prepare Node runtime for actions
+      if: ${{ env.ACT == 'true' }}
+      run: |
+        sh "$GITHUB_WORKSPACE/.github/cigen/act-node.sh"
+      shell: bash
+    - name: Changelog
+      run: sh scripts/changelog check
   clippy:
     runs-on: ubuntu-latest
     container:
@@ -415,8 +442,6 @@ jobs:
       run: sh scripts/tool typos
     - name: Workflows
       run: sh scripts/tool actionlint
-    - name: Changelog
-      run: sh scripts/changelog check
     - name: JavaScript
       run: pnpm exec biome lint .github
     - name: Mark the job passed
@@ -850,6 +875,7 @@ jobs:
   cigen_gate:
     needs:
     - build_cigen
+    - changelog
     - clippy
     - lint
     - self_check
@@ -899,7 +925,7 @@ jobs:
           exit 1
         fi
         rm -rf "$HOME/.cache/cigen/skip-cache/$1" 2>/dev/null || true
-        if ! { mkdir -p "$HOME/.cache/cigen/skip-cache/$1" && date > "$HOME/.cache/cigen/skip-cache/$1"/"$JOB_HASH"; } 2>/dev/null; then
+        if ! { mkdir -p "$HOME/.cache/cigen/skip-cache/$1" && { date; printf '%s\n' "${GITHUB_SHA:-}"; } > "$HOME/.cache/cigen/skip-cache/$1"/"$JOB_HASH"; } 2>/dev/null; then
           echo "::warning::cigen couldn't write its pass marker under $HOME, so this pass isn't recorded and the job runs next time"
         fi
         echo "hash=$JOB_HASH" >> "$GITHUB_OUTPUT"
@@ -997,18 +1023,19 @@ jobs:
         CIGEN_GATE_INSTALLED: ${{ steps.cigen_gate_install_0.outcome == 'success' && steps.cigen_gate_install_1.outcome == 'success' }}
         CIGEN_GATE_PLANNER: ${{ needs.cigen_plan.result }}
         CIGEN_GATE_RESULT_0: ${{ needs.build_cigen.result }}
-        CIGEN_GATE_RESULT_1: ${{ needs.clippy.result }}
-        CIGEN_GATE_PLAN_1: ${{ needs.cigen_plan.outputs.plan_clippy }}
-        CIGEN_GATE_RESULT_2: ${{ needs.lint.result }}
-        CIGEN_GATE_PLAN_2: ${{ needs.cigen_plan.outputs.plan_lint }}
-        CIGEN_GATE_RESULT_3: ${{ needs.self_check.result }}
-        CIGEN_GATE_RESULT_4: ${{ needs.test-1.result }}
-        CIGEN_GATE_PLAN_4: ${{ needs.cigen_plan.outputs.plan_test-1 }}
-        CIGEN_GATE_RESULT_5: ${{ needs.test-2.result }}
-        CIGEN_GATE_PLAN_5: ${{ needs.cigen_plan.outputs.plan_test-2 }}
-        CIGEN_GATE_RESULT_6: ${{ needs.test-3.result }}
-        CIGEN_GATE_PLAN_6: ${{ needs.cigen_plan.outputs.plan_test-3 }}
-        CIGEN_GATE_RESULT_7: ${{ needs.windows.result }}
+        CIGEN_GATE_RESULT_1: ${{ needs.changelog.result }}
+        CIGEN_GATE_RESULT_2: ${{ needs.clippy.result }}
+        CIGEN_GATE_PLAN_2: ${{ needs.cigen_plan.outputs.plan_clippy }}
+        CIGEN_GATE_RESULT_3: ${{ needs.lint.result }}
+        CIGEN_GATE_PLAN_3: ${{ needs.cigen_plan.outputs.plan_lint }}
+        CIGEN_GATE_RESULT_4: ${{ needs.self_check.result }}
+        CIGEN_GATE_RESULT_5: ${{ needs.test-1.result }}
+        CIGEN_GATE_PLAN_5: ${{ needs.cigen_plan.outputs.plan_test-1 }}
+        CIGEN_GATE_RESULT_6: ${{ needs.test-2.result }}
+        CIGEN_GATE_PLAN_6: ${{ needs.cigen_plan.outputs.plan_test-2 }}
+        CIGEN_GATE_RESULT_7: ${{ needs.test-3.result }}
+        CIGEN_GATE_PLAN_7: ${{ needs.cigen_plan.outputs.plan_test-3 }}
+        CIGEN_GATE_RESULT_8: ${{ needs.windows.result }}
       run: |
         if [ "$CIGEN_GATE_INSTALLED" != true ]; then
           echo "::error title=cigen gate::cigen couldn't be installed on this runner, so the gate can't check the jobs' results: see the install step above"
@@ -1016,6 +1043,7 @@ jobs:
         fi
         cigen gate-check \
           --job 'build_cigen=never*' \
+          --job 'changelog=never*' \
           --job clippy=plan --planned clippy \
           --job lint=plan --planned lint \
           --job 'self_check=never*' \
