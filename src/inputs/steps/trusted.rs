@@ -88,10 +88,30 @@ fn relative_to_here(word: &str, here: &str) -> String {
     out
 }
 
+/// The commands that may move a shell, or run text that does (`eval "$GO"`, `. ./env.sh`).
+const MOVERS: [&str; 5] = ["cd", "pushd", "popd", "eval", "source"];
+
+/// Whether a step's `text` may change the directory its shell is in: a word that is one of
+/// [`MOVERS`] anywhere in it (quoted, in a flag or a path too), or a `.` command. Any such
+/// word counts, so a step that only mentions one is read as moving, which hashes more.
+pub(super) fn may_move(text: &str) -> bool {
+    let word = text
+        .split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+        .any(|word| MOVERS.contains(&word));
+    let dot = text
+        .split(['\n', ';', '&', '|', '(', ')', '{', '}', '`'])
+        .any(|command| {
+            let command = command.trim_start();
+            command == "." || command.starts_with(". ") || command.starts_with(".\t")
+        });
+    word || dot
+}
+
 impl Walk<'_> {
     /// The tracked directories the words `named` of an unread step name, from any of
     /// `dirs` (`cp -r tools /usr/local/tools`), and `.` for each of `here`, where it may be
-    /// (`pip install -e .` under `working-directory: sub` is `sub`, never the root): the grammar
+    /// (`pip install -e .` under `working-directory: sub` is `sub`, never the root, unless it
+    /// may move: [`may_move`]): the grammar
     /// never read what the step does with them, so every file under each is hashed (`<dir>/**`,
     /// `**` for the root).
     pub(super) fn unread_directories(

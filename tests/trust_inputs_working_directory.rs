@@ -69,17 +69,27 @@ fn a_trusted_step_naming_dot_in_its_working_directory_hashes_only_that_directory
 }
 
 #[test]
-fn such_a_step_at_the_root_or_after_a_cd_hashes_where_it_is() {
+fn such_a_step_at_the_root_or_that_may_move_hashes_every_directory_it_may_be_in() {
     // No `working-directory`: `.` is the root, so every file counts.
     assert_eq!(
         moves(".", PIP, &["README.md", "pkg/setup.py"]),
         [true, true]
     );
-    // A `cd` the grammar read before its refusal: `.` is where it went, too.
-    let cd = format!("cd ../lib && {PIP}");
-    assert_eq!(
-        moves("pkg", &cd, &["lib/b.py", "pkg/setup.py"]),
-        [true, true],
-        "false skip: {cd}"
-    );
+    // A step that may move before its refused command (a `cd`, or an `eval` that may hold one)
+    // may run it anywhere: cigen never followed where, so `.` is every directory it may be in.
+    for (script, outside) in [
+        (format!("cd .. && {PIP}"), "README.md"),
+        (format!("cd .. && {PIP}"), "lib/b.py"),
+        (format!("cd \"$GITHUB_WORKSPACE\" && {PIP}"), "README.md"),
+        (format!("cd mod; cd ../../lib; {PIP}"), "lib/b.py"),
+        (format!("pushd ..; {PIP}"), "README.md"),
+        (format!("eval \"$GO\"; {PIP}"), "README.md"),
+        (format!(". ./env.sh; {PIP}"), "README.md"),
+    ] {
+        assert_eq!(
+            moves("pkg", &script, &[outside, "pkg/setup.py"]),
+            [true, true],
+            "false skip: {script}: editing {outside}"
+        );
+    }
 }

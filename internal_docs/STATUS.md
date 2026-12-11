@@ -2675,8 +2675,10 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
    it's taken not to change directory, a word starting `$PWD/`, `${PWD}/`, `$(pwd)/` or `` `pwd`/ `` is read from there,
    each word that is a glob of project paths (`tools/*.sh`) is added to the job's patterns like a `compgen -G` glob, and
    each that names a tracked directory adds `<dir>/**` (`**` for `.` at the root). `.` is read only from where the
-   step may be (its start and where its `cd`s reach), never from the root a step's own `working-directory` replaced
-   (#692; `tests/trust_inputs_working_directory.rs`). A refusal that appears only when the
+   step starts, never from the root a step's own `working-directory` replaced (#692;
+   `tests/trust_inputs_working_directory.rs`), unless the step's text may move its shell (`trusted::may_move`: a word
+   `cd`, `pushd`, `popd`, `eval` or `source`, or a `.` command): `lenient_moves` never follows an unread step's moves,
+   so `.` is then every directory it may be in, as for its other words. A refusal that appears only when the
    job hashes (a symbolic link, a local action cigen can't place, both read from the project's files: `inputs::refusals`
    with a root) makes the hash a value used once under `strict_inputs`. A refusal no step or key can hold (in a parallel
    group, a command parameter's default) has `Fix::Nothing`: only `strict_inputs: false` or a rewrite. Steps are read in

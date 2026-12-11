@@ -1255,9 +1255,9 @@ What holds for a trusted step:
 - Trust never removes an input. Every file the step names is still hashed, looked up from where the step starts. Words
   written from `$PWD` (`"$PWD/tools/setup.sh"`, `${PWD}/…`, `$(pwd)/…`, `` `pwd`/… ``) count from where it runs; each
   word that is a glob of project paths (`tools/*.sh`) hashes the files it matches, and each that names a tracked
-  directory (`cp -r tools /opt/tools`, `.`) hashes every file under it. `.` is where the step is: its own
-  `working-directory` (`pip install -e .` there hashes that directory, not the project), or where a `cd` before the
-  refused command took it.
+  directory (`cp -r tools /opt/tools`, `.`) hashes every file under it. `.` is where the step runs: under its own
+  `working-directory`, `pip install -e .` hashes that directory, not the project. A step that may change directory
+  (`cd`, `pushd`, `popd`, `eval`, `source` or `.` anywhere in it) hashes `.` from every directory it may be in.
 - cigen still follows what it can read of the step, before the command it refuses and after it: files it writes by
   name (`curl -o tools/dl.sh …`) and symbolic links it makes (`ln -s tools lnk`) are carried to later steps as from
   any step, so a later step that runs a downloaded script or a path through the link is refused on its own, and the
