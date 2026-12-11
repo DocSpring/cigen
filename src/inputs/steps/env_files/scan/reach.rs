@@ -36,7 +36,13 @@ impl Scan<'_> {
     /// runs in any of those or in a directory it names. `None` when it may write one cigen
     /// can't follow (when `nested`, a script by an unseen directory). A word is looked up only
     /// when its last part is a name in the project's paths (`cache::names`).
-    pub(super) fn links(&self, dir: &str, text: &str, nested: bool) -> Option<Vec<String>> {
+    /// The second list holds the task runners' files, apart.
+    pub(super) fn links(
+        &self,
+        dir: &str,
+        text: &str,
+        nested: bool,
+    ) -> Option<(Vec<String>, Vec<String>)> {
         let words: HashSet<&str> = (text.split(|c: char| {
             c.is_whitespace() || "\"'`;&|<>(),[]{}\0\u{feff}\u{fffd}".contains(c)
         }))
@@ -96,7 +102,7 @@ impl Scan<'_> {
             .map(|word| word.rsplit('/').next().unwrap_or(word))
             .filter(|word| RUNNERS.contains(word))
             .collect();
-        let mut next: Vec<String> = (named.iter())
+        let next: Vec<String> = (named.iter())
             .filter(|path| {
                 self.in_submodule(path)
                     || crate::tree::is_file(self.root, Path::new(path)).unwrap_or(true)
@@ -104,7 +110,7 @@ impl Scan<'_> {
             .cloned()
             .collect();
         if runners.is_empty() {
-            return Some(next);
+            return Some((next, Vec::new()));
         }
         let mut dirs: BTreeSet<String> = forms.iter().map(|from| from.to_string()).collect();
         dirs.extend(
@@ -112,11 +118,12 @@ impl Scan<'_> {
                 .into_iter()
                 .filter(|path| crate::tree::is_dir(self.root, Path::new(path)).unwrap_or(false)),
         );
+        let mut runner_next = Vec::new();
         for dir in &dirs {
             for runner in &runners {
-                next.extend(self.runner_files(dir, runner));
+                runner_next.extend(self.runner_files(dir, runner));
             }
         }
-        Some(next)
+        Some((next, runner_next))
     }
 }

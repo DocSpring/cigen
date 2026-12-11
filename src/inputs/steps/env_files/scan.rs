@@ -11,6 +11,10 @@ use std::collections::{BTreeSet, HashSet};
 use std::path::Path;
 use std::sync::Arc;
 
+/// What a file read through a task runner's files is held under in `seen` and the cache, apart
+/// from the same file read strictly. No path starts with a NUL.
+const RUNNER_KEY: &str = "\0runner:";
+
 /// Extensions of scripts a shell or an interpreter runs.
 const SCRIPTS: &[&str] = &[
     ".sh", ".bash", ".zsh", ".ksh", ".pl", ".py", ".rb", ".js", ".mjs", ".cjs", ".ts", ".mk",
@@ -96,15 +100,25 @@ impl<'r> Scan<'r> {
     /// Whether the project file `relative` writes an environment file (`writes`), isn't text,
     /// or reaches one that does.
     pub fn file(&mut self, relative: &str) -> bool {
-        self.until_settled(|scan| scan.reached(relative, true))
+        self.until_settled(|scan| scan.reached(relative, true, false))
     }
 
     /// [`Scan::file`] for a file the step names (`named`) or one reached through another. A
     /// file that isn't UTF-8 counts as a write when named; one a script merely mentions (more
     /// often an image or a fixture, `spec/fixtures/files/a.png`) only when its bytes hold one
     /// of the names.
-    fn reached(&mut self, relative: &str, named: bool) -> bool {
-        if !self.seen.insert(relative.to_string()) {
+    ///
+    /// A file read through a task runner's files (`through_runner`: a `Rakefile` and every
+    /// `lib/tasks/*.rake`, a `package.json`, and what those name) writes one only by its text: a
+    /// script there run by a computed path (`sh ${dir}x.sh`) is most often one task among many
+    /// the step doesn't run, and taken as a write it made every `rake` step refused in a Rails
+    /// project. Its answer is cached apart from a strict one.
+    fn reached(&mut self, relative: &str, named: bool, through_runner: bool) -> bool {
+        let key = match through_runner {
+            true => format!("{RUNNER_KEY}{relative}"),
+            false => relative.to_string(),
+        };
+        if !self.seen.insert(key.clone()) {
             return false;
         }
         let facts = self.facts(relative);
@@ -112,12 +126,15 @@ impl<'r> Scan<'r> {
         if named && facts.not_utf8 {
             return true;
         }
-        if let Some(found) = cache::known(self.root, &self.context, relative) {
+        if let Some(found) = cache::known(self.root, &self.context, &key) {
             return found;
         }
-        let found = facts.writes || facts.next.iter().any(|file| self.reached(file, false));
+        let found = facts.writes
+            || (facts.computed && !through_runner)
+            || (facts.next.iter()).any(|file| self.reached(file, false, through_runner))
+            || (facts.runner_next.iter()).any(|file| self.reached(file, false, true));
         if found {
-            cache::remember(self.root, &self.context, [&relative.to_string()], true);
+            cache::remember(self.root, &self.context, [&key], true);
         }
         found
     }
@@ -158,24 +175,31 @@ impl<'r> Scan<'r> {
             if views.iter().any(|text| writes(text)) {
                 return refused;
             }
-            let (mut next, mut dirs) = (BTreeSet::new(), BTreeSet::new());
+            let (mut next, mut runner_next, mut dirs) =
+                (BTreeSet::new(), BTreeSet::new(), BTreeSet::new());
+            let mut computed = false;
             for text in &views {
                 // Each reading is put in its own directory's terms once, for both searches.
                 let text = &own_dirs_replaced(dir, text);
-                let Some(files) = self.links(dir, text, true) else {
-                    return refused;
-                };
-                next.extend(files);
+                match self.links(dir, text, true) {
+                    Some((files, runners)) => {
+                        next.extend(files);
+                        runner_next.extend(runners);
+                    }
+                    None => computed = true,
+                }
                 // A move to a computed directory: where its files lead isn't known.
-                let Some(moved) = self.moves(dir, text, npm, binary) else {
-                    return refused;
-                };
-                dirs.extend(moved);
+                match self.moves(dir, text, npm, binary) {
+                    Some(moved) => dirs.extend(moved),
+                    None => computed = true,
+                }
             }
             Facts {
                 not_utf8,
                 writes: false,
+                computed,
                 next: next.into_iter().collect(),
+                runner_next: runner_next.into_iter().collect(),
                 dirs: dirs.into_iter().collect(),
             }
         })
@@ -201,7 +225,10 @@ impl<'r> Scan<'r> {
         self.moved.extend(moves);
         self.until_settled(|scan| match scan.links(dir, text, nested) {
             None => true,
-            Some(next) => next.iter().any(|file| scan.reached(file, false)),
+            Some((next, runners)) => {
+                (next.iter()).any(|file| scan.reached(file, false, false))
+                    || (runners.iter()).any(|file| scan.reached(file, false, true))
+            }
         })
     }
 }

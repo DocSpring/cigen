@@ -20,10 +20,16 @@ use std::sync::Arc;
 pub(super) struct Facts {
     /// It isn't UTF-8: one a step names directly counts as a write.
     pub not_utf8: bool,
-    /// It writes an environment file, or may (unreadable, a script by an unseen directory).
+    /// It writes an environment file, or may (unreadable, or in a submodule).
     pub writes: bool,
-    /// The project files it names or whose task runner it runs, to follow.
+    /// It runs a script by a path, or moves into a directory, built from a value cigen can't
+    /// see: a write in a file it names. Read through a task runner's files, that doesn't count
+    /// (`scan.rs`).
+    pub computed: bool,
+    /// The project files it names, to follow.
     pub next: Vec<String>,
+    /// The files of the task runners it runs (`runners.rs`), to follow as a task runner's.
+    pub runner_next: Vec<String>,
     /// The project directories it moves into (`moves.rs`), which the search then resolves from.
     pub dirs: Vec<String>,
 }

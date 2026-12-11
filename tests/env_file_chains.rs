@@ -251,14 +251,8 @@ fn a_move_to_a_computed_directory_may_write_one() {
                 "for d in sub; do (cd \"$d\" && sh ../tools/b.sh); done\n",
             ),
         ),
-        (
-            "cd $(SUBDIR) in a Makefile recipe",
-            "make t",
-            (
-                "Makefile",
-                "SUBDIR = sub\nt:\n\tcd $(SUBDIR) && sh ../tools/b.sh\n",
-            ),
-        ),
+        // A Makefile recipe's computed `cd` counts by its text alone, as a task runner's file
+        // (`tests/env_file_task_runner.rs`).
     ] {
         let mut files = quiet.to_vec();
         files.push(file);

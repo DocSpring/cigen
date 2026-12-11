@@ -2225,7 +2225,11 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
    review found every judge of where a doc is mentioned unsound, so cigen's own changelog check moved to a job of its
    own that always runs; follow-up: mark that step with `trust_inputs` once #626 lands); a file inside a submodule, as
    written or through a tracked
-   link, counts as a write (`tests/env_file_chains.rs`); an interpreter's own move (`os.chdir`, `process.chdir`) isn't
+   link, counts as a write (`tests/env_file_chains.rs`); a file reached through a task runner's files (a `Rakefile`,
+   `lib/tasks/*.rake`, a `package.json`, and what they name) counts only by its text, never for a computed path or move
+   (Discourse's `lib/tasks/autospec.rake` ran a dev script that `cd`s to a computed directory, and every `bin/rake`
+   step was refused; `env_files/scan.rs` caches that reading apart from the strict one,
+   `tests/env_file_task_runner.rs`); an interpreter's own move (`os.chdir`, `process.chdir`) isn't
    seen; compressed files and UTF-32 aren't searched, names match case-sensitively (#570); it misses a built name, a
    glob, an interpreter's import by
    name, the runners the docs list and their own reach: `$(MAKE) -C`, make's glob `include`, a Rakefile's `Dir[]`,
