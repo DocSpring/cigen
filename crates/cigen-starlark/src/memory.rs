@@ -54,8 +54,8 @@ impl Counted {
     fn take(size: usize) {
         let held = HELD.fetch_add(size, Ordering::Relaxed).saturating_add(size);
         if held > CEILING && !REFUSED.swap(true, Ordering::Relaxed) {
-            HELD.fetch_sub(size, Ordering::Relaxed);
-            refuse(size);
+            let before = HELD.fetch_sub(size, Ordering::Relaxed) - size;
+            refuse(before, size);
         }
     }
 
@@ -99,11 +99,12 @@ unsafe impl GlobalAlloc for Counted {
 
 /// Answers `failed` and exits. Never unwinds: an allocator mustn't. Allocations from here on
 /// aren't limited ([`REFUSED`]).
-fn refuse(size: usize) -> ! {
+fn refuse(held: usize, size: usize) -> ! {
     eval::exit_with(
         format!(
-            "{}: one step asked for {} MiB more, past the evaluator's {} MiB",
-            exceeded(),
+            "evaluation ran out of memory: the evaluator held {} MiB and one step asked for {} MiB \
+             more, which would pass the {} MiB it may hold",
+            held.div_ceil(MIB),
             size.div_ceil(MIB),
             CEILING / MIB
         ),

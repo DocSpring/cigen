@@ -75,7 +75,8 @@ The rules:
   calls) and hold 128 MiB, and no single step may take the evaluator past 256 MiB (`"x" * 1000000000` asks for
   about a gigabyte at once). A thousand jobs built by a helper take about 9,000 ticks and under 1 MiB, and the whole
   evaluation about 17 ms. The limits are fixed, so a config that fits fits everywhere. Running out names the file,
-  line and function the evaluation was in. A step Starlark works out as it reads the file, such as `"x" * 1000000000`
+  line and function the evaluation was in. A file `repo.read` reads must be under about 120 MiB, since the evaluator
+  holds a copy while it reads it. A step Starlark works out as it reads the file, such as `"x" * 1000000000`
   written with constants at a file's top level, runs before its own line starts, so the line named is the one
   before.
 - `print()` writes to stderr, never into generated files.

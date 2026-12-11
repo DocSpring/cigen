@@ -440,7 +440,10 @@ fn steps_that_ask_for_huge_amounts_of_memory_fail_cleanly() {
         ));
         assert_eq!(error["line"], 2, "{probe}: {error}");
         let message = error["message"].as_str().unwrap();
-        assert!(message.contains("256 MiB"), "{probe}: {error}");
+        assert!(
+            message.contains("the evaluator held") && message.contains("pass the 256 MiB"),
+            "{probe}: {error}"
+        );
         assert!(message.ends_with(", in `make`"), "{probe}: {error}");
     }
     // At a file's top level, starlark builds a value from constants and variables it already
@@ -460,28 +463,79 @@ fn steps_that_ask_for_huge_amounts_of_memory_fail_cleanly() {
     }
 }
 
-/// A value nested as deep as the tick budget allows can be printed and frozen (a helper's top
-/// level is frozen when it's loaded) without overflowing the evaluator's stack, and comparing it
-/// stops at starlark's own recursion limit with an error.
+/// A value nested as deep as the tick budget allows can be frozen (a helper's top level is
+/// frozen when it's loaded) and printed without overflowing the evaluator's stack, and comparing a
+/// deep value stops at starlark's own recursion limit with an error.
 #[test]
 fn a_value_nested_as_deep_as_the_budget_allows_is_printed_without_a_crash() {
-    let nest = "v = []\nfor i in range(990000):\n    v = [v]\n";
-    let deep = |more: &str| {
+    let deep = |levels: u32, use_it: &str| {
         let repo = project();
-        repo.write(".cigen/lib/deep.star", nest).write(
+        repo.write(
+            ".cigen/lib/deep.star",
+            &format!("v = []\nfor i in range({levels}):\n    v = [v]\n"),
+        )
+        .write(
             ".cigen/deep.star",
             &format!(
-                "load(\"//lib/deep.star\", deep = \"v\")\n{nest}\
-                 s = str(v) + repr(deep)\n{more}\
+                "load(\"//lib/deep.star\", deep = \"v\")\n{use_it}\n\
                  cigen.command(\"size\", run = \"echo %d\" % len(s))\n"
             ),
         );
         repo.commit("deep");
         expand(&repo)
     };
-    let config = deep("").unwrap();
+    let config = deep(990000, "s = str(deep) + repr(deep)").unwrap();
     assert_eq!(config["commands"]["size"]["run"], "echo 3960004");
-    let error = deep("same = v == deep\n").unwrap_err();
+    let error = deep(5000, "s = str(deep == [deep])").unwrap_err();
     assert!(error.contains("Too many recursion levels"), "{error}");
-    assert!(error.contains("\"line\": 6"), "{error}");
+    assert!(error.contains("\"line\": 2"), "{error}");
+}
+
+/// Where the address space is too small for the evaluator's full stack (`ulimit -v`, strict
+/// overcommit), it evaluates on a smaller one instead of failing to start.
+#[cfg(target_os = "linux")]
+#[test]
+fn the_evaluator_starts_where_its_full_stack_cant_be_reserved() {
+    let repo = project();
+    repo.write(
+        ".cigen/jobs.star",
+        "cigen.command(\"hi\", run = \"echo hi\")\n",
+    );
+    repo.commit("star");
+    let cigen = support::cigen_std();
+    let mut shell = std::process::Command::new("sh");
+    shell
+        .arg("-c")
+        .arg("ulimit -v 786432 && exec \"$0\" expand --format json")
+        .arg(cigen.get_program())
+        .current_dir(repo.path());
+    for (name, value) in cigen.get_envs() {
+        match value {
+            Some(value) => shell.env(name, value),
+            None => shell.env_remove(name),
+        };
+    }
+    let output = shell.output().unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let config: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(config["commands"]["hi"]["run"], "echo hi");
+}
+
+/// A file too big to read whole is the memory error, at the `repo.read` line, even though the
+/// evaluator stops while cigen is still sending it the file.
+#[test]
+fn a_file_too_big_to_read_is_a_memory_error() {
+    let repo = project();
+    repo.write("big.txt", &"x".repeat(160 << 20)).write(
+        ".cigen/big.star",
+        "n = 1\ns = repo.read(\"big.txt\")\ncigen.command(\"n\", run = \"echo %d\" % len(s))\n",
+    );
+    repo.commit("big");
+    let error = expand(&repo).unwrap_err();
+    assert!(
+        error.contains("starlark_error") && error.contains("pass the 256 MiB"),
+        "{error}"
+    );
+    assert!(error.contains("\"line\": 2"), "{error}");
+    assert!(!error.contains("stopped answering"), "{error}");
 }

@@ -1,7 +1,7 @@
 //! One run of `cigen-starlark`: the version check, then its requests answered until it's done.
 //! Every request is recorded ([`Reads`]), so cigen knows what the config was built from.
 
-use super::protocol::{Answer, FromEvaluator, PROTOCOL, ToEvaluator};
+use super::protocol::{Answer, Failure, FromEvaluator, PROTOCOL, ToEvaluator};
 use super::{Evaluation, Reads, Registration, repo};
 use crate::config::code::ErrorCode;
 use crate::config::error::ConfigError;
@@ -191,28 +191,39 @@ fn converse(
                     reads,
                 });
             }
-            FromEvaluator::Failed(failure) => {
-                let mut error = ConfigError::new(ErrorCode::StarlarkError, failure.message);
-                if let Some(file) = failure.file {
-                    error = error.in_file(&dir.join(file));
-                }
-                if let Some(line) = failure.line {
-                    error = error.on_line(line);
-                }
-                if let Some(suggestion) = failure.suggestion {
-                    error = error.suggest(suggestion);
-                }
-                return Err(Stop::Config(error));
-            }
+            FromEvaluator::Failed(failure) => return Err(failed(dir, failure)),
             FromEvaluator::Hello { .. } => {
                 return Err(anyhow::anyhow!("it said hello twice").into());
             }
         };
-        pipe.send(&match answer {
+        let sent = pipe.send(&match answer {
             Ok(value) => ToEvaluator::Ok(value),
             Err(error) => ToEvaluator::Error(format!("{error:#}")),
-        })?;
+        });
+        // The evaluator may have stopped while a long answer was on its way (a step past its
+        // memory ceiling answers `failed` and exits), closing the pipe: its `failed` says why.
+        if let Err(error) = sent {
+            return Err(match pipe.receive() {
+                Ok(FromEvaluator::Failed(failure)) => failed(dir, failure),
+                _ => error.into(),
+            });
+        }
     }
+}
+
+/// The evaluator's `failed`, as cigen reports it, at the `.star` file and line.
+fn failed(dir: &Path, failure: Failure) -> Stop {
+    let mut error = ConfigError::new(ErrorCode::StarlarkError, failure.message);
+    if let Some(file) = failure.file {
+        error = error.in_file(&dir.join(file));
+    }
+    if let Some(line) = failure.line {
+        error = error.on_line(line);
+    }
+    if let Some(suggestion) = failure.suggestion {
+        error = error.suggest(suggestion);
+    }
+    Stop::Config(error)
 }
 
 fn digest(text: &str) -> String {
