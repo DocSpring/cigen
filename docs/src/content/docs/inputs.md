@@ -945,8 +945,8 @@ file an inline `python -c` or `awk` program opens), list it.
   `find .. -delete` or `find -L . -delete` makes the job always run. A pattern after `-name`, `-iname`, `-path`
   or `-ipath` may be a quoted glob (`-name '*.pyc'`); an unquoted one is the shell's to expand, so it's refused.
   `xargs` must be `xargs -0 [-r] rm` straight after one plain `find … -print0`: not a `{ }` group or a redirection, and
-  a step that defines a function named `find` anywhere always runs. Any other `find -exec` or `xargs rm` still makes the job always run. A lone `{}` is a plain
-  word, as bash reads it; inside a word (`a{}b`) it's still a brace expansion.
+  a step that defines a function named `find` anywhere always runs. Any other `find -exec` or `xargs rm` still makes the job always run. A `{}` is text, as bash
+  reads it, alone or inside a word (`xargs -I{}`), and so is any group without a comma or `..` (`{name}`).
 
   The hash is taken before any of the job's steps run, so a delete can't hide a change from it. A delete can still
   widen what a later tool reads: removing `.eslintignore`, `.dockerignore` or a `tsconfig.json` with `exclude` makes

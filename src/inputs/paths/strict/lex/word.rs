@@ -17,6 +17,25 @@ impl Lexer<'_> {
                 .is_none_or(|next| next.is_whitespace() || ";&|)".contains(next))
     }
 
+    /// The length of a group at the lexer's `{` that bash leaves as written: plain characters
+    /// to the `}`, with no comma or `..` to expand (`-I{}`, `{name}`). `*` and `?` stay out,
+    /// as globs.
+    fn plain_group(&self) -> Option<usize> {
+        if self.windows || self.peek(0) != Some('{') {
+            return None;
+        }
+        let mut length = 1;
+        loop {
+            match self.peek(length)? {
+                '}' => return Some(length + 1),
+                '.' if self.peek(length + 1) == Some('.') => return None,
+                ',' => return None,
+                c if super::literal_char(c) => length += 1,
+                _ => return None,
+            }
+        }
+    }
+
     pub(super) fn word(&mut self, at: usize) -> Result<Token, (Why, usize)> {
         let mut text = String::new();
         let mut literal = true;
@@ -142,6 +161,13 @@ impl Lexer<'_> {
                 '{' if text.is_empty() && self.lone_braces() => {
                     text.push_str("{}");
                     self.index += 2;
+                }
+                // A group bash doesn't expand is the text it holds, braces and all.
+                '{' if let Some(length) = self.plain_group() => {
+                    for offset in 0..length {
+                        text.extend(self.peek(offset));
+                    }
+                    self.index += length;
                 }
                 '{' if braces.is_none() && !self.windows => {
                     literal = false;

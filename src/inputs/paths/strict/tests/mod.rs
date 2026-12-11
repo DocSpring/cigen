@@ -177,6 +177,7 @@ mod expansions;
 mod grammar;
 mod hints;
 mod negation;
+mod plain_braces;
 mod positional;
 mod proven;
 mod review12;
