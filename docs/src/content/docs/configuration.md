@@ -47,14 +47,15 @@ steps:
 
 Where each part of the document goes:
 
-| File                                                           | Holds                                               |
-| -------------------------------------------------------------- | --------------------------------------------------- |
-| `.cigen/config.yml`                                            | Top-level keys. Required, with at least `provider`. |
-| `.cigen/config/*.yml`                                          | More top-level keys, merged into `config.yml`.      |
-| `.cigen/commands/<name>.yml`                                   | `commands.<name>`                                   |
-| `.cigen/templates/<name>.yml`                                  | `templates.<name>`                                  |
-| `.cigen/workflows/<name>.yml` or `workflows/<name>/config.yml` | `workflows.<name>`: the workflow's settings         |
-| `.cigen/workflows/<name>/jobs/<job>.yml`                       | `workflows.<name>.jobs.<job>`                       |
+| File                                                           | Holds                                                                                                                          |
+| -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `.cigen/config.yml`                                            | Top-level keys. Required, with at least `provider`.                                                                            |
+| `.cigen/config/*.yml`                                          | More top-level keys, merged into `config.yml`.                                                                                 |
+| `.cigen/commands/<name>.yml`                                   | `commands.<name>`                                                                                                              |
+| `.cigen/templates/<name>.yml`                                  | `templates.<name>`                                                                                                             |
+| `.cigen/workflows/<name>.yml` or `workflows/<name>/config.yml` | `workflows.<name>`: the workflow's settings                                                                                    |
+| `.cigen/workflows/<name>/jobs/<job>.yml`                       | `workflows.<name>.jobs.<job>`                                                                                                  |
+| `.cigen/*.star`                                                | Code that registers jobs, commands, templates and workflow settings ([Code in .cigen/](/docs/starlark/)) (unreleased, on main) |
 
 Jobs in subdirectories get ids with a slash: `workflows/ci/jobs/build/compile.yml` is the job `build/compile`.
 

@@ -689,7 +689,9 @@ src/modules/
 Rust rather than YAML files because the first modules need logic: choosing npm, pnpm or Yarn from `packageManager` or
 the lockfile, reading `rust-toolchain.toml`, failing with a fix when no version is pinned. A YAML module format would
 need conditions and substitution, which is the template language the October 2025 rewrite removed. Rust gives typed
-parameters and unit tests without a new language. Users write their own reusable steps with `commands:`. No remote
+parameters and unit tests without a new language. YAML stays data: a project that needs code writes it in `.star`
+files in `.cigen/` (#648, the 10 December plan below), a hermetic language whose output is plain config, never
+conditions inside YAML. Users write their own reusable steps with `commands:`. No remote
 registry is planned; if one comes, its modules would be data pinned by content hash in a lockfile, hashed as below.
 
 **Versions.** Modules carry no version in the config: the cigen release pins them. A breaking parameter change becomes

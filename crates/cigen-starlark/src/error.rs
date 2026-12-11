@@ -24,7 +24,7 @@ pub fn failure(error: starlark::Error) -> Failure {
     }
     let suggestion = error
         .to_string()
-        .contains("ticks has been exceeded")
+        .contains(crate::eval::TICKS_EXCEEDED)
         .then(|| {
             format!(
                 "A file's evaluation may take {TICK_BUDGET} ticks: look for a loop over a range \

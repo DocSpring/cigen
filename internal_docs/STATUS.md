@@ -451,6 +451,28 @@ in_job`, or any job the planner leaves out) runs the steps itself, after its own
   `workflows/<name>/jobs/**/*.yml` for its jobs, where nested directories make ids like `build/compile`). Having both
   layouts is an error (a `.cigen/` holding only CI state such as `bin/` or `cache/` isn't a layout), and so is a key
   defined in two files. Both layouts load to the same config and hash the same.
+  - Starlark (#648): the evaluator is `cigen-starlark` (`crates/cigen-starlark/`, outside the workspace with its own
+    Cargo.lock, because starlark 0.14.3 turns on serde_json's `arbitrary_precision`, which
+    `tests/serde_json_features.rs` guards against). cigen's client (`src/config/starlark/`) starts it only when a
+    top-level `.cigen/*.star` exists, and speaks protocol 1 (JSON lines on stdio): `hello` (protocol and version,
+    refused unless both match), `evaluate`, then the evaluator's requests (`read_star`, `repo_read`, `repo_exists`,
+    `repo_glob`, `yaml_decode`), answered by cigen, and `done` or `failed`. The evaluator has no filesystem access
+    (its `.clippy.toml` disallows `std::fs` and friends). Starlark 0.14.3, Standard dialect plus top-level
+    statements, f-strings and keyword-only arguments; `json` and `print`, which goes to stderr. Registrations join
+    the same `Document` after the YAML files (`layout::insert_registration`, `insert_from_code`): a job, command or
+    template must not exist yet (`defined_twice`, never merged), a workflow's keys merge with its YAML's under the
+    usual one-place rule, and each registered key records its `.star` line, which `error_at`, `lower::locate` and
+    `cigen explain` (`config::built_by`) report. Only an entry's evaluation registers; a loaded file's top level
+    can't. Nothing reads back what's registered. `load()`: `//` from `.cigen/` or relative, inside `.cigen/`, no
+    link, `.star` only, evaluated once and frozen, cycles named. `repo.*` (`src/config/starlark/repo.rs`) sees tracked
+    files only (`tree::entry`, `tree::read`, `pathspec::list_tracked`), so a sparse checkout reads left-out files from
+    git; leaving the project, absolute paths and tracked links are refused. `yaml.decode` uses the loader's
+    `parse_yaml`. Values: dicts (string keys), lists, tuples, strings, ints, bools, `None`; floats and anything else
+    refused at their key path. Limits: call stack 200, 1,000,000 ticks per file (a thousand helper-built jobs take
+    about 9,000). A run costs about 5 ms for one job and 17 ms for a thousand, spawn included. Errors:
+    `starlark_error` at the file and line, with the Starlark call stack (`tests/starlark_evaluator.rs`,
+    `tests/starlark_config.rs`, `tests/starlark_hash.rs`, and `circleci_sparse_setup.rs` for a sparse setup job).
+    `explain` names the `.star` line that built a job and lists the files and patterns the `.star` files read.
   - Job templates (`templates:`, `src/config/templates.rs`): a job's `extends` (one name or a list) merges them, in
     order, and then the job's own settings, before the job is read (`templates/merge.rs`), so it's checked, hashed and
     generated as merged and a template's change reruns exactly the jobs that extend it. `env`, `github`, `circleci`

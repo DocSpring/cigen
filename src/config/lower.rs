@@ -214,7 +214,12 @@ pub(super) fn locate(error: ConfigError, document: &Document) -> ConfigError {
     }
     let path: Vec<&str> = error.path.iter().map(String::as_str).collect();
     let file = document.source(&path).to_path_buf();
-    error.in_file(&file)
+    let line = document.line(&path);
+    let error = error.in_file(&file);
+    match line {
+        Some(line) if error.line.is_none() => error.on_line(line),
+        _ => error,
+    }
 }
 
 fn name_of(
