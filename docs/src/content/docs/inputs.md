@@ -1038,8 +1038,7 @@ file an inline `python -c` or `awk` program opens), list it.
   reads as an older release until cigen lists it, and `validate` and `generate` say so
   (`upload_artifact_unlisted_release`); updating cigen, or pinning a tag, fixes it. Another job's name using a key some combination lacks may
   be any name too. A name with no matrix value is that one name in every instance of its job, a cigen `matrix:` job's
-  included (unreleased, on main). Before, any upload by a cigen `matrix:` job could be any name, so no download of the
-  same run was trusted. Another job's name that uses a matrix with `include`, `exclude` or a value that isn't a string (a
+  included (unreleased, on main). A name that holds a command's parameter (`<< parameters.name >>`) may be any name. Another job's name that uses a matrix with `include`, `exclude` or a value that isn't a string (a
   number, a boolean) may be any name, since GitHub compares and spells those by its own rules (a float `1.0` names
   `-1`). A remote action that uploads by itself, or `actions/github-script` calling `@actions/artifact`, isn't seen.
   With no such job, a missing upload only fails the download. When the needed upload's `path:` is one archive

@@ -41,10 +41,15 @@ pub(super) fn combinations(job: &Job) -> Option<Vec<Combination>> {
 }
 
 /// The names another job's upload of `name` may take (#579 review): [`expanded`], but `None`
-/// when the name uses a matrix value and that matrix has an `include` or `exclude`, or a value
+/// when the name holds a command's parameter, or uses a matrix value and that matrix has an `include` or `exclude`, or a value
 /// that isn't a YAML string, since GitHub compares and renders those by rules cigen doesn't
 /// model (a float `1.0` names `-1`, `0x10` equals `16`, `"1"` doesn't equal `"1.0"`).
 pub(super) fn outside_expanded(name: &str, job: &Job) -> Option<Vec<String>> {
+    // A command's parameter (`<< parameters.name >>`) is put in per call, which the upload's
+    // step, read from the command, doesn't show: the name may be any.
+    if name.contains("<<") {
+        return None;
+    }
     // A name with no matrix value is the same in every instance, whatever the matrix (a cigen
     // `matrix:` job's `test-logs`, Mastodon's `test-search`).
     if !MATRIX.is_match(name) {
