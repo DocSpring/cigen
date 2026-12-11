@@ -162,6 +162,12 @@ pub fn validate_command(args: ValidateArgs) -> Result<bool> {
                         }),
                 )
                 .chain(unmatched_inputs(config, root))
+                .chain(cigen::config::after_all::warnings(config).into_iter().map(
+                    |(code, message)| cigen::report::Warning {
+                        code: code.to_string(),
+                        message,
+                    },
+                ))
                 .chain(
                     cigen::config::command_inputs::env::warnings(config)
                         .into_iter()

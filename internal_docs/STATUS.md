@@ -428,7 +428,11 @@ in_job`, or any job the planner leaves out) runs the steps itself, after its own
   an ordinary `after` list: generation, both planners (a passed CI job leaves the approval's and the deploy's
   `requires`), the hash and the `after` checks. Neither key is in the job's hashed JSON (`hasher/job_json.rs`); the
   resolved list is. `cigen explain` marks each added job ("added by `after_all`", `NeededJob.after_all`). For the jobs a
-  deploy and its approval wait for (a deploy that waits for all of CI). Tests: `tests/after_all.rs`.
+  deploy and its approval wait for (a deploy that waits for all of CI). An `after` check that fails on an added job
+  says so and suggests `gates: false` or `after_all: true` on it (`after_all_suggestion` in
+  `src/orchestrator/after_checks.rs`). `generate` and `validate` warn about an `after_all` job that added nothing
+  (`after_all_waits_for_nothing`) and `gates: false` in a workflow with no `after_all` job (`gates_false_unseen`).
+  `gates: false` leaves out only the job that sets it, not the jobs that need it. Tests: `tests/after_all.rs`.
 - **Restored needs** (`src/orchestrator/after_checks/restores.rs`): `restored_needs` gives the needs
   (not `after`) with `artifacts:` that a job could restore in place of running them: neither it nor any job downstream
   of it takes anything else from them (a `needs` read, a download, a cache a need or a job upstream of it saves, a

@@ -10,7 +10,7 @@ use std::collections::{BTreeMap, BTreeSet};
 /// `after_all` jobs, jobs with `gates: false`, CircleCI approval jobs, jobs it already needs or
 /// waits for, and jobs that need or wait for it, directly or through others (which would make a
 /// cycle). The added jobs come in sorted order, after the ones written.
-pub(super) fn resolve(jobs: &mut BTreeMap<String, Job>) {
+pub(crate) fn resolve(jobs: &mut BTreeMap<String, Job>) {
     let waiting: Vec<String> = jobs
         .iter()
         .filter(|(_, job)| job.after_all)
@@ -69,4 +69,40 @@ fn downstream<'a>(id: &'a str, dependents: &BTreeMap<&'a str, Vec<&'a str>>) -> 
         }
     }
     found
+}
+
+/// The warning's code for an `after_all` job left nothing to wait for, stable for `--format json`.
+pub const WAITS_FOR_NOTHING: &str = "after_all_waits_for_nothing";
+/// The warning's code for `gates: false` on a job no `after_all` job could wait for.
+pub const UNSEEN_GATES: &str = "gates_false_unseen";
+
+/// Warnings, as `(code, message)` in job order: an `after_all` job that added no job to its
+/// wait (every other job is excluded or already listed), and a `gates: false` job in a workflow
+/// with no `after_all` job, where the key does nothing.
+pub fn warnings(config: &crate::schema::CigenConfig) -> Vec<(&'static str, String)> {
+    let mut warnings = Vec::new();
+    for (id, job) in &config.jobs {
+        let workflow = job.workflow.as_deref().unwrap_or_default();
+        if job.after_all && job.after_all_added.is_empty() {
+            warnings.push((
+                WAITS_FOR_NOTHING,
+                format!(
+                    "job `{id}` sets `after_all`, but workflow `{workflow}` has no other job for it to wait for: every other job is an approval, sets `after_all` or `gates: false`, needs `{id}`, or is in its `needs` or `after` already. Remove `after_all`, or `gates: false` from a job it should wait for"
+                ),
+            ));
+        }
+        let seen = config
+            .jobs
+            .values()
+            .any(|other| other.after_all && other.workflow == job.workflow);
+        if job.gates == Some(false) && !seen {
+            warnings.push((
+                UNSEEN_GATES,
+                format!(
+                    "job `{id}` sets `gates: false`, but no job in workflow `{workflow}` sets `after_all`, so it does nothing: remove it"
+                ),
+            ));
+        }
+    }
+    warnings
 }

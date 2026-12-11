@@ -87,6 +87,19 @@ fn a_job_upstream_of_the_deploy_through_another_is_left_out() {
     assert_eq!(after(&config, "deploy"), ["e2e", "lint", "unit"]);
 }
 
+#[test]
+fn approvals_other_after_all_jobs_and_other_workflows_are_each_left_out() {
+    // Each on its own: an approval nothing else excludes, an `after_all` job that isn't an
+    // approval and doesn't need the deploy, and a job of another workflow.
+    let extra = "      hold_docs:\n        circleci: { type: approval }\n        needs: [lint]\n      \
+                 report:\n        image: cimg/base:current\n        after_all: true\n        steps: [{ run: ./report }]\n  \
+                 release:\n    jobs:\n      publish:\n        image: cimg/base:current\n        steps: [{ run: ./publish }]\n";
+    let config = loaded(&cigen_yml("circleci", false, extra));
+    assert_eq!(after(&config, "deploy"), ["e2e", "lint", "unit"]);
+    // `smoke` waits for `deploy`, not for `report`.
+    assert_eq!(after(&config, "report"), ["e2e", "lint", "smoke", "unit"]);
+}
+
 /// The generated CircleCI workflow entries' `requires`, by job.
 fn requires_of(main: &str) -> std::collections::BTreeMap<String, Vec<String>> {
     let config: Value = serde_yaml::from_str(main).unwrap();
@@ -208,4 +221,70 @@ fn explain_shows_what_after_all_added() {
     for job in ["e2e", "lint", "unit"] {
         assert!(text.contains(&format!("  {job} ")), "{job}: {text}");
     }
+}
+
+#[test]
+fn an_approval_reached_through_an_added_job_names_after_all_in_the_help() {
+    // `passed` waits for `deploy_prod`, which `after_all` added, and `deploy_prod` waits for an
+    // approval: the help can't say to move a job out of an `after` the user never wrote.
+    let repo = FixtureRepo::new();
+    repo.write(
+        ".cigen/config.yml",
+        "provider: circleci\nworkflows:\n  ci:\n    jobs:\n      \
+         lint:\n        image: cimg/base:current\n        steps: [{ run: ./lint }]\n      \
+         passed:\n        image: cimg/base:current\n        after_all: true\n        steps: [{ run: ./notify }]\n      \
+         hold_prod:\n        circleci: { type: approval }\n        needs: [lint]\n      \
+         deploy_prod:\n        image: cimg/base:current\n        needs: [hold_prod]\n        steps: [{ run: ./deploy }]\n",
+    );
+    repo.commit("initial");
+    let output = support::cigen()
+        .args(["validate"])
+        .current_dir(repo.path())
+        .output()
+        .unwrap();
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(!output.status.success(), "{text}");
+    assert!(
+        text.contains("`deploy_prod` in its `after` (added by `after_all`)"),
+        "{text}"
+    );
+    assert!(
+        text.contains("Set `gates: false` on `deploy_prod`") && !text.contains("from `after` to"),
+        "{text}"
+    );
+}
+
+#[test]
+fn an_after_all_with_nothing_to_wait_for_and_an_unseen_gates_false_warn() {
+    let config = loaded(
+        "provider: github\nworkflows:\n  ci:\n    jobs:\n      \
+         lint:\n        image: cimg/base:current\n        gates: false\n        steps: [{ run: ./lint }]\n      \
+         deploy:\n        image: cimg/base:current\n        after_all: true\n        steps: [{ run: ./deploy }]\n  \
+         nightly:\n    jobs:\n      \
+         audit:\n        image: cimg/base:current\n        gates: false\n        steps: [{ run: ./audit }]\n",
+    );
+    let warnings = cigen::config::after_all::warnings(&config);
+    let codes: Vec<&str> = warnings.iter().map(|(code, _)| *code).collect();
+    assert_eq!(
+        codes,
+        [
+            cigen::config::after_all::UNSEEN_GATES,
+            cigen::config::after_all::WAITS_FOR_NOTHING
+        ],
+        "{warnings:?}"
+    );
+    assert!(warnings[0].1.contains("`audit`"), "{warnings:?}");
+    assert!(warnings[1].1.contains("`deploy`"), "{warnings:?}");
+
+    // The deploying workflow above, with a job to wait for and `gates: false` seen: no warnings.
+    let config = loaded(&cigen_yml("github", false, ""));
+    assert!(
+        cigen::config::after_all::warnings(&config).is_empty(),
+        "{:?}",
+        cigen::config::after_all::warnings(&config)
+    );
 }
