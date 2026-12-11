@@ -35,16 +35,29 @@ pub fn warnings(config: &CigenConfig, root: &Path) -> Vec<String> {
     };
     with_source(source, || {
         let mut files = FileHasher::new(None);
-        for job_id in config.jobs.keys() {
-            if flows.of(job_id, provider).is_ok() {
+        for (job_id, job) in &config.jobs {
+            // A job that sets `always_run` still has a hash, which the jobs that need it take in.
+            let hashed = flows.of(job_id, provider).is_ok()
+                || (job.always_run && flows.of(job_id, provider) == Err(AlwaysRuns::Configured));
+            if hashed {
                 used.insert(job_id, used_once(config, job_id, root, &mut files));
             }
         }
     });
     let needs = needed_jobs(config);
     for job_id in config.jobs.keys() {
+        // A job that sets `always_run` runs every time by design, a step cigen refuses in it
+        // included (its `generate` warning names the step once, #614).
+        let always_run = config.jobs.get(job_id).is_some_and(|job| job.always_run);
         match flows.of(job_id, provider) {
-            Err(reason) if by_design(&reason) => {}
+            Err(reason) if by_design(&reason) || always_run => {}
+            // The need that makes it, and why, by name (#614).
+            Err(reason @ AlwaysRuns::NeedAlwaysRuns) => out.push(format!(
+                "job `{job_id}` never skips{}: {}. To fix: {}",
+                instances_note(config, job_id, &reason),
+                crate::orchestrator::need_why(&flows, config, job_id, provider),
+                fix(&reason)
+            )),
             // The steps and words that set it off, and what to change for each, as `generate`
             // says (#430).
             Err(reason @ AlwaysRuns::UnplacedDirectory) => out.push(format!(
@@ -91,7 +104,7 @@ fn used_once_warning(
     Some(match (own.is_empty(), needed.first()) {
         (true, Some(need)) => format!(
             "job `{job_id}` never skips: it needs `{need}`, whose hash holds a value used once, \
-             so neither ever skips. To fix: fix `{need}` (its own warning says how)"
+             so neither ever skips. To fix: fix `{need}` (`cigen explain {need}` says how)"
         ),
         _ => {
             // A refusal the script reader named carries its own hint (#525); anything else, the

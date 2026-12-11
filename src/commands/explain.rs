@@ -10,7 +10,7 @@ use clap::Args;
 use std::path::PathBuf;
 
 mod derived;
-mod vouched;
+mod refusals;
 
 #[derive(Debug, Args)]
 pub struct ExplainArgs {
@@ -39,6 +39,8 @@ pub struct ExplainArgs {
 }
 
 pub fn explain_command(args: ExplainArgs) -> Result<()> {
+    // One listing of the tree for every path question (#626): explain only reads.
+    let _snapshot = cigen::pathspec::Snapshot::begin();
     let explained = job_hash(
         &args.base_dir,
         args.config.as_deref(),
@@ -171,7 +173,7 @@ fn render(job: &JobHash, missing: &[MissingLockfile], built_by: Option<&BuiltBy>
         }
     }
 
-    vouched::push(&mut out, &derived.vouched);
+    refusals::push(&mut out, &derived.refusals);
 
     if job.needs.iter().any(|need| !need.after) {
         out.push_str("\nNeeds (each job's own hash):\n");

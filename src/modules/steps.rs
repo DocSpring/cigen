@@ -16,7 +16,7 @@ pub fn run(name: &str, command: impl Into<String>) -> Step {
         name: Some(name.to_string()),
         env: BTreeMap::new(),
         condition: None,
-        vouch: None,
+        trust_inputs: None,
         extra: BTreeMap::new(),
     })
 }
@@ -39,6 +39,7 @@ pub fn uses(name: &str, action: &str, with: BTreeMap<String, Value>) -> Step {
         uses: action.to_string(),
         with,
         condition: None,
+        trust_inputs: None,
         extra: BTreeMap::new(),
     })
 }

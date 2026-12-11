@@ -17,11 +17,13 @@ pub(super) use moves::{Move, Shell, cd_moves};
 pub(in crate::inputs) use shell::group_end;
 pub(super) use shell::{SEPARATORS, UNREADABLE, shell_tokens, unquote};
 pub(super) use strict::{
-    Carried, Made, Placed, UNSECURE_COMMANDS, after_vouched_write, changes_later_steps, climbs_out,
-    mentions_env_file, restored_prefix, strict_moves_after, wrapper_safe, writes_settings,
+    Carried, EarlierStep, Left, Made, Placed, UNSECURE_COMMANDS, after_earlier_step, climbs_out,
+    mentions_env_file, restored_prefix, strict_moves_after, wrapper_safe,
 };
-pub(crate) use strict::{after_vouched, leaves_outside, refusal_hint, variable_changes_commands};
-pub(super) use strict::{text_installs_hooks, text_runs_git};
+pub(super) use strict::{
+    THROUGH_LINK, after_hooks, runs_unseen, text_installs_hooks, text_runs_git,
+};
+pub(crate) use strict::{leaves_outside, refusal_hint, variable_changes_commands};
 
 /// Stands for the project root at the start of a path: the workspace written as an expression
 /// or a variable becomes this, so the path resolves from the root wherever the step is.

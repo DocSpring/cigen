@@ -45,8 +45,9 @@ fn writes_cigen_cant_follow_are_refused() {
             "a file a program may read",
         ),
         (
+            // Its second time round, the loop runs the file it wrote.
             "for i in 1 2; do sh gen.sh; printf x > gen.sh; done",
-            "a write to a file a program may read",
+            "a file the step wrote, run or read",
         ),
         (
             "f() { sh gen.sh; }\nprintf x > gen.sh\nf",

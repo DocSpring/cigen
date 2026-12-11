@@ -201,6 +201,11 @@ impl Uploads {
 /// Whether the needed upload `step` makes its artifact whenever its job passes: it can't replace
 /// one (so it fails if another job's came first), has no `if:` or `continue-on-error`, and fails
 /// when it finds no files.
+///
+/// One way round it is left (#682's review): a needed job that cigen skips in the job
+/// (`skip: in_job`) passes having uploaded nothing, and then a download of a fixed name takes
+/// another job's upload of it. That needs two jobs uploading one name in a run, which fails the
+/// run whenever the needed job doesn't skip, so no real CI has it.
 fn certain(step: &Map<String, Value>) -> bool {
     let uses = step.get("uses").and_then(Value::as_str).unwrap_or_default();
     let Ok(with) = crate::action_inputs::json_inputs(step.get("with")) else {
@@ -213,6 +218,35 @@ fn certain(step: &Map<String, Value>) -> bool {
         && step.get("if").is_none_or(Value::is_null)
         && step.get("continue-on-error").is_none_or(Value::is_null)
         && no_files == Some("error")
+}
+
+/// The note's code, stable for `--format json`. Updating cigen fixes it, so it doesn't fail
+/// `validate --strict`.
+pub const UNLISTED_RELEASE_CODE: &str = "upload_artifact_unlisted_release";
+
+/// A note for each job step pinning `actions/upload-artifact` to a commit cigen's table of its
+/// v4 and later releases doesn't list (a newer release, say): cigen counts its uploads as ones
+/// that may replace another job's artifact, so a job that downloads that artifact may always
+/// run, with no other word why.
+pub fn unlisted_releases(config: &CigenConfig) -> Vec<String> {
+    let mut notes = BTreeSet::new();
+    for (id, job) in &config.jobs {
+        let mut steps = Vec::new();
+        upload_steps(config, &job.steps, 0, &mut steps);
+        for step in &steps {
+            let uses = step.get("uses").and_then(Value::as_str).unwrap_or_default();
+            if let Some(commit) = immutable::unlisted_release(uses) {
+                notes.insert(format!(
+                    "job `{id}` pins actions/upload-artifact to {commit}, which isn't in cigen's \
+                     list of its releases (up to {newest}). cigen reads it as a release before \
+                     v4, whose uploads may replace another job's artifact, so a job that \
+                     downloads that artifact may always run. Update cigen, or pin a tag (`@v7`).",
+                    newest = immutable::NEWEST
+                ));
+            }
+        }
+    }
+    notes.into_iter().collect()
 }
 
 /// The upload steps (and local action steps) in `steps`, and in the commands they use (`- upload_bin`,

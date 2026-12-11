@@ -42,12 +42,17 @@ fn run(repo: &FixtureRepo, args: &[&str]) -> String {
         .args(args)
         .output()
         .unwrap();
-    assert!(output.status.success(), "{args:?}: {output:?}");
-    format!(
+    let said = format!(
         "{}{}",
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
-    )
+    );
+    // A step cigen refuses fails under `strict_inputs`: the job can't skip.
+    assert!(
+        output.status.success() || said.contains(support::REFUSED),
+        "{args:?}: {output:?}"
+    );
+    said
 }
 
 #[test]
@@ -57,7 +62,7 @@ fn a_case_pattern_that_runs_a_command_never_skips() {
         "case x in a | $(bash \"$X\")) :;; esac",
     ] {
         let said = validate(step);
-        assert!(said.contains("never skips"), "{step}: {said}");
+        assert!(said.contains(support::REFUSED), "{step}: {said}");
     }
 }
 
@@ -70,7 +75,7 @@ fn a_write_into_a_config_directory_never_skips() {
         "echo x > .cargo/config.toml",
     ] {
         let said = validate(step);
-        assert!(said.contains("never skips"), "{step}: {said}");
+        assert!(said.contains(support::REFUSED), "{step}: {said}");
     }
 }
 
@@ -79,7 +84,10 @@ fn a_write_into_a_config_directory_never_skips() {
 fn a_plain_case_and_a_log_write_still_skip() {
     for step in ["case x in a | b) :;; esac", "echo x > build.log"] {
         let said = validate(step);
-        assert!(!said.contains("never skips"), "{step}: {said}");
+        assert!(
+            !(said.contains("never skips") || said.contains(support::REFUSED)),
+            "{step}: {said}"
+        );
     }
 }
 

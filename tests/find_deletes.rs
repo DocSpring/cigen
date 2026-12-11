@@ -52,12 +52,17 @@ fn run(repo: &FixtureRepo, args: &[&str]) -> String {
         .args(args)
         .output()
         .unwrap();
-    assert!(output.status.success(), "{args:?}: {output:?}");
-    format!(
+    let said = format!(
         "{}{}",
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
-    )
+    );
+    // A step cigen refuses fails under `strict_inputs`: the job can't skip.
+    assert!(
+        output.status.success() || said.contains(support::REFUSED),
+        "{args:?}: {output:?}"
+    );
+    said
 }
 
 fn hash(repo: &FixtureRepo) -> String {
@@ -73,7 +78,8 @@ fn a_job_that_prunes_with_find_can_skip() {
     for prune in forms() {
         let said = run(&repo(&prune), &["validate"]);
         assert!(
-            !said.contains("never skips") && !said.contains("always runs"),
+            !(said.contains("never skips") || said.contains(support::REFUSED))
+                && !said.contains("always runs"),
             "{prune}: {said}"
         );
     }
@@ -104,6 +110,6 @@ fn any_other_delete_still_never_skips() {
         "cat list | xargs rm -rf",
     ] {
         let said = run(&repo(prune), &["validate"]);
-        assert!(said.contains("never skips"), "{prune}: {said}");
+        assert!(said.contains(support::REFUSED), "{prune}: {said}");
     }
 }

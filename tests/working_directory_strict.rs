@@ -50,8 +50,9 @@ fn a_circleci_here_doc_always_runs() {
         .output()
         .unwrap();
     let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success(), "{stderr}");
     assert!(
-        stderr.contains("job `test` always runs: its steps hold a here-doc"),
+        stderr.contains(support::REFUSED) && stderr.contains("a here-doc"),
         "{stderr}"
     );
 }
@@ -111,6 +112,10 @@ fn a_piped_command_word_that_expands_always_runs() {
     let piped = "cd tools/sub; echo x | $GO cat; sh ../check.sh";
     let repo = fixture("", "", &quoted_step(piped));
     always_runs_because(&repo, "a command word cigen can't read");
+    // Refused under `strict_inputs`: generate failed, so there's no workflow to run.
+    if !repo.path().join(WORKFLOW).exists() {
+        return;
+    }
     repo.write("tools/check.sh", "echo checking harder\n");
     let changed = repo.commit("change the script");
     let run = simulator(&repo).run(WORKFLOW, &push(&changed)).unwrap();

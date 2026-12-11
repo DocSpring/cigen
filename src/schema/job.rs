@@ -122,6 +122,19 @@ pub struct Job {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub always_run: bool,
 
+    /// Whether a step cigen refuses to read, with no `trust_inputs`, is an error (`true`) or set
+    /// aside with a warning so the job can still skip (`false`). Overrides the workflow's and the
+    /// project's `strict_inputs`; the default is `true`
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub strict_inputs: Option<bool>,
+
+    /// Why each of the job's own keys that cigen refuses (a variable an `env:` sets, such as
+    /// `env.HOME`, or `defaults.run.working-directory`) is covered by the job's inputs: the key's
+    /// name, then the reason. It covers only that key, never a step
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[schemars(with = "BTreeMap<String, String>")]
+    pub trust_inputs: BTreeMap<String, serde_yaml::Value>,
+
     /// `in_job` takes the job out of its workflow's planner (`skip: planner`), so it checks its
     /// own pass after it starts, as without a planner
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -188,11 +201,6 @@ pub struct Job {
     #[serde(skip)]
     pub module_steps: BTreeSet<usize>,
 
-    /// The indices among `module_steps` that a `- modules:` step placed, where they may run
-    /// after a vouched step (`crate::inputs::steps`); the others run before or after every step
-    /// of the job's own.
-    #[serde(skip)]
-    pub placed_module_steps: BTreeSet<usize>,
     /// The keys of the GitHub job its modules set (kache's write `environment`), which the job's
     /// own `github:` can't set too (`crate::modules::expand`). Set with `module_steps`.
     #[serde(skip)]

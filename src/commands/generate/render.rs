@@ -101,17 +101,9 @@ pub(super) fn render(
             .expect("a job of the config")
             .definition_digest = Some(digest);
     }
-    let vouched = cigen::inputs::vouched::skipping(&config);
-    if !vouched.is_empty() {
-        let jobs: Vec<String> = vouched.iter().map(|job| format!("`{job}`")).collect();
-        say(format!(
-            "Note: {} skip only on a vouch (`vouch:` on a step cigen can't read all of); `cigen validate` says \
-             what each vouch overrides",
-            jobs.join(", ")
-        ));
-    }
-    for later in cigen::inputs::vouched::later(&config) {
-        say(format!("Note: {later}"));
+    // Each step set aside (`strict_inputs: false`) and each `trust_inputs` that covers nothing.
+    for (code, warning) in &config.input_warnings {
+        cigen::report::warn(code, warning.clone(), format!("warning: {warning}"));
     }
     for warning in cigen::untrusted_checkout::warnings(&config) {
         cigen::report::warn(
@@ -142,6 +134,15 @@ pub(super) fn render(
     for note in cigen::config::unmatched_inputs::check(&config, &root).notes {
         cigen::report::warn(
             cigen::config::unmatched_inputs::GLOB_CODE,
+            note.clone(),
+            format!("warning: {note}"),
+        );
+    }
+    // An upload-artifact commit cigen doesn't list (a newer release): only noted, since updating
+    // cigen fixes it.
+    for note in cigen::inputs::unlisted_releases(&config) {
+        cigen::report::warn(
+            cigen::inputs::UNLISTED_RELEASE_CODE,
             note.clone(),
             format!("warning: {note}"),
         );

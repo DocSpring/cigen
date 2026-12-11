@@ -8,22 +8,48 @@ use super::super::lex::Word;
 use super::super::why::Why;
 use super::{Parser, cluster, harmless_output, outputs};
 
+mod stdout;
+pub(super) use stdout::prints_download;
+
 impl Parser<'_> {
     /// Why the download or in-place edit `name` with `args` counts: one of the files or folders
-    /// it writes is outside the project, by `outside_write`'s rule.
-    pub(super) fn fetches_outside(&self, name: &str, args: &[Word]) -> Option<Why> {
+    /// it writes is outside the project, by `outside_write`'s rule. Each is then carried by
+    /// name, so a later step that runs one is refused even when this one is trusted (#626).
+    pub(super) fn fetches_outside(&mut self, name: &str, args: &[Word]) -> Option<Why> {
         // A cloud copy's destinations pass `cp`'s check (#602): one cigen can't name, or that
         // climbs out of the project (`$GITHUB_WORKSPACE/../gen.sh`), counts too.
-        if let Some(found) = super::buckets::destinations(name, args) {
-            return (found.into_iter())
-                .any(|target| self.copied_outside(args, target))
-                .then_some(Why::DownloadOutside);
+        let cloud = super::buckets::destinations(name, args);
+        let copied = cloud.is_some();
+        let (targets, why) = match cloud {
+            Some(found) => (found, Why::DownloadOutside),
+            None => targets(name, args)?,
+        };
+        let outside = |target: &&str| match copied {
+            true => self.copied_outside(args, target),
+            false => self.outside(args, target),
+        };
+        let climbs = self.climbs.borrow().len();
+        let found = targets.iter().any(outside);
+        // A relative target that climbs out of the project (`curl -o ../x.cfg`) is placed by the
+        // step walk: as a download's, it's never set aside either.
+        if why == Why::DownloadOutside {
+            self.mark_fetched(climbs);
         }
-        let (targets, why) = targets(name, args)?;
-        targets
-            .into_iter()
-            .any(|target| self.outside(args, target))
-            .then_some(why)
+        if !found {
+            return None;
+        }
+        for target in targets {
+            if let Some(word) = args.iter().find(|word| word.text.ends_with(target)) {
+                let text = home(target.trim_matches(['"', '\'']));
+                let path = (self.named(word, &text))
+                    .or_else(|| text.starts_with(['/', '~']).then(|| text.clone()));
+                self.note_outside(word, path.as_deref());
+                // One cigen can't name or that climbs out (`$GITHUB_WORKSPACE/../gen.sh`) by its
+                // file name.
+                self.note_written_args(std::iter::once(text.as_str()), Vec::new());
+            }
+        }
+        Some(why)
     }
 
     /// Whether `target`, one of `args` or the end of one, is a file or folder outside the project
