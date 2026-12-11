@@ -1150,7 +1150,8 @@ What holds for a trusted step:
   any step, so a later step that runs a downloaded script or a path through the link is refused on its own, and the
   trust doesn't cover it. That holds for the refused command itself, when it's the write
   (`curl -o a.sh && curl -o b.sh`: the second comes after a download). A line cigen can't split into commands at all
-  (a here-doc, `<<<`, `<(…)`, `|&`) is cut at its `;`, `&&`, `||`, `|` and `&` and read a piece at a time for them.
+  (a here-doc, `<<<`, `<(…)`, `|&`) is cut at its `;`, `&&`, `||`, `|` and `&` (outside quotes and `$( )`) and read a piece at a time for them,
+  and so is what runs inside its substitutions.
 - cigen stops following the rest. It doesn't follow:
   - where it changes directory (`cd`, `pushd`, a `working-directory` cigen can't place): it's taken not to move;
   - settings it changes for later programs: a file such as `/etc/apt/…` or `~/.bashrc`, and `$GITHUB_ENV`,

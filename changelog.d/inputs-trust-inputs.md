@@ -35,6 +35,10 @@
   unneeded.
 - A local action whose steps run git after an earlier step may have installed git hooks is blamed on that earlier
   step too, as a `run:` step is.
+- An artifact download cigen can't list (from another run, a third-party action, a name no needed job uploads) is such
+  a writer too: a later step refused for it names the download step, which can take `trust_inputs`. When every writer
+  named is trusted and the step is still refused, it holds its own error, so a trusted step never covers what another
+  step left.
 - A step in a `matrix:` job whose text differs per entry is one origin: one error, and one `trust_inputs` covers every
   entry.
 - Steps are read in the order they run: a command's steps are read where the job calls it, so a command used last in

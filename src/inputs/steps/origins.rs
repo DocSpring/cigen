@@ -180,6 +180,13 @@ impl Walk<'_> {
         if writers.is_empty() {
             return vec![(origin.clone(), why)];
         }
+        // A trusted writer's leftovers are dropped, so when every writer named is trusted what
+        // refused the step came from somewhere none of them records: the step holds its own
+        // refusal, and a trust never hides it (#626).
+        let mut writers = writers;
+        if writers.iter().all(|(writer, _)| writer.trusted.is_some()) {
+            writers.push((origin.clone(), why));
+        }
         writers
     }
 }

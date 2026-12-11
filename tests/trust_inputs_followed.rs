@@ -114,6 +114,14 @@ fn cases() -> Vec<(String, &'static str, &'static str)> {
             WROTE,
         ),
         (step(format!("{CURL}; echo $'a\\'b'")), RUNS_DOWNLOAD, WROTE),
+        // A write inside a substitution on such a line: the line isn't cut inside it.
+        (
+            step(format!("X=$({CURL}; echo done) && cat <<< \"$X\"")),
+            RUNS_DOWNLOAD,
+            WROTE,
+        ),
+        (step(format!("cat <<< \"$({CURL})\"")), RUNS_DOWNLOAD, WROTE),
+        (step(format!("cat <<< \"`{CURL}`\"")), RUNS_DOWNLOAD, WROTE),
         // Refused before reading anything (a here-doc): its lines are read one by one.
         (
             step(format!("cat <<EOF\nhello\nEOF\n{CURL}")),

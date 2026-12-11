@@ -45,7 +45,17 @@ impl Walk<'_> {
             .and_then(Value::as_str)
             .and_then(|name| self.uploads.uploaded(name));
         if third_party || (action == "actions/download-artifact" && names.is_none()) {
-            self.outside_written.borrow_mut().unnamed = true;
+            // The step is a writer like any other: a later step refused for it is blamed on it,
+            // where `trust_inputs` can go (#626).
+            let mut carried = self.outside_written.borrow_mut();
+            carried.unnamed = true;
+            carried.left.unnamed = true;
+            if carried.unnamed_line.is_none() {
+                carried.unnamed_line = Some(format!("uses: {uses}"));
+            }
+            if carried.left.unnamed_line.is_none() {
+                carried.left.unnamed_line = Some(format!("uses: {uses}"));
+            }
         }
         for name in names.iter().flatten() {
             self.same_run_artifact(with, name);

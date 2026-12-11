@@ -2372,7 +2372,8 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
    sub-action, whatever its inputs (the config-only walk that decides placement can't read one, #638), or a name using a
    key some combination lacks, `steps/artifacts.rs`, `steps/artifacts/outside.rs`, `tests/artifact_outside.rs`,
    `tests/artifact_names.rs` (a remote action that uploads by itself, or github-script calling `@actions/artifact`,
-   isn't seen); a third-party downloader)
+   isn't seen); a third-party downloader; the download step is then a writer, blamed for the later steps it
+   refuses and able to take `trust_inputs`, `tests/trust_inputs_artifact_blame.rs`)
    and a build tool reading
    a carried build file
    (`carried::across::reads_carried`) count too
@@ -2469,7 +2470,9 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
    link the trusted step made is refused on its own (`tests/trust_inputs_followed.rs`). A refusal doesn't stop that: the
    parser carries what it read before the refused command and reads on from the next command for the rest
    (`strict/read_on.rs`; a line it can't split into tokens, such as a here-doc or `<<<`, is cut at its `;`, `&&`, `||`,
-   `|` and `&` outside quotes and read a piece at a time), throwing away the moves it reads there, so the step stays
+   `|` and `&` outside
+   quotes and substitutions and read a piece at a time, and a piece that won't lex is read for its substitutions'
+   commands), throwing away the moves it reads there, so the step stays
    refused and only what it leaves grows. Each refused command is also read alone, from a clean state, for its own
    writes and links (`strict/alone.rs`): a writer refused for what came before it in the step still writes. Validate's
    `refused_step` help and `explain`'s trusted section carry the list of what a trusted step leaves unfollowed
@@ -2487,7 +2490,9 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
    `$GITHUB_ENV`, `$GITHUB_PATH` or `$BASH_ENV`, git hooks it may have installed) is blamed on every earlier step that
    left it, in one pass, each an error saying "cigen can't follow what it leaves for later steps" that quotes the write
    cigen couldn't name and names the later step (`steps/origins.rs`, #595 fixed). Each step's own leftovers are recorded
-   apart (`Carried::left`), so a second writer is named too. A local action whose steps run git after a hooks install is
+   apart (`Carried::left`), so a second writer is named too. When every writer it would
+   name is trusted and the step is still refused, what refused it came from no recorded writer, so the step holds its
+   own error too (`Walk::blamed`, #626). A local action whose steps run git after a hooks install is
    refused in the grammar's words (`strict::after_hooks`), so it's blamed on the installer too. A trusted writer's
    leftovers aren't carried, but each later script is also read as if they were (`steps/probe.rs`): a refusal that
    reading gives covers the trusted writer, so the trust the error asked for never gets `trust_inputs_unneeded`, while
