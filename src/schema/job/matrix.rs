@@ -1,11 +1,15 @@
 //! A job's `matrix:`: keys with lists of values, whose every combination is an instance, less
-//! the combinations its `exclude` entries match (#457); or a list of entries.
+//! the combinations its `exclude` entries match (#457), with `settings` for some of them; or a
+//! list of entries.
 
 use schemars::JsonSchema;
 use serde::de::{Deserializer, Error as _};
 use serde::{Deserialize, Serialize};
 use serde_yaml::Value;
 use std::collections::BTreeMap;
+
+mod settings;
+pub use settings::{EntrySettings, describe as describe_row};
 
 /// One matrix entry, or one `exclude` entry: keys and their values.
 pub type Row = BTreeMap<String, MatrixScalar>;
@@ -22,11 +26,15 @@ pub enum JobMatrix {
     /// Explicit rows: [ { key: v1 }, { key: v2 } ]
     Explicit(Vec<Row>),
     /// Dimensions less the combinations an `exclude` entry matches: every key it names has the
-    /// value it gives, compared by the value's text exactly (case and kind included)
+    /// value it gives, compared by the value's text exactly (case and kind included). `settings`
+    /// entries give the instances they match settings of their own
     Filtered {
         #[serde(flatten)]
         dimensions: BTreeMap<String, Vec<MatrixScalar>>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
         exclude: Vec<Row>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        settings: Vec<EntrySettings>,
     },
 }
 
@@ -38,8 +46,17 @@ impl JobMatrix {
             Self::Filtered {
                 dimensions,
                 exclude,
+                ..
             } => Some((dimensions, exclude)),
             Self::Explicit(_) => None,
+        }
+    }
+
+    /// The `settings` entries, for a matrix of dimensions that has them.
+    pub fn settings(&self) -> &[EntrySettings] {
+        match self {
+            Self::Filtered { settings, .. } => settings,
+            _ => &[],
         }
     }
 
@@ -75,6 +92,7 @@ fn parse(value: Value) -> Result<JobMatrix, String> {
     };
     let mut dimensions = BTreeMap::new();
     let mut exclude: Option<Vec<Row>> = None;
+    let mut settings: Option<Value> = None;
     for (key, value) in map {
         let Value::String(key) = key else {
             return Err(format!("a `matrix:` key must be text, not {key:?}"));
@@ -85,6 +103,7 @@ fn parse(value: Value) -> Result<JobMatrix, String> {
                     format!("`exclude` takes a list of entries, each mapping matrix keys to values (`- {{ store: postgres }}`): {error}")
                 })?);
             }
+            "settings" => settings = Some(value),
             "include" => {
                 return Err(
                     "`include` isn't supported in a cigen `matrix:`: list every combination as an entry instead (`matrix: [{ os: linux, ruby: '3.4' }, …]`), use `exclude` to drop combinations, or split the job"
@@ -99,15 +118,21 @@ fn parse(value: Value) -> Result<JobMatrix, String> {
             }
         }
     }
-    let Some(exclude) = exclude else {
+    if exclude.is_none() && settings.is_none() {
         return Ok(JobMatrix::Dimensions(dimensions));
-    };
+    }
+    let exclude = exclude.unwrap_or_default();
     for entry in &exclude {
         check_excluded(entry, &dimensions)?;
     }
+    let settings = match settings {
+        Some(value) => settings::parse(value, &dimensions)?,
+        None => Vec::new(),
+    };
     Ok(JobMatrix::Filtered {
         dimensions,
         exclude,
+        settings,
     })
 }
 

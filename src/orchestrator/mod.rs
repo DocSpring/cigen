@@ -8,6 +8,7 @@ mod job_names;
 pub mod matrix;
 mod matrix_commands;
 mod matrix_expr;
+pub mod matrix_settings;
 mod needs;
 mod workflow;
 

@@ -688,6 +688,38 @@ name only keys and values the matrix has, so a misspelt one is an error rather t
 empty entry and an `exclude` that leaves no combination. `include` isn't supported: list every combination as an
 entry instead (`matrix: [{ store: sqlite, clickhouse: '25.12.5' }, …]`), or split the job.
 
+On CircleCI, `settings` gives some instances settings of their own (unreleased, on main). Each entry's `for` picks
+instances as an `exclude` entry does. Its `run_if_flag` makes them wait for a [commit flag](/docs/configuration/#commit-flags),
+and its `circleci:` keys go over the job's own `circleci:` block:
+
+```yaml
+# cigen.yml
+provider: circleci
+flags:
+  weekly: { parameter: weekly }
+workflows:
+  ci:
+    jobs:
+      build:
+        image: cimg/base:current
+        inputs: ['src/**']
+        matrix:
+          arch: [amd64, arm64]
+          settings:
+            - for: { arch: arm64 }
+              run_if_flag: weekly
+              circleci: { resource_class: arm.medium }
+        steps:
+          - run: make ARCH=${{ matrix.arch }}
+```
+
+`build-amd64` runs on every commit. `build-arm64` runs only when `weekly` is set, on the `arm.medium` resource class.
+An instance keeps its name and its hash whether its flag is set or not, so a pass recorded in one pipeline is reused
+in the next. The rule on `needs` holds instance by instance: a `test-arm64` that needs `build-arm64` must wait for
+`weekly` too, in its own matrix's `settings`, while `test-amd64` needs nothing more. Two entries can't both set
+`run_if_flag`, or the same `circleci` key, on one instance, and a job with a `run_if_flag` of its own can't have one
+in `settings` too.
+
 Each job gets its values wherever the job says `${{ matrix.<key> }}`: its steps, module parameters, `image`, `env`,
 `inputs`, `services` and provider blocks. With the [rust module](/docs/modules/),
 `- rust: { toolchain: '${{ matrix.toolchain }}' }` installs each instance's toolchain. A module checks each value as it

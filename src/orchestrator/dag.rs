@@ -459,13 +459,19 @@ fn expand_matrix_job(
                     matrix_values.clone(),
                     super::matrix::literals(&typed),
                 );
-                let substituted_job =
+                let mut substituted_job =
                     super::matrix::substitute(job, &entry).with_context(|| {
                         format!(
                             "job `{job_id}`, matrix entry {}",
                             super::matrix::describe(&matrix_values)
                         )
                     })?;
+                super::matrix_settings::apply(
+                    job_id,
+                    &mut substituted_job,
+                    matrix.settings(),
+                    &matrix_values,
+                )?;
 
                 instances.push(ConcreteJob {
                     job_id: job_id.to_string(),
