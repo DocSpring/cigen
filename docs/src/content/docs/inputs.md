@@ -542,6 +542,11 @@ something it can't follow, but no reader of shell finds every route to a file. T
 contract. If a job depends on a file that no step names (one a script reads, a config file a tool finds by itself, a
 file an inline `python -c` or `awk` program opens), list it.
 
+- A script given no arguments that reaches a downloaded file from its working directory (`tools/check.sh` running
+  `dl/*.sh` after `curl -o dl/x.sh …`) leaves the job skipping: only a word naming the folder or the root counts.
+- In a local composite action, any expression mentioning the temporary directory or the workspace counts as naming a
+  folder written there, even one that only prints it (`echo ${{ runner.temp }}`), so such a job always runs more often
+  than it needs to.
 - Files that a named script reads aren't followed, apart from the Ruby and shell loads above, and neither are the
   scripts it runs.
 - Build output to a path built from a value cigen can't see (`go build -o "$OUT/x"`, `cargo build --target-dir "$X"`)
@@ -561,8 +566,10 @@ file an inline `python -c` or `awk` program opens), list it.
 - A checksum check reads the files its checklist names, which cigen doesn't hash, so one from a file
   (`sha256sum -c vendor/SHA256SUMS`, `-c < vendor/SHA256SUMS`, `{ sha256sum -c; } < vendor/SHA256SUMS`), through a
   wrapper, `!` or not, in any spelling (`--ch`, `cksum -a sha256 -c`), makes the job always run (unreleased, on main).
-  Write the sums into the step for files it downloads and pipe them in, or vouch for the step. Other checkers
-  (`rhash -c`, `sha3sum -c`, `gpg --verify` of a detached signature) still leave the job skipping (#637).
+  Write the sums into the step for files it downloads and pipe them in, or vouch for the step. `rhash -c`,
+  `sha3sum -c` and a gpg check that names only the signature (`gpg --verify file.asc`, `gpg --verify-files`,
+  `gpgv file.asc`, a bare `gpg file.asc`) still leave the job skipping (#637). Naming the data file as well
+  (`gpg --verify file.asc file`, `gpgv file.asc file`) moves the hash.
 - A committed symbolic link named like a log (`ci.log` pointing at `Makefile`) lets a step write through it to a file
   a program reads, and cigen takes the write for a log.
 - A job whose steps may change directory in a way cigen can't follow exactly always runs, and `cigen generate` warns
@@ -803,7 +810,34 @@ file an inline `python -c` or `awk` program opens), list it.
   `python3 $RUNNER_TEMP/x.py`) makes the job always run in any step. After an `actions/cache` or
   `actions/download-artifact` step restores into a temporary directory (`path: /tmp/d`), so does any later word naming
   a path under it, however it runs (`nohup /tmp/d/x`); a restore elsewhere (`~/.cache/d`) isn't checked. Run scripts
-  from the project.
+  from the project. A later word naming a folder under a temporary directory that a download or copy filled, or a path
+  under it, makes the job always run too: after `curl -o "$RUNNER_TEMP/dl/x.sh" …`, a script may run what's in the
+  folder `tools/check.sh "$RUNNER_TEMP/dl"` names (unreleased, on main). So does the temporary directory itself
+  (`"$RUNNER_TEMP"`, `/tmp/`), since a script may walk into the folder from it, a spelling with `//` or `.` parts
+  (`//tmp/dl`, `"$RUNNER_TEMP/./dl"`), a short option or an `@` file holding the path (`-I/tmp/dl`,
+  `@/tmp/dl/args`), and a local composite action's `run:` step naming it, `${{ runner.temp }}` included. Case is
+  ignored and `/private/tmp` is `/tmp`, as on a macOS runner (`/tmp/DL`), and a `..` there counts wherever it leads
+  (`/tmp/x/../dl`). Its other folders (`"$RUNNER_TEMP/other"`) don't count. A write into the project counts the
+  same way, whatever makes it (a download, a copy, `scp`, `rsync`, `install`, `mv`, `dd of=`, a redirection): after
+  `cp src/a.sh dl/a.sh`, a later word ending in that folder (`dl`, `./dl/`, `"$GITHUB_WORKSPACE/dl"`,
+  `${{ github.workspace }}/dl`) or a short option holding it (`perl -Idl`, `-Ddl`) makes the job always run, while a
+  path under the folder (`dl/y.sh`, a file the project holds) doesn't. A copy counts the folder it copies into, not its
+  sources' folders. When cigen can't see what the write put there (a download, a copy from another host or from
+  outside the project, `cat /tmp/x.sh > dl/x.sh`, the output of a program that reads the network, a container or another
+  git ref, such as `gh api … > dl/x.sh`, `git show origin/main:x.sh > dl/x.sh` or `docker run …` (git reading the commit
+  being tested, such as `git rev-parse HEAD > sha.txt` or `git show HEAD:x > f`, doesn't count; any other revision,
+  such as `HEAD~1`, `main` or a tag, does, and so does a word before `--` git might read as one, such as
+  `git diff src/a.rs`), of a command whose
+  words hold a variable or an expression, such as `echo "$SCRIPT" > dl/x.sh`, or of a pipe from any of them), the
+  folders above it and the project's root count too: after
+  `curl -o tools/dl/x.sh …`, `tools` and `.` (however it's spelled: `./.`, `.//`, `"$GITHUB_WORKSPACE"`) do. A copy
+  of a project file, or a command's output written to a file, holds what the hash already covers, so `npx eslint .`
+  after `cp .env.example .env` or `cargo test > test.log` still skips. The runner's
+  own paths name the roots too (`/home/runner/work/_temp`, `/Users/runner/work/_temp`,
+  `/home/runner/work/<repo>/<repo>`). In a local composite action, any expression that mentions the temporary
+  directory or the workspace (`${{ format('{0}/dl', runner.temp) }}`, `${{ runner['temp'] }}`) counts as naming
+  either, and so does a `with:` value that names a written folder or file, since its `run:` may use it through
+  `inputs` (unreleased, on main).
   In apt's files that's a few settings such as `Acquire::Retries` (never `DPkg::Post-Invoke` or
   `Dir::Bin::*`), and `deb` lines and mirrors with an `http` or `https` URL whose host is a domain name (no `[…]`
   options, `file:`, `localhost` or address). In daemon.json it's `registry-mirrors`, `log-driver`, `log-opts`, `dns` and
