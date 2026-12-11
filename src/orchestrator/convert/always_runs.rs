@@ -41,8 +41,16 @@ pub(super) fn why(unplaced: &[String], provider: &str) -> String {
         || (groups.iter().flat_map(|(_, entries)| entries))
             .any(|entry| !crate::inputs::trust::runs_unseen(entry));
     for (advice, entries) in groups {
+        let what = if entries
+            .iter()
+            .all(|entry| crate::inputs::leaves_outside(entry))
+        {
+            "what they leave outside the project may differ between runs with the same hash"
+        } else {
+            "cigen can't tell which scripts they run"
+        };
         why.push(format!(
-            "its steps hold {}, so cigen can't tell which scripts they run. {advice}",
+            "its steps hold {}, so {what}. {advice}",
             join(&entries)
         ));
     }

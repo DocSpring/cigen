@@ -16,13 +16,13 @@ pub(super) use moves::{Move, Shell, cd_moves};
 pub(in crate::inputs) use shell::group_end;
 pub(super) use shell::{SEPARATORS, UNREADABLE, shell_tokens, unquote};
 pub(super) use strict::{
-    Carried, EarlierStep, Left, Made, UNSECURE_COMMANDS, after_earlier_step, climbs_out,
+    Carried, EarlierStep, Left, Made, Placed, UNSECURE_COMMANDS, after_earlier_step, climbs_out,
     mentions_env_file, restored_prefix, strict_moves_after, wrapper_safe,
 };
 pub(super) use strict::{
     THROUGH_LINK, after_hooks, runs_unseen, text_installs_hooks, text_runs_git,
 };
-pub(crate) use strict::{refusal_hint, variable_changes_commands};
+pub(crate) use strict::{leaves_outside, refusal_hint, variable_changes_commands};
 
 /// Stands for the project root at the start of a path: the workspace written as an expression
 /// or a variable becomes this, so the path resolves from the root wherever the step is.
@@ -54,6 +54,8 @@ pub(super) struct Rules {
     /// out (`~/project`, `$HOME/project`, `/home/circleci/project`), longest first. Any other
     /// home or absolute path is unknown there, as it may lead back into the checkout.
     circleci: Option<Vec<String>>,
+    /// The job runs in a container on GitHub Actions, where `RUNNER_TEMP` is `/__w/_temp`.
+    pub(super) container: bool,
 }
 
 impl Rules {
@@ -76,7 +78,20 @@ impl Rules {
             spellings.sort_by_key(|spelling| std::cmp::Reverse(spelling.len()));
             spellings
         });
-        Self { circleci }
+        Self {
+            circleci,
+            container: false,
+        }
+    }
+
+    /// The temporary directories a write may go to besides `/tmp`, as prefixes: `RUNNER_TEMP`
+    /// by name, and `/__w/_temp/` in a container job, where it's `RUNNER_TEMP` (#564 review).
+    pub(super) fn temporary(&self) -> Vec<&'static str> {
+        let mut dirs = vec!["/tmp/", "$RUNNER_TEMP/", "${RUNNER_TEMP}/"];
+        if self.container {
+            dirs.push("/__w/_temp/");
+        }
+        dirs
     }
 
     /// Whether the job runs on CircleCI.

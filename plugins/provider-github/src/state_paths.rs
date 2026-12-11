@@ -45,14 +45,17 @@ pub(crate) const BIN_DOWNLOAD: &str = "${{ runner.temp }}/cigen/bin";
 /// [`BIN_DOWNLOAD`] for a shell step.
 pub(crate) const BIN_SH: &str = "\"${RUNNER_TEMP:-/tmp}/cigen/bin\"";
 
-/// The shell lines that record job `job`'s pass marker for `$JOB_HASH`. A home cigen can't
-/// write (a container that runs as a user who doesn't own `/github/home`) warns and records
-/// nothing, so the job stays green and runs next time; it never fails the job.
+/// The shell lines that record job `job`'s pass marker for `$JOB_HASH`: a file named by the hash,
+/// holding the date and then the commit that passed (`$GITHUB_SHA`), which a stand-in reads
+/// (#642). A marker from before #642 holds only the date. A skip depends on the key, never on
+/// the content. A home cigen can't write (a container that runs as a user who doesn't own
+/// `/github/home`) warns and records nothing, so the job stays green and runs next time; it
+/// never fails the job.
 pub(crate) fn record_lines(job: &str) -> String {
     let dir = marker_dir_sh(job);
     format!(
         "rm -rf {dir} 2>/dev/null || true\n\
-         if ! {{ mkdir -p {dir} && date > {dir}/\"$JOB_HASH\"; }} 2>/dev/null; then\n  \
+         if ! {{ mkdir -p {dir} && {{ date; printf '%s\\n' \"${{GITHUB_SHA:-}}\"; }} > {dir}/\"$JOB_HASH\"; }} 2>/dev/null; then\n  \
          echo \"::warning::cigen couldn't write its pass marker under $HOME, so this pass isn't recorded and the job runs next time\"\n\
          fi\n"
     )

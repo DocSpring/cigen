@@ -69,6 +69,10 @@ impl Lexer<'_> {
                     Some(number) => number == '0',
                     None => operator.starts_with('<'),
                 },
+                stdout: match descriptor_number {
+                    Some(number) => number == '1' && operator != "<" && operator != "<&",
+                    None => operator.starts_with(['>', '&']),
+                },
             }),
             at,
         }))

@@ -20,6 +20,7 @@ mod linux_only;
 mod lookups;
 mod outputs;
 mod pairs;
+mod passed;
 mod queue;
 pub(crate) mod store;
 
@@ -181,24 +182,7 @@ pub fn run(
         let lookups = lookups(args)?;
         let plan = decide(&lookups);
         summarize(&plan, &args.stand_ins);
-        let mut outputs: Vec<(String, String)> = plan
-            .iter()
-            .map(|(job, decision)| {
-                let value = if decision.skip { "skip" } else { "run" };
-                (format!("plan_{job}"), value.to_string())
-            })
-            .collect();
-        // The gate records `main`'s pass for each job that skips on the merge group's alone.
-        outputs.extend(
-            plan.iter()
-                .filter(|(job, decision)| {
-                    decision.skip
-                        && lookups.queued.contains_key(*job)
-                        && lookups.planned.get(*job).map(String::as_str) != Some("true")
-                })
-                .map(|(job, _)| (format!("queued_{job}"), "true".to_string())),
-        );
-        write_outputs(&outputs)
+        write_outputs(&outputs::decided(&plan, &lookups, &args.stand_ins))
     }
 }
 

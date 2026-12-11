@@ -38,6 +38,9 @@ error_codes! {
     Unreadable,
     /// A file that isn't valid YAML
     InvalidYaml,
+    /// A `.star` file that fails: a syntax or runtime error, `fail()`, a refused `load()` or
+    /// `repo.*` path, a value that isn't config, or the tick budget used up
+    StarlarkError,
     /// A matrix value YAML would read as something other than what's written
     MatrixValueRewritten,
     /// A file or key that must be a mapping and isn't
@@ -176,6 +179,7 @@ mod tests {
         "both_layouts",
         "unreadable",
         "invalid_yaml",
+        "starlark_error",
         "matrix_value_rewritten",
         "not_a_mapping",
         "non_string_key",

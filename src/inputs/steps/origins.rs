@@ -84,6 +84,8 @@ impl Walk<'_> {
             carried.unnamed_line = before.unnamed_line;
             carried.env_file = before.env_file;
             carried.hooks = before.hooks;
+            // `opaque` (a project write cigen can't tell, #602) is carried: no step records it as
+            // a writer, so the later step that prints such text holds the refusal and its trust.
             drop(carried);
             self.trusted.insert(origin.clone());
         }

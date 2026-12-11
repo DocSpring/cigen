@@ -2,7 +2,7 @@
 
 use super::Walk;
 use super::shells::quoted;
-use crate::inputs::paths::{Move, Place};
+use crate::inputs::paths::{Move, Place, Placed};
 use std::collections::BTreeSet;
 
 mod list;
@@ -40,12 +40,37 @@ enum Frame {
 }
 
 impl Walk<'_> {
+    /// Why `placed`, from a command run in `dir`, makes the job always run: a write target that
+    /// climbs out of the project, or text from a file that isn't one the job's hash reads (one
+    /// git ignores or doesn't have, which an earlier step may have put there).
+    pub(super) fn placed_out(&self, dir: &str, placed: &Placed) -> Option<String> {
+        match placed {
+            Placed::Climb(path) => crate::inputs::paths::climbs_out(dir, path),
+            Placed::Text(path) => {
+                // A walk without the checkout (the config's own, `unplaced`) can't tell which
+                // files the hash reads; the one with it decides.
+                let root = self.root?;
+                let relative = crate::inputs::paths::resolve(dir, path);
+                let hashed = relative.as_ref().is_some_and(|relative| {
+                    crate::tree::is_file(root, std::path::Path::new(relative)).unwrap_or(false)
+                });
+                (!hashed).then(|| {
+                    format!(
+                        "`{}`, whose text goes into a system file, isn't a file the job's hash reads",
+                        relative.as_deref().unwrap_or(path)
+                    )
+                })
+            }
+        }
+    }
+
     /// Notes the job as unplaced when a write target of the command at `index` climbs out of
-    /// the project from a place it runs in (`Carried::climbs`, #551), and takes that command's
-    /// climbs out of `climbs`.
+    /// the project from a place it runs in (`Carried::climbs`, #551), or a file it writes into a
+    /// system file as seen text isn't one the job's hash reads there (#602), and takes that
+    /// command's entries out of `climbs`.
     fn climbs_out(
         &mut self,
-        climbs: &mut Vec<(usize, String)>,
+        climbs: &mut Vec<(usize, Placed)>,
         index: usize,
         ran: &Places,
     ) -> bool {
@@ -53,9 +78,9 @@ impl Walk<'_> {
             .into_iter()
             .partition(|(at, _)| *at == index);
         *climbs = rest;
-        let out = (here.iter()).find_map(|(_, path)| {
+        let out = (here.iter()).find_map(|(_, placed)| {
             ran.iter()
-                .find_map(|place| crate::inputs::paths::climbs_out(&place.at, path))
+                .find_map(|place| self.placed_out(&place.at, placed))
         });
         if let Some(why) = &out {
             self.unplaced.insert(why.clone());
@@ -74,7 +99,7 @@ impl Walk<'_> {
         moves: &[Move],
         start: &str,
         mut errexit: bool,
-        climbs: &mut Vec<(usize, String)>,
+        climbs: &mut Vec<(usize, Placed)>,
     ) -> BTreeSet<String> {
         let mut reached = BTreeSet::new();
         let mut list = List::starting(BTreeSet::from([Where {

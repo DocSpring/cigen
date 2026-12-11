@@ -53,10 +53,12 @@ pub enum Fix {
 }
 
 /// Whether the refusal `why` says a step runs a file cigen never saw (one the job wrote, a
-/// temporary directory's, a link's target, what a pipe hands a program): such a step makes the
-/// job run every time even under `strict_inputs: false` (#626).
+/// temporary directory's, a link's target, what a pipe hands a program), or leaves outside the
+/// project what can differ between runs with the same hash (a download or an in-place edit
+/// there, #564): such a step makes the job run every time even under `strict_inputs: false`
+/// (#626).
 pub fn runs_unseen(why: &str) -> bool {
-    super::paths::runs_unseen(why)
+    super::paths::runs_unseen(why) || super::paths::leaves_outside(why)
 }
 
 /// What became of a refusal.

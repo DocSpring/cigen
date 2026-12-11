@@ -53,7 +53,7 @@ use commands::commands_used;
 pub use packages::PACKAGE_FILES;
 use packages::package_manager;
 use paths::words;
-pub(crate) use paths::{project_path, refusal_hint};
+pub(crate) use paths::{leaves_outside, project_path, refusal_hint};
 use std::path::Path;
 pub(crate) use steps::github_matrix_values;
 pub use unplaced::{refusals, unplaced_directories, unplaced_instances};

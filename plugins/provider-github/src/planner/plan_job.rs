@@ -1,7 +1,7 @@
 //! The `cigen_plan` job: hash every planned job, look each hash up (with a lookup-only cache
 //! restore per job, or in one batch in the config's `pass_store`), and write
 //! `plan_<job>=run|skip` for all of them at once.
-use super::lookup::lookup_step;
+use super::lookup::lookup_steps;
 use super::{Planning, shell_quote};
 use crate::context::{Context, Install};
 use crate::install::{download_cigen_step, install_release_step, prepare_cigen_step};
@@ -31,60 +31,16 @@ pub(super) fn render(planning: &Planning, context: &Context) -> Result<Mapping> 
     steps.extend(install_steps(planning, context, scripts)?);
     steps.push(Value::Mapping(hashes_step(planning, context)));
     if context.pass_store.is_none() {
-        for name in planning.planned.keys() {
-            steps.push(Value::Mapping(lookup_step(planning, name)));
-        }
+        let lookups = planning
+            .planned
+            .keys()
+            .flat_map(|name| lookup_steps(planning, name));
+        steps.extend(lookups.map(Value::Mapping));
     }
     steps.extend(super::queue::plan_steps(context));
     steps.push(Value::Mapping(decide_step(planning, context)));
 
-    let mut outputs = Mapping::new();
-    for (name, value) in super::queue::plan_outputs(planning, context) {
-        outputs.insert(Value::String(name), Value::String(value));
-    }
-    for name in planning.planned.keys() {
-        outputs.insert(
-            Value::String(format!("plan_{name}")),
-            Value::String(format!("${{{{ steps.decide.outputs.plan_{name} }}}}")),
-        );
-        outputs.insert(
-            Value::String(format!("hash_{name}")),
-            Value::String(format!("${{{{ steps.hashes.outputs.hash_{name} }}}}")),
-        );
-        // The exact entry a job that restores this one's outputs restores.
-        if planning.saves_own_record(name) {
-            outputs.insert(
-                Value::String(format!("matched_{name}")),
-                Value::String(format!(
-                    "${{{{ steps.lookup_{name}.outputs.cache-matched-key }}}}"
-                )),
-            );
-        }
-    }
-    // The Node releases each planned job with modules hashed, which it installs, and the
-    // manifests its Rust channels and the commits its action refs resolved to, and what its
-    // command inputs printed, which it hashes without fetching or running them.
-    for (name, job) in &planning.planned {
-        let mut names = Vec::new();
-        if !job.modules_digest.is_empty() {
-            names.push(format!("node_releases_{name}"));
-        }
-        if planning.hashes_modules(job) {
-            names.push(format!("rust_channels_{name}"));
-        }
-        if planning.resolves_action_refs(job) {
-            names.push(format!("action_refs_{name}"));
-        }
-        if planning.hashes_commands(job) {
-            names.push(format!("command_outputs_{name}"));
-        }
-        for output in names {
-            outputs.insert(
-                Value::String(output.clone()),
-                Value::String(format!("${{{{ steps.hashes.outputs.{output} }}}}")),
-            );
-        }
-    }
+    let outputs = super::plan_outputs::outputs(planning, context);
 
     let mut job = Mapping::new();
     job.insert(

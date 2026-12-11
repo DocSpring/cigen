@@ -3,12 +3,14 @@
 use super::parameters::Filled;
 use super::{BACKSLASH, BASH_WITHOUT_ERREXIT, MAX_CDS, Starts, Walk};
 use crate::inputs::paths::{
-    Move, Place, Shell, cd_moves, climbs_out, lines_joined, may_change_directory, normalize,
-    resolve_each, shell_tokens, strict_moves_after, templates_restored, words,
+    Move, Place, Shell, cd_moves, lines_joined, may_change_directory, normalize, shell_tokens,
+    strict_moves_after, templates_restored,
 };
 use crate::templates;
 use std::collections::BTreeSet;
 use std::path::Path;
+
+mod named;
 
 impl Walk<'_> {
     /// The files `text` names, from where the script may be when it names them. A `script`
@@ -188,7 +190,7 @@ impl Walk<'_> {
         let mut reached: BTreeSet<String> = followed.iter().cloned().collect();
         reached.insert(starts.start.clone());
         let out = (climbs.iter())
-            .find_map(|(_, path)| reached.iter().find_map(|dir| climbs_out(dir, path)));
+            .find_map(|(_, placed)| reached.iter().find_map(|dir| self.placed_out(dir, placed)));
         if let Some(why) = out {
             self.unplaced.insert(why);
             return;
@@ -202,6 +204,7 @@ impl Walk<'_> {
             if script {
                 self.docker_builds(&tokens, &dirs);
                 self.docker_mounts(&tokens, &dirs);
+                self.docker_composes(&tokens, &dirs);
             }
             return;
         };
@@ -232,6 +235,7 @@ impl Walk<'_> {
         if script {
             self.docker_builds(&tokens, &dirs);
             self.docker_mounts(&tokens, &dirs);
+            self.docker_composes(&tokens, &dirs);
         }
         // A glob `compgen -G` matches: whether a tracked file matches it decides the step.
         for glob in listed.borrow().iter() {
@@ -243,47 +247,6 @@ impl Walk<'_> {
                 });
             }
         }
-        let raw = words(text);
-        let shell = tokens.iter().flat_map(|token| words(token));
-        // A whole shell word too: a quoted name may hold a space (`"tools/a b.sh"`).
-        let whole = tokens.iter().map(String::as_str);
-        let named: BTreeSet<&str> = raw.chain(shell).chain(whole).collect();
-        if unread {
-            self.unread_directories(root, &named, &dirs);
-        }
-        for word in named {
-            for relative in dirs.iter().flat_map(|dir| resolve_each(dir, word)) {
-                // A symbolic link out of the project (`tools/x.log -> /etc/apt/apt.conf.d/x`)
-                // makes a project path name a file outside it, which a write may reach.
-                if let Some(link) = super::links_out::link_out_of(root, &relative) {
-                    self.unplaced.insert(format!(
-                        "`{word}`, through `{link}`, a symbolic link out of the project"
-                    ));
-                    continue;
-                }
-                // A path through a link inside the project (`bin/run.sh`, `bin -> scripts`) is
-                // the file it leads to (`scripts/run.sh`): named the same in a full checkout and
-                // a sparse one, which may have left the link's target out of the disk.
-                let relative = super::super::real_path(root, &relative).unwrap_or(relative);
-                // A file inside a submodule counts by the submodule's pin, as git tracks it,
-                // whether the submodule is checked out or not.
-                if let Some(submodule) = self.submodule_holding(&relative) {
-                    self.files.insert(submodule);
-                    continue;
-                }
-                // An ignored file isn't one: CI's checkout never has it. One cigen can't read
-                // (a sparse checkout left it out) makes the job run.
-                self.notes_env_file(script, root, &relative, &dirs);
-                match crate::tree::is_file(root, Path::new(&relative)) {
-                    Ok(true) => {
-                        self.files.insert(relative);
-                    }
-                    Ok(false) => {}
-                    Err(error) => {
-                        self.unplaced.insert(format!("`{relative}`: {error}"));
-                    }
-                }
-            }
-        }
+        self.named_files(root, text, &tokens, unread, &dirs, script);
     }
 }

@@ -19,6 +19,7 @@ use std::path::{Path, PathBuf};
 
 mod files;
 
+pub(super) use files::parse_yaml;
 use files::*;
 
 type Result<T> = std::result::Result<T, ConfigError>;

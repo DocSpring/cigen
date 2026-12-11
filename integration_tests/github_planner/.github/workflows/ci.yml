@@ -43,6 +43,7 @@ jobs:
       hash_web: ${{ steps.hashes.outputs.hash_web }}
       node_releases_web: ${{ steps.hashes.outputs.node_releases_web }}
       rust_channels_web: ${{ steps.hashes.outputs.rust_channels_web }}
+      passed_sha_test: ${{ steps.decide.outputs.passed_sha_test }}
     steps:
     - name: Checkout repository
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -103,6 +104,13 @@ jobs:
         path: ~/.cache/cigen/skip-cache/test
         key: cigen/1/0/test/${{ steps.hashes.outputs.hash_test }}
         lookup-only: true
+    - name: Read test's pass
+      if: ${{ env.ACT != 'true' && steps.lookup_test.outputs.cache-hit == 'true' }}
+      continue-on-error: true
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.cache/cigen/skip-cache/test
+        key: cigen/1/0/test/${{ steps.hashes.outputs.hash_test }}
     - name: Look up toolchains-beta
       id: lookup_toolchains-beta
       if: ${{ env.ACT != 'true' }}
@@ -187,6 +195,7 @@ jobs:
           --always "lint=\`skip: in_job\`" \
           --always 'notify=it has no inputs to check' \
           --always 'release=it has no inputs to check' \
+          --stand-in test \
           --needs notify=test \
           --needs package=build \
           --needs package=test \
@@ -271,6 +280,30 @@ jobs:
         sh "$GITHUB_WORKSPACE/.github/cigen/act-node.sh"
     - run: cargo clippy
       if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
+    - name: Read the pass the skip reuses
+      id: cigen_skipped
+      if: steps.job_skip_cache.outputs.cache-hit == 'true' && github.event_name != 'schedule'
+      env:
+        JOB_HASH: ${{ steps.compute_hash.outputs.job_hash }}
+      run: |
+        sha=''
+        case "$JOB_HASH" in
+          '' | *[!0-9a-f]*) ;;
+          *) sha=$(sed -n 2p "$HOME/.cache/cigen/skip-cache/lint"/"$JOB_HASH" 2>/dev/null) || sha='' ;;
+        esac
+        case "$sha" in
+          *[!0-9a-f]*) sha='' ;;
+        esac
+        case ${#sha} in
+          40 | 64) ;;
+          *) sha='' ;;
+        esac
+        echo "passed_sha=$sha" >> "$GITHUB_OUTPUT"
+    - run: echo "skipped at $CIGEN_SKIPPED_HASH, passed at $CIGEN_SKIPPED_PASSED_SHA"
+      if: steps.job_skip_cache.outputs.cache-hit == 'true' && github.event_name != 'schedule'
+      env:
+        CIGEN_SKIPPED_HASH: ${{ steps.compute_hash.outputs.job_hash }}
+        CIGEN_SKIPPED_PASSED_SHA: ${{ steps.cigen_skipped.outputs.passed_sha }}
     - name: Record job completion
       if: success() && (steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule') && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
       run: |
@@ -467,6 +500,18 @@ jobs:
       cigen_hash: ${{ steps.compute_hash.outputs.job_hash }}
       cigen_passed: ${{ steps.cigen_passed.outputs.cigen_passed }}
       cigen_unplanned: ${{ needs.cigen_plan.outputs.plan_test == '' && 'true' || '' }}
+  cigen_skipped_test:
+    needs:
+    - cigen_plan
+    if: ${{ needs.cigen_plan.outputs.plan_test == 'skip' && (github.actor != 'dependabot[bot]') }}
+    runs-on: ubuntu-latest
+    container:
+      image: rust:latest
+    env:
+      CIGEN_SKIPPED_HASH: ${{ needs.cigen_plan.outputs.hash_test }}
+      CIGEN_SKIPPED_PASSED_SHA: ${{ needs.cigen_plan.outputs.passed_sha_test }}
+    steps:
+    - run: echo "skipped at $CIGEN_SKIPPED_HASH, passed at $CIGEN_SKIPPED_PASSED_SHA"
   toolchains-beta:
     runs-on: ubuntu-latest
     container:
@@ -618,6 +663,7 @@ jobs:
     - toolchains-beta
     - toolchains-stable
     - web
+    - cigen_skipped_test
     - cigen_plan
     if: ${{ always() }}
     runs-on: ubuntu-latest
@@ -704,7 +750,7 @@ jobs:
           exit 1
         fi
         rm -rf "$HOME/.cache/cigen/skip-cache/$1" 2>/dev/null || true
-        if ! { mkdir -p "$HOME/.cache/cigen/skip-cache/$1" && date > "$HOME/.cache/cigen/skip-cache/$1"/"$JOB_HASH"; } 2>/dev/null; then
+        if ! { mkdir -p "$HOME/.cache/cigen/skip-cache/$1" && { date; printf '%s\n' "${GITHUB_SHA:-}"; } > "$HOME/.cache/cigen/skip-cache/$1"/"$JOB_HASH"; } 2>/dev/null; then
           echo "::warning::cigen couldn't write its pass marker under $HOME, so this pass isn't recorded and the job runs next time"
         fi
         echo "hash=$JOB_HASH" >> "$GITHUB_OUTPUT"
@@ -848,6 +894,8 @@ jobs:
         CIGEN_GATE_PLAN_8: ${{ needs.cigen_plan.outputs.plan_toolchains-stable }}
         CIGEN_GATE_RESULT_9: ${{ needs.web.result }}
         CIGEN_GATE_PLAN_9: ${{ needs.cigen_plan.outputs.plan_web }}
+        CIGEN_GATE_RESULT_10: ${{ needs.cigen_skipped_test.result }}
+        CIGEN_GATE_PLAN_10: ${{ needs.cigen_plan.outputs.plan_test }}
       run: |
         if [ "$CIGEN_GATE_INSTALLED" != true ]; then
           echo "::error title=cigen gate::cigen couldn't be installed on this runner, so the gate can't check the jobs' results: see the install step above"
@@ -863,5 +911,6 @@ jobs:
           --job test=if:build --planned test \
           --job toolchains-beta=plan --planned toolchains-beta \
           --job toolchains-stable=plan --planned toolchains-stable \
-          --job web=plan --planned web
+          --job web=plan --planned web \
+          --job cigen_skipped_test=if
       shell: bash

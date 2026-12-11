@@ -17,7 +17,7 @@ pub(super) fn push(out: &mut String, refusals: &[Refusal]) {
         ),
         (
             Handling::Unseen,
-            "Runs what cigen never saw (even with `strict_inputs: false`, the job runs every time)",
+            "Runs what cigen never saw, or leaves outside the project what can differ (even with `strict_inputs: false`, the job runs every time)",
         ),
         (
             Handling::Refused,

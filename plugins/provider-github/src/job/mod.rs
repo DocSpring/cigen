@@ -238,7 +238,13 @@ pub(crate) fn render_job(
         }
         steps.push(Value::Mapping(rendered));
     }
-    in_job_stand_in(job, context, skip_flow.as_ref(), planned, &mut steps)?;
+    in_job_stand_in(
+        job,
+        context,
+        (skip_flow.as_ref(), shell),
+        planned,
+        &mut steps,
+    )?;
     user_range.end = steps.len();
 
     if background && (skip_flow.is_some() || planned) {
