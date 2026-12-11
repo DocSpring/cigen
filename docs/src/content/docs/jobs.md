@@ -328,9 +328,8 @@ in its image fail to pull. Run a pipeline with the `skip_cache` parameter set to
 included.
 
 A build job must be one cigen can hash, since its tag needs the hash step: `cigen generate` refuses one that always
-runs (`always_run`, or a line cigen can't read with strict reading off) and names why. Strict reading refuses
-`docker push "$CIGEN_IMAGE"` (cigen reads the variable as a path it can't place), so build and push in one
-`docker buildx build --push`, or vouch for the push step.
+runs (`always_run`, or a line cigen can't read with strict reading off) and names why. `docker buildx build --push`
+and `docker build` followed by `docker push "$CIGEN_IMAGE"` are both read (unreleased, on main).
 
 `built_by` must name another job of the same workflow that has `image_output`. A build job can't be a `matrix` job,
 since every instance would push the same tag.

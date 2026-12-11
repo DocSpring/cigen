@@ -2279,7 +2279,8 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
    allow-list of programs whose arguments never name a script, `strict/programs.rs`: `cargo` `build`, `test`, `check`,
    `clippy`, `fmt` and `doc` (`--target`, `--features`, `-p`, `-j` and the like), `go test` and `go build` (`-run`,
    `-tags`, `-o` and the like, with one dash or two), `curl -H` and `-o`, and `docker login -u` with `--password-stdin`,
-   plus a quoted argument of `rustup target add`, `rustup component add` and `git ls-files`; an unquoted value, which
+   plus a quoted argument of `rustup target add`, `rustup component add`, `git ls-files` and `docker` or `podman`
+   `push`, `pull` and `tag` (and their `image` forms), whose arguments are image references (unreleased, on main); an unquoted value, which
    splits, a value standing as an option or a positional argument, and every other option are refused; a command
    substitution's commands are read as the step's own by `record_substituted`, on every path a simple command takes, so
    a value in one counts where it stands there, #431), a command after a `|` other than one that runs nothing, a filter
