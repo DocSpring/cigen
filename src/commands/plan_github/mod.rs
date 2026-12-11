@@ -68,8 +68,8 @@ pub struct GithubPlanArgs {
     pub queue_run: String,
 
     /// A planned job: `<generated name>:<config id>`, then `=<modules digest>` if its hash step
-    /// passes one. `--github-decide` needs only the name.
-    #[arg(long = "github-job", value_name = "NAME[:ID][=DIGEST]")]
+    /// passes one, then `@<definition digest>` (#671). `--github-decide` needs only the name.
+    #[arg(long = "github-job", value_name = "NAME[:ID][=DIGEST][@DEFINITION]")]
     pub github_jobs: Vec<String>,
 
     /// The matrix entry of a planned job that is one instance of a cigen `matrix:` job:
@@ -186,17 +186,28 @@ pub fn run(
     }
 }
 
-/// `(name, config id, digest)` from `<name>:<id>[=<digest>]`.
-fn parse_job(job: &str) -> Result<(String, String, Option<String>)> {
-    let (named, digest) = match job.split_once('=') {
-        Some((named, digest)) => (named, Some(digest.to_string())),
+/// A `--github-job`: its name, config id, modules digest and definition digest.
+type GithubJob = (String, String, Option<String>, Option<String>);
+
+/// A [`GithubJob`] from `<name>:<id>[=<modules digest>][@<definition digest>]`. Names and ids
+/// never hold `=` or `@`, and digests are hex.
+fn parse_job(job: &str) -> Result<GithubJob> {
+    let (rest, definition) = match job.split_once('@') {
+        Some((rest, definition)) => (rest, Some(definition.to_string())),
         None => (job, None),
+    };
+    let (named, digest) = match rest.split_once('=') {
+        Some((named, digest)) => (named, Some(digest.to_string())),
+        None => (rest, None),
     };
     let (name, id) = named.split_once(':').unwrap_or((named, named));
     if name.is_empty() || id.is_empty() {
-        bail!("`--github-job {job}` should be `<name>:<config id>[=<digest>]`");
+        bail!(
+            "`--github-job {job}` should be `<name>:<config id>[=<modules digest>][@<definition \
+             digest>]`"
+        );
     }
-    Ok((name.to_string(), id.to_string(), digest))
+    Ok((name.to_string(), id.to_string(), digest, definition))
 }
 
 fn hashes(
@@ -208,7 +219,7 @@ fn hashes(
     // As `job_hashes` does, from before the config loads: the config's own reads and every job's
     // come from the same listings. The checkout check (`checkout_guard`) runs its own git.
     let _snapshot = cigen::pathspec::Snapshot::begin();
-    let jobs: Vec<(String, String, Option<String>)> = args
+    let jobs: Vec<GithubJob> = args
         .github_jobs
         .iter()
         .map(|job| parse_job(job))
@@ -218,9 +229,10 @@ fn hashes(
         .collect();
     let requests: Vec<ToHash> = jobs
         .iter()
-        .map(|(name, id, digest)| ToHash {
+        .map(|(name, id, digest, definition)| ToHash {
             config_id: id.clone(),
             modules_digest: digest.clone(),
+            definition_digest: definition.clone(),
             matrix_entry: entries.remove(name),
         })
         .collect();
@@ -238,7 +250,7 @@ fn hashes(
         println!("::warning title=cigen plan::{warning}");
         return Ok(jobs
             .into_iter()
-            .map(|(name, _, _)| {
+            .map(|(name, ..)| {
                 (
                     format!("hash_{name}"),
                     super::unplanned::value(Some(reason)),
@@ -264,7 +276,7 @@ fn hashes(
         }
     };
     let mut outputs = Vec::new();
-    for ((name, id, _), hash) in jobs.into_iter().zip(hashes) {
+    for ((name, id, ..), hash) in jobs.into_iter().zip(hashes) {
         let hash = match hash {
             Some(Ok(job_hash)) => {
                 outputs.extend(handed(&name, &job_hash));

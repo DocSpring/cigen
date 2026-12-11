@@ -63,13 +63,13 @@ jobs:
       run: |
         set -euo pipefail
         cigen plan --github-hashes \
-          --github-job clippy:clippy=2a399793a7cdb1e4 \
-          --github-job lint:lint=c863aa3223e6989c \
-          --github-job test-1:test=2a399793a7cdb1e4 \
+          --github-job 'clippy:clippy=2a399793a7cdb1e4@b71cb61e436ba353' \
+          --github-job 'lint:lint=c863aa3223e6989c@6fb237f0a3ad5133' \
+          --github-job 'test-1:test=2a399793a7cdb1e4@8d8a3c946d779513' \
           --github-matrix 'test-1={"shard":"1"}' \
-          --github-job test-2:test=2a399793a7cdb1e4 \
+          --github-job 'test-2:test=2a399793a7cdb1e4@8d8a3c946d779513' \
           --github-matrix 'test-2={"shard":"2"}' \
-          --github-job test-3:test=2a399793a7cdb1e4 \
+          --github-job 'test-3:test=2a399793a7cdb1e4@8d8a3c946d779513' \
           --github-matrix 'test-3={"shard":"3"}'
       shell: bash
     - name: Look up clippy
@@ -293,6 +293,7 @@ jobs:
           --job clippy \
           --base-dir . \
           --modules-digest 2a399793a7cdb1e4 \
+          --definition-digest b71cb61e436ba353 \
           --expect "$CIGEN_EXPECT" \
           --node-releases "$CIGEN_NODE_RELEASES" \
           --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json" \
@@ -389,6 +390,7 @@ jobs:
           --job lint \
           --base-dir . \
           --modules-digest c863aa3223e6989c \
+          --definition-digest 6fb237f0a3ad5133 \
           --expect "$CIGEN_EXPECT" \
           --node-releases "$CIGEN_NODE_RELEASES" \
           --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json" \
@@ -525,6 +527,7 @@ jobs:
           --job test \
           --base-dir . \
           --modules-digest 2a399793a7cdb1e4 \
+          --definition-digest 8d8a3c946d779513 \
           --matrix "$CIGEN_MATRIX" \
           --expect "$CIGEN_EXPECT" \
           --node-releases "$CIGEN_NODE_RELEASES" \
@@ -634,6 +637,7 @@ jobs:
           --job test \
           --base-dir . \
           --modules-digest 2a399793a7cdb1e4 \
+          --definition-digest 8d8a3c946d779513 \
           --matrix "$CIGEN_MATRIX" \
           --expect "$CIGEN_EXPECT" \
           --node-releases "$CIGEN_NODE_RELEASES" \
@@ -743,6 +747,7 @@ jobs:
           --job test \
           --base-dir . \
           --modules-digest 2a399793a7cdb1e4 \
+          --definition-digest 8d8a3c946d779513 \
           --matrix "$CIGEN_MATRIX" \
           --expect "$CIGEN_EXPECT" \
           --node-releases "$CIGEN_NODE_RELEASES" \

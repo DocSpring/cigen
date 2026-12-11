@@ -99,8 +99,9 @@ read, over a pipe, so the rules above are cigen's: tracked files only, inside th
 
 A job's hash reads its resolved definition, however it was built. A change to a `.star` file, or to a file it reads,
 that changes a job reruns that job and no other; one that changes nothing a job runs reruns nothing. The generated
-workflow is committed, and on GitHub nothing refuses one that's stale unless something runs `cigen generate --check`:
-run it in CI or a pre-commit hook. It matters more with `.star` files, since a plain data file outside `.cigen/` that
-one reads can change the workflow: without the check, a commit that changes it runs the old commands. `cigen hash`
-evaluates the `.star` files from the commit being tested in every job, sparse checkouts included, so the hash follows
+workflow is committed, and a plain data file outside `.cigen/` that a `.star` file reads can change it. A commit that
+changes such a file without regenerating runs the old commands. That job then runs every time and records no pass
+until the workflow is regenerated, with a warning to regenerate (unreleased, on main). See
+[a workflow older than its config](/docs/skipping/#a-workflow-older-than-its-config). `cigen generate --check` in CI
+or a pre-commit hook catches it before the commit lands. `cigen hash` evaluates the `.star` files from the commit being tested in every job, sparse checkouts included, so the hash follows
 the job the generator would build from that commit, never an older committed one.

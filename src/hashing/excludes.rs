@@ -39,6 +39,7 @@ pub fn warnings(config: &CigenConfig, root: &Path) -> Result<Vec<String>> {
                 root,
                 &mut files,
                 None,
+                None,
                 entry.as_deref(),
                 &pipeline,
             )

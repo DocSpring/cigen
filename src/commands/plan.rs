@@ -25,7 +25,7 @@ pub struct PlanArgs {
 
     /// A job to hash: the name it runs as, its config id if that differs, and the digest its own
     /// hash step passes (`test:build/test=4f1c`)
-    #[arg(long = "job", value_name = "NAME[:ID][=DIGEST]")]
+    #[arg(long = "job", value_name = "NAME[:ID][=DIGEST][@DEFINITION]")]
     pub jobs: Vec<String>,
 
     /// The matrix entry, as JSON, of a `--job` that is one instance of a cigen `matrix:` job, as
@@ -155,16 +155,23 @@ pub fn plan_command(args: PlanArgs) -> Result<()> {
     write_hashes(&args, dir)
 }
 
-/// A `--job`: the name it runs as (its hash file's name), its config id, and its digest.
+/// A `--job`: the name it runs as (its hash file's name), its config id, its modules digest and
+/// its definition digest.
 struct PlannedJob {
     name: String,
     config_id: String,
     digest: Option<String>,
+    definition: Option<String>,
 }
 
-/// Parses `<name>[:<config id>][=<digest>]`. Generated names never hold `:` (they're
-/// `[A-Za-z0-9_-]`) and digests never hold `=`, so both splits are exact.
+/// Parses `<name>[:<config id>][=<modules digest>][@<definition digest>]`. Generated names
+/// never hold `:`, `=` or `@` (they're `[A-Za-z0-9_-]`), config ids hold neither `=` nor `@`,
+/// and digests are hex, so every split is exact.
 fn parse_job(arg: &str) -> PlannedJob {
+    let (arg, definition) = match arg.rsplit_once('@') {
+        Some((rest, definition)) => (rest, Some(definition.to_string())),
+        None => (arg, None),
+    };
     let (rest, digest) = match arg.rsplit_once('=') {
         Some((rest, digest)) => (rest, Some(digest.to_string())),
         None => (arg, None),
@@ -174,6 +181,7 @@ fn parse_job(arg: &str) -> PlannedJob {
         name: name.to_string(),
         config_id: config_id.to_string(),
         digest,
+        definition,
     }
 }
 
@@ -201,6 +209,7 @@ fn write_hashes(args: &PlanArgs, dir: &Path) -> Result<()> {
         .map(|job| ToHash {
             config_id: job.config_id.clone(),
             modules_digest: job.digest.clone(),
+            definition_digest: job.definition.clone(),
             matrix_entry: entries.remove(&job.name),
         })
         .collect();

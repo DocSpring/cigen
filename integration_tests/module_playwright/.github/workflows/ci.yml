@@ -30,6 +30,7 @@ jobs:
           --job cross_browser \
           --base-dir . \
           --modules-digest e822f8a6285dc1bf \
+          --definition-digest 178d6920617d92a3 \
           --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json" \
           --output job_hash \
           --cache "${RUNNER_TEMP:-/tmp}/cigen/file-hashes.json"
@@ -155,6 +156,7 @@ jobs:
           --job e2e \
           --base-dir . \
           --modules-digest 2301d0efbcaa996b \
+          --definition-digest 599d445e767025d5 \
           --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json" \
           --output job_hash \
           --cache "${RUNNER_TEMP:-/tmp}/cigen/file-hashes.json"

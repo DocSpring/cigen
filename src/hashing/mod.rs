@@ -2,6 +2,7 @@
 //! that went into it (`job`, computed in `hasher`).
 
 pub mod command;
+pub mod definition;
 mod derived_config;
 pub mod excludes;
 mod files;

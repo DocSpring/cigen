@@ -90,8 +90,19 @@ pub(super) fn render(
     let located = locate(config.map(Path::new), base_dir.map(Path::new))?;
     let (config_path, root) = (located.config.clone(), located.root.clone());
     say(format!("Loading config from: {}", located.shown.display()));
-    let config = cigen::config::load_for(&config_path, &root)?;
+    let mut config = cigen::config::load_for(&config_path, &root)?;
     say(format!("Parsed config with {} job(s)", config.jobs.len()));
+    // Each job's definition digest, from the config as `cigen hash` loads it, before anything
+    // below changes it: the planner and the job compare it with their own (#671).
+    let ids: Vec<String> = config.jobs.keys().cloned().collect();
+    for id in ids {
+        let digest = cigen::hashing::definition::definition_digest(&config, &id)?;
+        config
+            .jobs
+            .get_mut(&id)
+            .expect("listed above")
+            .definition_digest = Some(digest);
+    }
     let vouched = cigen::inputs::vouched::skipping(&config);
     if !vouched.is_empty() {
         let jobs: Vec<String> = vouched.iter().map(|job| format!("`{job}`")).collect();

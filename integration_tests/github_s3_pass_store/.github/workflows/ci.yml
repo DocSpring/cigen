@@ -36,8 +36,8 @@ jobs:
       run: |
         set -euo pipefail
         cigen plan --github-hashes \
-          --github-job build:build \
-          --github-job test:test
+          --github-job 'build:build@3315f61dfb3b9898' \
+          --github-job 'test:test@c7d52d6717e3ef0f'
       shell: bash
     - name: Find the merge group that tested this commit
       id: cigen_queue
@@ -102,6 +102,7 @@ jobs:
         cigen hash \
           --job build \
           --base-dir . \
+          --definition-digest 3315f61dfb3b9898 \
           --expect "$CIGEN_EXPECT" \
           --output job_hash \
           --cache "${RUNNER_TEMP:-/tmp}/cigen/file-hashes.json"
@@ -144,6 +145,7 @@ jobs:
         cigen hash \
           --job test \
           --base-dir . \
+          --definition-digest c7d52d6717e3ef0f \
           --expect "$CIGEN_EXPECT" \
           --output job_hash \
           --cache "${RUNNER_TEMP:-/tmp}/cigen/file-hashes.json"

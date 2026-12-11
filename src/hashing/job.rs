@@ -110,7 +110,10 @@ pub struct NeededJob {
 /// Hashes `job_id`. `base_dir` is the project root, where patterns and step paths are looked up.
 /// `modules_digest` is the digest of the job's module expansions that its generated CI config
 /// passes (`--modules-digest`); without it, the digest this cigen computes is used. Either way
-/// it goes into the hash, with a warning when the generated one differs. `matrix_entry` is the
+/// it goes into the hash, with a warning when the generated one differs. `definition_digest` is
+/// the job's definition digest its generated CI config passes (`--definition-digest`): when the
+/// config now gives another, the workflow is stale (#671), and the hash is a value used once,
+/// with a warning. `matrix_entry` is the
 /// job's matrix entry as JSON (`--matrix`), mixed into its hash; for a cigen `matrix:` job, the
 /// job is hashed as that entry's instance runs it (see `matrix`). `pipeline` holds the pipeline
 /// values each job uses, mixed into its own digest (see `pipeline`).
@@ -120,12 +123,25 @@ pub fn hash_job(
     base_dir: &Path,
     files: &mut FileHasher,
     modules_digest: Option<&str>,
+    definition_digest: Option<&str>,
     matrix_entry: Option<&str>,
     pipeline: &PipelineValues,
 ) -> Result<JobHash> {
     pipeline.check_jobs(config)?;
     let Some(job) = config.jobs.get(job_id) else {
         return Err(unknown_job(config, job_id).into());
+    };
+    // The workflow running this job was generated from another config (#671).
+    let stale = match definition_digest {
+        Some(generated) => {
+            let current = super::definition::definition_digest(config, job_id)?;
+            (generated != current).then(|| {
+                let warning = super::definition::stale_warning(job_id, generated, &current);
+                warn_stale(&warning);
+                (job_id.to_string(), warning)
+            })
+        }
+        None => None,
     };
     let cigen_matrix = job.matrix.is_some();
     let instance;
@@ -150,6 +166,7 @@ pub fn hash_job(
     let (digest, mut explained) = JobHasher::new(config, base_dir, files)
         .with_pipeline_values(pipeline)
         .with_github_matrix_entry(github_entry)
+        .with_stale_definition(stale)
         .explain(job_id, modules_digest)?;
     explained.rust_channels = super::floating::take_resolved_rust_channels();
     explained.action_refs = super::floating::take_resolved_action_refs();
@@ -174,6 +191,16 @@ pub fn hash_job(
         explained.matrix_entry = Some(serde_json::from_str(entry)?);
     }
     Ok(explained)
+}
+
+/// Says `warning` in the job's log: as an annotation on GitHub Actions, where the run's summary
+/// lists it, and on stderr elsewhere (a CircleCI setup job's output, a terminal).
+fn warn_stale(warning: &str) {
+    if std::env::var("GITHUB_ACTIONS").is_ok_and(|value| value == "true") {
+        println!("::warning title=cigen: stale workflow::{warning}");
+    } else {
+        crate::report::warn("stale_workflow", warning, format!("warning: {warning}"));
+    }
 }
 
 pub(super) fn warn_on_stale_modules(job_id: &str, generated: &str, current: &str) {

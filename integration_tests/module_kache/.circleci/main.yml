@@ -262,7 +262,7 @@ jobs:
         command: |
           set -eu
           mkdir -p "${MOCKCI_TMP:-/tmp}/cigen/hashes"
-          hash=$(cigen hash --job release --modules-digest 9726f6e526a23f8f --toolchains "${MOCKCI_TMP:-/tmp}/cigen/toolchains/release.json")
+          hash=$(cigen hash --job release --modules-digest 9726f6e526a23f8f --definition-digest 338b9f5591a89a43 --toolchains "${MOCKCI_TMP:-/tmp}/cigen/toolchains/release.json")
           printf '%s' "$hash" > "${MOCKCI_TMP:-/tmp}/cigen/hashes/release"
           echo "Hash: $hash"
     - run:
@@ -456,7 +456,7 @@ jobs:
         command: |
           set -eu
           mkdir -p "${MOCKCI_TMP:-/tmp}/cigen/hashes"
-          hash=$(cigen hash --job shared --modules-digest df97127205858161 --toolchains "${MOCKCI_TMP:-/tmp}/cigen/toolchains/shared.json")
+          hash=$(cigen hash --job shared --modules-digest df97127205858161 --definition-digest bc996ffa2c2a713d --toolchains "${MOCKCI_TMP:-/tmp}/cigen/toolchains/shared.json")
           printf '%s' "$hash" > "${MOCKCI_TMP:-/tmp}/cigen/hashes/shared"
           echo "Hash: $hash"
     - run:
@@ -659,7 +659,7 @@ jobs:
         command: |
           set -eu
           mkdir -p "${MOCKCI_TMP:-/tmp}/cigen/hashes"
-          hash=$(cigen hash --job test --modules-digest f83b65d822e1651b --toolchains "${MOCKCI_TMP:-/tmp}/cigen/toolchains/test.json")
+          hash=$(cigen hash --job test --modules-digest f83b65d822e1651b --definition-digest 5a4b813d9eeec716 --toolchains "${MOCKCI_TMP:-/tmp}/cigen/toolchains/test.json")
           printf '%s' "$hash" > "${MOCKCI_TMP:-/tmp}/cigen/hashes/test"
           echo "Hash: $hash"
     - run:

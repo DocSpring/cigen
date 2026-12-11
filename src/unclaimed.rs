@@ -103,6 +103,7 @@ fn claimed_files(config: &CigenConfig, root: &Path) -> Result<BTreeSet<String>> 
                     root,
                     &mut file_hasher,
                     None,
+                    None,
                     entry.as_deref(),
                     &pipeline,
                 )

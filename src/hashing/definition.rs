@@ -1,0 +1,62 @@
+//! A job's definition digest (#671): what a generated workflow was generated from, as far as
+//! one job goes. A workflow not regenerated after its config changed (someone edited
+//! `.cigen/`, or a file a `.star` script reads, and didn't run `cigen generate`) runs the job
+//! as it was, while `cigen hash` reads the config as it is now: its pass would be recorded
+//! under the new definition's hash, and once the workflow is regenerated, the job would skip
+//! without the new definition ever running. So `generate` writes each job's digest into the
+//! workflow, `cigen hash` computes it again, and when they differ the job's hash is a value
+//! used once: the job runs, and its pass matches no later run.
+//!
+//! The digest covers the parts of the config the job's hash covers: its definition (its modules'
+//! parameters included), its workflow's settings and default runner, and the commands, services
+//! and provider blocks it uses. Not what its modules expand to, which the modules digest
+//! (`--modules-digest`) covers, so a job with a cigen `matrix:` its modules read gets a digest
+//! without an entry. Not cigen's version, which the workflow pins, and not files: a `.star`
+//! script's data files count through the definition they evaluate to. An edit to the generated
+//! workflow alone isn't seen: `cigen generate --check` finds it.
+
+use crate::schema::CigenConfig;
+use anyhow::{Context, Result};
+use sha2::{Digest, Sha256};
+
+/// `job_id`'s definition digest in `config`: 16 hex digits.
+pub fn definition_digest(config: &CigenConfig, job_id: &str) -> Result<String> {
+    let job = (config.jobs.get(job_id)).with_context(|| format!("job `{job_id}` isn't defined"))?;
+    let workflow = job.workflow.clone().unwrap_or_else(|| "ci".to_string());
+    let mut hasher = Sha256::new();
+    hasher.update(b"cigen definition 1\0");
+    hasher.update(workflow.as_bytes());
+    hasher.update(b"\0job\0");
+    let hashed = crate::modules::services::hashed_job(job);
+    hasher.update(super::hasher::job_json::hashed_json(hashed.as_ref())?.as_bytes());
+    if let Some(settings) = config.workflows.get(&workflow) {
+        let settings = crate::schema::WorkflowConfig {
+            runs_on: None,
+            ..settings.clone()
+        };
+        hasher.update(b"\0workflow\0");
+        hasher.update(crate::inputs::canonical_json(&settings)?.as_bytes());
+    }
+    if let Some(runner) = config.default_runs_on(job) {
+        hasher.update(b"\0default-runs-on\0");
+        hasher.update(crate::inputs::canonical_json(runner)?.as_bytes());
+    }
+    for (label, json) in crate::inputs::config_entries(config, job_id, job)? {
+        hasher.update(b"\0part\0");
+        hasher.update(label.as_bytes());
+        hasher.update([0u8]);
+        hasher.update(json.as_bytes());
+    }
+    Ok(hex::encode(hasher.finalize())[..16].to_string())
+}
+
+/// The warning for `job_id`, whose workflow was generated with `generated` and whose config
+/// now gives `current`.
+pub fn stale_warning(job_id: &str, generated: &str, current: &str) -> String {
+    format!(
+        "job `{job_id}`'s generated workflow is older than its config (definition digest \
+         {generated}, now {current}): run `cigen generate` and commit what it writes. Until \
+         then the job runs every time, as it was generated, and records no pass a later run \
+         can use"
+    )
+}

@@ -223,6 +223,7 @@ fn used_once(
         root,
         files,
         None,
+        None,
         entry.as_deref(),
         &pipeline,
     )

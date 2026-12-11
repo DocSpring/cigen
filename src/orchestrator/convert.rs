@@ -182,6 +182,7 @@ fn job_to_proto(
         services: job.services.clone(),
         stage: job.stage.clone().unwrap_or_default(),
         modules_digest: job.modules_digest.clone().unwrap_or_default(),
+        definition_digest: job.definition_digest.clone().unwrap_or_default(),
         skip_flow: skip_flow(config, skip_flows, id, provider),
         always_run: job.always_run,
         when_skipped: job.when_skipped.is_some(),

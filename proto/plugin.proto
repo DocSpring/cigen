@@ -188,6 +188,7 @@ message JobDefinition {
   bool when_skipped = 35;               // The job has `when_skipped:`: steps that run in its place when it skips (#545)
   bool when_skipped_checkout = 36;      // `when_skipped: { checkout: true }`: the stand-in checks the repository out first
   repeated Step when_skipped_steps = 37; // The stand-in's steps
+  string definition_digest = 38;        // The job's definition digest when generated (#671), passed to `cigen hash --definition-digest`
   reserved 4, 14;                      // packages, package_specs: replaced by modules
 }
 
