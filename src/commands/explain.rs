@@ -51,17 +51,20 @@ pub fn explain_command(args: ExplainArgs) -> Result<()> {
     let missing = lockfile_notes(&args.base_dir, args.config.as_deref(), &args.job)?;
     let forced_by = super::hash::forced_by(&args.base_dir, args.config.as_deref(), &args.job)?;
     let stand_in = super::hash::stand_in(&args.base_dir, args.config.as_deref(), &args.job)?;
+    let built_by = built_by(&args, &explained)?;
     match args.format {
         OutputFormat::Json => print_json(&Explained {
             job: &explained,
             lockfile_notes: missing.iter().map(MissingLockfile::note).collect(),
             forced_by: &forced_by,
+            built_by: built_by.as_ref().map(|built| built.at.as_str()),
+            star_reads: built_by.as_ref().map_or(&[], |built| &built.reads),
             stand_in: stand_in.as_deref(),
         }),
         OutputFormat::Text => {
             print!(
                 "{}{}{}",
-                render(&explained, &missing),
+                render(&explained, &missing, built_by.as_ref()),
                 forced_note(&explained.job, &forced_by),
                 super::hash::stand_in_note(&args.job, stand_in.as_deref())
             );
@@ -82,13 +85,53 @@ struct Explained<'a> {
     /// every commit (`cigen::planning::forced_needs`)
     #[serde(skip_serializing_if = "<[String]>::is_empty")]
     forced_by: &'a [String],
+    /// The `.star` file and line that built the job (`file:line`), when one did
+    #[serde(skip_serializing_if = "Option::is_none")]
+    built_by: Option<&'a str>,
+    /// The project files and `repo.glob` patterns the `.star` files read, when one built the job
+    #[serde(skip_serializing_if = "<[String]>::is_empty")]
+    star_reads: &'a [String],
     /// The job whose `when_skipped` steps run in this one's place when it skips
     #[serde(skip_serializing_if = "Option::is_none")]
     stand_in: Option<&'a str>,
 }
 
-fn render(job: &JobHash, missing: &[MissingLockfile]) -> String {
+/// Where a `.star` file built the job, and what the `.star` files read.
+struct BuiltBy {
+    /// `file:line` from the project's root
+    at: String,
+    reads: Vec<String>,
+}
+
+fn built_by(args: &ExplainArgs, job: &JobHash) -> Result<Option<BuiltBy>> {
+    let (root, config) = super::hash::config_path(&args.base_dir, args.config.as_deref())?;
+    Ok(
+        cigen::config::built_by(&config, &job.workflow, &job.job).map(|built| {
+            let file = built.file.strip_prefix(&root).unwrap_or(&built.file);
+            BuiltBy {
+                at: format!(
+                    "{}:{}",
+                    file.to_string_lossy().replace('\\', "/"),
+                    built.line
+                ),
+                reads: built.reads,
+            }
+        }),
+    )
+}
+
+fn render(job: &JobHash, missing: &[MissingLockfile], built_by: Option<&BuiltBy>) -> String {
     let mut out = format!("Job `{}` in workflow `{}`\n", job.job, job.workflow);
+    if let Some(built) = built_by {
+        out.push_str(&format!("Built by `{}`, a `.star` file.\n", built.at));
+        if !built.reads.is_empty() {
+            let reads: Vec<String> = built.reads.iter().map(|read| format!("`{read}`")).collect();
+            out.push_str(&format!(
+                "The `.star` files read {}: a change there can change this job.\n",
+                reads.join(", ")
+            ));
+        }
+    }
 
     if let Some(reason) = &job.always_runs {
         out.push_str(&format!("\nIt never skips: {reason}.\n"));

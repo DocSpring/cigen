@@ -195,11 +195,7 @@ pub fn lockfile_notes(
     config: Option<&Path>,
     job_id: &str,
 ) -> Result<Vec<cigen::modules::lockfile_note::MissingLockfile>> {
-    let root = canonicalize_path(base_dir)?;
-    let config_path = match config {
-        Some(path) => resolve_path(&root, path),
-        None => cigen::config::find(base_dir)?,
-    };
+    let (root, config_path) = config_path(base_dir, config)?;
     let config = cigen::config::load_for_hashing(&config_path, &root)?;
     // A job whose modules don't load has already failed to hash.
     Ok(cigen::modules::missing_lockfiles(&config, job_id, &root).unwrap_or_default())
@@ -215,15 +211,24 @@ pub fn forced_by(base_dir: &Path, config: Option<&Path>, job_id: &str) -> Result
 
 /// The config at `config` (or found from `base_dir`), its path from the project's root, and
 /// the root.
+/// The project's root and its config's path: `config` if given, else the one found there.
+pub(super) fn config_path(
+    base_dir: &Path,
+    config: Option<&Path>,
+) -> Result<(std::path::PathBuf, std::path::PathBuf)> {
+    let root = canonicalize_path(base_dir)?;
+    let path = match config {
+        Some(path) => resolve_path(&root, path),
+        None => cigen::config::find(base_dir)?,
+    };
+    Ok((root, path))
+}
+
 pub(super) fn load(
     base_dir: &Path,
     config: Option<&Path>,
 ) -> Result<(cigen::schema::CigenConfig, String, std::path::PathBuf)> {
-    let root = canonicalize_path(base_dir)?;
-    let config_path = match config {
-        Some(path) => resolve_path(&root, path),
-        None => cigen::config::find(base_dir)?,
-    };
+    let (root, config_path) = config_path(base_dir, config)?;
     let config = cigen::config::load_for_hashing(&config_path, &root)?;
     let file = config_path
         .strip_prefix(&root)

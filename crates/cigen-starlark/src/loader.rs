@@ -17,6 +17,7 @@ use starlark::syntax::{AstModule, Dialect};
 use starlark::values::FrozenHeapName;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
+use std::rc::Rc;
 
 pub struct Loader {
     host: Host,
@@ -28,6 +29,8 @@ pub struct Loader {
     /// passes a helper's error on at the `load()` line of the file that loaded it, so this is
     /// where it really happened (the tick budget's error has no line at all).
     failed_in: RefCell<Option<(String, Option<usize>)>>,
+    /// Where evaluation is (see [`eval::Position`])
+    position: Rc<RefCell<eval::Position>>,
 }
 
 /// The [`FileLoader`] for one file, which resolves its relative loads.
@@ -51,6 +54,7 @@ impl Loader {
             modules: RefCell::default(),
             loading: RefCell::default(),
             failed_in: RefCell::default(),
+            position: Rc::default(),
         }
     }
 
@@ -75,6 +79,11 @@ impl Loader {
     /// The helper that failed and the line, if the failure came from one (not the entry).
     pub fn failed_in(&self) -> Option<(String, Option<usize>)> {
         self.failed_in.borrow_mut().take()
+    }
+
+    /// Where evaluation is, entries and helpers alike.
+    pub fn position(&self) -> Rc<RefCell<eval::Position>> {
+        Rc::clone(&self.position)
     }
 
     pub fn parse(&self, file: &str) -> starlark::Result<AstModule> {
