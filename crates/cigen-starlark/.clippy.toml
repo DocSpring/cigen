@@ -1,0 +1,32 @@
+msrv = "1.88.0"
+warn-on-all-wildcard-imports = true
+allow-expect-in-tests = true
+allow-unwrap-in-tests = true
+allow-print-in-tests = true
+allow-dbg-in-tests = true
+too-many-lines-threshold = 150
+type-complexity-threshold = 250
+enum-variant-name-threshold = 5
+single-char-binding-names-threshold = 4
+too-many-arguments-threshold = 8
+trivial-copy-size-limit = 16
+# The evaluator reads nothing itself: every file comes from cigen over the pipe.
+disallowed-methods = [
+  { path = "std::fs::read", reason = "ask cigen over the pipe" },
+  { path = "std::fs::read_to_string", reason = "ask cigen over the pipe" },
+  { path = "std::fs::read_dir", reason = "ask cigen over the pipe" },
+  { path = "std::fs::metadata", reason = "ask cigen over the pipe" },
+  { path = "std::fs::symlink_metadata", reason = "ask cigen over the pipe" },
+  { path = "std::fs::canonicalize", reason = "ask cigen over the pipe" },
+  { path = "std::path::Path::exists", reason = "ask cigen over the pipe" },
+  { path = "std::path::Path::is_file", reason = "ask cigen over the pipe" },
+  { path = "std::path::Path::is_dir", reason = "ask cigen over the pipe" },
+  { path = "std::env::var", reason = "evaluation depends only on the config" },
+  { path = "std::env::var_os", reason = "evaluation depends only on the config" },
+  { path = "starlark::syntax::AstModule::parse_file", reason = "ask cigen for the text" },
+]
+disallowed-types = [
+  { path = "std::fs::File", reason = "ask cigen over the pipe" },
+  { path = "std::fs::OpenOptions", reason = "ask cigen over the pipe" },
+  { path = "std::process::Command", reason = "the evaluator runs nothing" },
+]
