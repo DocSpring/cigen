@@ -2150,6 +2150,10 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
   `127.0.0.1` and the published ports on the runner, and for the services' names and own ports in a container job, and
   reruns in mockci when a version, an image (a digest), a name, the environment or the list of services changes.
   `tests/mockci_services.rs`: mockci's `job` context for service containers.
+  `tests/docker_restart_warning.rs`: `validate` warns (`docker_restart_stops_services`, `config/docker_restart.rs`,
+  #704) when a job with services, its own or a module's, uses a step that restarts Docker and stops them, in its steps
+  or a command's: `lockyer-labs/github-actions-hacks` unless `docker: false`, or its `/docker` sub-action. cigen can't
+  see inside other actions, so only these two are known.
 - `tests/command_inputs.rs`, `tests/command_inputs_planned.rs`, `tests/command_inputs_circleci.rs`: in mockci, a new
   command output reruns the job and the same one skips; the steps get the output less one newline; a non-zero exit, no
   output, a timeout and over 1 MiB each run the job every time with an empty variable; under the GitHub planner and

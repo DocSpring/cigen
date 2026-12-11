@@ -8,7 +8,7 @@ use std::collections::BTreeSet;
 /// Commands the job's steps use, directly or through other commands. A step uses a command by
 /// naming it, as a string (`- setup_db`) or a key (`- setup_db: {…}`); any string or key that
 /// matches a command's name counts, wherever it is in the steps.
-pub(super) fn commands_used(config: &CigenConfig, job: &Job) -> Result<BTreeSet<String>> {
+pub(crate) fn commands_used(config: &CigenConfig, job: &Job) -> Result<BTreeSet<String>> {
     let mut used = BTreeSet::new();
     let mut pending = vec![serde_json::to_value(&job.steps)?];
     while let Some(value) = pending.pop() {

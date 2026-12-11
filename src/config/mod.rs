@@ -6,6 +6,7 @@ mod always_run;
 mod artifacts;
 mod code;
 pub mod command_inputs;
+pub mod docker_restart;
 mod error;
 pub mod flags;
 pub mod gate_name;
