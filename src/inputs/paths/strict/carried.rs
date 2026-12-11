@@ -18,6 +18,7 @@ use super::writers::Made;
 pub(super) mod across;
 mod archives;
 pub(in crate::inputs) mod folders;
+mod git_reads;
 pub(super) mod targets;
 pub(in crate::inputs) mod unseen;
 

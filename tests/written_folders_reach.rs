@@ -192,6 +192,7 @@ fn a_write_the_hash_covers_leaves_tools_given_the_root_skipping() {
         "git status --short > status.txt",
         "git rev-parse HEAD > sha.txt",
         "git show HEAD:src/a.sh > tools/dl/a.sh",
+        "git log --grep=upstream > log.txt",
         "echo \"$GITHUB_WORKSPACE\" > where.txt",
         "echo ok | sort > out.txt",
     ] {
@@ -224,6 +225,8 @@ fn a_write_the_hash_covers_leaves_tools_given_the_root_skipping() {
         "gh api repos/o/r/contents/x.sh > tools/dl/x.sh",
         "git show origin/main:x.sh > tools/dl/x.sh",
         "git log origin/main..HEAD > tools/dl/x.sh",
+        "git show HEAD~1:tools/x.sh > tools/dl/x.sh",
+        "git show main:tools/x.sh > tools/dl/x.sh",
         "printf \"%s\" \"$SCRIPT\" > tools/dl/x.sh",
         "echo \"$SCRIPT\" > tools/dl/x.sh",
         "docker run --rm img cat /x.sh > tools/dl/x.sh",

@@ -799,7 +799,9 @@ file an inline `python -c` or `awk` program opens), list it.
   sources' folders. When cigen can't see what the write put there (a download, a copy from another host or from
   outside the project, `cat /tmp/x.sh > dl/x.sh`, the output of a program that reads the network, a container or another
   git ref, such as `gh api … > dl/x.sh`, `git show origin/main:x.sh > dl/x.sh` or `docker run …` (git reading the commit
-  being tested, such as `git rev-parse HEAD > sha.txt` or `git show HEAD:x > f`, doesn't count), of a command whose
+  being tested, such as `git rev-parse HEAD > sha.txt` or `git show HEAD:x > f`, doesn't count; any other revision,
+  such as `HEAD~1`, `main` or a tag, does, and so does a word before `--` git might read as one, such as
+  `git diff src/a.rs`), of a command whose
   words hold a variable or an expression, such as `echo "$SCRIPT" > dl/x.sh`, or of a pipe from any of them), the
   folders above it and the project's root count too: after
   `curl -o tools/dl/x.sh …`, `tools` and `.` (however it's spelled: `./.`, `.//`, `"$GITHUB_WORKSPACE"`) do. A copy

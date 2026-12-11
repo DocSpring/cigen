@@ -18,6 +18,7 @@
   In a local composite action, any expression mentioning the temporary directory or the workspace
   (`${{ format('{0}/dl', runner.temp) }}`), and a `with:` value naming a written folder or file, make the job always
   run too.
-  The same holds for a redirect of a program that reads the network, a container or another git ref
-  (`gh api … > dl/x.sh`, `git show origin/main:x.sh > …`, but not `git rev-parse HEAD > sha.txt`), of a command whose
-  words hold a variable or an expression (`echo "$SCRIPT" > …`), or of a pipe from one.
+  The same holds for a redirect of a program that reads the network, a container or a git revision other than the
+  commit being tested (`gh api … > dl/x.sh`, `git show origin/main:x.sh > …`, `git show HEAD~1:x > …`, but not
+  `git rev-parse HEAD > sha.txt`), of a command whose words hold a variable or an expression (`echo "$SCRIPT" > …`),
+  or of a pipe from one.
