@@ -51,6 +51,16 @@ DocSpring runs on it.
 1. **Inputs you can't forget.** A job declares its source files. cigen adds the rest itself: toolchain pins
    (`rust-toolchain.toml`, `.ruby-version`, `.tool-versions`, `packageManager`), lockfiles, image digests, and the job's
    own definition plus every script it calls (job fingerprints).
+
+   Declared inputs come first; derived inputs are a convenience on top. Decided 11 December 2026:
+   - cigen doesn't have to derive everything. A real project declares its inputs as groups, and most projects have a few
+     `trust_inputs` entries for steps cigen can't read. That's normal use, not a failure.
+   - DocSpring's own generator skipped jobs well for years with hand-declared input groups and nothing derived.
+   - Derived-input work is driven by real projects' CI configs (the corpus, DocSpring, large public projects). The forms
+     those configs use are what cigen reads; invented edge cases aren't worth extra review rounds.
+   - When cigen can't read a step, it says so and points at `inputs` or `trust_inputs`. It doesn't try to model every
+     shell, git or downloader spelling.
+
 2. **Skipped jobs never start.** One planner job computes every hash with one batch lookup. Jobs that already passed get
    no runner. A final aggregator job counts "skipped" as passed for required checks. On CircleCI the plan becomes a
    setup workflow with a continuation.
