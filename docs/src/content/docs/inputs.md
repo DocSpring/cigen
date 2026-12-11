@@ -759,7 +759,8 @@ file an inline `python -c` or `awk` program opens), list it.
   downloaded can change and the runner's copy of an edited file isn't hashed. That covers aria2c, HTTPie, axel and
   copies from cloud storage too (`aria2c -d /usr/local/bin URL`, `http --download -o ~/.npmrc URL`,
   `aws s3 cp s3://b/x ~/.npmrc`, `gsutil cp`, `gcloud storage cp`, `rclone copy`, `azcopy copy`,
-  `az storage blob download -f`) (unreleased, on main). Any other program given a URL and an output option (`-o`, `-O`,
+  `az storage blob download -f`) (unreleased, on main), with a `file://` destination read as the local path it names
+  and one that climbs out of the project (`$GITHUB_WORKSPACE/../x`) counted as `cp`'s is. Any other program given a URL and an output option (`-o`, `-O`,
   `-qO`, `-d`, `--output`, `--out-file`, `--save-to`, `--dir`, `--dest` and the like) or any later word that isn't an
   option (`helm pull URL -d charts`, `npx degit https://github.com/o/r ci`) makes the job always run wherever it
   writes, since cigen can't tell where that is, and so does a subcommand of `aws`, `az`, `gcloud`, `gh`, `pip`, `go` or

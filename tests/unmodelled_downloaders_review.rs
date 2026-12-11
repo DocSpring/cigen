@@ -1,5 +1,6 @@
-//! #667's first review, end to end: each false skip it proved, run twice on the same commit with
-//! what the server holds changed between, must run the job's tests both times.
+//! #667's first review and its follow-up, end to end: each false skip they proved, run twice on
+//! the same commit with what the server holds changed between, must run the job's tests both
+//! times.
 //!
 //! Each downloader is a stand-in on the runner (`provide_command`) that copies the served file
 //! where the real one would write it.
@@ -191,6 +192,44 @@ fn az_attached_short_values_run_again() {
             "cat ~/gen.sh",
             "az",
             "$HOME/gen.sh",
+        ),
+    ]);
+}
+
+#[test]
+fn a_file_url_destination_runs_again() {
+    // #667's follow-up: `file://ci/gen.sh` is the local path `ci/gen.sh`, not a remote.
+    assert_runs_again(&[
+        (
+            "gsutil cp gs://b/gen.sh file://ci/gen.sh",
+            "sh ci/gen.sh",
+            "gsutil",
+            "ci/gen.sh",
+        ),
+        (
+            "gcloud storage cp gs://b/gen.sh file://ci/gen.sh",
+            "sh ci/gen.sh",
+            "gcloud",
+            "ci/gen.sh",
+        ),
+    ]);
+}
+
+#[test]
+fn a_cloud_copy_out_of_the_project_runs_again() {
+    // #667's follow-up: a destination that climbs out of the project, by #602's rule for `cp`.
+    assert_runs_again(&[
+        (
+            "aws s3 cp s3://b/gen.sh $GITHUB_WORKSPACE/../gen.sh",
+            "cat ../gen.sh",
+            "aws",
+            "$GITHUB_WORKSPACE/../gen.sh",
+        ),
+        (
+            "gsutil cp gs://b/gen.sh $GITHUB_WORKSPACE/../gen.sh",
+            "cat ../gen.sh",
+            "gsutil",
+            "$GITHUB_WORKSPACE/../gen.sh",
         ),
     ]);
 }
