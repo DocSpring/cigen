@@ -50,7 +50,6 @@ impl Parser<'_> {
             rules: self.rules,
             written: std::mem::take(&mut self.written),
             carried: std::mem::take(&mut self.carried),
-            vouched: self.vouched,
             restored: self.restored,
             // After a change of directory a name no longer leads to the artifact (#579).
             artifacts: if self.moves.iter().any(|step| step.changes_directory()) {
@@ -66,8 +65,9 @@ impl Parser<'_> {
             links: std::mem::take(&mut self.links),
             made: std::mem::take(&mut self.made),
             unseen_write: self.unseen_write,
-            unnamed_write: self.unnamed_write,
+            unnamed_write: None,
             hooks: self.hooks,
+            installs_hooks: false,
             functions: self.functions.clone(),
             path_values: std::mem::take(&mut self.path_values),
             background: self.background,
@@ -80,6 +80,8 @@ impl Parser<'_> {
             opaque: self.opaque,
             checklist: None,
             piped_checklist: false,
+            downloaded: None,
+            piped_download: false,
         };
         let read = nested.list().and_then(|()| {
             if nested.index < nested.tokens.len() {
@@ -91,6 +93,7 @@ impl Parser<'_> {
         self.written = nested.written;
         self.tainted = nested.tainted;
         self.hooks |= nested.hooks;
+        self.installs_hooks |= nested.installs_hooks;
         self.carried = nested.carried;
         self.outside = nested.outside;
         self.listed = nested.listed;
@@ -102,12 +105,13 @@ impl Parser<'_> {
             step.changes_directory() || matches!(step, Move::Lost(_) | Move::Unreadable(_))
         });
         if moves && !climbs.is_empty() && read.is_ok() {
-            return Err((Why::SystemSettings, at));
+            return Err((super::carried::climbs_why(&climbs), at));
         }
         let here = self.moves.len();
         (self.climbs.get_mut()).extend(climbs.into_iter().map(|(_, path)| (here, path)));
         self.unseen_write = nested.unseen_write;
-        self.unnamed_write = nested.unnamed_write;
+        // Quoted where the text that holds it is.
+        self.unnamed_write = self.unnamed_write.or(nested.unnamed_write.map(|_| at));
         self.path_values = nested.path_values;
         self.exported = nested.exported;
         self.background |= nested.background;

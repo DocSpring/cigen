@@ -48,7 +48,7 @@ fn repo_needing(needs: &str, steps: &str) -> FixtureRepo {
     .write("build/make.sh", "echo building\n")
     .write("other/make.sh", "echo other\n")
     .write("src/lib.rs", "pub fn one() {}\n")
-    .generate();
+    .generate_unless_refused();
     repo
 }
 

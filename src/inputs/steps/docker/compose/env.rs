@@ -159,7 +159,7 @@ impl Walk<'_> {
     fn compose_variable(&self, variable: &str) -> Result<Option<String>, String> {
         let found = self.compose.0.get(variable).cloned().unwrap_or_default();
         // The step's `env:` wins over a `$GITHUB_ENV` write, which wins over the job's.
-        let unseen = found.written || self.outside_written.borrow().unknown_env;
+        let unseen = found.written || self.outside_written.borrow().env_file;
         let set = match (found.step, unseen) {
             (Some(step), _) => Some(step),
             (None, true) => Some(None),

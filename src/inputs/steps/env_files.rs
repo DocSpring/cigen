@@ -17,6 +17,22 @@ use std::collections::BTreeSet;
 use std::path::Path;
 
 impl Walk<'_> {
+    /// Whether the step being read already names a file that may write an environment file:
+    /// searching again finds nothing new. What earlier steps left doesn't stop the search, so
+    /// each step that leaves it is named where a later step is refused for it (#595), and a
+    /// trusted one, whose flag is dropped, doesn't hide the next (#626).
+    fn left_env_file(&self) -> bool {
+        self.outside_written.borrow().left.env_file
+    }
+
+    /// Notes that the step being read may write an environment file, for later steps and as
+    /// what this step leaves (`Carried::left`).
+    fn wrote_env_file(&self) {
+        let mut carried = self.outside_written.borrow_mut();
+        carried.env_file = true;
+        carried.left.env_file = true;
+    }
+
     /// Notes for later steps that `relative`, a word of a step's `script` placed in the project,
     /// names a file that may write an environment file (#523). One cigen can't read counts as
     /// one that does.
@@ -29,13 +45,13 @@ impl Walk<'_> {
         relative: &str,
         dirs: &BTreeSet<String>,
     ) {
-        if !script || self.outside_written.borrow().env_file {
+        if !script || self.left_env_file() {
             return;
         }
         let mut scan = Scan::new(root, dirs.iter().map(String::as_str));
         let found = scan.file(relative);
         if scan.finish(found) {
-            self.outside_written.borrow_mut().env_file = true;
+            self.wrote_env_file();
         }
     }
 
@@ -45,14 +61,14 @@ impl Walk<'_> {
         let Some(root) = self.root else {
             return;
         };
-        if self.outside_written.borrow().env_file {
+        if self.left_env_file() {
             return;
         }
         let dirs = dirs.iter().map(String::as_str).chain([start]);
         let mut scan = Scan::new(root, dirs);
         let found = scan.text(start, script, false);
         if scan.finish(found) {
-            self.outside_written.borrow_mut().env_file = true;
+            self.wrote_env_file();
         }
     }
 
@@ -70,7 +86,7 @@ impl Walk<'_> {
             ));
         }
         if writes {
-            self.outside_written.borrow_mut().env_file = true;
+            self.wrote_env_file();
         }
     }
 }

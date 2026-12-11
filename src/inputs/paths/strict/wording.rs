@@ -3,8 +3,9 @@
 use super::why::Why;
 
 /// Why a step whose write target `path` climbs out of the project from `dir` is refused, when it
-/// does: a relative `..` is placed from each directory the step may be in (#551).
-pub(in crate::inputs) fn climbs_out(dir: &str, path: &str) -> Option<String> {
+/// does: a relative `..` is placed from each directory the step may be in (#551). A
+/// `download`'s is never set aside.
+pub(in crate::inputs) fn climbs_out(dir: &str, path: &str, download: bool) -> Option<String> {
     let parts = dir.split('/').filter(|part| !part.is_empty()).count();
     let up = path.split('/').take_while(|part| *part == "..").count();
     (up > parts).then(|| {
@@ -12,7 +13,11 @@ pub(in crate::inputs) fn climbs_out(dir: &str, path: &str) -> Option<String> {
             "" => "the project root".to_string(),
             dir => format!("`{dir}`"),
         };
-        format!("{} (`{path}`, from {from})", Why::SystemSettings)
+        let why = match download {
+            true => Why::DownloadOutside,
+            false => Why::SystemSettings,
+        };
+        format!("{why} (`{path}`, from {from})")
     })
 }
 

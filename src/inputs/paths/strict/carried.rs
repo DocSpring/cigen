@@ -25,7 +25,7 @@ pub(in crate::inputs) mod unseen;
 /// What the steps read so far left for the ones after them: the names of files they wrote,
 /// outside the project or in it (`carried`, #500), and the temporary directories a cache or an
 /// artifact restored into (`restored`).
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub(in crate::inputs) struct Carried {
     pub names: Vec<String>,
     pub restored: Vec<String>,
@@ -41,15 +41,9 @@ pub(in crate::inputs) struct Carried {
     /// The globs a `compgen -G` in the step lists, top-level or in a substitution: the step
     /// walk takes them as the step's inputs (`steps::text`).
     pub listed: Vec<String>,
-    /// A vouched step before this one couldn't be read (`vouched`): what it wrote outside the
-    /// project is unknown, so every path outside it counts as one an earlier step wrote.
-    pub unknown: bool,
-    /// That step may have written project files too: later steps are refused as after it
-    /// (`AfterVouchedWrite`), not after an unnamed write.
-    pub vouched_write: bool,
-    /// That step also named a file that sets later steps' environment (`$GITHUB_ENV`): every
-    /// later step is refused, since cigen can't tell what runs in it.
-    pub unknown_env: bool,
+    /// The line of the first write cigen couldn't name (`unnamed`), as the error for a later
+    /// step refused after it quotes it (#595).
+    pub unnamed_line: Option<String>,
     /// The targets the step writes that climb above its directory (`cp a ../build/app`), each
     /// with the index of the move of the command that writes it: the step walk refuses the step
     /// when one leaves the project from a directory that command may run in (#551).
@@ -70,6 +64,34 @@ pub(in crate::inputs) struct Carried {
     /// an action, a module's step, or a program whose writes cigen doesn't model (`aws s3 sync
     /// s3://b/ ci/`). Text a later step prints from a project file isn't seen then (#602).
     pub opaque: bool,
+    /// What the step being read leaves for later steps itself, whatever earlier ones left: each
+    /// step that leaves something is named where a later step is refused for it (#595).
+    pub left: Left,
+}
+
+/// What one step leaves that refuses later steps (`Carried::left`).
+#[derive(Default, Clone)]
+pub(in crate::inputs) struct Left {
+    /// It writes a file cigen can't name, at this line
+    pub unnamed: bool,
+    pub unnamed_line: Option<String>,
+    /// It names a file that writes `$GITHUB_ENV`, `$GITHUB_PATH` or `$BASH_ENV`
+    pub env_file: bool,
+    /// It may install git hooks
+    pub hooks: bool,
+}
+
+impl Left {
+    /// What either left.
+    pub fn merged(mut self, other: &Left) -> Left {
+        self.unnamed |= other.unnamed;
+        if self.unnamed_line.is_none() {
+            self.unnamed_line = other.unnamed_line.clone();
+        }
+        self.env_file |= other.env_file;
+        self.hooks |= other.hooks;
+        self
+    }
 }
 
 /// What the step walk checks from each place the command at its index runs in
@@ -78,9 +100,21 @@ pub(in crate::inputs) struct Carried {
 pub(in crate::inputs) enum Placed {
     /// A write target that climbs above the command's directory (`cp a ../build/app`, #551).
     Climb(String),
+    /// A download's write target that climbs above the command's directory (`curl -o ../x.cfg`):
+    /// what the server held can differ between runs with the same hash (#564).
+    Fetched(String),
     /// A file the command writes into a system file as text cigen sees (`cat ci/hosts >>
     /// /etc/hosts`, #602): only a file the job's hash reads is seen.
     Text(String),
+}
+
+/// Why writes in `climbs` (#551) that can't be placed are refused: a download's never is set
+/// aside.
+pub(super) fn climbs_why(climbs: &[(usize, Placed)]) -> super::why::Why {
+    match (climbs.iter()).any(|(_, placed)| matches!(placed, Placed::Fetched(_))) {
+        true => super::why::Why::DownloadOutside,
+        false => super::why::Why::SystemSettings,
+    }
 }
 
 impl Parser<'_> {
@@ -136,6 +170,24 @@ impl Parser<'_> {
         part.split('/')
             .map(component)
             .any(|piece| !piece.is_empty() && self.carried.iter().any(|name| name == piece))
+    }
+
+    /// Whether the command `name` with `args` runs, as its program or as the script a shell or
+    /// interpreter runs, a file this step or an earlier one wrote by that name (`./gen.sh`,
+    /// `sh tools/dl.sh`): a run cigen knows of, of what it never saw.
+    pub(super) fn runs_written_script(&self, name: &str, args: &[Word]) -> bool {
+        let script = if name.contains('/') {
+            Some(name)
+        } else if super::programs::is_shell(name) || RUN_SCRIPTS.contains(&name) {
+            (args.iter().map(|word| word.text.as_str())).find(|text| !text.starts_with('-'))
+        } else {
+            None
+        };
+        script.is_some_and(|path| {
+            let path = path.trim_matches(['"', '\'']);
+            let file = super::written::file_name(path);
+            !file.is_empty() && (self.written.iter().chain(&self.carried)).any(|name| name == file)
+        })
     }
 
     /// Whether the command with `words` writes a line naming a file the step or an earlier one
