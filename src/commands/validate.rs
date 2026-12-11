@@ -169,6 +169,14 @@ pub fn validate_command(args: ValidateArgs) -> Result<bool> {
                     },
                 ))
                 .chain(
+                    cigen::inputs::unlisted_releases(config)
+                        .into_iter()
+                        .map(|message| cigen::report::Warning {
+                            code: cigen::inputs::UNLISTED_RELEASE_CODE.to_string(),
+                            message,
+                        }),
+                )
+                .chain(
                     cigen::config::command_inputs::env::warnings(config)
                         .into_iter()
                         .map(|message| cigen::report::Warning {
@@ -207,12 +215,14 @@ pub fn validate_command(args: ValidateArgs) -> Result<bool> {
     }
     let result = result.map(|(_, config, _)| (config.jobs.len(), config.workflows.len()));
     // `--strict` fails a config that loads but has a warning, other than a vouch the config
-    // chose (it's there to be read, not fixed) or a glob that matches nothing yet, which may be
-    // meant for files added later (#519).
+    // chose (it's there to be read, not fixed), a glob that matches nothing yet, which may be
+    // meant for files added later (#519), or an upload-artifact commit cigen doesn't list yet,
+    // which updating cigen fixes.
     let failing = warnings
         .iter()
         .filter(|warning| warning.code != cigen::inputs::vouched::CODE)
         .filter(|warning| warning.code != cigen::config::unmatched_inputs::GLOB_CODE)
+        .filter(|warning| warning.code != cigen::inputs::UNLISTED_RELEASE_CODE)
         .count();
     let strict_failure = args.strict && result.is_ok() && failing > 0;
     match args.format {

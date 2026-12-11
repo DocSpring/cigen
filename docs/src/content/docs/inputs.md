@@ -1034,7 +1034,9 @@ file an inline `python -c` or `awk` program opens), list it.
   `overwrite: true`) doesn't count when the needed job's own upload of the name is certain: v4 or later, with no `if:`
   or `continue-on-error`, and `if-no-files-found: error`. Either that upload made the artifact, or it failed and so did
   its job. A downloading job whose own `if` calls `always()`, `failure()` or `cancelled()` may run after that failure,
-  so it counts every upload. Another job's name using a key some combination lacks may
+  so it counts every upload. cigen lists the release commits up to v7.0.2 (11 Dec 2026). A commit of a later release
+  reads as an older release until cigen lists it, and `validate` and `generate` say so
+  (`upload_artifact_unlisted_release`); updating cigen, or pinning a tag, fixes it. Another job's name using a key some combination lacks may
   be any name too. Another job's name that uses a matrix with `include`, `exclude` or a value that isn't a string (a
   number, a boolean) may be any name, since GitHub compares and spells those by its own rules (a float `1.0` names
   `-1`). A remote action that uploads by itself, or `actions/github-script` calling `@actions/artifact`, isn't seen.
