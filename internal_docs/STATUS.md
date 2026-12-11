@@ -2453,7 +2453,24 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
    `tee`, `dd`, `sort`, `uniq` (checked by `written`), shells (their text is read) and programs that only read or
    look at a file pass. The `Placed::Text` note has its own advice (`convert/always_runs.rs`).
    `oras pull` into the project is a writer too, beside `gh release download` and
-   `gh run download` (`writers/downloads.rs`), and both carry the folder they fill (`carried/across.rs`); a data file outside the project is a harmless write only directly in the home
+   `gh run download` (`writers/downloads.rs`), and both carry the folder they fill (`carried/across.rs`); aria2c
+   (`-d`, or `-o` without it), HTTPie and xh (`-o`), axel (`-o`) and copies from cloud storage
+   (`strict/writers/buckets.rs`, #634: `aws s3 cp|sync|mv`, `gsutil` and `gcloud storage` `cp|rsync|mv`,
+   `rclone copy|copyto|sync|move|moveto|copyurl`, `azcopy copy|sync`, `az storage … download|download-batch`) are
+   refused outside the project too; a cloud copy's destinations are its operands after the first remote one (any URL,
+   `s3://` for gsutil too; an option of `AWS_VALUES`, `GS_VALUES` or `RCLONE_VALUES` takes the next word, any other
+   none, and `az`'s `-fX` is read as `-f X`), so an upload or a copy between buckets writes nothing, and one into the
+   project is a download whose files its source names; with no operand read as remote, every operand counts. HTTPie's
+   and xh's `-o`/`--output` and `wget2` are writes wherever they land (#667's first review). Any other program given a
+   URL among its words and either a later word that isn't an option or an option that may name where it writes (a
+   short one holding `o`, `O`, `d`, `D` or `P`, clustered or with its value attached; a long one whose name holds
+   `out`, `dest`, `dir`, `save`, `download`, `target`, `file` or `path`) is refused as `UnlistedDownload`
+   (`strict/writers/unlisted.rs`), unless it only prints or matches text or its writes are modelled (`MODELLED`; for
+   `aws`, `az`, `gcloud`, `gh`, `pip`, `go` and `cargo` only the subcommands cigen models, `modelled_subcommand`, so
+   `az storage copy -s URL -d ci/x` counts); only the program a command runs counts, not a wrapper's words. The rule
+   can't tell a destination from any other later word, so it over-refuses: `kubectl --server=URL get pods`,
+   `cosign verify-blob --certificate-identity URL file`, `lychee URL docs`, `npx wait-on URL tools`,
+   `gh pr comment URL --body done`; a data file outside the project is a harmless write only directly in the home
    directory (`~/test.log`, `targets::home_data`); build output to a
    path built from a value (`go build -o "$OUT/x"`) is #616. In a job that runs in a container on GitHub
    (`Job::runs_in_github_container`), `/__w/_temp` is `RUNNER_TEMP` and passes as a temporary directory
@@ -2514,7 +2531,8 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
    (`Why::AfterUnnamedStep`); a local composite action whose `run:` steps name a carried file, or any after an unnamed
    write, makes the job unhashable (`steps/actions.rs`; `tests/written_across_steps*.rs`). A download, checkout or
    install whose files its source names (`strict/writers/downloads.rs`: `gh release|run download`, `gh repo|gist clone`,
-   `gh pr checkout`, `gh repo fork --clone`, `pip download`, `pip install -t`, aria2c, httpie `--download`, `curl -K`,
+   `gh pr checkout`, `gh repo fork --clone`, `pip download`, `pip install -t`, aria2c, axel, httpie `--download`,
+   a cloud copy into the project (`writers/buckets.rs`), `curl -K`,
    svn, hg, `cargo vendor|install --root`, `go get|mod vendor|work vendor`, `apt-get download`,
    `cmake --install --prefix`, `make install DESTDIR=`), an artifact no needed job uploads (`steps/restored.rs`:
    `run-id`, `repository`, `github-token`, `pattern`, no `name`, a name no `actions/upload-artifact` of a job it needs,

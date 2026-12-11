@@ -551,8 +551,6 @@ file an inline `python -c` or `awk` program opens), list it.
   scripts it runs.
 - Build output to a path built from a value cigen can't see (`go build -o "$OUT/x"`, `cargo build --target-dir "$X"`)
   leaves the job skipping, though it may land somewhere else on each run (#616).
-- A download outside the project by a tool cigen doesn't model (`aria2c -d /usr/local/bin URL`,
-  `http --download -o ~/.npmrc URL`) leaves the job skipping (#634).
 - A program written in a step's arguments is read only to tell what it may do: the files it opens
   aren't inputs unless you declare them. A `sed` script of filter commands, an `awk` program with no `system`, pipe or
   `@`, and a `python -c`, `ruby -e` or `node -p`/`-e` that only prints literals and names, with no option after the
@@ -758,7 +756,16 @@ file an inline `python -c` or `awk` program opens), list it.
   as a step's last command, since a later step may run what it wrote. A download to, or an in-place edit of, a file
   outside the project counts the same way (`curl -o ~/.npmrc URL`, `wget -P /usr/local/bin URL`,
   `gh release download -D ~/.local/bin`, `git clone URL /opt/x`, `sed -i … /etc/…`, `xxd -r`), since what's
-  downloaded can change and the runner's copy of an edited file isn't hashed. So does a file `touch`, `mkdir`, `rm`,
+  downloaded can change and the runner's copy of an edited file isn't hashed. That covers aria2c, HTTPie, axel and
+  copies from cloud storage too (`aria2c -d /usr/local/bin URL`, `http --download -o ~/.npmrc URL`,
+  `aws s3 cp s3://b/x ~/.npmrc`, `gsutil cp`, `gcloud storage cp`, `rclone copy`, `azcopy copy`,
+  `az storage blob download -f`) (unreleased, on main). Any other program given a URL and an output option (`-o`, `-O`,
+  `-qO`, `-d`, `--output`, `--out-file`, `--save-to`, `--dir`, `--dest` and the like) or any later word that isn't an
+  option (`helm pull URL -d charts`, `npx degit https://github.com/o/r ci`) makes the job always run wherever it
+  writes, since cigen can't tell where that is, and so does a subcommand of `aws`, `az`, `gcloud`, `gh`, `pip`, `go` or
+  `cargo` cigen doesn't model (`az storage copy -s URL -d ci/x`) (unreleased, on main). That also makes some commands
+  that write nothing always run, since a later word may be a destination: `kubectl --server=URL get pods`,
+  `lychee URL docs`, `npx wait-on URL tools`. So does a file `touch`, `mkdir`, `rm`,
   `chmod` or `chown` changes at a path built from a value cigen can't see (`touch "$OUT"`, `rm -rf "$(cat list)"`), a
   glob outside the project (`rm -rf ~/.cache/*`), or an assignment before a program that may name where it writes,
   built from such a value (`DESTDIR=$X make install`, `PIP_TARGET=$X pip install x`, `MODEL_DIR="$(…)" bin/rake`): a
@@ -994,7 +1001,9 @@ file an inline `python -c` or `awk` program opens), list it.
   that writes files cigen can't list: a download named by its URL (`wget URL`, `curl -O`), `git clone`, `checkout` or
   `pull`, an extraction, a directory copy, or a name it can't see (`curl -o "$OUT"`), a download, checkout or install
   whose files its source names (`gh release download`, `gh run download`, `gh repo clone`, `gh repo fork --clone`,
-  `gh pr checkout`, `pip download`, `pip install -t`, `aria2c`, `http --download`, `curl -K`, `svn checkout`,
+  `gh pr checkout`, `pip download`, `pip install -t`, `aria2c`, `http --download`, `axel`, a copy from cloud storage
+  into the project (`aws s3 cp`/`sync`, `gsutil cp`, `gcloud storage cp`, `rclone copy`, `azcopy copy`,
+  `az storage blob download`; an upload writes nothing here), `curl -K`, `svn checkout`,
   `svn switch`, `hg clone`, `hg pull`, `cargo vendor`, `cargo install --root`, `go get`, `go mod vendor`,
   `go work vendor`, `apt-get download`, `cmake --install --prefix`, `make install DESTDIR=`; a subcommand counts after
   global options too, `svn --username u checkout`, and a short option in a cluster, `pip install -qt`), or an artifact

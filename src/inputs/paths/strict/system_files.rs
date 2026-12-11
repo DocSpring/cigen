@@ -85,9 +85,18 @@ impl Parser<'_> {
         let text = word.text.trim_matches(['"', '\'']);
         let named = self.named(word, &word.text);
         named.as_deref().is_some_and(system::any_content)
-            || text.contains("/etc/hosts")
-            || text.contains("/etc/apt/preferences.d")
+            || holds_path(text, "/etc/hosts")
+            || holds_path(text, "/etc/apt/preferences.d")
     }
+}
+
+/// Whether `text` holds `path` itself, in any value form (`-o/etc/hosts`, `--output="/etc/hosts"`),
+/// not a longer name: `/etc/hosts.d/x` isn't `/etc/hosts` (#634's merge).
+fn holds_path(text: &str, path: &str) -> bool {
+    (text.match_indices(path)).any(|(at, _)| {
+        let next = text[at + path.len()..].chars().next();
+        next.is_none_or(|c| !(c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-')))
+    })
 }
 
 /// Options of the copies whose value is the next word, not an operand (`install -m 644`).

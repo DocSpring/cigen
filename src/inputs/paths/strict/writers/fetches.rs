@@ -51,7 +51,7 @@ fn targets<'a>(name: &str, args: &'a [Word]) -> Option<(Vec<&'a str>, Why)> {
                 .chain(outputs(args, "--output-dir", '\0'))
                 .collect(),
         ),
-        "wget" => download(
+        "wget" | "wget2" => download(
             outputs(args, "--output-document", 'O')
                 .chain(outputs(args, "--directory-prefix", 'P'))
                 .collect(),
@@ -65,6 +65,19 @@ fn targets<'a>(name: &str, args: &'a [Word]) -> Option<(Vec<&'a str>, Why)> {
             ["run", "download"] => download(outputs(args, "--dir", 'D').collect()),
             _ => None,
         },
+        // aria2c's `-o` is a name inside `-d`'s folder, or the working directory without one.
+        "aria2c" => {
+            let dirs: Vec<&str> = outputs(args, "--dir", 'd').collect();
+            if dirs.is_empty() {
+                download(outputs(args, "--out", 'o').collect())
+            } else {
+                download(dirs)
+            }
+        }
+        "http" | "https" | "xh" | "xhs" | "axel" => {
+            download(outputs(args, "--output", 'o').collect())
+        }
+        name if let Some(found) = super::buckets::destinations(name, args) => download(found),
         "oras" if texts.first() == Some(&"pull") => {
             download(outputs(args, "--output", 'o').collect())
         }

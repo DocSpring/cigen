@@ -9,10 +9,12 @@
 //! ([`GIT_SAFE_KEYS`]). After any other, every later command but one that runs nothing is
 //! refused, as after a write ([`super::written`]).
 
+pub(super) mod buckets;
 mod copies;
 pub(super) mod downloads;
 mod fetches;
 mod links;
+mod unlisted;
 
 pub(in crate::inputs) use copies::Made;
 mod options;
@@ -107,6 +109,11 @@ impl Parser<'_> {
         // there: the runner image's copy of an edited file isn't hashed (#564).
         if let Some(why) = self.fetches_outside(name, args) {
             return Err((why, at));
+        }
+        // A download by a program cigen doesn't model writes where cigen can't tell (#634).
+        // Only the program the command runs: a wrapper's words are each read as one too.
+        if direct && writes.is_none() && unlisted::downloads(name, args) {
+            return Err((Why::UnlistedDownload, at));
         }
         let Some(why) = writes else {
             return Ok(false);
