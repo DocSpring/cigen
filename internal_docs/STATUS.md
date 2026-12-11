@@ -433,6 +433,22 @@ in_job`, or any job the planner leaves out) runs the steps itself, after its own
   `src/orchestrator/after_checks.rs`). `generate` and `validate` warn about an `after_all` job that added nothing
   (`after_all_waits_for_nothing`) and `gates: false` in a workflow with no `after_all` job (`gates_false_unseen`).
   `gates: false` leaves out only the job that sets it, not the jobs that need it. Tests: `tests/after_all.rs`.
+- **Images built in the workflow** (`image_output`, `image: { built_by }`, `src/config/built_images/`, unreleased,
+  CircleCI only): a build job names the image it pushes, `{ name, tag }`, its tag made of `{hash}` (the job's hash),
+  `{arch}` (`amd64`, or `arm64` for an Arm `resource_class`) and `{NAME}`, a named command input's output. Loading
+  reads `image: { built_by: <job> }` (the same id or a sibling in the workflow, with `image_output`), puts the build
+  job in the job's `after`, writes the image with a placeholder tag and the template into the build job's environment
+  (`CIGEN_IMAGE_TEMPLATE`, `CIGEN_IMAGE_INPUTS`). A matrix build job, a bad tag or placeholder, an unknown job or the
+  GitHub provider are errors. The hasher doesn't look the consumer's image up in the registry; it hashes the build
+  job's hash through `after`. The setup job's last step before continuing, `cigen plan --circleci-fill-images`
+  (`src/commands/plan_circleci/images.rs`), fills each tag in from the hash files and `.command-outputs/`, writing
+  `CIGEN_IMAGE` for the build job, planned config or not, and fails the setup job when a tag can't be filled in. Under a
+  sparse planner checkout the tag's command inputs need `reads:` (see command inputs). Two build jobs that push one
+  reference without `{hash}` are an error, and a job on another architecture than its build job's gets a warning
+  (`built_image_other_arch`). `expand_instances` points `CIGEN_IMAGE_BUILT_BY` at the build job's generated name
+  (`images/base` runs as `base`, `tests/circleci_built_images_layout.rs`). `tests/circleci_built_images.rs` runs it in mockci (whose job reports now carry
+  the CircleCI image): a parent image's change reruns both builds and the consumer in the new image, an unrelated
+  change skips all three, and a failed tag command fails the setup job.
 - **Restored needs** (`src/orchestrator/after_checks/restores.rs`): `restored_needs` gives the needs
   (not `after`) with `artifacts:` that a job could restore in place of running them: neither it nor any job downstream
   of it takes anything else from them (a `needs` read, a download, a cache a need or a job upstream of it saves, a
@@ -666,7 +682,7 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
   `22.11.0`) aren't fetched. On CircleCI Node comes from the image, whose exact tag is hashed already, so Node isn't
   resolved there.
   Command inputs (#242, unreleased, on main; `src/schema/inputs/command.rs`, `src/hashing/command/`): an `inputs` or
-  input group entry `{ command, name?, timeout? }` (1 to 60 s, default 5) runs as
+  input group entry `{ command, name?, timeout?, reads? }` (1 to 60 s, default 5) runs as
   `bash --noprofile --norc -eo pipefail -c` from the project root, stdin closed, once per process per command text and
   timeout (`command::key`, also the hand-off's key), and the hash covers the text, `name`, timeout and the SHA-256 of
   stdout's exact bytes (`hasher/commands.rs`). A non-zero exit, empty output, a timeout (the process group is killed,
@@ -676,7 +692,11 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
   (GitHub's platforms or a CircleCI Windows executor); the entry refuses an empty command, `${{`, a CircleCI
   `<< pipeline.*|parameters.*|matrix.* >>`, a bad or `CIGEN_`/`GITHUB_`/`RUNNER_` name, `NODE_OPTIONS` or `CI` (GitHub's
   runner won't set them), a name for which `strict::variable_changes_commands` holds (`PATH`, `BASH_ENV`, `LD_PRELOAD`,
-  `CC` and the rest: the output could name an unhashed project file), and unknown keys. The plan hands each job what its closure's commands printed
+  `CC` and the rest: the output could name an unhashed project file), and unknown keys. `reads:` globs join the
+  list's file inputs as it's read (`InputList::push_command`); under `planner: { checkout: sparse }`,
+  `config/command_inputs.rs` refuses a command input without `reads` and a `reads` glob with no fixed folder below the
+  root, and `command_inputs::planner_reads` (`CigenSchema.planner_reads`) adds each `reads` glob's folder and each
+  script path's folder to both providers' sparse sets (`tests/circleci_built_images_sparse.rs`). The plan hands each job what its closure's commands printed
   (`command_outputs_<job>` on GitHub, `.command-outputs/<job>.json` to `CIGEN_COMMAND_OUTPUTS` in the CircleCI
   continuation), as digest, length, the output only for a named input, or the plan's failure; the job hashes that
   without running the command (`JobDefinition.command_inputs`, `Planning::hashes_commands`).
@@ -3158,6 +3178,13 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
     `script -c`, `su -c`) aren't read: a project file they hand over doesn't change the hash. A compose file's
     long-form bind with no `type` is left out, as compose's schema refuses it. Variables cigen can't see (a CircleCI
     context's or project's, a self-hosted runner's own) are taken as unset, `COMPOSE_FILE` among them (#650).
+
+<!-- 65 was the Starlark memory problem, fixed in #678. Numbers are not reused. -->
+
+66. **cigen doesn't check that a built image is still in the registry.** A job that runs in an image built in the
+    workflow (`image: { built_by }`) pulls the tag the build job pushed when its pass was recorded. If the registry
+    deletes that image (a retention policy) while the pass stays, the build skips and the job fails to pull. A pipeline
+    with `skip_cache` set reruns the build.
 
 ## Next
 

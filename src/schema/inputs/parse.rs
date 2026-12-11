@@ -33,10 +33,9 @@ impl<'de> Deserialize<'de> for InputList {
             // One command input on its own: `inputs: { command: ... }`.
             Some(Written::Mapping(mapping)) if mapping.contains_key("command") => {
                 let command = CommandInput::from_mapping(&mapping).map_err(D::Error::custom)?;
-                Ok(Self {
-                    commands: vec![command],
-                    ..Self::default()
-                })
+                let mut list = Self::default();
+                list.push_command(command);
+                Ok(list)
             }
             Some(Written::Mapping(mapping)) => {
                 let list = Self::from_mapping(&mapping).map_err(D::Error::custom)?;
@@ -48,6 +47,17 @@ impl<'de> Deserialize<'de> for InputList {
 }
 
 impl InputList {
+    /// Adds a command input, and the globs it `reads` as file inputs: a change to them reruns
+    /// the job whatever the command prints.
+    fn push_command(&mut self, command: CommandInput) {
+        for glob in &command.reads {
+            if !self.include.contains(glob) {
+                self.include.push(glob.clone());
+            }
+        }
+        self.commands.push(command);
+    }
+
     /// Reads `{ include, exclude }`, naming an unknown key or a value of the wrong type.
     fn from_mapping(mapping: &serde_yaml::Mapping) -> Result<Self, String> {
         let mut list = Self::default();
@@ -111,7 +121,7 @@ fn entries(key: &str, items: &[serde_yaml::Value], list: &mut InputList) -> Resu
     for item in items {
         match item {
             Value::String(glob) => list.include.push(glob.clone()),
-            Value::Mapping(mapping) => list.commands.push(CommandInput::from_mapping(mapping)?),
+            Value::Mapping(mapping) => list.push_command(CommandInput::from_mapping(mapping)?),
             other => {
                 return Err(format!(
                     "`{key}` takes globs, `@group` references and command inputs \

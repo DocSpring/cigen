@@ -78,6 +78,7 @@ pub fn config_to_proto(
         base_dir: String::new(),
         act_node: config.act.as_ref().is_some_and(|act| act.node),
         commit_flags: !config.flags.is_empty(),
+        planner_reads: crate::config::command_inputs::planner_reads(config),
         flag_parameters: config
             .flags
             .iter()

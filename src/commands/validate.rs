@@ -175,6 +175,14 @@ pub fn validate_command(args: ValidateArgs) -> Result<bool> {
                     },
                 ))
                 .chain(
+                    cigen::config::built_images::warnings(config)
+                        .into_iter()
+                        .map(|(code, message)| cigen::report::Warning {
+                            code: code.to_string(),
+                            message,
+                        }),
+                )
+                .chain(
                     cigen::inputs::unlisted_releases(config)
                         .into_iter()
                         .map(|message| cigen::report::Warning {

@@ -1,8 +1,9 @@
 //! The planner's checkout: sparse and blobless. The planner reads only the config and the files
 //! planning asks about, and cigen reads a file the checkout left out from git (`cigen::tree`),
 //! fetching its blob when the clone lacks it. So the planner checks out, in cone mode, the
-//! config's folder, `.cigen/` and cigen's shared scripts (`.github/cigen/`), with every file at
-//! the root, and fetches no other blob until it reads one.
+//! config's folder, `.cigen/`, cigen's shared scripts (`.github/cigen/`) and the folders the
+//! command inputs read, with every file at the root, and fetches no other blob until it reads
+//! one.
 //!
 //! The checkout leaves no credentials (`persist-credentials: false`), so the hash step passes the
 //! run's token as `CIGEN_CHECKOUT_TOKEN`, which cigen sends only with a blob fetch to the https
@@ -13,8 +14,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 /// The folders of the planner's sparse checkout, from the checkout's root: the config's folder
 /// (`config_file` itself when it's a folder, as `.cigen` is), the project's `.cigen/`, and
-/// `.github/cigen/`. `base_dir` is the project's path from the checkout's root.
-pub(crate) fn sparse_set(config_file: &str, base_dir: &str) -> Vec<String> {
+/// `.github/cigen/`, and the folders the plan's command inputs read (`reads`, from the project).
+/// `base_dir` is the project's path from the checkout's root.
+pub(crate) fn sparse_set(config_file: &str, base_dir: &str, reads: &[String]) -> Vec<String> {
     let in_project = |path: &str| match base_dir.trim_matches('/') {
         "" | "." => path.to_string(),
         base => format!("{base}/{path}"),
@@ -32,6 +34,9 @@ pub(crate) fn sparse_set(config_file: &str, base_dir: &str) -> Vec<String> {
     }
     set.insert(in_project(".cigen"));
     set.insert(".github/cigen".to_string());
+    for folder in reads {
+        set.insert(in_project(folder));
+    }
     set.into_iter().collect()
 }
 
@@ -65,25 +70,32 @@ mod tests {
 
     #[test]
     fn the_set_holds_the_config_cigen_and_the_shared_scripts() {
-        assert_eq!(sparse_set(".cigen", ""), [".cigen", ".github/cigen"]);
-        assert_eq!(sparse_set("cigen.yml", "."), [".cigen", ".github/cigen"]);
+        assert_eq!(sparse_set(".cigen", "", &[]), [".cigen", ".github/cigen"]);
         assert_eq!(
-            sparse_set("ci/cigen.yml", ""),
+            sparse_set(".cigen", "app", &["versions".into()]),
+            [".github/cigen", "app/.cigen", "app/versions"]
+        );
+        assert_eq!(
+            sparse_set("cigen.yml", ".", &[]),
+            [".cigen", ".github/cigen"]
+        );
+        assert_eq!(
+            sparse_set("ci/cigen.yml", "", &[]),
             [".cigen", ".github/cigen", "ci"]
         );
         assert_eq!(
-            sparse_set(".cigen", "packages/app"),
+            sparse_set(".cigen", "packages/app", &[]),
             [".github/cigen", "packages/app/.cigen"]
         );
         assert_eq!(
-            sparse_set("ci/build.yaml", "packages/app/"),
+            sparse_set("ci/build.yaml", "packages/app/", &[]),
             [".github/cigen", "packages/app/.cigen", "packages/app/ci"]
         );
     }
 
     #[test]
     fn the_checkout_is_sparse_and_blobless_unless_the_jobs_set_a_filter() {
-        let set = sparse_set(".cigen", "");
+        let set = sparse_set(".cigen", "", &[]);
         let options = checkout(&BTreeMap::new(), &set);
         assert_eq!(options["filter"], "blob:none");
         let parsed: Value = serde_yaml::from_str(&options["sparse-checkout"]).unwrap();

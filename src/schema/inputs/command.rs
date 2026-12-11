@@ -37,6 +37,12 @@ pub struct CommandInput {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(with = "u64", range(min = 1, max = 60))]
     pub timeout: Option<u64>,
+    /// Globs of the project files the command reads (`[docker/**, versions/**]`). They count as
+    /// the job's own file inputs, so a change to them reruns the job whatever the command
+    /// prints, and a sparse planner checkout holds their folders. Required under
+    /// `planner: { checkout: sparse }`, where the command runs in a checkout without the rest.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub reads: Vec<String>,
 }
 
 impl CommandInput {
@@ -51,6 +57,7 @@ impl CommandInput {
         let mut command = None;
         let mut name = None;
         let mut timeout = None;
+        let mut reads = Vec::new();
         for (key, value) in mapping {
             match (key.as_str(), value) {
                 (Some("command"), Value::String(text)) => command = Some(text.clone()),
@@ -69,10 +76,28 @@ impl CommandInput {
                     None => return Err(timeout_error(&number.to_string())),
                 },
                 (Some("timeout"), other) => return Err(timeout_error(&super::show(other))),
+                (Some("reads"), Value::String(glob)) => reads = vec![glob.clone()],
+                (Some("reads"), Value::Sequence(items)) => {
+                    for item in items {
+                        let Value::String(glob) = item else {
+                            return Err(format!(
+                                "a command input's `reads` takes globs, and `{}` isn't one: quote it",
+                                super::show(item)
+                            ));
+                        };
+                        reads.push(glob.clone());
+                    }
+                }
+                (Some("reads"), other) => {
+                    return Err(format!(
+                        "a command input's `reads` takes a glob or a list of globs, not `{}`",
+                        super::show(other)
+                    ));
+                }
                 _ => {
                     return Err(format!(
-                        "`{}` isn't a key of a command input: it takes `command`, `name` and \
-                         `timeout`",
+                        "`{}` isn't a key of a command input: it takes `command`, `name`, \
+                         `timeout` and `reads`",
                         super::show(key)
                     ));
                 }
@@ -89,6 +114,7 @@ impl CommandInput {
             command,
             name,
             timeout,
+            reads,
         };
         input.check()?;
         Ok(input)
@@ -125,6 +151,19 @@ impl CommandInput {
         }
         if let Some(name) = &self.name {
             check_name(name)?;
+        }
+        for glob in &self.reads {
+            let bad = glob.trim().is_empty()
+                || glob.starts_with(['@', '!', '/'])
+                || glob.split('/').any(|part| part == "..")
+                || glob.contains("${{")
+                || pipeline_value(glob);
+            if bad {
+                return Err(format!(
+                    "command input `{command}` has `reads: {glob}`, which isn't a glob of \
+                     project files: give paths from the project's root, such as `versions/**`"
+                ));
+            }
         }
         Ok(())
     }

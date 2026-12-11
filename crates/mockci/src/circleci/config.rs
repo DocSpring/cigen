@@ -39,6 +39,8 @@ pub struct Job {
     pub working_directory: Option<String>,
     /// How many containers run the job's steps, each with its own `CIRCLE_NODE_INDEX`.
     pub parallelism: u32,
+    /// The first `docker` image, which the steps run in.
+    pub image: String,
     pub environment: BTreeMap<String, String>,
     pub steps: Vec<Yaml>,
 }
@@ -233,7 +235,7 @@ fn job(body: &Yaml) -> Result<Job> {
         "job",
     )?;
     // The first image is the one steps run in; its `environment` comes before the job's.
-    let (_image, mut environment) = match body.get("docker") {
+    let (image, mut environment) = match body.get("docker") {
         Some(Yaml::Sequence(images)) if !images.is_empty() => {
             let first = as_mapping(&images[0], "a docker image")?;
             check_keys(first, &["image", "environment", "auth"], "docker image")?;
@@ -257,6 +259,7 @@ fn job(body: &Yaml) -> Result<Job> {
     Ok(Job {
         working_directory: optional_scalar(body, "working_directory")?,
         parallelism,
+        image,
         environment,
         steps: steps(body)?,
     })

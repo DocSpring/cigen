@@ -103,6 +103,10 @@ message CigenSchema {
   // checkout's root), `/`-separated: generated `cigen` commands pass it as `--base-dir`. Empty or
   // `.` when that's the project itself.
   string base_dir = 20;
+  // The folders, from the project's root, that a sparse planner checkout holds beside the config:
+  // those of the image build jobs' inputs and of the scripts their command inputs run, which the
+  // plan runs to fill in the images' tags.
+  repeated string planner_reads = 21;
 }
 
 // An S3-compatible bucket of passes (`pass_store: { s3 }`)

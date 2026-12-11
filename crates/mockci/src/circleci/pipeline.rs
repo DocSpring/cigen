@@ -143,6 +143,7 @@ impl Simulator {
                     outputs: BTreeMap::new(),
                     cache_events: Vec::new(),
                     environment: None,
+                    image: None,
                     error: None,
                     entries: Vec::new(),
                 }
@@ -214,7 +215,9 @@ impl Simulator {
                     };
                     containers.push(run.run(&entry.name, &steps)?);
                 }
-                super::containers::merge(containers)
+                let mut report = super::containers::merge(containers);
+                report.image = Some(params::substitute_env(&job.image, values)?);
+                report
             };
             for (position, step) in report.steps.iter().enumerate() {
                 let (outcome, conclusion) = (step.outcome.as_str(), step.conclusion.as_str());

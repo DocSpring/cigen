@@ -110,7 +110,10 @@ pub(super) fn render(
             format!("warning: {warning}"),
         );
     }
-    for (code, warning) in cigen::config::after_all::warnings(&config) {
+    for (code, warning) in cigen::config::after_all::warnings(&config)
+        .into_iter()
+        .chain(cigen::config::built_images::warnings(&config))
+    {
         cigen::report::warn(code, warning.clone(), format!("warning: {warning}"));
     }
     for warning in &config.unused_templates {

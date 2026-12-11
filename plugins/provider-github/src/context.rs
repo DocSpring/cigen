@@ -189,7 +189,11 @@ impl<'a> Context<'a> {
                 .iter()
                 .filter(|workflow| workflow.planner_sparse_checkout)
                 .map(|workflow| {
-                    let set = crate::planner::sparse_set(&schema.config_file, &schema.base_dir);
+                    let set = crate::planner::sparse_set(
+                        &schema.config_file,
+                        &schema.base_dir,
+                        &schema.planner_reads,
+                    );
                     (workflow.id.clone(), set)
                 })
                 .collect(),

@@ -224,6 +224,7 @@ impl Simulator {
             outputs: BTreeMap::new(),
             cache_events: Vec::new(),
             environment: None,
+            image: None,
             error: None,
             entries: Vec::new(),
         };

@@ -276,7 +276,16 @@ workflows:
 - `timeout` is whole seconds from 1 to 60 (default 5). When it runs out, the command's process group is killed (a child
   that left the group, with `setsid`, survives). The same command with two timeouts is two inputs: each runs on its own,
   so one that times out doesn't change the other.
-- Editing the command, its `name` or its `timeout` reruns the jobs that list it. Only those jobs: a command input
+- `reads` (unreleased, on main) is optional. It lists, as globs, the project files the command reads:
+  `reads: [docker/base/**, versions/**]`. They count as the job's own file inputs, so a change to them reruns the job
+  whatever the command prints. Under a [sparse planner checkout](/docs/skipping/#the-planners-runner)
+  (`planner: { checkout: sparse }`) every command input needs it: the plan runs the command in a checkout that holds
+  only the config, the root's files and the folders these globs start with (plus the folder of each script path the
+  command names, such as `scripts/` for `sh scripts/tag.sh`). A file the command read outside them would be missing,
+  and the command would print a value that's wrong but the same from commit to commit, so a change to that file would
+  skip the job. A `reads` glob must start with its folder (`config/**/*.yml`, not `**/*.yml`) for the sparse checkout
+  to hold it. Commands that read only git's index (`git ls-files -s`) need no files checked out.
+- Editing the command, its `name`, its `timeout` or its `reads` reruns the jobs that list it. Only those jobs: a command input
   changes no other job's hash, except through `needs`, like any input.
 - **A command that fails makes the job run, never skip.** A non-zero exit, no output at all, a timeout, more than 1 MiB
   of output (64 KiB with `name:`), or a command that can't start gives the input a value no other run has, with a
@@ -301,8 +310,10 @@ starts with `CIGEN_`, `GITHUB_` or `RUNNER_`, or is `NODE_OPTIONS` or `CI` (GitH
 `$GITHUB_ENV`); a `name` that changes which programs or scripts later steps run (`PATH`, `CDPATH`, `BASH_ENV`, `ENV`,
 `LD_PRELOAD`, `PYTHONPATH`, `NODE_PATH`, `GIT_EXEC_PATH`, `CC`, `RUSTC_WRAPPER`, `RUSTFLAGS` and the others a step
 may not set to a value cigen can't read), since the output could name a project file the job doesn't hash; a `name` on a job that always runs (no skip flow, so no hash step to set it); two command inputs of one
-job with the same `name`, or a `name` the job's own `env:` sets; any other key; and a command input on a job that runs
-on Windows, which `cigen validate` names:
+job with the same `name`, or a `name` the job's own `env:` sets; a `reads` entry that isn't a glob of project files
+(starting with `/`, `!` or `@`, or holding `..`); under a sparse planner checkout, a command input without `reads`, or a
+`reads` glob that starts with a glob; any other key; and a command input on a job that runs on Windows, which
+`cigen validate` names:
 
 ```yaml
 # cigen.yml

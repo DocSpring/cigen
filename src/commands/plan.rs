@@ -53,6 +53,16 @@ pub struct PlanArgs {
     )]
     pub circleci_continue: Option<PathBuf>,
 
+    /// Fill in, in place, the tags of the images built in the workflow in this continuation
+    /// config, from `--hash-dir`: the setup job's last step before continuing
+    #[arg(
+        long = "circleci-fill-images",
+        value_name = "FILE",
+        conflicts_with_all = ["jobs", "circleci_continue"],
+        requires = "hash_dir"
+    )]
+    pub circleci_fill_images: Option<PathBuf>,
+
     /// A directory holding a file named after each job whose pass was found
     #[arg(long = "passed", value_name = "DIR", requires = "circleci_continue")]
     pub passed: Option<PathBuf>,
@@ -72,7 +82,7 @@ pub struct PlanArgs {
     #[arg(
         long = "workflow",
         value_name = "NAME",
-        conflicts_with_all = ["hash_dir", "circleci_continue", "github_hashes", "github_decide"]
+        conflicts_with_all = ["hash_dir", "circleci_continue", "circleci_fill_images", "github_hashes", "github_decide"]
     )]
     pub workflow: Option<String>,
 
@@ -81,7 +91,7 @@ pub struct PlanArgs {
         long,
         value_enum,
         default_value_t = OutputFormat::Text,
-        conflicts_with_all = ["hash_dir", "circleci_continue", "github_hashes", "github_decide"]
+        conflicts_with_all = ["hash_dir", "circleci_continue", "circleci_fill_images", "github_hashes", "github_decide"]
     )]
     pub format: OutputFormat,
 }
@@ -96,6 +106,9 @@ pub fn plan_command(args: PlanArgs) -> Result<()> {
             &args.base_dir,
             args.config.as_deref(),
         );
+    }
+    if let Some(config) = &args.circleci_fill_images {
+        return plan_circleci::fill_images(config, args.hash_dir.as_deref());
     }
     if let Some(main) = &args.circleci_continue {
         let (Some(passed), Some(output)) = (&args.passed, &args.output) else {

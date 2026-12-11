@@ -1,9 +1,15 @@
 //! The rules for command inputs (#242) that need the job: each `name` is unique in the job and
 //! isn't one of its own `env:` keys, and no job that lists one runs on Windows, where the command
 //! would need bash and CRLF output would hash differently. A single entry's own rules are checked
-//! as it's read (`schema::CommandInput`).
+//! as it's read (`schema::CommandInput`). Under a sparse planner checkout, each command input
+//! names what it reads (`reads:`), since the plan runs it in a checkout without the rest: a
+//! file it read that wasn't there would give a value that's wrong, but the same from commit to
+//! commit, and the job would skip.
 
+pub mod cone;
 pub mod env;
+
+pub use cone::planner_reads;
 
 use super::code::ErrorCode;
 use super::error::ConfigError;
@@ -53,6 +59,9 @@ pub fn check(config: &CigenConfig) -> Vec<ConfigError> {
                 ));
             }
         }
+        if config.planner_sparse_checkout(workflow) {
+            errors.extend(sparse_errors(&commands, id, &at));
+        }
         if let Some(provider) = windows(config, job) {
             errors.push(error(
                 format!(
@@ -62,6 +71,52 @@ pub fn check(config: &CigenConfig) -> Vec<ConfigError> {
                 ),
                 "Move the command input to a job on Linux or macOS, or remove it.",
             ));
+        }
+    }
+    errors
+}
+
+/// Under a sparse planner checkout: a command input without `reads:`, and a `reads` glob that
+/// can match below the root without a fixed folder (`**/*.lock`), which the checkout can't hold.
+fn sparse_errors(commands: &[CommandInput], id: &str, at: &[&str]) -> Vec<ConfigError> {
+    let mut errors = Vec::new();
+    for command in commands {
+        let text = &command.command;
+        if command.reads.is_empty() {
+            errors.push(
+                ConfigError::new(
+                    ErrorCode::InvalidValue,
+                    format!(
+                        "job `{id}`'s command input `{text}` has no `reads:`, but the planner \
+                         checks out sparse (`planner: {{ checkout: sparse }}`), so the plan runs \
+                         the command without the files it reads"
+                    ),
+                )
+                .at(at)
+                .suggest(
+                    "List the files the command reads, as globs: `reads: [docker/**, \
+                     versions/**]`. They join the sparse checkout and the job's file inputs. \
+                     Or check the planner out in full.",
+                ),
+            );
+            continue;
+        }
+        for glob in &command.reads {
+            let below_root = glob.contains('/') || glob.contains("**");
+            if below_root && cone::fixed_folder(glob).is_none() {
+                errors.push(
+                    ConfigError::new(
+                        ErrorCode::InvalidValue,
+                        format!(
+                            "job `{id}`'s command input `{text}` reads `{glob}`, which a sparse \
+                             planner checkout can't hold: it starts with a glob, so it matches \
+                             in any folder"
+                        ),
+                    )
+                    .at(at)
+                    .suggest("Start the glob with the folder it reads, such as `config/**/*.yml`."),
+                );
+            }
         }
     }
     errors
