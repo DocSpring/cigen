@@ -422,6 +422,13 @@ in_job`, or any job the planner leaves out) runs the steps itself, after its own
   the continue plan keeps every approval upstream of a staying job's leaving `requires` (through staying jobs too), and
   adds it to that job's `requires` (`plan_circleci/approvals.rs`, `rewrite::add_requires`). Consumption it can't see (a
   reusable workflow's steps, an action's own cache or downloads, the API) is documented in `jobs.md`.
+- **`after_all`** (`src/config/after_all.rs`, unreleased): `after_all: true` adds to the job's `after`, at load time,
+  every other job in its workflow except other `after_all` jobs, `gates: false` jobs, CircleCI approvals, jobs already
+  in its `needs` or `after`, and jobs that need or wait for it, directly or not (a cycle). Everything downstream sees
+  an ordinary `after` list: generation, both planners (a passed CI job leaves the approval's and the deploy's
+  `requires`), the hash and the `after` checks. Neither key is in the job's hashed JSON (`hasher/job_json.rs`); the
+  resolved list is. `cigen explain` marks each added job ("added by `after_all`", `NeededJob.after_all`). For the jobs a
+  deploy and its approval wait for (a deploy that waits for all of CI). Tests: `tests/after_all.rs`.
 - **Restored needs** (`src/orchestrator/after_checks/restores.rs`): `restored_needs` gives the needs
   (not `after`) with `artifacts:` that a job could restore in place of running them: neither it nor any job downstream
   of it takes anything else from them (a `needs` read, a download, a cache a need or a job upstream of it saves, a

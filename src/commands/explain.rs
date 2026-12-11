@@ -185,7 +185,12 @@ fn render(job: &JobHash, missing: &[MissingLockfile], built_by: Option<&BuiltBy>
             job.job, job.job
         ));
         for need in job.needs.iter().filter(|need| need.after) {
-            out.push_str(&format!("  {} {}\n", need.job, need.hash));
+            let added = if need.after_all {
+                " (added by `after_all`)"
+            } else {
+                ""
+            };
+            out.push_str(&format!("  {} {}{added}\n", need.job, need.hash));
         }
     }
 

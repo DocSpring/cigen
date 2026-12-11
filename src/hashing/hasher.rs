@@ -241,6 +241,7 @@ impl<'a, 'f> JobHasher<'a, 'f> {
                 job: need.to_string(),
                 hash: hex::encode(&digest),
                 after: job.after.iter().any(|after| after == need),
+                after_all: job.after_all_added.iter().any(|added| added == need),
             });
             Ok(digest)
         })?;
