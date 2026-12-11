@@ -136,9 +136,9 @@ pub(in crate::inputs::paths::strict) fn destinations<'a>(
     }
 }
 
-/// Whether `text` is a URL (`gs://b`, `s3://b`, `https://…`).
+/// Whether `text` is a URL (`gs://b`, `s3://b`, `https://…`). A `file://` URL is a local path.
 fn any_url(text: &str) -> bool {
-    text.contains("://")
+    text.contains("://") && !text.trim_matches(['"', '\'']).starts_with("file://")
 }
 
 /// Whether `text` names an rclone remote (`remote:path`, `:s3:bucket`) or a URL, not a local
@@ -172,6 +172,8 @@ fn local_after_remote<'a>(
         } else if !option && remote(text) {
             seen_remote = true;
         } else if !option {
+            // `file://ci/gen.sh` writes `ci/gen.sh`.
+            let text = text.strip_prefix("file://").unwrap_or(text);
             operands.push(text);
             if seen_remote {
                 found.push(text);

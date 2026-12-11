@@ -2468,8 +2468,10 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
    `rclone copy|copyto|sync|move|moveto|copyurl`, `azcopy copy|sync`, `az storage … download|download-batch`) are
    refused outside the project too; a cloud copy's destinations are its operands after the first remote one (any URL,
    `s3://` for gsutil too; an option of `AWS_VALUES`, `GS_VALUES` or `RCLONE_VALUES` takes the next word, any other
-   none, and `az`'s `-fX` is read as `-f X`), so an upload or a copy between buckets writes nothing, and one into the
-   project is a download whose files its source names; with no operand read as remote, every operand counts. HTTPie's
+   none, and `az`'s `-fX` is read as `-f X`; `file://` is a local path, its prefix dropped), so an upload or a copy
+   between buckets writes nothing, and one into the project is a download whose files its source names; with no operand
+   read as remote, every operand counts. Each destination passes `cp`'s outside check (`fetches_outside`,
+   `copied_outside`: one that climbs out, such as `$GITHUB_WORKSPACE/../x`, or that cigen can't name, counts). HTTPie's
    and xh's `-o`/`--output` and `wget2` are writes wherever they land (#667's first review). Any other program given a
    URL among its words and either a later word that isn't an option or an option that may name where it writes (a
    short one holding `o`, `O`, `d`, `D` or `P`, clustered or with its value attached; a long one whose name holds
