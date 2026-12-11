@@ -2084,6 +2084,8 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
   length or none (`apt-get install base << parameters.extra >>` with `extra: ffmpeg libpam-dev` can skip, and a script
   in such an argument is hashed); an argument holding a template of its own stays a value cigen can't see, as do one
   forwarding a calling command's parameter, a null and one holding a heredoc's `<<` (the job always runs; #347).
+  A step's `working-directory` (an action's `working_directory`) holding one is placed with each value, and the rest
+  of the step is read from each (`steps/value.rs`, `tests/working_directory_parameter.rs`, #695).
   The reader fills a command's text with `cigen::templates::fill`, the single pass the GitHub provider fills it
   with (`plugins/provider-github/src/params.rs`), under CircleCI's rules (its `\<<` escape) on CircleCI; a value
   put in is never read again (`src/templates.rs` unit tests). `tests/command_parameter_passes.rs`: a value that

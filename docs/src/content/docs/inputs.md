@@ -982,7 +982,9 @@ are covered by the job's inputs, or set `strict_inputs: false` to set it aside w
   command's `<< parameters.x >>` is read with its default and with each call's value, whatever the value is: one word,
   several (`extra: ffmpeg libpam-dev`) or none, since cigen puts it in before any shell runs and the result is the
   text that runs. So `sh << parameters.script >>` with a default of `tools/check.sh` follows
-  that script, and an argument that holds shell syntax is read as that syntax. cigen reads the text by calling the
+  that script, and an argument that holds shell syntax is read as that syntax. A step's `working-directory` (or an
+  action's `working_directory` input) that holds a parameter is placed with each value too, and the step is read from
+  each (unreleased, on main). cigen reads the text by calling the
   same function the provider fills it with: one pass from left to right over the text as written, so a value put in
   is never read again for templates, and a value ending in a backslash escapes nothing. On GitHub a `\` before `<<`
   stays and the template after it is filled; on CircleCI, `\<<` is CircleCI's escape and starts no template. On
