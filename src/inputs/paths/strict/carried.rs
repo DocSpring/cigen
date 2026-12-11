@@ -19,6 +19,7 @@ pub(super) mod across;
 mod archives;
 pub(in crate::inputs) mod folders;
 pub(super) mod targets;
+pub(in crate::inputs) mod unseen;
 
 /// What the steps read so far left for the ones after them: the names of files they wrote,
 /// outside the project or in it (`carried`, #500), and the temporary directories a cache or an

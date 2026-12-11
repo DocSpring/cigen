@@ -189,6 +189,9 @@ fn a_write_the_hash_covers_leaves_tools_given_the_root_skipping() {
         "echo ok > out.txt",
         "cargo test > test.log",
         "cp src/a.sh tools/dl/a.sh",
+        "git status --short > status.txt",
+        "echo \"$GITHUB_WORKSPACE\" > where.txt",
+        "echo ok | sort > out.txt",
     ] {
         for second in [
             "npx eslint .",
@@ -214,6 +217,14 @@ fn a_write_the_hash_covers_leaves_tools_given_the_root_skipping() {
         "scp host:/x.sh tools/dl/x.sh",
         "cp /tmp/x.sh tools/dl/x.sh",
         "cat /tmp/x.sh > tools/dl/x.sh",
+        // #635's fifth review: a redirect of what the network, another git ref or a value
+        // cigen doesn't see printed, or of a pipe from one.
+        "gh api repos/o/r/contents/x.sh > tools/dl/x.sh",
+        "git show origin/main:x.sh > tools/dl/x.sh",
+        "printf \"%s\" \"$SCRIPT\" > tools/dl/x.sh",
+        "echo \"$SCRIPT\" > tools/dl/x.sh",
+        "docker run --rm img cat /x.sh > tools/dl/x.sh",
+        "gh api repos/o/r/contents/x.sh | jq -r .content > tools/dl/x.sh",
     ] {
         for second in ["npx eslint .", "tools/check.sh tools"] {
             let explained = explained(first, second);

@@ -119,7 +119,9 @@ impl Parser<'_> {
             let at = self.at();
             let before = self.moves.len();
             start = self.index;
+            self.in_pipe = true;
             let read = self.command(Context::Piped { after_find });
+            self.in_pipe = false;
             self.piped = None;
             self.piped_checklist = false;
             read?;

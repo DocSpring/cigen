@@ -162,7 +162,10 @@ impl Parser<'_> {
         // The folders it fills, which a later word may name (#621): under a temporary root, and
         // in the project (`cat x > dl/x.sh`, `dd of=dl/x.sh`, #635's reviews).
         let texts: Vec<&str> = args.iter().map(|word| word.text.as_str()).collect();
-        let unseen = name.is_some_and(|name| super::carried::folders::unseen_source(name, &texts));
+        // A pipe hands it what cigen didn't see (`gh api x | jq . > dl/x.sh`), or its own words
+        // do (#635's fifth review).
+        let unseen = (self.in_pipe && self.piped.is_none())
+            || name.is_some_and(|name| super::carried::unseen::unseen_source(name, &texts));
         self.written.extend(
             (paths.iter()).flat_map(|path| super::carried::folders::written_folders(path, unseen)),
         );

@@ -2360,11 +2360,16 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
    option's or `@` file's value is read from where a root starts in it (`-I/tmp/dl`), and a `..` under a root with a
    noted folder counts. Every write into the project (`folders::written_folders`: a redirection, `dd of=`, a download,
    and a copy's destination folder, its `-t` value or last path, not its sources) notes every run of names ending at
-   the file's folder (`tools/dl`, `dl`); one whose content cigen can't see (`folders::unseen_source`: curl, wget,
-   `tee`, a URL, scp's or rsync's `host:path`, a path outside the project or a value's path among its words, or any
-   writer other than a copy) notes the project's root and every run of names between it and the file (`tools`) too,
+   the file's folder (`tools/dl`, `dl`); one whose content cigen can't see (`unseen::unseen_source`: a program that
+   reads the network, another machine, a container or another git ref, from a named list (`NETWORK`: gh, cloud CLIs,
+   kubectl, ssh, nc, httpie and the like; `git show`, `cat-file`, `archive`, `fetch`; `docker` or `podman` `run` and
+   `exec`), `tee`, a URL, scp's or rsync's `host:path`, a path outside the project, a word holding a variable other
+   than `$GITHUB_WORKSPACE` or `$PWD`, an expression or a command's output (`echo "$SCRIPT" > x`), a redirect fed by
+   a pipe whose text cigen didn't see (`Parser::in_pipe`; #635's fifth review), or any writer other than a copy)
+   notes the project's root and every run of names between it and the file (`tools`) too,
    so a copy of a project file or a redirect of a command's output (`cp .env.example .env`, `cargo test > test.log`)
-   leaves `npx eslint .` skipping (#635's fourth review). A later word ending in a noted folder, a short option's
+   leaves `npx eslint .` skipping (#635's fourth review). A copy of a file git doesn't track
+   (`cp .secrets.local x`) still counts as seen: that's #634's. A later word ending in a noted folder, a short option's
    value after any letter (`-Idl`, `-Ddl`), or naming a noted root however it's spelled (`.`, `./.`, `.//`,
    `$GITHUB_WORKSPACE`), counts (#635's second to fourth reviews). A script given no arguments that reaches a
    download from its working directory isn't seen, and an expression in a local action that mentions a root counts

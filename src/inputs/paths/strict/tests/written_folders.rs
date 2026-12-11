@@ -2,7 +2,8 @@
 //! a download refuses already, so these test the folders noted and matched; `tests/written_folders.rs`
 //! tests them across steps.
 
-use super::super::carried::folders::{folders, names_folder, unseen_source, written_folders};
+use super::super::carried::folders::{folders, names_folder, written_folders};
+use super::super::carried::unseen::unseen_source;
 
 #[test]
 fn the_folders_between_a_temporary_root_and_a_file_are_noted() {
@@ -197,6 +198,30 @@ fn content_from_outside_the_project_or_a_server_is_unseen() {
         ("curl", &[]),
         ("tee", &["dl/x.sh"]),
         ("python3", &["-c", "x", "https://example.com/x"]),
+        // #635's fifth review: a program that reads the network, another machine, a container
+        // or another git ref, whatever its words.
+        ("gh", &["api", "repos/o/r/contents/x.sh"]),
+        ("git", &["show", "origin/main:x.sh"]),
+        ("git", &["-C", "sub", "cat-file", "-p", "HEAD:x"]),
+        ("git", &["archive", "HEAD"]),
+        ("aws", &["s3", "cp", "s3://b/x", "-"]),
+        ("gcloud", &["secrets", "versions", "access", "latest"]),
+        ("az", &["keyvault", "secret", "show"]),
+        ("gsutil", &["cat", "gs://b/x"]),
+        ("docker", &["run", "--rm", "img", "cat", "/x"]),
+        ("podman", &["exec", "c", "cat", "/x"]),
+        ("kubectl", &["get", "cm", "x", "-o", "yaml"]),
+        ("ssh", &["host", "cat", "x"]),
+        ("nc", &["host", "80"]),
+        ("http", &["GET", "example.com/x"]),
+        // A word holding a value cigen doesn't see.
+        ("printf", &["%s", "\"$SCRIPT\""]),
+        ("echo", &["\"$SCRIPT\""]),
+        ("echo", &["${SCRIPT}"]),
+        ("echo", &["${{ secrets.SCRIPT }}"]),
+        ("echo", &["\"$(date)\""]),
+        ("echo", &["$1"]),
+        ("cargo", &["test", "--features", "$FEATURES"]),
     ] {
         assert!(unseen_source(name, texts), "{name} {texts:?}");
     }
@@ -207,6 +232,14 @@ fn content_from_outside_the_project_or_a_server_is_unseen() {
         ("echo", &["name: x"]),
         ("cargo", &["test"]),
         ("cat", &["/dev/null"]),
+        // The same families given only what the checkout holds.
+        ("git", &["status", "--short"]),
+        ("git", &["ls-files"]),
+        ("docker", &["build", "."]),
+        ("echo", &["\"$GITHUB_WORKSPACE/x\""]),
+        ("echo", &["${PWD}/x"]),
+        ("echo", &["costs", "$"]),
+        ("printf", &["%s\\n", "ok"]),
     ] {
         assert!(!unseen_source(name, texts), "{name} {texts:?}");
     }

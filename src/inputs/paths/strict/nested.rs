@@ -72,6 +72,7 @@ impl Parser<'_> {
             exported: std::mem::take(&mut self.exported),
             printed: None,
             piped: None,
+            in_pipe: false,
             checklist: None,
             piped_checklist: false,
         };

@@ -133,7 +133,7 @@ pub(in crate::inputs) fn folders(path: &str) -> Vec<String> {
 /// [`folders`] for a write, which notes the project's folders too: every run of names ending at
 /// the file's folder (`a/b/x.sh` gives `a/b` and `b`), since it may have been written from a
 /// directory a `cd` or a `working-directory` chose. A write whose content cigen can't see
-/// (`unseen`, [`unseen_source`]) notes the root, as [`WORKSPACE`], and every run of names between
+/// (`unseen`, [`super::unseen::unseen_source`]) notes the root, as [`WORKSPACE`], and every run of names between
 /// it and the file too (`a`), since a script given a parent may walk into the folder. One whose
 /// content the hash covers (a copy of a project file, a redirect of a command's output) doesn't:
 /// `cp .env.example .env` then `npx eslint .` reads (#635's fourth review).
@@ -151,31 +151,6 @@ pub(in crate::inputs) fn written_folders(path: &str, unseen: bool) -> Vec<String
         }
         _ => folders(path),
     }
-}
-
-/// Whether the command `name` with the words `texts` writes content cigen can't see: a download
-/// or a remote copy (a URL, scp's or rsync's `host:path`), or text from a path outside the project (`cat
-/// /tmp/x.sh`, `dd if=/tmp/x.sh`, `cp ~/x .`), a value's path (`"$DIR/x"`), or a `tee`'s input.
-pub(in crate::inputs) fn unseen_source(name: &str, texts: &[&str]) -> bool {
-    if matches!(name, "curl" | "wget" | "tee") {
-        return true;
-    }
-    texts.iter().any(|text| {
-        let text = text.trim_matches(['"', '\'']);
-        let value = text.split_once('=').map_or(text, |(_, value)| value);
-        let value = value.trim_matches(['"', '\'']);
-        let host = matches!(name, "scp" | "rsync")
-            && value.split_once(':').is_some_and(|(host, _)| {
-                !host.is_empty() && !host.contains('/') && !host.starts_with('-')
-            });
-        let workspace = ["$GITHUB_WORKSPACE", "${GITHUB_WORKSPACE}", "$PWD", "${PWD}"]
-            .iter()
-            .any(|start| value.starts_with(start));
-        value.contains("://")
-            || host
-            || (value.starts_with(['/', '~']) && !value.starts_with("/dev/"))
-            || (value.starts_with('$') && value.contains('/') && !workspace)
-    })
 }
 
 /// Whether `text` names one of `folders`, a path under one under a temporary root, the root one

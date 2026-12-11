@@ -167,6 +167,7 @@ fn read(
         exported: Vec::new(),
         printed: None,
         piped: None,
+        in_pipe: false,
         checklist: None,
         piped_checklist: false,
     };
@@ -250,6 +251,8 @@ struct Parser<'a> {
     printed: Option<(usize, String)>,
     /// What the pipe hands the command being read, when cigen saw all of it.
     piped: Option<String>,
+    /// The command being read takes a pipe's output, seen (`piped`) or not.
+    in_pipe: bool,
     /// The token after the last plain command when it printed a checklist of files outside the
     /// project (`proven::checklist`), as `printed`.
     checklist: Option<usize>,

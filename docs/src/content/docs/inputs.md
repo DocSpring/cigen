@@ -766,7 +766,10 @@ file an inline `python -c` or `awk` program opens), list it.
   `${{ github.workspace }}/dl`) or a short option holding it (`perl -Idl`, `-Ddl`) makes the job always run, while a
   path under the folder (`dl/y.sh`, a file the project holds) doesn't. A copy counts the folder it copies into, not its
   sources' folders. When cigen can't see what the write put there (a download, a copy from another host or from
-  outside the project, `cat /tmp/x.sh > dl/x.sh`), the folders above it and the project's root count too: after
+  outside the project, `cat /tmp/x.sh > dl/x.sh`, the output of a program that reads the network, a container or another
+  git ref, such as `gh api … > dl/x.sh`, `git show origin/main:x.sh > dl/x.sh` or `docker run …`, of a command whose
+  words hold a variable or an expression, such as `echo "$SCRIPT" > dl/x.sh`, or of a pipe from any of them), the
+  folders above it and the project's root count too: after
   `curl -o tools/dl/x.sh …`, `tools` and `.` (however it's spelled: `./.`, `.//`, `"$GITHUB_WORKSPACE"`) do. A copy
   of a project file, or a command's output written to a file, holds what the hash already covers, so `npx eslint .`
   after `cp .env.example .env` or `cargo test > test.log` still skips. The runner's

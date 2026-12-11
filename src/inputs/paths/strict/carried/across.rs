@@ -94,7 +94,7 @@ impl Parser<'_> {
             .map(|(_, text)| *text)
             .filter(|text| Some(*text) != destination)
             .collect();
-        let unseen_copy = super::folders::unseen_source(name, &sources);
+        let unseen_copy = super::unseen::unseen_source(name, &sources);
         let folders: Vec<String> = if copies {
             let into = target.is_some() || !to_file;
             destination
