@@ -159,6 +159,14 @@ pub fn validate_command(args: ValidateArgs) -> Result<bool> {
                             message,
                         }),
                 )
+                .chain(
+                    cigen::config::docker_restart::warnings(config, root)
+                        .into_iter()
+                        .map(|message| cigen::report::Warning {
+                            code: cigen::config::docker_restart::CODE.to_string(),
+                            message,
+                        }),
+                )
                 .chain(unmatched_inputs(config, root))
                 .chain(cigen::config::after_all::warnings(config).into_iter().map(
                     |(code, message)| cigen::report::Warning {

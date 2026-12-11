@@ -50,7 +50,7 @@ mod unplaced;
 use crate::schema::CigenConfig;
 use anyhow::{Context, Result, bail};
 pub use canonical::canonical_json;
-use commands::commands_used;
+pub(crate) use commands::commands_used;
 pub use packages::PACKAGE_FILES;
 use packages::package_manager;
 use paths::words;
