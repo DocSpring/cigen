@@ -410,7 +410,9 @@ On top of the job's `inputs`, a job's hash covers:
   file.
 
 - **Actions from the repository.** A local action, `uses: ./path` (from the workspace) or `uses: $/path` (the workflow's
-  own repository at the running commit), both resolved from the repository's root, brings every file in its directory,
+  own repository at the running commit), is resolved from the repository's root.
+  Under a checkout to a subdirectory (`checkout: { path: src }`), `uses: ./src/x` is the project's `x` (unreleased, on
+  main). The action brings every file in its directory,
   symbolic links included (hashed by where they point and what they reach, a file or a whole directory), and what its
   `action.yml` names in turn: the local actions its steps use and the files they name. A directory with a `Dockerfile`
   and no `action.yml` is hashed whole. cigen refuses the `uses:` step for these: a directory that isn't in the

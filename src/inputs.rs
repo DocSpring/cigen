@@ -29,6 +29,7 @@
 //!   files it contributes (see `crate::modules`).
 
 mod canonical;
+mod checkout_path;
 mod commands;
 pub mod compiled_in;
 pub mod families;
