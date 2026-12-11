@@ -200,6 +200,7 @@ message RunnerSpeedups {
   bool apt = 3;                         // apt.conf.d: no translations, pdiffs, DEP-11 or CNF
   bool docker = 4;                      // Restart Docker with overlay metacopy (the provider decides which jobs)
   string docker_ram_disk = 5;           // With the restart, Docker's data on a tmpfs of this size; empty for none
+  bool docker_own = 6;                  // The job's own setting asks for Docker (`docker: true`, `docker_ram_disk`): restart it even when no step cigen sees uses Docker
 }
 
 message MatrixRow {

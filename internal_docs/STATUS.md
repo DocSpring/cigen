@@ -1188,9 +1188,12 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
   `continue-on-error`; the script is in the workflow's `env:` once (`workflow.rs`), on one line because GitHub prints
   the workflow's `env:` in every step's log, starts with `set +e` and returns on anything but Linux. A runner without
   `/etc/docker/daemon.json` (ubuntu-24.04) gets one for the RAM disk. `CIGEN_SPEEDUPS_OFF` names the speedups a job turned off; `CIGEN_SPEEDUPS_DOCKER` (`metacopy`
-  or a RAM disk's tmpfs size, checked: `docker_ram_disk` of another form fails `generate`) asks for the Docker restart,
-  given only to a job whose steps use Docker (a `run:` naming `docker`, a `docker/` action) and that has no `services:`
-  (a restart stops them, #704). No step for a `container:` job or one whose labels are all macOS or Windows. The
+  or a RAM disk's tmpfs size) asks for the Docker restart, given only to a job that has no `services:` (a restart stops
+  them, #704) and whose steps use Docker (a `run:` naming `docker`, a `docker/` action) or whose own setting sets
+  `docker: true` or `docker_ram_disk` (proto `docker_own`). `src/config/runner_speedups.rs` refuses a `docker_ram_disk`
+  that isn't a tmpfs size, or is zero, at every level (`invalid_runner_speedups`). A job whose own setting asks for
+  Docker and gets no restart (services, a container, not Linux) is warned about (`runner_speedups_docker`). Skipped jobs
+  still pay for the restart: it runs before the skip check (DIRECTION). No step for a `container:` job or one whose labels are all macOS or Windows. The
   setting is in no job's hash (`job_json::hashed_json` drops it, the workflow's is blanked in `hasher.rs`), so it never
   reruns a job. mockci's `runner.environment` is `self-hosted`, so it never runs the step. About 160 bytes a job and 200
   a planned job, plus the script once (about 1 KB): `tests/workflow_size.rs` and `workflow_size_queue.rs` hold the new

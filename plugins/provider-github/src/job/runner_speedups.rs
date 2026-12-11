@@ -10,7 +10,7 @@
 //! gets none: its steps run in the container, without the host's `sudo` or Docker.
 
 use anyhow::{Result, bail};
-use cigen::plugin::protocol::JobDefinition;
+use cigen::plugin::protocol::{Diagnostic, JobDefinition, diagnostic};
 use serde_yaml::{Mapping, Value};
 
 /// The workflow-level variable that holds the script, written once for every job that runs it.
@@ -60,7 +60,9 @@ pub(super) fn step(
     if job_map.contains_key("container") || !may_be_linux(job_map) {
         return Ok(None);
     }
-    let docker = speedups.docker && !job_map.contains_key("services") && uses_docker(running);
+    let docker = speedups.docker
+        && !job_map.contains_key("services")
+        && (speedups.docker_own || uses_docker(running));
     let off: Vec<&str> = [
         ("nodiscard", speedups.nodiscard),
         ("git", speedups.git),
@@ -78,7 +80,7 @@ pub(super) fn step(
     }
     if docker {
         let size = &speedups.docker_ram_disk;
-        if !size.is_empty() && !is_tmpfs_size(size) {
+        if !size.is_empty() && !cigen::schema::is_tmpfs_size(size) {
             bail!(
                 "`runner_speedups: {{ docker_ram_disk: {size} }}` isn't a tmpfs size: write a number with \
                  k, m or g after it (`8g`), or a percentage of memory (`50%`)"
@@ -99,19 +101,65 @@ pub(super) fn step(
     Ok(Some(step))
 }
 
+/// A warning for each job whose own setting asks for Docker (`docker: true`, `docker_ram_disk`)
+/// that gets no Docker restart, with the reason: its `services:` (a restart stops them), a
+/// `container:`, a runner that isn't Linux, or a level below it that turned Docker off.
+pub(crate) fn warnings(
+    workflow: &str,
+    jobs: &[JobDefinition],
+    rendered: &Mapping,
+) -> Vec<Diagnostic> {
+    let mut warnings = Vec::new();
+    for job in jobs {
+        let Some(speedups) = job.runner_speedups.as_ref().filter(|s| s.docker_own) else {
+            continue;
+        };
+        let Some(Value::Mapping(job_map)) = rendered.get(job.id.as_str()) else {
+            continue;
+        };
+        let restarted = job_map
+            .get("steps")
+            .and_then(Value::as_sequence)
+            .is_some_and(|steps| {
+                steps.iter().any(|step| {
+                    step.get("env")
+                        .is_some_and(|env| env.get("CIGEN_SPEEDUPS_DOCKER").is_some())
+                })
+            });
+        if restarted {
+            continue;
+        }
+        let reason = if job_map.contains_key("container") {
+            "it runs in a `container:`, which gets no speedups"
+        } else if !may_be_linux(job_map) {
+            "its runner isn't Linux"
+        } else if job_map.contains_key("services") {
+            "it has `services:`, and restarting Docker would stop them"
+        } else if !speedups.docker {
+            "`docker: false` turns the restart off"
+        } else {
+            continue;
+        };
+        warnings.push(Diagnostic {
+            level: diagnostic::Level::Warning as i32,
+            code: "runner_speedups_docker".to_string(),
+            title: format!("`{}` gets no Docker restart in workflow '{workflow}'", job.id),
+            message: format!(
+                "job `{}` asks for Docker's speedups (`runner_speedups: {{ docker: true }}` or `docker_ram_disk`), but {reason}",
+                job.id
+            ),
+            fix_hint: "remove `docker` and `docker_ram_disk` from the job's `runner_speedups`".to_string(),
+            loc: None,
+        });
+    }
+    warnings
+}
+
 /// Whether `steps` (a job's) run the script, so the workflow must hold it.
 pub(crate) fn runs_script(steps: &[Value]) -> bool {
     steps
         .iter()
         .any(|step| step.get("run").and_then(Value::as_str) == Some(RUN))
-}
-
-/// `8g`, `512m`, `50%`: what `tmpfs` takes as a size, and nothing a shell would read.
-fn is_tmpfs_size(size: &str) -> bool {
-    let digits = size.trim_end_matches(['k', 'm', 'g', 'K', 'M', 'G', '%']);
-    !digits.is_empty()
-        && size.len() - digits.len() <= 1
-        && digits.chars().all(|c| c.is_ascii_digit())
 }
 
 /// Whether the job's runner may be Linux: not when every label names macOS or Windows.

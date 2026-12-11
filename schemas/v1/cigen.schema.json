@@ -1355,7 +1355,7 @@
           ]
         },
         "docker": {
-          "description": "Restart Docker with overlay `metacopy`, so a layer that changes owners or permissions\n(`chown -R`) copies metadata, not files. On by default, in a job whose steps use Docker and\nthat has no `services:` (a restart stops service containers)",
+          "description": "Restart Docker with overlay `metacopy`, so a layer that changes owners or permissions\n(`chown -R`) copies metadata, not files. On by default, in a job whose steps use Docker and\nthat has no `services:` (a restart stops service containers). A job's own `docker: true`\nrestarts it even when no step cigen can see uses Docker (a script that runs it)",
           "type": [
             "boolean",
             "null"

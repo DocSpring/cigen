@@ -34,13 +34,24 @@ pub struct RunnerSpeedups {
     pub apt: Option<bool>,
     /// Restart Docker with overlay `metacopy`, so a layer that changes owners or permissions
     /// (`chown -R`) copies metadata, not files. On by default, in a job whose steps use Docker and
-    /// that has no `services:` (a restart stops service containers)
+    /// that has no `services:` (a restart stops service containers). A job's own `docker: true`
+    /// restarts it even when no step cigen can see uses Docker (a script that runs it)
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub docker: Option<bool>,
     /// Move Docker's data to a RAM disk of at most this size (`tmpfs` sizes: `8g`, `50%`), with
     /// the Docker restart. Off by default: the job and Docker then share the runner's memory
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub docker_ram_disk: Option<String>,
+}
+
+/// Whether `size` is a size `tmpfs` takes, and nothing a shell would read: digits with one of
+/// `k`, `m`, `g` or `%` after them (`8g`, `50%`), never zero, which `tmpfs` reads as no limit.
+pub fn is_tmpfs_size(size: &str) -> bool {
+    let digits = size.trim_end_matches(['k', 'm', 'g', 'K', 'M', 'G', '%']);
+    !digits.is_empty()
+        && size.len() - digits.len() <= 1
+        && digits.chars().all(|c| c.is_ascii_digit())
+        && digits.chars().any(|c| c != '0')
 }
 
 /// The speedups a job gets, after the top level, its workflow and the job itself.
@@ -148,6 +159,18 @@ mod tests {
             ResolvedSpeedups::resolve([None]),
             ResolvedSpeedups::default()
         );
+    }
+
+    #[test]
+    fn a_ram_disk_takes_a_tmpfs_size_and_never_zero() {
+        for good in ["8g", "512m", "1024k", "50%", "8", "8G"] {
+            assert!(is_tmpfs_size(good), "{good}");
+        }
+        for bad in [
+            "0", "0g", "00%", "8gb", "g", "", "8g;id", "$(id)", "-1g", "8 g",
+        ] {
+            assert!(!is_tmpfs_size(bad), "{bad}");
+        }
     }
 
     #[test]

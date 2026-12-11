@@ -18,6 +18,7 @@ mod modules;
 mod narrow;
 mod parse;
 mod planner_runner;
+mod runner_speedups;
 mod services;
 mod skip_mode;
 pub mod starlark;

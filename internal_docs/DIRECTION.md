@@ -1529,6 +1529,13 @@ the job's hash ([design](https://github.com/DocSpring/cigen/issues/32#issuecomme
 - A user's own images stay as written. Their digests are already hashed into the job's key (PR #163), so a moved tag
   reruns the job; pinning them is the user's choice, which zizmor on their side reports.
 
+## Runner speedups after the skip check
+
+The Docker restart (0.5 s on x64, 2.5–3 s on arm64) runs in the speedups step, before the checkout, so a Docker job
+that then skips pays for it. Once #709 lands, with the skip check in the `skip-start` composite action after the
+checkout, the Docker part moves into its own step after it, under `if: steps.cigen.outputs.run != 'false'`.
+`nodiscard`, `git` and `apt` stay before the checkout, since `git` must precede it.
+
 ## Runner speedups on CircleCI
 
 `runner_speedups:` is GitHub only. A CircleCI `machine` executor is a throwaway VM with passwordless `sudo` too, so the

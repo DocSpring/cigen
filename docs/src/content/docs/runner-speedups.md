@@ -27,7 +27,10 @@ setting that fails never fails the job.
 The Docker restart stops every running container. That would stop a job's `services:` containers, which start before
 any step, so a job with services never gets it. It also needs a step that uses Docker (a `run:` that names `docker`,
 `docker compose` or `docker-compose`, or a `docker/` action): the restart costs about 0.5 s on x64 and 2.5 s on arm64
-([run](https://github.com/cigen-dev/runner-speedups-probe/actions/runs/48871060637)).
+([run](https://github.com/cigen-dev/runner-speedups-probe/actions/runs/48871060637)). A job whose Docker use cigen
+can't see, such as a script that runs `docker`, gets the restart when the job's own `runner_speedups` sets
+`docker: true` or `docker_ram_disk`. When a job asks for Docker's speedups that way and can't have them (it has
+`services:`, a `container:` or a runner that isn't Linux), `cigen generate` warns (`runner_speedups_docker`).
 
 The settings change how fast a job runs, never what it does, so they aren't part of any job's hash. Turning one on or
 off doesn't rerun a job, and a job with the step skips as it would without it.
@@ -61,8 +64,12 @@ workflows:
 ```
 
 `docker_ram_disk` takes a size `tmpfs` accepts: a number with `k`, `m` or `g` after it, or a percentage of memory
-(`50%`). Docker and the job then share the runner's memory, so turn it on only when the images and build layers fit
-with room to spare. GitHub's standard Linux runners have 16 GB.
+(`50%`). Zero is refused, since `tmpfs` reads it as no limit. Docker and the job then share the runner's memory, so
+turn it on only when the images and build layers fit with room to spare. GitHub's standard Linux runners have 16 GB.
+
+Images Docker already has stay in its old data directory. That includes the image of an action that runs from a
+`Dockerfile`, which GitHub builds while it sets up the job, before any step. With the RAM disk that action's step
+can't find its image and fails, so leave `docker_ram_disk` off in a job that uses one.
 
 ## What they save
 

@@ -34,6 +34,18 @@ fn steps(repo: &FixtureRepo) -> Vec<serde_yaml::Value> {
         .clone()
 }
 
+/// `cigen generate`'s warnings: its error output, when it succeeds.
+fn generate(repo: &FixtureRepo) -> String {
+    let output = support::cigen()
+        .args(["generate", "--config", ".cigen"])
+        .current_dir(repo.path())
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
+    assert!(output.status.success(), "{stderr}");
+    stderr
+}
+
 fn hash(repo: &FixtureRepo) -> String {
     let output = support::cigen()
         .current_dir(repo.path())
@@ -148,7 +160,7 @@ fn an_unknown_speedup_or_a_ram_disk_size_a_shell_would_read_is_refused() {
         "        runner_speedups: { swap: false }\n",
     ));
     assert!(unknown.try_generate().is_err());
-    // The size matters only with the restart, in a job that uses Docker.
+    // A size a shell would read, in a job that uses Docker.
     let docker = config(
         "",
         "",
@@ -157,7 +169,45 @@ fn an_unknown_speedup_or_a_ram_disk_size_a_shell_would_read_is_refused() {
     .replace("command: cat src/lib.rs", "command: docker build .");
     let size = repo(&docker);
     let error = size.try_generate().unwrap_err();
-    assert!(error.contains("isn't a tmpfs size"), "{error}");
+    assert!(
+        error.contains("isn't a size the RAM disk can take"),
+        "{error}"
+    );
+    // Checked in every job, at every level, whether or not it uses Docker. Zero is no limit to
+    // `tmpfs`, so it's refused too.
+    for (top, job) in [
+        ("runner_speedups: { docker_ram_disk: 8gb }\n", ""),
+        ("", "        runner_speedups: { docker_ram_disk: '0' }\n"),
+    ] {
+        let error = repo(&config(top, "", job)).try_generate().unwrap_err();
+        assert!(
+            error.contains("isn't a size the RAM disk can take"),
+            "{error}"
+        );
+    }
+}
+
+#[test]
+fn a_job_that_asks_for_docker_and_cant_have_it_is_warned_about() {
+    // A script cigen can't see into: the job's own `docker_ram_disk` restarts Docker.
+    let script = repo(&config(
+        "",
+        "",
+        "        runner_speedups: { docker_ram_disk: 8g }\n",
+    ));
+    let output = generate(&script);
+    assert!(!output.contains("runner_speedups_docker"), "{output}");
+    let docker = steps(&script)[0]["env"]["CIGEN_SPEEDUPS_DOCKER"].clone();
+    assert_eq!(docker.as_str(), Some("8g"));
+    // Services win: the restart would stop them, so the job is warned about.
+    let services = repo(&config(
+        "services:\n  db: { image: 'postgres:17' }\n",
+        "",
+        "        services: [db]\n        runner_speedups: { docker_ram_disk: 8g }\n",
+    ));
+    let output = generate(&services);
+    assert!(output.contains("runner_speedups_docker"), "{output}");
+    assert!(output.contains("services"), "{output}");
 }
 
 #[test]

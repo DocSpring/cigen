@@ -8,6 +8,7 @@ fn on() -> RunnerSpeedups {
         apt: true,
         docker: true,
         docker_ram_disk: String::new(),
+        docker_own: false,
     }
 }
 
@@ -89,6 +90,7 @@ fn no_step_where_the_settings_cannot_apply() {
         apt: false,
         docker: false,
         docker_ram_disk: String::new(),
+        docker_own: false,
     };
     assert!(none(&job(Some(off)), &map("runs-on: ubuntu-latest")));
     assert!(none(
@@ -125,6 +127,27 @@ fn docker_restarts_only_in_a_job_that_uses_it_and_has_no_services() {
     assert_eq!(docker(&linux, &steps("- run: echo dockerfile")), None);
     let services = map("runs-on: ubuntu-latest\nservices:\n  db:\n    image: postgres");
     assert_eq!(docker(&services, &steps("- run: docker build .")), None);
+
+    // A job's own `docker: true` restarts Docker for a script cigen can't see into, but never
+    // over its services.
+    let own = RunnerSpeedups {
+        docker_own: true,
+        ..on()
+    };
+    let forced = |map: &Mapping| {
+        env(
+            &step(
+                &job(Some(own.clone())),
+                map,
+                &steps("- run: ./build-images.sh"),
+            )
+            .unwrap()
+            .unwrap(),
+            "CIGEN_SPEEDUPS_DOCKER",
+        )
+    };
+    assert_eq!(forced(&linux).as_deref(), Some("metacopy"));
+    assert_eq!(forced(&services), None);
 }
 
 #[test]

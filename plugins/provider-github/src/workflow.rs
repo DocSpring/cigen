@@ -52,13 +52,20 @@ pub(crate) fn build_workflow_fragments(
             diagnostics.extend(planning.artifact_warnings(&workflow_name));
         }
         match render_workflow_file(&workflow_name, &jobs, metadata, &context, gate) {
-            Ok(content) => fragments.push(Fragment {
-                path: format!(".github/workflows/{workflow_name}.yml"),
-                content,
-                strategy: MergeStrategy::Replace as i32,
-                order: 0,
-                format: "yaml".to_string(),
-            }),
+            Ok(content) => {
+                if let Ok(serde_yaml::Value::Mapping(file)) = serde_yaml::from_str(&content)
+                    && let Some(serde_yaml::Value::Mapping(rendered)) = file.get("jobs")
+                {
+                    diagnostics.extend(runner_speedups::warnings(&workflow_name, &jobs, rendered));
+                }
+                fragments.push(Fragment {
+                    path: format!(".github/workflows/{workflow_name}.yml"),
+                    content,
+                    strategy: MergeStrategy::Replace as i32,
+                    order: 0,
+                    format: "yaml".to_string(),
+                });
+            }
             Err(error) => diagnostics.push(make_diagnostic(&workflow_name, error)),
         }
     }

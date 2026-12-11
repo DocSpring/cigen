@@ -250,6 +250,11 @@ fn runner_speedups(config: &schema::CigenConfig, job: &schema::Job) -> RunnerSpe
         apt: resolved.apt,
         docker: resolved.docker,
         docker_ram_disk: resolved.docker_ram_disk.unwrap_or_default(),
+        docker_own: matches!(
+            &job.runner_speedups,
+            Some(schema::RunnerSpeedupsSetting::Each(own))
+                if own.docker == Some(true) || own.docker_ram_disk.is_some()
+        ),
     }
 }
 
