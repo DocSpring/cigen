@@ -1377,10 +1377,11 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
     scheduled pipeline, told apart by the one pipeline value `circleci: { scheduled_pipeline_signal: ... }` names:
     `pipeline.trigger.type`, the default, or `pipeline.schedule.name` for Server, read from a quoted heredoc since
     CircleCI pastes a schedule's name in raw; neither checked against real
-    CircleCI yet; `none` reads neither, for GitLab, whose scheduled pipelines still skip), passing the pipeline's
-    parameters on as JSON that `jq` writes, each value read from a quoted heredoc that ends with a line holding
-    `<< pipeline.id >>`, which a value's author can't know (`build_continuation_steps`). A value over about 128 KiB
-    fails the step loudly (it's one argument to `jq`), so the pipeline doesn't continue. Commit flags (`flags:`,
+    CircleCI yet; `none` reads neither, for GitLab, whose scheduled pipelines still skip), passing on only the
+    parameter the setup job sets (`cigen_flags_unhonoured`, with commit flags; `build_continuation_steps`). CircleCI
+    passes the trigger's parameters on to the continued pipeline itself, and its continue API refuses one passed again
+    when the trigger set it to a value other than its default ("Conflicting pipeline parameters."): passing them all
+    failed every pipeline triggered with such a value, seen on real CircleCI. Commit flags (`flags:`,
     `src/schema/flags.rs`, CircleCI only; GitHub refuses them, `src/config/flags.rs`): with any flag defined
     (`CigenSchema.commit_flags`), the setup job runs `cigen flags` (`src/commands/flags.rs`, `src/commit_flags.rs`),
     which reads the checked-out commit's subject (the first line of `git log -1 --format=%B`; no shell, no `<< >>`
@@ -1644,7 +1645,8 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
   GitLab project and its schedules skip like a push, and an unknown signal is a generate error.
   `tests/mockci_circleci_triggers.rs`: mockci's trigger values per event and integration, and its refusal of values
   the pipeline doesn't define.
-- `tests/circleci_continuation_parameters.rs`: pipeline parameters reach the continued pipeline unchanged: strings
+- `tests/circleci_continuation_parameters.rs`: pipeline parameters a pipeline is triggered with reach the continued
+  pipeline unchanged, and the continue request doesn't pass them again (mockci refuses that, as CircleCI does): strings
   holding a double quote, a newline, a backslash or JSON, an empty string, a boolean, an integer and an enum; a value
   holding a line that could end its heredoc arrives intact and runs nothing; a parameter name that can't be quoted
   safely is a generate error.
