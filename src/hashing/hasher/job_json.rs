@@ -5,12 +5,15 @@ use anyhow::Result;
 
 /// The job as its hash reads it: everything but `always_run`, which decides only whether the
 /// job skips, never what it does, so turning it on or off keeps the passes of the jobs that
-/// need it, and `when_skipped`, which runs only when the job doesn't (#545); and `toolchains`
+/// need it; `after_all` and `gates`, whose effect is the `after` list loading resolves (and
+/// that list is hashed); and `when_skipped`, which runs only when the job doesn't (#545); and `toolchains`
 /// sorted, since its order changes nothing the job hashes.
 pub(super) fn hashed_json(job: &crate::schema::Job) -> Result<String> {
     let mut value = serde_json::to_value(job)?;
     if let Some(map) = value.as_object_mut() {
         map.remove("always_run");
+        map.remove("after_all");
+        map.remove("gates");
         map.remove("when_skipped");
         if let Some(serde_json::Value::Array(names)) = map.get_mut("toolchains") {
             names.sort_by(|a, b| a.as_str().cmp(&b.as_str()));

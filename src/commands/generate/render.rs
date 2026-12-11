@@ -3,7 +3,6 @@
 use super::super::project::{
     CONFIG_OUTSIDE, hash_config, locate, project_from_output, regenerate_flags,
 };
-use super::determine_plugin_dir;
 use anyhow::Result;
 use std::path::{Path, PathBuf};
 
@@ -111,6 +110,9 @@ pub(super) fn render(
             format!("warning: {warning}"),
         );
     }
+    for (code, warning) in cigen::config::after_all::warnings(&config) {
+        cigen::report::warn(code, warning.clone(), format!("warning: {warning}"));
+    }
     for warning in &config.unused_templates {
         cigen::report::warn(
             cigen::config::templates::UNUSED_WARNING_CODE,
@@ -127,6 +129,15 @@ pub(super) fn render(
             format!("warning: {note}"),
         );
     }
+    // An upload-artifact commit cigen doesn't list (a newer release): only noted, since updating
+    // cigen fixes it.
+    for note in cigen::inputs::unlisted_releases(&config) {
+        cigen::report::warn(
+            cigen::inputs::UNLISTED_RELEASE_CODE,
+            note.clone(),
+            format!("warning: {note}"),
+        );
+    }
     for warning in config.circleci_runs_on_warnings() {
         cigen::report::warn(
             CIRCLECI_RUNS_ON,
@@ -135,7 +146,7 @@ pub(super) fn render(
         );
     }
 
-    let plugin_dir = determine_plugin_dir();
+    let plugin_dir = cigen::plugin::dir();
     say(format!("Using plugin directory: {}", plugin_dir.display()));
     let mut orchestrator = cigen::orchestrator::WorkflowOrchestrator::new(plugin_dir);
     say("Executing workflow...".to_string());

@@ -179,6 +179,8 @@ pub fn lower(document: &Document) -> Result<CigenConfig, ConfigErrors> {
     // Before the jobs are checked, so their modules are placed with the command's steps in.
     errors.extend(super::inline_commands::inline(&mut config));
     resolve_sibling_needs(&mut config.jobs, &broken);
+    // Before the checks, which then see the jobs it adds as if written in `after`.
+    super::after_all::resolve(&mut config.jobs);
     errors.extend(check_input_groups(&config));
     errors.extend(check_unclaimed(&config));
     errors.extend(super::skip_mode::check(&config));
@@ -215,7 +217,12 @@ pub(super) fn locate(error: ConfigError, document: &Document) -> ConfigError {
     }
     let path: Vec<&str> = error.path.iter().map(String::as_str).collect();
     let file = document.source(&path).to_path_buf();
-    error.in_file(&file)
+    let line = document.line(&path);
+    let error = error.in_file(&file);
+    match line {
+        Some(line) if error.line.is_none() => error.on_line(line),
+        _ => error,
+    }
 }
 
 fn name_of(

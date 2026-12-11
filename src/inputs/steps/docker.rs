@@ -6,8 +6,9 @@
 //! `.dockerignore` isn't read: every file under the context counts, so a change to one the
 //! build ignores still reruns the job. A build cigen can't read makes the job unhashable, so it
 //! always runs: a context or Dockerfile it can't see (a variable, a URL, a path out of the
-//! project), `docker buildx bake` and compose builds (their contexts are in files cigen doesn't
-//! read), the action's `build-contexts`, and options it can't tell apart from the context.
+//! project), `docker buildx bake` (its contexts are in files cigen doesn't read), the action's
+//! `build-contexts`, and options it can't tell apart from the context. A compose build's contexts
+//! are read with its compose file (`compose.rs`).
 
 use super::Walk;
 use crate::inputs::paths::{UNREADABLE, resolve_dir_each, resolve_each};
@@ -15,9 +16,13 @@ use serde_json::{Map, Value};
 use std::collections::BTreeSet;
 use std::path::Path;
 
+mod compose;
+mod globals;
 mod mounts;
 mod parse;
+mod routes;
 mod substitutions;
+pub(super) use compose::ComposeEnv;
 pub(super) use parse::{Build, builds};
 
 impl Walk<'_> {
@@ -41,14 +46,22 @@ impl Walk<'_> {
     /// doesn't run in a step's `working-directory`). With no `context` it builds the commit's
     /// whole tree (its Git context), as `.` does.
     pub(super) fn docker_action(&mut self, step: &Map<String, Value>) {
+        self.docker_uses(step);
         let Some(Value::String(uses)) = step.get("uses") else {
             return;
         };
-        if uses.trim().split('@').next() != Some("docker/build-push-action") {
+        if !crate::action_inputs::is_action(uses, "docker/build-push-action") {
             return;
         }
-        let with = step.get("with").and_then(Value::as_object);
-        let input = |key: &str| with.and_then(|with| with.get(key));
+        let with = match crate::action_inputs::json_inputs(step.get("with")) {
+            Ok(with) => with,
+            Err(why) => {
+                self.unplaced
+                    .insert(format!("`docker/build-push-action`: {why}"));
+                return;
+            }
+        };
+        let input = |key: &str| with.get(key).copied();
         if input("build-contexts").is_some() {
             self.unplaced.insert(
                 "`docker/build-push-action`'s `build-contexts`, which cigen doesn't follow"

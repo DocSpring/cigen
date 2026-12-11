@@ -53,9 +53,10 @@ use commands::commands_used;
 pub use packages::PACKAGE_FILES;
 use packages::package_manager;
 use paths::words;
-pub(crate) use paths::{project_path, refusal_hint};
+pub(crate) use paths::{leaves_outside, project_path, refusal_hint};
 use std::path::Path;
 pub(crate) use steps::github_matrix_values;
+pub use steps::{UNLISTED_RELEASE_CODE, unlisted_releases};
 pub use unplaced::{refusals, unplaced_directories, unplaced_instances};
 
 /// Toolchain version files, hashed into every job that has them in its project root.
@@ -177,7 +178,7 @@ pub fn derive(config: &CigenConfig, job_id: &str, project_root: &Path) -> Result
         .map(|path| crate::pathspec::slash(&path))
         .collect();
     let mut walk = steps::Walk::new(Some(project_root)).with_submodules(submodules.clone());
-    walk.uploads = steps::needed_uploads(config, job_id);
+    walk.uploads = steps::needed_uploads(config, job_id, Some(project_root));
     walk.modules_ran(&modules.runs);
     walk.job(config, job_id, job, &commands)?;
     // Local actions, and what can't be hashed in them (`named`), each from its step: only those

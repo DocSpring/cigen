@@ -23,6 +23,9 @@ fn powershell_and_cmd_scripts_are_read_only_as_one_plain_command() {
         "$ExecutionContext.SessionState.Path.SetLocation('tools')",
         "npm ci\nnpm test",
         "for %%d in (tools) do %%~fd\\..\\check.cmd",
+        // A script block, which bash would leave as text (`plain_braces.rs`).
+        "echo x{name}y",
+        "Invoke-Command -ScriptBlock{x}",
     ] {
         assert!(
             matches!(windows(text).as_slice(), [Unreadable(_)]),

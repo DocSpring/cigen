@@ -28,6 +28,7 @@ impl Parser<'_> {
             outside: std::mem::take(&mut self.outside),
             listed: Vec::new(),
             climbs: Default::default(),
+            values: self.values.clone(),
             links: std::mem::take(&mut self.links),
             made: std::mem::take(&mut self.made),
             unseen_write: None,
@@ -40,8 +41,14 @@ impl Parser<'_> {
             exported: Vec::new(),
             printed: None,
             piped: None,
+            seen_output: None,
+            piped_seen: None,
+            after_bar: false,
+            opaque: self.opaque,
             checklist: None,
             piped_checklist: false,
+            downloaded: None,
+            piped_download: false,
         };
         let _ = alone.list();
         self.written.extend(alone.written);
@@ -51,6 +58,8 @@ impl Parser<'_> {
         self.made = alone.made;
         self.installs_hooks |= alone.installs_hooks;
         self.hooks |= alone.installs_hooks;
+        // A program whose writes cigen doesn't model may have written into the project (#602).
+        self.opaque |= alone.opaque;
         if self.unnamed_write.is_none() {
             // Its tokens hold their places in the step's text.
             self.unnamed_write = alone.unnamed_write;

@@ -23,6 +23,16 @@ pub struct Continued {
     pub parameters: serde_json::Map<String, serde_json::Value>,
 }
 
+/// A setup job's continuation: what the trigger set, and what `continue` or `finish` handed over.
+#[derive(Debug, Default)]
+pub struct ContinuationSlot {
+    /// The pipeline parameters the trigger set to a value other than the setup config's default.
+    /// CircleCI passes them on to the continued pipeline itself, and its continue API refuses
+    /// one passed again ("Conflicting pipeline parameters.").
+    pub set_by_trigger: std::collections::BTreeSet<String>,
+    pub continued: Option<Continued>,
+}
+
 pub struct JobRun<'a> {
     pub sim: &'a Simulator,
     pub event: &'a Event,
@@ -46,7 +56,7 @@ pub struct JobRun<'a> {
     /// job's or the image's `environment:`.
     pub template_env: BTreeMap<String, String>,
     /// Set in a setup workflow: where a continuation is recorded.
-    pub continuation: Option<&'a mut Option<Continued>>,
+    pub continuation: Option<&'a mut ContinuationSlot>,
     /// When the job started, on the host's clock.
     pub started: std::time::SystemTime,
 }

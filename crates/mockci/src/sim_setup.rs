@@ -32,7 +32,7 @@ impl Simulator {
             .into_iter()
             .map(|(k, v)| (k.to_string(), v.to_string()))
             .collect();
-        self.stubs.insert(name.to_string(), outputs);
+        self.stubs.insert(name.to_ascii_lowercase(), outputs);
         self
     }
 
@@ -47,7 +47,7 @@ impl Simulator {
             .into_iter()
             .map(|(k, v)| (k.to_string(), v.to_string()))
             .collect();
-        self.failing_stubs.insert(name.to_string(), env);
+        self.failing_stubs.insert(name.to_ascii_lowercase(), env);
         self
     }
 

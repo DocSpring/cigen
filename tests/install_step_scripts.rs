@@ -57,10 +57,15 @@ fn run_step(script: &str, cwd: &Path, env: &[(&str, String)]) -> Option<Output> 
 /// A release of stub binaries for `target`, laid out like the GitHub releases.
 fn stub_release(version: &str, target: &str, exe: &str) -> TempDir {
     let staging = tempdir().unwrap();
-    let names: Vec<String> = ["cigen", "cigen-provider-github", "cigen-provider-circleci"]
-        .iter()
-        .map(|name| format!("{name}{exe}"))
-        .collect();
+    let names: Vec<String> = [
+        "cigen",
+        "cigen-provider-github",
+        "cigen-provider-circleci",
+        "cigen-starlark",
+    ]
+    .iter()
+    .map(|name| format!("{name}{exe}"))
+    .collect();
     for name in &names {
         fs::write(staging.path().join(name), "#!/bin/sh\necho stub\n").unwrap();
     }

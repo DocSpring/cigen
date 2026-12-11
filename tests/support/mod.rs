@@ -12,6 +12,7 @@ pub mod background;
 pub mod breaking;
 pub mod case_folding;
 pub mod circleci;
+pub mod compose_routes;
 pub mod container_mounts;
 pub mod doc_examples;
 pub mod fixture_repo;
@@ -60,7 +61,7 @@ pub fn repo_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
 }
 
-/// The directory holding the provider binaries, built on first use.
+/// The directory holding the provider binaries and `cigen-starlark`, built on first use.
 pub fn plugin_dir() -> &'static Path {
     static DIR: OnceLock<PathBuf> = OnceLock::new();
     DIR.get_or_init(build_providers)
@@ -164,7 +165,13 @@ pub fn node_dist_url() -> String {
 /// the commands). A command input in a golden fixture (`gh release view`) then gives the same
 /// output in every test and on every machine, as the generated steps' `run_step` gives it.
 pub fn cigen() -> Command {
-    let mut cmd = Command::cargo_bin("cigen").expect("cigen binary not found");
+    Command::from_std(cigen_std())
+}
+
+/// [`cigen`] as a `std::process::Command`, whose program and environment a test can read to run
+/// cigen through another program (a shell that sets a limit first).
+pub fn cigen_std() -> std::process::Command {
+    let mut cmd = std::process::Command::new(assert_cmd::cargo::cargo_bin("cigen"));
     cmd.env("CIGEN_PLUGIN_DIR", plugin_dir())
         .env("CIGEN_RUST_DIST_URL", rust_dist_url())
         .env("CIGEN_NODE_DIST_URL", node_dist_url())
@@ -210,6 +217,7 @@ fn build_providers() -> PathBuf {
         .parent()
         .expect("cigen binary has a parent directory")
         .to_path_buf();
+    build_starlark(&dir);
     for package in PROVIDER_PACKAGES {
         let provider = package.trim_start_matches("cigen-provider-");
         let binary = dir.join(cigen::plugin::provider_binary(provider));
@@ -220,4 +228,30 @@ fn build_providers() -> PathBuf {
         );
     }
     dir
+}
+
+/// Builds `cigen-starlark`, which is outside the workspace, into the directory cigen is in
+/// (`<target>/<profile>`).
+fn build_starlark(dir: &Path) {
+    let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".to_string());
+    let target = dir.parent().expect("the profile directory has a parent");
+    let mut build = std::process::Command::new(cargo);
+    build
+        .args(["build", "--locked", "--manifest-path"])
+        .arg(repo_root().join("crates/cigen-starlark/Cargo.toml"))
+        .arg("--target-dir")
+        .arg(target);
+    if dir.file_name().is_some_and(|name| name == "release") {
+        build.arg("--release");
+    }
+    let status = build
+        .status()
+        .expect("failed to run cargo build for cigen-starlark");
+    assert!(status.success(), "building cigen-starlark failed");
+    let binary = dir.join(cigen::plugin::starlark_binary());
+    assert!(
+        binary.exists(),
+        "expected cigen-starlark at {}",
+        binary.display()
+    );
 }

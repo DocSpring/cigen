@@ -13,7 +13,14 @@ export const sections: { title: string; pages: string[] }[] = [
   },
   {
     title: "Configure",
-    pages: ["configuration", "jobs", "steps-and-commands", "inputs", "modules"],
+    pages: [
+      "configuration",
+      "jobs",
+      "steps-and-commands",
+      "inputs",
+      "modules",
+      "starlark",
+    ],
   },
   {
     title: "Run",

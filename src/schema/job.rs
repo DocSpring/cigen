@@ -30,6 +30,21 @@ pub struct Job {
     #[schemars(with = "OneOrMany")]
     pub after: Vec<String>,
 
+    /// Wait for every other job in the workflow, as if each were in `after`: loading adds them,
+    /// leaving out jobs with `after_all` themselves, jobs with `gates: false`, CircleCI approval
+    /// jobs, and jobs that wait for this one. Jobs the plan skips drop out, as from `after`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub after_all: bool,
+
+    /// `false` leaves the job out of every `after_all` job's wait (a job that only reports on
+    /// the run). It changes nothing else.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gates: Option<bool>,
+
+    /// The jobs `after_all` added to `after` (set by the loader), which `cigen explain` marks
+    #[serde(skip)]
+    pub after_all_added: Vec<String>,
+
     /// Commit flags the job waits for: it runs only when the commit sets one of them, and is
     /// left out of the pipeline otherwise
     #[serde(

@@ -28,6 +28,8 @@ pub struct UnclaimedArgs {
 
 /// Lists the unclaimed files. `Ok(false)` means `--check` found some.
 pub fn unclaimed_command(args: UnclaimedArgs) -> Result<bool> {
+    // One listing of the tree for every path question (#626): it only reads.
+    let _snapshot = cigen::pathspec::Snapshot::begin();
     let root = canonicalize_path(&args.base_dir)?;
     let config_path = match &args.config {
         Some(path) => resolve_path(&root, path),

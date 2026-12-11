@@ -151,6 +151,8 @@ fn a_build_cigen_cannot_read_always_runs() {
         "    run: docker build missing\n",
         "    run: docker buildx bake\n",
         "    uses: docker/build-push-action@v6\n    with:\n      context: img\n      build-contexts: base=docker\n",
+        // GitHub matches the action and its inputs in any case (#668).
+        "    uses: Docker/Build-Push-Action@v6\n    with:\n      Context: img\n      Build-Contexts: base=docker\n",
     ] {
         let repo = fixture(step);
         // Each is refused from the config (`strict_inputs`), a context that isn't in the project

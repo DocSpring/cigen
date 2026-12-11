@@ -16,26 +16,6 @@ pub(in crate::inputs::steps) enum Build {
     Unreadable(String),
 }
 
-/// Options before the subcommand, of `docker` and `podman`, that take no value or one.
-pub(super) const GLOBAL_FLAGS: &[&str] =
-    &["-D", "--debug", "--tls", "--tlsverify", "--remote", "-r"];
-pub(super) const GLOBAL_VALUES: &[&str] = &[
-    "-c",
-    "--context",
-    "--config",
-    "-H",
-    "--host",
-    "-l",
-    "--log-level",
-    "--tlscacert",
-    "--tlscert",
-    "--tlskey",
-    "--connection",
-    "--url",
-    "--root",
-    "--runroot",
-];
-
 /// A build's options that take no value. Every other option takes the next word, unless it's
 /// written `--name=value`.
 const BUILD_FLAGS: &[&str] = &[
@@ -56,7 +36,7 @@ const BUILD_FLAGS: &[&str] = &[
 ];
 
 /// Words that mean a build where a global option cigen doesn't know stands before them.
-const BUILD_WORDS: &[&str] = &["build", "buildx", "bake", "compose"];
+const BUILD_WORDS: &[&str] = &["build", "buildx", "bake"];
 
 /// The Docker builds in `tokens`, in order.
 pub(in crate::inputs::steps) fn builds(tokens: &[String]) -> Vec<Build> {
@@ -86,15 +66,14 @@ pub(super) fn without_redirections(command: &[String]) -> Vec<&str> {
     words
 }
 
-/// The build a command runs, wherever `docker` or `podman` stands in it (after `sudo`, `env`,
+/// The build a command runs, wherever `docker`, `podman` or `nerdctl` stands in it (after `sudo`, `env`,
 /// `timeout 9` and the like).
 fn build_in(words: &[&str]) -> Option<Build> {
     for (index, word) in words.iter().enumerate() {
         let program = word.rsplit('/').next().unwrap_or(word);
         let args = &words[index + 1..];
         let found = match program {
-            "docker-compose" | "podman-compose" => compose(program, args),
-            "docker" | "podman" => subcommand(program, args),
+            "docker" | "podman" | "nerdctl" => subcommand(program, args),
             _ => None,
         };
         if found.is_some() {
@@ -106,31 +85,21 @@ fn build_in(words: &[&str]) -> Option<Build> {
 
 /// After the program: its global options, then the subcommand.
 fn subcommand(program: &str, args: &[&str]) -> Option<Build> {
-    let mut index = 0;
-    while let Some(arg) = args.get(index) {
-        if !arg.starts_with('-') {
-            break;
+    let rest = match super::globals::after_globals(program, args) {
+        Ok(rest) => rest,
+        Err(why) => {
+            return args
+                .iter()
+                .any(|word| BUILD_WORDS.contains(word))
+                .then(|| Build::Unreadable(format!("{why}, which may be a Docker build")));
         }
-        if GLOBAL_FLAGS.contains(arg) || arg.contains('=') {
-            index += 1;
-        } else if GLOBAL_VALUES.contains(arg) {
-            index += 2;
-        } else if args.iter().any(|word| BUILD_WORDS.contains(word)) {
-            return Some(Build::Unreadable(format!(
-                "`{program} {arg}`, an option cigen doesn't know before what may be a Docker build"
-            )));
-        } else {
-            return None;
-        }
-    }
-    let rest = args.get(index..).unwrap_or_default();
+    };
     match rest {
         ["build", tail @ ..] | ["image" | "builder", "build", tail @ ..] => {
             Some(build(program, tail))
         }
         ["buildx", tail @ ..] => buildx(program, tail),
         ["bake", ..] => Some(bake(program)),
-        ["compose", tail @ ..] => compose(&format!("{program} compose"), tail),
         _ => None,
     }
 }
@@ -158,17 +127,6 @@ fn bake(program: &str) -> Build {
     Build::Unreadable(format!(
         "`{program} buildx bake`, whose build contexts are in files cigen doesn't read"
     ))
-}
-
-/// A compose command that builds: its contexts are in the compose file.
-fn compose(program: &str, args: &[&str]) -> Option<Build> {
-    args.iter()
-        .any(|arg| *arg == "build" || *arg == "--build")
-        .then(|| {
-            Build::Unreadable(format!(
-                "`{program}` building images, whose build contexts are in files cigen doesn't read"
-            ))
-        })
 }
 
 /// A build's options and its one context.

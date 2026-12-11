@@ -108,10 +108,8 @@ impl Parser<'_> {
             None => text.to_string(),
         };
         // A temporary directory itself (`tar -C /tmp`) is its root.
-        if matches!(
-            absolute.as_str(),
-            "/tmp" | "$RUNNER_TEMP" | "${RUNNER_TEMP}"
-        ) {
+        let temporary_dirs = self.rules.temporary();
+        if (temporary_dirs.iter()).any(|dir| dir.strip_suffix('/') == Some(absolute.as_str())) {
             absolute.push('/');
         }
         let text = absolute.as_str();
@@ -130,8 +128,7 @@ impl Parser<'_> {
             let in_home = !name.contains('/') && !name.starts_with('.') && !name.is_empty();
             return (plain(rest) && in_home).then(|| format!("~/{name}"));
         }
-        let temporary = ["$RUNNER_TEMP/", "${RUNNER_TEMP}/", "/tmp/"]
-            .iter()
+        let temporary = (temporary_dirs.iter())
             .find_map(|temp| text.strip_prefix(temp).map(|rest| (temp, rest)));
         if let Some((temp, rest)) = temporary {
             return plain(rest)
@@ -172,18 +169,30 @@ impl Parser<'_> {
         // Outside the project only if it climbs out of every directory the step may be in,
         // which the step walk checks.
         if climbs(path) {
-            (self.climbs.borrow_mut()).push((self.moves.len(), path.to_string()));
+            (self.climbs.borrow_mut()).push((
+                self.moves.len(),
+                super::carried::Placed::Climb(path.to_string()),
+            ));
             return false;
         }
-        let temporary = ["/tmp/", "$RUNNER_TEMP/", "${RUNNER_TEMP}/"]
-            .iter()
-            .find_map(|temp| path.strip_prefix(temp));
+        let temporary = (self.rules.temporary().iter()).find_map(|temp| path.strip_prefix(temp));
         match temporary {
             Some(rest) => rest.split('/').any(|part| part.starts_with('.')),
             None if device(path) => false,
             None if path.starts_with("/etc/") => !super::system::harmless(path, content),
-            None if path.starts_with(['/', '~', '$']) => !super::written::data_file(path),
+            // A log or report directly in the home directory (`~/test.log`); one deeper may be a
+            // file a program reads unnamed (`~/.local/lib/…/entry_points.txt`, #602's review).
+            None if path.starts_with(['/', '~', '$']) => !home_data(path),
             None => false,
         }
     }
+}
+
+/// Whether `path` is a log's, a report's or data's directly in the home directory (`~/test.log`,
+/// `$HOME/test.log`).
+fn home_data(path: &str) -> bool {
+    ["~/", "$HOME/", "${HOME}/"]
+        .iter()
+        .find_map(|home| path.strip_prefix(home))
+        .is_some_and(|name| !name.contains('/') && super::written::data_file(name))
 }

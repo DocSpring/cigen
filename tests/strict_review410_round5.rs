@@ -196,6 +196,26 @@ fn a_path_under_a_restored_temporary_directory_makes_the_job_always_run() {
 }
 
 #[test]
+fn a_restored_directory_is_read_whatever_the_case_of_the_action_and_path() {
+    // GitHub matches the action and its inputs in any case (#668).
+    for action in [
+        "actions/cache@v4",
+        "Actions/Cache@v4",
+        "actions/Cache/Restore@v4",
+        "Actions/Download-Artifact@v4",
+    ] {
+        let restore = format!(
+            "          - uses: {action}\n            with:\n              Path: ${{{{ runner.temp }}}}/d\n              Key: k\n"
+        );
+        let steps = [restore, block_step("nohup $RUNNER_TEMP/d/x")];
+        assert!(
+            never_skips(&steps).is_some(),
+            "{action} with `Path` was read"
+        );
+    }
+}
+
+#[test]
 fn a_restored_runner_temp_directory_is_matched_in_each_spelling() {
     for path in [
         "${{ runner.temp }}/d",

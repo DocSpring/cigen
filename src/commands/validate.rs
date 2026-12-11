@@ -160,6 +160,20 @@ pub fn validate_command(args: ValidateArgs) -> Result<bool> {
                         }),
                 )
                 .chain(unmatched_inputs(config, root))
+                .chain(cigen::config::after_all::warnings(config).into_iter().map(
+                    |(code, message)| cigen::report::Warning {
+                        code: code.to_string(),
+                        message,
+                    },
+                ))
+                .chain(
+                    cigen::inputs::unlisted_releases(config)
+                        .into_iter()
+                        .map(|message| cigen::report::Warning {
+                            code: cigen::inputs::UNLISTED_RELEASE_CODE.to_string(),
+                            message,
+                        }),
+                )
                 .chain(
                     cigen::config::command_inputs::env::warnings(config)
                         .into_iter()
@@ -199,12 +213,14 @@ pub fn validate_command(args: ValidateArgs) -> Result<bool> {
     }
     let result = result.map(|(_, config, _)| (config.jobs.len(), config.workflows.len()));
     // `--strict` fails a config that loads but has a warning, other than a step the config set
-    // aside on purpose (`strict_inputs: false`: it's there to be read, not fixed) or a glob that
-    // matches nothing yet, which may be meant for files added later (#519).
+    // aside on purpose (`strict_inputs: false`: it's there to be read, not fixed), a glob that
+    // matches nothing yet, which may be meant for files added later (#519), or an upload-artifact
+    // commit cigen doesn't list yet, which updating cigen fixes.
     let failing = warnings
         .iter()
         .filter(|warning| warning.code != cigen::inputs::trust::report::SET_ASIDE)
         .filter(|warning| warning.code != cigen::config::unmatched_inputs::GLOB_CODE)
+        .filter(|warning| warning.code != cigen::inputs::UNLISTED_RELEASE_CODE)
         .count();
     let strict_failure = args.strict && result.is_ok() && failing > 0;
     match args.format {

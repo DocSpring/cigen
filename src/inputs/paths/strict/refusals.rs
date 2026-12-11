@@ -18,6 +18,13 @@ pub(crate) fn refusal_hint(entry: &str) -> Option<&'static str> {
     refused(entry).map(Why::hint)
 }
 
+/// Whether an entry `strict_moves` gave is a write outside the project, or where cigen can't
+/// tell, whose result can change (#564, #667): what it leaves, not which scripts it runs, is what
+/// cigen can't tell.
+pub(crate) fn leaves_outside(entry: &str) -> bool {
+    refused(entry).is_some_and(|why| super::why::LEAVES_OUTSIDE.contains(&why))
+}
+
 /// Whether an entry `strict_moves` gave is a step refused only for what an earlier step left
 /// behind: a write cigen couldn't name, a file that writes an environment file, or git hooks it
 /// may have installed (#595). Its error names that earlier step, where `trust_inputs` goes.

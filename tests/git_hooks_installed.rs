@@ -129,6 +129,12 @@ fn installs_outside_run_steps_count() {
          with:\n              run_install: true\n{commit}"
     );
     assert!(unhashable("", &pnpm, &[]));
+    // The action and its input in any case, as GitHub matches them (#668).
+    let capitalised = format!(
+        "          - uses: Pnpm/Action-Setup@a7487c7e89a18df4991f7f222e4898a00d66ddda\n            \
+         with:\n              Run_Install: true\n{commit}"
+    );
+    assert!(unhashable("", &capitalised, &[]));
     // An action whose steps commit after an install.
     let commits =
         "runs:\n  using: composite\n  steps:\n    - run: git commit -m x\n      shell: bash\n";

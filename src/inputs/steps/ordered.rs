@@ -23,12 +23,14 @@ impl Walk<'_> {
         job: &Job,
         commands: &BTreeSet<String>,
         starts: &Starts,
+        environments: &[Vec<super::job_env::Group>],
     ) -> Result<()> {
         // Every step that may call a command, for the values its parameters may take.
         let mut calls = vec![serde_json::to_value(&job.steps)?];
         for name in commands {
             calls.push(serde_json::to_value(&config.commands[name].steps)?);
         }
+        self.compose_env(environments, &calls);
         let called = called_in_order(config, job, commands);
         let elsewhere: Vec<&String> = commands
             .iter()
@@ -44,6 +46,8 @@ impl Walk<'_> {
         let job_at = self.policy.job_at.clone();
         for (index, step) in job.steps.iter().enumerate() {
             if job.module_steps.contains(&index) {
+                // A module's step may restore a cache into the project (#602).
+                self.note_opaque();
                 continue;
             }
             let value = serde_json::to_value(step)?;

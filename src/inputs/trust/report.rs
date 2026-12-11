@@ -47,6 +47,10 @@ const ADVICE: &[(&str, &str)] = &[
         "Pass the value in through the step's `env:` and use the variable where it can't name a script.",
     ),
     (
+        "whose text goes into a system file",
+        "Commit the file the text comes from, name it from where the command runs, and write nothing into it earlier in the job, as in `cat ci/hosts | sudo tee -a /etc/hosts`.",
+    ),
+    (
         "a `..` after a symbolic link",
         "Write the path without `..` past the link, to the directory it means.",
     ),
@@ -204,8 +208,8 @@ fn error(config: &CigenConfig, origin: &Origin, found: &Found) -> ConfigError {
     };
     // A step that runs a file cigen never saw isn't set aside: the job would run every time.
     let aside = if why.iter().all(|entry| super::runs_unseen(entry)) {
-        "\n    (`strict_inputs: false` doesn't set aside a step that runs a file cigen never saw: the job runs \
-         every time.)"
+        "\n    (`strict_inputs: false` doesn't set aside a step that runs a file cigen never saw, or that \
+         downloads or edits a file outside the project: the job runs every time.)"
     } else {
         "\n    or set `strict_inputs: false` (for the job or the project) to set it aside with a warning."
     };

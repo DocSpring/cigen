@@ -11,6 +11,7 @@
 //! later command but one that runs nothing is refused. The grammar also keeps every literal
 //! target, and refuses a later command that names one unless it only reads or prints it.
 
+use super::carried::Placed;
 use super::env_files::ENV_FILES;
 use super::expansions;
 use super::lex::{Redirect, Word};
@@ -19,6 +20,7 @@ use super::{Parser, Refusal};
 use crate::inputs::paths::strict::why::Why;
 
 mod harmless;
+mod sort;
 
 pub(super) use harmless::{data_file, harmless, in_config_directory};
 
@@ -48,28 +50,6 @@ pub(super) fn file_name(text: &str) -> &str {
     text.rsplit('/').next().unwrap_or(text)
 }
 
-/// The files `sort`'s output options name: `-o FILE`, `-oFILE`, a cluster ending in `o`, and
-/// `--output` or any abbreviation of it, with `=FILE` or before FILE.
-fn sort_outputs(args: &[Word]) -> Vec<(&Word, &str)> {
-    let mut outputs = Vec::new();
-    for (index, word) in args.iter().enumerate() {
-        let text = word.text.as_str();
-        let next = || args.get(index + 1).map(|word| (word, word.text.as_str()));
-        let joined = if text.starts_with("--o") {
-            text.split_once('=').map(|(_, file)| file)
-        } else if text.starts_with('-') && !text.starts_with("--") {
-            let Some((_, file)) = text.split_once('o') else {
-                continue;
-            };
-            Some(file).filter(|file| !file.is_empty())
-        } else {
-            continue;
-        };
-        outputs.extend(joined.map(|file| (word, file)).or_else(next));
-    }
-    outputs
-}
-
 impl Parser<'_> {
     /// Keeps the files `redirects` write and, for `tee`, its arguments. `printed` is what the
     /// command prints when cigen saw all of it, which goes into its redirections; `tee` writes
@@ -92,7 +72,7 @@ impl Parser<'_> {
             .collect();
         // `sort -o FILE` and `uniq IN OUT` write a file themselves.
         let filter: Vec<(&Word, &str)> = match name {
-            Some("sort") => sort_outputs(args),
+            Some("sort") => sort::sort_outputs(args),
             Some("uniq") => (args.iter())
                 .filter(|word| word.text == "-" || !word.text.starts_with('-'))
                 .skip(1)
@@ -118,18 +98,41 @@ impl Parser<'_> {
             .into_iter()
             .map(|(word, text, content)| (word, self.named(word, text), content))
             .collect();
+        // Text cigen didn't see all of, into a system file any text may go into
+        // (`echo "$ip db" | sudo tee -a /etc/hosts`): what it leaves differs between runs (#564).
+        let unseen = |(_, path, content): &&(&Word, Option<String>, Option<&str>)| {
+            content.is_none() && path.as_deref().is_some_and(super::system::any_content)
+        };
+        let seen = name
+            .and_then(|name| self.reads_project_text(name, args, redirects))
+            .or_else(|| {
+                (name == Some("tee"))
+                    .then(|| self.tee_reads_seen(redirects))
+                    .flatten()
+            });
+        if targets.iter().any(|target| unseen(&target)) {
+            let Some(files) = seen else {
+                return Err((Why::UnseenContent, at));
+            };
+            // Seen only if each is a file the job's hash reads, from where this command runs.
+            let here = self.moves.len();
+            (self.climbs.get_mut())
+                .extend(files.into_iter().map(|file| (here, Placed::Text(file))));
+        }
         // A write outside the project that a program may run or read later, in this step or
         // another: refused where it stands, even as the step's last command.
         // What it writes there is carried all the same: a later step that runs it runs what
         // cigen never saw (`apt-get -c /etc/apt/apt.conf.d/x`).
+        let climbs = self.climbs.get_mut().len();
         if (targets.iter())
             .any(|(word, path, content)| self.outside_write(word, path.as_deref(), *content))
         {
             for (word, path, _) in &targets {
                 self.note_outside(word, path.as_deref());
             }
-            return Err((Why::SystemSettings, at));
+            return Err((self.outside_why(name, args, &targets), at));
         }
+        self.fetched_climbs(name, args, climbs);
         // A write into a directory that configures a program (`> .git/hooks/pre-commit`) changes
         // what a later command runs, as a copy there does (#499).
         if (targets.iter()).any(|(word, ..)| in_config_directory(&self.rules.rooted(&word.text))) {
@@ -159,13 +162,24 @@ impl Parser<'_> {
                 _ => Some(WRITE),
             });
         }
-        let written = targets
-            .into_iter()
+        let paths: Vec<String> = (targets.into_iter())
             .filter_map(|(_, path, _)| path)
             .filter(|path| !path.is_empty() && !super::targets::device(path))
-            .map(|path| file_name(&path).to_string())
+            .collect();
+        let written = (paths.iter())
+            .map(|path| file_name(path).to_string())
             .filter(|name| !name.is_empty() && !matches!(name.as_str(), "." | ".."));
         self.written.extend(written);
+        // The folders it fills, which a later word may name (#621): under a temporary root, and
+        // in the project (`cat x > dl/x.sh`, `dd of=dl/x.sh`, #635's reviews).
+        let texts: Vec<&str> = args.iter().map(|word| word.text.as_str()).collect();
+        // A pipe hands it what cigen didn't see (`gh api x | jq . > dl/x.sh`), or its own words
+        // do (#635's fifth review).
+        let unseen = (self.after_bar && self.piped.is_none() && self.piped_seen.is_none())
+            || name.is_some_and(|name| super::carried::unseen::unseen_source(name, &texts));
+        self.written.extend(
+            (paths.iter()).flat_map(|path| super::carried::folders::written_folders(path, unseen)),
+        );
         Ok(())
     }
 
@@ -241,6 +255,7 @@ impl Parser<'_> {
                     && (self.written.iter().any(|name| part.contains(name.as_str()))
                         || self.names_carried(part))
             })
+            || super::carried::folders::names_folder(&self.written_folders(), text)
     }
 
     /// Whether `name` is a build tool that runs after the step wrote a file, a log included: a

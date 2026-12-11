@@ -1,3 +1,4 @@
+pub mod action_inputs;
 pub mod actions;
 pub mod analyze;
 pub mod checkout_guard;

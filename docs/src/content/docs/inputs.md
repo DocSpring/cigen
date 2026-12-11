@@ -347,21 +347,22 @@ On top of the job's `inputs`, a job's hash covers:
 - **Docker builds.** A build reads every file in its context and its Dockerfile, so both are in
   the hash. cigen reads `docker build`, `docker buildx build`, `docker image build` and `docker builder build` (or
   `podman`) wherever `docker` stands in a script's command (`sudo docker build`, `timeout 600 docker build`), and the
-  `docker/build-push-action` action. A script's context and `-f` file are looked up from each directory the step may be
-  in, as other paths are, the step's start included: `cd img && docker build .` hashes the whole project, while
+  `docker/build-push-action` action. GitHub reads an action's owner, repository and inputs in any case, and so does
+  cigen (unreleased, on main): `Docker/Build-Push-Action` with `Build-Contexts:` is read too. A script's context and
+  `-f` file are looked up from each directory the step may be in, as other paths are, the step's start included: `cd img && docker build .` hashes the whole project, while
   `docker build img` hashes only `img`. The action's are looked up from
   the workspace: no `context` (the commit's tree) or `.` is the whole project, and `{{defaultContext}}:img` is `img`.
   cigen doesn't read `.dockerignore`: every file under the context counts, so editing one the build ignores still
   reruns the job, and a given Dockerfile's own ignore file (`docker/App.Dockerfile.dockerignore`, which BuildKit reads
-  in its place) is hashed too. cigen refuses the step when it can't read the build: a context or Dockerfile that is a
-  variable, an expression, a glob, a URL or Git remote (`github.com/…`, `git@…`, a `#ref`), out of the project, or a
-  context that isn't in the project from any directory the step may be in (one an earlier step makes),
-  `docker buildx bake` and compose builds (their contexts are in a file cigen doesn't read), `--build-context` and the
-  action's `build-contexts`, a build with no context or more than one, and short options run together (`-qt`). A base
-  image is hashed by the name its `FROM` gives: pin a digest. Remote content a Dockerfile fetches (`ADD` with a URL or a
-  Git address) isn't hashed either. A build cigen doesn't see isn't followed: one in a local action (beyond the action's
-  directory), in a script a step runs (beyond the script itself), inside `sh -c '…'` or `bash -c "…"`, and
-  `buildah bud`.
+  in its place) is hashed too. cigen refuses the step when it can't read the build: a context or Dockerfile that is a variable, an
+  expression, a glob, a URL or Git remote (`github.com/…`, `git@…`, a `#ref`), out of the project, or a context that
+  isn't in the project from any directory the step may be in (one an earlier step makes), `docker buildx bake` (its
+  contexts are in a file cigen doesn't read), `--build-context` and the action's
+  `build-contexts`, a build with no context or more than one, and short options run together (`-qt`). A base image is
+  hashed by the name its `FROM` gives: pin a digest. Remote content a Dockerfile fetches (`ADD` with a URL or a Git address)
+  isn't hashed either. A build cigen doesn't see isn't followed: one in a local action (beyond the action's directory),
+  in a script a step runs (beyond the script itself), and `buildah bud`. A compose build's contexts and Dockerfiles
+  are read with its compose file, below.
 - **Containers given part of the project** (unreleased, on main). A container started with a bind mount of a project
   folder runs whatever it finds there (`docker run -v "$GITHUB_WORKSPACE:/w" img /w/ci/test.sh`), so every file under
   the mounted folder or file is in the hash, as a build context's are. cigen reads `docker run` and `docker create`
@@ -379,10 +380,34 @@ On top of the job's `inputs`, a job's hash covers:
   and any other home or absolute folder), and for
   spellings the strict reader refuses before the mount is read: `$PWD`, `$(pwd)`, `--mount` and `-w`.
 
-  Other routes into a container aren't read yet, so a job can skip when a file they hand the container changes:
-  `docker compose` (its compose file names the mounts), a job's `container:` `volumes` and `options: -v`, a service's
-  `volumes`, a `docker://` action's `args` naming `/github/workspace`, `docker cp`, `nerdctl`, and a `docker run`
-  inside `sh -c`. Declare the files they use in `inputs`.
+  The other routes into a container are read the same way.
+  - A compose command that gives its services the project's files: `docker compose run`, `up`, `create`, `watch` or
+    `build` (`up --build` too), from `docker-compose`, `podman compose`, `podman-compose` or `nerdctl compose`, inside
+    `sh -c` or a command substitution too. Its compose file and override file become inputs, with every bind-mount
+    source, build context, Dockerfile, `env_file`, `configs` or `secrets` file and local bind volume
+    (`driver_opts: { type: none, o: bind, device: ./ci }`, or `rbind`) they name, merge keys (`<<`) applied, from the compose file's folder;
+    `run`'s own `-v`, `--volume` and `--mount`; and the env files that fill its variables (`.env` where it runs and in
+    the compose file's folder, and each `--env-file`). cigen looks for the compose file from each folder the step may
+    be in, as compose does, so `cd app && docker compose up` reads `app/compose.yaml`. `COMPOSE_FILE`, `COMPOSE_ENV_FILES` and
+    `COMPOSE_PATH_SEPARATOR` are read from the step's or the job's `env:` (CircleCI's `circleci: { environment }`,
+    the first docker image's and the executor's too) when the value is written out. Variables set in a CircleCI
+    context or project, or on a self-hosted runner, aren't seen: set them in the config.
+  - A job's GitHub `container:` and `services:`, and the top-level services it names (`volumes`, and `-v`, `--volume`
+    or `--mount` in `options`).
+  - A `docker://` action's `args` and `entrypoint` naming `/github/workspace`.
+  - `docker cp` of a project path into a container, or of the file its standard input is redirected from
+    (`docker cp - box:/w < ci/files.tar`).
+  - `nerdctl run`, `create`, `cp` and `compose`, as `docker`'s are. Each tool's global options before its command are
+    read (`docker --context ci cp`, `nerdctl --namespace k8s.io run`); one cigen doesn't know makes cigen refuse
+    the step.
+  - The command a shell is given with `-c` (`sh`, `bash`, `dash`, `zsh`, `ksh`, `ash`), past the shell's own options
+    (`bash -euxo pipefail -c '…'`, `sh -c -- '…'`).
+
+  cigen refuses the step for a compose file it can't find or place (`-f` from a variable, `--project-directory`, one of
+  those variables set anywhere but a literal in `env:`, such as an earlier step's `$GITHUB_ENV` write or an env file),
+  `include`, `extends`, a remote build context, a variable in a path or in a volume's driver or options, an executor
+  cigen can't find (an orb's) for those variables, and `docker cp -` with input from anything but a
+  file.
 
 - **Actions from the repository.** A local action, `uses: ./path` (from the workspace) or `uses: $/path` (the workflow's
   own repository at the running commit), both resolved from the repository's root, brings every file in its directory,
@@ -523,8 +548,15 @@ A step cigen refuses (each case below that says so) is an error in `cigen genera
 are covered by the job's inputs, or set `strict_inputs: false` to set it aside with a warning: see
 [trusting a step](#trusting-a-step). A refused step with neither never lets the job skip.
 
+- A script given no arguments that reaches a downloaded file from its working directory (`tools/check.sh` running
+  `dl/*.sh` after `curl -o dl/x.sh …`) leaves the job skipping: only a word naming the folder or the root counts.
+- In a local composite action, any expression mentioning the temporary directory or the workspace counts as naming a
+  folder written there, even one that only prints it (`echo ${{ runner.temp }}`), so cigen refuses such a step more
+  often than it needs to.
 - Files that a named script reads aren't followed, apart from the Ruby and shell loads above, and neither are the
   scripts it runs.
+- Build output to a path built from a value cigen can't see (`go build -o "$OUT/x"`, `cargo build --target-dir "$X"`)
+  leaves the job skipping, though it may land somewhere else on each run (#616).
 - A program written in a step's arguments is read only to tell what it may do: the files it opens
   aren't inputs unless you declare them. A `sed` script of filter commands, an `awk` program with no `system`, pipe or
   `@`, and a `python -c`, `ruby -e` or `node -p`/`-e` that only prints literals and names, with no option after the
@@ -538,9 +570,10 @@ are covered by the job's inputs, or set `strict_inputs: false` to set it aside w
 - A checksum check reads the files its checklist names, which cigen doesn't hash, so one from a file
   (`sha256sum -c vendor/SHA256SUMS`, `-c < vendor/SHA256SUMS`, `{ sha256sum -c; } < vendor/SHA256SUMS`), through a
   wrapper, `!` or not, in any spelling (`--ch`, `cksum -a sha256 -c`), makes cigen refuse the step (unreleased, on
-  main). Write the sums into the step for files it downloads and pipe them in, or add `trust_inputs` to the step.
-  Other checkers (`rhash -c`, `sha3sum -c`, `gpg --verify` of a detached signature) still leave the job skipping
-  (#637).
+  main). Write the sums into the step for files it downloads and pipe them in, or add `trust_inputs` to the step. `rhash -c`,
+  `sha3sum -c` and a gpg check that names only the signature (`gpg --verify file.asc`, `gpg --verify-files`,
+  `gpgv file.asc`, a bare `gpg file.asc`) still leave the job skipping (#637). Naming the data file as well
+  (`gpg --verify file.asc file`, `gpgv file.asc file`) moves the hash.
 - A committed symbolic link named like a log (`ci.log` pointing at `Makefile`) lets a step write through it to a file
   a program reads, and cigen takes the write for a log.
 - A step that may change directory in a way cigen can't follow exactly is refused, since a script there could be any
@@ -730,21 +763,58 @@ are covered by the job's inputs, or set `strict_inputs: false` to set it aside w
   directories, `cat f | sudo tee`, content off the allow-list, any other file in `/etc`, `/usr/local/bin` or another
   directory, a dotfile or folder in the home directory, a target built from a variable or a relative path that climbs
   out of the checkout) makes cigen refuse the step, even
-  as a step's last command, since a later step may run what it wrote. Such a path is read with
+  as a step's last command, since a later step may run what it wrote. A download to, or an in-place edit of, a file
+  outside the project counts the same way (`curl -o ~/.npmrc URL`, `wget -P /usr/local/bin URL`,
+  `gh release download -D ~/.local/bin`, `git clone URL /opt/x`, `sed -i … /etc/…`, `xxd -r`), since what's
+  downloaded can change and the runner's copy of an edited file isn't hashed. That covers aria2c, HTTPie, axel and
+  copies from cloud storage too (`aria2c -d /usr/local/bin URL`, `http --download -o ~/.npmrc URL`,
+  `aws s3 cp s3://b/x ~/.npmrc`, `gsutil cp`, `gcloud storage cp`, `rclone copy`, `azcopy copy`,
+  `az storage blob download -f`) (unreleased, on main), with a `file://` destination read as the local path it names
+  and one that climbs out of the project (`$GITHUB_WORKSPACE/../x`) counted as `cp`'s is. Any other program given a URL and an output option (`-o`, `-O`,
+  `-qO`, `-d`, `--output`, `--out-file`, `--save-to`, `--dir`, `--dest` and the like) or any later word that isn't an
+  option (`helm pull URL -d charts`, `npx degit https://github.com/o/r ci`) makes the job always run wherever it
+  writes, since cigen can't tell where that is, and so does a subcommand of `aws`, `az`, `gcloud`, `gh`, `pip`, `go` or
+  `cargo` cigen doesn't model (`az storage copy -s URL -d ci/x`) (unreleased, on main). That also makes some commands
+  that write nothing always run, since a later word may be a destination: `kubectl --server=URL get pods`,
+  `lychee URL docs`, `npx wait-on URL tools`. So does a file `touch`, `mkdir`, `rm`,
+  `chmod` or `chown` changes at a path built from a value cigen can't see (`touch "$OUT"`, `rm -rf "$(cat list)"`), a
+  glob outside the project (`rm -rf ~/.cache/*`), or an assignment before a program that may name where it writes,
+  built from such a value (`DESTDIR=$X make install`, `PIP_TARGET=$X pip install x`, `MODEL_DIR="$(…)" bin/rake`): a
+  name holding `DIR`, `PATH`, `ROOT`, `PREFIX`, `TARGET`, `DEST`, `HOME`, `BIN` or the like, or a value holding a
+  `/`. Each may change something different on each run. cigen sees `$HOME`, `$RUNNER_TEMP`, `$RUNNER_TOOL_CACHE`,
+  `$TMPDIR`, `$CARGO_HOME`, `$PWD` and `$(mktemp -d)`, and a variable the step's leading assignments set to such a
+  value, before any other command (`T=$RUNNER_TEMP/x; rm -rf "$T"`), when nothing else in the step sets it. Text
+  cigen can't see written into `/etc/hosts` or `/etc/apt/preferences.d/` counts too
+  (`echo "$ip db.local" | sudo tee -a /etc/hosts`); literal text there leaves the job skipping, and so does the text
+  of committed files `cat` names literally (`cat ci/hosts | sudo tee -a /etc/hosts`), unless `cat` also reads its
+  input (`-`, `/dev/stdin`, a pipe or a redirection into it), `tee` reads a redirection, a file is one git ignores or
+  doesn't have, or the job may have written one of the files earlier, in that step or another: a download
+  (`curl -o ci/hosts URL`, `gh run download -D ci`), an action or a module's step (an artifact or a cache restored),
+  or any command whose writes cigen doesn't model (`aws s3 sync s3://b/ ci/`, `make`). `cat`'s own `2>/dev/null` or
+  `2>&1` changes nothing. Any other writer into those files counts the same way: a download (`curl -o /etc/hosts URL`,
+  `wget -O`, `gh release download -O`, `aws s3 cp`), a remote copy (`scp`, `rsync h:…`), a link, a move, an in-place
+  edit, or a copy from outside the project (`cp /tmp/h /etc/hosts`) makes cigen refuse the step, while a `cp` or `install`
+  of committed project files under the same terms as `cat` (`cp ci/hosts /etc/hosts`) leaves it skipping
+  (unreleased, on main).
+  A literal `touch`, `chmod`, `mkdir`, `rm` or `git config` outside the project does the same on every run, so it
+  leaves the job skipping, and so do reads of system files, install prefixes (`./configure --prefix=/usr/local`) and
+  build output (`cargo build --target-dir /mnt/target`). In a container job `/__w/_temp`, the runner's temporary
+  directory there, is a temporary directory too (unreleased, on main). Such a path is read with
   `.`, `..` and repeated `/` resolved. A relative target with `..` is read from where the command runs (the step's
   `working-directory` and any `cd` before it), so `cp app ../build/app` from `server/` writes in the project
   (unreleased, on main); one in a function is refused, since a function may be called from anywhere. A symbolic link's
   text is read from the directory the link is in, as the system reads it: `ln -s ../build/models data/models` links to
   `build/models`, and `ln -sr` reads its text from where it runs. A link the job makes is a link for the rest of the
   job: a path through it (`ln -s ../.. a/up && echo x >> a/up/../../.bashrc`, in that step or a later one) makes
-  cigen refuse the step, since the system follows the link where cigen can't. So does a path through a copy, move or
-  hard link of a link (`cp -P`, `cp -a`, `mv`, `rsync -a`, `ln`), the checkout's or the job's, or through a copy of a
-  folder that holds one (unreleased, on main). Links are matched in any case, as a macOS or Windows disk reads them. The
-  exceptions are anything but a dotfile in or under `/tmp` or `$RUNNER_TEMP` (`/tmp/junit.xml`,
-  `cp coverage.xml /tmp/artifacts/`, `tar -C /tmp -x`) and a log or report (the extensions above) directly in the home
-  directory (`~/test.log`). On CircleCI, a `persist_to_workspace` root in the home directory
-  (`mkdir -p ~/ws && echo x > ~/ws/target`) makes cigen refuse the step; a root under `/tmp` (`root: /tmp/ws`) is read.
-  A later step of the job that names such a file, or a copy's or extraction's
+  cigen refuse the step, since the system follows the link where cigen can't. So does a path through a copy, move or hard link
+  of a link (`cp -P`, `cp -a`, `mv`, `rsync -a`, `ln`), the checkout's or the job's, or through a copy of a folder that
+  holds one (unreleased, on main). A source under a link or a submodule, or one holding a submodule, counts as holding
+  links. Links are matched in any case, as a macOS or Windows disk reads them.
+  The exceptions are anything but a dotfile in or under `/tmp` or `$RUNNER_TEMP` (`/tmp/junit.xml`,
+  `cp coverage.xml /tmp/artifacts/`, `tar -C /tmp -x`) and a log or
+  report (the extensions above) directly in the home directory (`~/test.log`). On CircleCI, a `persist_to_workspace`
+  root in the home directory (`mkdir -p ~/ws && echo x > ~/ws/target`) makes cigen refuse the step; a root under `/tmp`
+  (`root: /tmp/ws`) lets it skip. A later step of the job that names such a file, or a copy's or extraction's
   source or directory (written
   alone or in an option, `--target-directory=/tmp/d`), other than to read or print it (`sh /tmp/x.log`,
   `apt-get -c /tmp/x.log`, `echo APT_CONFIG=/tmp/x.log >> "$GITHUB_ENV"`), makes cigen refuse the step. That includes a
@@ -758,7 +828,34 @@ are covered by the job's inputs, or set `strict_inputs: false` to set it aside w
   `python3 $RUNNER_TEMP/x.py`) makes cigen refuse the step in any step. After an `actions/cache` or
   `actions/download-artifact` step restores into a temporary directory (`path: /tmp/d`), so does any later word naming
   a path under it, however it runs (`nohup /tmp/d/x`); a restore elsewhere (`~/.cache/d`) isn't checked. Run scripts
-  from the project.
+  from the project. A later word naming a folder under a temporary directory that a download or copy filled, or a path
+  under it, makes the job always run too: after `curl -o "$RUNNER_TEMP/dl/x.sh" …`, a script may run what's in the
+  folder `tools/check.sh "$RUNNER_TEMP/dl"` names (unreleased, on main). So does the temporary directory itself
+  (`"$RUNNER_TEMP"`, `/tmp/`), since a script may walk into the folder from it, a spelling with `//` or `.` parts
+  (`//tmp/dl`, `"$RUNNER_TEMP/./dl"`), a short option or an `@` file holding the path (`-I/tmp/dl`,
+  `@/tmp/dl/args`), and a local composite action's `run:` step naming it, `${{ runner.temp }}` included. Case is
+  ignored and `/private/tmp` is `/tmp`, as on a macOS runner (`/tmp/DL`), and a `..` there counts wherever it leads
+  (`/tmp/x/../dl`). Its other folders (`"$RUNNER_TEMP/other"`) don't count. A write into the project counts the
+  same way, whatever makes it (a download, a copy, `scp`, `rsync`, `install`, `mv`, `dd of=`, a redirection): after
+  `cp src/a.sh dl/a.sh`, a later word ending in that folder (`dl`, `./dl/`, `"$GITHUB_WORKSPACE/dl"`,
+  `${{ github.workspace }}/dl`) or a short option holding it (`perl -Idl`, `-Ddl`) makes the job always run, while a
+  path under the folder (`dl/y.sh`, a file the project holds) doesn't. A copy counts the folder it copies into, not its
+  sources' folders. When cigen can't see what the write put there (a download, a copy from another host or from
+  outside the project, `cat /tmp/x.sh > dl/x.sh`, the output of a program that reads the network, a container or another
+  git ref, such as `gh api … > dl/x.sh`, `git show origin/main:x.sh > dl/x.sh` or `docker run …` (git reading the commit
+  being tested, such as `git rev-parse HEAD > sha.txt` or `git show HEAD:x > f`, doesn't count; any other revision,
+  such as `HEAD~1`, `main` or a tag, does, and so does a word before `--` git might read as one, such as
+  `git diff src/a.rs`), of a command whose
+  words hold a variable or an expression, such as `echo "$SCRIPT" > dl/x.sh`, or of a pipe from any of them), the
+  folders above it and the project's root count too: after
+  `curl -o tools/dl/x.sh …`, `tools` and `.` (however it's spelled: `./.`, `.//`, `"$GITHUB_WORKSPACE"`) do. A copy
+  of a project file, or a command's output written to a file, holds what the hash already covers, so `npx eslint .`
+  after `cp .env.example .env` or `cargo test > test.log` still skips. The runner's
+  own paths name the roots too (`/home/runner/work/_temp`, `/Users/runner/work/_temp`,
+  `/home/runner/work/<repo>/<repo>`). In a local composite action, any expression that mentions the temporary
+  directory or the workspace (`${{ format('{0}/dl', runner.temp) }}`, `${{ runner['temp'] }}`) counts as naming
+  either, and so does a `with:` value that names a written folder or file, since its `run:` may use it through
+  `inputs` (unreleased, on main).
   In apt's files that's a few settings such as `Acquire::Retries` (never `DPkg::Post-Invoke` or
   `Dir::Bin::*`), and `deb` lines and mirrors with an `http` or `https` URL whose host is a domain name (no `[…]`
   options, `file:`, `localhost` or address). In daemon.json it's `registry-mirrors`, `log-driver`, `log-opts`, `dns` and
@@ -866,9 +963,8 @@ are covered by the job's inputs, or set `strict_inputs: false` to set it aside w
   `find .. -delete` or `find -L . -delete` makes cigen refuse the step. A pattern after `-name`, `-iname`, `-path`
   or `-ipath` may be a quoted glob (`-name '*.pyc'`); an unquoted one is the shell's to expand, so it's refused.
   `xargs` must be `xargs -0 [-r] rm` straight after one plain `find … -print0`: not a `{ }` group or a redirection, and
-  a step that defines a function named `find` anywhere is refused. Any other `find -exec` or `xargs rm` still makes
-  cigen refuse the step. A lone `{}` is a plain word, as bash reads it; inside a word (`a{}b`) it's still a brace
-  expansion.
+  a step that defines a function named `find` anywhere is refused. Any other `find -exec` or `xargs rm` still makes cigen refuse the step. A `{}` is text, as bash
+  reads it, alone or inside a word (`xargs -I{}`), and so is any group without a comma or `..` (`{name}`).
 
   The hash is taken before any of the job's steps run, so a delete can't hide a change from it. A delete can still
   widen what a later tool reads: removing `.eslintignore`, `.dockerignore` or a `tsconfig.json` with `exclude` makes
@@ -916,7 +1012,9 @@ are covered by the job's inputs, or set `strict_inputs: false` to set it aside w
   that writes files cigen can't list: a download named by its URL (`wget URL`, `curl -O`), `git clone`, `checkout` or
   `pull`, an extraction, a directory copy, or a name it can't see (`curl -o "$OUT"`), a download, checkout or install
   whose files its source names (`gh release download`, `gh run download`, `gh repo clone`, `gh repo fork --clone`,
-  `gh pr checkout`, `pip download`, `pip install -t`, `aria2c`, `http --download`, `curl -K`, `svn checkout`,
+  `gh pr checkout`, `pip download`, `pip install -t`, `aria2c`, `http --download`, `axel`, a copy from cloud storage
+  into the project (`aws s3 cp`/`sync`, `gsutil cp`, `gcloud storage cp`, `rclone copy`, `azcopy copy`,
+  `az storage blob download`; an upload writes nothing here), `curl -K`, `svn checkout`,
   `svn switch`, `hg clone`, `hg pull`, `cargo vendor`, `cargo install --root`, `go get`, `go mod vendor`,
   `go work vendor`, `apt-get download`, `cmake --install --prefix`, `make install DESTDIR=`; a subcommand counts after
   global options too, `svn --username u checkout`, and a short option in a cluster, `pip install -qt`), or an artifact
@@ -935,11 +1033,20 @@ are covered by the job's inputs, or set `strict_inputs: false` to set it aside w
   (`env`, `inputs`, a matrix from an expression) isn't known. Matrix keys match without case (a matrix or an `include`
   or `exclude` entry spelling one key two ways isn't known), and values compare as GitHub's `==` does (strings without
   case, numbers and booleans as numbers). A job this one doesn't need that uploads a name the download may take (in any
-  letter case, any version, with or without `overwrite`, or a name cigen can't expand) makes it unknown too: a needed
-  job may upload nothing (skipped, or its upload skipped by an `if:`), and that job's artifact is then the one
-  downloaded. An upload counts by `actions/upload-artifact` (owner and repository in any case, and its sub-actions such
-  as `merge`) and `actions/upload-pages-artifact`, and by any local action or sub-action whose default name cigen
-  doesn't know, which may upload any name whatever its inputs. Another job's name using a key some combination lacks may
+  letter case, or a name cigen can't expand) makes it unknown too: a needed job may upload nothing (skipped, or its
+  upload skipped by an `if:`), and that job's artifact is then the one downloaded. An upload counts by
+  `actions/upload-artifact` (owner and repository in any case, and its sub-actions such as `merge`) and
+  `actions/upload-pages-artifact`, by the upload steps of a local composite action (read from the project when the job
+  is hashed, `./src/x` under a checkout's `path: src` as the project's `x`), and by any other local action or a
+  sub-action whose default name cigen doesn't know, which may upload any name whatever its inputs. Except
+  (unreleased, on main): from `actions/upload-artifact` v4 on, an artifact is immutable and its name unique in the run,
+  so another job's upload that can't replace one (`@v4` or later, by tag or by a release's commit SHA, with no
+  `overwrite: true`) doesn't count when the needed job's own upload of the name is certain: v4 or later, with no `if:`
+  or `continue-on-error`, and `if-no-files-found: error`. Either that upload made the artifact, or it failed and so did
+  its job. A downloading job whose own `if` calls `always()`, `failure()` or `cancelled()` may run after that failure,
+  so it counts every upload. cigen lists the release commits up to v7.0.2 (11 Dec 2026). A commit of a later release
+  reads as an older release until cigen lists it, and `validate` and `generate` say so
+  (`upload_artifact_unlisted_release`); updating cigen, or pinning a tag, fixes it. Another job's name using a key some combination lacks may
   be any name too. Another job's name that uses a matrix with `include`, `exclude` or a value that isn't a string (a
   number, a boolean) may be any name, since GitHub compares and spells those by its own rules (a float `1.0` names
   `-1`). A remote action that uploads by itself, or `actions/github-script` calling `@actions/artifact`, isn't seen.
@@ -1107,6 +1214,10 @@ the step `trust_inputs` (below) if its effects are covered by the job's inputs, 
 aside with a warning, or, for a step whose result can change with nothing in the project changing, set
 `always_run: true` on the job.
 
+A few `trust_inputs` per project are expected and normal. cigen doesn't have to work out everything a step does: a
+step it can't read, refused with a pointer to the job's `inputs` and `trust_inputs`, is a fine outcome. When several
+steps are refused, `cigen validate` ends with how many, in how many jobs, and these two ways out.
+
 ### `trust_inputs` on a step
 
 `trust_inputs: "<reason>"` beside a step's `run:` or `uses:` trusts that step. It works like an `unsafe` block in
@@ -1181,9 +1292,10 @@ What holds for a trusted step:
 ### `trust_inputs` on a job
 
 A refusal can come from one of the job's own keys rather than a step: a variable an `env:` sets for the whole job (the
-job's `env:`, or the `env:` of the job's, the workflow's or the top-level `github:` block), or a
-`defaults.run.working-directory` or `defaults.run.shell` cigen can't read. Trust such a key with a `trust_inputs:`
-mapping on the job, from the key to a reason:
+job's `env:`, the `env:` of the job's, the workflow's or the top-level `github:` block, or on CircleCI the job's
+`circleci: { environment }`, its first docker image's and its executor's), or a `defaults.run.working-directory` or
+`defaults.run.shell` cigen can't read. Trust such a key with a `trust_inputs:` mapping on the job, from the key to a
+reason:
 
 ```yaml
 # cigen.yml
@@ -1222,6 +1334,8 @@ or the same one wrote (`curl -o tools/dl.sh …`, then `sh tools/dl.sh`, or `apt
 path through a symbolic link the job made (`sh lnk/run.sh`), a script in a temporary directory (`sh /tmp/a.sh`), what
 a pipe hands a shell (`curl … | sh`), and a local action whose steps run a file an earlier step wrote. Commit the
 script and run it from the project, or trust the step if what it runs is covered by the job's inputs.
+So does a download to, or an in-place edit of, a file outside the project (`curl -o ~/.npmrc URL`,
+`sed -i … /etc/…`): what it leaves can differ between runs with the same hash.
 
 ```yaml
 # cigen.yml

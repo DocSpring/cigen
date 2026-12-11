@@ -13,13 +13,14 @@ curl -fsSL https://cigen.dev/install.sh | sh
 ```
 
 The script downloads the latest release for your OS and architecture, checks it against the release's SHA-256, and
-installs three binaries into `~/.local/bin`: `cigen` and its two provider plugins, `cigen-provider-github` and
-`cigen-provider-circleci`. cigen runs each CI provider as a separate binary and looks for them next to its own, so keep
-the three together. If `~/.local/bin` isn't on your `PATH`, the script says so and prints the line to add.
+installs four binaries into `~/.local/bin`: `cigen`, its two provider plugins, `cigen-provider-github` and
+`cigen-provider-circleci`, and `cigen-starlark`, which evaluates `.star` config files. cigen runs each as a separate
+binary and looks for them next to its own, so install the four together. cigen runs only the `cigen-starlark` of its own
+version. If `~/.local/bin` isn't on your `PATH`, the script says so and prints the line to add.
 
 On Windows, run the same command in Git Bash (it comes with
 [Git for Windows](https://gitforwindows.org); MSYS2 and Cygwin work too). It installs `cigen.exe`,
-`cigen-provider-github.exe` and `cigen-provider-circleci.exe`. 32-bit Windows has no build.
+`cigen-provider-github.exe`, `cigen-provider-circleci.exe` and `cigen-starlark.exe`. 32-bit Windows has no build.
 
 Options:
 
@@ -69,9 +70,11 @@ For the unreleased code on `main`, or a platform without a build. You need:
 ```sh
 cargo install --locked --git https://github.com/DocSpring/cigen \
   cigen cigen-provider-github cigen-provider-circleci
+cargo install --locked --git https://github.com/DocSpring/cigen cigen-starlark
 ```
 
-cargo puts the binaries in `~/.cargo/bin`. To keep the providers somewhere other than beside `cigen`, set
+`cigen-starlark` is a crate of its own, outside cigen's workspace, so it installs in a second command. cargo puts the
+binaries in `~/.cargo/bin`. To put the providers and `cigen-starlark` somewhere other than beside `cigen`, set
 `CIGEN_PLUGIN_DIR` to their directory.
 
 Generated workflows install the cigen release whose version generated them (see

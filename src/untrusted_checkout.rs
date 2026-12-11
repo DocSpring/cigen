@@ -102,9 +102,10 @@ fn pull_request_checkout(job: &Job) -> Option<String> {
     // Every checkout step's `ref`, not only the first: a job can check out `main`, then the
     // pull request.
     let from_steps = job.steps.iter().filter_map(|step| match step {
-        Step::Uses(step) if step.uses.split('@').next() == Some("actions/checkout") => {
-            step.with.get("ref").and_then(text)
-        }
+        // Any case of `ref` sets it (#668); one set in two cases may be either.
+        Step::Uses(step) if crate::checkout_options::is_checkout(&step.uses) => (step.with.iter())
+            .filter(|(key, _)| key.eq_ignore_ascii_case("ref"))
+            .find_map(|(_, value)| text(value).filter(|reference| names_pull_request(reference))),
         _ => None,
     });
     from_settings

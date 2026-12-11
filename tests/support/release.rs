@@ -70,8 +70,10 @@ pub fn parent_dir() -> PathBuf {
 pub fn release_dir(name: &str, tamper: bool) -> PathBuf {
     let parent = parent_dir();
     std::fs::create_dir_all(&parent).unwrap();
-    let binary = std::fs::read(env!("CARGO_BIN_EXE_cigen")).unwrap();
-    let digest = format!("{:x}", Sha256::digest(&binary));
+    let mut hasher = Sha256::new();
+    hasher.update(std::fs::read(env!("CARGO_BIN_EXE_cigen")).unwrap());
+    hasher.update(std::fs::read(evaluator()).unwrap());
+    let digest = format!("{:x}", hasher.finalize());
     let dir = parent.join(format!("{PREFIX}{}-{name}", &digest[..16]));
     if !complete(&dir) {
         build_into(&dir, name, tamper);
@@ -79,6 +81,11 @@ pub fn release_dir(name: &str, tamper: bool) -> PathBuf {
     touch(&dir);
     prune(&parent, &dir);
     dir
+}
+
+/// The `.star` evaluator the tests built, which ships in the archive beside cigen.
+fn evaluator() -> PathBuf {
+    super::plugin_dir().join(format!("cigen-starlark{}", std::env::consts::EXE_SUFFIX))
 }
 
 /// Whether `dir` holds the release's archive and its `.sha256`, both non-empty.
@@ -117,6 +124,8 @@ fn build_into(dir: &Path, name: &str, tamper: bool) {
     std::fs::create_dir_all(&release).unwrap();
     let binary = format!("cigen{}", std::env::consts::EXE_SUFFIX);
     std::fs::copy(env!("CARGO_BIN_EXE_cigen"), binary_dir.join(&binary)).unwrap();
+    let evaluator_name = format!("cigen-starlark{}", std::env::consts::EXE_SUFFIX);
+    std::fs::copy(evaluator(), binary_dir.join(&evaluator_name)).unwrap();
 
     let asset = format!("cigen-{}.tar.gz", target());
     let archive = release.join(&asset);
@@ -126,6 +135,7 @@ fn build_into(dir: &Path, name: &str, tamper: bool) {
         .arg("-C")
         .arg(&binary_dir)
         .arg(&binary)
+        .arg(&evaluator_name)
         .status()
         .unwrap();
     assert!(status.success(), "tar failed");

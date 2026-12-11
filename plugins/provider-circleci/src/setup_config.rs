@@ -96,7 +96,7 @@ pub(crate) fn build_orbs_map() -> Mapping {
     let mut orbs = Mapping::new();
     orbs.insert(
         Value::String("continuation".into()),
-        Value::String("circleci/continuation@1.0.0".into()),
+        Value::String("circleci/continuation@2.0.2".into()),
     );
     orbs
 }

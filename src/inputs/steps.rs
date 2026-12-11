@@ -39,9 +39,11 @@ mod conditional;
 mod docker;
 mod env_files;
 mod follow;
+mod job_env;
 mod lines;
 mod links_out;
 mod matrix;
+mod opaque;
 mod ordered;
 mod origins;
 mod parameters;
@@ -53,7 +55,7 @@ mod through_links;
 mod trusted;
 mod value;
 pub(in crate::inputs) use actions::RUNS_WRITTEN_ACTION;
-pub use artifacts::needed_uploads;
+pub use artifacts::{UNLISTED_RELEASE_CODE, needed_uploads, unlisted_releases};
 pub(crate) use matrix::values as github_matrix_values;
 use shells::runner_shell;
 
@@ -103,6 +105,8 @@ pub(super) struct Walk<'a> {
     /// Variables in `env:` blocks a module of the job resolved and hashes what they name
     /// (`crate::modules::resolved_env`), each with its value trimmed: accepted as set there.
     resolved_env: Vec<(String, String)>,
+    /// Where `COMPOSE_FILE` may come from for the step being read (`docker::ComposeEnv`).
+    compose: docker::ComposeEnv,
 }
 
 /// Where a step's script may be: `start`, where it starts, `dirs`, every directory it might
@@ -137,6 +141,7 @@ impl<'a> Walk<'a> {
             uploads: artifacts::Uploads::default(),
             depth: 0,
             resolved_env: Vec::new(),
+            compose: Default::default(),
         }
     }
 
@@ -174,6 +179,8 @@ impl<'a> Walk<'a> {
                 .unwrap_or("~/project");
             self.rules = Rules::new(Some(working_directory));
         }
+        self.job_containers(config, job);
+        self.rules.container = job.runs_in_github_container();
         self.matrix = matrix::values(job.github.as_ref());
         self.resolved_env = (crate::modules::resolved_env(config, job).into_iter())
             .map(|(name, value)| (name.to_string(), value.trim().to_string()))
@@ -187,7 +194,9 @@ impl<'a> Walk<'a> {
         // `trust_inputs:` can name (`env.HOME`).
         let workflow_name = job.workflow.clone().unwrap_or_default();
         let job_at = self.policy.job_at.clone();
+        let mut read: BTreeSet<(String, Option<String>)> = BTreeSet::new();
         for (key, value) in &job.env {
+            read.insert((key.clone(), Some(value.clone())));
             let at = [job_at.as_slice(), &["env".to_string()]].concat();
             let origin = self.policy.job_key(&format!("env.{key}"), at);
             self.as_origin(origin, |walk| {
@@ -208,6 +217,7 @@ impl<'a> Walk<'a> {
             };
             for (key, value) in env {
                 let Some(key) = key.as_str() else { continue };
+                read.insert((key.to_string(), value.as_str().map(str::to_string)));
                 let at = [at.as_slice(), &["env".to_string()]].concat();
                 let origin = self.policy.job_key(&format!("env.{key}"), at);
                 self.as_origin(origin, |walk| {
@@ -216,6 +226,8 @@ impl<'a> Walk<'a> {
                 })?;
             }
         }
+        let environments = job_env::providers(config, job);
+        self.other_env(&environments, &read, &job_at)?;
         // The most specific `defaults.run.shell` decides, else the runner.
         let written = (blocks.iter().zip(&block_at)).find_map(|(block, at)| {
             let text = (*block)?
@@ -276,6 +288,6 @@ impl<'a> Walk<'a> {
         if let Some(Place::Inside(dir)) = most_specific {
             starts.start = dir;
         }
-        self.steps_in_order(config, job, commands, &starts)
+        self.steps_in_order(config, job, commands, &starts, &environments)
     }
 }

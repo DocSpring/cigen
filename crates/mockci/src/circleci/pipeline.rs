@@ -2,8 +2,9 @@
 //! continues with, or its own workflows; each workflow's jobs in `requires` order.
 
 use super::config::{self, Config, Workflow};
+use super::continuation::{carried_over, set_by_trigger};
 use super::env::{branch, pipeline_values};
-use super::job::{Continued, JobRun};
+use super::job::{ContinuationSlot, Continued, JobRun};
 use super::order::order;
 use super::params::{self, Values};
 use super::paths::JobDirs;
@@ -52,18 +53,22 @@ impl Simulator {
             report.workflows = self.run_workflows(&config, &values, event, None)?;
             return Ok(report);
         }
-        let mut continued = None;
-        let setup = self.run_workflows(&config, &values, event, Some(&mut continued))?;
+        let mut slot = ContinuationSlot {
+            set_by_trigger: set_by_trigger(&config, &parameters)?,
+            continued: None,
+        };
+        let setup = self.run_workflows(&config, &values, event, Some(&mut slot))?;
         report.setup = setup.into_values().next();
         report.parameters = BTreeMap::new();
-        match continued {
+        match slot.continued {
             None => {}
             Some(Continued { config: None, .. }) => report.finished = true,
             Some(Continued {
                 config: Some(text),
-                parameters,
+                parameters: continued_parameters,
             }) => {
                 let config = config::parse(&text).context("in the continued config")?;
+                let parameters = carried_over(&config, &parameters, continued_parameters);
                 let (values, resolved) =
                     pipeline_values(&config, &parameters, event, self.circleci_trigger(), &id)?;
                 trigger::check_known(&text, &values).context("in the continued config")?;
@@ -79,7 +84,7 @@ impl Simulator {
         config: &Config,
         values: &Values,
         event: &Event,
-        mut continuation: Option<&mut Option<Continued>>,
+        mut continuation: Option<&mut ContinuationSlot>,
     ) -> Result<BTreeMap<String, RunReport>> {
         let mut runs = BTreeMap::new();
         for (name, workflow) in &config.workflows {
@@ -112,7 +117,7 @@ impl Simulator {
         workflow: &Workflow,
         values: &Values,
         event: &Event,
-        mut continuation: Option<&mut Option<Continued>>,
+        mut continuation: Option<&mut ContinuationSlot>,
     ) -> Result<RunReport> {
         let branch = branch(event);
         let run_id =
