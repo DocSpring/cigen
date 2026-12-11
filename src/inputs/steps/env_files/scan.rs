@@ -181,18 +181,14 @@ impl<'r> Scan<'r> {
             for text in &views {
                 // Each reading is put in its own directory's terms once, for both searches.
                 let text = &own_dirs_replaced(dir, text);
-                match self.links(dir, text, true) {
-                    Some((files, runners)) => {
-                        next.extend(files);
-                        runner_next.extend(runners);
-                    }
-                    None => computed = true,
-                }
-                // A move to a computed directory: where its files lead isn't known.
-                match self.moves(dir, text, npm, binary) {
-                    Some(moved) => dirs.extend(moved),
-                    None => computed = true,
-                }
+                // A script by a computed path, or a move to a computed directory: where it leads
+                // isn't known. What the text names literally is followed all the same.
+                let (files, runners, computed_link) = self.links(dir, text, true);
+                next.extend(files);
+                runner_next.extend(runners);
+                let (moved, computed_move) = self.moves(dir, text, npm, binary);
+                dirs.extend(moved);
+                computed |= computed_link || computed_move;
             }
             Facts {
                 not_utf8,
@@ -219,16 +215,16 @@ impl<'r> Scan<'r> {
     /// script by a path built from a value cigen can't see (`. "$D/setup.sh"`).
     pub fn text(&mut self, dir: &str, text: &str, nested: bool) -> bool {
         let text = &own_dirs_replaced(dir, text);
-        let Some(moves) = self.moves(dir, text, false, false) else {
+        let (moves, computed) = self.moves(dir, text, false, false);
+        if computed {
             return true;
-        };
+        }
         self.moved.extend(moves);
-        self.until_settled(|scan| match scan.links(dir, text, nested) {
-            None => true,
-            Some((next, runners)) => {
-                (next.iter()).any(|file| scan.reached(file, false, false))
-                    || (runners.iter()).any(|file| scan.reached(file, false, true))
-            }
+        self.until_settled(|scan| {
+            let (next, runners, computed) = scan.links(dir, text, nested);
+            computed
+                || (next.iter()).any(|file| scan.reached(file, false, false))
+                || (runners.iter()).any(|file| scan.reached(file, false, true))
         })
     }
 }

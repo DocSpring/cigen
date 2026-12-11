@@ -118,3 +118,25 @@ fn a_makefile_recipe_counts_by_its_text() {
     let written = "t:\n\techo X=1 >> $$GITHUB_ENV\n";
     assert!(!skippable(&["make t"], &[("Makefile", written), quiet]));
 }
+
+/// A script run by a computed path beside a literal one in the same task file (#683's review): the
+/// literal script is still read, and its write counts. With a script that writes none, the
+/// computed word alone doesn't refuse.
+fn reads_the_literal_writer(command: &str, file: (&str, &str)) {
+    let writer = ("scripts/env.sh", "#!/bin/sh\necho X=1 >> \"$GITHUB_ENV\"\n");
+    let quiet = ("scripts/env.sh", "echo setting up\n");
+    assert!(!skippable(&[command], &[file, writer]), "{command}");
+    assert!(skippable(&[command], &[file, quiet]), "{command}");
+}
+
+#[test]
+fn a_computed_script_in_package_json_still_reads_the_literal_writer() {
+    let npm = "{\"scripts\":{\"lint\":\"sh $TOOLS/lint.sh\",\"setup\":\"sh scripts/env.sh\"}}\n";
+    reads_the_literal_writer("npm run setup", ("package.json", npm));
+}
+
+#[test]
+fn a_computed_script_in_a_rakefile_still_reads_the_literal_writer() {
+    let rakefile = "task :lint do\n  sh \"$TOOLS/lint.sh\"\nend\ntask :setup do\n  sh \"scripts/env.sh\"\nend\n";
+    reads_the_literal_writer("rake setup", ("Rakefile", rakefile));
+}

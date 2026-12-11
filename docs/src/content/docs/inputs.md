@@ -629,7 +629,8 @@ are covered by the job's inputs, or set `strict_inputs: false` to set it aside w
   `rakelib/*.rake` and `lib/tasks/**/*.rake`, `just`, `task`, and `npm`, `pnpm`, `yarn` or `bun` a `package.json`. Those
   files hold many tasks a step doesn't run, so a file reached through them (a task file, and what it names) counts as a
   write only by its text: `$GITHUB_ENV`, `$GITHUB_PATH`, `$BASH_ENV`, `::add-path::` or `::set-env::`. A script there
-  run by a computed path (`sh ${dir}x.sh`) doesn't count, as it does in a script the step names (unreleased, on main). A
+  run by a computed path (`sh ${dir}x.sh`) doesn't count there. It still counts in a script the step names, and the
+  scripts the task file names literally beside it are still read (unreleased, on main). A
   local action's steps are read in order, nested local actions included: one that writes such a line, or prints
   `::add-path::`, changes the job's later steps, and a step of the action after it makes cigen refuse the action's step
   (unreleased, on main). A nested script's names and task runners are looked up where the step runs it too
