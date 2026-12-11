@@ -95,7 +95,7 @@ impl Walk<'_> {
         self.unplaced = std::mem::take(&mut self.unplaced)
             .into_iter()
             .map(|why| match why.starts_with(&generic) {
-                true => format!("{why}; that file is `{writer}`"),
+                true => format!("{why}; one such file is `{writer}`"),
                 false => why,
             })
             .collect();

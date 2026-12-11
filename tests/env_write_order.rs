@@ -38,7 +38,7 @@ fn the_warning_names_the_file_that_writes() {
     let text = String::from_utf8_lossy(&output.stderr).into_owned()
         + &String::from_utf8_lossy(&output.stdout);
     assert!(
-        text.contains("(`uv sync`); that file is `tools/w.sh`"),
+        text.contains("(`uv sync`); one such file is `tools/w.sh`"),
         "{text}"
     );
     // The file that writes, not the one the step names.
@@ -51,5 +51,5 @@ fn the_warning_names_the_file_that_writes() {
         .unwrap();
     let text = String::from_utf8_lossy(&output.stderr).into_owned()
         + &String::from_utf8_lossy(&output.stdout);
-    assert!(text.contains("that file is `tools/w.sh`"), "{text}");
+    assert!(text.contains("one such file is `tools/w.sh`"), "{text}");
 }
