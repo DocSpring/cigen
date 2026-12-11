@@ -51,7 +51,7 @@ fn targets<'a>(name: &str, args: &'a [Word]) -> Option<(Vec<&'a str>, Why)> {
                 .chain(outputs(args, "--output-dir", '\0'))
                 .collect(),
         ),
-        "wget" => download(
+        "wget" | "wget2" => download(
             outputs(args, "--output-document", 'O')
                 .chain(outputs(args, "--directory-prefix", 'P'))
                 .collect(),

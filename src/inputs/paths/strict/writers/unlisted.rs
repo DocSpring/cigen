@@ -1,63 +1,77 @@
-//! Downloads by programs cigen doesn't model (#634): a program given a URL and an output option
-//! (`helm pull URL -d charts`, `tool fetch --output ci/x URL`) or a destination after the URL
-//! (`npx degit https://github.com/o/r ci`) may write what the server held on that run, where a
+//! Downloads by programs cigen doesn't model (#634): a program given a URL and anything that may
+//! say where to write (`helm pull URL -d charts`, `tool fetch --output ci/x URL`,
+//! `npx degit https://github.com/o/r ci`) may write what the server held on that run, where a
 //! later command runs or reads it. cigen can't tell where, so the job always runs.
 
 use super::super::lex::Word;
 
 /// Programs whose writes cigen models elsewhere ([`super::downloads`], [`super::fetches`],
-/// [`super::buckets`], git's rules), and ones that only print, match or edit text a URL may
-/// appear in.
+/// git's rules), and ones that only print, match or edit text a URL may appear in. Programs
+/// cigen models only some subcommands of are in [`modelled_subcommand`].
 const MODELLED: &[&str] = &[
-    "curl", "wget", "gh", "oras", "git", "svn", "hg", "aria2c", "axel", "http", "https", "xh",
-    "xhs", "aws", "gsutil", "gcloud", "rclone", "azcopy", "az", "pip", "pip3", "cargo", "go",
-    "apt", "apt-get", "echo", "printf", "sed", "gsed", "grep", "egrep", "fgrep", "rg", "awk",
-    "gawk", "jq", "yq", "test", "[",
+    "curl", "wget", "wget2", "oras", "git", "svn", "hg", "aria2c", "axel", "http", "https", "xh",
+    "xhs", "gsutil", "rclone", "azcopy", "apt", "apt-get", "echo", "printf", "sed", "gsed", "grep",
+    "egrep", "fgrep", "rg", "awk", "gawk", "jq", "yq", "test", "[",
 ];
 
-/// Options that name where a program writes.
-const OUTPUTS: &[&str] = &[
-    "-o",
-    "-O",
-    "-d",
-    "-D",
-    "-P",
-    "--output",
-    "--out",
-    "--output-dir",
-    "--output-document",
-    "--dir",
-    "--directory",
-    "--directory-prefix",
-    "--dest",
-    "--destination",
+/// Single letters of a short option, alone or in a cluster, that name where a program writes
+/// (`-o`, `-O`, `-qO f`, `-Of`, `-d`, `-D`, `-P`).
+const OUTPUT_LETTERS: &[char] = &['o', 'O', 'd', 'D', 'P'];
+
+/// Parts of a long option's name that may say where a program writes (`--output`, `--out-file`,
+/// `--save-to`, `--dest`, `--target-dir`).
+const OUTPUT_WORDS: &[&str] = &[
+    "out", "dest", "dir", "save", "download", "target", "file", "path",
 ];
 
-/// Whether `name` with `args` is a download cigen doesn't model: a URL among its words, with an
-/// output option, or an operand after an operand URL. An operand is a word that doesn't follow an
-/// option, since cigen can't tell which options of an unknown program take a value.
+/// Whether `name` with `args` is a download cigen doesn't model: a URL among its words, and
+/// either a later word that isn't an option (where it may write, whatever options stand
+/// between) or an option anywhere that may name where it writes. cigen can't tell which
+/// options of an unknown program take a value, so any later word counts.
 pub(in crate::inputs::paths::strict) fn downloads(name: &str, args: &[Word]) -> bool {
-    if MODELLED.contains(&name) {
+    if MODELLED.contains(&name) || modelled_subcommand(name, args) {
         return false;
     }
     let texts: Vec<&str> = args.iter().map(|word| word.text.as_str()).collect();
-    if !texts.iter().any(|text| url(text)) {
+    let Some(first_url) = texts.iter().position(|text| url(text)) else {
         return false;
-    }
-    let output = texts.iter().any(|text| {
-        OUTPUTS.contains(text)
-            || (text.split_once('='))
-                .is_some_and(|(option, _)| option.starts_with("--") && OUTPUTS.contains(&option))
-    });
-    let operand = |at: usize| {
-        let text = texts[at];
-        let after_option = at > 0 && texts[at - 1].starts_with('-') && !texts[at - 1].contains('=');
-        !text.starts_with('-') && !after_option
     };
-    let first_url = (0..texts.len()).find(|&at| operand(at) && url(texts[at]));
-    let destination = first_url
-        .is_some_and(|start| (start + 1..texts.len()).any(|at| operand(at) && !url(texts[at])));
-    output || destination
+    let later = texts[first_url + 1..]
+        .iter()
+        .any(|text| !text.starts_with('-') && !url(text));
+    later || texts.iter().any(|text| output_option(text))
+}
+
+/// Whether `text` is an option that may name where a program writes: a short one holding an
+/// output letter ([`OUTPUT_LETTERS`]), or a long one whose name holds an output word
+/// ([`OUTPUT_WORDS`]).
+fn output_option(text: &str) -> bool {
+    if let Some(long) = text.strip_prefix("--") {
+        let name = long.split_once('=').map_or(long, |(name, _)| name);
+        return OUTPUT_WORDS.iter().any(|word| name.contains(word));
+    }
+    text.strip_prefix('-').is_some_and(|letters| {
+        (letters.chars().next()).is_some_and(|first| first.is_ascii_alphabetic())
+            && letters
+                .chars()
+                .any(|letter| OUTPUT_LETTERS.contains(&letter))
+    })
+}
+
+/// Whether `name` with `args` is a subcommand cigen models the writes of, for a program it
+/// models only some of: a cloud copy ([`super::buckets`]), `gh`'s downloads and clones, `pip`'s
+/// installs and downloads, `go get`, `install` or `mod`, and `cargo install` or `vendor`. Any
+/// other subcommand of theirs goes through the rule (`az storage copy -s URL -d ci/gen.sh`).
+fn modelled_subcommand(name: &str, args: &[Word]) -> bool {
+    let has = |words: &[&str]| args.iter().any(|word| words.contains(&word.text.as_str()));
+    match name {
+        "aws" | "az" | "gcloud" => super::buckets::destinations(name, args).is_some(),
+        "gh" => super::downloads::fetches(name, args),
+        "pip" | "pip3" => has(&["install", "download"]),
+        "go" => has(&["get", "install", "mod", "vendor"]),
+        "cargo" => has(&["install", "vendor"]),
+        _ => false,
+    }
 }
 
 /// Whether `text` holds a URL (`https://…`, `s3://…`).

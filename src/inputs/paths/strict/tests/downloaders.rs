@@ -93,6 +93,23 @@ fn a_program_cigen_doesnt_model_given_a_url_and_a_place_to_write_is_refused() {
         "npx degit https://github.com/o/r ci",
         "lftp -c get https://example.com/x -o ci/x",
         "python3 fetch.py https://example.com/x ci/x",
+        // #667's first review: clusters, attached values, options between, long output names,
+        // and an unmodelled subcommand of a program cigen models some of.
+        "wget2x -qO ci/x https://example.com/x",
+        "tool -Oci/x https://example.com/x",
+        "tool -v https://example.com/x ci/x",
+        "tool https://example.com/x -v ci/x",
+        "npx degit --force https://github.com/o/r ci",
+        "tool --out-file ci/x https://example.com/x",
+        "tool --save-to=ci/x https://example.com/x",
+        "az storage copy -s https://example.com/x -d ci/x",
+        "aws ecr get-login-password https://example.com x",
+        // Over-refusals the rule accepts: it can't tell a later word from a destination.
+        "cosign verify-blob --certificate-identity https://github.com/o/r file",
+        "gh pr comment https://github.com/o/r/pull/1 --body done",
+        "kubectl --server=https://k8s.example.com get pods",
+        "lychee https://example.com docs",
+        "npx wait-on https://example.com tools",
     ] {
         let why = refused(step);
         assert!(
@@ -108,13 +125,15 @@ fn a_url_alone_or_as_an_option_value_writes_nothing() {
         "npm install https://example.com/x.tgz",
         "helm repo add stable https://charts.example.com",
         "pip install -i https://example.com/simple pkg",
-        "cosign verify-blob --certificate-identity https://github.com/o/r file",
         "echo see https://example.com now",
         "grep https://example.com README.md",
         "sed s,https://a,b, README.md",
         "docker build -t x https://github.com/o/r.git",
         "git fetch https://github.com/o/r main",
-        "gh pr comment https://github.com/o/r/pull/1 --body done",
+        "gh release download v1 -p x -D ci",
+        "go get https://example.com/x",
+        "cargo install --git https://github.com/o/r tool",
+        "pip install https://example.com/x.whl other",
     ] {
         assert_eq!(refused(step), None, "{step}");
     }

@@ -62,3 +62,24 @@ fn a_copy_of_project_files_or_a_read_of_a_system_file_is_read() {
         );
     }
 }
+
+#[test]
+fn the_hosts_file_is_matched_whole() {
+    // #667's first review pins `holds_path`: the file in any value form, never a longer name.
+    for step in [
+        "curl -o /etc/hosts/ https://example.com/h",
+        "curl -o \"/etc/hosts\" https://example.com/h",
+        "curl --output=/etc/hosts https://example.com/h",
+    ] {
+        let why = refused(step);
+        assert!(
+            why.as_deref().is_some_and(|why| why.starts_with(UNSEEN)),
+            "{step}: {why:?}"
+        );
+    }
+    let why = refused("rclone copyto remote:b/hosts /etc/hosts.d/x");
+    assert!(
+        why.as_deref().is_some_and(|why| !why.starts_with(UNSEEN)),
+        "{why:?}"
+    );
+}

@@ -45,7 +45,12 @@ pub(in crate::inputs::paths::strict) fn fetches(name: &str, args: &[Word]) -> bo
         name if super::buckets::destinations(name, args).is_some_and(|found| !found.is_empty()) => {
             true
         }
-        "http" | "https" | "xh" | "xhs" => option(&["--download"]) || short('d'),
+        // Their `-o` writes the response wherever it lands (#667).
+        "http" | "https" | "xh" | "xhs" => {
+            option(&["--download", "--output"]) || short('d') || short('o')
+        }
+        // wget2 writes a file named by the URL, or `-O`'s (#667).
+        "wget2" => true,
         "curl" => option(&["--config"]) || short('K'),
         "svn" => has(&["checkout", "co", "export", "update", "up", "switch", "sw"]),
         "hg" => has(&["clone", "pull", "update", "up"]),

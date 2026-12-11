@@ -2384,13 +2384,20 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
    (`-d`, or `-o` without it), HTTPie and xh (`-o`), axel (`-o`) and copies from cloud storage
    (`strict/writers/buckets.rs`, #634: `aws s3 cp|sync|mv`, `gsutil` and `gcloud storage` `cp|rsync|mv`,
    `rclone copy|copyto|sync|move|moveto|copyurl`, `azcopy copy|sync`, `az storage … download|download-batch`) are
-   refused outside the project too; a cloud copy's destinations are its operands after the first remote one (an option
-   of `AWS_VALUES`, `GS_VALUES` or `RCLONE_VALUES` takes the next word, any other none), so an upload or a copy between
-   buckets writes nothing, and one into the project is a download whose files its source names. Any other program
-   given a URL among its words and an output option (`unlisted::OUTPUTS`) or an operand after an operand URL (an
-   operand is a word not after an option) is refused as `UnlistedDownload` (`strict/writers/unlisted.rs`), unless it's
-   one whose writes are modelled or that only prints or matches text (`unlisted::MODELLED`); only the program a command
-   runs counts, not a wrapper's words; a data file outside the project is a harmless write only directly in the home
+   refused outside the project too; a cloud copy's destinations are its operands after the first remote one (any URL,
+   `s3://` for gsutil too; an option of `AWS_VALUES`, `GS_VALUES` or `RCLONE_VALUES` takes the next word, any other
+   none, and `az`'s `-fX` is read as `-f X`), so an upload or a copy between buckets writes nothing, and one into the
+   project is a download whose files its source names; with no operand read as remote, every operand counts. HTTPie's
+   and xh's `-o`/`--output` and `wget2` are writes wherever they land (#667's first review). Any other program given a
+   URL among its words and either a later word that isn't an option or an option that may name where it writes (a
+   short one holding `o`, `O`, `d`, `D` or `P`, clustered or with its value attached; a long one whose name holds
+   `out`, `dest`, `dir`, `save`, `download`, `target`, `file` or `path`) is refused as `UnlistedDownload`
+   (`strict/writers/unlisted.rs`), unless it only prints or matches text or its writes are modelled (`MODELLED`; for
+   `aws`, `az`, `gcloud`, `gh`, `pip`, `go` and `cargo` only the subcommands cigen models, `modelled_subcommand`, so
+   `az storage copy -s URL -d ci/x` counts); only the program a command runs counts, not a wrapper's words. The rule
+   can't tell a destination from any other later word, so it over-refuses: `kubectl --server=URL get pods`,
+   `cosign verify-blob --certificate-identity URL file`, `lychee URL docs`, `npx wait-on URL tools`,
+   `gh pr comment URL --body done`; a data file outside the project is a harmless write only directly in the home
    directory (`~/test.log`, `targets::home_data`); build output to a
    path built from a value (`go build -o "$OUT/x"`) is #616. In a job that runs in a container on GitHub
    (`Job::runs_in_github_container`), `/__w/_temp` is `RUNNER_TEMP` and passes as a temporary directory

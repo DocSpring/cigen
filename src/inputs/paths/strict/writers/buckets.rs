@@ -45,7 +45,6 @@ const GS_VALUES: &[&str] = &[
     "-h",
     "-o",
     "-x",
-    "-p",
     "-z",
     "-j",
     "-a",
@@ -107,19 +106,19 @@ pub(in crate::inputs::paths::strict) fn destinations<'a>(
             .position(|text| words.contains(text))
             .map(|at| &args[at + 1..])
     };
-    let remote = |prefix: &'static str| move |text: &str| text.starts_with(prefix);
     match name {
         "aws" if texts.contains(&"s3") => {
             let rest = after(&["cp", "sync", "mv"])?;
-            Some(local_after_remote(rest, AWS_VALUES, remote("s3://")))
+            Some(local_after_remote(rest, AWS_VALUES, any_url))
         }
+        // Either reads `s3://` too, and any scheme it may learn.
         "gsutil" => {
             let rest = after(&["cp", "rsync", "mv"])?;
-            Some(local_after_remote(rest, GS_VALUES, remote("gs://")))
+            Some(local_after_remote(rest, GS_VALUES, any_url))
         }
         "gcloud" if texts.contains(&"storage") => {
             let rest = after(&["cp", "rsync", "mv"])?;
-            Some(local_after_remote(rest, GS_VALUES, remote("gs://")))
+            Some(local_after_remote(rest, GS_VALUES, any_url))
         }
         "rclone" => {
             let rest = after(&["copy", "copyto", "sync", "move", "moveto", "copyurl"])?;
@@ -127,7 +126,7 @@ pub(in crate::inputs::paths::strict) fn destinations<'a>(
         }
         "azcopy" => {
             let rest = after(&["copy", "cp", "sync"])?;
-            Some(local_after_remote(rest, &[], |text| text.contains("://")))
+            Some(local_after_remote(rest, &[], any_url))
         }
         "az" if texts.contains(&"storage") => {
             after(&["download", "download-batch"])?;
@@ -135,6 +134,11 @@ pub(in crate::inputs::paths::strict) fn destinations<'a>(
         }
         _ => None,
     }
+}
+
+/// Whether `text` is a URL (`gs://b`, `s3://b`, `https://…`).
+fn any_url(text: &str) -> bool {
+    text.contains("://")
 }
 
 /// Whether `text` names an rclone remote (`remote:path`, `:s3:bucket`) or a URL, not a local
@@ -149,13 +153,15 @@ fn rclone_remote(text: &str) -> bool {
 
 /// The operands of `args` after the first remote one that aren't remote: where a copy from a
 /// bucket writes. An option in `values` takes the next word; any other option takes none, so an
-/// option value cigen doesn't know counts as a destination, never the reverse.
+/// option value cigen doesn't know counts as a destination, never the reverse. With no operand
+/// cigen reads as remote, every operand may be where it writes.
 fn local_after_remote<'a>(
     args: &'a [Word],
     values: &[&str],
     remote: impl Fn(&str) -> bool,
 ) -> Vec<&'a str> {
     let mut found = Vec::new();
+    let mut operands = Vec::new();
     let mut seen_remote = false;
     let mut words = args.iter();
     while let Some(word) = words.next() {
@@ -165,14 +171,18 @@ fn local_after_remote<'a>(
             words.next();
         } else if !option && remote(text) {
             seen_remote = true;
-        } else if !option && seen_remote {
-            found.push(text);
+        } else if !option {
+            operands.push(text);
+            if seen_remote {
+                found.push(text);
+            }
         }
     }
-    found
+    if seen_remote { found } else { operands }
 }
 
-/// The values of the options `names` in `args`: `--name VALUE` and `--name=VALUE`.
+/// The values of the options `names` in `args`: `--name VALUE`, `--name=VALUE` and a short
+/// option's attached value (`-f/opt/t`).
 fn values<'a>(args: &'a [Word], names: &[&str]) -> Vec<&'a str> {
     let mut found = Vec::new();
     for (index, word) in args.iter().enumerate() {
@@ -183,6 +193,10 @@ fn values<'a>(args: &'a [Word], names: &[&str]) -> Vec<&'a str> {
             && names.contains(&name)
         {
             found.push(value);
+        } else if let Some(name) = (names.iter()).find(|name| {
+            !name.starts_with("--") && text.starts_with(**name) && text.len() > name.len()
+        }) {
+            found.push(&text[name.len()..]);
         }
     }
     found

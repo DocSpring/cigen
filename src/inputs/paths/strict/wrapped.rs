@@ -160,7 +160,9 @@ impl Parser<'_> {
         if expansions::reads_without_running(program)
             || RUN_NO_ARGUMENTS.contains(&program)
             // A cloud copy runs none of its words (`az storage blob download -c container`);
-            // rclone's `--password-command` runs one.
+            // rclone's `--password-command` runs one. An upload finds no destination, but the
+            // scan would read its `cp` as a copy into the project; a copy with no remote cigen
+            // reads counts every operand as one instead (#667).
             || (program != "rclone" && super::writers::buckets::destinations(program, args).is_some())
             || programs::is_shell(program)
             || matches!(manager, managers::Read::Trusted)

@@ -727,9 +727,12 @@ file an inline `python -c` or `awk` program opens), list it.
   copies from cloud storage too (`aria2c -d /usr/local/bin URL`, `http --download -o ~/.npmrc URL`,
   `aws s3 cp s3://b/x ~/.npmrc`, `gsutil cp`, `gcloud storage cp`, `rclone copy`, `azcopy copy`,
   `az storage blob download -f`) (unreleased, on main). Any other program given a URL and an output option (`-o`, `-O`,
-  `-d`, `--output`, `--dir`, `--dest` and the like) or a destination after the URL (`helm pull URL -d charts`,
-  `npx degit https://github.com/o/r ci`) makes the job always run wherever it writes, since cigen can't tell where that
-  is (unreleased, on main). So does a file `touch`, `mkdir`, `rm`,
+  `-qO`, `-d`, `--output`, `--out-file`, `--save-to`, `--dir`, `--dest` and the like) or any later word that isn't an
+  option (`helm pull URL -d charts`, `npx degit https://github.com/o/r ci`) makes the job always run wherever it
+  writes, since cigen can't tell where that is, and so does a subcommand of `aws`, `az`, `gcloud`, `gh`, `pip`, `go` or
+  `cargo` cigen doesn't model (`az storage copy -s URL -d ci/x`) (unreleased, on main). That also makes some commands
+  that write nothing always run, since a later word may be a destination: `kubectl --server=URL get pods`,
+  `lychee URL docs`, `npx wait-on URL tools`. So does a file `touch`, `mkdir`, `rm`,
   `chmod` or `chown` changes at a path built from a value cigen can't see (`touch "$OUT"`, `rm -rf "$(cat list)"`), a
   glob outside the project (`rm -rf ~/.cache/*`), or an assignment before a program that may name where it writes,
   built from such a value (`DESTDIR=$X make install`, `PIP_TARGET=$X pip install x`, `MODEL_DIR="$(…)" bin/rake`): a
