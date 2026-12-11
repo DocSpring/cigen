@@ -1497,7 +1497,12 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
     parameter `cigen_flags_unhonoured` on its continuation when either marker exists or a list is missing; a check step
     after the continuation fails the setup job, and the gate's first step fails `cigen_gate`, so the ungated jobs run
     but the pipeline isn't green. No flag can make a job skip: there is no such key. A job that needs a flag-gated job
-    must wait for a subset of its flags (`after` may name one freely). Two flags with one `subject` and
+    must wait for a subset of its flags (`after` may name one freely), checked instance by instance on the expanded
+    config (`src/config/flag_needs.rs`). A matrix's `settings:` entries (`src/schema/job/matrix/settings.rs`) give the
+    instances their `for` matches a `run_if_flag` and `circleci:` keys over the job's own, applied as each instance is
+    made (`src/orchestrator/matrix_settings.rs`), before `${{ matrix.* }}` substitution, so the name and hash don't
+    depend on whether the flag is set and a `circleci:` value can read the matrix (unreleased, on main). The
+    `circleci:` keys are in the instance's hash. An entry that matches only combinations `exclude` removes is an error. Two flags with one `subject` and
     `run_if_flag: []` are `invalid_flag` errors (every problem in a flag's settings is, at its path), and a subject
     containing another's is a `flag_subject_overlap` warning. `run_if_flag` is in the job's hash, so adding it reruns
     the job once. A config without flags gets the old plan step, unchanged. A job with `inputs` and

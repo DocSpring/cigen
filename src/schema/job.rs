@@ -289,7 +289,7 @@ fn listed_toolchains<'de, D: serde::Deserializer<'de>>(
 }
 
 mod matrix;
-pub use matrix::{JobMatrix, MatrixScalar};
+pub use matrix::{EntrySettings, JobMatrix, MatrixScalar, describe_row};
 
 #[cfg(test)]
 mod tests;
