@@ -113,7 +113,9 @@ pub struct DerivedFile {
 
 impl DerivedFile {
     pub(in crate::hashing) fn new(path: String) -> Self {
-        let reason = if TOOLCHAIN_PINS.contains(&path.as_str()) {
+        // A pin in a step's directory (`mobile/mise.toml`, #701) is a pin too.
+        let name = path.rsplit('/').next().unwrap_or(&path);
+        let reason = if TOOLCHAIN_PINS.contains(&name) {
             "toolchain pin"
         } else if LOCKFILES.contains(&path.as_str()) {
             "lockfile"
