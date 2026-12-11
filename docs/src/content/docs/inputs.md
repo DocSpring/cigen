@@ -982,7 +982,9 @@ are covered by the job's inputs, or set `strict_inputs: false` to set it aside w
   command's `<< parameters.x >>` is read with its default and with each call's value, whatever the value is: one word,
   several (`extra: ffmpeg libpam-dev`) or none, since cigen puts it in before any shell runs and the result is the
   text that runs. So `sh << parameters.script >>` with a default of `tools/check.sh` follows
-  that script, and an argument that holds shell syntax is read as that syntax. cigen reads the text by calling the
+  that script, and an argument that holds shell syntax is read as that syntax. A step's `working-directory` (or an
+  action's `working_directory` input) that holds a parameter is placed with each value too, and the step is read from
+  each (unreleased, on main). cigen reads the text by calling the
   same function the provider fills it with: one pass from left to right over the text as written, so a value put in
   is never read again for templates, and a value ending in a backslash escapes nothing. On GitHub a `\` before `<<`
   stays and the template after it is filled; on CircleCI, `\<<` is CircleCI's escape and starts no template. On
@@ -1255,7 +1257,9 @@ What holds for a trusted step:
 - Trust never removes an input. Every file the step names is still hashed, looked up from where the step starts. Words
   written from `$PWD` (`"$PWD/tools/setup.sh"`, `${PWD}/…`, `$(pwd)/…`, `` `pwd`/… ``) count from where it runs; each
   word that is a glob of project paths (`tools/*.sh`) hashes the files it matches, and each that names a tracked
-  directory (`cp -r tools /opt/tools`, `.`) hashes every file under it.
+  directory (`cp -r tools /opt/tools`, `.`) hashes every file under it. `.` is where the step runs: under its own
+  `working-directory`, `pip install -e .` hashes that directory, not the project. A step that may change directory
+  (`cd`, `pushd`, `popd`, `eval`, `source` or `.` anywhere in it) hashes `.` from every directory it may be in.
 - cigen still follows what it can read of the step, before the command it refuses and after it: files it writes by
   name (`curl -o tools/dl.sh …`) and symbolic links it makes (`ln -s tools lnk`) are carried to later steps as from
   any step, so a later step that runs a downloaded script or a path through the link is refused on its own, and the

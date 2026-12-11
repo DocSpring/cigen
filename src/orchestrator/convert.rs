@@ -78,6 +78,11 @@ pub fn config_to_proto(
         base_dir: String::new(),
         act_node: config.act.as_ref().is_some_and(|act| act.node),
         commit_flags: !config.flags.is_empty(),
+        flag_parameters: config
+            .flags
+            .iter()
+            .filter_map(|(name, flag)| Some((name.clone(), flag.parameter.clone()?)))
+            .collect(),
         cigen_install_job: match &config.cigen_install {
             schema::CigenInstall::Release => String::new(),
             schema::CigenInstall::Job(job) => job.clone(),

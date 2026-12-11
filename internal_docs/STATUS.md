@@ -1443,8 +1443,11 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
     (`CigenSchema.commit_flags`), the setup job runs `cigen flags` (`src/commands/flags.rs`, `src/commit_flags.rs`),
     which reads the checked-out commit's subject (the first line of `git log -1 --format=%B`; no shell, no `<< >>`
     value) and looks for each flag's literal `subject`; on a fork's pull request (`CIRCLE_PR_REPONAME` or
-    `CIRCLE_PR_USERNAME` set) only `forks: true` flags count. It writes `off` (the jobs whose `run_if_flag` names no set
-    flag, by generated name), `none/off` (the same with no flag set) and `rerun` (a set flag with `effect: rerun`, which
+    `CIRCLE_PR_USERNAME` set) only `forks: true` flags count. A flag's `parameter` (`src/config/flag_parameters.rs`
+    checks it) is a boolean pipeline parameter cigen declares (`CigenSchema.flag_parameters`, `flag_gates.rs`); the
+    flags step passes `--parameter <flag>` for each one the pipeline was started with `true`, which sets the flag on
+    any pipeline, a fork's or a scheduled one included (unreleased, on main). It writes `off` (the jobs whose `run_if_flag` names no set
+    flag, by generated name), `none/off` (the same with only the parameters' flags set) and `rerun` (a set flag with `effect: rerun`, which
     reruns every job but the gated ones whose flags aren't set). With any gated job, generation also writes
     `.circleci/ungated.yml`, the continued config without the gated jobs (`plugins/provider-circleci/src/flag_gates.rs`).
     `cigen flags` also writes `gated` (every gated job), and both lists end with a `# end` line
@@ -1459,7 +1462,7 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
     commit: once the files are stale, `ungated.yml` can't be trusted either. Without `ungated.yml` (deleted by hand)
     only part of it is caught: a job removed from `.cigen/` or taken off its flag, or a matrix value removed, still runs
     from the old `main.yml`, though a job `.cigen/` gates never does. The plan step (`flag_steps.rs`) plans
-    with no passes for `skip_cache`, a scheduled pipeline (with `none/`: flags ignored) and `rerun`, and looks passes
+    with no passes for `skip_cache`, a scheduled pipeline (with `none/`: subjects ignored) and `rerun`, and looks passes
     up otherwise. A gated job runs only when its flag was read and set: a failed `cigen flags` leaves an `unread`
     marker and empty lists, and the plan plans from `ungated.yml`; a failed plan copies `ungated.yml` (or, if it's
     missing, fails the setup job before continuing) and, when the flags it planned with switched gated jobs on (`off`
@@ -2095,6 +2098,8 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
   length or none (`apt-get install base << parameters.extra >>` with `extra: ffmpeg libpam-dev` can skip, and a script
   in such an argument is hashed); an argument holding a template of its own stays a value cigen can't see, as do one
   forwarding a calling command's parameter, a null and one holding a heredoc's `<<` (the job always runs; #347).
+  A step's `working-directory` (an action's `working_directory`) holding one is placed with each value, and the rest
+  of the step is read from each (`steps/value.rs`, `tests/working_directory_parameter.rs`, #695).
   The reader fills a command's text with `cigen::templates::fill`, the single pass the GitHub provider fills it
   with (`plugins/provider-github/src/params.rs`), under CircleCI's rules (its `\<<` escape) on CircleCI; a value
   put in is never read again (`src/templates.rs` unit tests). `tests/command_parameter_passes.rs`: a value that
@@ -2690,7 +2695,11 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
    whole definition and reason are part of the job's definition, the files it names are looked up from where it starts,
    it's taken not to change directory, a word starting `$PWD/`, `${PWD}/`, `$(pwd)/` or `` `pwd`/ `` is read from there,
    each word that is a glob of project paths (`tools/*.sh`) is added to the job's patterns like a `compgen -G` glob, and
-   each that names a tracked directory adds `<dir>/**` (`**` for `.` at the root). A refusal that appears only when the
+   each that names a tracked directory adds `<dir>/**` (`**` for `.` at the root). `.` is read only from where the
+   step starts, never from the root a step's own `working-directory` replaced (#692;
+   `tests/trust_inputs_working_directory.rs`), unless the step's text may move its shell (`trusted::may_move`: a word
+   `cd`, `pushd`, `popd`, `eval` or `source`, or a `.` command): `lenient_moves` never follows an unread step's moves,
+   so `.` is then every directory it may be in, as for its other words. A refusal that appears only when the
    job hashes (a symbolic link, a local action cigen can't place, both read from the project's files: `inputs::refusals`
    with a root) makes the hash a value used once under `strict_inputs`. A refusal no step or key can hold (in a parallel
    group, a command parameter's default) has `Fix::Nothing`: only `strict_inputs: false` or a rewrite. Steps are read in
