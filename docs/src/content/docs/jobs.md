@@ -735,6 +735,11 @@ secret, `${{ secrets.NAME }}` on GitHub Actions or `$NAME` on CircleCI, never th
 A service a job names is part of that job's [hash](/docs/inputs/#derived-inputs), so changing its image, `command` or
 `entrypoint` reruns the job.
 
+On GitHub, a step that restarts Docker stops a job's service containers for the rest of the job, since GitHub starts
+them before the first step and never restarts them. `cigen validate` warns about the runner-speedup action that does
+this (`docker_restart_stops_services`): see the [`services` module](/docs/modules/#the-services-module) (unreleased, on
+main).
+
 From 0.2.1, every name in a job's `services` must be defined under the top-level `services`,
 and `cigen validate` reports one that isn't. The [`services` module](/docs/modules/#the-services-module), also new in
 0.2.1, defines Postgres, Redis and MySQL services for you.
