@@ -50,6 +50,12 @@ use lex::{Kind, Token};
 
 pub(in crate::inputs) use carried::Carried;
 pub(in crate::inputs) use env_files::mentions as mentions_env_file;
+
+/// What the warning says of a command after a step that may write an environment file, which
+/// the walk rewrites to name the file (#658).
+pub(in crate::inputs) fn after_script_env() -> &'static str {
+    Why::AfterScriptEnv.text()
+}
 pub(in crate::inputs) use lex::numbers_replaced;
 pub(in crate::inputs) use refusals::after_vouched_write;
 pub(crate) use refusals::{after_vouched, refusal_hint};

@@ -35,7 +35,7 @@ impl Walk<'_> {
         let mut scan = Scan::new(root, dirs.iter().map(String::as_str));
         let found = scan.file(relative);
         if scan.finish(found) {
-            self.outside_written.borrow_mut().env_file = true;
+            self.wrote_env_file(scan.writer.unwrap_or_else(|| relative.to_string()));
         }
     }
 
@@ -52,7 +52,10 @@ impl Walk<'_> {
         let mut scan = Scan::new(root, dirs);
         let found = scan.text(start, script, false);
         if scan.finish(found) {
-            self.outside_written.borrow_mut().env_file = true;
+            self.wrote_env_file(
+                scan.writer
+                    .unwrap_or_else(|| format!("what `{}` runs", script.trim())),
+            );
         }
     }
 
@@ -70,8 +73,32 @@ impl Walk<'_> {
             ));
         }
         if writes {
-            self.outside_written.borrow_mut().env_file = true;
+            self.wrote_env_file(scan.writer.unwrap_or_else(|| format!("./{relative}")));
         }
+    }
+
+    /// Notes for later steps that `writer` may write an environment file, and names it in the
+    /// warning a later command gets (#658).
+    fn wrote_env_file(&self, writer: String) {
+        self.outside_written.borrow_mut().env_file = true;
+        self.env_writer.borrow_mut().get_or_insert(writer);
+    }
+
+    /// Each warning a command gets for running after a step that may write an environment file,
+    /// naming the file the walk found (#658).
+    pub(super) fn name_env_writer(&mut self) {
+        let Some(writer) = self.env_writer.borrow().clone() else {
+            return;
+        };
+        // The entry starts with the reason as the grammar gives it, so its hint is found.
+        let generic = format!("{} (`", crate::inputs::paths::after_script_env());
+        self.unplaced = std::mem::take(&mut self.unplaced)
+            .into_iter()
+            .map(|why| match why.starts_with(&generic) {
+                true => format!("{why}; one such file is `{writer}`"),
+                false => why,
+            })
+            .collect();
     }
 }
 
