@@ -308,6 +308,9 @@ How it runs:
   covers the build job's, so a new tag reruns it and the same tag lets it skip.
 - **A build that passed skips**, like any job, even while a job that runs in its image runs. That job pulls the image
   the build pushed before.
+- **A build with a [`run_if_flag`](/docs/configuration/#commit-flags) gates the jobs in its image too.** Each must
+  wait for the same flags, or `cigen generate` refuses it (unreleased, on main): with the build left out after a
+  change, nothing would push the tag the job pulls.
 - **A tag the plan can't fill in fails the setup job.** That happens when a command input fails or prints something a
   tag can't hold. No job then runs in an image nobody pushed.
 - **Under a sparse planner checkout, each command input says what it reads.** With `planner: { checkout: sparse }`,

@@ -140,6 +140,8 @@ pub fn check(config: &CigenConfig) -> Vec<ConfigError> {
         }
     }
 
+    errors.extend(built_by_errors(config));
+
     // A config whose graph can't be built is reported where it's built.
     let Ok(needs) = crate::orchestrator::generated_needs(config) else {
         return errors;
@@ -177,6 +179,45 @@ pub fn check(config: &CigenConfig) -> Vec<ConfigError> {
                 );
             }
         }
+    }
+    errors
+}
+
+/// A job that runs in an image a flag-gated job builds (`image: { built_by }`) must wait for the
+/// same flags. The build job is only in its `after`, which may name a gated job, but the job pulls
+/// the tag the build would push: with the build left out after a change, nothing pushes it.
+fn built_by_errors(config: &CigenConfig) -> Vec<ConfigError> {
+    let mut errors = Vec::new();
+    for (id, job) in &config.jobs {
+        let Some(build_id) = job.image_built_by.as_deref() else {
+            continue;
+        };
+        let Some(build) = config.jobs.get(build_id) else {
+            continue;
+        };
+        if build.run_if_flag.is_empty()
+            || (!job.run_if_flag.is_empty()
+                && job
+                    .run_if_flag
+                    .iter()
+                    .all(|flag| build.run_if_flag.contains(flag)))
+        {
+            continue;
+        }
+        let flags = build.run_if_flag.join(", ");
+        let workflow = job.workflow.as_deref().unwrap_or_default();
+        errors.push(
+            ConfigError::new(
+                ErrorCode::InvalidFlag,
+                format!(
+                    "job `{id}` runs in the image `{build_id}` builds, which runs only with flag {flags}, but `{id}` can run without it"
+                ),
+            )
+            .at(&["workflows", workflow, "jobs", id, "image"])
+            .suggest(format!(
+                "Give `{id}` a `run_if_flag` with only flags `{build_id}` waits for ({flags}), or take `run_if_flag` off `{build_id}`: after a change, nothing would push the tag `{id}` pulls."
+            )),
+        );
     }
     errors
 }

@@ -540,6 +540,11 @@ way each event names it: a push's branch, a `pull_request`'s head or base ref (w
 push (`refs/tags/...`, which matches no branch), and CircleCI's tag pipelines, whose branch is empty. The GitHub
 skip step and planner, and CircleCI's setup job, would then decide per run rather than at generation.
 
+Candidate, the other way round: a job that skips on a pass in a scheduled pipeline too, where every job runs today. An
+image build job is the case: a nightly schedule would rerun every build, though its tag is already in the registry. A
+flag could still rerun it (a weekly schedule that rebuilds the images to pick up base image updates). Until then, the
+job's own step can check the registry and push only when the tag is missing.
+
 ### Migration from the per-job flow
 
 1. Hash `needs` (done in PR #30) and add `cigen hash --expect` (done).

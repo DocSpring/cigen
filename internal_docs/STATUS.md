@@ -439,7 +439,8 @@ in_job`, or any job the planner leaves out) runs the steps itself, after its own
   reads `image: { built_by: <job> }` (the same id or a sibling in the workflow, with `image_output`), puts the build
   job in the job's `after`, writes the image with a placeholder tag and the template into the build job's environment
   (`CIGEN_IMAGE_TEMPLATE`, `CIGEN_IMAGE_INPUTS`). A matrix build job, a bad tag or placeholder, an unknown job or the
-  GitHub provider are errors. The hasher doesn't look the consumer's image up in the registry; it hashes the build
+  GitHub provider are errors, and so is a consumer of a build job with `run_if_flag` that doesn't wait for the same
+  flags (`built_by_errors`, `src/config/flags.rs`), since `after` alone would let it run without the build. The hasher doesn't look the consumer's image up in the registry; it hashes the build
   job's hash through `after`. The setup job's last step before continuing, `cigen plan --circleci-fill-images`
   (`src/commands/plan_circleci/images.rs`), fills each tag in from the hash files and `.command-outputs/`, writing
   `CIGEN_IMAGE` for the build job, planned config or not, and fails the setup job when a tag can't be filled in. Under a
