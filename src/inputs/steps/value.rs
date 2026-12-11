@@ -53,6 +53,7 @@ impl Walk<'_> {
         // A step's own working directory is relative to the workspace (on CircleCI, to
         // the job's working directory), so it starts from the root.
         let mut starts = starts.clone();
+        let compose_before = self.compose_step_env(map);
         if let Some(Value::Object(env)) = map.get("env") {
             self.env_vars(
                 env.iter()
@@ -92,6 +93,7 @@ impl Walk<'_> {
                 _ => self.value(item, &starts)?,
             }
         }
+        self.compose_step_restore(compose_before);
         Ok(())
     }
 }

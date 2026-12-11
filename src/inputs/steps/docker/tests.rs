@@ -70,6 +70,10 @@ fn other_docker_commands_are_no_build() {
         "docker push app",
         "docker login -u me --password-stdin",
         "docker compose up -d",
+        // A compose build's contexts are read with its compose file (`compose.rs`).
+        "docker compose build",
+        "docker compose up --build",
+        "docker-compose build web",
         "echo build .",
         "docker --unknown ps",
     ] {
@@ -82,15 +86,13 @@ fn builds_cigen_cannot_read_say_so() {
     for script in [
         "docker buildx bake",
         "docker bake app",
-        "docker compose build",
-        "docker compose up --build",
-        "docker-compose build web",
         "docker build",
         "docker build . other",
         "docker build -t app",
         "docker build -qt app .",
         "docker build -f",
         "docker --unknown build .",
+        "nerdctl --weird build .",
         "docker buildx build --build-context assets=assets -t x img",
         "docker buildx build --build-context=assets=assets img",
     ] {
