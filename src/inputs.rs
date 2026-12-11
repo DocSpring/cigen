@@ -28,6 +28,7 @@
 //!   files it contributes (see `crate::modules`).
 
 mod canonical;
+mod checkout_path;
 mod commands;
 pub mod compiled_in;
 pub mod families;
@@ -254,6 +255,7 @@ fn named_in_steps<'a>(
         steps.push(serde_json::to_value(&config.commands[name].steps)?);
     }
     let mut named = named::Named::new(project_root, submodules);
+    named.checkout = checkout_path::checkout_dir(job);
     for value in &steps {
         named.steps(value)?;
     }

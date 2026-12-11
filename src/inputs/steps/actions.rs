@@ -15,6 +15,7 @@ impl Walk<'_> {
         let Some(Value::String(uses)) = map.get("uses") else {
             return Ok(());
         };
+        let uses = crate::inputs::checkout_path::in_checkout(uses, self.checkout.as_deref());
         let Some(relative) = uses.strip_prefix("./").and_then(project_path) else {
             return Ok(());
         };

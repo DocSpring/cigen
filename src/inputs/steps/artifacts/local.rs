@@ -59,26 +59,9 @@ pub(super) fn local_uploads(
     Some(found)
 }
 
-/// The local action `uses` names in `job`, as a path in the project: a job whose checkout goes to
-/// `path: src` runs `./src/x` from the project's `x`. A checkout of another repository is left as
-/// written: its actions aren't the project's.
+/// The local action `uses` names in `job`, as a path in the project
+/// ([`crate::inputs::checkout_path`]).
 pub(super) fn in_checkout(uses: &str, job: &Job) -> String {
-    let checkout = job.checkout.as_ref();
-    let text = |key: &str| {
-        checkout
-            .and_then(|checkout| checkout.get(key))
-            .and_then(serde_yaml::Value::as_str)
-    };
-    let local = uses.trim();
-    let (Some(path), None) = (text("path"), text("repository")) else {
-        return local.to_string();
-    };
-    let path = path.trim().trim_start_matches("./").trim_end_matches('/');
-    match local
-        .strip_prefix("./")
-        .and_then(|rest| rest.strip_prefix(path))
-    {
-        Some(rest) if !path.is_empty() && rest.starts_with('/') => format!(".{rest}"),
-        _ => local.to_string(),
-    }
+    let dir = crate::inputs::checkout_path::checkout_dir(job);
+    crate::inputs::checkout_path::in_checkout(uses, dir.as_deref())
 }
