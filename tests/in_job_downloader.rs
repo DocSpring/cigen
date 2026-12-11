@@ -137,7 +137,8 @@ fn a_plain_download_skips_with_its_producer() {
 fn an_empty_name_records_only_when_its_producer_ran() {
     for empty in ["''", "", "' '"] {
         let to = format!("            with: {{ name: {empty}, path: got }}\n");
-        let repo = repo_with(&config("", "").replace(PLAIN_FROM, &to));
+        // A download with no name is a write cigen can't list (#579): trusted, the job skips.
+        let repo = repo_with(&trusted(&config("", "").replace(PLAIN_FROM, &to)));
         let mut sim = simulator(&repo);
         let sha = repo.commit("initial");
         run(&mut sim, &push(&sha));
@@ -177,12 +178,12 @@ fn a_job_that_downloads_nothing_still_records() {
     assert!(!again.job("report").ran("Report"), "{again}");
 }
 
-/// `config` with `report`'s Report step vouched for: after a download of an artifact no needed
-/// job uploads by that name, a write cigen can't list (#579), the job skips only so.
-fn vouched(config: &str) -> String {
+/// `config` with `report`'s Report step trusted (`trust_inputs`): after a download of an artifact
+/// no needed job uploads by that name, a write cigen can't list (#579), the job skips only so.
+fn trusted(config: &str) -> String {
     config.replace(
         "command: sh report/report.sh }",
-        "command: sh report/report.sh }\n            vouch: reads the artifact only",
+        "command: sh report/report.sh }\n            trust_inputs: reads the artifact only",
     )
 }
 
@@ -237,7 +238,7 @@ fn a_producer_that_checks_its_own_pass_must_have_run_its_steps() {
             "",
         )
 ;
-    let no_upload = vouched(&no_upload);
+    let no_upload = trusted(&no_upload);
     assert!(!record_if(&no_upload).contains("cigen_ran"));
     let repo = repo_with(&no_upload);
     let workflow = std::fs::read_to_string(repo.path().join(WORKFLOW)).unwrap();
@@ -256,7 +257,7 @@ fn a_producer_that_checks_its_own_pass_must_have_run_its_steps() {
     assert!(record_if(&command).contains("cigen_ran"));
     // So does any action but a few that never upload: a composite or third-party one may. Its
     // artifact's name is unknown, so the download is a write cigen can't list (#579).
-    let action = vouched(&config("", "").replace(
+    let action = trusted(&config("", "").replace(
         "          - uses: actions/upload-artifact@v4\n            with: { name: bin, path: out }\n",
         "          - uses: some-org/upload-bin@v1\n",
     ));

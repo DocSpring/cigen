@@ -24,19 +24,11 @@ impl Walk<'_> {
             }
             Value::Object(map) => {
                 if self.depth == 0 {
-                    self.step = map.contains_key("run").then(|| self.label(map));
-                    // A `uses:` or `- modules:` step after an unread vouched step.
-                    self.unvouchable_after(map, None);
                     self.note_opaque_step(value);
                 }
-                // Only a step's own mapping vouches for it (`enter_vouched`), never one inside.
-                let outer = self.enter_vouched(map);
                 self.depth += 1;
                 let read = self.object(map, starts);
                 self.depth -= 1;
-                if let Some(outer) = outer {
-                    self.vouch = outer;
-                }
                 read?;
             }
             _ => {}
@@ -120,11 +112,11 @@ impl Walk<'_> {
     /// The keys of the step (or mapping) `map` besides those that decide where it runs, read
     /// from `starts`.
     fn rest(&mut self, map: &serde_json::Map<String, Value>, starts: &Starts) -> Result<()> {
-        // A step's name is a label, not a command, and its vouch a reason.
+        // A step's name is a label, not a command, and its `trust_inputs` a reason.
         for (key, item) in map {
             match (key.as_str(), item) {
                 ("name", _) => {}
-                ("vouch", _) if self.depth == 1 && map.contains_key("run") => {}
+                ("trust_inputs", _) if self.depth == 1 => {}
                 // A script: only these run in the step's shell, where a move matters.
                 ("run" | "command", Value::String(script)) => {
                     self.text(script, starts, true);

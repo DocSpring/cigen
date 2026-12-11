@@ -73,6 +73,7 @@ impl Rust {
             uses: RUST_CACHE.to_string(),
             with,
             condition: None,
+            trust_inputs: None,
             extra: BTreeMap::new(),
         })
     }

@@ -190,3 +190,16 @@ pub(in crate::inputs::paths::strict) fn paths<'a>(
     }
     found
 }
+
+/// The value of GNU `cp`'s, `mv`'s, `ln`'s or `install`'s `-t` or `--target-directory` option,
+/// the folder it copies into.
+pub(super) fn target_directory(args: &[Word]) -> Option<&str> {
+    args.iter().enumerate().find_map(|(index, word)| {
+        let text = word.text.as_str();
+        if text == "-t" || text == "--target-directory" {
+            return args.get(index + 1).map(|next| next.text.as_str());
+        }
+        text.strip_prefix("--target-directory=")
+            .or_else(|| text.strip_prefix("-t").filter(|rest| !rest.is_empty()))
+    })
+}

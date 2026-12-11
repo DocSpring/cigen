@@ -21,7 +21,6 @@ pub const SPEC: ModuleSpec = ModuleSpec {
     family: "ruby",
     providers: &["circleci", "github"],
     requires: &[],
-    ends_with_shell: &[],
     parameters: &[
         Parameter {
             name: "version",

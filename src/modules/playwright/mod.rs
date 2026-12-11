@@ -30,7 +30,6 @@ pub const SPEC: ModuleSpec = ModuleSpec {
     family: "node",
     providers: &["circleci", "github"],
     requires: &["node"],
-    ends_with_shell: &[],
     parameters: &[
         Parameter {
             name: "browsers",

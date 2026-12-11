@@ -44,6 +44,10 @@ pub struct CigenConfig {
     /// The planner's and the gate's settings for every `skip: planner` workflow without its own
     pub planner: Option<super::PlannerConfig>,
 
+    /// The project's `strict_inputs` (`crate::inputs::trust`), which a workflow or job may
+    /// override: None is `true`
+    pub strict_inputs: Option<bool>,
+
     /// Settings for running the generated GitHub workflows with `act`
     pub act: Option<super::ActConfig>,
     /// Commit flags, by name
@@ -57,6 +61,10 @@ pub struct CigenConfig {
 
     /// A warning for each job template no job extends (set by the loader)
     pub unused_templates: Vec<String>,
+
+    /// `(code, message)`: a warning for each refusal set aside and each `trust_inputs` that
+    /// covers nothing (set by the loader, `crate::inputs::trust::report`)
+    pub input_warnings: Vec<(&'static str, String)>,
 }
 
 impl CigenConfig {

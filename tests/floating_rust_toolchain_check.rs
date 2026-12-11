@@ -183,12 +183,15 @@ fn circleci_a_parallel_job_that_installed_an_older_toolchain_records_nothing() {
 #[test]
 fn circleci_a_parallel_job_one_of_whose_containers_left_no_toolchains_records_nothing() {
     // The second container's toolchains are gone by the time it hands them to the recorder.
+    // Under `strict_inputs` the `rm` of a path cigen can't see is refused: trusted, the job can
+    // skip, so only the toolchain check stops the record (#626).
     let repo = project_with(
         "circleci",
         "",
         PARALLEL,
         "          - run:\n              name: Lose the toolchains on one container\n              \
-         command: '[ \"${CIRCLE_NODE_INDEX:-0}\" != 1 ] || rm -rf \"$RUSTUP_HOME/update-hashes\"'\n",
+         command: '[ \"${CIRCLE_NODE_INDEX:-0}\" != 1 ] || rm -rf \"$RUSTUP_HOME/update-hashes\"'\n            \
+         trust_inputs: it removes only the record the toolchain check reads\n",
     );
     let server = dist(SHA_A);
     let mut sim = simulator(&repo, server.path(), server.path());

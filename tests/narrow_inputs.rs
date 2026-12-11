@@ -24,7 +24,7 @@ fn fixture(job: &str, command: &str) -> FixtureRepo {
                 command.replace('\n', "\n        ")
             ),
         )
-        .generate();
+        .generate_unless_refused();
     repo
 }
 
@@ -178,16 +178,14 @@ fn a_local_actions_command_adds_its_toolchain() {
     assert!(reruns_after_changing(&repo, "yarn.lock"));
 }
 
-/// A command word built from parts is one the strict reader refuses: the job always runs.
+/// A command word built from parts is one the strict reader refuses: `generate` fails
+/// (`strict_inputs`), so the job can't skip.
 #[test]
 fn a_command_built_from_parts_always_runs() {
     let repo = fixture(RUBY, "y=yarn\n$y build");
-    let mut sim = fake_tools(&repo);
-    let commit = repo.commit("initial");
-    for _ in 0..2 {
-        let run = sim.run(WORKFLOW, &push(&commit)).unwrap();
-        assert!(run.job("test").ran(support::skip::TEST_STEP), "{run}");
-    }
+    let error = repo.try_generate().unwrap_err();
+    assert!(error.contains(support::REFUSED), "{error}");
+    assert!(!repo.path().join(WORKFLOW).exists());
 }
 
 /// Every `package.json`, its `packageManager` and `.nvmrc` are node's: a job that lists node

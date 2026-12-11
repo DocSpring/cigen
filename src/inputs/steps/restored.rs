@@ -18,6 +18,17 @@ const RESTORES: &[&str] = &[
 const ELSEWHERE: &[&str] = &["run-id", "repository", "github-token"];
 
 impl Walk<'_> {
+    /// Notes that the step, `uses: uses`, writes files cigen can't list. It's a writer like any
+    /// other: a later step refused for it is blamed on it, where `trust_inputs` can go (#626).
+    fn unnamed_writer(&self, uses: &str) {
+        let mut carried = self.outside_written.borrow_mut();
+        carried.unnamed = true;
+        carried.left.unnamed = true;
+        let line = format!("uses: {uses}");
+        carried.unnamed_line.get_or_insert_with(|| line.clone());
+        carried.left.unnamed_line.get_or_insert(line);
+    }
+
     /// Notes the temporary directories the step `map` restores into, for the steps after it.
     pub(super) fn restored(&self, map: &Map<String, Value>) {
         let Some(Value::String(uses)) = map.get("uses") else {
@@ -28,7 +39,7 @@ impl Walk<'_> {
         // Inputs cigen can't read (one set in two cases) may restore anywhere, from anywhere.
         let Ok(with) = crate::action_inputs::json_inputs(map.get("with")) else {
             if action.contains("download-artifact") || RESTORES.contains(&action) {
-                self.outside_written.borrow_mut().unnamed = true;
+                self.unnamed_writer(uses);
             }
             return;
         };
@@ -50,7 +61,7 @@ impl Walk<'_> {
             .and_then(Value::as_str)
             .and_then(|name| self.uploads.uploaded(name));
         if third_party || (action == "actions/download-artifact" && names.is_none()) {
-            self.outside_written.borrow_mut().unnamed = true;
+            self.unnamed_writer(uses);
         }
         for name in names.iter().flatten() {
             self.same_run_artifact(input("path"), name);

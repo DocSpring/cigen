@@ -67,10 +67,11 @@ workflows:
 
 ### Other step keys
 
-A step keeps every key you give it. Keys cigen doesn't model, such as `id`, `shell`, `continue-on-error` or CircleCI's
-`when`, go to the provider unchanged and are part of the job's hash, so changing one makes the job run. `vouch:` is
-cigen's own and never reaches the provider: see
-[vouching for a step](/docs/inputs/#vouching-for-a-step). A key can sit beside `run:` or inside it:
+A step retains every key you give it. Keys cigen doesn't model, such as `id`, `shell`, `continue-on-error` or
+CircleCI's `when`, go to the provider unchanged and are part of the job's hash, so changing one makes the job run.
+`trust_inputs:` (unreleased, on main) is cigen's own and never reaches the provider: it goes beside a `run:` or `uses:`
+step's own keys, on a step cigen can't read all of, in the job or in a command. See
+[trusting a step](/docs/inputs/#trusting-a-step). A key can sit beside `run:` or inside it:
 
 ```yaml
 # cigen.yml

@@ -24,7 +24,7 @@ fn repo_with(setup: &str, test: &str) -> FixtureRepo {
     )
     .write("ci/gen.sh", "echo committed\n")
     .write("src/lib.rs", "pub fn one() {}\n")
-    .generate();
+    .generate_set_aside();
     repo
 }
 

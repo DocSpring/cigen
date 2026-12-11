@@ -1,9 +1,10 @@
 //! Reading one step's text: the parser set up from what earlier steps carried, and what it
-//! carries on to later steps.
+//! carries on to later steps. A refusal stands, but what the rest of the step leaves is still
+//! carried (`read_on`, #626).
 
 use super::super::Rules;
 use super::super::moves::Move;
-use super::{Carried, Parser, Refusal, Why, lex, values, windows};
+use super::{Carried, Parser, Refusal, Why, numbered, read_on, values};
 
 /// The moves of `text`, or the refusal that stops it, with `outside` carried in and out.
 pub(super) fn read(
@@ -12,13 +13,7 @@ pub(super) fn read(
     rules: &Rules,
     outside: &mut Carried,
 ) -> Result<Vec<Move>, Refusal> {
-    if outside.unknown_env {
-        return Err((Why::AfterVouchedEnv, 0));
-    }
-    let tokens = lex::tokens(text, windows)?;
-    if windows {
-        windows::single_plain_command(&tokens)?;
-    }
+    let (tokens, single) = read_on::tokens(text, windows, rules, outside)?;
     let values = values::leading(&tokens, rules);
     let mut parser = Parser {
         tokens,
@@ -29,7 +24,6 @@ pub(super) fn read(
         rules,
         written: Vec::new(),
         carried: outside.names.clone(),
-        vouched: outside.unknown,
         restored: &outside.restored,
         artifacts: &outside.artifacts,
         tainted: Vec::new(),
@@ -39,11 +33,11 @@ pub(super) fn read(
         values,
         links: Vec::new(),
         made: Vec::new(),
-        unseen_write: (outside.vouched_write.then_some(Why::AfterVouchedWrite))
-            .or(outside.unnamed.then_some(Why::AfterUnnamedStep))
+        unseen_write: (outside.unnamed.then_some(Why::AfterUnnamedStep))
             .or(outside.env_file.then_some(Why::AfterScriptEnv)),
-        unnamed_write: false,
+        unnamed_write: None,
         hooks: outside.hooks,
+        installs_hooks: false,
         functions: Vec::new(),
         path_values: Vec::new(),
         background: false,
@@ -56,18 +50,32 @@ pub(super) fn read(
         opaque: outside.opaque,
         checklist: None,
         piped_checklist: false,
+        downloaded: None,
+        piped_download: false,
     };
-    parser.list()?;
-    if parser.index < parser.tokens.len() {
-        return Err((Why::OutOfPlace, parser.at()));
+    let mut refusal = single
+        .or_else(|| parser.list().err())
+        .or_else(|| (parser.index < parser.tokens.len()).then(|| (Why::OutOfPlace, parser.at())));
+    if refusal.is_some() {
+        // A later run of what cigen never saw is the reason given (#626).
+        refusal = parser.read_on(single.is_none()).or(refusal);
     }
     outside.listed.extend(parser.listed);
     let tainted = parser.tainted;
     outside.climbs.extend(parser.climbs.into_inner());
     outside.links.extend(parser.links);
     outside.made.extend(parser.made);
-    outside.unnamed |= parser.unnamed_write;
+    if let Some(at) = parser.unnamed_write {
+        let line = numbered(text, at);
+        if !outside.unnamed {
+            outside.unnamed = true;
+            outside.unnamed_line = Some(line.clone());
+        }
+        outside.left.unnamed = true;
+        outside.left.unnamed_line.get_or_insert(line);
+    }
     outside.hooks |= parser.hooks;
+    outside.left.hooks |= parser.installs_hooks;
     outside.opaque |= parser.opaque;
     // A file written in the project is carried too: a later step that runs it (`sh out.sh`
     // after `curl … > out.sh`) runs what cigen didn't see (#500).
@@ -77,8 +85,12 @@ pub(super) fn read(
         }
     }
     let moves = parser.moves;
+    // An archive tainted before or after a refusal is tainted for later steps (`read_on`).
     outside
         .artifacts
         .retain(|archive| !tainted.contains(archive));
-    Ok(moves)
+    match refusal {
+        Some(refusal) => Err(refusal),
+        None => Ok(moves),
+    }
 }

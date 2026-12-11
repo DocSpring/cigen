@@ -45,7 +45,8 @@ impl Walk<'_> {
     /// git ignores or doesn't have, which an earlier step may have put there).
     pub(super) fn placed_out(&self, dir: &str, placed: &Placed) -> Option<String> {
         match placed {
-            Placed::Climb(path) => crate::inputs::paths::climbs_out(dir, path),
+            Placed::Climb(path) => crate::inputs::paths::climbs_out(dir, path, false),
+            Placed::Fetched(path) => crate::inputs::paths::climbs_out(dir, path, true),
             Placed::Text(path) => {
                 // A walk without the checkout (the config's own, `unplaced`) can't tell which
                 // files the hash reads; the one with it decides.

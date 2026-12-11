@@ -25,8 +25,9 @@ pub fn fixture_in(top: &str, workflow: &str, extra: &str, step: &str, script: &s
     )
     .write(script, "echo checking\n")
     .write("tools/sub/README.md", "a directory below tools\n")
-    .write("src/lib.rs", "pub fn one() {}\n")
-    .generate();
+    .write("src/lib.rs", "pub fn one() {}\n");
+    // A refused step fails `generate` (`strict_inputs`); the checks below say what they expect.
+    let _ = repo.try_generate();
     repo
 }
 
@@ -89,16 +90,25 @@ pub fn block_step(command: &str) -> String {
     format!("          - run:\n              name: Run tests\n              command: |\n{indented}")
 }
 
-/// `generate`'s warning for the job, or None.
+/// `generate`'s line for a job that can't skip, or None: the error for a step cigen refuses
+/// (`strict_inputs`), or the warning for a job that always runs.
 pub fn always_runs_warning(repo: &FixtureRepo) -> Option<String> {
     let output = super::cigen()
         .current_dir(repo.path())
         .args(["generate", "--config", ".cigen"])
         .output()
         .unwrap();
-    assert!(output.status.success(), "{output:?}");
-    String::from_utf8_lossy(&output.stderr)
-        .lines()
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    if !output.status.success() {
+        // The error and its help, up to the blank line after them.
+        let error: Vec<&str> = (stderr.lines())
+            .skip_while(|line| !super::says_refused(line))
+            .take_while(|line| !line.is_empty())
+            .collect();
+        assert!(!error.is_empty(), "{output:?}");
+        return Some(error.join("\n"));
+    }
+    (stderr.lines())
         .find(|line| line.contains("always runs"))
         .map(str::to_string)
 }
@@ -109,11 +119,14 @@ pub fn always_runs(repo: &FixtureRepo, word: &str) {
     always_runs_because(repo, &format!("`{word}`"));
 }
 
-/// Asserts the job always runs: generate's warning holds `text`, and the job runs twice on the
-/// same commit.
+/// Asserts the job can't skip: generate's error for a refused step holds `text`, or its
+/// warning does and the job runs twice on the same commit.
 pub fn always_runs_because(repo: &FixtureRepo, text: &str) {
     let warning = always_runs_warning(repo).expect("a warning");
     assert!(warning.contains(text), "{warning}");
+    if super::says_refused(&warning) {
+        return;
+    }
     let mut sim = simulator(repo);
     let sha = repo.commit("initial");
     for _ in 0..2 {

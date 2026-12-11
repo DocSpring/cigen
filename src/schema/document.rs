@@ -61,6 +61,12 @@ pub struct ConfigDocument {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pass_store: Option<super::PassStoreConfig>,
 
+    /// Whether a step cigen refuses to read, with no `trust_inputs`, is an error in `generate`
+    /// and `validate` (`true`, the default) or set aside with a warning so its job can still skip
+    /// (`false`). A workflow or a job can set its own
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub strict_inputs: Option<bool>,
+
     /// The planner's and the gate's settings for every `skip: planner` workflow, which a
     /// workflow's own `planner:` replaces: `{ runs_on: <label or labels> }`
     #[serde(default, skip_serializing_if = "Option::is_none")]

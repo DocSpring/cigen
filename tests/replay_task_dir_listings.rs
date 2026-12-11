@@ -80,9 +80,14 @@ fn each_commit_lists_a_task_directory_once() {
     let listings: Vec<&str> = (calls.lines())
         .filter(|call| call.contains("ls-files") && call.contains(":(literal)lib/tasks"))
         .collect();
-    assert_eq!(
-        listings.len(),
-        2,
+    // Once per commit's tree, and once more for the checks run as the config loads (in the
+    // working tree, under its own snapshot).
+    let replayed = (listings.iter())
+        .filter(|call| call.contains("cigen-replay"))
+        .count();
+    assert_eq!(replayed, 2, "lib/tasks listed per step: {listings:#?}");
+    assert!(
+        listings.len() <= 3,
         "lib/tasks listed per step: {listings:#?}"
     );
 }
