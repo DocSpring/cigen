@@ -7,13 +7,24 @@
 //!
 //! An archive the job then extracts is trusted only when the upload is one archive file
 //! (`path: dist/app.tar.gz`): it lands in the download's directory under its own name.
+//!
+//! An upload by another job that can't replace an artifact (`immutable.rs`: upload-artifact v4
+//! and later, never overwriting) counts only against a name a needed job may pass without
+//! uploading, or when the downloader's own `if` runs it past a failed need: a needed upload that
+//! is itself immutable, runs whenever its job does (no `if:`, no `continue-on-error`) and fails
+//! with no files (`if-no-files-found: error`) either made the artifact or failed its job. A local
+//! action another job uses is read from the project (`local.rs`); read from
+//! the config alone, it's left to the hash, which reads the project.
 
+mod immutable;
+mod local;
 mod names;
 mod outside;
 
-use crate::schema::CigenConfig;
+use crate::schema::{CigenConfig, Job};
 use serde_json::{Map, Value};
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
 
 /// What the needed jobs upload, and what other jobs may put in its place.
 #[derive(Debug, Default)]
@@ -21,11 +32,19 @@ pub struct Uploads {
     /// Per literal name a needed job uploads, the archives it holds by file name: only for an
     /// upload of one archive path with no glob or expression.
     names: BTreeMap<String, BTreeSet<String>>,
-    /// Names a job outside the needed ones uploads, lowercased: any of them may supply a
-    /// download of the name, whatever its version or `overwrite`.
+    /// Names a job outside the needed ones uploads, lowercased, where that upload may replace an
+    /// artifact: any of them may supply a download of the name.
     clobbered: BTreeSet<String>,
     /// Such an upload's name couldn't be expanded: it may be any.
     wild: bool,
+    /// Names a job outside the needed ones uploads with an upload that can't replace an
+    /// artifact, lowercased: one may supply a download of the name only when no needed upload
+    /// of it is certain.
+    immutable: BTreeSet<String>,
+    /// Such an upload's name couldn't be expanded.
+    immutable_wild: bool,
+    /// Names, lowercased, that a needed job's upload certainly makes when that job passes.
+    certain: BTreeSet<String>,
     /// The combinations of the downloading job's own matrix (`None`: cigen can't know them).
     own: Option<Vec<names::Combination>>,
 }
@@ -35,8 +54,10 @@ const ARCHIVES: &[&str] = &[
     ".tar", ".tar.gz", ".tgz", ".tar.xz", ".txz", ".tar.bz2", ".tbz2", ".tar.zst", ".zip",
 ];
 
-/// What `job_id`'s needed jobs, direct or not, upload, and what other jobs may replace.
-pub fn needed_uploads(config: &CigenConfig, job_id: &str) -> Uploads {
+/// What `job_id`'s needed jobs, direct or not, upload, and what other jobs may replace, with
+/// local actions read from the project at `root` (`None`: the config alone, where another job's
+/// local action is left to the hash, which reads the project and finds what it uploads).
+pub fn needed_uploads(config: &CigenConfig, job_id: &str, root: Option<&Path>) -> Uploads {
     let direct = crate::orchestrator::generated_needs(config).unwrap_or_default();
     let mut needed = BTreeSet::new();
     let mut todo: Vec<&String> = direct.get(job_id).into_iter().flatten().collect();
@@ -49,6 +70,13 @@ pub fn needed_uploads(config: &CigenConfig, job_id: &str) -> Uploads {
         own: config.jobs.get(job_id).and_then(names::combinations),
         ..Uploads::default()
     };
+    // A downloader whose `if` calls `always()`, `failure()` or `cancelled()` may run when a needed
+    // upload failed because another job's came first, and then download that one.
+    let past_failure = (config.jobs.get(job_id))
+        .and_then(|job| job.github.as_ref())
+        .and_then(|block| block.get("if"))
+        .and_then(serde_yaml::Value::as_str)
+        .is_some_and(crate::planning::condition::decides_itself);
     for (id, job) in &config.jobs {
         let mine = needed.contains(id);
         if !mine && id == job_id {
@@ -71,28 +99,31 @@ pub fn needed_uploads(config: &CigenConfig, job_id: &str) -> Uploads {
                     let name = input("name").and_then(Value::as_str).unwrap_or("artifact");
                     let expanded =
                         (names::expanded(name, combinations.as_deref())).filter(|_| readable);
+                    if certain(step) {
+                        (uploads.certain)
+                            .extend(expanded.iter().flatten().map(|name| name.to_lowercase()));
+                    }
                     uploads.add(expanded, input("path").and_then(Value::as_str));
                 }
                 continue;
             }
-            // A local action (the only other kind of step listed) or a sub-action whose default
-            // cigen doesn't know may upload any name, whatever its inputs say.
-            let expanded = match outside::upload_action(uses) {
-                Some(default) if !default.is_empty() && readable => {
-                    let name = input("name").and_then(Value::as_str).unwrap_or(default);
-                    names::outside_expanded(name, job)
+            // A local action (the only other kind of step listed): its upload steps, read from
+            // the project.
+            let foreign = match (uses.trim().starts_with("./"), root) {
+                (false, _) => vec![step.clone()],
+                (true, None) => continue,
+                (true, Some(root)) => {
+                    match local::local_uploads(root, &local::in_checkout(uses, job), 0) {
+                        Some(found) => found,
+                        None => {
+                            uploads.wild = true;
+                            continue;
+                        }
+                    }
                 }
-                _ => None,
             };
-            // A needed job's upload is never certain (an `if:` skips it, a skipped job uploads
-            // nothing, `continue-on-error` hides a failure): any other job's upload of the name,
-            // whatever its version or `overwrite`, may be the one the download takes. Artifact
-            // names compare without case.
-            match expanded {
-                Some(expanded) => {
-                    (uploads.clobbered).extend(expanded.iter().map(|name| name.to_lowercase()))
-                }
-                None => uploads.wild = true,
+            for step in &foreign {
+                uploads.foreign(step, job, past_failure);
             }
         }
     }
@@ -100,6 +131,38 @@ pub fn needed_uploads(config: &CigenConfig, job_id: &str) -> Uploads {
 }
 
 impl Uploads {
+    /// Notes the upload step `step` of `job`, a job the downloader doesn't need.
+    fn foreign(&mut self, step: &Map<String, Value>, job: &Job, past_failure: bool) {
+        let uses = step.get("uses").and_then(Value::as_str).unwrap_or_default();
+        let immutable = !past_failure && immutable::immutable(uses, step.get("with"));
+        // Inputs cigen can't read (one set in two cases) may give any name.
+        let with = crate::action_inputs::json_inputs(step.get("with"));
+        let readable = with.is_ok();
+        let with = with.unwrap_or_default();
+        // A sub-action whose default cigen doesn't know may upload any name, whatever its inputs
+        // say.
+        let expanded = match outside::upload_action(uses) {
+            Some(default) if !default.is_empty() && readable => {
+                let name = (with.get("name").copied())
+                    .and_then(Value::as_str)
+                    .unwrap_or(default);
+                names::outside_expanded(name, job)
+            }
+            _ => None,
+        };
+        // A needed job's upload is never certain (an `if:` skips it, a skipped job uploads
+        // nothing, `continue-on-error` hides a failure): any other job's upload of the name that
+        // may replace an artifact may be the one the download takes. Artifact names compare
+        // without case.
+        let lowered = expanded.map(|names| names.iter().map(|name| name.to_lowercase()).collect());
+        match (lowered, immutable) {
+            (Some(names), false) => self.clobbered.extend::<Vec<String>>(names),
+            (Some(names), true) => self.immutable.extend::<Vec<String>>(names),
+            (None, false) => self.wild = true,
+            (None, true) => self.immutable_wild = true,
+        }
+    }
+
     /// Notes a needed job's upload of the names `expanded` (none when they can't be expanded:
     /// a download can't rely on it), holding `path`.
     fn add(&mut self, expanded: Option<Vec<String>>, path: Option<&str>) {
@@ -120,7 +183,11 @@ impl Uploads {
         let expanded = names::expanded(name, self.own.as_deref())?;
         let trusted = !self.wild
             && (expanded.iter()).all(|name| {
-                self.names.contains_key(name) && !self.clobbered.contains(&name.to_lowercase())
+                let lowered = name.to_lowercase();
+                let replaceable = self.immutable_wild || self.immutable.contains(&lowered);
+                self.names.contains_key(name)
+                    && !self.clobbered.contains(&lowered)
+                    && (!replaceable || self.certain.contains(&lowered))
             });
         trusted.then_some(expanded)
     }
@@ -129,6 +196,23 @@ impl Uploads {
     pub fn archives(&self, name: &str) -> impl Iterator<Item = &String> {
         self.names.get(name).into_iter().flatten()
     }
+}
+
+/// Whether the needed upload `step` makes its artifact whenever its job passes: it can't replace
+/// one (so it fails if another job's came first), has no `if:` or `continue-on-error`, and fails
+/// when it finds no files.
+fn certain(step: &Map<String, Value>) -> bool {
+    let uses = step.get("uses").and_then(Value::as_str).unwrap_or_default();
+    let Ok(with) = crate::action_inputs::json_inputs(step.get("with")) else {
+        return false;
+    };
+    let no_files = (with.get("if-no-files-found").copied())
+        .and_then(Value::as_str)
+        .map(str::trim);
+    immutable::immutable(uses, step.get("with"))
+        && step.get("if").is_none_or(Value::is_null)
+        && step.get("continue-on-error").is_none_or(Value::is_null)
+        && no_files == Some("error")
 }
 
 /// The upload steps (and local action steps) in `steps`, and in the commands they use (`- upload_bin`,
