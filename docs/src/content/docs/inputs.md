@@ -978,11 +978,18 @@ file an inline `python -c` or `awk` program opens), list it.
   (`env`, `inputs`, a matrix from an expression) isn't known. Matrix keys match without case (a matrix or an `include`
   or `exclude` entry spelling one key two ways isn't known), and values compare as GitHub's `==` does (strings without
   case, numbers and booleans as numbers). A job this one doesn't need that uploads a name the download may take (in any
-  letter case, any version, with or without `overwrite`, or a name cigen can't expand) makes it unknown too: a needed
-  job may upload nothing (skipped, or its upload skipped by an `if:`), and that job's artifact is then the one
-  downloaded. An upload counts by `actions/upload-artifact` (owner and repository in any case, and its sub-actions such
-  as `merge`) and `actions/upload-pages-artifact`, and by any local action or sub-action whose default name cigen
-  doesn't know, which may upload any name whatever its inputs. Another job's name using a key some combination lacks may
+  letter case, or a name cigen can't expand) makes it unknown too: a needed job may upload nothing (skipped, or its
+  upload skipped by an `if:`), and that job's artifact is then the one downloaded. An upload counts by
+  `actions/upload-artifact` (owner and repository in any case, and its sub-actions such as `merge`) and
+  `actions/upload-pages-artifact`, by the upload steps of a local composite action (read from the project when the job
+  is hashed, `./src/x` under a checkout's `path: src` as the project's `x`), and by any other local action or a
+  sub-action whose default name cigen doesn't know, which may upload any name whatever its inputs. Except
+  (unreleased, on main): from `actions/upload-artifact` v4 on, an artifact is immutable and its name unique in the run,
+  so another job's upload that can't replace one (`@v4` or later, by tag or by a release's commit SHA, with no
+  `overwrite: true`) doesn't count when the needed job's own upload of the name is certain: v4 or later, with no `if:`
+  or `continue-on-error`, and `if-no-files-found: error`. Either that upload made the artifact, or it failed and so did
+  its job. A downloading job whose own `if` calls `always()`, `failure()` or `cancelled()` may run after that failure,
+  so it counts every upload. Another job's name using a key some combination lacks may
   be any name too. Another job's name that uses a matrix with `include`, `exclude` or a value that isn't a string (a
   number, a boolean) may be any name, since GitHub compares and spells those by its own rules (a float `1.0` names
   `-1`). A remote action that uploads by itself, or `actions/github-script` calling `@actions/artifact`, isn't seen.

@@ -177,7 +177,7 @@ pub fn derive(config: &CigenConfig, job_id: &str, project_root: &Path) -> Result
         .map(|path| crate::pathspec::slash(&path))
         .collect();
     let mut walk = steps::Walk::new(Some(project_root)).with_submodules(submodules.clone());
-    walk.uploads = steps::needed_uploads(config, job_id);
+    walk.uploads = steps::needed_uploads(config, job_id, Some(project_root));
     walk.modules_ran(&modules.runs);
     walk.job(config, job, &commands)?;
     // Local actions, and what can't be hashed in them (`named`).
