@@ -2,12 +2,14 @@
 //! job, and writes what they decide for `cigen plan --circleci-continue --flags-dir`: `off`
 //! (the jobs waiting for a flag that isn't set) and `gated` (every job waiting for a flag), as
 //! `cigen::commit_flags::lists` writes them; `rerun` (present when a set flag has
-//! `effect: rerun`); and `none/`, the same as if no flag were set, for a scheduled pipeline. The subject comes from `git`, never the command line or an
+//! `effect: rerun`); and `none/`, with only the flags its pipeline parameters set (`--parameter`),
+//! for a scheduled pipeline. The subject comes from `git`, never the command line or an
 //! expression, so nothing in it is evaluated.
 
 use anyhow::{Context, Result};
 use cigen::commit_flags::{decide, head_subject, lists};
 use clap::Args;
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 
 #[derive(Debug, Args)]
@@ -23,6 +25,10 @@ pub struct FlagsArgs {
     /// The checkout whose commit's subject is read
     #[arg(long = "base-dir", default_value = ".")]
     pub base_dir: PathBuf,
+
+    /// A flag whose pipeline parameter this pipeline was started with set to `true` (repeatable)
+    #[arg(long = "parameter", value_name = "FLAG")]
+    pub parameters: Vec<String>,
 }
 
 /// CircleCI sets these only for a pull request from a fork.
@@ -45,11 +51,24 @@ pub fn flags_command(args: FlagsArgs) -> Result<()> {
     let fork = FORK_VARS
         .iter()
         .any(|var| std::env::var(var).is_ok_and(|value| !value.is_empty()));
-    let decision = decide(&config, &subject, fork);
+    let parameters: BTreeSet<String> = args.parameters.into_iter().collect();
+    for flag in &parameters {
+        if !config
+            .flags
+            .get(flag)
+            .is_some_and(|flag| flag.parameter.is_some())
+        {
+            anyhow::bail!("`--parameter {flag}`: no flag `{flag}` has a `parameter`");
+        }
+    }
+    let decision = decide(&config, &subject, fork, &parameters);
 
     write_lists(&args.out, &decision)?;
-    // As if no flag were set, for a scheduled pipeline, which ignores the commit's flags.
-    write_lists(&args.out.join("none"), &decide(&config, "", false))?;
+    // For a scheduled pipeline, which ignores the commit's flags but not its parameters.
+    write_lists(
+        &args.out.join("none"),
+        &decide(&config, "", false, &parameters),
+    )?;
     let rerun_path = args.out.join("rerun");
     if decision.rerun {
         std::fs::write(&rerun_path, "")
@@ -59,13 +78,20 @@ pub fn flags_command(args: FlagsArgs) -> Result<()> {
             .with_context(|| format!("removing {}", rerun_path.display()))?;
     }
 
-    let list = |names: &std::collections::BTreeSet<String>| {
-        names.iter().cloned().collect::<Vec<_>>().join(", ")
-    };
-    if decision.set.is_empty() {
+    let list = |names: &BTreeSet<String>| names.iter().cloned().collect::<Vec<_>>().join(", ");
+    // A flag both set is listed under both.
+    let by_parameter: BTreeSet<String> = decision.set.intersection(&parameters).cloned().collect();
+    let by_subject = decide(&config, &subject, fork, &BTreeSet::new()).set;
+    if !by_parameter.is_empty() {
+        println!(
+            "cigen flags: the pipeline's parameters set {}",
+            list(&by_parameter)
+        );
+    }
+    if by_subject.is_empty() {
         println!("cigen flags: the commit sets no flag");
     } else {
-        println!("cigen flags: the commit sets {}", list(&decision.set));
+        println!("cigen flags: the commit sets {}", list(&by_subject));
     }
     if !decision.ignored.is_empty() {
         println!(

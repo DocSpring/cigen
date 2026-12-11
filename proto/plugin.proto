@@ -96,6 +96,9 @@ message CigenSchema {
   // Set when the config defines commit flags (`flags:`): the CircleCI setup job reads them with
   // `cigen flags`.
   bool commit_flags = 19;
+  // Each commit flag's pipeline parameter (`flags: { <name>: { parameter } }`), by flag: the
+  // CircleCI setup declares each as a boolean and passes the flags of those set to `cigen flags`.
+  map<string, string> flag_parameters = 22;
   // The project's path from where CI runs the generated steps (the output directory, its
   // checkout's root), `/`-separated: generated `cigen` commands pass it as `--base-dir`. Empty or
   // `.` when that's the project itself.
