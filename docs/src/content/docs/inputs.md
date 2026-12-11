@@ -107,6 +107,7 @@ inputs changed.
 | `docs/**`      | Every file under `docs/`.                                                                                 |
 | `/docs`        | Every file under `docs/`: a glob that matches a directory matches every file under it.                    |
 | `docs`         | Every file under each directory named `docs`, at the root or deeper (`site/docs/`).                       |
+| `src/{a,b}/**` | Every file under `src/a/` and under `src/b/`: a brace group stands for each of its alternatives.          |
 
 A file name with no `/` matches that name in every directory: `Cargo.lock` includes `tools/Cargo.lock`. Write
 `/Cargo.lock` for the root one only.
@@ -115,6 +116,11 @@ Separate directories with `/`, on Windows too. In a glob `\` escapes the next ch
 `docs/[x].md`), so `docs\guide` would match nothing and the job would skip whatever changed there. cigen refuses a `\`
 that doesn't escape a glob character, a `\\`, and any glob with a `\` that matches no files, and suggests the `/`
 spelling.
+
+A brace group (`{a,b}`) stands for each of its comma-separated alternatives, in includes, excludes, input groups and
+`repo.glob` alike, and one alternative may be empty (`{,.}env` is `env` and `.env`). A group inside another, or a brace
+without its pair, is an error; write `\{` or `\}` for a brace in a file name. A matrix value (`${{ matrix.os }}`) isn't a group. Before (unreleased, on main), a glob with
+braces matched nothing, so a job whose inputs used one skipped when those files changed (#687).
 
 A glob that starts with `!` is an error. In gitignore it would exclude files, but in a list of inputs it would be a glob
 of its own that matches nothing. Use an [exclude](#excludes) instead. A `!` later in a glob is an ordinary character
