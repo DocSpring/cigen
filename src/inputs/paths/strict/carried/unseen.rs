@@ -6,30 +6,28 @@
 
 /// Programs whose output comes from the network, another machine or a container: whatever their
 /// words, what they print or write can differ between runs with the same hash. `git` is in
-/// [`GIT_ELSEWHERE`], by subcommand; `docker` and `podman` in [`CONTAINERS`].
+/// [`GIT_NETWORK`], by subcommand, or by a word naming another ref; `docker` and `podman` in [`CONTAINERS`].
 const NETWORK: &[&str] = &[
     "curl", "wget", "gh", "aws", "gcloud", "gsutil", "az", "azcopy", "rclone", "kubectl", "helm",
     "ssh", "scp", "sftp", "nc", "ncat", "netcat", "socat", "telnet", "http", "https", "xh", "xhs",
     "httpie", "aria2c", "axel", "oras", "crane", "skopeo", "dig", "nslookup", "openssl",
 ];
 
-/// `git` subcommands that print or write what another ref or a server holds, not the checkout.
-const GIT_ELSEWHERE: &[&str] = &[
-    "show",
-    "cat-file",
-    "archive",
-    "fetch",
-    "pull",
-    "clone",
-    "ls-remote",
-    "log",
-    "diff",
-    "blame",
-    "grep",
-    "rev-parse",
-    "describe",
-    "for-each-ref",
-    "notes",
+/// `git` subcommands that read a server, whatever their words. Any other reads the checkout
+/// being tested (`git rev-parse HEAD`, `git show HEAD:x`), unless a word names another ref
+/// ([`OTHER_REFS`]; #635's sixth review).
+const GIT_NETWORK: &[&str] = &["fetch", "pull", "clone", "ls-remote", "submodule"];
+
+/// Parts of a word that name a ref other than the commit being tested: a remote's branch, what
+/// a fetch left, or an upstream, alone or in a range (`origin/main..HEAD`).
+const OTHER_REFS: &[&str] = &[
+    "origin/",
+    "upstream",
+    "FETCH_HEAD",
+    "refs/remotes/",
+    "@{u}",
+    "@{upstream}",
+    "@{push}",
 ];
 
 /// `docker` and `podman` subcommands that run a container, whose output is the image's.
@@ -68,8 +66,13 @@ fn reads_elsewhere(name: &str, texts: &[&str]) -> bool {
     let subcommand = subcommand(texts);
     let under = |list: &[&str]| subcommand.is_some_and(|sub| list.contains(&sub));
     NETWORK.contains(&name)
-        || (name == "git" && under(GIT_ELSEWHERE))
+        || (name == "git" && (under(GIT_NETWORK) || names_another_ref(texts)))
         || (matches!(name, "docker" | "podman") && under(CONTAINERS))
+}
+
+/// Whether a word of `texts` names a ref other than the commit being tested ([`OTHER_REFS`]).
+fn names_another_ref(texts: &[&str]) -> bool {
+    (texts.iter()).any(|text| OTHER_REFS.iter().any(|other| text.contains(other)))
 }
 
 /// Global options of `git`, `docker` and `podman` whose value is the next word (`git -C sub`).

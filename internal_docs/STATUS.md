@@ -2372,10 +2372,13 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
    and a copy's destination folder, its `-t` value or last path, not its sources) notes every run of names ending at
    the file's folder (`tools/dl`, `dl`); one whose content cigen can't see (`unseen::unseen_source`: a program that
    reads the network, another machine, a container or another git ref, from a named list (`NETWORK`: gh, cloud CLIs,
-   kubectl, ssh, nc, httpie and the like; `git show`, `cat-file`, `archive`, `fetch`; `docker` or `podman` `run` and
-   `exec`), `tee`, a URL, scp's or rsync's `host:path`, a path outside the project, a word holding a variable other
-   than `$GITHUB_WORKSPACE` or `$PWD`, an expression or a command's output (`echo "$SCRIPT" > x`), a redirect fed by
-   a pipe whose text cigen didn't see (`Parser::in_pipe`; #635's fifth review), or any writer other than a copy)
+   kubectl, ssh, nc, httpie and the like; `git fetch`, `pull`, `clone`, `ls-remote`, `submodule`, and any `git`
+   command with a word naming another ref: `origin/…`, `upstream`, `FETCH_HEAD`, `refs/remotes/…`, `@{u}`, alone or in a
+   range, while `git rev-parse HEAD` or `git show HEAD:x` read the tested commit and stay seen, #635's sixth review;
+   `docker` or `podman` `run` and `exec`), `tee`, a URL, scp's or rsync's `host:path`, a path outside the project, a
+   word holding a variable other than `$GITHUB_WORKSPACE` or `$PWD`, an expression or a command's output
+   (`echo "$SCRIPT" > x`), a redirect fed by a pipe whose text cigen didn't see (`Parser::in_pipe`; #635's fifth
+   review), or any writer other than a copy)
    notes the project's root and every run of names between it and the file (`tools`) too,
    so a copy of a project file or a redirect of a command's output (`cp .env.example .env`, `cargo test > test.log`)
    leaves `npx eslint .` skipping (#635's fourth review). A copy of a file git doesn't track
