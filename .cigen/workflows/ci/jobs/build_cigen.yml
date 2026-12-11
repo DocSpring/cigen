@@ -12,15 +12,19 @@ steps:
         apt-get install -y nodejs npm protobuf-compiler
 
   - run:
-      name: Build cigen and its providers
-      command: cargo build --release -p cigen -p cigen-provider-github -p cigen-provider-circleci
+      name: Build cigen, its providers and cigen-starlark
+      command: |
+        set -e
+        cargo build --release -p cigen -p cigen-provider-github -p cigen-provider-circleci
+        cargo build --release --locked --manifest-path crates/cigen-starlark/Cargo.toml --target-dir target
 
   - run:
       name: Prepare artifact bundle
       command: |
         set -e
         mkdir -p .cigen/bin
-        cp target/release/cigen target/release/cigen-provider-github target/release/cigen-provider-circleci .cigen/bin/
+        cp target/release/cigen target/release/cigen-provider-github target/release/cigen-provider-circleci \
+          target/release/cigen-starlark .cigen/bin/
 
   - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
     with:

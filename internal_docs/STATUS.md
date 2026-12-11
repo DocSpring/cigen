@@ -2960,6 +2960,11 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
     `script -c`, `su -c`) aren't read: a project file they hand over doesn't change the hash. A compose file's
     long-form bind with no `type` is left out, as compose's schema refuses it. Variables cigen can't see (a CircleCI
     context's or project's, a self-hosted runner's own) are taken as unset, `COMPOSE_FILE` among them (#650).
+65. **The `.star` evaluator's memory isn't capped** (#656). The tick budget bounds loops and the call stack bounds
+    recursion, but a `.star` file can allocate gigabytes (`"x" * 1000000000`) or overflow the evaluator's stack
+    with a deeply nested value passed to `str()`. A panic in starlark (`[0] * 1000000000` in a release build), an
+    allocation failure or a stack overflow ends the evaluator, and cigen reports that it stopped answering, with its
+    exit status. Registered values are limited to 64 levels of nesting.
 
 ## Next
 

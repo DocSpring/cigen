@@ -19,6 +19,7 @@ mod parse;
 mod planner_runner;
 mod services;
 mod skip_mode;
+pub mod starlark;
 pub(crate) mod suggest;
 pub mod template_excludes;
 pub mod templates;

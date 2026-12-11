@@ -5,6 +5,7 @@ inputs:
   - "@compiled"
   - "tests/**/*.rs"
   - ".clippy.toml"
+  - "crates/cigen-starlark/.clippy.toml"
 modules:
   - rust
 
@@ -18,3 +19,11 @@ steps:
   - run:
       name: Clippy check
       command: cargo clippy --workspace --all-targets --all-features -- -D warnings
+  # Outside the workspace (its Cargo.toml says why), with a lock and clippy settings of its own. The commit hook
+  # formats the workspace; this crate is checked here too.
+  - run:
+      name: cigen-starlark format and clippy check
+      command: |
+        set -e
+        cargo fmt --manifest-path crates/cigen-starlark/Cargo.toml --check
+        cargo clippy --locked --manifest-path crates/cigen-starlark/Cargo.toml --target-dir target --all-targets -- -D warnings
