@@ -30,7 +30,8 @@ impl Walk<'_> {
             self.files.insert(crate::pathspec::slash(&path));
         }
         self.action_runs_written(root, &relative)?;
-        self.local_action_hooks(root, &relative)
+        self.local_action_hooks(root, &relative)?;
+        self.composite_steps(root, &relative, map.get("with"))
     }
 
     /// A local action's `run:` steps after an earlier step may have installed git hooks, if one
@@ -131,3 +132,5 @@ fn action_runs(root: &Path, relative: &str) -> Result<Vec<String>> {
         .map(str::to_string)
         .collect())
 }
+
+mod composite;

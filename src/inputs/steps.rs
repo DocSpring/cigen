@@ -99,6 +99,9 @@ pub(super) struct Walk<'a> {
     /// Variables in `env:` blocks a module of the job resolved and hashes what they name
     /// (`crate::modules::resolved_env`), each with its value trimmed: accepted as set there.
     resolved_env: Vec<(String, String)>,
+    /// The local composite actions whose steps the walk is reading, outermost first
+    /// (`actions/composite.rs`).
+    actions: Vec<String>,
 }
 
 /// Where a step's script may be: `start`, where it starts, `dirs`, every directory it might
@@ -134,6 +137,7 @@ impl<'a> Walk<'a> {
             depth: 0,
             in_hook_config: false,
             resolved_env: Vec::new(),
+            actions: Vec::new(),
         }
     }
 

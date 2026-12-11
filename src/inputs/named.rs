@@ -12,10 +12,10 @@
 //! `action::file_escapes`). Paths a step computes at run time without naming the action path,
 //! and absolute workspace paths, aren't followed (STATUS.md, known problem 41).
 
-mod action;
+pub(in crate::inputs) mod action;
 mod directory;
 mod escape;
-mod inputs;
+pub(in crate::inputs) mod inputs;
 
 use super::{project_path, words};
 use anyhow::Result;

@@ -15,7 +15,7 @@ static MENTION: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?i)action_path").expect
 
 /// The plain spellings of the action path, the only ones a literal path may follow. The
 /// expression's name is read in any case, as GitHub reads it; the variable only as it's set.
-static PLAIN: Lazy<Regex> = Lazy::new(|| {
+pub(in crate::inputs) static PLAIN: Lazy<Regex> = Lazy::new(|| {
     Regex::new(
         r"(?i:\$\{\{\s*github\.action_path\s*\}\})|\$\{GITHUB_ACTION_PATH\}|\$GITHUB_ACTION_PATH\b",
     )

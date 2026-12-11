@@ -12,5 +12,8 @@
   mode (prek settings in any `pyproject.toml` or `Cargo.toml` included), lefthook's `extends`, `remotes`, `source_dir`
   and `root` in any layout, a config cigen can't parse, `pre-commit/action`, `j178/prek-action` and
   `cloudposse/github-action-pre-commit` (in a local action too, however deeply nested), a local action that runs a
-  runner, or a program named by an expression or a variable (`${{ inputs.tool }} run`), at any depth, and a runner a
-  config's command runs (#544).
+  runner at any depth, and a runner a config's command runs (#544).
+- A local composite action's `run:` steps are read as the job's own are: what they name is hashed, and what cigen
+  can't read in them (a program named by an expression or a variable, such as `${{ inputs.tool }} run`) makes the job
+  always run, with a warning that names the action. A step's `working-directory:` applies to what its `run:` names
+  (#654).

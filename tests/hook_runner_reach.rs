@@ -191,9 +191,12 @@ fn lefthook_templates_files_and_runners_are_read() {
 
 /// Round 4: a local composite action's step whose program word is an expression or a variable
 /// may run a hook runner, as in a job's own steps (u30, u31, u32); a literal program under an
-/// expanded directory, or a variable that's only an argument, stays hashable.
+/// A local composite action's `run:` is read by the job's own step reader, so what it can't read
+/// makes the job always run: a program named by an expression or a variable (u30, u31, u32),
+/// behind any wrapper (#558 round 5). A literal program under the action's path, or a variable
+/// that's only an argument, stays hashable.
 #[test]
-fn a_computed_program_in_a_local_action_always_runs() {
+fn a_local_action_run_the_step_reader_refuses_always_runs() {
     let uses = "          - uses: ./.github/actions/x\n";
     let action = |inputs: &str, step: &str| {
         format!(
@@ -214,12 +217,53 @@ fn a_computed_program_in_a_local_action_always_runs() {
         "run: $T run --all-files\n      env:\n        T: pre-commit",
     );
     let with = "          - uses: ./.github/actions/x\n            with:\n              tool: pre-commit\n";
+    // A literal input reaches the runner, which reads its config: one cigen can't place always
+    // runs, and a plain one is hashed. An input no one declares or gives is empty, as on GitHub
+    // (`${{ inputs.dir }}/pre-commit` runs `/pre-commit`), and reaches the runner too.
+    let looped = merged(&LOOP.replace('"', "\\\""));
     for (steps, text) in [(uses, &default), (with, &given), (uses, &env)] {
+        let files = [
+            (".pre-commit-config.yaml", looped.as_str()),
+            (".github/actions/x/action.yml", text.as_str()),
+        ];
+        assert!(always_runs(steps, &files), "{text}");
+    }
+    for (steps, text) in [(uses, &default), (with, &given)] {
         let files = [
             pre_commit[0],
             (".github/actions/x/action.yml", text.as_str()),
         ];
-        assert!(always_runs(steps, &files), "{text}");
+        assert!(!always_runs(steps, &files), "{text}");
+    }
+    let rows = [
+        "echo x | xargs -I {} $T run",
+        "stdbuf -oL $T run",
+        "function f { $T run; }\nf",
+        "eval \"$T run\"",
+        "bash -c \"$T run\"",
+        "sh -c '\"$0\" run' \"$T\"",
+        "FOO=\"a b\" $T run",
+        "sudo -u runner $T run",
+        "env -u X $T run",
+        "timeout -s KILL 30 $T run",
+        "exec -a hooks $T run",
+        "ionice -c3 $T run",
+        "setsid $T run",
+        "flock /tmp/l $T run",
+        "${{ inputs.dir }}/pre-commit run",
+        "coproc $T run",
+    ];
+    for run in rows {
+        let step = format!(
+            "run: {}\n      env:\n        T: pre-commit",
+            serde_json::json!(run)
+        );
+        let text = action("inputs:\n  tool:\n    default: pre-commit\n", &step);
+        let files = [
+            (".pre-commit-config.yaml", looped.as_str()),
+            (".github/actions/x/action.yml", text.as_str()),
+        ];
+        assert!(always_runs(uses, &files), "{run}");
     }
     for run in [
         "run: $GITHUB_ACTION_PATH/check.sh",
@@ -234,4 +278,62 @@ fn a_computed_program_in_a_local_action_always_runs() {
         ];
         assert!(!always_runs(uses, &files), "{run}");
     }
+    // Called twice in a job, the action is read twice, not taken for one that calls itself.
+    let text = action("", "run: $GITHUB_ACTION_PATH/check.sh");
+    let files = [
+        pre_commit[0],
+        (".github/actions/x/action.yml", text.as_str()),
+        (".github/actions/x/check.sh", "echo ok\n"),
+    ];
+    assert!(!always_runs(&format!("{uses}{uses}"), &files));
+    // After a move, `./<dir>` would name the wrong place, so the action path isn't placed.
+    let text = action("", "run: cd src && $GITHUB_ACTION_PATH/check.sh");
+    let files = [
+        pre_commit[0],
+        (".github/actions/x/action.yml", text.as_str()),
+        (".github/actions/x/check.sh", "echo ok\n"),
+    ];
+    assert!(always_runs(uses, &files));
+}
+
+/// What the step reader refuses in a local action's `run:` is reported with the action's name
+/// (a job's own step without it), and an action that calls itself is read once, not forever.
+#[test]
+fn a_local_action_refusal_names_the_action_and_a_cycle_is_read_once() {
+    let warnings = |own: &str, run: &str| {
+        let repo = FixtureRepo::new();
+        repo.write(
+            ".cigen/config.yml",
+            &format!(
+                "provider: github\nworkflows:\n  ci:\n    jobs:\n      test:\n        image: ubuntu-latest\n        \
+                 inputs: ['src/**']\n        steps:\n{own}          - uses: ./.github/actions/x\n"
+            ),
+        )
+        .write("src/lib.rs", "pub fn one() {}\n")
+        .write(
+            ".github/actions/x/action.yml",
+            &format!("name: x\nruns:\n  using: composite\n  steps:\n    - run: {run}\n      shell: bash\n"),
+        );
+        repo.commit("a job");
+        let output = (support::cigen().current_dir(repo.path()))
+            .args(["validate"])
+            .output()
+            .unwrap();
+        String::from_utf8_lossy(&output.stderr).into_owned()
+            + &String::from_utf8_lossy(&output.stdout)
+    };
+    let text = warnings("", "$T run");
+    assert!(
+        text.contains("(`$T run`), in a step of the local action `./.github/actions/x`"),
+        "{text}"
+    );
+    // The job's own step is named as it is.
+    let text = warnings("          - run: $U x\n", "echo ok");
+    assert!(text.contains("`$U x`"), "{text}");
+    assert!(!text.contains("in a step of"), "{text}");
+    let itself = "name: x\nruns:\n  using: composite\n  steps:\n    - uses: ./.github/actions/x\n";
+    assert!(!always_runs(
+        "          - uses: ./.github/actions/x\n",
+        &[(".github/actions/x/action.yml", itself)]
+    ));
 }

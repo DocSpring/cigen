@@ -32,7 +32,10 @@ pub(super) const WHY: &str = "gives a step's `run:` or `shell:`, or an `env:` va
 
 /// Each input's value, by its name lowercased (GitHub's names are case-insensitive): the call's
 /// `with:` value, else the default, else empty.
-pub(super) fn values(metadata: &Value, with: Option<&Value>) -> BTreeMap<String, String> {
+pub(in crate::inputs) fn values(
+    metadata: &Value,
+    with: Option<&Value>,
+) -> BTreeMap<String, String> {
     let mut values = BTreeMap::new();
     if let Some(Value::Object(inputs)) = metadata.get("inputs") {
         for (name, input) in inputs {

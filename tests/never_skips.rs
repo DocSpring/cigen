@@ -100,9 +100,16 @@ fn validate_names_every_job_that_can_never_skip() {
     for job in ["api", "mat", "tagged"] {
         let text = warning(job);
         assert!(
-            text.contains(ACTION_PATH)
-                && text.contains("this hash is used once")
-                && text.contains("To fix: make what it names something cigen can hash"),
+            text.contains(ACTION_PATH) && text.contains("this hash is used once"),
+            "{text}"
+        );
+    }
+    // The action also runs a path built from a variable, which the step reader refuses in the
+    // action's step (#558).
+    for job in ["api", "mat", "tagged"] {
+        let text = warning(job);
+        assert!(
+            text.contains("in a step of the local action `./.github/actions/run-api-tests`"),
             "{text}"
         );
     }

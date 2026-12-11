@@ -39,7 +39,11 @@ impl Walk<'_> {
     }
 
     /// Every file the step (or the mapping in one) `map` names, from where it may be.
-    fn object(&mut self, map: &serde_json::Map<String, Value>, starts: &Starts) -> Result<()> {
+    pub(super) fn object(
+        &mut self,
+        map: &serde_json::Map<String, Value>,
+        starts: &Starts,
+    ) -> Result<()> {
         self.local_action(map)?;
         self.action_installs_hooks(map);
         self.docker_action(map);
