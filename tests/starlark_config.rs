@@ -88,7 +88,12 @@ fn a_loop_builds_the_jobs_yaml_would_list() {
 fn explain_names_the_call_that_built_a_job() {
     let repo = project();
     repo.write(".cigen/shards.star", SHARDS)
-        .write(".cigen/lib/suite.star", HELPER);
+        .write(".cigen/lib/suite.star", HELPER)
+        // What `repo.exists` looks for and the patterns `repo.glob` lists are listed too.
+        .write(
+            ".cigen/look.star",
+            "if repo.exists(\"suite/none.txt\") or repo.glob(\"suite/*.md\"):\n    fail(\"none\")\n",
+        );
     repo.commit("star");
     let explain = |job: &str| {
         let output = support::cigen()
@@ -106,13 +111,14 @@ fn explain_names_the_call_that_built_a_job() {
     );
     assert!(
         built.contains(
-            "The `.star` files read `suite/shards.txt`: a change there can change this job."
+            "The `.star` files look at `suite/*.md`, `suite/none.txt`, `suite/shards.txt`: a \
+             change there can change this job."
         ),
         "{built}"
     );
     let lint = explain("lint");
     assert!(
-        !lint.contains("Built by") && !lint.contains(".star` files read"),
+        !lint.contains("Built by") && !lint.contains(".star` files look"),
         "lint is YAML: {lint}"
     );
 
@@ -124,7 +130,10 @@ fn explain_names_the_call_that_built_a_job() {
     assert!(output.status.success(), "{output:?}");
     let json: Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(json["built_by"], ".cigen/lib/suite.star:3");
-    assert_eq!(json["star_reads"], serde_json::json!(["suite/shards.txt"]));
+    assert_eq!(
+        json["star_reads"],
+        serde_json::json!(["suite/*.md", "suite/none.txt", "suite/shards.txt"])
+    );
 }
 
 /// The generated files come from the `.star` files and what they read, so changing a file a
@@ -186,6 +195,42 @@ fn a_job_both_yaml_and_a_star_define_is_refused() {
     assert!(
         error.contains("`workflows.ci.jobs.lint` is defined"),
         "the job, whole: {error}"
+    );
+}
+
+/// A command or template is whole, like a job: defined in YAML and in a `.star` file, or twice in
+/// `.star` files, it's refused, never merged.
+#[test]
+fn a_command_or_template_defined_twice_is_refused() {
+    let refused = |yaml: Option<(&str, &str)>, star: &str, path: &str| {
+        let repo = project();
+        if let Some((file, text)) = yaml {
+            repo.write(file, text);
+        }
+        repo.write(".cigen/more.star", star);
+        repo.commit("twice");
+        let error = expand(&repo).unwrap_err();
+        assert!(error.contains("defined_twice"), "{path}: {error}");
+        assert!(
+            error.contains(&format!("`{path}` is defined")),
+            "{path}: {error}"
+        );
+        assert!(error.contains("more.star"), "{path}: {error}");
+    };
+    refused(
+        Some((".cigen/commands/setup.yml", "run: npm ci\n")),
+        "cigen.command(\"setup\", env = {\"CI\": \"1\"})\n",
+        "commands.setup",
+    );
+    refused(
+        Some((".cigen/templates/base.yml", "image: node:latest\n")),
+        "cigen.template(\"base\", retries = 2)\n",
+        "templates.base",
+    );
+    refused(
+        None,
+        "cigen.template(\"base\", image = \"node:latest\")\ncigen.template(\"base\", retries = 2)\n",
+        "templates.base",
     );
 }
 

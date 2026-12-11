@@ -291,7 +291,7 @@ fn insert_registration(
         file,
         line,
     } = registration;
-    let whole = path.len() != 2;
+    let whole = !(path.len() == 2 && path[0] == "workflows");
     document.insert_from_code(&path, value, &file, line, whole)
 }
 

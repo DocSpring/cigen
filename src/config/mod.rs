@@ -119,8 +119,9 @@ pub struct BuiltBy {
     pub file: PathBuf,
     /// The line of its `cigen.*` call, 1-based
     pub line: usize,
-    /// The project files `repo.read` read and the patterns `repo.glob` listed, sorted: the
-    /// evaluation reads them for every job at once, so a change to any of them can change this one
+    /// The project files `repo.read` read and `repo.exists` looked for, and the patterns
+    /// `repo.glob` listed, sorted: the evaluation looks at them for every job at once, so a change
+    /// to any of them can change this one
     pub reads: Vec<String>,
 }
 
@@ -133,6 +134,7 @@ pub fn built_by(path: &Path, workflow: &str, job: &str) -> Option<BuiltBy> {
     let mut read: Vec<String> = reads
         .files
         .keys()
+        .chain(reads.exists.keys())
         .chain(reads.globs.keys())
         .cloned()
         .collect();

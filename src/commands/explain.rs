@@ -88,7 +88,7 @@ struct Explained<'a> {
     /// The `.star` file and line that built the job (`file:line`), when one did
     #[serde(skip_serializing_if = "Option::is_none")]
     built_by: Option<&'a str>,
-    /// The project files and `repo.glob` patterns the `.star` files read, when one built the job
+    /// The project files and `repo.glob` patterns the `.star` files looked at, when one built the job
     #[serde(skip_serializing_if = "<[String]>::is_empty")]
     star_reads: &'a [String],
     /// The job whose `when_skipped` steps run in this one's place when it skips
@@ -127,7 +127,7 @@ fn render(job: &JobHash, missing: &[MissingLockfile], built_by: Option<&BuiltBy>
         if !built.reads.is_empty() {
             let reads: Vec<String> = built.reads.iter().map(|read| format!("`{read}`")).collect();
             out.push_str(&format!(
-                "The `.star` files read {}: a change there can change this job.\n",
+                "The `.star` files look at {}: a change there can change this job.\n",
                 reads.join(", ")
             ));
         }

@@ -78,7 +78,7 @@ The rules:
 
 An error in a `.star` file, or a key a job doesn't take, is reported at the file and line of the `cigen.*` call, with
 the code `starlark_error` for Starlark's own errors (see [CLI](/docs/cli/#errors-as-json)). `cigen explain <job>` names the file
-and line that built a job, and lists the files the `.star` files read.
+and line that built a job, and lists the files the `.star` files read, checked for or matched with a pattern.
 
 ## The evaluator
 
@@ -94,6 +94,8 @@ read, over a pipe, so the rules above are cigen's: tracked files only, inside th
 
 A job's hash reads its resolved definition, however it was built. A change to a `.star` file, or to a file it reads,
 that changes a job reruns that job and no other; one that changes nothing a job runs reruns nothing. The generated
-workflow is committed, and the drift check refuses one that's stale, so a `.star` change can't reach CI
-ungenerated. `cigen hash` evaluates the `.star` files from the commit being tested in every job, sparse checkouts
-included, so the hash follows the job the generator would build from that commit, never an older committed one.
+workflow is committed, and on GitHub nothing refuses one that's stale unless something runs `cigen generate --check`:
+run it in CI or a pre-commit hook. It matters more with `.star` files, since a plain data file outside `.cigen/` that
+one reads can change the workflow: without the check, a commit that changes it runs the old commands. `cigen hash`
+evaluates the `.star` files from the commit being tested in every job, sparse checkouts included, so the hash follows
+the job the generator would build from that commit, never an older committed one.

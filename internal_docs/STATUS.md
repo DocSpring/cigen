@@ -459,7 +459,7 @@ in_job`, or any job the planner leaves out) runs the steps itself, after its own
     about 9,000). A run costs about 5 ms for one job and 17 ms for a thousand, spawn included. Errors:
     `starlark_error` at the file and line, with the Starlark call stack (`tests/starlark_evaluator.rs`,
     `tests/starlark_config.rs`, `tests/starlark_hash.rs`, and `circleci_sparse_setup.rs` for a sparse setup job).
-    Not yet: `explain` doesn't list the files a `.star` read.
+    `explain` names the `.star` line that built a job and lists the files and patterns the `.star` files read.
   - Job templates (`templates:`, `src/config/templates.rs`): a job's `extends` (one name or a list) merges them, in
     order, and then the job's own settings, before the job is read (`templates/merge.rs`), so it's checked, hashed and
     generated as merged and a template's change reruns exactly the jobs that extend it. `env`, `github`, `circleci`
