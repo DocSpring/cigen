@@ -2438,7 +2438,41 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
    index can't list them by its name (`tests/copied_links.rs`).
    Each name written there is carried into the job's later steps (`strict/carried.rs`, `strict_moves_after`), and so is
    each file the step wrote in the project, a download's output and a copy's destination included (#500,
-   `strict/carried/across.rs`). A writer whose files cigen can't list (a download named by its URL, a git work-tree
+   `strict/carried/across.rs`). Each folder between a temporary root (`$RUNNER_TEMP`, `/tmp`) and a file written or
+   carried is noted as a path from the root (`RUNNER_TEMP/dl`), and a later word naming it, a path under it or the
+   root counts as naming what was written, in a step or a local composite action's `run:` (#621,
+   `strict/carried/folders.rs`, `tests/written_folders.rs`); both sides are normalised (`//`, `.` parts, ASCII case,
+   `/private/tmp` as `/tmp`, `${{ runner.temp }}` and `${{ github.workspace }}` as their variables), a short
+   option's or `@` file's value is read from where a root starts in it (`-I/tmp/dl`), and a `..` under a root with a
+   noted folder counts. Every write into the project (`folders::written_folders`: a redirection, `dd of=`, a download,
+   and a copy's destination folder, its `-t` value or last path, not its sources) notes every run of names ending at
+   the file's folder (`tools/dl`, `dl`); one whose content cigen can't see (`unseen::unseen_source`: a program that
+   reads the network, another machine, a container or another git ref, from a named list (`NETWORK`: gh, cloud CLIs,
+   kubectl, ssh, nc, httpie and the like; `git` by `carried/git_reads.rs`, #635's sixth and seventh reviews: a
+   subcommand that reads a server or other refs (`fetch`, `pull`, `clone`, `ls-remote`, `lfs`, `remote`,
+   `for-each-ref`, `branch`, `tag`, `stash` and the like), a ref sweep (`--all`, `--branches`, `--remotes`, `--tags`,
+   `--glob`, `archive --remote=`), or a revision other than `HEAD` or `@` (with `:path` or `^{…}`, never `~N` or
+   `^N`), a hex SHA or the index (`:path`), alone or in a range; the reader has no checkout to tell a tracked path
+   from a revision, so a bare word before `--` counts as one (`git diff src/a.rs > x` counts the root: an
+   over-refusal, never a false skip), while a word after `--`, an option's value and the words of `status`,
+   `ls-files` and the like are paths;
+   `docker` or `podman` `run` and `exec`), `tee`, a URL, scp's or rsync's `host:path`, a path outside the project, a
+   word holding a variable other than `$GITHUB_WORKSPACE` or `$PWD`, an expression or a command's output
+   (`echo "$SCRIPT" > x`), a redirect fed by a pipe whose text cigen didn't see (`Parser::after_bar`; #635's fifth
+   review), or any writer other than a copy)
+   notes the project's root and every run of names between it and the file (`tools`) too,
+   so a copy of a project file or a redirect of a command's output (`cp .env.example .env`, `cargo test > test.log`)
+   leaves `npx eslint .` skipping (#635's fourth review). A copy of a file git doesn't track
+   (`cp .secrets.local x`) still counts as seen: that's #634's. A later word ending in a noted folder, a short option's
+   value after any letter (`-Idl`, `-Ddl`), or naming a noted root however it's spelled (`.`, `./.`, `.//`,
+   `$GITHUB_WORKSPACE`), counts (#635's second to fourth reviews). A script given no arguments that reaches a
+   download from its working directory isn't seen, and an expression in a local action that mentions a root counts
+   even where it only prints. The runner's literal paths are read as the roots (`/home/runner/work/_temp`,
+   `/Users/runner/work/_temp`, `/__w/_temp`; `…/work/<r>/<r>` as the workspace). In a local composite action's
+   `run:`, any expression mentioning `runner` and `temp`, or `workspace`, other than the bare forms, counts as naming
+   a root (`folders::names_a_root`), and the step's `with:` values are matched as its `run:` text is
+   (`steps/actions.rs`).
+   A writer whose files cigen can't list (a download named by its URL, a git work-tree
    command, an extraction, a directory copy, a name it can't see or a token, a copy found
    inside another command) carries `Carried::unnamed`, after which a later step may run nothing
    (`Why::AfterUnnamedStep`); a local composite action whose `run:` steps name a carried file, or any after an unnamed
