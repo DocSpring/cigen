@@ -10,8 +10,9 @@
 
 use serde_json::Value;
 
-/// The commits of `actions/upload-artifact`'s v4 and later release tags (11 Dec 2026), so a
-/// step pinned to a full SHA reads as v4 or later. A SHA not listed counts as an older release.
+/// The commits of `actions/upload-artifact`'s v4 and later release tags, to v7.0.2 (11 Dec
+/// 2026), so a step pinned to a full SHA reads as v4 or later. A SHA not listed counts as an
+/// older release, and [`unlisted_release`] says so.
 const RELEASES: &[&str] = &[
     "043fb46d1a93c77aae656e7c1c64a875d1fc6a0a",
     "0b2256b8c012f0828dc542b3febcab082c67f72b",
@@ -54,6 +55,22 @@ pub(super) fn immutable(uses: &str, with: Option<&Value>) -> bool {
         Some(_) => false,
     };
     action == "actions/upload-artifact" && never_overwrites && v4_or_later(reference.trim())
+}
+
+/// The release table's newest release, which [`unlisted_release`]'s note names.
+pub const NEWEST: &str = "v7.0.2 (11 Dec 2026)";
+
+/// The commit `uses` pins `actions/upload-artifact` to, when it isn't one of the releases cigen
+/// lists: a newer release (a Renovate bump) reads as an older one until cigen lists it.
+pub(super) fn unlisted_release(uses: &str) -> Option<&str> {
+    let (action, reference) = uses.trim().split_once('@')?;
+    let reference = reference.trim();
+    let pinned = reference.len() == 40 && reference.chars().all(|c| c.is_ascii_hexdigit());
+    let upload = action
+        .trim_end_matches('/')
+        .eq_ignore_ascii_case("actions/upload-artifact");
+    (upload && pinned && !RELEASES.contains(&reference.to_ascii_lowercase().as_str()))
+        .then_some(reference)
 }
 
 /// Whether the ref `reference` names release v4 or later: a tag `vN`, `vN.M` or `vN.M.P` with N
@@ -123,6 +140,32 @@ mod tests {
                 !immutable("actions/upload-artifact@v4", Some(&with)),
                 "{with}"
             );
+        }
+        // GitHub reads inputs in any case; one set in two cases can't be read.
+        let capital = json!({ "Overwrite": true });
+        assert!(!immutable("actions/upload-artifact@v4", Some(&capital)));
+        let twice = json!({ "overwrite": false, "OVERWRITE": true });
+        assert!(!immutable("actions/upload-artifact@v4", Some(&twice)));
+    }
+
+    #[test]
+    fn only_an_unlisted_commit_of_upload_artifact_is_noted() {
+        use super::unlisted_release;
+        let unknown = "actions/upload-artifact@0123456789abcdef0123456789abcdef01234567";
+        assert_eq!(
+            unlisted_release(unknown),
+            Some("0123456789abcdef0123456789abcdef01234567")
+        );
+        let capitals = "Actions/Upload-Artifact@0123456789ABCDEF0123456789ABCDEF01234567";
+        assert!(unlisted_release(capitals).is_some());
+        for listed in [
+            "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9",
+            "actions/upload-artifact@v7",
+            "actions/upload-artifact@v3",
+            "actions/download-artifact@0123456789abcdef0123456789abcdef01234567",
+            "./upload-artifact",
+        ] {
+            assert_eq!(unlisted_release(listed), None, "{listed}");
         }
     }
 }

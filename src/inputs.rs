@@ -14,11 +14,12 @@
 //!   job's, its workflow's or the top-level `github:` block's), and each directory a `cd` or
 //!   `pushd` in the step names (each from wherever the step may be by then; see `steps`). The
 //!   workspace written as `${{ github.workspace }}`, `$GITHUB_WORKSPACE` or the CircleCI job's
-//!   `working_directory` counts as the root. A job with a directory cigen can't place (a
-//!   variable, an expression, a glob, a path outside the project) always runs
-//!   (`crate::skip_flow`). A local action (`uses: ./path` or `$/path`) brings every file in its
-//!   directory and what its `action.yml` names, and a `uses:` cigen can't place makes the job
-//!   always run (see `named`). Files other files mention are not followed, except what Rust sources
+//!   `working_directory` counts as the root. A step with a directory cigen can't place (a
+//!   variable, an expression, a glob, a path outside the project) is refused (`trust`). A local
+//!   action (`uses: ./path` or `$/path`) brings every file in its directory and what its
+//!   `action.yml` names, and a `uses:` cigen can't place is refused too (see `named`). Under
+//!   `strict_inputs`, a refusal no `trust_inputs` covers makes the job always run
+//!   (`crate::skip_flow`). Files other files mention are not followed, except what Rust sources
 //!   compile in (`compiled_in`) and what Ruby and shell files load (`loaded`).
 //! - **Toolchain pins and lockfiles** in the project root (`rust-toolchain.toml`, `.ruby-version`,
 //!   `Cargo.lock`, `pnpm-lock.yaml`, and so on), `package.json`'s `packageManager`, and every
@@ -42,22 +43,21 @@ mod real_path;
 mod shared_pins;
 use real_path::real_path;
 mod steps;
+pub mod trust;
 mod unplaced;
-pub mod vouched;
 
-use crate::schema::{CigenConfig, Job};
+use crate::schema::CigenConfig;
 use anyhow::{Context, Result, bail};
 pub use canonical::canonical_json;
 use commands::commands_used;
 pub use packages::PACKAGE_FILES;
 use packages::package_manager;
 use paths::words;
-pub(crate) use paths::{after_vouched, leaves_outside, project_path, refusal_hint};
-use std::collections::BTreeSet;
+pub(crate) use paths::{leaves_outside, project_path, refusal_hint};
 use std::path::Path;
-pub use steps::Vouched;
 pub(crate) use steps::github_matrix_values;
-pub use unplaced::{unplaced_directories, unplaced_instances, vouched_steps};
+pub use steps::{UNLISTED_RELEASE_CODE, unlisted_releases};
+pub use unplaced::{refusals, unplaced_directories, unplaced_instances};
 
 /// Toolchain version files, hashed into every job that has them in its project root.
 pub const TOOLCHAIN_PINS: &[&str] = &[
@@ -109,8 +109,9 @@ pub struct Derived {
     pub floating: Vec<crate::hashing::floating::FloatingPin>,
     /// Which toolchains' lockfiles and pins are among `files`, and why (see [`narrow`]).
     pub narrowing: narrow::Narrowing,
-    /// The steps the job vouches for, and what the strict grammar refused in each.
-    pub vouched: Vec<Vouched>,
+    /// What cigen refused in the job's steps and keys, where each came from and what became of
+    /// it: trusted (`trust_inputs`), set aside (`strict_inputs: false`) or a reason it runs.
+    pub refusals: Vec<trust::Refusal>,
 }
 
 /// How the providers render a top-level service's definition, hashed with it: bumped when one
@@ -179,15 +180,31 @@ pub fn derive(config: &CigenConfig, job_id: &str, project_root: &Path) -> Result
     let mut walk = steps::Walk::new(Some(project_root)).with_submodules(submodules.clone());
     walk.uploads = steps::needed_uploads(config, job_id, Some(project_root));
     walk.modules_ran(&modules.runs);
-    walk.job(config, job, &commands)?;
-    // Local actions, and what can't be hashed in them (`named`).
-    let named = named_in_steps(config, job, &commands, project_root, submodules)?;
+    walk.job(config, job_id, job, &commands)?;
+    // Local actions, and what can't be hashed in them (`named`), each from its step: only those
+    // no trust covers, under `strict_inputs`, make the job run.
+    let policy = trust::Policy::of(config, job_id, job);
+    let (named, refused) =
+        named::in_steps(config, job_id, job, &commands, project_root, submodules)?;
+    let mut refusals = walk.refusals.clone();
+    let mut unhashable = Vec::new();
+    for (origin, why) in refused {
+        let handling = policy.handling_of(&origin, &why);
+        if handling.always_runs() {
+            unhashable.push(why.clone());
+        }
+        refusals.push(trust::Refusal {
+            origin,
+            why,
+            handling,
+        });
+    }
     use crate::hashing::floating::FloatingPin;
     // What the walk couldn't place: from the config alone, the job has no skip flow already
     // (`unplaced_directories`); what only the checkout shows (a `..` after a symbolic link)
     // makes it unhashable here, so it runs.
     derived.floating.extend(
-        (named.unhashable.into_iter())
+        (unhashable.into_iter())
             .chain(walk.unplaced.iter().cloned())
             .map(FloatingPin::unhashable),
     );
@@ -204,7 +221,9 @@ pub fn derive(config: &CigenConfig, job_id: &str, project_root: &Path) -> Result
         .cloned()
         .collect();
     derived.patterns.extend(walk.patterns);
-    derived.vouched = walk.vouched;
+    refusals.sort();
+    refusals.dedup();
+    derived.refusals = refusals;
     let mut steps: Vec<&crate::schema::Step> = job.steps.iter().collect();
     steps.extend(
         commands
@@ -241,25 +260,6 @@ pub fn derive(config: &CigenConfig, job_id: &str, project_root: &Path) -> Result
     Ok(derived)
 }
 
-/// What the steps of `job` and of the `commands` it uses name: files, actions, images.
-fn named_in_steps<'a>(
-    config: &CigenConfig,
-    job: &Job,
-    commands: &BTreeSet<String>,
-    project_root: &'a Path,
-    submodules: Vec<String>,
-) -> Result<named::Named<'a>> {
-    let mut steps = vec![serde_json::to_value(&job.steps)?];
-    for name in commands {
-        steps.push(serde_json::to_value(&config.commands[name].steps)?);
-    }
-    let mut named = named::Named::new(project_root, submodules);
-    for value in &steps {
-        named.steps(value)?;
-    }
-    Ok(named)
-}
-
 /// Whether hashing `job_id` resolves an action's tag or branch (`uses: owner/repo@v1`, in its
 /// steps or a local action's), so a plan hands the job the commits it resolved. When cigen
 /// can't tell (the job or a local action can't be read), it says yes: the plan's output is then
@@ -274,9 +274,11 @@ pub fn resolves_action_refs(config: &CigenConfig, job_id: &str, project_root: &P
             .collect()
     });
     commands_used(config, job)
-        .and_then(|commands| named_in_steps(config, job, &commands, project_root, submodules?))
+        .and_then(|commands| {
+            named::in_steps(config, job_id, job, &commands, project_root, submodules?)
+        })
         .ok()
-        .is_none_or(|named| !named.actions.is_empty())
+        .is_none_or(|(named, _)| !named.actions.is_empty())
 }
 
 #[cfg(test)]

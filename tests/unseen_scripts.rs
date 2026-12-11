@@ -83,7 +83,7 @@ fn a_write_into_the_workspace_then_run() {
                 "printf 'sh tools/%s\\n' check.sh > \"$GITHUB_WORKSPACE/gen.sh\"\nsh gen.sh",
             ),
         ),
-        "a write to a file a program may read",
+        "a file the step wrote, run or read",
     );
 }
 

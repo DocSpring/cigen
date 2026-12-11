@@ -18,7 +18,8 @@ mod exports;
 mod git;
 mod hints;
 mod hooks;
-pub(in crate::inputs) use hooks::{text_installs_hooks, text_runs_git};
+pub(in crate::inputs) use hooks::{after_hooks, text_installs_hooks, text_runs_git};
+mod alone;
 mod inline;
 mod lex;
 mod nested;
@@ -28,6 +29,7 @@ mod piped;
 mod programs;
 mod project_text;
 mod proven;
+mod read_on;
 mod refusals;
 mod restored;
 mod subshell;
@@ -37,8 +39,8 @@ mod targets;
 mod unmodelled;
 mod unwrap;
 mod values;
-mod vouched;
 mod why;
+pub(in crate::inputs) use why::{THROUGH_LINK, runs_unseen};
 mod windows;
 mod wording;
 mod wrapped;
@@ -53,13 +55,12 @@ use super::moves::{
 };
 use lex::{Kind, Token};
 
-pub(in crate::inputs) use carried::{Carried, Placed};
+pub(in crate::inputs) use carried::{Carried, Left, Placed};
 pub(in crate::inputs) use env_files::mentions as mentions_env_file;
 pub(in crate::inputs) use lex::numbers_replaced;
-pub(in crate::inputs) use refusals::after_vouched_write;
-pub(crate) use refusals::{after_vouched, leaves_outside, refusal_hint};
+pub(in crate::inputs) use refusals::{EarlierStep, after_earlier_step};
+pub(crate) use refusals::{leaves_outside, refusal_hint};
 pub(in crate::inputs) use restored::restored_prefix;
-pub(in crate::inputs) use vouched::{changes_later_steps, writes_settings};
 pub(in crate::inputs) use wording::climbs_out;
 use wording::numbered;
 pub(in crate::inputs) use writers::Made;
@@ -140,9 +141,6 @@ struct Parser<'a> {
     written: Vec<String>,
     /// Files earlier steps of the job wrote outside the project, by name (`carried`)
     carried: Vec<String>,
-    /// A vouched step before this one couldn't be read: any path outside the project may be one it
-    /// wrote (`vouched`)
-    vouched: bool,
     /// Temporary directories a cache or an artifact restored into (`restored`)
     restored: &'a [String],
     /// Where artifacts from this run were downloaded (`Carried::artifacts`).
@@ -167,8 +165,11 @@ struct Parser<'a> {
     unseen_write: Option<Why>,
     /// A command so far may have installed git hooks (`hooks.rs`).
     hooks: bool,
-    /// The step wrote a file cigen can't name, for the steps after it (`Carried::unnamed`).
-    unnamed_write: bool,
+    /// A command of this step may install git hooks itself (`Carried::left`).
+    installs_hooks: bool,
+    /// The step wrote a file cigen can't name, for the steps after it (`Carried::unnamed`): where
+    /// the first such write is.
+    unnamed_write: Option<usize>,
     /// Functions the step defines, with how much it had written by then (`written`'s length,
     /// `unseen_write`): one called after a later write may run what it wrote.
     functions: Vec<(String, usize, Option<Why>)>,
@@ -200,6 +201,11 @@ struct Parser<'a> {
     checklist: Option<usize>,
     /// The pipe hands the command being read such a checklist.
     piped_checklist: bool,
+    /// The token after the last plain command when it printed a download (`curl URL`,
+    /// `wget -qO- URL`), as `printed`.
+    downloaded: Option<usize>,
+    /// The pipe hands the command being read such a download.
+    piped_download: bool,
 }
 
 impl Parser<'_> {

@@ -594,7 +594,9 @@ starts the repository itself (a step named "Prepare a sparse checkout") and then
 command, with `--filter=blob:none` added to its fetch options: `circleci: { checkout: { fetch_options } }` if you set
 them, otherwise the command's `--depth 10`. In place of CircleCI's built-in checkout, the preparing step writes the
 published SSH host keys of github.com, bitbucket.org and gitlab.com and, when CircleCI provides one, the project's
-checkout key (`$CHECKOUT_KEY`), which the repository is set to use. cigen fetches each blob it reads over the same
+checkout key (`$CHECKOUT_KEY`), which the repository is set to use. Without one, ssh uses the keys in the job's SSH
+agent, where CircleCI may load the checkout key instead, and the step warns only when the agent holds no key either
+(unreleased, on main). cigen fetches each blob it reads over the same
 remote with that key, so no token is needed. A remote on another host needs its host key added, with
 `circleci: { checkout: { keyscan_* } }` or a step of your own. Every other job's checkout, the recorder's included,
 stays whole. `runs_on` and a workflow's own `planner:` don't apply on CircleCI: set the setup job's image with
@@ -1193,11 +1195,14 @@ makes nothing run on a green run, and gets no warning.
 
 ## Jobs that can never skip
 
-Some jobs have `inputs` but never skip. cigen gives no skip flow to a job with a step in a directory it can't place, or
-one that needs a job that always runs. And a job whose hash holds something cigen can't hash gets a hash used once, so
-no pass ever matches it: a local action that uses its action path other than to name a file a shell runs, a file a
-manifest names that git doesn't track. `cigen explain <job>` says why for one job. `cigen validate` warns for each such
-job, with the same reason and what to change (code `job_never_skips` in `--format json`):
+Some jobs have `inputs` but never skip. cigen gives no skip flow to a job that needs a job that always runs, or to one
+with a step cigen refuses (a directory it can't place, a script it can't read all of). Under `strict_inputs` (the
+default) such a step is an error in `generate` and `validate` (unreleased, on main):
+[trust it or set it aside](/docs/inputs/#trusting-a-step), and the job can skip. And a job whose hash holds something
+cigen can't hash gets a hash used once, so no pass ever matches it: a file a manifest names that git doesn't track, or a
+step cigen refuses only once the job is hashed (a symbolic link added after you generate). `cigen explain <job>` says
+why for one job. `cigen validate` warns for each such job, with the same reason and what to change (code
+`job_never_skips` in `--format json`):
 
 ```text
 warning: job `moves` never skips: a step uses a directory cigen can't place (a variable, an expression, a glob, a path outside the project, or a change of directory it doesn't follow). To fix: change into a literal directory (`cd api`, `working-directory: api`), or set `always_run: true` if the job should run every time

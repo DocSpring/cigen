@@ -98,20 +98,23 @@ pub fn reason_text(
         Some(via) => format!("which it needs through `{via}`"),
         None => "which it needs".to_string(),
     };
-    let calls = jobs
-        .iter()
-        .any(|candidate| candidate.id == floating && candidate.extra.contains_key("uses"));
-    let why = if calls {
-        "calls a reusable workflow, which cigen doesn't hash"
-    } else {
-        "has no inputs"
+    let need = jobs.iter().find(|candidate| candidate.id == floating);
+    let why = match need {
+        Some(need) if need.extra.contains_key("uses") => {
+            "calls a reusable workflow, which cigen doesn't hash".to_string()
+        }
+        Some(need) if !need.refused.is_empty() && !need.source_files.is_empty() => {
+            format!("has a step cigen can't read all of, {}", need.refused)
+        }
+        _ => "has no inputs".to_string(),
     };
     format!(
         "`{floating}`, {how}, {why}, so it runs on every commit, and what this job uses can change on any commit"
     )
 }
 
-/// The first job without inputs that `job` needs, breadth first, and the direct need it's
+/// The first job without inputs, or with a step cigen refuses (`refused`), that `job` needs,
+/// breadth first, and the direct need it's
 /// reached through (`None` when it's a direct need). The install job doesn't count.
 fn no_inputs_need<'a>(
     job: &'a JobDefinition,
@@ -129,7 +132,10 @@ fn no_inputs_need<'a>(
         let Some(need) = find(id) else {
             continue;
         };
-        if need.source_files.is_empty() || need.extra.contains_key("uses") {
+        if need.source_files.is_empty()
+            || need.extra.contains_key("uses")
+            || !need.refused.is_empty()
+        {
             return Some((id, via));
         }
         let via = via.or(Some(id));

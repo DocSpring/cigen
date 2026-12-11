@@ -37,7 +37,7 @@ fn a_loop_that_writes_a_makefile_after_running_make() {
 fn a_loop_that_runs_a_file_it_writes_later() {
     always_runs(
         "for i in 1 2; do\n  sh gen.sh || true\n  printf 'sh tools/%s\\n' check.sh > gen.sh\ndone",
-        "a write to a file a program may read",
+        "a file the step wrote, run or read",
     );
 }
 

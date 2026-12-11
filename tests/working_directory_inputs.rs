@@ -126,13 +126,23 @@ fn the_workflows_default_working_directory() {
     ));
 }
 
-/// A directory cigen can't place could hold any file, so the job never skips.
+/// A directory cigen can't place could hold any file: under `strict_inputs` the step is an
+/// error, and a job that sets `always_run` gets a warning naming it and runs every time.
 #[test]
 fn a_directory_cigen_cant_place_always_runs() {
+    let step = "          - run:\n              name: Run tests\n              command: cd \"$DIR\" && sh check.sh\n";
+    let repo = fixture("", "        env:\n          DIR: tools\n", step);
+    assert!(!repo.path().join(WORKFLOW).exists());
+    let error = repo.try_generate().unwrap_err();
+    assert!(
+        error.contains(support::REFUSED) && error.contains("`$DIR`"),
+        "{error}"
+    );
+
     let repo = fixture(
         "",
-        "        env:\n          DIR: tools\n",
-        "          - run:\n              name: Run tests\n              command: cd \"$DIR\" && sh check.sh\n",
+        "        always_run: true\n        env:\n          DIR: tools\n",
+        step,
     );
     let workflow = std::fs::read_to_string(repo.path().join(WORKFLOW)).unwrap();
     assert!(!workflow.contains("cigen hash"), "{workflow}");

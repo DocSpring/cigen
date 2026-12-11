@@ -8,13 +8,12 @@ use support::working_directory::{
     always_runs_because, always_runs_warning, block_step, fixture, job_hash,
 };
 
-/// The job always runs, and generate's warning holds `why`.
+/// The job can't skip: generate's error for the refused step (or its warning) holds `why`.
 fn runs(extra: &str, steps: &str, files: &[(&str, &str)], why: &str) {
     let repo = fixture("", extra, steps);
     for (path, contents) in files {
         repo.write(path, contents);
     }
-    repo.generate();
     always_runs_because(&repo, why);
 }
 
