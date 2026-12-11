@@ -154,6 +154,7 @@ steps:
 | `provider`      | Required. `github`, `circleci`, or a list of both.                                                                                                                                                                                  |
 | `input_groups`  | Named lists of globs that jobs reference as `@name`. See [inputs](/docs/inputs/).                                                                                                                                                   |
 | `unclaimed`     | Globs of files no job needs, on purpose. See [unclaimed files](/docs/inputs/#unclaimed-files).                                                                                                                                      |
+| `strict_inputs` | `false` sets aside the steps cigen can't read all of, with a warning, rather than failing `generate`. Default `true`; a workflow or job may set its own. See [trusting a step](/docs/inputs/#strict_inputs) (unreleased, on main).  |
 | `services`      | Service containers jobs can name. See [jobs](/docs/jobs/#services).                                                                                                                                                                 |
 | `commands`      | Reusable steps. See [steps and commands](/docs/steps-and-commands/).                                                                                                                                                                |
 | `templates`     | Settings several jobs share, which a job takes with `extends`. See [jobs](/docs/jobs/#templates).                                                                                                                                   |
@@ -252,8 +253,8 @@ way to write one that skips a job or reuses a pass, because a commit's subject i
             - run: make arm
   ```
 
-  The parameter's name must not be one cigen declares itself (`skip_cache`, `run_<workflow>`) or one
-  `circleci: { parameters }` declares.
+  The parameter's name must not be one cigen declares itself (`skip_cache`, `cigen_flags_unhonoured`,
+  `run_<workflow>`) or one `circleci: { parameters }` declares.
 
 - **Scheduled pipelines** ignore the commit's flags: every job without `run_if_flag` runs, and the flag-gated ones
   stay out unless a flag's parameter is set. Tag
@@ -290,6 +291,7 @@ Everything under `workflows.<name>` other than `jobs`:
 | `stage_prefix`           | `true` to name generated jobs after their full id: `build/compile` becomes `build_compile`. By default it's `compile`.                                                                                                                                       |
 | `stage_prefix_separator` | What replaces the slash when `stage_prefix` is on. Default `_`.                                                                                                                                                                                              |
 | `skip`                   | GitHub only: `in_job` (the default) or `planner`. See [skipping](/docs/skipping/#the-planner). From 0.2.1.                                                                                                                                                   |
+| `strict_inputs`          | The workflow's jobs' `strict_inputs`, in place of the top-level one. See [trusting a step](/docs/inputs/#strict_inputs) (unreleased, on main).                                                                                                               |
 | `planner`                | With `skip: planner`, the workflow's own planner settings: each key it sets (`runs_on`, `checkout`) wins over the top-level `planner:`'s, and `gate_name` names the gate's check (unreleased, on main). See [skipping](/docs/skipping/#the-planners-runner). |
 | `runs_on`                | GitHub only: the runner of each job that names none of its own, in place of `ubuntu-latest`. See [jobs](/docs/jobs/#a-workflows-runner).                                                                                                                     |
 

@@ -66,8 +66,9 @@ fn whitespace_bash_doesnt_split_on_is_refused_promptly() {
             .timeout(Duration::from_secs(60))
             .output()
             .unwrap();
+        // Refused under `strict_inputs`: generate fails, promptly.
         assert!(
-            output.status.success() && started.elapsed() < Duration::from_secs(60),
+            !output.status.success() && started.elapsed() < Duration::from_secs(60),
             "generate didn't finish on {command}: {output:?}"
         );
         always_runs_because(&repo, "whitespace other than spaces, tabs and newlines");
@@ -119,6 +120,10 @@ fn a_command_parameters_default_is_read_like_its_step() {
 /// The job always runs, and still runs after an edit to the script it runs.
 fn always_runs_and_follows_edits(repo: &FixtureRepo, why: &str) {
     always_runs_because(repo, why);
+    // Refused under `strict_inputs`, it has no workflow to run: generate failed, naming `why`.
+    if !repo.path().join(WORKFLOW).exists() {
+        return;
+    }
     repo.write("tools/check.sh", "echo checking harder\n");
     let changed = repo.commit("change the script");
     let run = simulator(repo).run(WORKFLOW, &push(&changed)).unwrap();

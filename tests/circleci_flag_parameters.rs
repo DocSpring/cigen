@@ -137,3 +137,26 @@ fn a_job_whose_flag_is_set_still_skips_on_a_pass() {
     );
     assert!(changed.ran("arm"), "{changed}");
 }
+
+/// A flag set both by the subject and by its parameter is logged under both.
+#[test]
+fn a_flag_set_both_ways_is_logged_under_both() {
+    let repo = fixture();
+    let mut sim = simulator(&repo);
+    let report = run(
+        &mut sim,
+        &push(&repo.commit("Again [run all]")),
+        json!({ "run_all_jobs": true }),
+    );
+    let log: String = report
+        .job("setup")
+        .steps
+        .iter()
+        .map(|step| step.log.as_str())
+        .collect();
+    assert!(
+        log.contains("the pipeline's parameters set run_all\n"),
+        "{report}"
+    );
+    assert!(log.contains("the commit sets run_all\n"), "{report}");
+}

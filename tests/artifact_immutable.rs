@@ -55,7 +55,13 @@ fn always_runs_with(
     for (path, text) in files {
         repo.write(path, text);
     }
-    repo.generate();
+    // Under `strict_inputs` a step refused for the download is an error, not a job that always
+    // runs. Only `test`'s count: another job's refusal says nothing about it.
+    if let Err(error) = repo.try_generate() {
+        assert!(support::says_refused(&error), "{error}");
+        return (error.lines())
+            .any(|line| line.starts_with("error:") && line.contains("job `test`"));
+    }
     if always_runs_warning(&repo).is_some() {
         return true;
     }

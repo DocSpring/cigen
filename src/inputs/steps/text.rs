@@ -55,50 +55,9 @@ impl Walk<'_> {
         }
     }
 
-    /// `text` read once with each matrix value GitHub puts in, in one pass: a value put in is
-    /// not read again. `filled` says the command's parameters are already in.
-    fn text_with_matrix(&mut self, text: &str, starts: &Starts, script: bool, filled: bool) {
-        if let Some(texts) = super::matrix::instances(text, &self.matrix) {
-            // One budget for both: each matrix instance gets its share.
-            let most = super::conditional::MOST_TEXTS / texts.len().max(1);
-            for text in &texts {
-                self.with_choices(text, starts, script, filled, most);
-            }
-            return;
-        }
-        self.with_choices(text, starts, script, filled, super::conditional::MOST_TEXTS);
-    }
-
-    /// `text` read once with each value its conditional expressions can give
-    /// (`cond && 'a' || 'b'`, [`super::conditional`]), at most `most` times, or as it stands.
-    /// Only GitHub puts an expression's value in before the shell runs: on CircleCI the text is
-    /// the shell's as it stands.
-    fn with_choices(
-        &mut self,
-        text: &str,
-        starts: &Starts,
-        script: bool,
-        filled: bool,
-        most: usize,
-    ) {
-        let choices = if self.rules.circleci() {
-            None
-        } else {
-            super::conditional::instances(text, most)
-        };
-        match choices {
-            Some(texts) => {
-                for text in texts {
-                    self.read(&text, starts, script, filled);
-                }
-            }
-            None => self.read(text, starts, script, filled),
-        }
-    }
-
     /// The files `text` names, read as it stands. Text whose templates are filled already is
     /// read as written: what is left of `<<` in it is the shell's.
-    fn read(&mut self, text: &str, starts: &Starts, script: bool, filled: bool) {
+    pub(super) fn read(&mut self, text: &str, starts: &Starts, script: bool, filled: bool) {
         let normalized = if filled {
             lines_joined(text)
         } else {
@@ -112,6 +71,9 @@ impl Walk<'_> {
         let links = std::cell::RefCell::new(Vec::new());
         // The links the step makes (`Carried::made`).
         let made = std::cell::RefCell::new(Vec::new());
+        // What the step would be refused for after what trusted steps left (`origins`).
+        let probed = std::cell::RefCell::new(Vec::new());
+        let trusted_left = if script { self.trusted_left() } else { None };
         let read = |shell: Shell| {
             // Under `lastpipe` the last command of a pipeline runs in this shell.
             let subshell_pipes = shell.subshell_pipes && !normalized.contains("lastpipe");
@@ -121,6 +83,17 @@ impl Walk<'_> {
                 .collect();
             let moves = if script {
                 let mut outside = self.outside_written.borrow_mut();
+                if let Some(left) = &trusted_left {
+                    probed.borrow_mut().extend(super::probe::refusals(
+                        &normalized,
+                        shell.windows,
+                        &self.rules,
+                        &outside,
+                        left,
+                    ));
+                }
+                // The write cigen can't name, as the config wrote it (#595).
+                let quoted = outside.unnamed_line.is_some();
                 // A same-run artifact's archives are trusted only from the root (#579).
                 let away =
                     !starts.start.is_empty() || starts.dirs.iter().any(|dir| !dir.is_empty());
@@ -139,6 +112,9 @@ impl Walk<'_> {
                             step => step,
                         })
                         .collect::<Vec<_>>();
+                if !quoted && let Some(line) = &outside.unnamed_line {
+                    outside.unnamed_line = Some(templates_restored(text, line));
+                }
                 if away {
                     outside.artifacts = artifacts;
                 }
@@ -178,15 +154,18 @@ impl Walk<'_> {
             tokens.push(";".to_string());
             tokens.extend(windows_tokens);
         }
-        // A vouched step's refusal is a note (`vouch`), its unread words' globs patterns.
+        for why in probed.take() {
+            self.needed_trusted(&templates_restored(text, &why));
+        }
+        // A trusted or set-aside step's refusal is a note (`trusted`), its words' globs patterns.
         let (moves, unread) = match script {
-            true => self.vouched_moves(moves, text, &normalized),
+            true => self.lenient_moves(moves),
             false => (moves, false),
         };
         if unread {
-            listed.borrow_mut().extend(super::vouch::globs(&tokens));
+            listed.borrow_mut().extend(super::trusted::globs(&tokens));
             // `$PWD/tools/m.sh`: from where the step runs, which it never left.
-            let from_here = super::vouch::from_working_directory(&tokens);
+            let from_here = super::trusted::from_working_directory(&tokens);
             tokens.extend(from_here);
         }
         let changes = moves.iter().filter(|step| step.changes_directory()).count();
@@ -220,7 +199,13 @@ impl Walk<'_> {
         // not, then each `cd` from any of them, existing ones only.
         let mut dirs = starts.dirs.clone();
         dirs.insert(starts.start.clone());
-        dirs.extend(followed);
+        dirs.extend(followed.iter().cloned());
+        // Where the script may be, which `.` names: where it starts and where its moves reach.
+        // `dirs` also holds where an earlier default could have started it (the root, under a
+        // step's own `working-directory`), which a word's files are looked up from as well. An
+        // unread step's moves are never followed, so its `.` is narrowed only when it can't move.
+        let mut here: BTreeSet<String> = followed.into_iter().collect();
+        here.insert(starts.start.clone());
         let Some(root) = self.root else {
             if script {
                 self.docker_builds(&tokens, &dirs);
@@ -251,6 +236,7 @@ impl Walk<'_> {
                     }
                 }
             }
+            here.extend(reached.iter().cloned());
             dirs.extend(reached);
         }
         if script {
@@ -268,6 +254,12 @@ impl Walk<'_> {
                 });
             }
         }
-        self.named_files(root, text, &tokens, unread, &dirs, script);
+        // A step whose text may move its shell (`cd ..`, an `eval`) may run its refused command
+        // anywhere it went, which `lenient_moves` stopped following: `.` is every directory then.
+        let here = match super::trusted::may_move(text) {
+            true => &dirs,
+            false => &here,
+        };
+        self.named_files(root, text, &tokens, unread.then_some(here), &dirs, script);
     }
 }

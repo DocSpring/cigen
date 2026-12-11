@@ -149,8 +149,10 @@ fn circleci_leaves_no_untracked_file_but_its_bundle_and_reruns_on_a_lockfile_cha
 /// A job whose `TMPDIR` isn't `/tmp` (a macOS executor sets its own) while the module's steps
 /// run. It's put back after them: cigen's own state steps still write under `$TMPDIR`.
 fn job_with_tmpdir(image: &str) -> String {
+    // The `$BASH_ENV` writes are refused; set aside (`strict_inputs: false`), the job runs here
+    // on each commit's change.
     format!(
-        "image: {image}\nmodules:\n  - ruby\ninputs: \"lib/**\"\nsteps:\n  - run:\n      name: Move \
+        "image: {image}\nmodules:\n  - ruby\ninputs: \"lib/**\"\nstrict_inputs: false\nsteps:\n  - run:\n      name: Move \
          TMPDIR\n      command: mkdir -p \"$HOME/elsewhere\" && echo 'export \
          TMPDIR=\"$HOME/elsewhere\"' >> \"$BASH_ENV\"\n  - modules: [ruby]\n  - run:\n      name: \
          Put TMPDIR back\n      command: echo 'export TMPDIR=\"$MOCKCI_TMP\"' >> \"$BASH_ENV\"\n  - \

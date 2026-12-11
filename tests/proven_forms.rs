@@ -1,5 +1,5 @@
 //! #613: common steps the strict reader proves harmless now skip, each beside a risky neighbour
-//! that still makes the job always run.
+//! it still refuses (`explain` says its hash is used once).
 
 mod support;
 

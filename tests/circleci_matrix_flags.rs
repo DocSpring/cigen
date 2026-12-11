@@ -151,3 +151,55 @@ fn a_gated_instance_reuses_its_pass() {
         assert!(changed.ran(job), "{job}\n{changed}");
     }
 }
+
+/// A `${{ matrix.* }}` in a `settings` entry's `circleci:` value gets the instance's value, as
+/// anywhere else in the job.
+#[test]
+fn a_settings_value_reads_the_matrix() {
+    let repo = FixtureRepo::new();
+    repo.write(
+        ".cigen/config.yml",
+        &CONFIG.replace(
+            "circleci: { resource_class: arm.medium }",
+            "circleci: { resource_class: 'runner-${{ matrix.arch }}' }",
+        ),
+    )
+    .write("src/build.sh", "echo \"$1\"\n")
+    .generate();
+    let generated: String = ["config.yml", "main.yml", "ungated.yml"]
+        .iter()
+        .filter_map(|name| std::fs::read_to_string(repo.path().join(".circleci").join(name)).ok())
+        .collect();
+    assert!(
+        generated.contains("resource_class: runner-arm64"),
+        "{generated}"
+    );
+    assert!(!generated.contains("matrix.arch"), "{generated}");
+}
+
+fn hash(repo: &FixtureRepo, arch: &str) -> String {
+    let entry = format!("{{\"arch\":\"{arch}\"}}");
+    let output = support::cigen()
+        .current_dir(repo.path())
+        .args(["hash", "--job", "build", "--matrix", &entry])
+        .output()
+        .expect("runs cigen hash");
+    assert!(output.status.success(), "{output:?}");
+    String::from_utf8(output.stdout).expect("utf-8")
+}
+
+/// An entry's `circleci:` keys are in its instances' hashes, so changing them reruns those
+/// instances once, and only those.
+#[test]
+fn a_settings_change_reruns_only_its_instances() {
+    let repo = fixture();
+    repo.commit("initial");
+    let (amd64, arm64) = (hash(&repo, "amd64"), hash(&repo, "arm64"));
+    repo.write(
+        ".cigen/config.yml",
+        &CONFIG.replace("arm.medium", "arm.large"),
+    );
+    repo.commit("A larger Arm machine");
+    assert_eq!(amd64, hash(&repo, "amd64"));
+    assert_ne!(arm64, hash(&repo, "arm64"));
+}

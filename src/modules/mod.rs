@@ -62,10 +62,6 @@ pub struct ModuleSpec {
     pub providers: &'static [&'static str],
     /// Modules the job must list before this one, because its steps use what they set up.
     pub requires: &'static [&'static str],
-    /// The steps the module adds after the job's own that run in the job's shell, by provider
-    /// and name (`Stop kache`): after a vouched step cigen couldn't read, each makes the job run
-    /// (`crate::inputs::steps`). `expand_jobs` checks it against what the module adds.
-    pub ends_with_shell: &'static [(&'static str, &'static str)],
     pub parameters: &'static [Parameter],
     pub readme: &'static str,
     pub skill: &'static str,

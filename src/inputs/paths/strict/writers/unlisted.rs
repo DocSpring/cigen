@@ -4,6 +4,7 @@
 //! later command runs or reads it. cigen can't tell where, so the job always runs.
 
 use super::super::lex::Word;
+use super::Parser;
 
 /// Programs whose writes cigen models elsewhere ([`super::downloads`], [`super::fetches`],
 /// git's rules), and ones that only print, match or edit text a URL may appear in. Programs
@@ -72,6 +73,57 @@ fn modelled_subcommand(name: &str, args: &[Word]) -> bool {
         "cargo" => has(&["install", "vendor"]),
         _ => false,
     }
+}
+
+impl Parser<'_> {
+    /// Carries every place an unlisted download may write (`-Oci/gen.sh`, `--save-to=ci/x`, a
+    /// word after the URL, the URL's own file name), as written and outside the project, so a
+    /// later step that runs one is refused even when this one is trusted (#626).
+    pub(in crate::inputs::paths::strict) fn carry_unlisted(&mut self, args: &[Word]) {
+        let places: Vec<(&Word, String)> = (args.iter())
+            .filter_map(|word| place(&word.text).map(|text| (word, text)))
+            .collect();
+        for (word, text) in &places {
+            let path = self.named(word, text);
+            self.note_outside(word, path.as_deref());
+        }
+        let folders = (places.iter())
+            .flat_map(|(_, text)| super::super::carried::folders::written_folders(text, true))
+            .collect();
+        self.note_written_args(places.iter().map(|(_, text)| text.as_str()), folders);
+    }
+
+    /// Carries the file names of the URLs among `args` as written (`https://example.com/gen.sh`
+    /// names `gen.sh`), for a download that names its file by its URL.
+    pub(in crate::inputs::paths::strict) fn carry_url_names(&mut self, args: &[Word]) {
+        let names: Vec<String> = (args.iter())
+            .filter(|word| url(&word.text))
+            .filter_map(|word| place(&word.text))
+            .collect();
+        self.note_written_args(names.iter().map(String::as_str), Vec::new());
+    }
+}
+
+/// Where the word `text` of an unlisted download may say it writes: an option's value (`-Of`,
+/// `--out=f`), the word itself when it's no option, or a URL's file name.
+fn place(text: &str) -> Option<String> {
+    let place = if url(text) {
+        let path = text.split(['?', '#']).next().unwrap_or(text);
+        path.rsplit_once("://")?
+            .1
+            .split_once('/')?
+            .1
+            .rsplit('/')
+            .next()?
+    } else if let Some(long) = text.strip_prefix("--") {
+        long.split_once('=')?.1
+    } else if let Some(letters) = text.strip_prefix('-') {
+        let at = letters.rfind(|letter| OUTPUT_LETTERS.contains(&letter))?;
+        &letters[at + 1..]
+    } else {
+        text
+    };
+    (!place.is_empty()).then(|| place.to_string())
 }
 
 /// Whether `text` holds a URL (`https://…`, `s3://…`).

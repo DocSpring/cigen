@@ -126,7 +126,7 @@ fn parse(value: Value) -> Result<JobMatrix, String> {
         check_excluded(entry, &dimensions)?;
     }
     let settings = match settings {
-        Some(value) => settings::parse(value, &dimensions)?,
+        Some(value) => settings::parse(value, &dimensions, &exclude)?,
         None => Vec::new(),
     };
     Ok(JobMatrix::Filtered {
@@ -175,7 +175,7 @@ fn check_excluded(entry: &Row, dimensions: &Dimensions) -> Result<(), String> {
 
 /// Whether `combination` (key and value text) is one an `exclude` entry matches: each of its
 /// keys has its value, by text (`'true'` matches `true`), unlike GitHub, which ignores case.
-fn excluded(combination: &[(String, String)], exclude: &[Row]) -> bool {
+pub(super) fn excluded(combination: &[(String, String)], exclude: &[Row]) -> bool {
     exclude.iter().any(|entry| {
         entry.iter().all(|(key, value)| {
             combination

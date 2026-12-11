@@ -24,19 +24,11 @@ impl Walk<'_> {
             }
             Value::Object(map) => {
                 if self.depth == 0 {
-                    self.step = map.contains_key("run").then(|| self.label(map));
-                    // A `uses:` or `- modules:` step after an unread vouched step.
-                    self.unvouchable_after(map, None);
                     self.note_opaque_step(value);
                 }
-                // Only a step's own mapping vouches for it (`enter_vouched`), never one inside.
-                let outer = self.enter_vouched(map);
                 self.depth += 1;
                 let read = self.object(map, starts);
                 self.depth -= 1;
-                if let Some(outer) = outer {
-                    self.vouch = outer;
-                }
                 read?;
             }
             _ => {}
@@ -63,37 +55,76 @@ impl Walk<'_> {
         if let Some(Value::String(shell)) = map.get("shell") {
             starts.shell = self.shell(shell);
         }
+        // Where the rest of the mapping is read from: one start per value a command's parameter
+        // in its working directory may take (#695). Read from each, it counts what any names.
+        let mut each = vec![starts];
         for key in ["working-directory", "working_directory"] {
             let Some(Value::String(own)) = map.get(key) else {
                 continue;
             };
-            match self.written_directory(own, starts.shell) {
-                None => {}
-                Some(Place::Inside(dir)) => {
-                    starts.dirs.insert(dir.clone());
-                    starts.start = dir;
-                }
-                Some(Place::Unknown) => {
-                    let shell = starts.shell.unwrap_or(BASH_WITHOUT_ERREXIT);
-                    let read = unquote(own, shell.windows).unwrap_or(own.clone());
-                    self.unplaced.insert(quoted(&self.rules.rooted(&read)));
+            let mut placed = Vec::new();
+            for own in self.with_parameters(own) {
+                match self.written_directory(&own, each[0].shell) {
+                    None => {}
+                    Some(Place::Inside(dir)) => placed.push(dir),
+                    Some(Place::Unknown) => {
+                        let shell = each[0].shell.unwrap_or(BASH_WITHOUT_ERREXIT);
+                        let read = unquote(&own, shell.windows).unwrap_or(own.clone());
+                        self.unplaced.insert(quoted(&self.rules.rooted(&read)));
+                    }
                 }
             }
+            if placed.is_empty() {
+                continue;
+            }
+            each = (each.iter())
+                .flat_map(|from| {
+                    placed.iter().map(move |dir| {
+                        let mut from = from.clone();
+                        from.dirs.insert(dir.clone());
+                        from.start = dir.clone();
+                        from
+                    })
+                })
+                .collect();
         }
-        // A step's name is a label, not a command, and its vouch a reason.
+        for starts in &each {
+            self.rest(map, starts)?;
+        }
+        self.compose_step_restore(compose_before);
+        Ok(())
+    }
+
+    /// The text `own` with each value a command's parameter in it may take put in, or `own`
+    /// itself when it holds none, or one cigen doesn't know (then left to be refused as written).
+    fn with_parameters(&self, own: &str) -> Vec<String> {
+        let rules = if self.rules.circleci() {
+            crate::templates::Rules::CircleCi
+        } else {
+            crate::templates::Rules::GitHub
+        };
+        match super::parameters::instances(own, &self.parameters, rules) {
+            super::parameters::Filled::Texts(texts) => texts,
+            _ => vec![own.to_string()],
+        }
+    }
+
+    /// The keys of the step (or mapping) `map` besides those that decide where it runs, read
+    /// from `starts`.
+    fn rest(&mut self, map: &serde_json::Map<String, Value>, starts: &Starts) -> Result<()> {
+        // A step's name is a label, not a command, and its `trust_inputs` a reason.
         for (key, item) in map {
             match (key.as_str(), item) {
                 ("name", _) => {}
-                ("vouch", _) if self.depth == 1 && map.contains_key("run") => {}
+                ("trust_inputs", _) if self.depth == 1 => {}
                 // A script: only these run in the step's shell, where a move matters.
                 ("run" | "command", Value::String(script)) => {
-                    self.text(script, &starts, true);
+                    self.text(script, starts, true);
                     self.notes_runner_env_file(&starts.start, &starts.dirs, script);
                 }
-                _ => self.value(item, &starts)?,
+                _ => self.value(item, starts)?,
             }
         }
-        self.compose_step_restore(compose_before);
         Ok(())
     }
 }

@@ -229,3 +229,13 @@ fn candidates(word: &str) -> Vec<String> {
     }
     found
 }
+
+impl super::super::Parser<'_> {
+    /// The folders the step and earlier ones filled under a temporary root.
+    pub(in crate::inputs::paths::strict) fn written_folders(&self) -> Vec<String> {
+        (self.written.iter().chain(&self.carried))
+            .filter(|name| name.contains('/'))
+            .cloned()
+            .collect()
+    }
+}

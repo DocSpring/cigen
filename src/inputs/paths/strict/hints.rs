@@ -142,23 +142,10 @@ impl Why {
                 "Put the PowerShell in a script file the step runs by name, as in `pwsh ci/step.ps1`."
             }
             Why::EnvFile | Why::WorkflowCommand => GITHUB_ENV,
-            Why::AfterVouched => {
-                "Vouch for this step too, if the earlier one leaves it nothing to run there, or name the path only \
-                 to read or print it, as in `cat /tmp/report.log`."
-            }
-            Why::AfterVouchedWrite => {
-                "Vouch for this step too, if what the vouched step before it leaves behind changes nothing it runs, \
-                 or move it before the vouched step; a command that only reads or prints still may follow, as in \
-                 `cat build.log`."
-            }
-            Why::AfterVouchedEnv => {
-                "Vouch for this step too, if what the earlier one sets changes nothing it runs, or move the \
-                 environment write into a step cigen reads, as in `echo \"MODE=ci\" >> \"$GITHUB_ENV\"`."
-            }
             Why::PipeRuns => PIPE,
             Why::ChecksumFiles => {
                 "Write the sums into the step for files it downloads, and pipe them in, as in \
-                 `echo \"9f86d081  $RUNNER_TEMP/tool.tgz\" | sha256sum -c`; or vouch for the step."
+                 `echo \"9f86d081  $RUNNER_TEMP/tool.tgz\" | sha256sum -c`; or add `trust_inputs` to the step."
             }
             Why::PipeBoth => "Write `2>&1 |`, as in `make 2>&1 | tee build.log`.",
             Why::TeeUnseen => "Name the file `tee` writes, as in `make 2>&1 | tee build.log`.",

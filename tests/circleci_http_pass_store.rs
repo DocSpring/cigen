@@ -284,10 +284,10 @@ fn a_job_whose_token_doesnt_say_no_ssh_rerun_records_nothing() {
 fn a_hash_file_that_isnt_one_hash_records_nothing() {
     // `build` tries to record `split` for it, and `split`'s container 1 fails.
     let store = PassStore::start().unwrap();
-    let repo = fixture_with(
-        &store,
+    let repo = fixture_with(&store, "sh tools/record.sh", ""); // the strict reader refuses it inline
+    repo.write(
+        "tools/record.sh",
         r#"printf " --job split=%064d" 0 >> "${MOCKCI_TMP:-/tmp}/cigen/hashes/build""#,
-        "",
     );
     repo.write("src/fail", "1\n");
     let mut sim = simulator(&repo, &store);

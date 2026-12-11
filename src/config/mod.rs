@@ -27,8 +27,8 @@ pub(crate) mod suggest;
 pub mod template_excludes;
 pub mod templates;
 pub mod triggers;
+mod trust_inputs;
 pub mod unmatched_inputs;
-mod vouch;
 mod when_skipped;
 mod workflow_runner;
 
@@ -163,13 +163,27 @@ fn check(
     project_dir: &Path,
     inputs: bool,
 ) -> Result<CigenConfig, ConfigErrors> {
-    let config = lower::lower(document)?;
+    let mut config = lower::lower(document)?;
     // Loading for a hash (`inputs` false) leaves a file git can't give to the hash.
     let checked = modules::check(&config, document, project_dir, !inputs);
     let mut errors = services::check(&config, document, &checked);
     errors.splice(0..0, checked.errors);
     if inputs {
         errors.extend(input_matches::check(&config, project_dir));
+    }
+    // Every step and key cigen refuses, once the rest of the config holds: under
+    // `strict_inputs`, one no `trust_inputs` covers is an error (`inputs::trust`).
+    if inputs && errors.is_empty() {
+        // Every path question shares one listing of the tree, under a command's own snapshot
+        // or this one (`generate` and `explain` take none of their own).
+        let _snapshot = crate::pathspec::Snapshot::begin();
+        let report = crate::inputs::trust::report::check(&config, project_dir);
+        errors.extend(report.errors.into_iter().map(|error| {
+            let path: Vec<&str> = error.path.iter().map(String::as_str).collect();
+            let file = document.source(&path).to_path_buf();
+            error.in_file(&file)
+        }));
+        config.input_warnings = report.warnings;
     }
     if errors.is_empty() {
         Ok(config)

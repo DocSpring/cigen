@@ -282,4 +282,14 @@ fn matrix_settings_are_checked() {
         twice.contains("both set `run_if_flag` on one instance"),
         "{twice}"
     );
+    let removed = error(&MATRIX.replace(
+        "arch: [amd64, arm64]\n",
+        "arch: [amd64, arm64]\n          os: [linux]\n          exclude: [{ arch: arm64 }]\n",
+    ));
+    assert!(
+        removed.contains(
+            "the `settings` entry for { arch: arm64 } is only for combinations `exclude` removes"
+        ),
+        "{removed}"
+    );
 }

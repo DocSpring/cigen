@@ -113,6 +113,7 @@ impl Parser<'_> {
         // A download by a program cigen doesn't model writes where cigen can't tell (#634).
         // Only the program the command runs: a wrapper's words are each read as one too.
         if direct && writes.is_none() && unlisted::downloads(name, args) {
+            self.carry_unlisted(args);
             return Err((Why::UnlistedDownload, at));
         }
         let Some(why) = writes else {
@@ -158,6 +159,7 @@ impl Parser<'_> {
             }),
         };
         if copies && outside {
+            self.note_outside_args(name, args);
             return Err((Why::SystemSettings, at));
         }
         self.note_outside_args(name, args);
@@ -165,7 +167,7 @@ impl Parser<'_> {
             self.unseen_write = Some(why);
         }
         // Within the step nothing may follow; a later step may not run what it wrote (#500).
-        self.carry_writer(name, args, direct);
+        self.carry_writer(name, args, direct, at);
         Ok(true)
     }
 
@@ -207,6 +209,7 @@ impl Parser<'_> {
         self.seen_output = seen.filter(|_| piped).map(|files| (self.index, files));
         self.note_modelled(program, wrote);
         self.checklist = (piped && super::proven::checklist(program, given)).then_some(self.index);
+        self.downloaded = (piped && fetches::prints_download(program, given)).then_some(self.index);
         self.printed = printed.filter(|_| piped).map(|text| (self.index, text));
         self.record_shell_text(name, rest, at)
     }

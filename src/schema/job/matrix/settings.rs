@@ -39,15 +39,53 @@ impl EntrySettings {
     }
 }
 
-/// Reads `settings:` and checks each entry against the matrix's keys and values.
-pub(super) fn parse(value: Value, dimensions: &Dimensions) -> Result<Vec<EntrySettings>, String> {
+/// Reads `settings:` and checks each entry against the matrix's keys and values, and that it's
+/// for at least one combination `exclude` leaves in.
+pub(super) fn parse(
+    value: Value,
+    dimensions: &Dimensions,
+    exclude: &[Row],
+) -> Result<Vec<EntrySettings>, String> {
     let settings: Vec<EntrySettings> = serde_yaml::from_value(value).map_err(|error| {
         format!("`settings` takes a list of entries, each with `for` and the settings it gives (`- {{ for: {{ arch: arm64 }}, run_if_flag: weekly }}`): {error}")
     })?;
+    let combinations = combinations(dimensions);
     for entry in &settings {
         check(entry, dimensions)?;
+        let applies = combinations.iter().any(|combination| {
+            !super::excluded(combination, exclude)
+                && entry.matches.iter().all(|(key, value)| {
+                    combination
+                        .iter()
+                        .any(|(known, text)| known == key && *text == value.text())
+                })
+        });
+        if !applies {
+            return Err(format!(
+                "the `settings` entry for {} is only for combinations `exclude` removes, so it would set nothing",
+                describe(&entry.matches)
+            ));
+        }
     }
     Ok(settings)
+}
+
+/// Every combination of the matrix's values, as keys and value texts.
+fn combinations(dimensions: &Dimensions) -> Vec<Vec<(String, String)>> {
+    let mut combinations = vec![Vec::new()];
+    for (key, values) in dimensions {
+        combinations = combinations
+            .into_iter()
+            .flat_map(|combination: Vec<(String, String)>| {
+                values.iter().map(move |value| {
+                    let mut next = combination.clone();
+                    next.push((key.clone(), value.text()));
+                    next
+                })
+            })
+            .collect();
+    }
+    combinations
 }
 
 fn check(entry: &EntrySettings, dimensions: &Dimensions) -> Result<(), String> {
