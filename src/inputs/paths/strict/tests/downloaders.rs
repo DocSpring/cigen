@@ -138,3 +138,19 @@ fn a_url_alone_or_as_an_option_value_writes_nothing() {
         assert_eq!(refused(step), None, "{step}");
     }
 }
+
+#[test]
+fn a_local_socket_or_file_is_no_url() {
+    for step in [
+        "tool -H=unix:///d.sock fetch ci",
+        "tool --host unix:///var/run/d.sock ci/x",
+        "tool -H npipe:////./pipe/d ci/x",
+        "tool file:///tmp/x ci/x",
+    ] {
+        let why = refused(step);
+        assert!(
+            !why.as_deref().is_some_and(|why| why.starts_with(UNLISTED)),
+            "{step}: {why:?}"
+        );
+    }
+}

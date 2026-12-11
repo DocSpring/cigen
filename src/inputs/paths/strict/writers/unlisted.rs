@@ -76,5 +76,10 @@ fn modelled_subcommand(name: &str, args: &[Word]) -> bool {
 
 /// Whether `text` holds a URL (`https://…`, `s3://…`).
 fn url(text: &str) -> bool {
-    text.contains("://")
+    // A local socket or file (`docker -H unix:///d.sock`, `file:///tmp/x`) is no download.
+    let lowered = text.to_ascii_lowercase();
+    lowered.contains("://")
+        && !["unix://", "npipe://", "file://"]
+            .iter()
+            .any(|local| lowered.contains(local))
 }
