@@ -56,6 +56,20 @@ What the code does today, checked against the code in December 2026. Where cigen
   changed (a unified diff, `similar`, CRLF on disk read as LF), missing or an orphan, ending with the
   `cigen generate` command (with the run's `--config` and `--output`, shell-quoted) that fixes them; `--format json`
   prints `{fresh, stale: [{path, kind, diff?}], fix, warnings}`. Tested by `tests/generate_check.rs`.
+  A workflow older than its config (#671): `generate` computes each job's definition digest right after loading the
+  config (`hashing/definition.rs`: the job's hashed JSON, its workflow's settings and default runner, and the
+  commands, services and provider blocks it uses, `inputs::config_entries`; not module expansions, which
+  `--modules-digest` covers, nor cigen's version, nor files; folded with the digests of the jobs its hash takes in,
+  `never_skips::needed_jobs`, so a job needing a stale one is stale too) and stores it on the job
+  (`Job.definition_digest`, proto field 39). Both providers pass it: GitHub's hash step `--definition-digest`, its planner `--github-job
+  name:id[=modules]@digest`; CircleCI's job and setup `cigen hash --definition-digest` and `cigen plan --job
+  name[:id][=modules]@digest`. `hash_job` computes it again from the checked-out config, and on a difference warns
+  (once: an annotation, `::warning title=cigen: stale workflow::`, on GitHub Actions; the used-once warning on stderr
+  elsewhere, so in CircleCI's setup output) and mixes a value used once into the job's hash
+  (`JobHasher::with_stale_definition`): the job runs, and its pass matches no later run. A job whose definition didn't change skips. An edit to the generated file alone
+  isn't seen (`generate --check`, CircleCI's `setup_options.self_check`). Tested by `tests/stale_workflow.rs` (both
+  skip modes, a `.cigen/` command, a data file a `.star` reads and a job needing a stale one) and
+  `tests/stale_workflow_circleci.rs`.
   `cigen explain <job> [--config <path>] [--base-dir <dir>] [--format text|json] [--matrix <json>]` shows what the job's
   hash covers: its `inputs` with `@groups` expanded and the files each pattern matched, the derived inputs (config parts
   by label, files with their reason: toolchain pin, lockfile, named in a step or compiled in by a source, and patterns

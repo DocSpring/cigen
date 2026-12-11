@@ -33,7 +33,7 @@ jobs:
       run: |
         set -euo pipefail
         cigen plan --github-hashes \
-          --github-job build:build
+          --github-job 'build:build@46b57a8c665dcdf7'
       shell: bash
     - name: Look up build
       id: lookup_build
@@ -101,6 +101,7 @@ jobs:
         cigen hash \
           --job build \
           --base-dir . \
+          --definition-digest 46b57a8c665dcdf7 \
           --expect "$CIGEN_EXPECT" \
           --output job_hash \
           --cache "${RUNNER_TEMP:-/tmp}/cigen/file-hashes.json"

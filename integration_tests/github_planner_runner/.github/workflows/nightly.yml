@@ -35,7 +35,7 @@ jobs:
       run: |
         set -euo pipefail
         cigen plan --github-hashes \
-          --github-job audit:audit
+          --github-job 'audit:audit@2869e215bb15b75b'
       shell: bash
     - name: Look up audit
       id: lookup_audit
@@ -103,6 +103,7 @@ jobs:
         cigen hash \
           --job audit \
           --base-dir . \
+          --definition-digest 2869e215bb15b75b \
           --expect "$CIGEN_EXPECT" \
           --output job_hash \
           --cache "${RUNNER_TEMP:-/tmp}/cigen/file-hashes.json"

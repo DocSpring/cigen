@@ -147,6 +147,7 @@ pub(super) fn replay_commit(
                     root,
                     &mut files,
                     None,
+                    None,
                     instance.entry.as_deref(),
                     &crate::hashing::PipelineValues::default(),
                 ) {

@@ -39,6 +39,7 @@ pub(super) fn planned_hash_step(
         config_id: &job.config_id,
         config_flag: &context.config_flag,
         modules_digest: &job.modules_digest,
+        definition_digest: &job.definition_digest,
         matrix,
         expect: Some(&expect),
         node_releases: node_releases.as_deref(),

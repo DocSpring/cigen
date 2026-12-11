@@ -108,6 +108,13 @@ fn hash_command(job: &JobDefinition, config_flag: &str, values: &str) -> String 
     if !job.modules_digest.is_empty() {
         command.push_str(&format!(" --modules-digest {}", job.modules_digest));
     }
+    // What the job was generated from, so a stale config runs it (#671).
+    if !job.definition_digest.is_empty() {
+        command.push_str(&format!(
+            " --definition-digest {}",
+            shell_word(&job.definition_digest)
+        ));
+    }
     if !job.matrix_entry.is_empty() {
         command.push_str(&format!(
             " --matrix {}",
@@ -146,9 +153,9 @@ fn shell_quote(value: &str) -> String {
 /// job ids do, otherwise single-quoted (a job id with a space, `x y`).
 fn shell_word(value: &str) -> String {
     let plain = !value.is_empty()
-        && value
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.' | '/' | ':' | '='));
+        && value.chars().all(|c| {
+            c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.' | '/' | ':' | '=' | '@')
+        });
     if plain {
         value.to_string()
     } else {
@@ -156,7 +163,8 @@ fn shell_word(value: &str) -> String {
     }
 }
 
-/// `--job <name>[:<config id>][=<digest>]` for `cigen plan`, matching `hash_command`: it hashes
+/// `--job <name>[:<config id>][=<digest>][@<definition>]` for `cigen plan`, matching
+/// `hash_command`: it hashes
 /// the config id and writes the hash under the name the job runs as, as the job's own step does.
 pub(crate) fn plan_job_arg(job: &JobDefinition) -> String {
     let mut spec = job.id.clone();
@@ -165,6 +173,9 @@ pub(crate) fn plan_job_arg(job: &JobDefinition) -> String {
     }
     if !job.modules_digest.is_empty() {
         spec.push_str(&format!("={}", job.modules_digest));
+    }
+    if !job.definition_digest.is_empty() {
+        spec.push_str(&format!("@{}", job.definition_digest));
     }
     let mut arg = format!("--job {}", shell_word(&literal(&spec)));
     if !job.matrix_entry.is_empty() {
