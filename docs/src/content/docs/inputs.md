@@ -545,8 +545,9 @@ On top of the job's `inputs`, a job's hash covers:
   `.nvmrc`, `.python-version`, `.go-version`, `.java-version`, `.terraform-version`, `.tool-versions`, `mise.toml`,
   `.mise.toml`, and `package.json`'s `packageManager`. The same files in a directory a step runs in count too, and so
   do those in each directory between it and the root (unreleased, on main). That covers a step's `working-directory`,
-  an action's `working_directory` input and `defaults.run.working-directory`. mise, asdf and the setup actions read a
-  version file from where they run upward, so a step in `mobile` installs what `mobile/mise.toml` pins.
+  an action's `working_directory` input, `defaults.run.working-directory` and each directory a script's `cd` reaches.
+  mise and asdf read a version file from where they run upward, so `cd mobile && mise run test` runs what
+  `mobile/mise.toml` pins. `ruby/setup-ruby` reads the one in its `working-directory`.
 - **Lockfiles** in the project root: `Cargo.lock`, `Gemfile.lock`, `package-lock.json`, `pnpm-lock.yaml`, `yarn.lock`,
   `bun.lock`, `bun.lockb`, `poetry.lock`, `uv.lock`, `Pipfile.lock`, `composer.lock`, `go.sum`.
 - **Every `package.json`** in the project, tracked by git. `npm run test` runs whatever the `test` script says, and
