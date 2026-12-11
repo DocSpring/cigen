@@ -1,0 +1,45 @@
+{
+  "path": "/",
+  "icon": {
+    "desktop": {
+      "regularIconTransformation": {
+        "type": "none",
+        "backgroundColor": "#ffffff",
+        "backgroundRadius": 0.7,
+        "imageScale": 0.7,
+        "brightness": 1
+      },
+      "darkIconType": "none",
+      "darkIconTransformation": {
+        "type": "none",
+        "backgroundColor": "#ffffff",
+        "backgroundRadius": 0.7,
+        "imageScale": 0.7,
+        "brightness": 1
+      }
+    },
+    "touch": {
+      "transformation": {
+        "type": "background",
+        "backgroundColor": "#ffffff",
+        "backgroundRadius": 0,
+        "imageScale": 0.8,
+        "brightness": 1
+      },
+      "appTitle": "cigen"
+    },
+    "webAppManifest": {
+      "transformation": {
+        "type": "background",
+        "backgroundColor": "#ffffff",
+        "backgroundRadius": 0,
+        "imageScale": 0.7,
+        "brightness": 1
+      },
+      "name": "cigen",
+      "shortName": "cigen",
+      "backgroundColor": "#ffffff",
+      "themeColor": "#ffffff"
+    }
+  }
+}
