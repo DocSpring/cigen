@@ -209,30 +209,19 @@ fn a_built_by_or_image_output_cigen_cant_use_is_an_error() {
     let colon = CONFIG.replace("name: example/ci,", "name: 'example/ci:x',");
     assert!(load_error(&colon).contains("without a tag"));
 
+    // Two build jobs pushing one reference: no `{hash}` or `{arch}` sets them apart.
+    let twice = CONFIG
+        .replace("'base-{BASE_TAG}-{arch}'", "'shared-{arch}'")
+        .replace("'ci-{hash}'", "'shared-{arch}'")
+        .replace("name: example/ci,", "name: example/base,");
+    let error = load_error(&twice);
+    assert!(
+        error.contains("both push `example/base:shared-amd64`"),
+        "{error}"
+    );
+
     let github = CONFIG.replace("provider: circleci", "provider: github");
     assert!(load_error(&github).contains("only CircleCI supports"));
-}
-
-#[test]
-fn a_sparse_planner_checkout_holds_what_the_tag_script_and_inputs_need() {
-    let repo = FixtureRepo::new();
-    repo.write(
-        ".cigen/config.yml",
-        &CONFIG.replace(
-            "provider: circleci\n",
-            "provider: circleci\nplanner: { checkout: sparse }\n",
-        ),
-    )
-    .write("scripts/image_tag.sh", TAG_SCRIPT)
-    .generate();
-    let setup = std::fs::read_to_string(repo.path().join(".circleci/config.yml")).unwrap();
-    let set = setup
-        .lines()
-        .find(|line| line.contains("sparse-checkout set"))
-        .unwrap_or_else(|| panic!("no sparse set: {setup}"));
-    for folder in ["docker/base", "docker/ci", "scripts"] {
-        assert!(set.contains(folder), "{folder}: {set}");
-    }
 }
 
 #[test]
@@ -249,5 +238,28 @@ fn a_build_job_cigen_cant_hash_is_refused() {
     assert!(
         error.contains("job `build_base` builds an image (`image_output`), but it always runs"),
         "{error}"
+    );
+}
+
+#[test]
+fn a_job_on_arm_in_an_amd64_image_is_warned_about() {
+    let repo = FixtureRepo::new();
+    repo.write(
+        ".cigen/config.yml",
+        &CONFIG.replace(
+            "        image: { built_by: build_ci }\n",
+            "        image: { built_by: build_ci }\n        circleci: { resource_class: arm.medium }\n",
+        ),
+    );
+    let output = support::cigen()
+        .args(["generate", "--config", ".cigen"])
+        .current_dir(repo.path())
+        .output()
+        .unwrap();
+    let text = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{text}");
+    assert!(
+        text.contains("job `test` runs on arm64 in the image `build_ci` builds on amd64"),
+        "{text}"
     );
 }

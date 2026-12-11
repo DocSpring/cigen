@@ -257,6 +257,7 @@ workflows:
           - docker/base/**
           - command: sh scripts/image_tag.sh base
             name: BASE_TAG
+            reads: [docker/base/**]
         image_output: { name: example/base, tag: 'base-{BASE_TAG}-{arch}' }
         steps:
           - setup_remote_docker
@@ -296,10 +297,18 @@ How it runs:
   the build pushed before.
 - **A tag the plan can't fill in fails the setup job.** That happens when a command input fails or prints something a
   tag can't hold. No job then runs in an image nobody pushed.
-- **A sparse planner checkout holds what the tags need.** With `planner: { checkout: sparse }`, the checkout adds the
-  folders of the build jobs' inputs and of each path their command inputs name (`scripts/` for
-  `sh scripts/image_tag.sh`). A command that reads a file outside them fails or prints a different tag, never the full
-  checkout's. Name the file in the command, or move it beside the script.
+- **Under a sparse planner checkout, each command input says what it reads.** With `planner: { checkout: sparse }`,
+  the plan runs the tag script in a checkout without most of the project, so `cigen generate` asks for `reads:` on
+  every command input, as globs (`reads: [docker/base/**, versions/**]`). Those folders join the checkout and the job's
+  file inputs. See [command inputs](/docs/inputs/#command-inputs).
+
+A tag made only of `{NAME}` is only as good as the script behind it: the script's output must change whenever anything
+the build reads changes, or the build skips with a stale image. `{hash}` covers the build job's inputs and steps for
+you. A child image whose Dockerfile starts `FROM` its parent gets the parent's reference from its own tag script (the
+same script the parent's tag comes from), or from a build argument its steps pass.
+
+Two build jobs that would push one reference (the same `name` and a tag without `{hash}` that comes out the same) are
+an error. `cigen generate` warns when a job runs on one architecture in an image built on the other.
 
 If your registry deletes old images while the build job's pass is still recorded, the build skips and the jobs that run
 in its image fail to pull. Run a pipeline with the `skip_cache` parameter set to `true`: every job runs, the build

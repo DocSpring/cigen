@@ -15,9 +15,9 @@ use super::code::ErrorCode;
 use super::error::ConfigError;
 use crate::schema::{CigenConfig, Job};
 
-mod reads;
+mod generated;
 mod tag;
-pub use reads::planner_reads;
+pub use generated::{OTHER_ARCH, use_generated_names, warnings};
 use serde_yaml::Value;
 use std::collections::BTreeSet;
 use tag::{arch, placeholders};
@@ -89,6 +89,7 @@ pub(super) fn resolve(
 
     // The build jobs, checked, with the reference the plan fills in.
     let mut builds = BTreeSet::new();
+    let mut references: std::collections::BTreeMap<String, String> = Default::default();
     let ids: Vec<String> = config.jobs.keys().cloned().collect();
     for id in &ids {
         let job = &config.jobs[id];
@@ -161,6 +162,17 @@ pub(super) fn resolve(
             continue;
         }
         let reference = format!("{name}:{}", tag.replace("{arch}", arch(job)));
+        // `{hash}` differs from job to job; without it, two build jobs could push one tag.
+        if !reference.contains("{hash}")
+            && let Some(other) = references.insert(reference.clone(), id.clone())
+        {
+            errors.push(error(
+                path,
+                format!("jobs `{other}` and `{id}` both push `{reference}`, so one would overwrite the other's image"),
+                "Give each build job its own `name` or `tag`, such as one with `{arch}` or `{hash}` in it.",
+            ));
+            continue;
+        }
         let keys: std::collections::BTreeMap<String, String> = config
             .command_inputs(&job.inputs)
             .unwrap_or_default()

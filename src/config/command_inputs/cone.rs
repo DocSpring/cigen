@@ -1,33 +1,20 @@
-//! The folders a sparse planner checkout holds for the images built in the workflow: the plan
-//! runs the build jobs' command inputs to fill in their tags.
+//! The folders a sparse planner checkout holds for the command inputs the plan runs: each one's
+//! `reads:` globs and the scripts its command names.
 
 use crate::schema::CigenConfig;
 use std::collections::BTreeSet;
 
-/// The folders the plan reads from disk to fill in the images' tags, for a sparse planner
-/// checkout to hold: each build job's input globs' fixed folders, and the folder of each path a
-/// command input of it names (`scripts/tag.sh`, the script it runs). A word that only looks like a
-/// path adds a folder that may not exist, which costs nothing.
+/// The folders the plan reads from disk to run the command inputs, for a sparse planner
+/// checkout to hold: the fixed folder of each glob a command input `reads`, and the folder of
+/// each path its command names (`scripts/tag.sh`, the script it runs). A word that only looks
+/// like a path adds a folder that may not exist, which costs nothing.
 pub fn planner_reads(config: &CigenConfig) -> Vec<String> {
     let mut folders = BTreeSet::new();
-    for job in config
-        .jobs
-        .values()
-        .filter(|job| job.image_output.is_some())
-    {
-        let mut patterns: Vec<String> = Vec::new();
-        for entry in &job.inputs.include {
-            match entry.strip_prefix('@') {
-                Some(group) => {
-                    patterns.extend(config.input_group_patterns(group).unwrap_or_default())
-                }
-                None => patterns.push(entry.clone()),
-            }
-        }
-        for pattern in patterns {
-            folders.extend(fixed_folder(&pattern));
-        }
+    for job in config.jobs.values() {
         for command in config.command_inputs(&job.inputs).unwrap_or_default() {
+            for glob in &command.reads {
+                folders.extend(fixed_folder(glob));
+            }
             for word in command
                 .command
                 .split(|c: char| c.is_whitespace() || c == ';')
@@ -56,7 +43,7 @@ pub fn planner_reads(config: &CigenConfig) -> Vec<String> {
 /// The folder a glob's matches are all under: its path up to the first part with a glob
 /// character, less a last part that names a file. `None` at the root, whose files a sparse
 /// checkout holds anyway.
-fn fixed_folder(pattern: &str) -> Option<String> {
+pub(super) fn fixed_folder(pattern: &str) -> Option<String> {
     let pattern = pattern.trim().trim_start_matches("./");
     if pattern.starts_with('!') || pattern.starts_with('/') {
         return None;

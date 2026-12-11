@@ -219,6 +219,13 @@
           "description": "The environment variable the job's steps get the hashed output in, with one trailing\nnewline removed, so the build uses the value its hash covers. Not `CIGEN_*`, `GITHUB_*`,\n`RUNNER_*`, `NODE_OPTIONS` or `CI`, nor a variable that changes which programs or scripts\nlater steps run (`PATH`, `BASH_ENV`, `LD_PRELOAD`, `CC` and their kin), and unique in the\njob. The output may then be at most 64 KiB: it travels through the plan's job outputs.\nOnly a job that can skip gets it.",
           "type": "string"
         },
+        "reads": {
+          "description": "Globs of the project files the command reads (`[docker/**, versions/**]`). They count as\nthe job's own file inputs, so a change to them reruns the job whatever the command\nprints, and a sparse planner checkout holds their folders. Required under\n`planner: { checkout: sparse }`, where the command runs in a checkout without the rest.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
         "timeout": {
           "description": "Seconds the command may take, from 1 to 60 (default 5). After that its process group is\nkilled, and the job runs.",
           "type": "integer",

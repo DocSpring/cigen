@@ -581,6 +581,11 @@ in a full checkout too. Anything else a step names through such a link that cige
 always run (its hash is a value used once, with a warning), never skip wrongly. One case remains: a `.cigen` that is
 itself a link to a folder outside the checkout doesn't load, so every job runs.
 
+A [command input](/docs/inputs/#command-inputs) is the exception: the plan runs its command, and a command reads the
+checkout, not git. So each command input needs `reads:`, the globs of the files it reads (unreleased, on main). Their
+folders join the sparse checkout, with the folder of each script path the command names, and they count as the job's
+file inputs. `cigen generate` refuses a command input without `reads:` under a sparse planner checkout.
+
 ```yaml
 # fragment
 planner:
