@@ -18,6 +18,7 @@ mod graph;
 mod jobs;
 mod lookup;
 mod plan_job;
+mod plan_outputs;
 mod queue;
 mod restore;
 mod restore_scripts;

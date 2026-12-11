@@ -7,6 +7,6 @@ if [ -z "${JOB_HASH:-}" ]; then
   exit 1
 fi
 rm -rf "$HOME/.cache/cigen/skip-cache/$1" 2>/dev/null || true
-if ! { mkdir -p "$HOME/.cache/cigen/skip-cache/$1" && date > "$HOME/.cache/cigen/skip-cache/$1"/"$JOB_HASH"; } 2>/dev/null; then
+if ! { mkdir -p "$HOME/.cache/cigen/skip-cache/$1" && { date; printf '%s\n' "${GITHUB_SHA:-}"; } > "$HOME/.cache/cigen/skip-cache/$1"/"$JOB_HASH"; } 2>/dev/null; then
   echo "::warning::cigen couldn't write its pass marker under $HOME, so this pass isn't recorded and the job runs next time"
 fi
