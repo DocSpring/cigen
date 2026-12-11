@@ -563,6 +563,12 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
   (`steps/docker/globals.rs`; one cigen doesn't know before `run`, `create`, `cp`, `compose` or a build makes the job
   unhashable), and the command a shell is given with `-c`, past its options (`-o name`, clusters such as `-euxo
   pipefail`, `--rcfile`, `--`),
+  every action and its `with:` inputs read as GitHub reads them, the
+  owner, repository and input names in any case (`Docker/Build-Push-Action` with `Build-Contexts:`;
+  `src/action_inputs.rs`, used by every reader of a step's action or inputs: the docker action, `pnpm/action-setup`,
+  cache and artifact restores, uploads, checkout options and the untrusted-checkout warning, download checks,
+  toolchain narrowing and the after-checks scan; one input set twice in two cases makes the job unhashable where it
+  matters, #668; mockci matches actions and inputs the same way),
   toolchain pins, lockfiles and `package.json` `packageManager`, every tracked `package.json` (its
   scripts are what `npm run` runs; `src/inputs/packages.rs`), plus each module's resolved parameters, its steps for
   every provider the config names, and the files it contributes. Each rule includes too much rather than too little.

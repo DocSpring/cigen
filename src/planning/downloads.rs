@@ -10,11 +10,7 @@ use crate::plugin::protocol::step::StepType;
 fn download_steps(job: &JobDefinition) -> impl Iterator<Item = &UsesStep> {
     job.steps.iter().filter_map(|step| match &step.step_type {
         Some(StepType::Uses(uses))
-            if uses
-                .module
-                .trim()
-                .to_ascii_lowercase()
-                .starts_with("actions/download-artifact@") =>
+            if crate::action_inputs::is_action(&uses.module, "actions/download-artifact") =>
         {
             Some(uses)
         }
@@ -53,8 +49,14 @@ fn fails_when_missing(uses: &UsesStep) -> bool {
         .is_some_and(|value| value.trim() != "false");
     uses.r#if.trim().is_empty()
         && !continues
-        && uses.with.get("name").is_some_and(|name| names_one(name))
-        && uses.with.keys().all(|key| key == "name" || key == "path")
+        && match crate::action_inputs::lowercased(uses.with.iter().map(|(k, v)| (k.as_str(), v))) {
+            // Keys in any case, as GitHub matches them (#668).
+            Ok(with) => {
+                with.get("name").is_some_and(|name| names_one(name))
+                    && with.keys().all(|key| key == "name" || key == "path")
+            }
+            Err(_) => false,
+        }
 }
 
 /// Whether a download's `name` input, as the protocol carries it (YAML text), names one

@@ -80,6 +80,27 @@ fn an_artifact_from_elsewhere_makes_the_job_always_run() {
     let third = action_then_run("dawidd6/action-download-artifact@v6", ARTIFACT);
     let said = warning_with(NEEDS, &third).unwrap();
     assert!(said.contains(UNNAMED), "{said}");
+    // The action and its inputs in any case, as GitHub matches them (#668).
+    for input in [
+        "              Run-Id: ${{ github.event.workflow_run.id }}\n",
+        "              REPOSITORY: example/tools\n",
+        "              GitHub-Token: ${{ secrets.TOKEN }}\n",
+        "              Name: other\n",
+    ] {
+        let steps = action_then_run(
+            "Actions/Download-Artifact@v4",
+            &format!("{ARTIFACT}{input}"),
+        );
+        let said = warning_with(NEEDS, &steps).unwrap_or_else(|| panic!("{input}: no warning"));
+        assert!(said.contains(UNNAMED), "{input}: {said}");
+    }
+    // A capitalised `Pattern` may match any job's artifact.
+    let pattern = action_then_run(
+        "actions/download-artifact@v4",
+        "              Pattern: tool*\n              path: tools\n",
+    );
+    let said = warning_with(NEEDS, &pattern).unwrap();
+    assert!(said.contains(UNNAMED), "{said}");
 }
 
 /// A one-step job running `command`.

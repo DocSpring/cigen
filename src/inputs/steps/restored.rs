@@ -23,21 +23,26 @@ impl Walk<'_> {
         let Some(Value::String(uses)) = map.get("uses") else {
             return;
         };
-        let action = uses.split('@').next().unwrap_or_default();
+        let action = crate::action_inputs::action(uses);
+        let action = action.as_str();
+        // Inputs cigen can't read (one set in two cases) may restore anywhere, from anywhere.
+        let Ok(with) = crate::action_inputs::json_inputs(map.get("with")) else {
+            if action.contains("download-artifact") || RESTORES.contains(&action) {
+                self.outside_written.borrow_mut().unnamed = true;
+            }
+            return;
+        };
         // A cache is transparent: its key is the user's to build from what the job reads. An
         // artifact from this run comes from a job this one needs, whose hash is in this one's;
         // one from another run, another repository or a job it doesn't wait for is a write
         // cigen can't list, so a later step may run nothing (#512).
-        let with = map.get("with");
-        let elsewhere = ELSEWHERE
-            .iter()
-            .any(|input| with.and_then(|with| with.get(*input)).is_some());
+        let elsewhere = ELSEWHERE.iter().any(|input| with.contains_key(*input));
         let third_party =
             action.ends_with("download-artifact") && action != "actions/download-artifact";
         // Names a needed job uploads, downloaded alone: no `pattern:`, which may match any
         // job's, and no missing name, which downloads every artifact of the run. The name is
         // expanded with this job's matrix, each value it may take (#579).
-        let input = |key: &str| with.and_then(|with| with.get(key));
+        let input = |key: &str| with.get(key).copied();
         let names = (action == "actions/download-artifact" && !elsewhere)
             .then(|| input("pattern").is_none().then_some(input("name")))
             .flatten()
@@ -48,12 +53,12 @@ impl Walk<'_> {
             self.outside_written.borrow_mut().unnamed = true;
         }
         for name in names.iter().flatten() {
-            self.same_run_artifact(with, name);
+            self.same_run_artifact(input("path"), name);
         }
         if !RESTORES.contains(&action) {
             return;
         }
-        let Some(Value::String(paths)) = map.get("with").and_then(|with| with.get("path")) else {
+        let Some(Value::String(paths)) = input("path") else {
             return;
         };
         let mut carried = self.outside_written.borrow_mut();
@@ -70,13 +75,11 @@ impl Walk<'_> {
 
 impl Walk<'_> {
     /// Notes each archive the same-run artifact `name` puts in the project, under the directory
-    /// it downloads into (`path: ./`, `dist`; the root when there's none): the file a needed job
+    /// it downloads into (`path`: `./`, `dist`; the root when there's none): the file a needed job
     /// uploaded under exactly that name (#512, #579).
-    fn same_run_artifact(&self, with: Option<&Value>, name: &str) {
+    fn same_run_artifact(&self, path: Option<&Value>, name: &str) {
         let archives: Vec<String> = self.uploads.archives(name).cloned().collect();
-        let path = with
-            .and_then(|with| with.get("path"))
-            .and_then(Value::as_str);
+        let path = path.and_then(Value::as_str);
         let path = path.unwrap_or(".").trim();
         let dir = match path {
             "." | "./" | "" => String::new(),

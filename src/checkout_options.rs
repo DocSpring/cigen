@@ -122,9 +122,7 @@ fn is_truthy(value: &Value) -> bool {
 /// Whether `uses` is `actions/checkout`, at any version or commit. GitHub resolves an action's
 /// owner and repository whatever their case, so `Actions/Checkout@v4` is the same action.
 pub fn is_checkout(uses: &str) -> bool {
-    uses.split('@')
-        .next()
-        .is_some_and(|action| action.eq_ignore_ascii_case("actions/checkout"))
+    crate::action_inputs::is_action(uses, "actions/checkout")
 }
 
 /// Why `job`'s hash can't stand for this commit's files: its `checkout:` options, or the
@@ -159,12 +157,12 @@ pub fn is_expression(value: &Value) -> bool {
 pub fn tree_change<'a>(
     options: impl IntoIterator<Item = (&'a str, &'a Value)> + Clone,
 ) -> Option<TreeChange> {
-    let has = |keys: &[&str]| {
-        options
-            .clone()
-            .into_iter()
-            .any(|(key, _)| keys.contains(&key))
-    };
+    // GitHub matches a step's `with:` keys to the action's inputs whatever their case (#668).
+    let lowered: Vec<(String, &Value)> = (options.into_iter())
+        .map(|(key, value)| (key.to_ascii_lowercase(), value))
+        .collect();
+    let options = lowered.iter().map(|(key, value)| (key.as_str(), *value));
+    let has = |keys: &[&str]| options.clone().any(|(key, _)| keys.contains(&key));
     if has(ELSEWHERE) {
         Some(TreeChange::Elsewhere)
     } else if has(&["ref"]) {
@@ -173,17 +171,16 @@ pub fn tree_change<'a>(
         Some(TreeChange::Sparse)
     // `ref` (above) counts whatever its value. An expression elsewhere counts unless the option
     // is in one of the two lists that can't change this commit's files.
-    } else if options.clone().into_iter().any(|(key, value)| {
+    } else if options.clone().any(|(key, value)| {
         !KEEP_FILES.contains(&key) && !HISTORY_AND_CLEAN.contains(&key) && is_expression(value)
     }) {
         Some(TreeChange::Expression)
     } else if options
         .clone()
-        .into_iter()
         .any(|(key, value)| key == "submodules" && is_truthy(value))
     {
         Some(TreeChange::Submodules)
-    } else if options.into_iter().any(|(key, _)| !known(key)) {
+    } else if options.clone().any(|(key, _)| !known(key)) {
         Some(TreeChange::Unknown)
     } else {
         None

@@ -47,12 +47,13 @@ fn opaque(step: &Value) -> bool {
         Value::Object(map) if map.contains_key("run") => false,
         Value::Object(map) => match map.get("uses") {
             Some(Value::String(uses)) => {
-                let checkout = uses.split('@').next() == Some("actions/checkout");
+                let checkout = crate::checkout_options::is_checkout(uses);
                 let inputs = match map.get("with") {
                     None => true,
+                    // Keys in any case, as GitHub matches them (#668).
                     Some(Value::Object(with)) => with
                         .keys()
-                        .all(|key| CHECKOUT_INPUTS.contains(&key.as_str())),
+                        .all(|key| CHECKOUT_INPUTS.contains(&key.to_ascii_lowercase().as_str())),
                     Some(_) => false,
                 };
                 !(checkout && inputs)

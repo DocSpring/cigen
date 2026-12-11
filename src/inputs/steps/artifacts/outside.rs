@@ -9,9 +9,7 @@
 /// The default artifact name of the upload action `uses` names, or `""` for an upload action
 /// whose default cigen doesn't know. `None` when it isn't one.
 pub(super) fn upload_action(uses: &str) -> Option<&'static str> {
-    let action = (uses.trim().split('@').next().unwrap_or_default())
-        .trim_end_matches('/')
-        .to_ascii_lowercase();
+    let action = crate::action_inputs::action(uses);
     match action.as_str() {
         "actions/upload-artifact" => Some("artifact"),
         "actions/upload-artifact/merge" => Some("merged-artifacts"),

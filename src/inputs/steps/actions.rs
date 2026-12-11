@@ -74,12 +74,17 @@ impl Walk<'_> {
         let Some(Value::String(uses)) = map.get("uses") else {
             return;
         };
-        let install = map.get("with").and_then(|with| with.get("run_install"));
-        let installs = uses.starts_with("pnpm/action-setup@")
-            && install.is_some_and(|value| {
+        if !crate::action_inputs::is_action(uses, "pnpm/action-setup") {
+            return;
+        }
+        // Inputs cigen can't read (one set in two cases) may install too.
+        let installs = match crate::action_inputs::json_inputs(map.get("with")) {
+            Ok(with) => with.get("run_install").is_some_and(|value| {
                 !matches!(value, Value::Bool(false) | Value::Null)
                     && value.as_str() != Some("false")
-            });
+            }),
+            Err(_) => true,
+        };
         if installs {
             self.outside_written.borrow_mut().hooks = true;
         }

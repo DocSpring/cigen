@@ -59,13 +59,18 @@ pub fn needed_uploads(config: &CigenConfig, job_id: &str) -> Uploads {
         upload_steps(config, &job.steps, 0, &mut steps);
         for step in &steps {
             let uses = step.get("uses").and_then(Value::as_str).unwrap_or_default();
-            let with = step.get("with");
-            let input = |key: &str| with.and_then(|with| with.get(key));
+            // Inputs cigen can't read (one set in two cases) give no name: a needed job's
+            // upload a download can't rely on, and another job's that may be any name.
+            let with = crate::action_inputs::json_inputs(step.get("with"));
+            let readable = with.is_ok();
+            let with = with.unwrap_or_default();
+            let input = |key: &str| with.get(key).copied();
             if mine {
                 // Only a plain upload-artifact step is a needed upload a download can rely on.
                 if outside::upload_action(uses) == Some("artifact") {
                     let name = input("name").and_then(Value::as_str).unwrap_or("artifact");
-                    let expanded = names::expanded(name, combinations.as_deref());
+                    let expanded =
+                        (names::expanded(name, combinations.as_deref())).filter(|_| readable);
                     uploads.add(expanded, input("path").and_then(Value::as_str));
                 }
                 continue;
@@ -73,7 +78,7 @@ pub fn needed_uploads(config: &CigenConfig, job_id: &str) -> Uploads {
             // A local action (the only other kind of step listed) or a sub-action whose default
             // cigen doesn't know may upload any name, whatever its inputs say.
             let expanded = match outside::upload_action(uses) {
-                Some(default) if !default.is_empty() => {
+                Some(default) if !default.is_empty() && readable => {
                     let name = input("name").and_then(Value::as_str).unwrap_or(default);
                     names::outside_expanded(name, job)
                 }

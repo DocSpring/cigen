@@ -96,10 +96,17 @@ impl Walk<'_> {
         if !uses.trim().starts_with("docker://") {
             return;
         }
-        let with = step.get("with").and_then(serde_json::Value::as_object);
+        // Inputs in any case, as GitHub matches them (#668).
+        let with = match crate::action_inputs::json_inputs(step.get("with")) {
+            Ok(with) => with,
+            Err(why) => {
+                self.unplaced.insert(format!("`{}`: {why}", uses.trim()));
+                return;
+            }
+        };
         let root = BTreeSet::from([String::new()]);
         for key in ["args", "entrypoint"] {
-            let Some(value) = with.and_then(|with| with.get(key)) else {
+            let Some(value) = with.get(key).copied() else {
                 continue;
             };
             let text = match value {

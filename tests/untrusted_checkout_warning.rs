@@ -90,6 +90,16 @@ fn it_warns_when_an_untrusted_trigger_checks_out_the_pull_requests_code() {
     );
     assert!(two.contains(HEAD), "{two}");
 
+    // The action and its `ref` in any case, as GitHub matches them (#668).
+    let capitalised = warnings(
+        "",
+        "pull_request_target",
+        &checkout_step(HEAD)
+            .replace("actions/checkout@v6", "Actions/Checkout@v6")
+            .replace("      ref:", "      Ref:"),
+    );
+    assert!(capitalised.contains(HEAD), "{capitalised}");
+
     // `workflow_run`'s usual form.
     let run = warnings(
         "",
