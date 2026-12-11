@@ -46,6 +46,7 @@ pub fn lower(document: &Document) -> Result<CigenConfig, ConfigErrors> {
         pass_store: top.pass_store,
         planner: top.planner,
         strict_inputs: top.strict_inputs,
+        runner_speedups: top.runner_speedups,
         act: top.act,
         flags,
         github: top.github,

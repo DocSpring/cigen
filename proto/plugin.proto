@@ -188,8 +188,18 @@ message JobDefinition {
   bool when_skipped = 35;               // The job has `when_skipped:`: steps that run in its place when it skips (#545)
   bool when_skipped_checkout = 36;      // `when_skipped: { checkout: true }`: the stand-in checks the repository out first
   repeated Step when_skipped_steps = 37; // The stand-in's steps
+  RunnerSpeedups runner_speedups = 40;  // GitHub only: the machine settings the job's first step applies (`runner_speedups:`); unset elsewhere
   string refused = 38;                  // A job with no skip flow because of a step cigen refuses (one that runs every time anyway, `always_run`): that step, where it is and why (`cigen::inputs::trust::first_refused`); empty otherwise
   reserved 4, 14;                      // packages, package_specs: replaced by modules
+}
+
+// `runner_speedups:` as resolved for one job: the top level, its workflow, then the job.
+message RunnerSpeedups {
+  bool nodiscard = 1;                   // Remount / without online discard
+  bool git = 2;                         // git config --system checkout.workers 0
+  bool apt = 3;                         // apt.conf.d: no translations, pdiffs, DEP-11 or CNF
+  bool docker = 4;                      // Restart Docker with overlay metacopy (the provider decides which jobs)
+  string docker_ram_disk = 5;           // With the restart, Docker's data on a tmpfs of this size; empty for none
 }
 
 message MatrixRow {

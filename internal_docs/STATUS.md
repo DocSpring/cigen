@@ -1179,6 +1179,25 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
     (`integration_tests/module_go`, `tests/module_go.rs`, `tests/module_go_versions.rs`, `tests/module_go_inputs.rs`;
     mockci can't cache `$RUNNER_TEMP`, so the end-to-end tests run with `cache: false` and the unit tests check the
     cache steps).
+- **Runner speedups** (`runner_speedups:`, `src/schema/runner_speedups.rs`,
+  `plugins/provider-github/src/job/runner_speedups.rs`, unreleased, GitHub only): ideas from
+  lockyer-labs/github-actions-hacks (MIT). The top level, a workflow and a job each set `false` or a mapping of
+  `nodiscard`, `git`, `apt`, `docker` and `docker_ram_disk`, resolved key by key (`ResolvedSpeedups::resolve`, in
+  `orchestrator/convert.rs`, proto `RunnerSpeedups`, field 40). The first step of a GitHub job, after the platform check
+  and before the checkout, runs `eval "$CIGEN_SPEEDUPS"` under `if: runner.environment == 'github-hosted'`, with
+  `continue-on-error`; the script is in the workflow's `env:` once (`workflow.rs`), on one line because GitHub prints
+  the workflow's `env:` in every step's log, starts with `set +e` and returns on anything but Linux. A runner without
+  `/etc/docker/daemon.json` (ubuntu-24.04) gets one for the RAM disk. `CIGEN_SPEEDUPS_OFF` names the speedups a job turned off; `CIGEN_SPEEDUPS_DOCKER` (`metacopy`
+  or a RAM disk's tmpfs size, checked: `docker_ram_disk` of another form fails `generate`) asks for the Docker restart,
+  given only to a job whose steps use Docker (a `run:` naming `docker`, a `docker/` action) and that has no `services:`
+  (a restart stops them, #704). No step for a `container:` job or one whose labels are all macOS or Windows. The
+  setting is in no job's hash (`job_json::hashed_json` drops it, the workflow's is blanked in `hasher.rs`), so it never
+  reruns a job. mockci's `runner.environment` is `self-hosted`, so it never runs the step. About 160 bytes a job and 200
+  a planned job, plus the script once (about 1 KB): `tests/workflow_size.rs` and `workflow_size_queue.rs` hold the new
+  limits (198 plain jobs, 145 planned with a merge queue). Measured in cigen-dev/runner-speedups-probe run
+  48871060637; the generated step checked on GitHub's runners in run 48877493696 (branch `real-step`: settings applied,
+  metacopy and the RAM disk in Docker jobs, a job's `services:` left running). Tested by `tests/runner_speedups.rs` (the step's place, each level turning it off, no hash change, the
+  refusals, a job that still skips in mockci) and the provider's `job/runner_speedups/tests.rs`.
 - **Job graph** (`src/orchestrator/dag.rs`): dependency resolution and matrix expansion, with job names both providers
   accept (`src/orchestrator/job_names.rs`). A cigen `matrix:` of keys may have `exclude` entries (#457,
   `src/schema/job/matrix.rs`, `JobMatrix::Filtered`): a combination whose keys all have an entry's values is no

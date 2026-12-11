@@ -43,28 +43,28 @@ fn per_job(on: &str) -> usize {
     size(3) - size(2)
 }
 
-/// About 3,295 bytes a planned job without a queue and 3,241 with one (#490), where `main` after
-/// the queue first cost 4,049.
+/// About 3,499 bytes a planned job without a queue and 3,445 with one (#490), where `main` after
+/// the queue first cost 4,049. `runner_speedups` adds about 200 of them.
 #[test]
 fn a_planned_job_costs_no_more_under_a_merge_queue() {
     let with_queue = per_job("");
-    assert!(with_queue <= 3_400, "{with_queue} bytes a job with a queue");
+    assert!(with_queue <= 3_500, "{with_queue} bytes a job with a queue");
     assert!(
         with_queue <= per_job(WITHOUT_QUEUE),
         "{with_queue} bytes a job with a queue"
     );
 }
 
-/// 151 planned jobs fit without a queue and 153 with one; one more is refused and nothing is
+/// 144 planned jobs fit without a queue and 145 with one; one more is refused and nothing is
 /// written.
 #[test]
 fn a_planner_workflow_over_the_limit_is_refused_and_not_written() {
-    for (jobs, on) in [(151, WITHOUT_QUEUE), (153, "")] {
+    for (jobs, on) in [(144, WITHOUT_QUEUE), (145, "")] {
         let (output, written) = generate(jobs, on);
         assert!(output.status.success(), "{jobs}: {output:?}");
         assert!(written.is_some_and(|bytes| bytes <= cigen::workflow_size::LIMIT));
     }
-    for (jobs, on) in [(152, WITHOUT_QUEUE), (154, "")] {
+    for (jobs, on) in [(145, WITHOUT_QUEUE), (146, "")] {
         let (output, written) = generate(jobs, on);
         assert!(!output.status.success(), "{output:?}");
         assert_eq!(written, None, "nothing written");

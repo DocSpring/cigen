@@ -23,6 +23,7 @@ mod flow;
 mod install;
 mod mapping;
 mod planned_hash;
+pub(crate) mod runner_speedups;
 mod stand_in_steps;
 use caller::reusable_caller;
 use cigen_steps::{passed_step, wait_for_background_steps, with_shell};
@@ -152,6 +153,11 @@ pub(crate) fn render_job(
     // record a pass under the stated platform's hash.
     if let Some(step) = crate::runs_on::platform_check_step(job) {
         steps.push(Value::Mapping(with_shell(shell, step)));
+    }
+
+    // Machine settings for speed, before the checkout so it gains too (`runner_speedups:`).
+    if let Some(step) = runner_speedups::step(job, &job_map, &running)? {
+        steps.push(Value::Mapping(step));
     }
 
     // PHASE 1: Minimal setup for skip check (checkout + cigen binary)

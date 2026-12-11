@@ -6,7 +6,8 @@ use anyhow::Result;
 /// The job as its hash reads it: everything but `always_run`, which decides only whether the
 /// job skips, never what it does, so turning it on or off keeps the passes of the jobs that
 /// need it; `after_all` and `gates`, whose effect is the `after` list loading resolves (and
-/// that list is hashed); and `when_skipped`, which runs only when the job doesn't (#545); and `toolchains`
+/// that list is hashed); `when_skipped`, which runs only when the job doesn't (#545);
+/// `runner_speedups`, machine settings that change how fast a job runs, never what it does; and `toolchains`
 /// sorted, since its order changes nothing the job hashes.
 pub(super) fn hashed_json(job: &crate::schema::Job) -> Result<String> {
     let mut value = serde_json::to_value(job)?;
@@ -15,6 +16,7 @@ pub(super) fn hashed_json(job: &crate::schema::Job) -> Result<String> {
         map.remove("after_all");
         map.remove("gates");
         map.remove("when_skipped");
+        map.remove("runner_speedups");
         if let Some(serde_json::Value::Array(names)) = map.get_mut("toolchains") {
             names.sort_by(|a, b| a.as_str().cmp(&b.as_str()));
         }
@@ -51,5 +53,19 @@ mod tests {
         ))
         .unwrap();
         assert_eq!(plain, with);
+    }
+
+    /// Machine settings change how fast the job runs, never what it does: turning one off
+    /// keeps the job's passes.
+    #[test]
+    fn runner_speedups_are_not_in_the_hash() {
+        let plain = hashed_json(&job("steps: [{run: make}]\n")).unwrap();
+        for setting in ["false", "{apt: false, docker_ram_disk: 8g}"] {
+            let with = hashed_json(&job(&format!(
+                "steps: [{{run: make}}]\nrunner_speedups: {setting}\n"
+            )))
+            .unwrap();
+            assert_eq!(plain, with, "{setting}");
+        }
     }
 }

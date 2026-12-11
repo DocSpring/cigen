@@ -10,7 +10,8 @@ what GitHub would do with it.
 - **Real work:** each run clones the repository at the event's commit, runs `run:` steps with the shell GitHub would use
   (`bash -e {0}` by default, `sh -e {0}` by default in a container job, `bash --noprofile --norc -eo pipefail {0}` for
   `shell: bash`, `sh -e {0}`), and reads `GITHUB_OUTPUT`, `GITHUB_ENV` and `GITHUB_PATH`, heredoc values included. Steps
-  run on the host; `container:` is recorded but not used. A `windows-*` runner label makes `runner.os` and `RUNNER_OS`
+  run on the host; `container:` is recorded but not used. `runner.environment` is `self-hosted`, so a step held to
+  GitHub's own machines (cigen's `runner_speedups` step) is skipped. A `windows-*` runner label makes `runner.os` and `RUNNER_OS`
   say `Windows` (`macos-*` and
   `xcode-*`: `macOS`), and a `-arm` label, a macOS one from 14 on (not `-intel` or `-large`), or a self-hosted `ARM64` label makes `runner.arch` and
   `RUNNER_ARCH` say `ARM64` (otherwise `X64`, `Job::runner_arch`); its steps still run on the host, `shell: bash` in bash as Git Bash would, and a run step with no `shell:`
