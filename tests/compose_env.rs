@@ -156,3 +156,29 @@ fn a_circleci_image_and_executor_environment_is_read() {
         Outcome::Unhashable
     );
 }
+
+/// `COMPOSE_ENV_FILES` from a command's parameter (`<< parameters.files >>`) in the step's env is no
+/// literal, whether the job passes a value or takes the default: cigen can't tell which files
+/// compose reads, so the job always runs, on either provider, and never skips on an edit. (GitHub
+/// fills the value in when it inlines the command, so it could be read there; it isn't yet.)
+#[test]
+fn compose_env_files_from_a_command_parameter() {
+    let compose = service("    environment:\n      X: ${X}\n");
+    let files = [
+        ("compose.yaml", compose.as_str()),
+        ("ci/a.env", "X=1\n"),
+        ("ci/b.env", "X=2\n"),
+    ];
+    let top = "commands:\n  up:\n    description: Starts the services\n    parameters:\n      files:\n        \
+               type: string\n        default: ci/a.env\n    steps:\n      - run:\n          command: docker compose up\n          \
+               environment:\n            COMPOSE_ENV_FILES: << parameters.files >>\n";
+    let given = "        steps:\n          - up: { files: ci/b.env }\n";
+    let default = "        steps:\n          - up\n";
+    for provider in ["github", "circleci"] {
+        for (body, edited) in [(given, "ci/b.env"), (default, "ci/a.env")] {
+            let outcome =
+                support::compose_routes::outcome_with(provider, top, body, &files, edited);
+            assert_eq!(outcome, Outcome::Unhashable, "{provider} {edited}\n{body}");
+        }
+    }
+}

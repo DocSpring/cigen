@@ -18,7 +18,8 @@ fn config(step: &str) -> String {
     )
 }
 
-/// What `validate` says about the job: its `job_never_skips` warning, if any.
+/// Why the job can't skip: `validate`'s error for a refused step, or its `job_never_skips`
+/// warning; None when it can skip.
 fn never_skips(step: &str) -> Option<String> {
     let repo = FixtureRepo::new();
     repo.write("cigen.yml", &config(step))
@@ -30,14 +31,8 @@ fn never_skips(step: &str) -> Option<String> {
         .args(["validate", "--format", "json"])
         .output()
         .unwrap();
-    assert!(output.status.success(), "{output:?}");
     let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
-    report["warnings"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|warning| warning["code"] == "job_never_skips")
-        .map(|warning| warning["message"].as_str().unwrap().to_string())
+    support::validate::cant_skip(&report)
 }
 
 /// The job's hash with `tools/check.sh` holding `script`.

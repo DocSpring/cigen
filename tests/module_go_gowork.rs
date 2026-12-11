@@ -33,9 +33,10 @@ fn workspace_moves(repo: &FixtureRepo) {
     });
 }
 
-/// Asserts the job's hash is used once: it differs each time, so the job always runs.
+/// Asserts the job's hash is used once: it differs each time, so the job always runs. A step
+/// cigen refuses from the config fails `generate` too (`strict_inputs`).
 fn runs_every_time(repo: &FixtureRepo, label: &str) {
-    repo.generate();
+    repo.generate_unless_refused();
     repo.commit("initial");
     assert_ne!(hash_in(repo), hash_in(repo), "{label} must run every time");
 }

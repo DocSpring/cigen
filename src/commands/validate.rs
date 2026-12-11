@@ -129,14 +129,12 @@ pub fn validate_command(args: ValidateArgs) -> Result<bool> {
                             message,
                         }),
                 )
-                .chain(
-                    cigen::inputs::vouched::warnings(config)
-                        .into_iter()
-                        .map(|message| cigen::report::Warning {
-                            code: cigen::inputs::vouched::CODE.to_string(),
-                            message,
-                        }),
-                )
+                .chain((config.input_warnings.iter()).map(|(code, message)| {
+                    cigen::report::Warning {
+                        code: code.to_string(),
+                        message: message.clone(),
+                    }
+                }))
                 .chain(
                     cigen::modules::lockfile_note::warnings(config, root)
                         .into_iter()
@@ -222,13 +220,13 @@ pub fn validate_command(args: ValidateArgs) -> Result<bool> {
         warnings.push(hint);
     }
     let result = result.map(|(_, config, _)| (config.jobs.len(), config.workflows.len()));
-    // `--strict` fails a config that loads but has a warning, other than a vouch the config
-    // chose (it's there to be read, not fixed), a glob that matches nothing yet, which may be
-    // meant for files added later (#519), or an upload-artifact commit cigen doesn't list yet,
-    // which updating cigen fixes.
+    // `--strict` fails a config that loads but has a warning, other than a step the config set
+    // aside on purpose (`strict_inputs: false`: it's there to be read, not fixed), a glob that
+    // matches nothing yet, which may be meant for files added later (#519), or an upload-artifact
+    // commit cigen doesn't list yet, which updating cigen fixes.
     let failing = warnings
         .iter()
-        .filter(|warning| warning.code != cigen::inputs::vouched::CODE)
+        .filter(|warning| warning.code != cigen::inputs::trust::report::SET_ASIDE)
         .filter(|warning| warning.code != cigen::config::unmatched_inputs::GLOB_CODE)
         .filter(|warning| warning.code != cigen::inputs::UNLISTED_RELEASE_CODE)
         .count();
@@ -258,7 +256,7 @@ pub fn validate_command(args: ValidateArgs) -> Result<bool> {
             }
             if strict_failure {
                 eprintln!(
-                    "error: {failing} warning(s), and --strict fails on any warning but a vouch"
+                    "error: {failing} warning(s), and --strict fails on any warning but a step set aside"
                 );
             }
             Ok(!strict_failure)

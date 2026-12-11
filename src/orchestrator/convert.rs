@@ -184,6 +184,12 @@ fn job_to_proto(
         stage: job.stage.clone().unwrap_or_default(),
         modules_digest: job.modules_digest.clone().unwrap_or_default(),
         skip_flow: skip_flow(config, skip_flows, id, provider),
+        refused: match skip_flows.of(id, provider) {
+            Err(crate::skip_flow::AlwaysRuns::UnplacedDirectory) => {
+                crate::inputs::trust::first_refused(config, id).unwrap_or_default()
+            }
+            _ => String::new(),
+        },
         always_run: job.always_run,
         when_skipped: job.when_skipped.is_some(),
         when_skipped_checkout: job
@@ -240,8 +246,9 @@ fn skip_mode(config: &schema::CigenConfig, job: &schema::Job) -> &'static str {
     }
 }
 
-/// Whether the job gets a skip flow. One that would but for a directory cigen can't place
-/// gets a warning, since it loses its skipping silently otherwise.
+/// Whether the job gets a skip flow. One that would but for a step cigen refused gets a warning,
+/// and one that runs every time by design (no `inputs`, `always_run`, a need that always runs) a
+/// note saying why, once, for the config's first provider: no job runs every time silently.
 fn skip_flow(
     config: &schema::CigenConfig,
     skip_flows: &crate::skip_flow::SkipFlows,
@@ -251,17 +258,36 @@ fn skip_flow(
     match skip_flows.of(id, provider) {
         Ok(()) => true,
         Err(crate::skip_flow::AlwaysRuns::UnplacedDirectory) => {
-            crate::report::line(format!(
+            crate::report::once(format!(
                 "warning: job `{id}` always runs: {}",
                 always_runs::unplaced_why(config, id, provider)
             ));
             false
         }
-        Err(_) => false,
+        Err(
+            crate::skip_flow::AlwaysRuns::InstallBuilder
+            | crate::skip_flow::AlwaysRuns::UnsupportedProvider,
+        ) => false,
+        Err(reason) => {
+            if config
+                .providers
+                .first()
+                .is_some_and(|first| first == provider)
+            {
+                let reason = match reason {
+                    crate::skip_flow::AlwaysRuns::NeedAlwaysRuns => {
+                        always_runs::need_why(skip_flows, config, id, provider)
+                    }
+                    reason => reason.to_string(),
+                };
+                crate::report::once(format!("note: job `{id}` runs every time: {reason}"));
+            }
+            false
+        }
     }
 }
 
 mod always_runs;
-pub use always_runs::unplaced_why;
+pub use always_runs::{need_why, unplaced_why};
 #[cfg(test)]
 mod tests;

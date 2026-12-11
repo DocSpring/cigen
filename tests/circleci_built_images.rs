@@ -230,8 +230,8 @@ fn a_build_job_cigen_cant_hash_is_refused() {
     repo.write(
         ".cigen/config.yml",
         &CONFIG.replace(
-            "          - run: echo \"pushing $CIGEN_IMAGE\"\n      build_ci:",
-            "          - run: docker push \"$CIGEN_IMAGE\"\n      build_ci:",
+            "      build_base:\n        image: cimg/base:current\n",
+            "      build_base:\n        image: cimg/base:current\n        always_run: true\n",
         ),
     );
     let error = repo.try_generate().expect_err("generates");

@@ -39,7 +39,7 @@ const FIXTURES: &[(&str, &[&str])] = &[
     ("module_rust", &[".circleci", ".github"]),
     ("module_services", &[".circleci", ".github"]),
     ("services_command", &[".circleci", ".github"]),
-    ("vouched_steps", &[".circleci", ".github"]),
+    ("trusted_steps", &[".circleci", ".github"]),
 ];
 
 /// The output directories of a fixture.

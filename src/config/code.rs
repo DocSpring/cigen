@@ -141,6 +141,9 @@ error_codes! {
     /// the checkout, one in a config with a `pass_store`, or one on a matrix job; or a step's own
     /// upload named `cigen-outputs-...`
     InvalidArtifacts,
+    /// A step (or a job's key, such as a variable its `env:` sets) cigen can't read all of, under
+    /// `strict_inputs`, with no `trust_inputs` to cover it
+    RefusedStep,
     /// A job's `when_skipped:` that can never run or that takes what the skipped job makes: on a
     /// job that never skips, with no steps, reading `needs` or downloading artifacts, or in a
     /// config that generates for CircleCI
@@ -221,6 +224,7 @@ mod tests {
         "invalid_flag",
         "invalid_template",
         "invalid_artifacts",
+        "refused_step",
         "invalid_when_skipped",
         "provider_error",
         "error",

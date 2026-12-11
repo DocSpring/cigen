@@ -40,3 +40,20 @@ pub fn validate(config: &str) -> (bool, Vec<(String, String, String)>) {
         .collect();
     (output.status.success(), errors)
 }
+
+/// Why the job can't skip, from `validate --format json`'s `report`: the `refused_step` errors
+/// for a step cigen refuses under `strict_inputs`, else its `job_never_skips` warning; None when
+/// it loads and can skip. Each message is the job's, its step's and the reason's.
+pub fn cant_skip(report: &Value) -> Option<String> {
+    let refused: Vec<&str> = (report["errors"].as_array().into_iter().flatten())
+        .filter(|error| error["code"] == "refused_step")
+        .filter_map(|error| error["message"].as_str())
+        .collect();
+    if !refused.is_empty() {
+        return Some(refused.join("\n"));
+    }
+    assert_eq!(report["valid"], true, "{report}");
+    (report["warnings"].as_array().into_iter().flatten())
+        .find(|warning| warning["code"] == "job_never_skips")
+        .map(|warning| warning["message"].as_str().unwrap().to_string())
+}

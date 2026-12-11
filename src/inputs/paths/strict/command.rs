@@ -200,6 +200,14 @@ impl Parser<'_> {
             true => ("type".to_string(), &words[first + 2..]),
             false => (name, &words[first + 1..]),
         };
+        // Running a script the job wrote or a temporary directory holds is said first, whatever
+        // else refuses the command: cigen knows it runs what it never saw (ruling (b) of #626).
+        if super::carried::runs_temporary(&name, rest) {
+            return Err((Why::RunsTemporary, at));
+        }
+        if self.runs_written_script(&name, rest) {
+            return Err((Why::RunsWritten, at));
+        }
         let after_find = matches!(context, Context::Piped { after_find: true });
         programs::check(&name, rest, at, &unseen_word, after_find)?;
         let filter = super::inline::proven_filter(&name, rest, &rooted);
@@ -215,15 +223,12 @@ impl Parser<'_> {
             return Err((Why::FunctionAfterWrite, at));
         }
         // Its assignments too: `MAKEFILES=out.mk make` reads a file it doesn't run by name.
-        if super::carried::runs_temporary(&name, rest) {
-            return Err((Why::RunsTemporary, at));
-        }
         if self.names_restored(&words, &redirects) {
             return Err((Why::NamesRestored, at));
         }
         if self.runs_written(&name, &words, &redirects) || self.exports_written(&words, &redirects)
         {
-            return Err((self.written_why(&name, &words, &redirects), at));
+            return Err((Why::RunsWritten, at));
         }
         self.check_programs_after_writes(&name, rest, at)?;
         self.taint_artifacts(&name, rest);

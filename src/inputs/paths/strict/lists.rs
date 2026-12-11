@@ -118,6 +118,7 @@ impl Parser<'_> {
                 .map(|(_, files)| files);
             self.after_bar = true;
             self.piped_checklist = self.checklist.take() == Some(bar);
+            self.piped_download = self.downloaded.take() == Some(bar);
             self.index += 1;
             self.skip_newlines();
             let at = self.at();
@@ -128,6 +129,7 @@ impl Parser<'_> {
             self.piped_seen = None;
             self.after_bar = false;
             self.piped_checklist = false;
+            self.piped_download = false;
             read?;
             if self.moves.len() != before + 1 || self.moves.pop() != Some(Move::Command) {
                 return Err((Why::PipeBesideMove, at));

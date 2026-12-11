@@ -48,6 +48,9 @@ The whole config, written by reading `.github/workflows/ci.yml` at the commit ab
 ```yaml
 # cigen.yml
 provider: github
+# Steps that run `${{ env.CARGO }}` (cargo, or cross for the cross-compiled entries) are ones
+# cigen can't read all of; what they run is covered by the inputs, so they're set aside.
+strict_inputs: false
 
 input_groups:
   # What building and testing ripgrep reads. The rust module adds every Cargo.toml, Cargo.lock

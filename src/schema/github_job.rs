@@ -114,7 +114,9 @@ const CIGEN_JOB_KEYS: &[&str] = &[
     "modules",
     "run_if_flag",
     "skip",
+    "strict_inputs",
     "toolchains",
+    "trust_inputs",
     "when_skipped",
 ];
 

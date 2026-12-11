@@ -75,7 +75,7 @@ fn too_many_cds_always_run() {
     );
     let warning = always_runs_warning(&repo).expect("a warning");
     assert!(
-        warning.contains("hold 70 directory changes in one step (cigen follows up to 64),"),
+        warning.contains("70 directory changes in one step (cigen follows up to 64)"),
         "{warning}"
     );
 }
@@ -133,7 +133,7 @@ fn other_circleci_home_paths_always_run() {
         .unwrap();
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(
-        stderr.contains("job `test` always runs: its steps use `~`"),
+        stderr.contains(support::REFUSED) && stderr.contains("`~` in `cd ~"),
         "{stderr}"
     );
     assert!(!stderr.contains("github.workspace"), "{stderr}");
