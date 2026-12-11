@@ -125,17 +125,11 @@ impl Uses {
         let Some(action) = map.get("uses").and_then(Value::as_str) else {
             return;
         };
-        let action = action
-            .split('@')
-            .next()
-            .unwrap_or_default()
-            .to_ascii_lowercase();
-        let empty = Mapping::new();
-        let with = map
-            .get("with")
-            .and_then(Value::as_mapping)
-            .unwrap_or(&empty);
-        let input = |name: &str| with.get(name).map(scalar);
+        let action = crate::action_inputs::action(action);
+        // Keys in any case, as GitHub matches them (#668). Inputs set twice in two cases read as
+        // none: a download of any artifact, an upload of the default name.
+        let with = crate::action_inputs::yaml_inputs(map.get("with")).unwrap_or_default();
+        let input = |name: &str| with.get(name).map(|value| scalar(value));
         match action.as_str() {
             "actions/download-artifact" => self.downloads.push(match input("pattern") {
                 Some(pattern) => Download {
@@ -152,11 +146,11 @@ impl Uses {
                     .push(Some(input("name").unwrap_or_else(|| "artifact".into())));
             }
             "actions/cache" | "actions/cache/restore" | "actions/cache/save" => {
-                let key = strings(with.get("key"));
+                let key = strings(with.get("key").copied());
                 let mut cache = CacheUse::default();
                 if action != "actions/cache/save" {
                     cache.exact = key.clone();
-                    cache.prefixes = strings(with.get("restore-keys"));
+                    cache.prefixes = strings(with.get("restore-keys").copied());
                     cache.depends_on_hit =
                         input("fail-on-cache-miss").is_some_and(|value| value.trim() != "false");
                 }

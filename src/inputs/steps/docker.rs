@@ -44,11 +44,18 @@ impl Walk<'_> {
         let Some(Value::String(uses)) = step.get("uses") else {
             return;
         };
-        if uses.trim().split('@').next() != Some("docker/build-push-action") {
+        if !crate::action_inputs::is_action(uses, "docker/build-push-action") {
             return;
         }
-        let with = step.get("with").and_then(Value::as_object);
-        let input = |key: &str| with.and_then(|with| with.get(key));
+        let with = match crate::action_inputs::json_inputs(step.get("with")) {
+            Ok(with) => with,
+            Err(why) => {
+                self.unplaced
+                    .insert(format!("`docker/build-push-action`: {why}"));
+                return;
+            }
+        };
+        let input = |key: &str| with.get(key).copied();
         if input("build-contexts").is_some() {
             self.unplaced.insert(
                 "`docker/build-push-action`'s `build-contexts`, which cigen doesn't follow"

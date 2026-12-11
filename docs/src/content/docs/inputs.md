@@ -347,8 +347,9 @@ On top of the job's `inputs`, a job's hash covers:
 - **Docker builds.** A build reads every file in its context and its Dockerfile, so both are in
   the hash. cigen reads `docker build`, `docker buildx build`, `docker image build` and `docker builder build` (or
   `podman`) wherever `docker` stands in a script's command (`sudo docker build`, `timeout 600 docker build`), and the
-  `docker/build-push-action` action. A script's context and `-f` file are looked up from each directory the step may be
-  in, as other paths are, the step's start included: `cd img && docker build .` hashes the whole project, while
+  `docker/build-push-action` action. GitHub reads an action's owner, repository and inputs in any case, and so does
+  cigen (unreleased, on main): `Docker/Build-Push-Action` with `Build-Contexts:` is read too. A script's context and
+  `-f` file are looked up from each directory the step may be in, as other paths are, the step's start included: `cd img && docker build .` hashes the whole project, while
   `docker build img` hashes only `img`. The action's are looked up from
   the workspace: no `context` (the commit's tree) or `.` is the whole project, and `{{defaultContext}}:img` is `img`.
   cigen doesn't read `.dockerignore`: every file under the context counts, so editing one the build ignores still

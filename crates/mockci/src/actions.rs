@@ -82,6 +82,20 @@ pub fn run(uses: &str, with: &BTreeMap<String, String>, ctx: &JobContext) -> Res
     let (name, version) = uses
         .split_once('@')
         .with_context(|| format!("`uses: {uses}` needs a version (`@v4`)"))?;
+    // GitHub resolves an action's owner and repository, and matches its inputs, whatever their
+    // case: `Actions/Cache@v4` with `Path:` is `actions/cache` with `path`.
+    let name = &name.to_ascii_lowercase();
+    let name = name.as_str();
+    let mut lowered = BTreeMap::new();
+    for (key, value) in with {
+        if lowered
+            .insert(key.to_ascii_lowercase(), value.clone())
+            .is_some()
+        {
+            bail!("`uses: {uses}` sets the input `{key}` twice, in two cases");
+        }
+    }
+    let with = &lowered;
     if let Some(env) = ctx.sim.failing_stubs.get(name) {
         let mut result =
             ActionResult::failed(format!("stubbed {name}@{version}, failing{}", inputs(with)));
@@ -124,7 +138,7 @@ pub fn run(uses: &str, with: &BTreeMap<String, String>, ctx: &JobContext) -> Res
 
 fn check_inputs(name: &str, with: &BTreeMap<String, String>, allowed: &[&str]) -> Result<()> {
     for key in with.keys() {
-        if !allowed.contains(&key.as_str()) {
+        if !allowed.iter().any(|input| input.eq_ignore_ascii_case(key)) {
             bail!(
                 "`{name}` has no input `{key}` (it takes: {})",
                 allowed.join(", ")

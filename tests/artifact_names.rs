@@ -240,6 +240,18 @@ fn names_that_may_be_another_jobs_artifact_are_unnamed() {
             String::new(),
             "assets",
         ),
+        // GitHub matches the action and its inputs in any case (#668): another job's capitalised
+        // `Name` is the name it uploads.
+        (
+            "another job's capitalised `Name`",
+            format!(
+                "{assets}      other:\n        image: rust:latest\n        inputs: ['other/**']\n        \
+                 steps:\n          - run: sh other/make.sh\n          - uses: Actions/Upload-Artifact@v4\n            \
+                 with:\n              Name: assets\n              Path: dist/artifacts.tar.gz\n"
+            ),
+            String::new(),
+            "assets",
+        ),
         (
             "another job's name cigen can't expand, with `overwrite`",
             format!(

@@ -540,7 +540,12 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
   checkout (`/`, a home folder, a `work` or `_work` folder, a Windows drive, and on CircleCI a folder holding the
   working directory or any other home or absolute folder: `mounts/place.rs`) makes the job unhashable; `$( )` and
   backticks are read with their quotes and backslashes, in `paths/shell.rs` too:
-  `src/inputs/steps/docker/mounts.rs`, #619),
+  `src/inputs/steps/docker/mounts.rs`, #619), every action and its `with:` inputs read as GitHub reads them, the
+  owner, repository and input names in any case (`Docker/Build-Push-Action` with `Build-Contexts:`;
+  `src/action_inputs.rs`, used by every reader of a step's action or inputs: the docker action, `pnpm/action-setup`,
+  cache and artifact restores, uploads, checkout options and the untrusted-checkout warning, download checks,
+  toolchain narrowing and the after-checks scan; one input set twice in two cases makes the job unhashable where it
+  matters, #668; mockci matches actions and inputs the same way),
   toolchain pins, lockfiles and `package.json` `packageManager`, every tracked `package.json` (its
   scripts are what `npm run` runs; `src/inputs/packages.rs`), plus each module's resolved parameters, its steps for
   every provider the config names, and the files it contributes. Each rule includes too much rather than too little.
