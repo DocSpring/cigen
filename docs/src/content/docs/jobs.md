@@ -55,7 +55,7 @@ workflows:
 | `toolchains`      | Hash only the lockfiles and pins of the toolchains listed, the job's modules' and those its steps name. See [inputs](/docs/inputs/#toolchains). |
 | `always_run`      | `true` runs the job on every push, even when nothing it hashes changed. See below.                                                              |
 | `when_skipped`    | GitHub only: steps that run in the job's place when it skips (unreleased, on main). See below.                                                  |
-| `run_if_flag`     | CircleCI only: run the job only when the commit sets one of these [flags](/docs/configuration/#commit-flags).                                   |
+| `run_if_flag`     | CircleCI only: run the job only when one of these [flags](/docs/configuration/#commit-flags) is set.                                            |
 | `skip`            | `in_job` takes the job out of its workflow's [planner](/docs/skipping/#the-planner). From 0.2.1.                                                |
 | `runner_platform` | GitHub only: the platform of a `runs-on` cigen can't resolve. See [`image`](#image).                                                            |
 | `github`          | Job keys passed to GitHub untouched: `timeout-minutes`, `if`, `outputs`, `strategy`, `environment`.                                             |

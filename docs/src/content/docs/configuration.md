@@ -208,13 +208,15 @@ workflows:
           - run: make extra-tests
 ```
 
-| Key       | What it is                                                                                                                                           |
-| --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `subject` | Required. The text that sets the flag when the commit's subject (its first line) contains it, as written and with case.                              |
-| `effect`  | `rerun`: every job runs whatever passed before, as with `skip_cache`, and still records its pass. A job waiting for another flag still waits for it. |
-| `forks`   | `true` lets a pull request from a fork set the flag. Off by default.                                                                                 |
+| Key         | What it is                                                                                                                                           |
+| ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `subject`   | The text that sets the flag when the commit's subject (its first line) contains it, as written and with case.                                        |
+| `parameter` | A boolean pipeline parameter that also sets the flag when a pipeline is started with it `true` (unreleased, on main). See below.                     |
+| `effect`    | `rerun`: every job runs whatever passed before, as with `skip_cache`, and still records its pass. A job waiting for another flag still waits for it. |
+| `forks`     | `true` lets a pull request from a fork set the flag. Off by default.                                                                                 |
 
-A job with `run_if_flag` (one flag or a list) runs only when the commit sets one of them. Otherwise the setup job leaves
+A flag needs a `subject`, a `parameter` or both. A job with `run_if_flag` (one flag or a list) runs only when one of
+them is set. Otherwise the setup job leaves
 it out of the pipeline, and `cigen_gate` doesn't wait for it. A job that `needs` it must wait for the same flags (or
 some of them), since it couldn't run without it; `after` may name it freely. A flag can only make more run: there's no
 way to write one that skips a job or reuses a pass, because a commit's subject is free text from anyone who can push.
@@ -229,7 +231,32 @@ way to write one that skips a job or reuses a pass, because a commit's subject i
   request's title.
 - **Pull requests from forks:** CircleCI sets `CIRCLE_PR_REPONAME` only for those, and their flags are ignored unless
   the flag says `forks: true`, so a fork's author can't make the pipeline run more than its defaults.
-- **Scheduled pipelines** ignore flags: every job without `run_if_flag` runs, and the flag-gated ones stay out. Tag
+- **Pipeline parameters** (unreleased, on main): cigen declares a flag's `parameter` as a boolean pipeline parameter
+  that defaults to `false`. A pipeline started with it `true` (through the API, by hand, or by a schedule that passes
+  it) sets the flag, on any branch and on a fork's pull request too, since whoever started the pipeline chose it. A
+  second schedule that passes `weekly: true` can run what a nightly one leaves out:
+
+  ```yaml
+  # cigen.yml
+  provider: circleci
+  flags:
+    run_all: { subject: '[run all]', parameter: run_all_jobs }
+    weekly: { parameter: weekly }
+  workflows:
+    ci:
+      jobs:
+        arm_build:
+          image: cimg/base:current
+          run_if_flag: [run_all, weekly]
+          steps:
+            - run: make arm
+  ```
+
+  The parameter's name must not be one cigen declares itself (`skip_cache`, `run_<workflow>`) or one
+  `circleci: { parameters }` declares.
+
+- **Scheduled pipelines** ignore the commit's flags: every job without `run_if_flag` runs, and the flag-gated ones
+  stay out unless a flag's parameter is set. Tag
   and API-triggered pipelines read the flags of the commit they check out, like a push.
 - **Adding `run_if_flag`** to a job changes its hash once, so its first pipeline with it runs it again.
 - **If it can't tell:** a flag-gated job runs only when `cigen flags` read the subject and found its flag. When
