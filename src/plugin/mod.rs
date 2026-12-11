@@ -4,6 +4,7 @@
 /// with providers (CircleCI, GitHub Actions, Buildkite) and modules (language support,
 /// caching, etc.) as separate processes communicating via gRPC.
 pub mod config_file;
+mod dir;
 pub mod discovery;
 pub mod framing;
 pub mod install;
@@ -16,6 +17,14 @@ pub mod stdio_transport;
 pub fn provider_binary(provider: &str) -> String {
     format!("cigen-provider-{provider}{}", std::env::consts::EXE_SUFFIX)
 }
+
+/// The file name of the `.star` evaluator on this platform: `cigen-starlark`, or
+/// `cigen-starlark.exe` on Windows.
+pub fn starlark_binary() -> String {
+    format!("cigen-starlark{}", std::env::consts::EXE_SUFFIX)
+}
+
+pub use dir::dir;
 
 // Re-export commonly used types
 pub use manager::PluginManager;

@@ -2928,6 +2928,11 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
     (`steps/docker/mounts.rs`, #619). The same holds for a job's `container:` `volumes` and `options: -v`, a service's
     `volumes`, a `docker://` action's `args` that name `/github/workspace`, `docker cp`, `nerdctl`, and a `docker run`
     inside `sh -c` (a false skip on each). Until they're read, declare those files in `inputs`.
+65. **The `.star` evaluator's memory isn't capped** (#656). The tick budget bounds loops and the call stack bounds
+    recursion, but a `.star` file can allocate gigabytes (`"x" * 1000000000`) or overflow the evaluator's stack
+    with a deeply nested value passed to `str()`. A panic in starlark (`[0] * 1000000000` in a release build), an
+    allocation failure or a stack overflow ends the evaluator, and cigen reports that it stopped answering, with its
+    exit status. Registered values are limited to 64 levels of nesting.
 
 ## Next
 

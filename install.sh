@@ -9,9 +9,9 @@
 # the release's download URL, for a mirror or a local test: the assets are read from
 # $CIGEN_DOWNLOAD_URL/<asset>, and file:// URLs work with curl.
 #
-# It installs cigen and its provider plugins (cigen-provider-github, cigen-provider-circleci) side
-# by side, after checking the archive against its published SHA-256. On Windows it runs under Git
-# Bash (or MSYS2 or Cygwin) and installs the .exe files.
+# It installs cigen, its provider plugins (cigen-provider-github, cigen-provider-circleci) and its
+# `.star` evaluator (cigen-starlark) side by side, after checking the archive against its published
+# SHA-256. On Windows it runs under Git Bash (or MSYS2 or Cygwin) and installs the .exe files.
 
 set -eu
 
@@ -107,6 +107,18 @@ binaries="cigen${exe} cigen-provider-github${exe} cigen-provider-circleci${exe}"
 for bin in $binaries; do
   [ -f "${tmp}/unpacked/${bin}" ] || fail "${asset} has no ${bin}. Nothing was installed."
 done
+# The evaluator of `.star` config files. Releases up to 0.4.0 have none; every later one ships it,
+# so one that lacks it is broken. The version is the archive's own cigen's, which also covers
+# `latest`.
+if [ -f "${tmp}/unpacked/cigen-starlark${exe}" ]; then
+  binaries="${binaries} cigen-starlark${exe}"
+else
+  shipped="$("${tmp}/unpacked/cigen${exe}" --version 2>/dev/null | awk '{print $2}')"
+  newest="$(printf '%s\n0.4.0\n' "${shipped:-0.4.0}" | sort -t. -k1,1n -k2,2n -k3,3n | tail -n 1)"
+  if [ "$newest" != "0.4.0" ]; then
+    fail "${asset} has no cigen-starlark${exe}, which cigen ${shipped} ships with. Nothing was installed."
+  fi
+fi
 mkdir -p "$install_dir"
 for bin in $binaries; do
   # Copy beside the target and rename, so a running cigen is never half overwritten.

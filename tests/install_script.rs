@@ -1,5 +1,6 @@
-//! `install.sh` against a fake release on disk: it installs cigen and both providers after
-//! checking the archive's SHA-256, and installs nothing when the check fails.
+//! `install.sh` against a fake release on disk: it installs cigen, both providers and the
+//! `.star` evaluator after checking the archive's SHA-256, and installs nothing when the check
+//! fails.
 
 mod support;
 
@@ -10,7 +11,12 @@ use std::path::Path;
 use std::process::{Command, Output};
 use tempfile::{TempDir, tempdir};
 
-const BINARIES: &[&str] = &["cigen", "cigen-provider-github", "cigen-provider-circleci"];
+const BINARIES: &[&str] = &[
+    "cigen",
+    "cigen-provider-github",
+    "cigen-provider-circleci",
+    "cigen-starlark",
+];
 
 /// The asset install.sh asks for on this machine.
 fn asset() -> String {
@@ -30,10 +36,15 @@ fn release(binaries: &[&str]) -> TempDir {
 }
 
 fn release_of(asset: &str, binaries: &[&str]) -> TempDir {
+    release_at(asset, "9.9.9", binaries)
+}
+
+/// [`release_of`], each binary printing `version`.
+fn release_at(asset: &str, version: &str, binaries: &[&str]) -> TempDir {
     let staging = tempdir().unwrap();
     for name in binaries {
         let path = staging.path().join(name);
-        cigen_mockci::write_executable(&path, &format!("#!/bin/sh\necho \"{name} 9.9.9\"\n"))
+        cigen_mockci::write_executable(&path, &format!("#!/bin/sh\necho \"{name} {version}\"\n"))
             .unwrap();
     }
     let dir = tempdir().unwrap();
@@ -113,6 +124,7 @@ const WINDOWS_BINARIES: &[&str] = &[
     "cigen.exe",
     "cigen-provider-github.exe",
     "cigen-provider-circleci.exe",
+    "cigen-starlark.exe",
 ];
 
 #[test]
@@ -162,7 +174,7 @@ fn msys2_and_cygwin_count_as_windows() {
 }
 
 #[test]
-fn installs_cigen_and_both_providers_side_by_side() {
+fn installs_cigen_its_providers_and_its_evaluator_side_by_side() {
     let release = release(BINARIES);
     let target = tempdir().unwrap();
     let bin = target.path().join("bin");
@@ -177,6 +189,33 @@ fn installs_cigen_and_both_providers_side_by_side() {
         stdout.contains(&format!("Installed cigen 9.9.9 to {}", bin.display())),
         "{stdout}"
     );
+}
+
+/// `install.sh 0.4.0` installs a release from before `cigen-starlark`.
+#[test]
+fn an_archive_without_the_evaluator_still_installs() {
+    let release = release_at(&asset(), "0.4.0", &BINARIES[..3]);
+    let target = tempdir().unwrap();
+    let bin = target.path().join("bin");
+    let output = install(release.path(), &bin);
+    assert!(output.status.success(), "{output:?}");
+    assert!(bin.join("cigen-provider-circleci").is_file());
+    assert!(!bin.join("cigen-starlark").exists());
+}
+
+/// A later release without it is broken, and installs nothing.
+#[test]
+fn a_later_archive_without_the_evaluator_is_refused() {
+    let release = release(&BINARIES[..3]);
+    let target = tempdir().unwrap();
+    let output = install(release.path(), &target.path().join("bin"));
+    assert!(!output.status.success());
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert!(
+        stderr.contains("has no cigen-starlark, which cigen 9.9.9 ships with"),
+        "{stderr}"
+    );
+    assert!(!target.path().join("bin/cigen").exists());
 }
 
 #[test]
