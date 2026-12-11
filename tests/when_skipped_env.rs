@@ -127,15 +127,15 @@ fn in_the_job_the_stand_in_reads_the_hash_and_the_commit_that_passed() {
     reads_the_hash_and_the_commit("in_job");
 }
 
-/// A marker an earlier cigen wrote holds the date alone: the job skips on it as before, and the
-/// stand-in gets the hash and an empty commit.
-fn an_old_marker_skips_as_before(skip: &str) {
+/// A marker whose text is `text` (an earlier cigen's, or one crafted) skips the job as any
+/// marker does, and the stand-in gets the hash and `sha`.
+fn a_marker_reads_as(skip: &str, text: &str, sha: &str) {
     let (repo, mut sim, _) = started(skip);
     let dir = sim.cached_copy(marker_prefix(skip), 0).unwrap();
     let mut hashes = Vec::new();
     for entry in std::fs::read_dir(&dir).unwrap() {
         let path = entry.unwrap().path();
-        std::fs::write(&path, "Thu Dec 10 00:00:00 UTC 2026\n").unwrap();
+        std::fs::write(&path, text).unwrap();
         hashes.push(path.file_name().unwrap().to_string_lossy().to_string());
     }
     let [hash] = hashes.as_slice() else {
@@ -149,20 +149,55 @@ fn an_old_marker_skips_as_before(skip: &str) {
         .steps
         .iter()
         .any(|step| step.name == "Lint" && step.conclusion == Outcome::Success);
-    assert!(!ran, "an old marker still skips the job\n{report}");
+    assert!(!ran, "the marker {text:?} still skips the job\n{report}");
     assert_eq!(
         report_line(&report, skip),
-        format!("hash=[{hash}] sha=[]"),
-        "{report}"
+        format!("hash=[{hash}] sha=[{sha}]"),
+        "{text:?}\n{report}"
     );
 }
 
+/// A marker an earlier cigen wrote holds the date alone: the job skips on it as before, and the
+/// stand-in gets an empty commit.
+const OLD_MARKER: &str = "Thu Dec 10 00:00:00 UTC 2026\n";
+
 #[test]
 fn under_the_planner_an_old_marker_skips_as_before_with_no_commit() {
-    an_old_marker_skips_as_before("planner");
+    a_marker_reads_as("planner", OLD_MARKER, "");
 }
 
 #[test]
 fn in_the_job_an_old_marker_skips_as_before_with_no_commit() {
-    an_old_marker_skips_as_before("in_job");
+    a_marker_reads_as("in_job", OLD_MARKER, "");
+}
+
+/// Second lines that aren't a commit: a substitution, upper case, a short or long hash, a
+/// trailing letter that isn't hex, and a value that would add an output line.
+const CRAFTED: &[&str] = &[
+    "$(touch /tmp/cigen-crafted)",
+    "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaax",
+    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa x=1",
+];
+
+/// Each crafted marker skips the job and gives an empty commit, never its text; a commit of 40
+/// lowercase hex digits is read as it is.
+fn crafted_markers_give_an_empty_commit(skip: &str) {
+    for line in CRAFTED {
+        a_marker_reads_as(skip, &format!("{OLD_MARKER}{line}\n"), "");
+    }
+    let commit = "0123456789abcdef0123456789abcdef01234567";
+    a_marker_reads_as(skip, &format!("{OLD_MARKER}{commit}\n"), commit);
+}
+
+#[test]
+fn under_the_planner_a_crafted_marker_gives_an_empty_commit() {
+    crafted_markers_give_an_empty_commit("planner");
+}
+
+#[test]
+fn in_the_job_a_crafted_marker_gives_an_empty_commit() {
+    crafted_markers_give_an_empty_commit("in_job");
 }
