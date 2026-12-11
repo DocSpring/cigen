@@ -73,6 +73,8 @@ steps:
       command: |
         cargo build --release --locked --target "${{ matrix.target }}" \
           -p cigen -p cigen-provider-github -p cigen-provider-circleci --bins
+        cargo build --release --locked --target "${{ matrix.target }}" \
+          --manifest-path crates/cigen-starlark/Cargo.toml --target-dir target
 
   - run:
       name: Package
@@ -84,7 +86,7 @@ steps:
         if [ "$RUNNER_OS" = "Windows" ]; then exe=".exe"; fi
         mkdir -p dist
         tar -czf "dist/$asset" -C "target/${{ matrix.target }}/release" \
-          "cigen$exe" "cigen-provider-github$exe" "cigen-provider-circleci$exe"
+          "cigen$exe" "cigen-provider-github$exe" "cigen-provider-circleci$exe" "cigen-starlark$exe"
         # Git Bash has sha256sum and no shasum; macOS has shasum.
         if command -v sha256sum >/dev/null 2>&1; then
           sum=$(sha256sum < "dist/$asset" | cut -d ' ' -f 1)
@@ -102,7 +104,9 @@ steps:
       command: |
         set -e
         if [ "$RUNNER_OS" = "Linux" ]; then
-          file "target/${{ matrix.target }}/release/cigen" | grep -E 'static(ally|-pie) linked'
+          for bin in cigen cigen-starlark; do
+            file "target/${{ matrix.target }}/release/$bin" | grep -E 'static(ally|-pie) linked'
+          done
         fi
         dist="$PWD/dist"
         if [ "$RUNNER_OS" = "Windows" ]; then
@@ -111,6 +115,9 @@ steps:
         fi
         CIGEN_DOWNLOAD_URL="file://$dist" CIGEN_INSTALL_DIR="$RUNNER_TEMP/bin" sh install.sh
         "$RUNNER_TEMP/bin/cigen" --version
+        exe=""
+        if [ "$RUNNER_OS" = "Windows" ]; then exe=".exe"; fi
+        test -x "$RUNNER_TEMP/bin/cigen-starlark$exe"
         # Generated in a copy of the fixture's config, in place (no --output), so each file's
         # `# Source:` line is `.cigen`, as the checked-in files have it: with --output elsewhere
         # it names the config's path from there.
