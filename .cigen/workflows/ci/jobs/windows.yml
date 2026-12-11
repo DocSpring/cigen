@@ -56,3 +56,8 @@ steps:
       name: Install and hash step tests
       shell: bash
       command: cargo test -p cigen --test install_step_scripts
+  - run:
+      # cigen-starlark.exe over its pipes, and its load paths and links on Windows.
+      name: Starlark evaluator tests
+      shell: bash
+      command: cargo test -p cigen --test starlark_evaluator

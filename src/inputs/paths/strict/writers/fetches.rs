@@ -1,0 +1,203 @@
+//! Downloads and in-place edits outside the project (#564). What one leaves there can differ
+//! between runs with the same hash: a download's content (`curl -o ~/.npmrc URL`,
+//! `wget -P /usr/local/bin URL`, `gh release download -D ~/.local/bin`, `git clone URL /opt/x`,
+//! `oras pull -o /opt/x`), or the runner image's copy of a file edited in place
+//! (`sed -i … /etc/…`, `xxd -r hex /usr/local/bin/x`), which cigen doesn't hash.
+
+use super::super::lex::Word;
+use super::super::why::Why;
+use super::{Parser, cluster, harmless_output, outputs};
+
+impl Parser<'_> {
+    /// Why the download or in-place edit `name` with `args` counts: one of the files or folders
+    /// it writes is outside the project, by `outside_write`'s rule.
+    pub(super) fn fetches_outside(&self, name: &str, args: &[Word]) -> Option<Why> {
+        let (targets, why) = targets(name, args)?;
+        targets
+            .into_iter()
+            .any(|target| self.outside(args, target))
+            .then_some(why)
+    }
+
+    /// Whether `target`, one of `args`, is a file or folder outside the project. `$HOME` and
+    /// `${HOME}` at its start are read as `~`.
+    fn outside(&self, args: &[Word], target: &str) -> bool {
+        let Some(word) = args.iter().find(|word| word.text.ends_with(target)) else {
+            return false;
+        };
+        let text = home(target.trim_matches(['"', '\'']));
+        let path = (self.named(word, &text))
+            .or_else(|| text.starts_with(['/', '~']).then(|| text.clone()));
+        !harmless_output(&text) && path.is_some() && self.outside_write(word, path.as_deref(), None)
+    }
+}
+
+/// `text` with `$HOME` or `${HOME}` at its start written as `~`.
+fn home(text: &str) -> String {
+    ["${HOME}", "$HOME"]
+        .iter()
+        .find_map(|home| text.strip_prefix(home))
+        .filter(|rest| rest.is_empty() || rest.starts_with('/'))
+        .map_or_else(|| text.to_string(), |rest| format!("~{rest}"))
+}
+
+/// The files and folders `name` with `args` downloads into or edits in place, and why they count.
+fn targets<'a>(name: &str, args: &'a [Word]) -> Option<(Vec<&'a str>, Why)> {
+    let texts: Vec<&str> = args.iter().map(|word| word.text.as_str()).collect();
+    let download = |targets: Vec<&'a str>| Some((targets, Why::DownloadOutside));
+    match name {
+        "curl" => download(
+            outputs(args, "--output", 'o')
+                .chain(outputs(args, "--output-dir", '\0'))
+                .collect(),
+        ),
+        "wget" => download(
+            outputs(args, "--output-document", 'O')
+                .chain(outputs(args, "--directory-prefix", 'P'))
+                .collect(),
+        ),
+        "gh" => match texts.get(..2)? {
+            ["release", "download"] => download(
+                outputs(args, "--output", 'O')
+                    .chain(outputs(args, "--dir", 'D'))
+                    .collect(),
+            ),
+            ["run", "download"] => download(outputs(args, "--dir", 'D').collect()),
+            _ => None,
+        },
+        "oras" if texts.first() == Some(&"pull") => {
+            download(outputs(args, "--output", 'o').collect())
+        }
+        "git" if texts.first() == Some(&"clone") => download(operand(&args[1..], 1, GIT_VALUES)),
+        "svn" if matches!(texts.first(), Some(&("checkout" | "co" | "export"))) => {
+            download(operand(&args[1..], 1, SVN_VALUES))
+        }
+        // `xxd -r` copies its source: from a file the project holds, what it leaves is seen.
+        "xxd"
+            if args
+                .iter()
+                .any(|word| cluster(&word.text).is_some_and(|l| l.contains('r'))) =>
+        {
+            let source = operand(args, 0, XXD_VALUES);
+            let seen = source
+                .first()
+                .is_some_and(|source| project_file(args, source));
+            (!seen).then(|| (operand(args, 1, XXD_VALUES), Why::EditOutside))
+        }
+        "sed" | "gsed" => Some((sed_files(args), Why::EditOutside)),
+        _ => None,
+    }
+}
+
+/// `git clone`'s options that take a value as the next word.
+const GIT_VALUES: &[&str] = &[
+    "-b",
+    "--branch",
+    "-o",
+    "--origin",
+    "-c",
+    "--config",
+    "--depth",
+    "--reference",
+    "--reference-if-able",
+    "--separate-git-dir",
+    "-j",
+    "--jobs",
+    "--filter",
+    "-u",
+    "--upload-pack",
+    "--template",
+    "--shallow-since",
+    "--shallow-exclude",
+    "--server-option",
+    "--bundle-uri",
+];
+
+/// `svn checkout`'s options that take a value as the next word.
+const SVN_VALUES: &[&str] = &[
+    "-r",
+    "--revision",
+    "--depth",
+    "--username",
+    "--password",
+    "--config-dir",
+    "--config-option",
+];
+
+/// `xxd`'s options that take a value as the next word.
+const XXD_VALUES: &[&str] = &[
+    "-c",
+    "-cols",
+    "-g",
+    "-groupsize",
+    "-l",
+    "-len",
+    "-o",
+    "-offset",
+    "-s",
+    "-seek",
+    "-n",
+    "-name",
+];
+
+/// The operand at `index` (from 0) of `args`, skipping options and the values of `values`.
+fn operand<'a>(args: &'a [Word], index: usize, values: &[&str]) -> Vec<&'a str> {
+    let mut operands = Vec::new();
+    let mut words = args.iter();
+    let mut ended = false;
+    while let Some(word) = words.next() {
+        let text = word.text.as_str();
+        if !ended && text == "--" {
+            ended = true;
+        } else if !ended && values.contains(&text) {
+            words.next();
+        } else if ended || !text.starts_with('-') || text == "-" {
+            operands.push(text);
+        }
+    }
+    operands.into_iter().nth(index).into_iter().collect()
+}
+
+/// The files `sed` with `args` edits in place: none without `-i`; otherwise each operand but
+/// the script (the first, unless `-e` or `-f` gives it).
+fn sed_files(args: &[Word]) -> Vec<&str> {
+    let in_place = args.iter().any(|word| {
+        word.text.starts_with("--in-place")
+            || cluster(&word.text).is_some_and(|letters| letters.contains('i'))
+    });
+    if !in_place {
+        return Vec::new();
+    }
+    let mut operands = Vec::new();
+    let mut script_given = false;
+    let mut words = args.iter();
+    while let Some(word) = words.next() {
+        let text = word.text.as_str();
+        if matches!(text, "-e" | "-f" | "--expression" | "--file" | "-l") {
+            script_given |= text != "-l";
+            words.next();
+        } else if text.starts_with("--expression=") || text.starts_with("--file=") {
+            script_given = true;
+        } else if !text.starts_with('-') || text == "-" {
+            operands.push(text);
+        }
+    }
+    if !script_given && !operands.is_empty() {
+        operands.remove(0);
+    }
+    operands
+}
+
+/// Whether `text`, one of `args`, names a file the project holds, literally.
+fn project_file(args: &[Word], text: &str) -> bool {
+    args.iter()
+        .find(|word| word.text == text)
+        .is_some_and(|word| {
+            !word.expands
+                && word.expansions.is_empty()
+                && !word.glob
+                && text != "-"
+                && !text.starts_with(['/', '~'])
+                && !text.split('/').any(|part| part == "..")
+        })
+}

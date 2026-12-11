@@ -22,7 +22,7 @@ fn reads(texts: &[&str]) {
 fn a_substitution_is_read_as_the_steps_own_commands() {
     reads(&[
         "name=$(basename \"$(dirname \"$dir\")\")",
-        "MODEL_DIR=\"$(echo \"${dirs}\" | tr '\\n' ',')\" bin/rake annotate:clean",
+        "MODELS=\"$(echo \"${dirs}\" | tr '\\n' ',')\" bin/rake annotate:clean",
         "basename \"$D\"",
         "dirname \"$D\"",
     ]);

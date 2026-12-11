@@ -17,10 +17,10 @@ pub(super) use moves::{Move, Shell, cd_moves};
 pub(in crate::inputs) use shell::group_end;
 pub(super) use shell::{SEPARATORS, UNREADABLE, shell_tokens, unquote};
 pub(super) use strict::{
-    Carried, Made, UNSECURE_COMMANDS, after_vouched_write, changes_later_steps, climbs_out,
+    Carried, Made, Placed, UNSECURE_COMMANDS, after_vouched_write, changes_later_steps, climbs_out,
     mentions_env_file, restored_prefix, strict_moves_after, wrapper_safe, writes_settings,
 };
-pub(crate) use strict::{after_vouched, refusal_hint, variable_changes_commands};
+pub(crate) use strict::{after_vouched, leaves_outside, refusal_hint, variable_changes_commands};
 pub(super) use strict::{text_installs_hooks, text_runs_git};
 
 /// Stands for the project root at the start of a path: the workspace written as an expression
@@ -53,6 +53,8 @@ pub(super) struct Rules {
     /// out (`~/project`, `$HOME/project`, `/home/circleci/project`), longest first. Any other
     /// home or absolute path is unknown there, as it may lead back into the checkout.
     circleci: Option<Vec<String>>,
+    /// The job runs in a container on GitHub Actions, where `RUNNER_TEMP` is `/__w/_temp`.
+    pub(super) container: bool,
 }
 
 impl Rules {
@@ -75,7 +77,20 @@ impl Rules {
             spellings.sort_by_key(|spelling| std::cmp::Reverse(spelling.len()));
             spellings
         });
-        Self { circleci }
+        Self {
+            circleci,
+            container: false,
+        }
+    }
+
+    /// The temporary directories a write may go to besides `/tmp`, as prefixes: `RUNNER_TEMP`
+    /// by name, and `/__w/_temp/` in a container job, where it's `RUNNER_TEMP` (#564 review).
+    pub(super) fn temporary(&self) -> Vec<&'static str> {
+        let mut dirs = vec!["/tmp/", "$RUNNER_TEMP/", "${RUNNER_TEMP}/"];
+        if self.container {
+            dirs.push("/__w/_temp/");
+        }
+        dirs
     }
 
     /// Whether the job runs on CircleCI.

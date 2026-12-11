@@ -52,7 +52,7 @@ pub(in crate::inputs) struct Carried {
     /// The targets the step writes that climb above its directory (`cp a ../build/app`), each
     /// with the index of the move of the command that writes it: the step walk refuses the step
     /// when one leaves the project from a directory that command may run in (#551).
-    pub climbs: Vec<(usize, String)>,
+    pub climbs: Vec<(usize, Placed)>,
     /// Where each symbolic link the step makes with `ln -s` leads, as its directory joined to
     /// its text (`a/b/up/../outdir`): the step walk refuses a `..` in one after a link, which
     /// leads back from the link's target, not from its name (#551 review).
@@ -65,6 +65,21 @@ pub(in crate::inputs) struct Carried {
     /// script it ran may have changed later steps' `PATH` or environment where cigen can't read
     /// it, so every later step reads as after an unseen write (#523).
     pub env_file: bool,
+    /// An earlier command or step may have written into the project where cigen can't tell what:
+    /// an action, a module's step, or a program whose writes cigen doesn't model (`aws s3 sync
+    /// s3://b/ ci/`). Text a later step prints from a project file isn't seen then (#602).
+    pub opaque: bool,
+}
+
+/// What the step walk checks from each place the command at its index runs in
+/// (`Carried::climbs`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(in crate::inputs) enum Placed {
+    /// A write target that climbs above the command's directory (`cp a ../build/app`, #551).
+    Climb(String),
+    /// A file the command writes into a system file as text cigen sees (`cat ci/hosts >>
+    /// /etc/hosts`, #602): only a file the job's hash reads is seen.
+    Text(String),
 }
 
 impl Parser<'_> {
@@ -168,6 +183,7 @@ const TEMPORARY: &[&str] = &[
     "/var/tmp/",
     "/private/tmp/",
     "/dev/shm/",
+    "/__w/_temp/",
     "$RUNNER_TEMP",
     "${RUNNER_TEMP}",
     "$TMPDIR",

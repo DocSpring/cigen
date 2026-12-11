@@ -113,16 +113,20 @@ impl Parser<'_> {
             self.piped = (self.printed.take())
                 .filter(|(end, _)| *end == bar)
                 .map(|(_, text)| text);
+            self.piped_seen = (self.seen_output.take())
+                .filter(|(end, _)| *end == bar)
+                .map(|(_, files)| files);
+            self.after_bar = true;
             self.piped_checklist = self.checklist.take() == Some(bar);
             self.index += 1;
             self.skip_newlines();
             let at = self.at();
             let before = self.moves.len();
             start = self.index;
-            self.in_pipe = true;
             let read = self.command(Context::Piped { after_find });
-            self.in_pipe = false;
             self.piped = None;
+            self.piped_seen = None;
+            self.after_bar = false;
             self.piped_checklist = false;
             read?;
             if self.moves.len() != before + 1 || self.moves.pop() != Some(Move::Command) {

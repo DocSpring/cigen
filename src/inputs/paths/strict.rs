@@ -26,13 +26,17 @@ mod path_var;
 mod patterns;
 mod piped;
 mod programs;
+mod project_text;
 mod proven;
 mod refusals;
 mod restored;
 mod subshell;
 mod system;
+mod system_files;
 mod targets;
+mod unmodelled;
 mod unwrap;
+mod values;
 mod vouched;
 mod why;
 mod windows;
@@ -49,11 +53,11 @@ use super::moves::{
 };
 use lex::{Kind, Token};
 
-pub(in crate::inputs) use carried::Carried;
+pub(in crate::inputs) use carried::{Carried, Placed};
 pub(in crate::inputs) use env_files::mentions as mentions_env_file;
 pub(in crate::inputs) use lex::numbers_replaced;
 pub(in crate::inputs) use refusals::after_vouched_write;
-pub(crate) use refusals::{after_vouched, refusal_hint};
+pub(crate) use refusals::{after_vouched, leaves_outside, refusal_hint};
 pub(in crate::inputs) use restored::restored_prefix;
 pub(in crate::inputs) use vouched::{changes_later_steps, writes_settings};
 pub(in crate::inputs) use wording::climbs_out;
@@ -125,77 +129,6 @@ enum Frame {
 
 type Refusal = (Why, usize);
 
-fn read(
-    text: &str,
-    windows: bool,
-    rules: &Rules,
-    outside: &mut Carried,
-) -> Result<Vec<Move>, Refusal> {
-    if outside.unknown_env {
-        return Err((Why::AfterVouchedEnv, 0));
-    }
-    let tokens = lex::tokens(text, windows)?;
-    if windows {
-        windows::single_plain_command(&tokens)?;
-    }
-    let mut parser = Parser {
-        tokens,
-        index: 0,
-        moves: Vec::new(),
-        frames: Vec::new(),
-        windows,
-        rules,
-        written: Vec::new(),
-        carried: outside.names.clone(),
-        vouched: outside.unknown,
-        restored: &outside.restored,
-        artifacts: &outside.artifacts,
-        tainted: Vec::new(),
-        outside: Vec::new(),
-        listed: Vec::new(),
-        climbs: Default::default(),
-        links: Vec::new(),
-        made: Vec::new(),
-        unseen_write: (outside.vouched_write.then_some(Why::AfterVouchedWrite))
-            .or(outside.unnamed.then_some(Why::AfterUnnamedStep))
-            .or(outside.env_file.then_some(Why::AfterScriptEnv)),
-        unnamed_write: false,
-        hooks: outside.hooks,
-        functions: Vec::new(),
-        path_values: Vec::new(),
-        background: false,
-        exported: Vec::new(),
-        printed: None,
-        piped: None,
-        in_pipe: false,
-        checklist: None,
-        piped_checklist: false,
-    };
-    parser.list()?;
-    if parser.index < parser.tokens.len() {
-        return Err((Why::OutOfPlace, parser.at()));
-    }
-    outside.listed.extend(parser.listed);
-    let tainted = parser.tainted;
-    outside.climbs.extend(parser.climbs.into_inner());
-    outside.links.extend(parser.links);
-    outside.made.extend(parser.made);
-    outside.unnamed |= parser.unnamed_write;
-    outside.hooks |= parser.hooks;
-    // A file written in the project is carried too: a later step that runs it (`sh out.sh`
-    // after `curl … > out.sh`) runs what cigen didn't see (#500).
-    for name in parser.outside.into_iter().chain(parser.written) {
-        if !outside.names.contains(&name) {
-            outside.names.push(name);
-        }
-    }
-    let moves = parser.moves;
-    outside
-        .artifacts
-        .retain(|archive| !tainted.contains(archive));
-    Ok(moves)
-}
-
 struct Parser<'a> {
     tokens: Vec<Token>,
     index: usize,
@@ -221,8 +154,10 @@ struct Parser<'a> {
     outside: Vec<String>,
     /// The globs each `compgen -G` lists (`Carried::listed`)
     listed: Vec<String>,
+    /// The names the step's leading assignments give a value cigen sees (`values`, #564)
+    values: std::collections::BTreeSet<String>,
     /// The write targets that climb above the step's directory (`Carried::climbs`)
-    climbs: std::cell::RefCell<Vec<(usize, String)>>,
+    climbs: std::cell::RefCell<Vec<(usize, carried::Placed)>>,
     /// Where the step's symbolic links lead (`Carried::links`)
     links: Vec<String>,
     /// The links the step makes (`Carried::made`)
@@ -251,8 +186,15 @@ struct Parser<'a> {
     printed: Option<(usize, String)>,
     /// What the pipe hands the command being read, when cigen saw all of it.
     piped: Option<String>,
-    /// The command being read takes a pipe's output, seen (`piped`) or not.
-    in_pipe: bool,
+    /// The token after the last plain command when it printed text cigen sees, as `printed`, and
+    /// the project files it's the text of (`cat ci/hosts`, `project_text`).
+    seen_output: Option<(usize, Vec<String>)>,
+    /// The pipe hands the command being read such text, from these files (`seen_output`).
+    piped_seen: Option<Vec<String>>,
+    /// The command being read comes after a `|`, so its standard input is a pipe.
+    after_bar: bool,
+    /// An earlier command may have written into the project unseen (`Carried::opaque`).
+    opaque: bool,
     /// The token after the last plain command when it printed a checklist of files outside the
     /// project (`proven::checklist`), as `printed`.
     checklist: Option<usize>,
@@ -289,5 +231,7 @@ impl Parser<'_> {
 mod command;
 mod deletes;
 mod lists;
+mod reading;
+use reading::read;
 #[cfg(test)]
 mod tests;

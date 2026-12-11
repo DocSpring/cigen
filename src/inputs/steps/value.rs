@@ -11,7 +11,12 @@ impl Walk<'_> {
     /// Every file a string in `value` names, from where its step may be.
     pub(super) fn value(&mut self, value: &Value, starts: &Starts) -> Result<()> {
         match value {
-            Value::String(text) => self.text(text, starts, false),
+            Value::String(text) => {
+                if self.depth == 0 {
+                    self.note_opaque_step(value);
+                }
+                self.text(text, starts, false);
+            }
             Value::Array(items) => {
                 for item in items {
                     self.value(item, starts)?;
@@ -22,6 +27,7 @@ impl Walk<'_> {
                     self.step = map.contains_key("run").then(|| self.label(map));
                     // A `uses:` or `- modules:` step after an unread vouched step.
                     self.unvouchable_after(map, None);
+                    self.note_opaque_step(value);
                 }
                 // Only a step's own mapping vouches for it (`enter_vouched`), never one inside.
                 let outer = self.enter_vouched(map);

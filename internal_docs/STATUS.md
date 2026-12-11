@@ -2346,6 +2346,45 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
    its command pushes (`Carried::climbs`; a piped command's and a compound's are moved to the command that stays,
    `climbs_to`), and `steps/follow.rs` refuses the step when it leaves the project from a place that command runs in.
    A climb in a function, or in nested text (`sh -c`, `$(…)`) whose moves change directory, is refused where it stands.
+   A skip is stale only when what a step leaves can differ between runs with the same hash (#564, ruling on #602). A
+   download into a file or folder outside the project, or an in-place edit of one, is refused
+   (`strict/writers/fetches.rs`, by `outside_write`; `DownloadOutside`, `EditOutside`): `curl -o`/`--output-dir`,
+   `wget -O`/`-P`, `gh release download -O`/`-D`, `gh run download -D`, `git clone`, `svn checkout`, `oras pull -o`,
+   `sed -i` and `xxd -r`, with `$HOME` or `${HOME}` read as `~`. The runner image's copy of an edited file isn't hashed.
+   A program that changes files and runs none (`rm`, `mkdir`, `touch`, `chmod`, `chown` and the like,
+   `unmodelled::CHANGES_FILES`) is refused when a path it names holds a value cigen can't see or is a glob outside the
+   project (`UnseenTarget`). So is an assignment before a program whose name holds a path part
+   (`unmodelled::PLACE_PARTS`: `DIR`, `PATH`, `ROOT`, `PREFIX`, `TARGET`, `DEST`, `HOME`, `BIN` and the like) or whose
+   value holds a `/`, from such a value; a search list that adds to itself (`PATH=/usr/local/go/bin:$PATH`) holds what
+   it held. Seen values (`unmodelled::SEEN`, matched by whole name) are `$HOME`, `$RUNNER_TEMP`, `$RUNNER_TOOL_CACHE`,
+   `$TMPDIR`, `$CARGO_HOME`, `$PWD`, the workspace, `$(pwd)` and `$(mktemp)` or `$(mktemp -d)`. A literal one does the
+   same on every run wherever it leads, `..` or not, so it isn't refused; nor are reads, install prefixes and build
+   output, whose content the build makes (`tests/unmodelled_writes.rs`). A variable counts as seen only when the step's
+   leading run of plain assignments or `export NAME=value`, before any other command and joined by `;` or newlines,
+   gives it a seen value (`T=$RUNNER_TEMP/x.json; rm -f "$T"`) and no other word in the step names it outside an
+   expansion (`strict/values.rs`): an assignment in a branch, loop, function, pipe or the background, or after `&&` or
+   `||`, and `read T`, `read -aT`, `for T`, `getopts ab T`, `printf -v T`, `export T` or a second `T=`, leave it unseen.
+   awk's `>` inside its program is #610; text cigen can't see written into a system file any text may go into
+   (`echo "$ip db" | sudo tee -a /etc/hosts`, `system::any_content`) is refused as `UnseenContent`, but for `cat` of
+   literal project files with no stdin, pipe or redirection that reads or replaces the input of `cat` or `tee`, none of
+   which the job wrote earlier, after only commands whose writes cigen models (`Parser::opaque`, `Carried::opaque`: a
+   program that isn't a modelled writer or one that only reads, prints or changes what it names, an action other than
+   a plain `actions/checkout`, a CircleCI step other than `checkout`, a module's step or an unread vouched step sets it,
+   `steps/opaque.rs`) (`strict/project_text.rs`); the step walk then checks each file is one the hash reads from where
+   the command runs (`Placed::Text` in `Carried::climbs`, `Walk::placed_out`, which notes nothing in a walk without
+   the checkout, `unplaced`'s), and `Redirect::stdout` lets `cat`'s `2>/dev/null` through. Every other writer into such
+   a file is checked too (`strict/system_files.rs`, #602's fifth review): a copy, move or link whose destination (its
+   `-t` folder for GNU `cp`, `mv`, `ln` and `install`, or its last operand) is one, or any other program with a word
+   naming one (`curl -o/etc/hosts`, `aws s3 cp … /etc/hosts`), is refused as `UnseenContent`, except a `cp` or
+   `install` of literal project files under the `cat` terms (`Parser::project_files`), which note `Placed::Text`;
+   `tee`, `dd`, `sort`, `uniq` (checked by `written`), shells (their text is read) and programs that only read or
+   look at a file pass. The `Placed::Text` note has its own advice (`convert/always_runs.rs`).
+   `oras pull` into the project is a writer too, beside `gh release download` and
+   `gh run download` (`writers/downloads.rs`), and both carry the folder they fill (`carried/across.rs`); a data file outside the project is a harmless write only directly in the home
+   directory (`~/test.log`, `targets::home_data`); build output to a
+   path built from a value (`go build -o "$OUT/x"`) is #616. In a job that runs in a container on GitHub
+   (`Job::runs_in_github_container`), `/__w/_temp` is `RUNNER_TEMP` and passes as a temporary directory
+   (`Rules::temporary`).
    A symbolic link's text is placed from the link's directory, or from both readings of a destination that may be a
    directory (`strict/writers/links.rs`); `ln -r` and hard links read theirs from the command's directory. Each placed
    text (`a/b/up/../outdir`) goes to the step walk's "`..` after a symbolic link" check with the step's words
@@ -2377,7 +2416,7 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
    range, while `git rev-parse HEAD` or `git show HEAD:x` read the tested commit and stay seen, #635's sixth review;
    `docker` or `podman` `run` and `exec`), `tee`, a URL, scp's or rsync's `host:path`, a path outside the project, a
    word holding a variable other than `$GITHUB_WORKSPACE` or `$PWD`, an expression or a command's output
-   (`echo "$SCRIPT" > x`), a redirect fed by a pipe whose text cigen didn't see (`Parser::in_pipe`; #635's fifth
+   (`echo "$SCRIPT" > x`), a redirect fed by a pipe whose text cigen didn't see (`Parser::after_bar`; #635's fifth
    review), or any writer other than a copy)
    notes the project's root and every run of names between it and the file (`tools`) too,
    so a copy of a project file or a redirect of a command's output (`cp .env.example .env`, `cargo test > test.log`)
@@ -2957,6 +2996,11 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
     (`steps/docker/mounts.rs`, #619). The same holds for a job's `container:` `volumes` and `options: -v`, a service's
     `volumes`, a `docker://` action's `args` that name `/github/workspace`, `docker cp`, `nerdctl`, and a `docker run`
     inside `sh -c` (a false skip on each). Until they're read, declare those files in `inputs`.
+65. **The `.star` evaluator's memory isn't capped** (#656). The tick budget bounds loops and the call stack bounds
+    recursion, but a `.star` file can allocate gigabytes (`"x" * 1000000000`) or overflow the evaluator's stack
+    with a deeply nested value passed to `str()`. A panic in starlark (`[0] * 1000000000` in a release build), an
+    allocation failure or a stack overflow ends the evaluator, and cigen reports that it stopped answering, with its
+    exit status. Registered values are limited to 64 levels of nesting.
 
 ## Next
 
