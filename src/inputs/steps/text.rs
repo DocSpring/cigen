@@ -199,7 +199,12 @@ impl Walk<'_> {
         // not, then each `cd` from any of them, existing ones only.
         let mut dirs = starts.dirs.clone();
         dirs.insert(starts.start.clone());
-        dirs.extend(followed);
+        dirs.extend(followed.iter().cloned());
+        // Where the script may be, which `.` names: where it starts and where its moves reach.
+        // `dirs` also holds where an earlier default could have started it (the root, under a
+        // step's own `working-directory`), which a word's files are looked up from as well.
+        let mut here: BTreeSet<String> = followed.into_iter().collect();
+        here.insert(starts.start.clone());
         let Some(root) = self.root else {
             if script {
                 self.docker_builds(&tokens, &dirs);
@@ -230,6 +235,7 @@ impl Walk<'_> {
                     }
                 }
             }
+            here.extend(reached.iter().cloned());
             dirs.extend(reached);
         }
         if script {
@@ -247,6 +253,6 @@ impl Walk<'_> {
                 });
             }
         }
-        self.named_files(root, text, &tokens, unread, &dirs, script);
+        self.named_files(root, text, &tokens, unread.then_some(&here), &dirs, script);
     }
 }

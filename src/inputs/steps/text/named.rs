@@ -8,13 +8,14 @@ use std::path::Path;
 
 impl Walk<'_> {
     /// Every tracked file `text` (read as `tokens`) names from `dirs`; with `unread` (a trusted
-    /// or set-aside step cigen couldn't read), the directories it names too. `script` says it's a step's `run`.
+    /// or set-aside step cigen couldn't read, and the directories it may be in), the directories
+    /// it names too. `script` says it's a step's `run`.
     pub(super) fn named_files(
         &mut self,
         root: &Path,
         text: &str,
         tokens: &[String],
-        unread: bool,
+        unread: Option<&BTreeSet<String>>,
         dirs: &BTreeSet<String>,
         script: bool,
     ) {
@@ -23,8 +24,8 @@ impl Walk<'_> {
         // A whole shell word too: a quoted name may hold a space (`"tools/a b.sh"`).
         let whole = tokens.iter().map(String::as_str);
         let named: BTreeSet<&str> = raw.chain(shell).chain(whole).collect();
-        if unread {
-            self.unread_directories(root, &named, dirs);
+        if let Some(here) = unread {
+            self.unread_directories(root, &named, dirs, here);
         }
         for word in named {
             for relative in dirs.iter().flat_map(|dir| resolve_each(dir, word)) {

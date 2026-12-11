@@ -90,21 +90,26 @@ fn relative_to_here(word: &str, here: &str) -> String {
 
 impl Walk<'_> {
     /// The tracked directories the words `named` of an unread step name, from any of
-    /// `dirs` (`cp -r tools /usr/local/tools`, `.` for where it runs): the grammar never read
-    /// what the step does with them, so every file under each is hashed (`<dir>/**`, `**` for
-    /// the root).
+    /// `dirs` (`cp -r tools /usr/local/tools`), and `.` for each of `here`, where it may be
+    /// (`pip install -e .` under `working-directory: sub` is `sub`, never the root): the grammar
+    /// never read what the step does with them, so every file under each is hashed (`<dir>/**`,
+    /// `**` for the root).
     pub(super) fn unread_directories(
         &mut self,
         root: &std::path::Path,
         named: &BTreeSet<&str>,
         dirs: &BTreeSet<String>,
+        here: &BTreeSet<String>,
     ) {
         for word in named {
+            if word.trim_end_matches('/') == "." {
+                for dir in here {
+                    self.unread_directory(root, word, dir);
+                }
+                continue;
+            }
             for dir in dirs {
-                let found = match word.trim_end_matches('/') {
-                    "." => vec![dir.clone()],
-                    word => crate::inputs::paths::resolve_each(dir, word),
-                };
+                let found = crate::inputs::paths::resolve_each(dir, word);
                 for relative in found {
                     self.unread_directory(root, word, &relative);
                 }
