@@ -14,13 +14,10 @@ inputs:
     required: true
   cigen-version:
     description: The cigen release to install first; empty when cigen is on PATH already.
-    default: ''
+    required: false
   matrix:
     description: The job's matrix entry, as JSON.
-    default: ''
-  runs-on:
-    description: What the workflow's stated runners resolve to, one `<index>=<value>` per line.
-    default: ''
+    required: false
 outputs:
   run:
     description: "'false' when the job found its pass and skips its steps, else 'true'."
@@ -50,24 +47,9 @@ runs:
         CIGEN_HASH_ARGS: ${{ inputs.hash-args }}
         CIGEN_DIGEST: ${{ inputs.digest }}
         CIGEN_MATRIX: ${{ inputs.matrix }}
-        CIGEN_RUNS_ON: ${{ inputs.runs-on }}
       run: |
         set -eu
         cd "$GITHUB_WORKSPACE"
-        if [ -n "$CIGEN_RUNS_ON" ]; then
-          while IFS= read -r line; do
-            index=${line%%=*}
-            case "$index" in
-              ''|*[!0-9]*)
-                echo "cigen: a stated runner's value has a line break, which its hash can't hold: $line" >&2
-                exit 1
-                ;;
-            esac
-            export "CIGEN_RUNS_ON_$index=${line#*=}"
-          done <<EOF
-        $CIGEN_RUNS_ON
-        EOF
-        fi
         mkdir -p "${RUNNER_TEMP:-/tmp}/cigen"
         eval "cigen hash $CIGEN_HASH_ARGS --skip-actions \"\$CIGEN_DIGEST\" --output job_hash --cache \"${RUNNER_TEMP:-/tmp}/cigen/file-hashes.json\""
     - name: Restore skip cache

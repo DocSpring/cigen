@@ -167,7 +167,7 @@ jobs:
       uses: ./.github/cigen/skip-start
       with:
         job: lint
-        digest: aa940805112256c4bb68c9ecf59c5445e6ce90fd183a1b3e9d5af7f4901bd1f4
+        digest: d93ba04fa4379edfb6a212e1b1cba046a70131c844da53a8eb59620137c0210b
         hash-args: --job lint --base-dir .
         cigen-version: 0.4.0
     - run: ./src/lint.sh

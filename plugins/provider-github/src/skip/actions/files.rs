@@ -1,5 +1,9 @@
 //! The text of the two action files (`super`): `.github/cigen/skip-start/action.yml` and
 //! `skip-end/action.yml`.
+//!
+//! The digest checks them exactly, so they're written as prettier writes them, with either quote
+//! preference (`tests/skip_actions_format.rs`): no input has a quoted `default: ''`, which
+//! prettier rewrites as `""` (or back), and an optional input left unset is empty anyway.
 
 /// The file at `.github/cigen/skip-start/action.yml`.
 pub(crate) fn start_file() -> String {
@@ -21,13 +25,10 @@ inputs:
     required: true
   cigen-version:
     description: The cigen release to install first; empty when cigen is on PATH already.
-    default: ''
+    required: false
   matrix:
     description: The job's matrix entry, as JSON.
-    default: ''
-  runs-on:
-    description: What the workflow's stated runners resolve to, one `<index>=<value>` per line.
-    default: ''
+    required: false
 outputs:
   run:
     description: "'false' when the job found its pass and skips its steps, else 'true'."
@@ -57,7 +58,6 @@ runs:
         CIGEN_HASH_ARGS: ${{{{ inputs.hash-args }}}}
         CIGEN_DIGEST: ${{{{ inputs.digest }}}}
         CIGEN_MATRIX: ${{{{ inputs.matrix }}}}
-        CIGEN_RUNS_ON: ${{{{ inputs.runs-on }}}}
       run: |
 {hash_script}    - name: Restore skip cache
       id: job_skip_cache
@@ -100,10 +100,10 @@ inputs:
     required: true
   hit:
     description: "'true' when skip-start found its pass (the cache entry exists already)."
-    default: ''
+    required: false
   checked:
     description: "'true' to record only when the job's Rust toolchains and action refs are the ones its hash covered."
-    default: ''
+    required: false
 runs:
   using: composite
   steps:
@@ -137,28 +137,16 @@ fn key(hash: &str) -> String {
     format!("job-skip-${{{{ runner.os }}}}-${{{{ runner.arch }}}}-${{{{ inputs.job }}}}-{hash}")
 }
 
-/// The hash step's script: each stated runner's value into `CIGEN_RUNS_ON_<index>`, then
-/// `cigen hash` with the job's arguments. The arguments are cigen's own, written into the
+/// The hash step's script: `cigen hash` with the job's arguments. Each stated runner's value
+/// is the `CIGEN_RUNS_ON_<index>` variable the `skip-start` step sets in its own `env:`, as the
+/// inline hash step sets it: a composite action's steps get the calling step's variables, and a
+/// value `toJSON` spreads over several lines (a runner array) reaches `cigen hash` whole. The arguments are cigen's own, written into the
 /// workflow as shell words (they name `"$CIGEN_MATRIX"` and the runner variables, never a value),
 /// so `eval` reads them as the inline step's script would.
 fn hash_script() -> String {
     format!(
         r#"set -eu
 cd "$GITHUB_WORKSPACE"
-if [ -n "$CIGEN_RUNS_ON" ]; then
-  while IFS= read -r line; do
-    index=${{line%%=*}}
-    case "$index" in
-      ''|*[!0-9]*)
-        echo "cigen: a stated runner's value has a line break, which its hash can't hold: $line" >&2
-        exit 1
-        ;;
-    esac
-    export "CIGEN_RUNS_ON_$index=${{line#*=}}"
-  done <<EOF
-$CIGEN_RUNS_ON
-EOF
-fi
 mkdir -p {state_dir}
 eval "cigen hash $CIGEN_HASH_ARGS --skip-actions \"\$CIGEN_DIGEST\" --output job_hash --cache {file_hashes}"
 "#,

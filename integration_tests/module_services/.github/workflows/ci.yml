@@ -30,7 +30,7 @@ jobs:
       uses: ./.github/cigen/skip-start
       with:
         job: migrate-16
-        digest: aa940805112256c4bb68c9ecf59c5445e6ce90fd183a1b3e9d5af7f4901bd1f4
+        digest: d93ba04fa4379edfb6a212e1b1cba046a70131c844da53a8eb59620137c0210b
         hash-args: --job migrate --base-dir . --modules-digest eb25c59fe3354d9d --matrix "$CIGEN_MATRIX" --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json"
         cigen-version: 0.4.0
         matrix: '{"postgres":"16"}'
@@ -79,7 +79,7 @@ jobs:
       uses: ./.github/cigen/skip-start
       with:
         job: migrate-17
-        digest: aa940805112256c4bb68c9ecf59c5445e6ce90fd183a1b3e9d5af7f4901bd1f4
+        digest: d93ba04fa4379edfb6a212e1b1cba046a70131c844da53a8eb59620137c0210b
         hash-args: --job migrate --base-dir . --modules-digest 3451724d27afa954 --matrix "$CIGEN_MATRIX" --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json"
         cigen-version: 0.4.0
         matrix: '{"postgres":"17"}'
@@ -129,7 +129,7 @@ jobs:
       uses: ./.github/cigen/skip-start
       with:
         job: mysql
-        digest: aa940805112256c4bb68c9ecf59c5445e6ce90fd183a1b3e9d5af7f4901bd1f4
+        digest: d93ba04fa4379edfb6a212e1b1cba046a70131c844da53a8eb59620137c0210b
         hash-args: --job mysql --base-dir . --modules-digest 8d1b355f9494931a --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json"
         cigen-version: 0.4.0
     - name: Connect to the job's services
@@ -181,7 +181,7 @@ jobs:
       uses: ./.github/cigen/skip-start
       with:
         job: test
-        digest: aa940805112256c4bb68c9ecf59c5445e6ce90fd183a1b3e9d5af7f4901bd1f4
+        digest: d93ba04fa4379edfb6a212e1b1cba046a70131c844da53a8eb59620137c0210b
         hash-args: --job test --base-dir . --modules-digest 7f59697ba7a2a98a --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json"
         cigen-version: 0.4.0
     - name: Connect to the job's services

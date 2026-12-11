@@ -11,10 +11,10 @@ inputs:
     required: true
   hit:
     description: "'true' when skip-start found its pass (the cache entry exists already)."
-    default: ''
+    required: false
   checked:
     description: "'true' to record only when the job's Rust toolchains and action refs are the ones its hash covered."
-    default: ''
+    required: false
 runs:
   using: composite
   steps:

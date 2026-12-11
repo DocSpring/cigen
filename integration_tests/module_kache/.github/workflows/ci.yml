@@ -21,7 +21,7 @@ jobs:
       uses: ./.github/cigen/skip-start
       with:
         job: release
-        digest: aa940805112256c4bb68c9ecf59c5445e6ce90fd183a1b3e9d5af7f4901bd1f4
+        digest: d93ba04fa4379edfb6a212e1b1cba046a70131c844da53a8eb59620137c0210b
         hash-args: --job release --base-dir . --modules-digest 9726f6e526a23f8f --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json"
         cigen-version: 0.4.0
     - name: Install Rust toolchain
@@ -100,7 +100,7 @@ jobs:
       uses: ./.github/cigen/skip-start
       with:
         job: shared
-        digest: aa940805112256c4bb68c9ecf59c5445e6ce90fd183a1b3e9d5af7f4901bd1f4
+        digest: d93ba04fa4379edfb6a212e1b1cba046a70131c844da53a8eb59620137c0210b
         hash-args: --job shared --base-dir . --modules-digest df97127205858161 --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json"
         cigen-version: 0.4.0
     - name: Install Rust toolchain
@@ -181,7 +181,7 @@ jobs:
       uses: ./.github/cigen/skip-start
       with:
         job: test
-        digest: aa940805112256c4bb68c9ecf59c5445e6ce90fd183a1b3e9d5af7f4901bd1f4
+        digest: d93ba04fa4379edfb6a212e1b1cba046a70131c844da53a8eb59620137c0210b
         hash-args: --job test --base-dir . --modules-digest f83b65d822e1651b --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json"
         cigen-version: 0.4.0
     - name: Install Rust toolchain

@@ -7,8 +7,14 @@
   decision is unchanged: only an exact hit skips, a scheduled run never does, and only a passing run under a recording
   trigger records. The workflow passes `skip-start` a digest of both files, and a missing or edited action fails the job
   rather than skip it; the digest goes into the job's hash, so every such job runs once after upgrading. Commit
-  `.github/cigen/` with the workflows. A job on Windows, one whose `checkout:` sets `ref`, `repository`, `path`,
-  `sparse-checkout` or `filter`, and the entries of a planned GitHub matrix still carry the steps inline.
+  `.github/cigen/` with the workflows, and leave it out of formatters (add it to `.prettierignore`); generate every
+  config in a repository with the same release, since they share the actions. A job on Windows, one whose `checkout:`
+  sets `ref`, `repository`, `path`, `sparse-checkout` or `filter`, and the entries of a planned GitHub matrix still
+  carry the steps inline.
+
+- In a job that uses the skip actions, the skip steps' outputs are `skip-start`'s, under the step id `cigen`: `run`,
+  `job_hash` and `hit`. A step of yours that read `steps.job_skip_cache.outputs.cache-hit` gets an empty value there;
+  read `steps.cigen.outputs.hit`. A read of `steps.compute_hash.outputs.<name>` is rewritten for you.
 
 ### Commands
 

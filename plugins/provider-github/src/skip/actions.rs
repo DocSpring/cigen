@@ -55,26 +55,29 @@ pub(crate) fn start_step(
     if let Some(version) = version {
         with.insert("cigen-version".into(), Value::String(version.into()));
     }
-    let mut runs_on = Vec::new();
+    // The stated runners go in the step's `env:` under the inline step's names, never into one
+    // input: `toJSON` writes an array or object over several lines, so a value can't be told
+    // from the next in a joined list, and the hash gets the value the inline step gave it.
+    let mut runs_on = Mapping::new();
     for (name, value) in env {
         let (Some(name), Some(value)) = (name.as_str(), value.as_str()) else {
             continue;
         };
         if name == "CIGEN_MATRIX" {
             with.insert("matrix".into(), Value::String(value.into()));
-        } else if let Some(index) = name.strip_prefix("CIGEN_RUNS_ON_") {
-            runs_on.push(format!("{index}={value}"));
+        } else if name.starts_with("CIGEN_RUNS_ON_") {
+            runs_on.insert(name.into(), Value::String(value.into()));
         } else {
             unreachable!("an in-job hash step has no `{name}`");
         }
-    }
-    if !runs_on.is_empty() {
-        with.insert("runs-on".into(), Value::String(runs_on.join("\n")));
     }
     let mut step = Mapping::new();
     step.insert("id".into(), START_ID.into());
     step.insert("uses".into(), Value::String(format!("./{START}")));
     step.insert("with".into(), Value::Mapping(with));
+    if !runs_on.is_empty() {
+        step.insert("env".into(), Value::Mapping(runs_on));
+    }
     step
 }
 

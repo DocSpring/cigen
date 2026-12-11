@@ -75,7 +75,7 @@ fn skip_note(content: &str) -> String {
     }
     let noun = if jobs == 1 { "job" } else { "jobs" };
     format!(
-        ". The skip machinery of its {jobs} skippable {noun} takes {bytes} bytes of it (about {} per job)",
+        ". The skip machinery of its {jobs} skippable {noun} takes {bytes} bytes of it (about {} bytes a job for the skip machinery alone, not the rest of the job)",
         bytes / jobs
     )
 }
@@ -189,7 +189,7 @@ mod tests {
         );
         assert!(
             error.contains(&format!(
-                "The skip machinery of its 1 skippable job takes {} bytes of it (about {} per job)",
+                "The skip machinery of its 1 skippable job takes {} bytes of it (about {} bytes a job for the skip machinery alone, not the rest of the job)",
                 step.len(),
                 step.len()
             )),

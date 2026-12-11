@@ -70,7 +70,7 @@ fn skip_key(repo: &FixtureRepo, job: &str, matrix: Option<&str>) -> String {
             command.env(name.as_str().unwrap(), value.as_str().unwrap());
         }
     }
-    for name in support::inherited_to_drop(&["GITHUB_OUTPUT"]) {
+    for name in support::inherited_to_drop(&["GITHUB_OUTPUT", "GITHUB_WORKSPACE"]) {
         command.env_remove(name);
     }
     if let Some(matrix) = matrix {

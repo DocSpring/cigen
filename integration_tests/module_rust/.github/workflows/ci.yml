@@ -19,7 +19,7 @@ jobs:
       uses: ./.github/cigen/skip-start
       with:
         job: app
-        digest: aa940805112256c4bb68c9ecf59c5445e6ce90fd183a1b3e9d5af7f4901bd1f4
+        digest: d93ba04fa4379edfb6a212e1b1cba046a70131c844da53a8eb59620137c0210b
         hash-args: --job app --base-dir . --modules-digest 51532a175b8fc1e7 --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json"
         cigen-version: 0.4.0
     - name: Install Rust toolchain
@@ -77,7 +77,7 @@ jobs:
       uses: ./.github/cigen/skip-start
       with:
         job: clippy
-        digest: aa940805112256c4bb68c9ecf59c5445e6ce90fd183a1b3e9d5af7f4901bd1f4
+        digest: d93ba04fa4379edfb6a212e1b1cba046a70131c844da53a8eb59620137c0210b
         hash-args: --job clippy --base-dir . --modules-digest 3e4208b63dd57f36 --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json"
         cigen-version: 0.4.0
     - name: Install Rust toolchain
@@ -134,7 +134,7 @@ jobs:
       uses: ./.github/cigen/skip-start
       with:
         job: fmt
-        digest: aa940805112256c4bb68c9ecf59c5445e6ce90fd183a1b3e9d5af7f4901bd1f4
+        digest: d93ba04fa4379edfb6a212e1b1cba046a70131c844da53a8eb59620137c0210b
         hash-args: --job fmt --base-dir . --modules-digest 147f4ec2817ca49d --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json"
         cigen-version: 0.4.0
     - name: Install Rust toolchain

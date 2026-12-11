@@ -444,6 +444,13 @@ jobs:
       run: sh scripts/tool actionlint
     - name: JavaScript
       run: pnpm exec biome lint .github
+    - name: Skip actions as prettier writes them
+      run: |
+        set -e
+        for quotes in --no-single-quote --single-quote; do
+          pnpm exec prettier --check --no-config --no-editorconfig --ignore-path /dev/null "$quotes" \
+            'integration_tests/*/.github/cigen/skip-*/action.yml'
+        done
     - name: Mark the job passed
       id: cigen_passed
       if: ${{ success() }}

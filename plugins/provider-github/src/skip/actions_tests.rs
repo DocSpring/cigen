@@ -94,8 +94,8 @@ fn the_start_action_skips_only_on_a_hit_outside_a_schedule() {
     );
 }
 
-/// The hash step hands `cigen hash` the job's arguments as words, its matrix entry and each
-/// stated runner through variables, and refuses a runner value with a line break.
+/// The hash step hands `cigen hash` the job's arguments as words, and its matrix entry and each
+/// stated runner through variables, a runner array that `toJSON` spreads over lines included.
 #[cfg(unix)]
 #[test]
 fn the_hash_step_passes_the_jobs_arguments_as_words() {
@@ -115,39 +115,51 @@ fn the_hash_step_passes_the_jobs_arguments_as_words() {
         .as_str()
         .unwrap()
         .to_string();
-    let run = |runs_on: &str| {
-        std::process::Command::new("sh")
-            .args(["-c", &script])
-            .env("PATH", format!("{}:/usr/bin:/bin", bin.display()))
-            .env("GITHUB_WORKSPACE", dir.path())
-            .env("RUNNER_TEMP", dir.path().join("temp"))
-            .env(
-                "CIGEN_HASH_ARGS",
-                "--job 'a b' --matrix \"$CIGEN_MATRIX\" --runs-on 'x'=\"$CIGEN_RUNS_ON_0\"",
-            )
-            .env("CIGEN_DIGEST", "d1")
-            .env("CIGEN_MATRIX", "{\"os\": \"it's $HOME\"}")
-            .env("CIGEN_RUNS_ON", runs_on)
-            .output()
-            .unwrap()
-    };
-    let output = run("0=ubuntu latest $(x)");
+    let runner = "[\n  \"self-hosted\",\n  \"1=linux $(x)\"\n]";
+    let output = std::process::Command::new("sh")
+        .args(["-c", &script])
+        .env("PATH", format!("{}:/usr/bin:/bin", bin.display()))
+        .env("GITHUB_WORKSPACE", dir.path())
+        .env("RUNNER_TEMP", dir.path().join("temp"))
+        .env(
+            "CIGEN_HASH_ARGS",
+            "--job 'a b' --matrix \"$CIGEN_MATRIX\" --runs-on 'x'=\"$CIGEN_RUNS_ON_0\"",
+        )
+        .env("CIGEN_DIGEST", "d1")
+        .env("CIGEN_MATRIX", "{\"os\": \"it's $HOME\"}")
+        .env("CIGEN_RUNS_ON_0", runner)
+        .output()
+        .unwrap();
     assert!(output.status.success(), "{output:?}");
     let temp = dir.path().join("temp");
     assert_eq!(
         String::from_utf8_lossy(&output.stdout),
         format!(
-            "[hash]\n[--job]\n[a b]\n[--matrix]\n[{{\"os\": \"it's $HOME\"}}]\n[--runs-on]\n[x=ubuntu latest $(x)]\n\
+            "[hash]\n[--job]\n[a b]\n[--matrix]\n[{{\"os\": \"it's $HOME\"}}]\n[--runs-on]\n[x={runner}]\n\
              [--skip-actions]\n[d1]\n[--output]\n[job_hash]\n[--cache]\n[{}/cigen/file-hashes.json]\n",
             temp.display()
         )
     );
-    let output = run("0=one\ntwo");
-    assert!(!output.status.success(), "{output:?}");
-    assert!(
-        String::from_utf8_lossy(&output.stderr).contains("has a line break"),
-        "{output:?}"
+}
+
+/// The stated runners go into the `skip-start` step's `env:` under the inline step's names, not
+/// into an input, so a value over several lines needs no encoding.
+#[test]
+fn the_start_step_sets_the_stated_runners_in_its_env() {
+    let env: Mapping = serde_yaml::from_str(
+        "CIGEN_MATRIX: ${{ toJSON(matrix) }}\nCIGEN_RUNS_ON_0: ${{ toJSON(fromJSON(vars.RUNNER)) }}\n",
+    )
+    .unwrap();
+    let step = Value::Mapping(start_step("test", "--job test", &env, None));
+    assert_eq!(
+        step["env"]["CIGEN_RUNS_ON_0"].as_str(),
+        Some("${{ toJSON(fromJSON(vars.RUNNER)) }}")
     );
+    assert_eq!(
+        step["with"]["matrix"].as_str(),
+        Some("${{ toJSON(matrix) }}")
+    );
+    assert!(step["with"].get("runs-on").is_none(), "{step:?}");
 }
 
 #[test]
