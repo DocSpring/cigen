@@ -678,7 +678,11 @@ repository's git tracks, and a submodule's files aren't among them, so listing t
 each submodule's pin instead: the commit the repository points it to. A job whose checkout sets `submodules` (`true`,
 `recursive`, anything but `false`), in `checkout:` or in an `actions/checkout` step, hashes every submodule's pin
 whatever its `inputs` say, so it skips until a commit moves one (unreleased, on main). A pin fixes the submodule's own
-submodules too. `cigen explain` lists each pin as a `submodule pin`.
+submodules too. It hashes `.gitmodules` as well, since a new `url` or `update = none` changes what the checkout fetches
+at the same pins. A step that runs `git submodule` (`git submodule update --init`) counts the same way, when
+`trust_inputs` or `strict_inputs: false` lets cigen read it. `cigen explain` lists each pin as a `submodule pin`, and
+`.gitmodules` as the `submodule settings`. A local composite action that brings in submodules isn't seen yet
+([#721](https://github.com/DocSpring/cigen/issues/721)).
 
 When the planner can plan none of a workflow's jobs, the workflow gets no planner and every job runs on every commit.
 `cigen generate` and `cigen validate` warn about it and give each job's reason (`cigen validate --format json` lists the

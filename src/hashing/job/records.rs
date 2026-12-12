@@ -117,7 +117,9 @@ impl DerivedFile {
     pub(in crate::hashing) fn new(path: String, submodules: &[String]) -> Self {
         // A pin in a step's directory (`mobile/mise.toml`, #701) is a pin too.
         let name = path.rsplit('/').next().unwrap_or(&path);
-        let reason = if submodules.contains(&path) {
+        let reason = if path == ".gitmodules" && !submodules.is_empty() {
+            "submodule settings"
+        } else if submodules.contains(&path) {
             // A step named a path inside it, or the checkout brought it in (`submodules: true`).
             "submodule pin"
         } else if TOOLCHAIN_PINS.contains(&name) {

@@ -886,9 +886,12 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
   checked out before the hash step: deinitialised, hashing fails, saying so (`modules::in_unchecked_submodule`).
   `cigen explain` lists each counted submodule as `submodule <path> at <pin>`, apart from a pattern's files. A job
   whose checkout brings in submodules (`submodules` anything but `false`, in its `checkout:`, or in an
-  `actions/checkout` step in its steps or its commands, `checkout_options::checks_out_submodules`) hashes every
-  submodule's pin as a derived file (`inputs::derive`), which `explain` labels `submodule pin`, as it does a submodule a
-  step names. A pin fixes the submodule's own submodules too, so `recursive` needs nothing more.
+  `actions/checkout` step in its steps or its commands, or a run step with `git submodule`,
+  `checkout_options::checks_out_submodules`) hashes every submodule's pin as a derived file (`inputs::derive`), which
+  `explain` labels `submodule pin`, as it does a submodule a step names, and `.gitmodules` (`submodule settings`): a new
+  `url` or `update = none` changes what the checkout fetches at the same pins. A pin fixes the submodule's own
+  submodules too, so `recursive` needs nothing more. A local composite action that checks out submodules or runs
+  `git submodule` isn't seen (#721).
 - **Symlinks** (`src/hashing/links.rs`): a tracked symlink is a file of its own, as in git, and hashes by its text
   (`read_link`), where it resolves as a path in the repository, and what it resolves to: a file inside git digests as
   an input file does, by its blob ID, mode and the attributes that decide its checkout bytes (`files/objects.rs`,

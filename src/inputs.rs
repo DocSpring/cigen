@@ -271,6 +271,11 @@ pub fn derive(config: &CigenConfig, job_id: &str, project_root: &Path) -> Result
         || crate::checkout_options::job_checks_out_submodules(job)
     {
         files.extend(derived.submodules.iter().cloned());
+        // Where each submodule is fetched from, and whether it is (`update = none`): a new url
+        // can fail the checkout at the same pins.
+        if !derived.submodules.is_empty() {
+            files.insert(".gitmodules".to_string());
+        }
     }
     derived.config.sort();
     derived.files = files.into_iter().collect();

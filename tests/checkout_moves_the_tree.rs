@@ -138,10 +138,19 @@ fn cigen_plan_names_a_checkout_step_that_moves_the_tree_in_both_modes() {
     }
 }
 
+/// `.gitmodules` for `vendor/lib`, fetched from `url`.
+fn gitmodules(url: &str) -> String {
+    format!("[submodule \"vendor/lib\"]\n\tpath = vendor/lib\n\turl = {url}\n")
+}
+
 /// Pins `vendor/lib` to `sha`, as a submodule left uninitialised: an empty directory and its
-/// gitlink. Without the directory, `commit`'s `git add --all` would drop the gitlink.
+/// gitlink, and a `.gitmodules` entry when there's none. Without the directory, `commit`'s
+/// `git add --all` would drop the gitlink.
 fn pin(repo: &FixtureRepo, sha: &str) {
     std::fs::create_dir_all(repo.path().join("vendor/lib")).unwrap();
+    if !repo.path().join(".gitmodules").exists() {
+        repo.write(".gitmodules", &gitmodules("https://example.com/lib.git"));
+    }
     repo.git_output(&[
         "update-index",
         "--add",
@@ -177,6 +186,12 @@ fn a_job_with_submodules_runs_when_only_a_submodules_pin_moves() {
 
         pin(&repo, "2222222222222222222222222222222222222222");
         let sha = repo.commit("move the submodule's pin");
+        let moved = run(&mut sim, &push(&sha));
+        assert!(worked(&moved), "{mode}: {moved}");
+
+        // A new url can fail the checkout at the same pin (#719 review).
+        repo.write(".gitmodules", &gitmodules("git@example.com:lib.git"));
+        let sha = repo.commit("fetch the submodule from somewhere else");
         let moved = run(&mut sim, &push(&sha));
         assert!(worked(&moved), "{mode}: {moved}");
     }
@@ -218,11 +233,13 @@ fn explain_lists_each_pin_of_a_job_with_submodules() {
         repo.commit("initial, with a submodule");
         let files = derived_files(&repo, "test");
         assert_eq!(files.contains(&pinned), listed, "{extra}: {files:?}");
+        let settings = (".gitmodules".to_string(), "submodule settings".to_string());
+        assert_eq!(files.contains(&settings), listed, "{extra}: {files:?}");
     }
 }
 
 /// A checkout step that sets `submodules`, in the job's steps or in a command it uses, counts
-/// the pins too.
+/// the pins too, and so does a `git submodule` command.
 #[test]
 fn explain_lists_the_pins_of_a_checkout_step_with_submodules() {
     let pinned = ("vendor/lib".to_string(), "submodule pin".to_string());
@@ -231,11 +248,15 @@ fn explain_lists_the_pins_of_a_checkout_step_with_submodules() {
         "          - uses: actions/checkout@v4\n            with: { Submodules: true }\n";
     let command = "commands:\n  fetch:\n    steps:\n      - uses: actions/checkout@v4\n        \
                    with: { Submodules: true }\n";
-    for in_command in [false, true] {
+    // Refused, as a write cigen can't name, unless a trust covers it (#719 review).
+    let update = "          - run: git submodule update --init --recursive\n            \
+                  trust_inputs: the pins are hashed\n";
+    for (in_command, how) in [(false, "step"), (true, "step"), (false, "git")] {
         let (repo, config) = fixture_in("in_job", "");
-        let config = match in_command {
-            false => config.replace(run, &format!("{in_steps}{run}")),
-            true => config.replace(run, &format!("          - fetch\n{run}")) + command,
+        let config = match (in_command, how) {
+            (_, "git") => config.replace(run, &format!("{update}{run}")),
+            (false, _) => config.replace(run, &format!("{in_steps}{run}")),
+            (true, _) => config.replace(run, &format!("          - fetch\n{run}")) + command,
         };
         repo.write(".cigen/config.yml", &config).generate();
         pin(&repo, "1111111111111111111111111111111111111111");
@@ -243,7 +264,7 @@ fn explain_lists_the_pins_of_a_checkout_step_with_submodules() {
         let files = derived_files(&repo, "test");
         assert!(
             files.contains(&pinned),
-            "in a command: {in_command}: {files:?}"
+            "{how} in a command: {in_command}: {files:?}"
         );
     }
 }

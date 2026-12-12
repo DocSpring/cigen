@@ -151,11 +151,20 @@ pub fn job_checks_out_submodules(job: &crate::schema::Job) -> bool {
         .is_some_and(|options| submodules(options.iter().map(|(key, value)| (key.as_str(), value))))
 }
 
-/// Whether `step` is an `actions/checkout` step that brings in submodules.
+/// Whether `step` brings in submodules at their pins: an `actions/checkout` step with
+/// `submodules`, or a run step with a `git submodule` command (`git submodule update --init`).
+/// `--remote` moves past the pins, which the strict reader refuses; one under `trust_inputs` or
+/// `strict_inputs: false` still gets the pins hashed.
 pub fn checks_out_submodules(step: &crate::schema::Step) -> bool {
     match step {
         crate::schema::Step::Uses(step) if is_checkout(&step.uses) => {
             submodules(step.with.iter().map(|(key, value)| (key.as_str(), value)))
+        }
+        crate::schema::Step::Run(step) => {
+            let words: Vec<&str> = step.run.command().split_whitespace().collect();
+            words
+                .windows(2)
+                .any(|pair| pair[0].ends_with("git") && pair[1] == "submodule")
         }
         _ => false,
     }
