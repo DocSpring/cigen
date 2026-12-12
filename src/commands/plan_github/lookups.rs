@@ -57,7 +57,7 @@ pub(super) fn lookups(args: &GithubPlanArgs) -> Result<Lookups> {
         ..Lookups::default()
     };
     for job in &args.github_jobs {
-        let (name, _, _) = parse_job(job)?;
+        let (name, ..) = parse_job(job)?;
         let hit = hits.get(&name).cloned().unwrap_or_default();
         lookups.planned.insert(name, hit);
     }

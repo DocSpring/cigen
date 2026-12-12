@@ -20,7 +20,7 @@ jobs:
       with:
         job: test
         digest: d93ba04fa4379edfb6a212e1b1cba046a70131c844da53a8eb59620137c0210b
-        hash-args: --job test --base-dir .
+        hash-args: --job test --base-dir . --definition-digest 5bb0809712cb202f
         cigen-version: 0.4.0
     - name: Link plugin gems
       run: |

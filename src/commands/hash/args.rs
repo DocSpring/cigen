@@ -36,6 +36,12 @@ pub struct HashArgs {
     #[arg(long = "modules-digest", requires = "job")]
     pub modules_digest: Option<String>,
 
+    /// The job's definition digest when its CI config was generated. When the config now gives
+    /// another, the workflow is older than the config: the job's hash is a value used once, so
+    /// it runs and records no pass a later run uses, with a warning to regenerate (#671).
+    #[arg(long = "definition-digest", requires = "job")]
+    pub definition_digest: Option<String>,
+
     /// The job's matrix entry as JSON, for a job that runs a matrix: GitHub's own
     /// (`${{ toJSON(matrix) }}`) or a cigen `matrix:`, whose job is then hashed as that entry's
     /// instance runs it. It goes into the hash, so each entry has its own hash and pass marker.

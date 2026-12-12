@@ -20,7 +20,7 @@ jobs:
       with:
         job: api
         digest: d93ba04fa4379edfb6a212e1b1cba046a70131c844da53a8eb59620137c0210b
-        hash-args: --job api --base-dir . --modules-digest 4380e5c109fb9511 --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json"
+        hash-args: --job api --base-dir . --modules-digest 4380e5c109fb9511 --definition-digest d7d4ef07f8fbef8b --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json"
         cigen-version: 0.4.0
     - name: Set up Go
       uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -82,7 +82,7 @@ jobs:
       with:
         job: test
         digest: d93ba04fa4379edfb6a212e1b1cba046a70131c844da53a8eb59620137c0210b
-        hash-args: --job test --base-dir . --modules-digest bcc175eae7b21b7a --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json"
+        hash-args: --job test --base-dir . --modules-digest bcc175eae7b21b7a --definition-digest 4da3c575fb77f8cd --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json"
         cigen-version: 0.4.0
     - name: Set up Go
       uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0

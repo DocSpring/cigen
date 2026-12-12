@@ -64,6 +64,7 @@ impl Simulator {
                 outputs,
                 cache_events: Vec::new(),
                 environment: None,
+                image: None,
                 error,
                 entries,
             }

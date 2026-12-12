@@ -40,6 +40,9 @@ pub(super) struct Named<'a> {
     pub images: BTreeSet<String>,
     /// Action directories already read, so actions that use each other end
     visited: BTreeSet<PathBuf>,
+    /// Where the job's checkout puts the project (`checkout: { path: src }`), so `./src/x` is
+    /// the project's `x` ([`super::checkout_path`], #693)
+    pub checkout: Option<String>,
 }
 
 impl<'a> Named<'a> {
@@ -52,6 +55,7 @@ impl<'a> Named<'a> {
             actions: BTreeSet::new(),
             images: BTreeSet::new(),
             visited: BTreeSet::new(),
+            checkout: None,
         }
     }
 
@@ -150,8 +154,9 @@ impl<'a> Named<'a> {
         };
         let uses = uses.trim();
         // Both resolve against the repository's root: `./` from the workspace it's checked out
-        // to, `$/` from the repository itself.
-        let rest = uses.strip_prefix("./").or_else(|| uses.strip_prefix("$/"));
+        // to (through the checkout's `path`), `$/` from the repository itself.
+        let mapped = super::checkout_path::in_checkout(uses, self.checkout.as_deref());
+        let rest = (mapped.strip_prefix("./")).or_else(|| uses.strip_prefix("$/"));
         let relative = match rest {
             // A value passed to a local action that names the action path may be run as code in
             // it (`${{ inputs.cmd }}`), where it reads as that action's directory.

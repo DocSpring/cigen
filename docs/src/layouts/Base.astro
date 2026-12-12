@@ -38,7 +38,12 @@ const image = siteUrl(Astro.site, `/og/${cardKey(Astro.url.pathname)}.png`);
     <title>{title}</title>
     <meta name="description" content={description} />
     <link rel="canonical" href={canonical} />
-    <link rel="icon" href={`${base}/favicon.svg`} type="image/svg+xml" />
+    <link rel="icon" type="image/png" href={`${base}/favicon-96x96.png`} sizes="96x96" />
+    <link rel="icon" type="image/svg+xml" href={`${base}/favicon.svg`} />
+    <link rel="shortcut icon" href={`${base}/favicon.ico`} />
+    <link rel="apple-touch-icon" sizes="180x180" href={`${base}/apple-touch-icon.png`} />
+    <meta name="apple-mobile-web-app-title" content="cigen" />
+    <link rel="manifest" href={`${base}/site.webmanifest`} />
     {
       markdownPath && (
         <link rel="alternate" type="text/markdown" href={`${base}${markdownPath}`} />

@@ -27,7 +27,7 @@ jobs:
       with:
         job: test
         digest: d93ba04fa4379edfb6a212e1b1cba046a70131c844da53a8eb59620137c0210b
-        hash-args: --job test --base-dir .
+        hash-args: --job test --base-dir . --definition-digest eabb5ef62f674c9e
         cigen-version: 0.4.0
     - run: sh src/check-store.sh
       if: steps.cigen.outputs.run != 'false'

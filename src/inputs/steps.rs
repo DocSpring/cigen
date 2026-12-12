@@ -74,6 +74,8 @@ pub(super) struct Walk<'a> {
     /// Globs whose matching tracked files decide what a step does (`compgen -G`), relative to
     /// the root: the job's inputs hash what they match.
     pub patterns: BTreeSet<String>,
+    /// Every directory a step is placed in, relative to the root (`dir_pins`, #701).
+    pub dirs: BTreeSet<String>,
     /// What the steps refused that makes the job run every time: each refusal under
     /// `strict_inputs` that no `trust_inputs` covers (`trust`). While a step or key is read, what
     /// it alone refused so far (`Walk::as_origin`).
@@ -107,6 +109,8 @@ pub(super) struct Walk<'a> {
     resolved_env: Vec<(String, String)>,
     /// Where `COMPOSE_FILE` may come from for the step being read (`docker::ComposeEnv`).
     compose: docker::ComposeEnv,
+    /// Where the job's checkout puts the project (`super::checkout_path`, #693).
+    checkout: Option<String>,
 }
 
 /// Where a step's script may be: `start`, where it starts, `dirs`, every directory it might
@@ -129,6 +133,7 @@ impl<'a> Walk<'a> {
             parameters: BTreeMap::new(),
             files: BTreeSet::new(),
             patterns: BTreeSet::new(),
+            dirs: BTreeSet::new(),
             unplaced: BTreeSet::new(),
             refusals: Vec::new(),
             trusted: BTreeSet::new(),
@@ -142,6 +147,7 @@ impl<'a> Walk<'a> {
             depth: 0,
             resolved_env: Vec::new(),
             compose: Default::default(),
+            checkout: None,
         }
     }
 
@@ -182,6 +188,7 @@ impl<'a> Walk<'a> {
         self.job_containers(config, job);
         self.rules.container = job.runs_in_github_container();
         self.matrix = matrix::values(job.github.as_ref());
+        self.checkout = super::checkout_path::checkout_dir(job);
         self.resolved_env = (crate::modules::resolved_env(config, job).into_iter())
             .map(|(name, value)| (name.to_string(), value.trim().to_string()))
             .collect();

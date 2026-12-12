@@ -57,6 +57,14 @@ pub(crate) struct FlowFlags {
     pub export_env: bool,
 }
 
+/// The digests a job's hash step passes `cigen hash`: its modules' and its definition's, each
+/// as it was generated (empty for none).
+#[derive(Clone, Copy, Default)]
+pub(crate) struct Digests<'a> {
+    pub(crate) modules: &'a str,
+    pub(crate) definition: &'a str,
+}
+
 /// `job_id` is the job's generated name, which keys its pass markers. The other arguments are
 /// `compute_hash_step`'s. A job with a matrix entry (`matrix`) gets a hash, skip key and
 /// pass marker per entry.
@@ -65,7 +73,10 @@ pub(crate) fn build_skip_flow(
     scripts: crate::scripts::StepScripts,
     config_id: &str,
     config_flag: &str,
-    modules_digest: &str,
+    Digests {
+        modules: modules_digest,
+        definition: definition_digest,
+    }: Digests,
     matrix: &Matrix,
     runs_on: &crate::runs_on::RunsOn,
     FlowFlags {
@@ -77,6 +88,7 @@ pub(crate) fn build_skip_flow(
         config_id,
         config_flag,
         modules_digest,
+        definition_digest,
         matrix,
         expect: None,
         node_releases: None,

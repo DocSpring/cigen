@@ -158,13 +158,13 @@ that limit. Over it, generate fails and writes nothing. It says how many bytes t
 job, and what to do: split the jobs into more than one workflow, by groups of jobs that don't need each other, shrink a
 matrix, or set `always_run: true` on jobs not worth skipping. At 90% of it (460,800 bytes) generate warns (code
 `workflow_size` in `--format json`), so a workflow that grows is caught before it breaks. A simple job with skipping
-takes about 770 bytes in all, its own steps included, since its skip steps are in the two actions, so a workflow warns
-at about 596 such jobs and fails at 662. The error's figure for each job is smaller: it counts only the skip machinery
-(the two `uses:` steps and the condition on each of the job's own steps), not the rest of the job. With the six steps
-inline (a job on Windows, say) a simple job takes about 2,400 bytes in all. A simple `skip: planner` job takes about
-3,340 bytes: a warning at about 137 such jobs and a failure at 152. Under a merge queue, which the default `on:`
-includes, it takes about 3,280 bytes, with [`main` after the queue](#main-after-the-queue): a warning at about 138 such
-jobs and a failure at 154.
+takes about 810 bytes in all, its own steps included, since its skip steps are in the two actions, so a workflow warns
+at about 568 such jobs and fails at 632. The error's figure for each job is smaller: it counts only the skip machinery
+(the two `uses:` steps and the condition on each of the job's own steps), not the rest of the job. A job that carries
+the six steps inline also carries the scripts they run (a job on Windows, say), and takes about 5,500 bytes in all. A
+simple `skip: planner` job takes about 3,340 bytes: a warning at about 137 such jobs and a failure at 152. Under a merge
+queue, which the default `on:` includes, it takes about 3,280 bytes, with [`main` after the
+queue](#main-after-the-queue): a warning at about 138 such jobs and a failure at 154.
 
 A repository that builds cigen itself, as cigen's own does to test the commit under review, names the job that builds
 it:
@@ -640,6 +640,11 @@ in a full checkout too. Anything else a step names through such a link that cige
 always run (its hash is a value used once, with a warning), never skip wrongly. One case remains: a `.cigen` that is
 itself a link to a folder outside the checkout doesn't load, so every job runs.
 
+A [command input](/docs/inputs/#command-inputs) is the exception: the plan runs its command, and a command reads the
+checkout, not git. So each command input needs `reads:`, the globs of the files it reads (unreleased, on main). Their
+folders join the sparse checkout, with the folder of each script path the command names, and they count as the job's
+file inputs. `cigen generate` refuses a command input without `reads:` under a sparse planner checkout.
+
 ```yaml
 # fragment
 planner:
@@ -1110,6 +1115,30 @@ These behaviours are covered by end-to-end tests that run generated workflows in
 - A pass expires after 7 days without use.
 - A scheduled run runs every job, even one that passed with the same hash.
 - A new release of a job's floating Rust channel, or of the Node its loose version takes in, reruns it.
+- A job whose config changed since its workflow was generated runs, records no pass a later run uses, and warns
+  (unreleased, on main). A job whose definition didn't change still skips.
+
+## A workflow older than its config
+
+The generated workflow is committed beside `.cigen/`, and someone may change the config without running
+`cigen generate`. That includes a data file a [`.star` script](/docs/starlark/) reads. The workflow then runs each job
+as it was generated, while `cigen hash` reads the config as it is now. In 0.4.0 such a job's pass was recorded under
+the new definition's hash. Once someone regenerated the workflow, the job skipped, and the new definition never ran.
+
+Since (unreleased, on main) `cigen generate` writes each job's definition digest into the workflow
+(`--definition-digest` on its hash step, and `@<digest>` in the planner's job list). It covers what the job's hash
+reads from the config: the job's definition, its workflow's settings, and the commands, services and provider blocks
+it uses. It also covers the digests of the jobs it needs, so a job that needs a stale job is stale too: it ran against
+its need's old commands. The planner, the job itself, and CircleCI's setup job each compute it again. When it differs, the job's hash is a value used once: the job
+runs, and its pass matches no later run. A warning names the job and says to run `cigen generate`. On GitHub it shows
+as an annotation on the run, and on CircleCI it's in the setup job's output. Other jobs, whose definitions didn't
+change, skip as usual.
+
+- Upgrading cigen changes every job's hash, as it always has (the hash covers cigen's version). The digests change
+  only where the new version reads a job's config differently.
+- An edit to the generated workflow alone, with `.cigen/` unchanged, isn't seen. Run
+  [`cigen generate --check`](/docs/cli/#checking-the-files) in CI or a pre-commit hook to catch it. On CircleCI,
+  `setup_options: { self_check: { enabled: true } }` regenerates in the setup job and fails it when the config differs.
 
 ## Artifacts between jobs
 

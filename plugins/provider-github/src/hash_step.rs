@@ -21,6 +21,9 @@ pub(crate) struct HashStep<'a> {
     /// steps this workflow runs even if a different cigen computes it. A job with modules also
     /// writes its Rust channels for `cigen check-toolchains` (`TOOLCHAINS_FILE`).
     pub modules_digest: &'a str,
+    /// The job's definition digest when it was generated, so `cigen hash` can tell a config
+    /// that changed since (#671)
+    pub definition_digest: &'a str,
     /// Which matrix entry, if any, the step passes to `cigen hash --matrix` (GitHub's own entry,
     /// `toJSON(matrix)`, or a cigen `matrix:` instance's), so each entry gets its own hash
     pub matrix: &'a Matrix,
@@ -99,6 +102,9 @@ impl HashStep<'_> {
         }
         if !self.modules_digest.is_empty() {
             args.push(format!("--modules-digest {}", self.modules_digest));
+        }
+        if !self.definition_digest.is_empty() {
+            args.push(format!("--definition-digest {}", self.definition_digest));
         }
         if *self.matrix != Matrix::None {
             args.push("--matrix \"$CIGEN_MATRIX\"".to_string());

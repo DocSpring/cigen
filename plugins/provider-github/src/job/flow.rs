@@ -32,7 +32,10 @@ impl Flow<'_> {
             self.scripts,
             &job.config_id,
             &self.context.config_flag,
-            &job.modules_digest,
+            crate::skip::Digests {
+                modules: &job.modules_digest,
+                definition: &job.definition_digest,
+            },
             self.matrix,
             self.runs_on,
             FlowFlags {

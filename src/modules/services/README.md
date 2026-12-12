@@ -214,6 +214,14 @@ that service would let it skip. Use the module in that job too. Naming a service
 On GitHub, a job's services start before its first step, so they start even when the job skips. On CircleCI they start
 with the job.
 
+A step that restarts Docker stops a GitHub job's services, and they stay stopped: GitHub-hosted runners run Docker
+without `live-restore`, and GitHub gives service containers no restart policy. Some actions that speed up runners
+restart Docker to change its storage settings. `lockyer-labs/github-actions-hacks` does by default, and its `/docker`
+sub-action always does. Set `docker: false` on that action in a job with services, or start the database in a step
+after it. `cigen validate` warns about either action in a job with services, whether they come from this module, the
+job's `services:` or its `github:` block (`docker_restart_stops_services`) (unreleased, on main). The action restarts
+Docker only when its `docker` input is `true` in any case, so `'False'`, `no` and `${{ false }}` turn it off too.
+
 ## Inputs
 
 The module adds no files. Its resolved parameters (each service's name, image and environment, and `durable`) and what

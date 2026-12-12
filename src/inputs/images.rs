@@ -17,7 +17,9 @@ use std::collections::{BTreeMap, BTreeSet};
 /// The pins for `job`'s images: one per reference, sorted.
 pub fn pins(config: &CigenConfig, job_id: &str, job: &Job) -> Vec<FloatingPin> {
     let mut references = BTreeSet::new();
-    if is_container_image(&job.image) {
+    // An image built in the workflow (`image: { built_by }`) isn't looked up: its tag is the
+    // build job's, whose hash this job's covers, since the build job is one of its needs.
+    if job.image_built_by.is_none() && is_container_image(&job.image) {
         references.insert(job.image.trim().to_string());
     }
     if let Some(github) = &job.github {

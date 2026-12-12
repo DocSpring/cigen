@@ -154,6 +154,7 @@ fn the_note_changes_no_hash() {
                 &mut files,
                 None,
                 None,
+                None,
                 &cigen::hashing::PipelineValues::default(),
             )
             .unwrap()

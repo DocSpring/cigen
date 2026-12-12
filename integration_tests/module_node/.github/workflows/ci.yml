@@ -22,7 +22,7 @@ jobs:
       with:
         job: docs
         digest: d93ba04fa4379edfb6a212e1b1cba046a70131c844da53a8eb59620137c0210b
-        hash-args: --job docs --base-dir . --modules-digest b2ee5229903f1717 --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json"
+        hash-args: --job docs --base-dir . --modules-digest b2ee5229903f1717 --definition-digest 9eda889295fa7b2c --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json"
         cigen-version: 0.4.0
     - name: Set up Node
       uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -55,7 +55,7 @@ jobs:
       with:
         job: lint
         digest: d93ba04fa4379edfb6a212e1b1cba046a70131c844da53a8eb59620137c0210b
-        hash-args: --job lint --base-dir . --modules-digest 30e10450129af7a1 --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json"
+        hash-args: --job lint --base-dir . --modules-digest 30e10450129af7a1 --definition-digest d15dfe535102ef12 --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json"
         cigen-version: 0.4.0
     - name: Install pnpm
       uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1

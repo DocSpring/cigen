@@ -286,6 +286,7 @@ pub fn expand_instances(config: &mut CigenConfig) -> Result<()> {
 
         expanded_jobs.insert(instance_id.clone(), job);
     }
+    crate::config::built_images::use_generated_names(&mut expanded_jobs);
     config.jobs = expanded_jobs;
     Ok(())
 }

@@ -82,7 +82,8 @@ pub(super) fn check(config: &CigenConfig, project_dir: &Path) -> Vec<ConfigError
     let mut errors = Vec::new();
     for (path, patterns) in &sets {
         let mut result = Ok(());
-        for pattern in patterns.iter().filter(|pattern| pattern.contains('\\')) {
+        // A `\` that escapes nothing, and braces cigen can't read (#687), fail the listing.
+        for pattern in (patterns.iter()).filter(|pattern| pattern.contains(['\\', '{', '}'])) {
             result = result.and(crate::pathspec::list_files(project_dir, pattern).map(drop));
         }
         let at: Vec<&str> = path.iter().map(String::as_str).collect();

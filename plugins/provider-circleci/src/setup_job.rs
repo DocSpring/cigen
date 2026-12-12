@@ -72,7 +72,10 @@ pub(crate) fn build_setup_job(
         })
         .unwrap_or_default();
     if context.schema.commit_flags {
-        steps.push(flag_steps::flags_step(&context.config_flag));
+        steps.push(flag_steps::flags_step(
+            &context.config_flag,
+            &context.schema.flag_parameters,
+        ));
         steps.push(flag_steps::flagged_plan_step(
             context.scheduled_signal,
             &after.concat(),
@@ -86,6 +89,13 @@ pub(crate) fn build_setup_job(
             &format!("{}{store}", after.concat()),
             crate::tag_pipelines::any(&context.triggers),
         ));
+    }
+    // Planned or not, the jobs that run in an image built in the workflow get this commit's tag.
+    if job_variants
+        .iter()
+        .any(|variant| variant.job.env.contains_key(IMAGE_TEMPLATE_VAR))
+    {
+        steps.push(fill_images_step());
     }
     steps.extend(crate::continuation::build_continuation_steps(
         &context.raw_config,
@@ -143,6 +153,21 @@ cigen plan --hash-dir \"$dir\" {}{values}{config_flag} || echo \"cigen plan fail
         ));
     }
     run_step("Hash jobs", &command, None)
+}
+
+/// The variable cigen's loader sets in the `environment` of a job with `image_output`
+/// (`cigen::config::built_images::TEMPLATE_VAR`).
+const IMAGE_TEMPLATE_VAR: &str = "CIGEN_IMAGE_TEMPLATE";
+
+/// Fills in the tags of the images built in the workflow in the config the setup job continues
+/// with. It fails the setup job when a tag can't be filled in, rather than continue with one
+/// nobody pushed.
+fn fill_images_step() -> Value {
+    run_step(
+        "Fill in image tags",
+        "set -eu\ncigen plan --circleci-fill-images .circleci/planned.yml --hash-dir \"${MOCKCI_TMP:-/tmp}/cigen/hashes\"\n",
+        None,
+    )
 }
 
 /// Writes the config to continue with. `skip_cache`, a scheduled pipeline (which exists to catch

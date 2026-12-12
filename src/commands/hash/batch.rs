@@ -5,11 +5,12 @@ use anyhow::Result;
 use cigen::hashing::{FileHasher, JobHash, PipelineValues, hash_job};
 use std::path::Path;
 
-/// A job for `job_hashes`: its config id, the modules digest its generated hash step passes,
-/// and, for one instance of a cigen `matrix:` job, its entry as JSON (`--matrix`).
+/// A job for `job_hashes`: its config id, the modules and definition digests its generated hash
+/// step passes, and, for one instance of a cigen `matrix:` job, its entry as JSON (`--matrix`).
 pub struct ToHash {
     pub config_id: String,
     pub modules_digest: Option<String>,
+    pub definition_digest: Option<String>,
     pub matrix_entry: Option<String>,
 }
 
@@ -44,6 +45,7 @@ pub fn job_hashes(
                 &root,
                 &mut file_hasher,
                 job.modules_digest.as_deref(),
+                job.definition_digest.as_deref(),
                 job.matrix_entry.as_deref(),
                 pipeline,
             )

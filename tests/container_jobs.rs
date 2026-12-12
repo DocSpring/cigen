@@ -104,7 +104,7 @@ fn a_container_jobs_hash_step_is_posix_sh() {
         .unwrap_or_else(|| panic!("{workflow:?}"));
     assert_eq!(
         start["with"]["hash-args"].as_str(),
-        Some("--job test --base-dir .")
+        Some("--job test --base-dir . --definition-digest 78ee67ca03fb406e")
     );
     let step = support::skip_actions::hash_step(repo.path(), &workflow, "test");
     let script = step["run"].as_str().unwrap();

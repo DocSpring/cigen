@@ -49,6 +49,7 @@ pub fn explain_command(args: ExplainArgs) -> Result<()> {
         None,
         &args.job,
         None,
+        None,
         args.matrix.as_deref(),
         &args.pipeline.parse()?,
     )?;

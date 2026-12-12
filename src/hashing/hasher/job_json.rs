@@ -8,7 +8,7 @@ use anyhow::Result;
 /// need it; `after_all` and `gates`, whose effect is the `after` list loading resolves (and
 /// that list is hashed); and `when_skipped`, which runs only when the job doesn't (#545); and `toolchains`
 /// sorted, since its order changes nothing the job hashes.
-pub(super) fn hashed_json(job: &crate::schema::Job) -> Result<String> {
+pub(in crate::hashing) fn hashed_json(job: &crate::schema::Job) -> Result<String> {
     let mut value = serde_json::to_value(job)?;
     if let Some(map) = value.as_object_mut() {
         map.remove("always_run");

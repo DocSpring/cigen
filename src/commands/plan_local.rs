@@ -72,6 +72,8 @@ pub fn run(
         .map(|job| ToHash {
             config_id: job.config_id.clone(),
             modules_digest: (!job.modules_digest.is_empty()).then(|| job.modules_digest.clone()),
+            definition_digest: (!job.definition_digest.is_empty())
+                .then(|| job.definition_digest.clone()),
             matrix_entry: (!job.matrix_entry.is_empty()).then(|| job.matrix_entry.clone()),
         })
         .collect();

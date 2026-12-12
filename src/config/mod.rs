@@ -4,9 +4,13 @@
 pub mod after_all;
 mod always_run;
 mod artifacts;
+pub mod built_images;
 mod code;
 pub mod command_inputs;
+pub mod docker_restart;
 mod error;
+pub mod flag_needs;
+pub mod flag_parameters;
 pub mod flags;
 pub mod gate_name;
 mod inline_commands;

@@ -121,7 +121,6 @@ fn a_flag_setting_error_is_invalid_flag_at_its_path() {
     assert_eq!(
         found,
         [
-            ("invalid_flag".to_string(), "flags.other".to_string()),
             ("invalid_flag".to_string(), "flags.other.subjct".to_string()),
             ("invalid_flag".to_string(), "flags.quick.effect".to_string()),
         ],
@@ -197,4 +196,100 @@ fn ungated_yml_comes_and_goes_with_the_gated_jobs() {
     )
     .generate();
     assert!(!ungated.exists());
+}
+
+/// A flag's `parameter` names a pipeline parameter of its own: a name CircleCI takes, held by
+/// one flag, and not one cigen or `circleci: { parameters }` declares. A flag with neither a
+/// subject nor a parameter can never be set.
+#[test]
+fn a_flags_parameter_is_its_own() {
+    let error = error(
+        "provider: circleci\ncircleci:\n  parameters:\n    mine: { type: boolean, default: false }\n\
+         flags:\n  a: { parameter: weekly }\n  b: { parameter: weekly }\n  c: { parameter: skip_cache }\n  \
+         d: { parameter: run_ci }\n  e: { parameter: mine }\n  f: { parameter: 'Bad-Name' }\n  g: {}\n\
+         workflows:\n  ci:\n    jobs:\n      build:\n        image: cimg/base:current\n        steps: [{ run: make }]\n",
+    );
+    assert!(
+        error.contains("flags `a` and `b` have the same parameter `weekly`"),
+        "{error}"
+    );
+    assert!(
+        error.contains("flag `c`'s parameter `skip_cache` is one cigen declares for itself"),
+        "{error}"
+    );
+    assert!(
+        error.contains("flag `d`'s parameter `run_ci` is one cigen declares for itself"),
+        "{error}"
+    );
+    assert!(
+        error.contains(
+            "flag `e`'s parameter `mine` is declared under `circleci: { parameters }` too"
+        ),
+        "{error}"
+    );
+    assert!(
+        error.contains("flag `f`'s parameter `Bad-Name` can't name a pipeline parameter"),
+        "{error}"
+    );
+    assert!(
+        error.contains("flag `g` needs a `subject` of one line to look for, or a `parameter`"),
+        "{error}"
+    );
+}
+
+const MATRIX: &str = "provider: circleci\nflags:\n  weekly: { parameter: weekly }\nworkflows:\n  ci:\n    jobs:\n      \
+                      build:\n        image: cimg/base:current\n        matrix:\n          arch: [amd64, arm64]\n          \
+                      settings:\n            - { for: { arch: arm64 }, run_if_flag: weekly }\n        \
+                      steps: [{ run: make }]\n";
+
+/// A matrix's `settings` gate instances one by one, and the needs rule holds instance by
+/// instance: a paired need on a gated instance must wait for its flags too.
+#[test]
+fn a_gated_instance_needs_the_same_flags_from_its_dependents() {
+    let error = error(&format!(
+        "{MATRIX}      test:\n        image: cimg/base:current\n        matrix: {{ arch: [amd64, arm64] }}\n        \
+         needs: ['build-${{{{ matrix.arch }}}}']\n        steps: [{{ run: make test }}]\n"
+    ));
+    assert!(
+        error.contains("job `test-arm64` needs `build-arm64`, which runs only with flag weekly"),
+        "{error}"
+    );
+    assert!(!error.contains("test-amd64"), "{error}");
+}
+
+#[test]
+fn matrix_settings_are_checked() {
+    let unknown = error(&MATRIX.replace("run_if_flag: weekly", "run_if_flag: monthly"));
+    assert!(
+        unknown.contains("job `build` waits for flag `monthly`, which `flags` doesn't define"),
+        "{unknown}"
+    );
+    let key = error(&MATRIX.replace("for: { arch: arm64 }", "for: { os: arm64 }"));
+    assert!(
+        key.contains("a `settings` entry is for `os`, which isn't a key of the matrix"),
+        "{key}"
+    );
+    let empty = error(&MATRIX.replace(", run_if_flag: weekly", ""));
+    assert!(
+        empty.contains("the `settings` entry for { arch: arm64 } gives no setting"),
+        "{empty}"
+    );
+    let twice = error(&MATRIX.replace(
+        "- { for: { arch: arm64 }, run_if_flag: weekly }",
+        "- { for: { arch: arm64 }, run_if_flag: weekly }\n            - { for: { arch: arm64 }, run_if_flag: weekly }",
+    ));
+    assert!(
+        twice.contains("both set `run_if_flag` on one instance"),
+        "{twice}"
+    );
+    let removed = error(&MATRIX.replace(
+        "arch: [amd64, arm64]\n",
+        "arch: [amd64, arm64]\n          os: [linux]\n          exclude: [{ arch: arm64 }]\n",
+    ));
+    assert!(
+        removed.contains(
+            "the `settings` entry for { arch: arm64 } is only for combinations `exclude` removes"
+        ),
+        "{removed}"
+    );
 }

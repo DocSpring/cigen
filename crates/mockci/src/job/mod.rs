@@ -198,6 +198,7 @@ pub fn run(ctx: &JobContext, workflow: &Workflow, job: &Job, needs: &Value) -> R
         outputs,
         cache_events: ctx.sim.db.cache_events(ctx.job_row)?,
         environment: state.environment.take(),
+        image: None,
         error,
         entries: Vec::new(),
     })

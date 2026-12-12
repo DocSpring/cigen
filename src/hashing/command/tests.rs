@@ -13,6 +13,7 @@ fn input(command: &str, name: Option<&str>) -> CommandInput {
         command: command.to_string(),
         name: name.map(str::to_string),
         timeout: Some(2),
+        reads: Vec::new(),
     }
 }
 
@@ -234,6 +235,7 @@ fn each_timeout_runs_the_command_on_its_own() {
         command: command.to_string(),
         name: None,
         timeout: Some(timeout),
+        reads: Vec::new(),
     };
     let here = std::path::Path::new(".");
     for command in ["sleep 2; echo slow-one", "sleep 2; echo slow-two"] {

@@ -41,6 +41,7 @@ pub(in crate::inputs) fn in_steps<'a>(
         }
     }
     let mut named = Named::new(project_root, submodules);
+    named.checkout = crate::inputs::checkout_path::checkout_dir(job);
     let mut refused = Vec::new();
     for (origin, value) in steps {
         let before = named.unhashable.len();

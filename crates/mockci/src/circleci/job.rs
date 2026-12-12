@@ -182,6 +182,7 @@ impl<'a> JobRun<'a> {
             outputs: BTreeMap::new(),
             cache_events: self.sim.db.cache_events(self.job_row)?,
             environment: None,
+            image: None,
             error: None,
             entries: Vec::new(),
         })

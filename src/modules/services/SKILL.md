@@ -32,6 +32,8 @@ jobs:
 - A suite that connects to Redis at `localhost:6379` itself, or picks a Redis database per test worker unless
   `REDIS_URL` is set: `redis: { version: '7.4', port: default, variables: false }`. `port: default` publishes the
   service's own port on the runner; `variables: false` sets none of that service's variables.
+- Don't restart Docker in a job with services on GitHub: the services stop and stay stopped. With the runner-speedup
+  action `lockyer-labs/github-actions-hacks`, set `docker: false` (`cigen validate` warns otherwise).
 - Set a database name or user with `env`, such as `postgres: { version: '17', env: { POSTGRES_DB: app_test } }`.
   A Postgres password may hold symbols (percent-encoded in `DATABASE_URL`); other credentials must be letters,
   digits, `.`, `_` or `-`.

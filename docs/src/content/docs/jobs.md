@@ -45,6 +45,7 @@ workflows:
 | `after`           | Jobs that must succeed first, from which the job takes nothing. See below.                                                                                                                                                           |
 | `after_all`       | `true`: wait for every other job in the workflow, as if each were in `after`. See below.                                                                                                                                             |
 | `gates`           | `false` leaves the job out of every `after_all` job's wait.                                                                                                                                                                          |
+| `image_output`    | CircleCI only: the image the job builds and pushes, for other jobs to run in (unreleased, on main). See below.                                                                                                                       |
 | `inputs`          | What the job's result depends on: globs, or `@group` references. See [inputs](/docs/inputs/).                                                                                                                                        |
 | `env`             | Environment variables for every step, as text. Numbers and booleans need 0.2.1.                                                                                                                                                      |
 | `services`        | Names from the top-level `services`.                                                                                                                                                                                                 |
@@ -57,7 +58,7 @@ workflows:
 | `strict_inputs`   | `false` sets aside the steps cigen can't read all of, with a warning. Default: the workflow's, else the project's, else `true`. See [inputs](/docs/inputs/#strict_inputs) (unreleased, on main).                                     |
 | `trust_inputs`    | A mapping from a key of the job cigen refuses (`env.HOME`, `defaults.run.working-directory`, `defaults.run.shell`) to why it's covered by the job's inputs. See [inputs](/docs/inputs/#trust_inputs-on-a-job) (unreleased, on main). |
 | `when_skipped`    | GitHub only: steps that run in the job's place when it skips (unreleased, on main). See below.                                                                                                                                       |
-| `run_if_flag`     | CircleCI only: run the job only when the commit sets one of these [flags](/docs/configuration/#commit-flags).                                                                                                                        |
+| `run_if_flag`     | CircleCI only: run the job only when one of these [flags](/docs/configuration/#commit-flags) is set.                                                                                                                                 |
 | `skip`            | `in_job` takes the job out of its workflow's [planner](/docs/skipping/#the-planner). From 0.2.1.                                                                                                                                     |
 | `runner_platform` | GitHub only: the platform of a `runs-on` cigen can't resolve. See [`image`](#image).                                                                                                                                                 |
 | `github`          | Job keys passed to GitHub untouched: `timeout-minutes`, `if`, `outputs`, `strategy`, `environment`.                                                                                                                                  |
@@ -237,6 +238,102 @@ looks like a container image, or one in a config without the GitHub provider. Wi
 A `runs_on` can be an expression, like a job's own `runs-on` above: each job that takes it, a container job included,
 states its platform with
 `runner_platform`, and cigen treats it as it would that job's own expression.
+
+## Images built in the workflow
+
+CircleCI only, so far (unreleased, on main).
+
+Many projects build their own CI images (a base image with the right Ruby, then a test image built on it) and run most
+jobs in them. A build job names the image it pushes with `image_output`. A job runs in that image with
+`image: { built_by: <job> }`:
+
+```yaml
+# cigen.yml
+provider: circleci
+workflows:
+  ci:
+    jobs:
+      build_base:
+        image: cimg/base:current
+        inputs:
+          - docker/base/**
+          - command: sh scripts/image_tag.sh base
+            name: BASE_TAG
+            reads: [docker/base/**]
+        image_output: { name: example/base, tag: 'base-{BASE_TAG}-{arch}' }
+        steps:
+          - setup_remote_docker
+          - run: docker buildx build --push -t "$CIGEN_IMAGE" docker/base
+      build_ci:
+        image: cimg/base:current
+        needs: [build_base]
+        inputs: ['docker/ci/**']
+        image_output: { name: example/ci, tag: 'ci-{hash}' }
+        steps:
+          - setup_remote_docker
+          - run: docker buildx build --push -t "$CIGEN_IMAGE" docker/ci
+      test:
+        image: { built_by: build_ci }
+        inputs: ['src/**']
+        steps:
+          - run: make test
+```
+
+Each build's context is its Dockerfile's directory, and cigen hashes every file in it:
+
+```dockerfile title="docker/base/Dockerfile"
+FROM ruby:3.4
+```
+
+```dockerfile title="docker/ci/Dockerfile"
+FROM ruby:3.4
+RUN gem install bundler
+```
+
+A `tag` holds letters, digits, `_`, `.` and `-`, and these placeholders:
+
+- `{hash}` is the build job's cigen hash. It covers the job's inputs, its steps and its needs' hashes, so a change to a
+  parent image's build (`build_base` above) gives the child (`build_ci`) a new tag.
+- `{NAME}` is the output of the build job's [command input](/docs/inputs/) named `NAME`, less one trailing newline. Use
+  it when your project already computes its image tags with a script that your Dockerfiles' `FROM` lines and local tools
+  use too. The tag is then exactly the script's.
+- `{arch}` is `amd64`, or `arm64` when the build job's `resource_class` is an Arm one.
+
+How it runs:
+
+- **The setup job fills in the tag.** Its plan hashes the build job and runs the command inputs. Then it writes the full
+  reference into the config it continues with, as the image of each job that runs in it and as `$CIGEN_IMAGE` for the
+  build job's steps. The committed config holds a placeholder tag, so it doesn't change with every Dockerfile edit.
+- **A job that runs in the image waits for its build**, as if the build job were in its [`after`](#after). Its hash
+  covers the build job's, so a new tag reruns it and the same tag lets it skip.
+- **A build that passed skips**, like any job, even while a job that runs in its image runs. That job pulls the image
+  the build pushed before.
+- **A tag the plan can't fill in fails the setup job.** That happens when a command input fails or prints something a
+  tag can't hold. No job then runs in an image nobody pushed.
+- **Under a sparse planner checkout, each command input says what it reads.** With `planner: { checkout: sparse }`,
+  the plan runs the tag script in a checkout without most of the project, so `cigen generate` asks for `reads:` on
+  every command input, as globs (`reads: [docker/base/**, versions/**]`). Those folders join the checkout and the job's
+  file inputs. See [command inputs](/docs/inputs/#command-inputs).
+
+A tag made only of `{NAME}` is only as good as the script behind it: the script's output must change whenever anything
+the build reads changes, or the build skips with a stale image. `{hash}` covers the build job's inputs and steps for
+you. A child image whose Dockerfile starts `FROM` its parent gets the parent's reference from its own tag script (the
+same script the parent's tag comes from), or from a build argument its steps pass.
+
+Two build jobs that would push one reference (the same `name` and a tag without `{hash}` that comes out the same) are
+an error. `cigen generate` warns when a job runs on one architecture in an image built on the other.
+
+If your registry deletes old images while the build job's pass is still recorded, the build skips and the jobs that run
+in its image fail to pull. Run a pipeline with the `skip_cache` parameter set to `true`: every job runs, the build
+included.
+
+A build job must be one cigen can hash, since its tag needs the hash step: `cigen generate` refuses one that always
+runs (`always_run`, or a line cigen can't read with strict reading off) and names why. Strict reading refuses
+`docker push "$CIGEN_IMAGE"` (cigen reads the variable as a path it can't place), so build and push in one
+`docker buildx build --push`, or vouch for the push step.
+
+`built_by` must name another job of the same workflow that has `image_output`. A build job can't be a `matrix` job,
+since every instance would push the same tag.
 
 ## `needs`
 
@@ -638,6 +735,11 @@ secret, `${{ secrets.NAME }}` on GitHub Actions or `$NAME` on CircleCI, never th
 A service a job names is part of that job's [hash](/docs/inputs/#derived-inputs), so changing its image, `command` or
 `entrypoint` reruns the job.
 
+On GitHub, a step that restarts Docker stops a job's service containers for the rest of the job, since GitHub starts
+them before the first step and never restarts them. `cigen validate` warns about the runner-speedup action that does
+this (`docker_restart_stops_services`): see the [`services` module](/docs/modules/#the-services-module) (unreleased, on
+main).
+
 From 0.2.1, every name in a job's `services` must be defined under the top-level `services`,
 and `cigen validate` reports one that isn't. The [`services` module](/docs/modules/#the-services-module), also new in
 0.2.1, defines Postgres, Redis and MySQL services for you.
@@ -690,6 +792,42 @@ That gives three jobs, without `test-26_8_34-postgres`; the others keep their na
 name only keys and values the matrix has, so a misspelt one is an error rather than excluding nothing, and so are an
 empty entry and an `exclude` that leaves no combination. `include` isn't supported: list every combination as an
 entry instead (`matrix: [{ store: sqlite, clickhouse: '25.12.5' }, …]`), or split the job.
+
+On CircleCI, `settings` gives some instances settings of their own (unreleased, on main). Each entry's `for` picks
+instances as an `exclude` entry does. Its `run_if_flag` makes them wait for a [commit flag](/docs/configuration/#commit-flags),
+and its `circleci:` keys go over the job's own `circleci:` block:
+
+```yaml
+# cigen.yml
+provider: circleci
+flags:
+  weekly: { parameter: weekly }
+workflows:
+  ci:
+    jobs:
+      build:
+        image: cimg/base:current
+        inputs: ['src/**']
+        matrix:
+          arch: [amd64, arm64]
+          settings:
+            - for: { arch: arm64 }
+              run_if_flag: weekly
+              circleci: { resource_class: arm.medium }
+        steps:
+          - run: make ARCH=${{ matrix.arch }}
+```
+
+`build-amd64` runs on every commit. `build-arm64` runs only when `weekly` is set, on the `arm.medium` resource class.
+An instance keeps its name and its hash whether its flag is set or not, so a pass recorded in one pipeline is reused
+in the next. The rule on `needs` holds instance by instance: a `test-arm64` that needs `build-arm64` must wait for
+`weekly` too, in its own matrix's `settings`, while `test-amd64` needs nothing more. Two entries can't both set
+`run_if_flag`, or the same `circleci` key, on one instance, and a job with a `run_if_flag` of its own can't have one
+in `settings` too.
+
+An entry's `circleci:` keys are part of its instances' hashes, as the job's own are, so adding or changing them reruns
+those instances once. A `${{ matrix.<key> }}` in one of their values gets the instance's value. An entry that matches
+only combinations `exclude` removes is an error, since it would set nothing.
 
 Each job gets its values wherever the job says `${{ matrix.<key> }}`: its steps, module parameters, `image`, `env`,
 `inputs`, `services` and provider blocks. With the [rust module](/docs/modules/),

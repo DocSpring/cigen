@@ -107,6 +107,7 @@ inputs changed.
 | `docs/**`      | Every file under `docs/`.                                                                                 |
 | `/docs`        | Every file under `docs/`: a glob that matches a directory matches every file under it.                    |
 | `docs`         | Every file under each directory named `docs`, at the root or deeper (`site/docs/`).                       |
+| `src/{a,b}/**` | Every file under `src/a/` and under `src/b/`: a brace group stands for each of its alternatives.          |
 
 A file name with no `/` matches that name in every directory: `Cargo.lock` includes `tools/Cargo.lock`. Write
 `/Cargo.lock` for the root one only.
@@ -115,6 +116,14 @@ Separate directories with `/`, on Windows too. In a glob `\` escapes the next ch
 `docs/[x].md`), so `docs\guide` would match nothing and the job would skip whatever changed there. cigen refuses a `\`
 that doesn't escape a glob character, a `\\`, and any glob with a `\` that matches no files, and suggests the `/`
 spelling.
+
+A brace group (`{a,b}`) stands for each of its comma-separated alternatives, in includes, excludes, input groups and
+`repo.glob` alike, and one alternative may be empty (`{,.}env` is `env` and `.env`). One glob may stand for at most
+1024 patterns. A group inside another, or a brace without its pair, is an error. Write `\{` or `\}` for a brace in a
+file name: a pattern that matches nothing through its braces, but names a file with them in its name, is an error that
+says so. A matrix value (`${{ matrix.os }}`) isn't a group. Brace expansion is new (unreleased, on main): in 0.4.0
+and earlier, a glob with braces matched nothing, so a job whose inputs used one skipped when those files changed
+(#687).
 
 A glob that starts with `!` is an error. In gitignore it would exclude files, but in a list of inputs it would be a glob
 of its own that matches nothing. Use an [exclude](#excludes) instead. A `!` later in a glob is an ordinary character
@@ -267,7 +276,16 @@ workflows:
 - `timeout` is whole seconds from 1 to 60 (default 5). When it runs out, the command's process group is killed (a child
   that left the group, with `setsid`, survives). The same command with two timeouts is two inputs: each runs on its own,
   so one that times out doesn't change the other.
-- Editing the command, its `name` or its `timeout` reruns the jobs that list it. Only those jobs: a command input
+- `reads` (unreleased, on main) is optional. It lists, as globs, the project files the command reads:
+  `reads: [docker/base/**, versions/**]`. They count as the job's own file inputs, so a change to them reruns the job
+  whatever the command prints. Under a [sparse planner checkout](/docs/skipping/#the-planners-runner)
+  (`planner: { checkout: sparse }`) every command input needs it: the plan runs the command in a checkout that holds
+  only the config, the root's files and the folders these globs start with (plus the folder of each script path the
+  command names, such as `scripts/` for `sh scripts/tag.sh`). A file the command read outside them would be missing,
+  and the command would print a value that's wrong but the same from commit to commit, so a change to that file would
+  skip the job. A `reads` glob must start with its folder (`config/**/*.yml`, not `**/*.yml`) for the sparse checkout
+  to hold it. Commands that read only git's index (`git ls-files -s`) need no files checked out.
+- Editing the command, its `name`, its `timeout` or its `reads` reruns the jobs that list it. Only those jobs: a command input
   changes no other job's hash, except through `needs`, like any input.
 - **A command that fails makes the job run, never skip.** A non-zero exit, no output at all, a timeout, more than 1 MiB
   of output (64 KiB with `name:`), or a command that can't start gives the input a value no other run has, with a
@@ -292,8 +310,10 @@ starts with `CIGEN_`, `GITHUB_` or `RUNNER_`, or is `NODE_OPTIONS` or `CI` (GitH
 `$GITHUB_ENV`); a `name` that changes which programs or scripts later steps run (`PATH`, `CDPATH`, `BASH_ENV`, `ENV`,
 `LD_PRELOAD`, `PYTHONPATH`, `NODE_PATH`, `GIT_EXEC_PATH`, `CC`, `RUSTC_WRAPPER`, `RUSTFLAGS` and the others a step
 may not set to a value cigen can't read), since the output could name a project file the job doesn't hash; a `name` on a job that always runs (no skip flow, so no hash step to set it); two command inputs of one
-job with the same `name`, or a `name` the job's own `env:` sets; any other key; and a command input on a job that runs
-on Windows, which `cigen validate` names:
+job with the same `name`, or a `name` the job's own `env:` sets; a `reads` entry that isn't a glob of project files
+(starting with `/`, `!` or `@`, or holding `..`); under a sparse planner checkout, a command input without `reads`, or a
+`reads` glob that starts with a glob; any other key; and a command input on a job that runs on Windows, which
+`cigen validate` names:
 
 ```yaml
 # cigen.yml
@@ -410,7 +430,9 @@ On top of the job's `inputs`, a job's hash covers:
   file.
 
 - **Actions from the repository.** A local action, `uses: ./path` (from the workspace) or `uses: $/path` (the workflow's
-  own repository at the running commit), both resolved from the repository's root, brings every file in its directory,
+  own repository at the running commit), is resolved from the repository's root.
+  Under a checkout to a subdirectory (`checkout: { path: src }`), `uses: ./src/x` is the project's `x` (unreleased, on
+  main). The action brings every file in its directory,
   symbolic links included (hashed by where they point and what they reach, a file or a whole directory), and what its
   `action.yml` names in turn: the local actions its steps use and the files they name. A directory with a `Dockerfile`
   and no `action.yml` is hashed whole. cigen refuses the `uses:` step for these: a directory that isn't in the
@@ -521,7 +543,11 @@ On top of the job's `inputs`, a job's hash covers:
 
 - **Toolchain pins** in the project root: `rust-toolchain.toml`, `rust-toolchain`, `.ruby-version`, `.node-version`,
   `.nvmrc`, `.python-version`, `.go-version`, `.java-version`, `.terraform-version`, `.tool-versions`, `mise.toml`,
-  `.mise.toml`, and `package.json`'s `packageManager`.
+  `.mise.toml`, and `package.json`'s `packageManager`. The same files in a directory a step runs in count too, and so
+  do those in each directory between it and the root (unreleased, on main). That covers a step's `working-directory`,
+  an action's `working_directory` input, `defaults.run.working-directory` and each directory a script's `cd` reaches.
+  mise and asdf read a version file from where they run upward, so `cd mobile && mise run test` runs what
+  `mobile/mise.toml` pins. `ruby/setup-ruby` reads the one in its `working-directory`.
 - **Lockfiles** in the project root: `Cargo.lock`, `Gemfile.lock`, `package-lock.json`, `pnpm-lock.yaml`, `yarn.lock`,
   `bun.lock`, `bun.lockb`, `poetry.lock`, `uv.lock`, `Pipfile.lock`, `composer.lock`, `go.sum`.
 - **Every `package.json`** in the project, tracked by git. `npm run test` runs whatever the `test` script says, and
@@ -626,7 +652,11 @@ are covered by the job's inputs, or set `strict_inputs: false` to set it aside w
   that runs one by a directory cigen can't see (`. "$D/b.sh"`) counts as one that writes. It reads the files of a task
   runner the step or a nested script runs, where it runs and in each directory the text names (`cd sub; make`,
   `npm --prefix sub run`, `npm -w packages/a`): `make` a `Makefile`, `rake`, `bin/rake` and `bin/rails` a `Rakefile`,
-  `rakelib/*.rake` and `lib/tasks/**/*.rake`, `just`, `task`, and `npm`, `pnpm`, `yarn` or `bun` a `package.json`. A
+  `rakelib/*.rake` and `lib/tasks/**/*.rake`, `just`, `task`, and `npm`, `pnpm`, `yarn` or `bun` a `package.json`. Those
+  files hold many tasks a step doesn't run, so a file reached through them (a task file, and what it names) counts as a
+  write only by its text: `$GITHUB_ENV`, `$GITHUB_PATH`, `$BASH_ENV`, `::add-path::` or `::set-env::`. A script there
+  run by a computed path (`sh ${dir}x.sh`) doesn't count there. It still counts in a script the step names, and the
+  scripts the task file names literally beside it are still read (unreleased, on main). A
   local action's steps are read in order, nested local actions included: one that writes such a line, or prints
   `::add-path::`, changes the job's later steps, and a step of the action after it makes cigen refuse the action's step
   (unreleased, on main). A nested script's names and task runners are looked up where the step runs it too
@@ -982,7 +1012,9 @@ are covered by the job's inputs, or set `strict_inputs: false` to set it aside w
   command's `<< parameters.x >>` is read with its default and with each call's value, whatever the value is: one word,
   several (`extra: ffmpeg libpam-dev`) or none, since cigen puts it in before any shell runs and the result is the
   text that runs. So `sh << parameters.script >>` with a default of `tools/check.sh` follows
-  that script, and an argument that holds shell syntax is read as that syntax. cigen reads the text by calling the
+  that script, and an argument that holds shell syntax is read as that syntax. A step's `working-directory` (or an
+  action's `working_directory` input) that holds a parameter is placed with each value too, and the step is read from
+  each (unreleased, on main). cigen reads the text by calling the
   same function the provider fills it with: one pass from left to right over the text as written, so a value put in
   is never read again for templates, and a value ending in a backslash escapes nothing. On GitHub a `\` before `<<`
   stays and the template after it is filled; on CircleCI, `\<<` is CircleCI's escape and starts no template. On
@@ -1044,7 +1076,8 @@ are covered by the job's inputs, or set `strict_inputs: false` to set it aside w
   so it counts every upload. cigen lists the release commits up to v7.0.2 (11 Dec 2026). A commit of a later release
   reads as an older release until cigen lists it, and `validate` and `generate` say so
   (`upload_artifact_unlisted_release`); updating cigen, or pinning a tag, fixes it. Another job's name using a key some combination lacks may
-  be any name too. Another job's name that uses a matrix with `include`, `exclude` or a value that isn't a string (a
+  be any name too. A name with no matrix value is that one name in every instance of its job, a cigen `matrix:` job's
+  included (unreleased, on main). A name that holds a command's parameter (`<< parameters.name >>`) may be any name. Another job's name that uses a matrix with `include`, `exclude` or a value that isn't a string (a
   number, a boolean) may be any name, since GitHub compares and spells those by its own rules (a float `1.0` names
   `-1`). A remote action that uploads by itself, or `actions/github-script` calling `@actions/artifact`, isn't seen.
   With no such job, a missing upload only fails the download. When the needed upload's `path:` is one archive
@@ -1255,7 +1288,9 @@ What holds for a trusted step:
 - Trust never removes an input. Every file the step names is still hashed, looked up from where the step starts. Words
   written from `$PWD` (`"$PWD/tools/setup.sh"`, `${PWD}/…`, `$(pwd)/…`, `` `pwd`/… ``) count from where it runs; each
   word that is a glob of project paths (`tools/*.sh`) hashes the files it matches, and each that names a tracked
-  directory (`cp -r tools /opt/tools`, `.`) hashes every file under it.
+  directory (`cp -r tools /opt/tools`, `.`) hashes every file under it. `.` is where the step runs: under its own
+  `working-directory`, `pip install -e .` hashes that directory, not the project. A step that may change directory
+  (`cd`, `pushd`, `popd`, `eval`, `source` or `.` anywhere in it) hashes `.` from every directory it may be in.
 - cigen still follows what it can read of the step, before the command it refuses and after it: files it writes by
   name (`curl -o tools/dl.sh …`) and symbolic links it makes (`ln -s tools lnk`) are carried to later steps as from
   any step, so a later step that runs a downloaded script or a path through the link is refused on its own, and the
@@ -1419,7 +1454,7 @@ ignoring case, such as `Split/**` with `split/two.rs`, which a Windows or macOS 
 (`input_matches_more_ignoring_case`).
 
 A glob too big for cigen to check its case is an error too, since it can't be hashed safely: a
-glob over globset's size limit even on its own, such as a brace list of thousands of alternatives. Split it into
+glob over globset's size limit even on its own, such as a long run of `**` and classes. Split it into
 smaller globs. The error quotes the glob's first 80 characters and its length.
 
 Case is compared in ASCII only, as git's case-insensitive matching does: `É.md` and `é.md` count as different names, so

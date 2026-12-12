@@ -56,6 +56,20 @@ What the code does today, checked against the code in December 2026. Where cigen
   changed (a unified diff, `similar`, CRLF on disk read as LF), missing or an orphan, ending with the
   `cigen generate` command (with the run's `--config` and `--output`, shell-quoted) that fixes them; `--format json`
   prints `{fresh, stale: [{path, kind, diff?}], fix, warnings}`. Tested by `tests/generate_check.rs`.
+  A workflow older than its config (#671): `generate` computes each job's definition digest right after loading the
+  config (`hashing/definition.rs`: the job's hashed JSON, its workflow's settings and default runner, and the
+  commands, services and provider blocks it uses, `inputs::config_entries`; not module expansions, which
+  `--modules-digest` covers, nor cigen's version, nor files; folded with the digests of the jobs its hash takes in,
+  `never_skips::needed_jobs`, so a job needing a stale one is stale too) and stores it on the job
+  (`Job.definition_digest`, proto field 39). Both providers pass it: GitHub's hash step `--definition-digest`, its planner `--github-job
+  name:id[=modules]@digest`; CircleCI's job and setup `cigen hash --definition-digest` and `cigen plan --job
+  name[:id][=modules]@digest`. `hash_job` computes it again from the checked-out config, and on a difference warns
+  (once: an annotation, `::warning title=cigen: stale workflow::`, on GitHub Actions; the used-once warning on stderr
+  elsewhere, so in CircleCI's setup output) and mixes a value used once into the job's hash
+  (`JobHasher::with_stale_definition`): the job runs, and its pass matches no later run. A job whose definition didn't change skips. An edit to the generated file alone
+  isn't seen (`generate --check`, CircleCI's `setup_options.self_check`). Tested by `tests/stale_workflow.rs` (both
+  skip modes, a `.cigen/` command, a data file a `.star` reads and a job needing a stale one) and
+  `tests/stale_workflow_circleci.rs`.
   `cigen explain <job> [--config <path>] [--base-dir <dir>] [--format text|json] [--matrix <json>]` shows what the job's
   hash covers: its `inputs` with `@groups` expanded and the files each pattern matched, the derived inputs (config parts
   by label, files with their reason: toolchain pin, lockfile, named in a step or compiled in by a source, and patterns
@@ -433,6 +447,22 @@ in_job`, or any job the planner leaves out) runs the steps itself, after its own
   `src/orchestrator/after_checks.rs`). `generate` and `validate` warn about an `after_all` job that added nothing
   (`after_all_waits_for_nothing`) and `gates: false` in a workflow with no `after_all` job (`gates_false_unseen`).
   `gates: false` leaves out only the job that sets it, not the jobs that need it. Tests: `tests/after_all.rs`.
+- **Images built in the workflow** (`image_output`, `image: { built_by }`, `src/config/built_images/`, unreleased,
+  CircleCI only): a build job names the image it pushes, `{ name, tag }`, its tag made of `{hash}` (the job's hash),
+  `{arch}` (`amd64`, or `arm64` for an Arm `resource_class`) and `{NAME}`, a named command input's output. Loading
+  reads `image: { built_by: <job> }` (the same id or a sibling in the workflow, with `image_output`), puts the build
+  job in the job's `after`, writes the image with a placeholder tag and the template into the build job's environment
+  (`CIGEN_IMAGE_TEMPLATE`, `CIGEN_IMAGE_INPUTS`). A matrix build job, a bad tag or placeholder, an unknown job or the
+  GitHub provider are errors. The hasher doesn't look the consumer's image up in the registry; it hashes the build
+  job's hash through `after`. The setup job's last step before continuing, `cigen plan --circleci-fill-images`
+  (`src/commands/plan_circleci/images.rs`), fills each tag in from the hash files and `.command-outputs/`, writing
+  `CIGEN_IMAGE` for the build job, planned config or not, and fails the setup job when a tag can't be filled in. Under a
+  sparse planner checkout the tag's command inputs need `reads:` (see command inputs). Two build jobs that push one
+  reference without `{hash}` are an error, and a job on another architecture than its build job's gets a warning
+  (`built_image_other_arch`). `expand_instances` points `CIGEN_IMAGE_BUILT_BY` at the build job's generated name
+  (`images/base` runs as `base`, `tests/circleci_built_images_layout.rs`). `tests/circleci_built_images.rs` runs it in mockci (whose job reports now carry
+  the CircleCI image): a parent image's change reruns both builds and the consumer in the new image, an unrelated
+  change skips all three, and a failed tag command fails the setup job.
 - **Restored needs** (`src/orchestrator/after_checks/restores.rs`): `restored_needs` gives the needs
   (not `after`) with `artifacts:` that a job could restore in place of running them: neither it nor any job downstream
   of it takes anything else from them (a `needs` read, a download, a cache a need or a job upstream of it saves, a
@@ -560,7 +590,7 @@ in_job`, or any job the planner leaves out) runs the steps itself, after its own
   `inputs`, the hashes of the jobs it `needs` as generated (transitively, so a changed build reruns the tests that need
   it; a stage's `needs` included, from the job graph, `src/orchestrator/needs.rs`), the
   commands it uses (through other commands too), the services it names (one it can't find is an error), the top-level provider blocks, every project
-  file its steps name (`sh scripts/check.sh`, `require('./x.js')`, every file and link of a local `uses: ./action` or `uses: $/action` (both from the repository root) and what its action.yml names in turn, nested local actions included, `src/inputs/named.rs`; an action with a link out of the repository or a dangling one, a JavaScript or Docker action's file outside its directory, or a path built from the action path in any way but a literal one (another spelling, `..`, `dirname`/`realpath`/`readlink`, a `%`/`#` expansion, an input, a variable in the same word; `src/inputs/named/action.rs`) is unhashable, while paths computed at run time without the action path aren't followed (known problem 41); a `uses:` cigen can't place, such as a missing directory, a path out of the project or an unknown form, makes the job unhashable: `src/inputs/named.rs`), and the root
+  file its steps name (`sh scripts/check.sh`, `require('./x.js')`, every file and link of a local `uses: ./action` or `uses: $/action` (both from the repository root; `./src/x` under a checkout's `path: src` is the project's `x`, `src/inputs/checkout_path.rs`, `tests/local_action_checkout_path.rs`) and what its action.yml names in turn, nested local actions included, `src/inputs/named.rs`; an action with a link out of the repository or a dangling one, a JavaScript or Docker action's file outside its directory, or a path built from the action path in any way but a literal one (another spelling, `..`, `dirname`/`realpath`/`readlink`, a `%`/`#` expansion, an input, a variable in the same word; `src/inputs/named/action.rs`) is unhashable, while paths computed at run time without the action path aren't followed (known problem 41); a `uses:` cigen can't place, such as a missing directory, a path out of the project or an unknown form, makes the job unhashable: `src/inputs/named.rs`), and the root
   every file of a Docker build's context and its Dockerfile (`docker build`, `docker buildx build`, `docker image
 build`, `docker builder build` or `podman` anywhere in a script's command, from each directory the step may be in,
   and `docker/build-push-action`'s `context` and `file` from the workspace, none meaning the whole project;
@@ -605,7 +635,8 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
   cache and artifact restores, uploads, checkout options and the untrusted-checkout warning, download checks,
   toolchain narrowing and the after-checks scan; one input set twice in two cases makes the job unhashable where it
   matters, #668; mockci matches actions and inputs the same way),
-  toolchain pins, lockfiles and `package.json` `packageManager`, every tracked `package.json` (its
+  toolchain pins (also each one in a directory a step is placed in or a script's `cd` reaches, or between it and the
+  root, `inputs/dir_pins.rs`, `tests/working_directory_pins.rs`, #701), lockfiles and `package.json` `packageManager`, every tracked `package.json` (its
   scripts are what `npm run` runs; `src/inputs/packages.rs`), plus each module's resolved parameters, its steps for
   every provider the config names, and the files it contributes. Each rule includes too much rather than too little.
   Files Rust compiles in (#554, `inputs/compiled_in.rs`, `hashing/hasher/compiled_in.rs`): after the declared inputs,
@@ -665,7 +696,7 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
   `22.11.0`) aren't fetched. On CircleCI Node comes from the image, whose exact tag is hashed already, so Node isn't
   resolved there.
   Command inputs (#242, unreleased, on main; `src/schema/inputs/command.rs`, `src/hashing/command/`): an `inputs` or
-  input group entry `{ command, name?, timeout? }` (1 to 60 s, default 5) runs as
+  input group entry `{ command, name?, timeout?, reads? }` (1 to 60 s, default 5) runs as
   `bash --noprofile --norc -eo pipefail -c` from the project root, stdin closed, once per process per command text and
   timeout (`command::key`, also the hand-off's key), and the hash covers the text, `name`, timeout and the SHA-256 of
   stdout's exact bytes (`hasher/commands.rs`). A non-zero exit, empty output, a timeout (the process group is killed,
@@ -675,7 +706,11 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
   (GitHub's platforms or a CircleCI Windows executor); the entry refuses an empty command, `${{`, a CircleCI
   `<< pipeline.*|parameters.*|matrix.* >>`, a bad or `CIGEN_`/`GITHUB_`/`RUNNER_` name, `NODE_OPTIONS` or `CI` (GitHub's
   runner won't set them), a name for which `strict::variable_changes_commands` holds (`PATH`, `BASH_ENV`, `LD_PRELOAD`,
-  `CC` and the rest: the output could name an unhashed project file), and unknown keys. The plan hands each job what its closure's commands printed
+  `CC` and the rest: the output could name an unhashed project file), and unknown keys. `reads:` globs join the
+  list's file inputs as it's read (`InputList::push_command`); under `planner: { checkout: sparse }`,
+  `config/command_inputs.rs` refuses a command input without `reads` and a `reads` glob with no fixed folder below the
+  root, and `command_inputs::planner_reads` (`CigenSchema.planner_reads`) adds each `reads` glob's folder and each
+  script path's folder to both providers' sparse sets (`tests/circleci_built_images_sparse.rs`). The plan hands each job what its closure's commands printed
   (`command_outputs_<job>` on GitHub, `.command-outputs/<job>.json` to `CIGEN_COMMAND_OUTPUTS` in the CircleCI
   continuation), as digest, length, the output only for a named input, or the plan's failure; the job hashes that
   without running the command (`JobDefinition.command_inputs`, `Planning::hashes_commands`).
@@ -708,7 +743,12 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
   `**/*.md`), a leading `/` or `./` anchors it to the root, a glob with a `/` elsewhere starts at the root with `*`
   staying in one directory, `**/` is zero or more directories, and a glob that matches a directory matches everything
   under it. In git that's `git ls-files -z -- ':(glob)<glob>' ':(glob)<glob>/**'` (tracked files only); outside git
-  the same globs are applied to the files on disk with `globset`. Any other git error fails the command. A path is
+  the same globs are applied to the files on disk with `globset`. git's globs have no brace alternatives, so each
+  `{a,b}` group is expanded by `pathspec/braces.rs` (#687: before, `src/{a,b}/**` matched nothing and a job skipped
+  when those files changed): one git pathspec per alternative, and the disk walk and case check match the same
+  alternatives (globset drops an empty one), with `//` folded as git folds it. A group inside another, an unpaired
+  brace, more than 1024 alternatives, and a brace pattern that matches nothing but names a file with braces in its name
+  are refused, `validate` included (`tests/input_braces.rs`, `tests/glob_inputs.rs`). Any other git error fails the command. A path is
   matched, hashed and used as a cache key as git writes it, with `/` (`pathspec::slash`), so on Windows a file a
   directory walk lists (`docs\guide\b.md`) matches and hashes as it would from git (#45); a link's text is read the
   same way there. Provider plugins are looked up with the platform's executable suffix (`plugin::provider_binary`,
@@ -1457,8 +1497,11 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
     (`CigenSchema.commit_flags`), the setup job runs `cigen flags` (`src/commands/flags.rs`, `src/commit_flags.rs`),
     which reads the checked-out commit's subject (the first line of `git log -1 --format=%B`; no shell, no `<< >>`
     value) and looks for each flag's literal `subject`; on a fork's pull request (`CIRCLE_PR_REPONAME` or
-    `CIRCLE_PR_USERNAME` set) only `forks: true` flags count. It writes `off` (the jobs whose `run_if_flag` names no set
-    flag, by generated name), `none/off` (the same with no flag set) and `rerun` (a set flag with `effect: rerun`, which
+    `CIRCLE_PR_USERNAME` set) only `forks: true` flags count. A flag's `parameter` (`src/config/flag_parameters.rs`
+    checks it) is a boolean pipeline parameter cigen declares (`CigenSchema.flag_parameters`, `flag_gates.rs`); the
+    flags step passes `--parameter <flag>` for each one the pipeline was started with `true`, which sets the flag on
+    any pipeline, a fork's or a scheduled one included (unreleased, on main). It writes `off` (the jobs whose `run_if_flag` names no set
+    flag, by generated name), `none/off` (the same with only the parameters' flags set) and `rerun` (a set flag with `effect: rerun`, which
     reruns every job but the gated ones whose flags aren't set). With any gated job, generation also writes
     `.circleci/ungated.yml`, the continued config without the gated jobs (`plugins/provider-circleci/src/flag_gates.rs`).
     `cigen flags` also writes `gated` (every gated job), and both lists end with a `# end` line
@@ -1473,7 +1516,7 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
     commit: once the files are stale, `ungated.yml` can't be trusted either. Without `ungated.yml` (deleted by hand)
     only part of it is caught: a job removed from `.cigen/` or taken off its flag, or a matrix value removed, still runs
     from the old `main.yml`, though a job `.cigen/` gates never does. The plan step (`flag_steps.rs`) plans
-    with no passes for `skip_cache`, a scheduled pipeline (with `none/`: flags ignored) and `rerun`, and looks passes
+    with no passes for `skip_cache`, a scheduled pipeline (with `none/`: subjects ignored) and `rerun`, and looks passes
     up otherwise. A gated job runs only when its flag was read and set: a failed `cigen flags` leaves an `unread`
     marker and empty lists, and the plan plans from `ungated.yml`; a failed plan copies `ungated.yml` (or, if it's
     missing, fails the setup job before continuing) and, when the flags it planned with switched gated jobs on (`off`
@@ -1482,7 +1525,12 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
     parameter `cigen_flags_unhonoured` on its continuation when either marker exists or a list is missing; a check step
     after the continuation fails the setup job, and the gate's first step fails `cigen_gate`, so the ungated jobs run
     but the pipeline isn't green. No flag can make a job skip: there is no such key. A job that needs a flag-gated job
-    must wait for a subset of its flags (`after` may name one freely). Two flags with one `subject` and
+    must wait for a subset of its flags (`after` may name one freely), checked instance by instance on the expanded
+    config (`src/config/flag_needs.rs`). A matrix's `settings:` entries (`src/schema/job/matrix/settings.rs`) give the
+    instances their `for` matches a `run_if_flag` and `circleci:` keys over the job's own, applied as each instance is
+    made (`src/orchestrator/matrix_settings.rs`), before `${{ matrix.* }}` substitution, so the name and hash don't
+    depend on whether the flag is set and a `circleci:` value can read the matrix (unreleased, on main). The
+    `circleci:` keys are in the instance's hash. An entry that matches only combinations `exclude` removes is an error. Two flags with one `subject` and
     `run_if_flag: []` are `invalid_flag` errors (every problem in a flag's settings is, at its path), and a subject
     containing another's is a `flag_subject_overlap` warning. `run_if_flag` is in the job's hash, so adding it reruns
     the job once. A config without flags gets the old plan step, unchanged. A job with `inputs` and
@@ -2109,6 +2157,8 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
   length or none (`apt-get install base << parameters.extra >>` with `extra: ffmpeg libpam-dev` can skip, and a script
   in such an argument is hashed); an argument holding a template of its own stays a value cigen can't see, as do one
   forwarding a calling command's parameter, a null and one holding a heredoc's `<<` (the job always runs; #347).
+  A step's `working-directory` (an action's `working_directory`) holding one is placed with each value, and the rest
+  of the step is read from each (`steps/value.rs`, `tests/working_directory_parameter.rs`, #695).
   The reader fills a command's text with `cigen::templates::fill`, the single pass the GitHub provider fills it
   with (`plugins/provider-github/src/params.rs`), under CircleCI's rules (its `\<<` escape) on CircleCI; a value
   put in is never read again (`src/templates.rs` unit tests). `tests/command_parameter_passes.rs`: a value that
@@ -2178,6 +2228,12 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
   `127.0.0.1` and the published ports on the runner, and for the services' names and own ports in a container job, and
   reruns in mockci when a version, an image (a digest), a name, the environment or the list of services changes.
   `tests/mockci_services.rs`: mockci's `job` context for service containers.
+  `tests/docker_restart_warning.rs`: `validate` warns (`docker_restart_stops_services`, `config/docker_restart.rs`,
+  #704) when a job with services, its own, a module's or its `github:` block's, uses a step that restarts Docker and
+  stops them, in its steps or a command's (named in the warning): `lockyer-labs/github-actions-hacks` unless its
+  `docker` input is other than `true` in any case (an expression cigen can't evaluate counts as on), or its `/docker`
+  sub-action. cigen can't
+  see inside other actions, so only these two are known.
 - `tests/command_inputs.rs`, `tests/command_inputs_planned.rs`, `tests/command_inputs_circleci.rs`: in mockci, a new
   command output reruns the job and the same one skips; the steps get the output less one newline; a non-zero exit, no
   output, a timeout and over 1 MiB each run the job every time with an empty variable; under the GitHub planner and
@@ -2344,7 +2400,13 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
    review found every judge of where a doc is mentioned unsound, so cigen's own changelog check moved to a job of its
    own that always runs; follow-up: mark that step with `trust_inputs` once #626 lands); a file inside a submodule, as
    written or through a tracked
-   link, counts as a write (`tests/env_file_chains.rs`); an interpreter's own move (`os.chdir`, `process.chdir`) isn't
+   link, counts as a write (`tests/env_file_chains.rs`); a file reached through a task runner's files (a `Makefile`, a
+   `Rakefile`, `lib/tasks/*.rake`, a `justfile`, a `Taskfile.yml`, a `package.json`, and what they name) counts only by
+   its text, never for a computed path or move, and what it names literally beside one is still read (`links` and
+   `moves` list it with a flag)
+   (Discourse's `lib/tasks/autospec.rake` ran a dev script that `cd`s to a computed directory, and every `bin/rake`
+   step was refused; `env_files/scan.rs` caches that reading apart from the strict one,
+   `tests/env_file_task_runner.rs`); an interpreter's own move (`os.chdir`, `process.chdir`) isn't
    seen; compressed files and UTF-32 aren't searched, names match case-sensitively (#570); it misses a built name, a
    glob, an interpreter's import by
    name, the runners the docs list and their own reach: `$(MAKE) -C`, make's glob `include`, a Rakefile's `Dir[]`,
@@ -2584,7 +2646,8 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
    upload-artifact in any case, its sub-actions, upload-pages-artifact, the upload steps of a local composite action
    (read from the project by the hash's walk, `steps/artifacts/local.rs`, a path under the job's checkout `path` read
    from the project's root; the config-only walk that decides placement leaves local actions to it), any other local
-   action or an unknown sub-action, whatever its inputs, or a name using a key some combination lacks,
+   action or an unknown sub-action, whatever its inputs, or a name using a key some combination lacks (a name with no
+   matrix value is that one name in every instance, a cigen `matrix:` job's included, `tests/artifact_names_cigen_matrix.rs`),
    `steps/artifacts.rs`, `steps/artifacts/outside.rs`, `tests/artifact_outside.rs`, `tests/artifact_names.rs`,
    `tests/artifact_immutable.rs` (a remote action that uploads by itself, or github-script calling `@actions/artifact`,
    isn't seen); an upload that can't replace an artifact (`steps/artifacts/immutable.rs`: upload-artifact v4 or later by
@@ -2704,7 +2767,11 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
    whole definition and reason are part of the job's definition, the files it names are looked up from where it starts,
    it's taken not to change directory, a word starting `$PWD/`, `${PWD}/`, `$(pwd)/` or `` `pwd`/ `` is read from there,
    each word that is a glob of project paths (`tools/*.sh`) is added to the job's patterns like a `compgen -G` glob, and
-   each that names a tracked directory adds `<dir>/**` (`**` for `.` at the root). A refusal that appears only when the
+   each that names a tracked directory adds `<dir>/**` (`**` for `.` at the root). `.` is read only from where the
+   step starts, never from the root a step's own `working-directory` replaced (#692;
+   `tests/trust_inputs_working_directory.rs`), unless the step's text may move its shell (`trusted::may_move`: a word
+   `cd`, `pushd`, `popd`, `eval` or `source`, or a `.` command): `lenient_moves` never follows an unread step's moves,
+   so `.` is then every directory it may be in, as for its other words. A refusal that appears only when the
    job hashes (a symbolic link, a local action cigen can't place, both read from the project's files: `inputs::refusals`
    with a root) makes the hash a value used once under `strict_inputs`. A refusal no step or key can hold (in a parallel
    group, a command parameter's default) has `Fix::Nothing`: only `strict_inputs: false` or a rewrite. Steps are read in
@@ -3166,7 +3233,14 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
     `script -c`, `su -c`) aren't read: a project file they hand over doesn't change the hash. A compose file's
     long-form bind with no `type` is left out, as compose's schema refuses it. Variables cigen can't see (a CircleCI
     context's or project's, a self-hosted runner's own) are taken as unset, `COMPOSE_FILE` among them (#650).
-65. **Two configs in one repository share the skip actions, and the last one generated wins.** Every config whose
+
+<!-- 65 was the Starlark memory problem, fixed in #678. Numbers are not reused. -->
+
+66. **cigen doesn't check that a built image is still in the registry.** A job that runs in an image built in the
+    workflow (`image: { built_by }`) pulls the tag the build job pushed when its pass was recorded. If the registry
+    deletes that image (a retention policy) while the pass stays, the build skips and the job fails to pull. A pipeline
+    with `skip_cache` set reruns the build.
+67. **Two configs in one repository share the skip actions, and the last one generated wins.** Every config whose
     output is the repository's root writes `.github/cigen/skip-start/action.yml` and `skip-end/action.yml`. When two
     of them are generated by different cigen releases whose action text differs, the second `cigen generate`
     overwrites the first's actions, and every skip job of the first config's workflows fails its digest check (it

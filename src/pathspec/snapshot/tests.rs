@@ -57,6 +57,7 @@ fn hash(root: &Path, files: &mut FileHasher, entry: &str) -> String {
         root,
         files,
         None,
+        None,
         Some(entry),
         &PipelineValues::default(),
     )

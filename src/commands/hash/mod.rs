@@ -46,6 +46,7 @@ pub fn hash_command(args: HashArgs) -> Result<()> {
                             args.cache_path.as_deref(),
                             job_id,
                             args.modules_digest.as_deref(),
+                            args.definition_digest.as_deref(),
                             args.matrix.as_deref(),
                             &pipeline,
                         )
@@ -143,6 +144,7 @@ pub fn job_hash(
     cache: Option<&Path>,
     job_id: &str,
     modules_digest: Option<&str>,
+    definition_digest: Option<&str>,
     matrix_entry: Option<&str>,
     pipeline: &PipelineValues,
 ) -> Result<JobHash> {
@@ -164,6 +166,7 @@ pub fn job_hash(
         &root,
         &mut file_hasher,
         modules_digest,
+        definition_digest,
         matrix_entry,
         pipeline,
     )?;

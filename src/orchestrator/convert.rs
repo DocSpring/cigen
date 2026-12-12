@@ -78,6 +78,12 @@ pub fn config_to_proto(
         base_dir: String::new(),
         act_node: config.act.as_ref().is_some_and(|act| act.node),
         commit_flags: !config.flags.is_empty(),
+        planner_reads: crate::config::command_inputs::planner_reads(config),
+        flag_parameters: config
+            .flags
+            .iter()
+            .filter_map(|(name, flag)| Some((name.clone(), flag.parameter.clone()?)))
+            .collect(),
         cigen_install_job: match &config.cigen_install {
             schema::CigenInstall::Release => String::new(),
             schema::CigenInstall::Job(job) => job.clone(),
@@ -182,6 +188,7 @@ fn job_to_proto(
         services: job.services.clone(),
         stage: job.stage.clone().unwrap_or_default(),
         modules_digest: job.modules_digest.clone().unwrap_or_default(),
+        definition_digest: job.definition_digest.clone().unwrap_or_default(),
         skip_flow: skip_flow(config, skip_flows, id, provider),
         refused: match skip_flows.of(id, provider) {
             Err(crate::skip_flow::AlwaysRuns::UnplacedDirectory) => {
