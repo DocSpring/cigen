@@ -45,4 +45,9 @@ fn circleci_never_hands_the_build_an_old_sibling() {
     );
     assert!(log.contains("util from the local repository"), "{report}");
     assert!(!log.contains("restored: "), "{report}");
+    // dep's record of the repository it came from stays, so only that repository may serve it.
+    assert!(
+        log.contains("dep's origin record from the local repository"),
+        "_remote.repositories must survive the clean-up\n{report}"
+    );
 }

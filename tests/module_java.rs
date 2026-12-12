@@ -37,6 +37,11 @@ fn a_restored_repository_never_hands_the_build_an_old_sibling() {
     assert!(log.contains("util from the local repository"), "{run}");
     // A third-party SNAPSHOT and Maven's markers never come back from the cache.
     assert!(!log.contains("restored: "), "{run}");
+    // dep's record of the repository it came from stays, so only that repository may serve it.
+    assert!(
+        log.contains("dep's origin record from the local repository"),
+        "_remote.repositories must survive the clean-up\n{run}"
+    );
 }
 
 #[test]

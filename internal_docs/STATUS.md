@@ -1251,8 +1251,9 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
     the root pom's and every module's, through `<modules>`, `<subprojects>` and profiles', a pom without a `<groupId>`
     taking its `<parent>`'s), never a whole group, plus each of `exclude_groups`, is removed after the restore and
     before the save, so a restored SNAPSHOT of a sibling module never stands in for the commit's and a dependency that
-    shares the project's groupId stays cached. The same step removes every `*-SNAPSHOT` folder, `*.lastUpdated`,
-    `_remote.repositories` and `resolver-status.properties`, since Maven rechecks a SNAPSHOT or a range only daily. A
+    shares the project's groupId stays cached. The same step removes every `*-SNAPSHOT` folder, `*.lastUpdated` and
+    `resolver-status.properties`, since Maven rechecks a SNAPSHOT or a range only daily. `_remote.repositories` stays,
+    so a cached artifact is served only by the repository it came from. A
     groupId or artifactId from a property the pom or a parent pom in the project (by `<relativePath>`) defines
     literally is read in (`properties.rs`); one defined nowhere in the project, a module path from a property, a
     missing module pom, or XML the small reader (`read.rs`) can't follow is an error, never a guess. Keycloak (185

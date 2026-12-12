@@ -22,7 +22,7 @@ jobs:
       with:
         job: lib
         digest: d93ba04fa4379edfb6a212e1b1cba046a70131c844da53a8eb59620137c0210b
-        hash-args: --job lib --base-dir . --modules-digest 48b7520bc7ad68ce --definition-digest 3e085de9117b96c4 --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json"
+        hash-args: --job lib --base-dir . --modules-digest bc127e22ea195c8a --definition-digest 3e085de9117b96c4 --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json"
         cigen-version: 0.4.0
     - name: Set up Java
       uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
@@ -50,7 +50,7 @@ jobs:
           com/example/lib \
           com/example/parent
         find . -type d -name '*-SNAPSHOT' -prune -exec rm -rf {} +
-        find . -type f \( -name '*.lastUpdated' -o -name _remote.repositories -o -name resolver-status.properties \) -exec rm -f {} +
+        find . -type f \( -name '*.lastUpdated' -o -name resolver-status.properties \) -exec rm -f {} +
       if: steps.cigen.outputs.run != 'false'
     - name: Restore the Maven wrapper
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -70,7 +70,7 @@ jobs:
           com/example/lib \
           com/example/parent
         find . -type d -name '*-SNAPSHOT' -prune -exec rm -rf {} +
-        find . -type f \( -name '*.lastUpdated' -o -name _remote.repositories -o -name resolver-status.properties \) -exec rm -f {} +
+        find . -type f \( -name '*.lastUpdated' -o -name resolver-status.properties \) -exec rm -f {} +
       if: (github.ref == 'refs/heads/release' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && steps.maven_cache.outputs.cache-hit != 'true') && (steps.cigen.outputs.run != 'false')
     - name: Save Maven's repository
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -105,7 +105,7 @@ jobs:
       with:
         job: test
         digest: d93ba04fa4379edfb6a212e1b1cba046a70131c844da53a8eb59620137c0210b
-        hash-args: --job test --base-dir . --modules-digest 2754542befe0da73 --definition-digest 1794c522d5fa61e5 --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json"
+        hash-args: --job test --base-dir . --modules-digest d8027a8350149b43 --definition-digest 1794c522d5fa61e5 --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json"
         cigen-version: 0.4.0
     - name: Set up Java
       uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
@@ -132,7 +132,7 @@ jobs:
           com/example/lib \
           com/example/parent
         find . -type d -name '*-SNAPSHOT' -prune -exec rm -rf {} +
-        find . -type f \( -name '*.lastUpdated' -o -name _remote.repositories -o -name resolver-status.properties \) -exec rm -f {} +
+        find . -type f \( -name '*.lastUpdated' -o -name resolver-status.properties \) -exec rm -f {} +
       if: steps.cigen.outputs.run != 'false'
     - name: Restore the Maven wrapper
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -151,7 +151,7 @@ jobs:
           com/example/lib \
           com/example/parent
         find . -type d -name '*-SNAPSHOT' -prune -exec rm -rf {} +
-        find . -type f \( -name '*.lastUpdated' -o -name _remote.repositories -o -name resolver-status.properties \) -exec rm -f {} +
+        find . -type f \( -name '*.lastUpdated' -o -name resolver-status.properties \) -exec rm -f {} +
       if: ((github.event_name == 'schedule' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch)) && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && steps.maven_cache.outputs.cache-hit != 'true') && (steps.cigen.outputs.run != 'false')
     - name: Save Maven's repository
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

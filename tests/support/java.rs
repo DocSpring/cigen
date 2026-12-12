@@ -70,10 +70,16 @@ else
   echo util > "$util"
   echo "downloaded util"
 fi
+# Where dep came from. Without it Maven takes dep as installed locally, which any repository may
+# serve, so the clean-up must leave it beside the restored jar.
+origin="$repo/org/thirdparty/dep/1.0/_remote.repositories"
+if [ -f "$origin" ]; then
+  echo "dep's origin record from the local repository"
+fi
+echo origin > "$origin"
 # A third-party SNAPSHOT, and the markers Maven writes beside downloads.
 snapshot="$repo/org/thirdparty/nightly/2.0-SNAPSHOT/nightly-2.0-SNAPSHOT.jar"
-for marker in "$snapshot" "$repo/org/thirdparty/dep/1.0/_remote.repositories" \
-  "$repo/org/thirdparty/absent/1.0/absent-1.0.jar.lastUpdated"; do
+for marker in "$snapshot" "$repo/org/thirdparty/absent/1.0/absent-1.0.jar.lastUpdated"; do
   if [ -f "$marker" ]; then
     echo "restored: ${marker#"$repo"/}"
   fi

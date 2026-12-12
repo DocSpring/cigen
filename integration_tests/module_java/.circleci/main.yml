@@ -262,7 +262,7 @@ jobs:
         command: |
           set -eu
           mkdir -p "${MOCKCI_TMP:-/tmp}/cigen/hashes"
-          hash=$(cigen hash --job lib --modules-digest 48b7520bc7ad68ce --definition-digest 3e085de9117b96c4 --toolchains "${MOCKCI_TMP:-/tmp}/cigen/toolchains/lib.json")
+          hash=$(cigen hash --job lib --modules-digest bc127e22ea195c8a --definition-digest 3e085de9117b96c4 --toolchains "${MOCKCI_TMP:-/tmp}/cigen/toolchains/lib.json")
           printf '%s' "$hash" > "${MOCKCI_TMP:-/tmp}/cigen/hashes/lib"
           echo "Hash: $hash"
     - run:
@@ -286,7 +286,7 @@ jobs:
             com/example/lib \
             com/example/parent
           find . -type d -name '*-SNAPSHOT' -prune -exec rm -rf {} +
-          find . -type f \( -name '*.lastUpdated' -o -name _remote.repositories -o -name resolver-status.properties \) -exec rm -f {} +
+          find . -type f \( -name '*.lastUpdated' -o -name resolver-status.properties \) -exec rm -f {} +
     - restore_cache:
         name: Restore the Maven wrapper
         keys:
@@ -304,7 +304,7 @@ jobs:
             com/example/lib \
             com/example/parent
           find . -type d -name '*-SNAPSHOT' -prune -exec rm -rf {} +
-          find . -type f \( -name '*.lastUpdated' -o -name _remote.repositories -o -name resolver-status.properties \) -exec rm -f {} +
+          find . -type f \( -name '*.lastUpdated' -o -name resolver-status.properties \) -exec rm -f {} +
     - save_cache:
         name: Save Maven's repository
         key: java-maven-v1-{{ arch }}-{{ .Branch }}~{{ checksum "/tmp/cigen/java/maven-key" }}
@@ -413,7 +413,7 @@ jobs:
         command: |
           set -eu
           mkdir -p "${MOCKCI_TMP:-/tmp}/cigen/hashes"
-          hash=$(cigen hash --job test --modules-digest 2754542befe0da73 --definition-digest 1794c522d5fa61e5 --toolchains "${MOCKCI_TMP:-/tmp}/cigen/toolchains/test.json")
+          hash=$(cigen hash --job test --modules-digest d8027a8350149b43 --definition-digest 1794c522d5fa61e5 --toolchains "${MOCKCI_TMP:-/tmp}/cigen/toolchains/test.json")
           printf '%s' "$hash" > "${MOCKCI_TMP:-/tmp}/cigen/hashes/test"
           echo "Hash: $hash"
     - run:
@@ -436,7 +436,7 @@ jobs:
             com/example/lib \
             com/example/parent
           find . -type d -name '*-SNAPSHOT' -prune -exec rm -rf {} +
-          find . -type f \( -name '*.lastUpdated' -o -name _remote.repositories -o -name resolver-status.properties \) -exec rm -f {} +
+          find . -type f \( -name '*.lastUpdated' -o -name resolver-status.properties \) -exec rm -f {} +
     - restore_cache:
         name: Restore the Maven wrapper
         keys:
@@ -453,7 +453,7 @@ jobs:
             com/example/lib \
             com/example/parent
           find . -type d -name '*-SNAPSHOT' -prune -exec rm -rf {} +
-          find . -type f \( -name '*.lastUpdated' -o -name _remote.repositories -o -name resolver-status.properties \) -exec rm -f {} +
+          find . -type f \( -name '*.lastUpdated' -o -name resolver-status.properties \) -exec rm -f {} +
     - save_cache:
         name: Save Maven's repository
         key: java-maven-v1-{{ arch }}-{{ .Branch }}~{{ checksum "/tmp/cigen/java/maven-key" }}

@@ -62,10 +62,11 @@ On GitHub Actions:
    OS and architecture.
 3. A step that removes each of the project's artifacts from the restored repository (`org.example:core` is
    `~/.m2/repository/org/example/core`), so a sibling module's SNAPSHOT from an earlier commit can't stand in for the
-   one this commit builds. It also removes every `*-SNAPSHOT` folder, `*.lastUpdated` file, `_remote.repositories` and
+   one this commit builds. It also removes every `*-SNAPSHOT` folder, `*.lastUpdated` file and
    `resolver-status.properties`. Maven checks a SNAPSHOT or a version range for updates once a day by the time in
    `resolver-status.properties`, so a third-party SNAPSHOT restored from a cache saved an hour earlier would stand in
-   for the newer one a fresh runner downloads.
+   for the newer one a fresh runner downloads. Each artifact's `_remote.repositories` stays: it names the repository
+   the artifact came from, and without it Maven would take a cached artifact as built on the runner.
 4. With `.mvn/wrapper/maven-wrapper.properties` in `path`, `actions/cache/restore` of `~/.m2/wrapper/dists`, keyed by
    that file alone.
 5. After the job's own steps, since Maven downloads while they run: the same removal, then `actions/cache/save` of the

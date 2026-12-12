@@ -79,10 +79,11 @@ const IN_REPOSITORY: &str = "cd \"$HOME/.m2/repository\" 2>/dev/null || exit 0\n
 /// Removes what would let a restored repository answer for a remote one. Maven checks a SNAPSHOT
 /// or a version range again only once a day (`updatePolicy`), going by the time in
 /// `resolver-status.properties`, so a SNAPSHOT restored from a cache saved an hour ago would stand
-/// in for a newer one a fresh runner gets. `*.lastUpdated` marks a download that failed, and
-/// `_remote.repositories` records where an artifact came from; without it Maven takes the
-/// artifact as installed locally, which any repository may serve.
-const REMOVE_SNAPSHOTS: &str = "find . -type d -name '*-SNAPSHOT' -prune -exec rm -rf {} +\nfind . -type f \\( -name '*.lastUpdated' -o -name _remote.repositories -o -name resolver-status.properties \\) -exec rm -f {} +\n";
+/// in for a newer one a fresh runner gets. `*.lastUpdated` marks a download that failed.
+/// `_remote.repositories` stays: it records which repository an artifact came from, and without it
+/// Maven takes the artifact as installed locally, which any repository may serve. A cache could
+/// then hand a build an artifact the configured repositories no longer have.
+const REMOVE_SNAPSHOTS: &str = "find . -type d -name '*-SNAPSHOT' -prune -exec rm -rf {} +\nfind . -type f \\( -name '*.lastUpdated' -o -name resolver-status.properties \\) -exec rm -f {} +\n";
 
 /// The wrapper's settings, whose distribution `~/.m2/wrapper/dists` holds.
 const WRAPPER: &str = ".mvn/wrapper/maven-wrapper.properties";
