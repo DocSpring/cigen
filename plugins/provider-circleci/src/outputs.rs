@@ -39,7 +39,7 @@ const CACHE_DIR: &str = "/tmp/cigen/outputs";
 const WORKSPACE_DIR: &str = "/tmp/cigen/workspace";
 
 /// Whether `job` runs where the scripts can: in a Docker image on CircleCI's cloud.
-fn runs_in_cloud_docker(job: &JobDefinition) -> bool {
+pub(crate) fn runs_in_cloud_docker(job: &JobDefinition) -> bool {
     let self_hosted = job
         .extra
         .get("resource_class")
@@ -90,7 +90,28 @@ fn script_step(name: &str, command: String, env: &[(&str, String)]) -> Value {
     single("run", Value::Mapping(run))
 }
 
-/// A producer's steps after its own: the check and the tar, and the tar's persist.
+/// A POSIX step that fails, naming the fix, when the image lacks bash or GNU tar. The scripts
+/// need both, and without them a step fails with a bare "/bin/bash: not found" or a tar usage
+/// error.
+fn tools_step() -> Value {
+    crate::yaml::run_step(
+        "Check for bash and GNU tar",
+        r#"tools=missing
+if command -v bash >/dev/null 2>&1; then
+  case "$(tar --version 2>/dev/null)" in
+    *"GNU tar"*) tools=found ;;
+  esac
+fi
+if [ "$tools" != found ]; then
+  echo "cigen hands a job's artifacts: on with bash and GNU tar, and this image lacks one of them. Run the job in an image that has both, such as a cimg image, or remove artifacts: from the job that makes them." >&2
+  exit 1
+fi"#,
+        None,
+    )
+}
+
+/// A producer's steps after its own, before the gate's marker: the tools' check, the outputs'
+/// check and tar, and the tar's persist.
 pub(crate) fn pack_steps(job: &JobDefinition) -> Vec<Value> {
     let env = [
         ("CIGEN_JOB", job.id.clone()),
@@ -103,6 +124,7 @@ pub(crate) fn pack_steps(job: &JobDefinition) -> Vec<Value> {
         Value::Sequence(vec![format!("{}.tar", job.id).into()]),
     );
     vec![
+        tools_step(),
         script_step("Pack the job's outputs", CIRCLECI.pack(), &env),
         single("persist_to_workspace", Value::Mapping(persist)),
     ]
@@ -135,6 +157,9 @@ pub(crate) fn entry_prefix(job: &str, branch: &str) -> String {
 pub(crate) fn receive_steps(job: &JobDefinition, context: &CircleciContext) -> Result<Vec<Value>> {
     let producers = received(job, context)?;
     let mut steps = Vec::new();
+    if !producers.is_empty() {
+        steps.push(tools_step());
+    }
     for producer in &producers {
         let env = [("CIGEN_PRODUCER", producer.id.clone())];
         steps.push(script_step(

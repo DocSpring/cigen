@@ -224,3 +224,20 @@ fn an_upload_named_like_cigens_outputs_is_refused() {
     );
     assert!(refusals(&upload("cigen-passed")).is_empty());
 }
+
+/// Two producers of `dist` for one job: the second unpack would replace the first's files.
+#[test]
+fn overlapping_outputs_of_one_jobs_producers_are_refused() {
+    let config = "provider: github\nworkflows:\n  ci:\n    skip: planner\n    jobs:\n      \
+         web:\n        inputs: ['web/**']\n        artifacts: [{path: dist}]\n        steps:\n          - run: make web\n      \
+         api:\n        inputs: ['api/**']\n        artifacts: [{path: dist/api}]\n        steps:\n          - run: make api\n      \
+         test:\n        needs: [web, api]\n        inputs: ['tests/**']\n        steps:\n          - run: make test\n";
+    let errors = refusals(config);
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    let error = &errors[0];
+    assert_eq!(path(error), ["workflows", "ci", "jobs", "test", "needs"]);
+    says(error, "message", "`dist` and `dist/api` overlap");
+    says(error, "suggestion", "separate directories");
+    let apart = config.replace("path: dist}", "path: dist/web}");
+    assert!(refusals(&apart).is_empty());
+}

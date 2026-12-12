@@ -133,3 +133,76 @@ fn a_fork_build_hands_its_outputs_on_and_saves_none() {
     );
     assert!(sim.cached_copy(OUTPUTS, 0).is_err(), "{report}");
 }
+
+/// A producer no job needs: when its outputs fail their check, its gate marker must never be
+/// saved, or `cigen_gate` would pass with the job red.
+#[test]
+fn a_leaf_producer_whose_outputs_fail_fails_the_gate() {
+    let repo = FixtureRepo::new();
+    repo.write(".cigen/config.yml", "provider: circleci\n")
+        .write(
+            ".cigen/workflows/ci/jobs/build.yml",
+            "image: cimg/base:current\ninputs: \"src/**/*\"\nartifacts: [{path: dist}]\nsteps:\n  - run: echo built nothing\n",
+        )
+        .write("src/version", "one\n")
+        .generate();
+    let mut sim = simulator(&repo);
+    let report = run(&mut sim, &repo.commit("initial"));
+    assert_eq!(report.job("build").result, Outcome::Failure, "{report}");
+    assert_ne!(
+        report.job("cigen_gate").result,
+        Outcome::Success,
+        "{report}"
+    );
+}
+
+/// The check before the scripts: an image without GNU tar fails with the fix, not a tar usage
+/// error.
+#[test]
+fn an_image_without_gnu_tar_fails_with_the_fix() {
+    let repo = fixture(BUILDS);
+    let main = std::fs::read_to_string(repo.path().join(".circleci/main.yml")).unwrap();
+    let config: serde_yaml::Value = serde_yaml::from_str(&main).unwrap();
+    let check = config["jobs"]["build"]["steps"]
+        .as_sequence()
+        .unwrap()
+        .iter()
+        .find_map(|step| {
+            let run = &step["run"];
+            (run["name"].as_str() == Some("Check for bash and GNU tar"))
+                .then(|| run["command"].as_str().unwrap().to_string())
+        })
+        .expect("build checks for bash and GNU tar");
+    let bin = tempfile::tempdir().unwrap();
+    let bash = which("bash");
+    std::os::unix::fs::symlink(bash, bin.path().join("bash")).unwrap();
+    let run_with = |tar: &str| {
+        std::fs::write(bin.path().join("tar"), format!("#!/bin/sh\necho '{tar}'\n")).unwrap();
+        std::fs::set_permissions(
+            bin.path().join("tar"),
+            std::os::unix::fs::PermissionsExt::from_mode(0o755),
+        )
+        .unwrap();
+        std::process::Command::new("/bin/sh")
+            .args(["-c", &check])
+            .env("PATH", bin.path())
+            .output()
+            .unwrap()
+    };
+    let busybox = run_with("tar (busybox) 1.36.1");
+    assert!(!busybox.status.success());
+    assert!(
+        String::from_utf8_lossy(&busybox.stderr).contains("such as a cimg image"),
+        "{busybox:?}"
+    );
+    assert!(run_with("tar (GNU tar) 1.35").status.success());
+}
+
+fn which(tool: &str) -> std::path::PathBuf {
+    std::env::var_os("PATH")
+        .into_iter()
+        .flat_map(|path| std::env::split_paths(&path).collect::<Vec<_>>())
+        .map(|dir| dir.join(tool))
+        .find(|path| path.is_file())
+        .unwrap_or_else(|| panic!("no {tool} on PATH"))
+}

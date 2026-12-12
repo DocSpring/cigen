@@ -34,10 +34,11 @@ pub(crate) fn convert_job(
         steps.push(hash_step(job, context));
     }
     steps.extend(convert_steps_list(&job.steps)?);
-    steps.extend(marker_steps(job));
     if saves_outputs {
+        // Before the gate's marker: a job whose outputs fail their check never counts as passed.
         steps.extend(crate::outputs::pack_steps(job));
     }
+    steps.extend(marker_steps(job));
     if planned {
         let check = if job.modules_digest.is_empty() {
             ToolchainCheck::None

@@ -268,15 +268,18 @@ jobs:
     - run:
         command: mkdir -p dist && cp src/app.txt dist/
     - run:
-        name: Mark job passed for cigen_gate
-        command: |
-          set -eu
-          mkdir -p "${MOCKCI_TMP:-/tmp}/cigen/gate/build"
-          touch "${MOCKCI_TMP:-/tmp}/cigen/gate/build/${CIRCLE_NODE_INDEX:-0}"
-    - persist_to_workspace:
-        root: /tmp/cigen/gate
-        paths:
-        - build
+        name: Check for bash and GNU tar
+        command: |-
+          tools=missing
+          if command -v bash >/dev/null 2>&1; then
+            case "$(tar --version 2>/dev/null)" in
+              *"GNU tar"*) tools=found ;;
+            esac
+          fi
+          if [ "$tools" != found ]; then
+            echo "cigen hands a job's artifacts: on with bash and GNU tar, and this image lacks one of them. Run the job in an image that has both, such as a cimg image, or remove artifacts: from the job that makes them." >&2
+            exit 1
+          fi
     - run:
         name: Pack the job's outputs
         shell: /bin/bash
@@ -358,6 +361,16 @@ jobs:
         paths:
         - build.tar
     - run:
+        name: Mark job passed for cigen_gate
+        command: |
+          set -eu
+          mkdir -p "${MOCKCI_TMP:-/tmp}/cigen/gate/build"
+          touch "${MOCKCI_TMP:-/tmp}/cigen/gate/build/${CIRCLE_NODE_INDEX:-0}"
+    - persist_to_workspace:
+        root: /tmp/cigen/gate
+        paths:
+        - build
+    - run:
         name: Mark pass
         command: |
           set -eu
@@ -383,6 +396,19 @@ jobs:
     - image: cimg/base:current
     steps:
     - checkout
+    - run:
+        name: Check for bash and GNU tar
+        command: |-
+          tools=missing
+          if command -v bash >/dev/null 2>&1; then
+            case "$(tar --version 2>/dev/null)" in
+              *"GNU tar"*) tools=found ;;
+            esac
+          fi
+          if [ "$tools" != found ]; then
+            echo "cigen hands a job's artifacts: on with bash and GNU tar, and this image lacks one of them. Run the job in an image that has both, such as a cimg image, or remove artifacts: from the job that makes them." >&2
+            exit 1
+          fi
     - run:
         name: Clear build's outputs
         shell: /bin/bash
