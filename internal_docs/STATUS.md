@@ -3103,7 +3103,10 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
     runs unless its `uses:` step has `trust_inputs`. A literal file named through the action path counts only as the
     command itself with a `sh` or `bash` shebang or none, or after `sh`, `bash`, `source` or `.`
     (`src/inputs/named/action/position.rs`); only composite and Docker actions hash, and a Docker `entrypoint` only as
-    `sh` or `bash`. These routes are still known to false-skip: a run step's `shell:` other than bash or sh (`python`,
+    `sh` or `bash`. Each step of a local composite action is read as a step of the job (`src/inputs/steps/action_steps.rs`,
+    #722), so the strict reader sees its `run:` with its own `shell` and `working-directory`, a nested local action is
+    read in turn (once, if it uses itself), and a refusal names the action's file and step. `${{ inputs.<name> }}` is
+    the caller's literal `with:` value or the input's literal `default`, else an expression cigen can't see. These routes are still known to false-skip: a run step's `shell:` other than bash or sh (`python`,
     `python {0}`), which reads the step and the files it names as another language; a backslash-continued line, a
     backtick, or a `(` or `{` inside a word before the action path, which hides what runs the file; a path to the
     action's files relative to the workspace (`python3 .github/actions/x/main.sh`), a bare name under a
@@ -3300,6 +3303,11 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
     overwrites the first's actions, and every skip job of the first config's workflows fails its digest check (it
     runs no steps and records no pass, so it never skips falsely) until that config is generated again with the same
     release. Generating every config with one cigen release avoids it (#628).
+69. **A remote composite action's steps aren't read.** A local composite action's `run:` steps go through the strict
+    reader like the job's own (#722), but an action from another repository is hashed by its commit alone. A step in
+    it that runs whatever a URL serves (`curl … | sh`), or fetches a package at the registry's newest version, can
+    change what the job runs while the hash stays the same. Until its steps are read too, give such an action's `uses:`
+    step a reason in `trust_inputs`, or vendor it as a local action.
 
 ## Next
 

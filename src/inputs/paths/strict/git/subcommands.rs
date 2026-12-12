@@ -170,6 +170,10 @@ fn repository(subcommand: &str, args: &[Word], at: usize) -> Result<(), Refusal>
         if names(text, "--template") || names(text, "--upload-pack") || names(text, "--exec") {
             return Err((Why::GitOptionRuns, at));
         }
+        // The newest commit of each submodule's branch, which no pin in the commit names.
+        if subcommand == "submodule" && names(text, "--remote") {
+            return Err((Why::SubmoduleRemote, at));
+        }
         if subcommand != "clone" {
             continue;
         }

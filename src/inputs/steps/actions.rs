@@ -32,7 +32,9 @@ impl Walk<'_> {
         }
         self.action_runs_written(root, &relative, map)?;
         self.notes_action_env_file(root, &relative);
-        self.local_action_hooks(root, &relative)
+        self.local_action_hooks(root, &relative)?;
+        // Its steps, read as the job's own (#722).
+        self.action_steps(root, &relative, map)
     }
 
     /// A local action's `run:` steps after an earlier step may have installed git hooks, if one

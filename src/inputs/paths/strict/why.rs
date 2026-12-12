@@ -18,8 +18,9 @@ pub(super) const RUNS: [Why; 4] = [
 
 /// The reasons that say a step leaves outside the project, or where cigen can't tell, what can
 /// differ between runs with the same hash (#564, #667): a download or an in-place edit.
-pub(super) const LEAVES_OUTSIDE: [Why; 5] = [
+pub(super) const LEAVES_OUTSIDE: [Why; 6] = [
     Why::DownloadOutside,
+    Why::SubmoduleRemote,
     Why::EditOutside,
     Why::UnseenTarget,
     Why::UnseenContent,
@@ -160,6 +161,7 @@ reasons! {
     UnseenContent => "a write of text cigen can't see to a file outside the project, which may differ on each run",
     UnseenTarget => "a file changed at a path built from a value cigen can't see, which may name another file on each run",
     DownloadOutside => "a download to a file outside the project, whose content may differ on each run",
+    SubmoduleRemote => "a submodule update to its branch's newest commit (`--remote`), which no pin in the commit holds",
     UnlistedDownload => "a download by a program cigen doesn't model, given a URL and a place to write it",
     EditOutside => "an in-place edit of a file outside the project, whose copy on the runner cigen doesn't hash",
     PipeBesideMove => "a pipe beside a move",

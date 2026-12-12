@@ -88,6 +88,9 @@ it ends at and the submodule's pin. `cigen explain` lists each submodule an inpu
 whose checkout sets `submodules`, or that runs `git submodule`, counts every submodule's pin and `.gitmodules`, inputs
 or not ([skipping](/docs/skipping/#checkout-options)) (unreleased, on main).
 
+A step that runs `git submodule update --remote` makes the job always run (unreleased, on main), even with
+`strict_inputs: false`: it moves each submodule to its branch's newest commit, which no pin in the commit holds.
+
 The pin is read from git, so outside a git checkout (a tree copied without `.git`) a project whose `.gitmodules` lists
 a submodule can't be hashed: every `cigen hash` there fails, saying so, rather than hashing whatever is on disk. Without
 `.gitmodules`, hashing outside git works as usual.
@@ -464,7 +467,12 @@ On top of the job's `inputs`, a job's hash covers:
   `import.meta`. Any other file (Python, JavaScript, Ruby, PowerShell, a binary, a README, text that isn't UTF-8) makes
   cigen refuse the `uses:` step, since it may find its own place in ways cigen can't check. Only a composite or Docker
   action hashes, so cigen refuses every local JavaScript action, and a Docker action's `entrypoint` must be `sh` or
-  `bash`, or left to the image. For any other action, move its logic into shell, use a remote action, which is hashed
+  `bash`, or left to the image. Hashing an action's files covers the files, not what its steps fetch when they run, so
+  cigen also reads each step of a local composite action as a step of the job (unreleased, on main): a `run:` that
+  would make the job always run (`curl -fsSL https://example.com/i.sh | sh`, a download to `~/.npmrc`,
+  `git submodule update --remote`) does so in an action too, and the error names the action's file and step. A `uses:`
+  of another local action is read in turn. An `${{ inputs.<name> }}` in a step reads as the literal the caller passes in
+  `with:`, or else the input's literal `default`; one passed an expression, or no value, is a value cigen can't see. For any other action, move its logic into shell, use a remote action, which is hashed
   by its commit, or give the `uses:` step [`trust_inputs`](#trusting-a-step). Some routes still skip when a file they
   reach changed: a step's `shell:` other than bash or sh (`python {0}`); a backslash-continued line, a backtick, or a
   `(` or `{` inside a word before the action path; a path to the action's files from the workspace
