@@ -14,6 +14,7 @@ mod copies;
 pub(super) mod downloads;
 mod fetches;
 mod links;
+pub(in crate::inputs) mod runners;
 mod unlisted;
 
 pub(in crate::inputs) use copies::Made;
@@ -115,6 +116,23 @@ impl Parser<'_> {
         if direct && writes.is_none() && unlisted::downloads(name, args) {
             self.carry_unlisted(args);
             return Err((Why::UnlistedDownload, at));
+        }
+        // A package runner fetches a package the hash may not hold (#715).
+        let texts: Vec<&str> = args.iter().map(|word| word.text.as_str()).collect();
+        if runners::installs(name, &texts) {
+            let moved = (self.moves.iter()).any(|step| {
+                use crate::inputs::paths::Move;
+                matches!(step, Move::Cd(_) | Move::Push(_) | Move::Pop | Move::Back)
+            });
+            self.packages.push(runners::Node::Install { moved });
+        }
+        match runners::fetches(name, &texts) {
+            Some(runners::Fetch::Current(_)) => return Err((Why::PackageDownload, at)),
+            Some(runners::Fetch::Local(bin)) => self.packages.push(runners::Node::Run {
+                bin,
+                workspace: runners::workspace(&texts),
+            }),
+            None => {}
         }
         let Some(why) = writes else {
             return Ok(false);

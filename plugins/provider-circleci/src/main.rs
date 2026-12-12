@@ -21,6 +21,8 @@ mod job;
 mod job_keys;
 mod main_config;
 mod options;
+mod outputs;
+mod outputs_warnings;
 mod passes;
 mod pipeline_values;
 mod recorder;
@@ -107,9 +109,9 @@ fn main() -> Result<()> {
 
                 let result = match generate_request.schema.as_ref() {
                     Some(schema) => match build_circleci_fragments(schema, &hello.core_version) {
-                        Ok(fragments) => GenerateResult {
+                        Ok((fragments, diagnostics)) => GenerateResult {
                             fragments,
-                            diagnostics: vec![],
+                            diagnostics,
                         },
                         Err(error) => GenerateResult {
                             fragments: vec![],

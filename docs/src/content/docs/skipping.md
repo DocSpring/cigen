@@ -1261,9 +1261,22 @@ wouldn't. A job in a container, or one whose `if:` decides for itself, gets no o
 `cigen generate` warns about it (`GITHUB_ARTIFACTS_HANDED_TO_NO_JOB`), as it does about a producer that can't save its
 outputs.
 `artifacts:` on a matrix job, with `retention`, or in a config with a [`pass_store`](#an-http-pass-store) is refused for
-now, and on CircleCI it generates nothing yet. The local `cigen plan` and `cigen replay` read the same restored edges as
-the generated planner (unreleased, on main): the producer looks up its key and can skip while a job that restores its
-outputs runs.
+now. Two jobs whose outputs overlap (`dist` and `dist/api`) are refused for a job that needs both (unreleased, on main):
+the second would replace the first's files. The local `cigen plan` and `cigen replay` read the same restored edges as the generated planner (unreleased,
+on main): the producer looks up its key and can skip while a job that restores its outputs runs.
+
+On CircleCI, `artifacts:` hands the outputs on but doesn't restore them yet (unreleased, on main). `build` runs
+whenever `test` runs, so `test` always gets this pipeline's outputs. After its own steps, `build` checks and packs its
+outputs with the same checks as on GitHub, and persists the tar to the workspace. It does this before it marks
+itself passed, so a missing output fails `cigen_gate` too. When it records its pass, it also
+saves the tar in a cache entry of its own (`cigen-outputs-v1-build-<hash>-branch:<branch>:<epoch>`) just before the
+pass, so a pass is never saved without its outputs. A fork build or a tag pipeline saves neither. `test` attaches the
+workspace after its checkout, then unpacks and checks the outputs before its own steps. Both jobs must run in a Docker
+image on CircleCI's cloud, with bash and GNU tar in it. A step checks for both and names the fix when one is missing. A
+job on a self-hosted runner, or on a machine, macOS or Windows executor, neither hands on nor receives outputs. Nor does
+a producer with `parallelism`, or a job that reaches the producer through an approval job. `cigen generate` warns about
+each (`CIRCLECI_ARTIFACTS_HANDED_TO_NO_JOB`). Restoring the cache entry when the plan skips `build` comes
+next.
 
 ## Jobs that need a job without inputs
 

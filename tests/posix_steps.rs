@@ -109,6 +109,8 @@ fn circleci_commands(value: &Value, out: &mut Vec<String>) {
             if let Some(run) = map.get("run") {
                 match run {
                     Value::String(command) => out.push(command.clone()),
+                    // A step that names bash runs bash, whatever the job's shell.
+                    Value::Mapping(_) if run["shell"].as_str() == Some("/bin/bash") => {}
                     Value::Mapping(_) => {
                         if let Some(command) = run["command"].as_str() {
                             out.push(command.to_string());

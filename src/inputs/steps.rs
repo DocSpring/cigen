@@ -33,6 +33,7 @@ const BASH_WITHOUT_ERREXIT: Shell = Shell {
     subshell_pipes: false,
 };
 
+mod action_steps;
 mod actions;
 mod artifacts;
 mod conditional;
@@ -49,6 +50,7 @@ mod origins;
 mod parameters;
 mod probe;
 mod restored;
+mod runners;
 mod shells;
 mod text;
 mod through_links;
@@ -111,6 +113,8 @@ pub(super) struct Walk<'a> {
     compose: docker::ComposeEnv,
     /// Where the job's checkout puts the project (`super::checkout_path`, #693).
     checkout: Option<String>,
+    /// The directories an earlier step or a module installed node packages in (`runners`).
+    installed: BTreeSet<String>,
 }
 
 /// Where a step's script may be: `start`, where it starts, `dirs`, every directory it might
@@ -148,6 +152,7 @@ impl<'a> Walk<'a> {
             resolved_env: Vec::new(),
             compose: Default::default(),
             checkout: None,
+            installed: BTreeSet::new(),
         }
     }
 

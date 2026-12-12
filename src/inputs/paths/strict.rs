@@ -66,11 +66,20 @@ pub(in crate::inputs) use restored::restored_prefix;
 pub(in crate::inputs) use wording::climbs_out;
 use wording::numbered;
 pub(in crate::inputs) use writers::Made;
+pub(in crate::inputs) use writers::runners::{
+    Node, installs as installs_packages, name as package_name,
+};
 
 /// The variable that turns GitHub's old workflow commands (`::set-env`, `::add-path`) back on, so
 /// any step's output can change later steps' `PATH` and environment (#532).
 pub(in crate::inputs) const UNSECURE_COMMANDS: &str = "ACTIONS_ALLOW_UNSECURE_COMMANDS";
 pub(in crate::inputs) use wrappers::exported_safe as wrapper_safe;
+
+/// What the warning says of a package runner fetching a package the hash may not hold (#715):
+/// the step walk refuses an `npx` of a package the project doesn't declare with it.
+pub(in crate::inputs) fn package_download() -> &'static str {
+    why::Why::PackageDownload.text()
+}
 
 /// Whether setting the variable `name` may change what a later command runs or where it looks:
 /// `PATH`, a variable `cd` reads (`CDPATH`), one that runs a script at startup (`BASH_ENV`,
@@ -187,6 +196,9 @@ struct Parser<'a> {
     /// Whether a download, or output cigen can't see (a function's), went into the pipeline
     /// being read: a log written further down it isn't one (`note_logs`).
     pipe_feeds: bool,
+    /// The packages a runner here runs that it fetches unless the project installed them
+    /// (`npx eslint`): the step walk checks that the project declares each (`Carried::packages`).
+    packages: Vec<writers::runners::Node>,
     /// Bodies of loops counting over literal numbers: the name, and from where to where
     /// arithmetic on it is a number (`counters`).
     counters: Vec<(String, usize, usize)>,

@@ -1,0 +1,17 @@
+# A producer's outputs under the GitHub planner: `build` packs `dist` and hands it on, and `test`
+# restores it from `build`'s pass when the plan skips `build`.
+provider: github
+workflows:
+  ci:
+    skip: planner
+    jobs:
+      build:
+        inputs: ["src/**"]
+        artifacts: [{ path: dist }]
+        steps:
+          - run: mkdir -p dist && cp src/app.txt dist/
+      test:
+        needs: [build]
+        inputs: ["tests/**"]
+        steps:
+          - run: cat dist/app.txt

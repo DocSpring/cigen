@@ -254,6 +254,11 @@ impl Parser<'_> {
         });
         let is_move =
             matches!(name.as_str(), "cd" | "pushd" | "popd") || (self.windows && name == "chdir");
+        // Before git's `-C`, which `changes_directory_otherwise` refuses for less.
+        if name == "git" {
+            let texts: Vec<&str> = args.iter().map(String::as_str).collect();
+            super::git::refuse_submodule_moves(&texts, at)?;
+        }
         let step = if matches!(name.as_str(), "exit" | "return") {
             Move::Exit
         } else if name == "set" {

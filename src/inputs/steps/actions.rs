@@ -31,6 +31,9 @@ impl Walk<'_> {
             self.files.insert(crate::pathspec::slash(&path));
         }
         self.action_runs_written(root, &relative, map)?;
+        // Its steps, read as the job's own (#722), before what they leave for later steps: an
+        // environment file one writes, or hooks one installs, comes after the steps before it.
+        self.action_steps(root, &relative, map)?;
         self.notes_action_env_file(root, &relative);
         self.local_action_hooks(root, &relative)
     }
@@ -59,7 +62,10 @@ impl Walk<'_> {
 
     /// Notes that one of `runs`, the commands of steps the job's modules add, may install git
     /// hooks (#533).
-    pub fn modules_ran(&self, runs: &[String]) {
+    pub fn modules_ran(&mut self, runs: &[String]) {
+        for run in runs {
+            self.module_installs(run);
+        }
         if runs
             .iter()
             .any(|run| crate::inputs::paths::text_installs_hooks(run))

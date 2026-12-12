@@ -487,11 +487,14 @@ them, and cigen builds the same design on each provider's own cache, never a cac
   its outputs, preferably a little earlier, and validate refuses a config whose output store keeps entries for less
   time than its pass store. Until that check exists, `artifacts:` with a pass store is a config error.
 - **CircleCI** follows on the same rules, with one difference: the outputs go in an entry of their own,
-  `<pass key>-outputs-<separator>{{ epoch }}`, beside the pass marker. The setup job looks the markers up with
-  `restore_cache`, and CircleCI has no lookup-only restore, so one entry would download every producer's outputs
-  into the setup job. Two entries are safe there because CircleCI expires an entry a fixed time after it was saved,
-  never by use ("When you save a cache, its retention countdown begins immediately", CircleCI's
-  [persisting data](https://circleci.com/docs/guides/optimize/persist-data/) page, read 12 December 2026). The
+  `cigen-outputs-v1-<job>-<hash checksum>-branch:<branch>:{{ epoch }}`, beside the pass marker. The setup job looks
+  the markers up with `restore_cache`, and CircleCI has no lookup-only restore, so one entry would download every
+  producer's outputs into the setup job. Two entries are safe there because CircleCI expires an entry a fixed time
+  after it was saved ("When you save a cache, its retention countdown begins immediately", CircleCI's
+  [persisting data](https://circleci.com/docs/guides/optimize/persist-data/) page, read 12 December 2026). That a
+  restore never extends an entry's life is our inference from that sentence: the page doesn't say so outright. A
+  dependent restores the outputs from its own branch, then from the default branch, as the setup job looks up markers:
+  a pass on another branch never counts, and that branch's outputs could differ for the same hash. The
   producer saves its outputs only when it's about to record, and saves its marker last, so no pass is recorded
   without its outputs. A key ends with a separator before the epoch, so one hash's prefix never matches another's
   entry; `restore_cache` then takes "the most recent matching cache" ([caching](https://circleci.com/docs/guides/optimize/caching/)).
