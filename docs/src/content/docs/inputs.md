@@ -951,8 +951,11 @@ are covered by the job's inputs, or set `strict_inputs: false` to set it aside w
   `--target`, `--features`, `-F`, `-p`, `--package`, `-j`, `--jobs`, `--bin`, `--test`, `--example`, `--bench`,
   `--profile`, `--target-dir`, `--message-format` or `--color` (`cargo build --target "$TARGET"`), `go test` and
   `go build` with `-run`, `-skip`, `-tags`, `-o`, `-count`, `-timeout` or `-bench` (or the same with two dashes), `curl`
-  with `-H` or `-o`, and `docker login -u` with `--password-stdin`; `rustup target add`, `rustup component add` and
-  `git ls-files` take a quoted argument too. An unquoted value splits into words, any of which may be an option, so
+  with `-H` or `-o`, and `docker login -u` with `--password-stdin`; `rustup target add`, `rustup component add`,
+  `git ls-files` and `docker push` (or `docker image push`) take a quoted argument too, so `docker push "$IMAGE"` is
+  read (unreleased, on main). Any other docker command is refused with such a value: `docker tag "$IMAGE" app:test`
+  would give an image cigen can't see a name a later `docker run` or `FROM` reads. An unquoted value splits into
+  words, any of which may be an option, so
   `cargo build --target $TARGET` is refused, as are a value standing as an option (`F=--config; cargo build $F …`) or a
   positional argument, `cargo run`, `go run`, and options such as `--manifest-path`, `--config`, `-exec`, `-toolexec`
   and `-ldflags`. Anywhere else cigen refuses the step. Name the script literally, or move the logic into a script file
