@@ -177,6 +177,7 @@ mod env_file_options;
 mod expansions;
 mod grammar;
 mod hints;
+mod image_references;
 mod negation;
 mod plain_braces;
 mod positional;
