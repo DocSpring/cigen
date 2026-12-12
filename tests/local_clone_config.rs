@@ -176,3 +176,35 @@ fn prepare_is_held_to_trusted_runs_and_verify_to_linux() {
         "runner.environment == 'self-hosted' && runner.os == 'Linux'"
     );
 }
+
+/// Both steps expect skip-worktree entries only in a job whose own checkout is sparse.
+#[test]
+fn only_a_sparse_checkout_tells_the_steps_to_expect_skipped_files() {
+    let env = |job: &str| {
+        let repo = FixtureRepo::new();
+        repo.write(
+            ".cigen/config.yml",
+            &format!("provider: github\nlocal_clone: /srv/git\n{job}"),
+        )
+        .generate();
+        let text = std::fs::read_to_string(repo.path().join(".github/workflows/ci.yml")).unwrap();
+        let workflow: serde_yaml::Value = serde_yaml::from_str(&text).unwrap();
+        let steps = workflow["jobs"]["test"]["steps"]
+            .as_sequence()
+            .unwrap()
+            .clone();
+        ["Prepare local clone", "Verify checkout"].map(|name| {
+            let step = steps.iter().find(|step| step["name"] == name).unwrap();
+            step["env"]["CIGEN_LOCAL_CLONE_SPARSE"]
+                .as_str()
+                .map(str::to_string)
+        })
+    };
+    assert_eq!(env(JOB), [None, None]);
+    let sparse = JOB.replace(
+        "        steps:",
+        "        checkout:\n          sparse-checkout: src\n        steps:",
+    );
+    let on = Some("true".to_string());
+    assert_eq!(env(&sparse), [on.clone(), on]);
+}
