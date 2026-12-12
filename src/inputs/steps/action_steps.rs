@@ -150,10 +150,11 @@ fn literal_inputs(metadata: &Value, map: &Map<String, Value>) -> BTreeMap<String
 fn same_in_the_action(text: &str) -> bool {
     text.split("${{").skip(1).all(|part| {
         let inside = part.split("}}").next().unwrap_or_default().trim();
-        let lower = inside.to_ascii_lowercase();
+        // The context the expression starts from: `matrix` in `matrix.environment`.
+        let context = inside.split(['.', '[', ' ']).next().unwrap_or_default();
         !["inputs", "env", "steps", "job", "strategy"]
             .iter()
-            .any(|context| lower.contains(context))
+            .any(|own| context.eq_ignore_ascii_case(own))
             && !inside.contains('(')
     })
 }

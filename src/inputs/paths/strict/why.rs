@@ -161,7 +161,7 @@ reasons! {
     UnseenContent => "a write of text cigen can't see to a file outside the project, which may differ on each run",
     UnseenTarget => "a file changed at a path built from a value cigen can't see, which may name another file on each run",
     DownloadOutside => "a download to a file outside the project, whose content may differ on each run",
-    SubmoduleRemote => "a submodule update that may move past its pin (`--remote`, or a command `foreach` runs), which no file in the commit holds",
+    SubmoduleRemote => "a submodule moved past its pin (`--remote`, or a `foreach` command such as `git pull`), to a commit no file in the commit holds",
     UnlistedDownload => "a download by a program cigen doesn't model, given a URL and a place to write it",
     EditOutside => "an in-place edit of a file outside the project, whose copy on the runner cigen doesn't hash",
     PipeBesideMove => "a pipe beside a move",

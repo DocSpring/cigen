@@ -4,6 +4,7 @@
 //! git reads ([`GIT_OPTIONS`]) may stand.
 
 mod config;
+mod foreach;
 mod subcommands;
 
 use super::lex::Word;

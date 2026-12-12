@@ -914,9 +914,12 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
   `url` or `update = none` changes what the checkout fetches at the same pins. A pin fixes the submodule's own
   submodules too, so `recursive` needs nothing more. A local composite action that checks out submodules or runs
   `git submodule` isn't seen (#721). `git submodule` counts after git's global options and their values
-  (`checkout_options::git_submodule`). `git submodule update --remote` and `git submodule foreach` may move a submodule
-  past its pin, so the strict reader refuses both as `SubmoduleRemote`, before git's other options, and
-  `strict_inputs: false` doesn't set that aside (`strict/git.rs` `refuse_submodule_moves`).
+  (`checkout_options::git_submodule`). `git submodule update --remote` may move a submodule past its pin, and so may a
+  `foreach` command that can move `HEAD` (`strict/git/foreach.rs`: `pull`, `merge`, `rebase`, `switch`, a `checkout`
+  or `reset` to a ref, `update --remote`, and anything it can't read). The strict reader refuses those as
+  `SubmoduleRemote`, before git's other options, and `strict_inputs: false` doesn't set that aside (`strict/git.rs`
+  `refuse_submodule_moves`). Other `foreach` commands (`git clean -ffdx`, `git lfs pull`) are refused as running a
+  command, which it does set aside.
 - **Symlinks** (`src/hashing/links.rs`): a tracked symlink is a file of its own, as in git, and hashes by its text
   (`read_link`), where it resolves as a path in the repository, and what it resolves to: a file inside git digests as
   an input file does, by its blob ID, mode and the attributes that decide its checkout bytes (`files/objects.rs`,

@@ -105,12 +105,22 @@ fn names(text: &str, option: &str) -> bool {
 
 /// Refuses a `git submodule` that may move a submodule past its pin, given `args`, the words
 /// after `submodule`: `--remote` (or a prefix of it), which takes each branch's newest commit,
-/// and `foreach`, which runs any command in each (`git pull`).
+/// and a `foreach` whose command may move one (`git pull`, `super::foreach`).
 pub(super) fn refuse_moving(args: &[&str], at: usize) -> Result<(), Refusal> {
-    let options = args.iter().take_while(|text| **text != "--");
-    let remote = options.into_iter().any(|text| names(text, "--remote"));
-    let foreach = args.iter().find(|text| !text.starts_with('-')) == Some(&"foreach");
-    match remote || foreach {
+    let moves = match args.iter().position(|text| !text.starts_with('-')) {
+        Some(found) if args[found] == "foreach" => {
+            // `foreach`'s own options, then the command it runs.
+            let command = (args[found + 1..].iter())
+                .skip_while(|text| matches!(**text, "--recursive" | "-q" | "--quiet"))
+                .copied()
+                .collect::<Vec<_>>();
+            super::foreach::moves(&command)
+        }
+        _ => (args.iter())
+            .take_while(|text| **text != "--")
+            .any(|text| names(text, "--remote")),
+    };
+    match moves {
         true => Err((Why::SubmoduleRemote, at)),
         false => Ok(()),
     }

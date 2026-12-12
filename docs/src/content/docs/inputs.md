@@ -91,8 +91,8 @@ counts every submodule's pin and `.gitmodules`, inputs or not ([skipping](/docs/
 
 A step that runs `git submodule update --remote` makes the job always run (unreleased, on main), even with
 `strict_inputs: false`, whatever git options come before `submodule`: it moves each submodule to its branch's newest
-commit, which no pin in the commit holds. So does `git submodule foreach`, whose command may move a submodule too
-(`git submodule foreach git pull`).
+commit, which no pin in the commit holds. So does a `git submodule foreach` whose command can move a submodule
+(`git submodule foreach git pull`, `git submodule foreach git checkout main`).
 
 The pin is read from git, so outside a git checkout (a tree copied without `.git`) a project whose `.gitmodules` lists
 a submodule can't be hashed: every `cigen hash` there fails, saying so, rather than hashing whatever is on disk. Without
