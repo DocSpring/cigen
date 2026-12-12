@@ -10,7 +10,7 @@
 //! whose gated jobs aren't the ones `gated` lists, is refused too (`stale`), and a `stale` marker
 //! left in the flags directory makes the setup job fail before continuing.
 
-use super::entries::after_edges;
+use super::entries::{after_edges, restored_edges};
 use super::{channels, plan_with_off};
 use anyhow::{Context, Result, bail};
 use cigen::commit_flags::lists;
@@ -36,6 +36,7 @@ pub fn continue_config(
     hash_dir: Option<&Path>,
     flags_dir: Option<&Path>,
     after: &[String],
+    restores: &[String],
     output: &Path,
 ) -> Result<()> {
     let (gated, off) = match flags_dir {
@@ -72,8 +73,11 @@ pub fn continue_config(
     }
     let passed = passed_jobs(passed_dir, hash_dir);
     let channels = hash_dir.map(channels::read).unwrap_or_default();
+    // A restored edge plans as an `after` one: the job takes nothing else from the need, so
+    // the need may skip on its own pass while the job runs and restores its outputs.
     let planned = after_edges(after)
-        .and_then(|after| plan_with_off(&original, &passed, &off, &channels, &after));
+        .and_then(|after| Ok(after.into_iter().chain(restored_edges(restores)?).collect()))
+        .and_then(|edges| plan_with_off(&original, &passed, &off, &channels, &edges));
     let planned = match planned {
         Ok(planned) => {
             report(&planned);

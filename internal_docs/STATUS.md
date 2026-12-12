@@ -470,8 +470,10 @@ in_job`, or any job the planner leaves out) runs the steps itself, after its own
   edge read as order-only in `producers` at once, dropping failures until none fail, so a job upstream of two restored
   needs that only they keep running counts as skipping with both. `src/orchestrator/workflow.rs` sends the result as
   `JobDefinition.restores`; `cigen plan --github-decide` takes `--restores JOB=NEED` (each also a `--needs` edge; with
-  `--github-hashes` or `--circleci-continue` it's an error) and lets such a need skip while its dependent runs, with the
-  reason "`job` restores its `artifacts:` from that pass" (`plan_github/decide.rs`). The GitHub planner passes it
+  `--github-hashes` it's an error) and lets such a need skip while its dependent runs, with the
+  reason "`job` restores its `artifacts:` from that pass" (`plan_github/decide.rs`). `--circleci-continue` takes it
+  too (each also a `requires` edge) and plans it as an `after` edge (`plan_circleci/continuation.rs`, unreleased, on
+  main); CircleCI's generated config doesn't pass it yet (known problem 17). The GitHub planner passes it
   for each job's `restored` producers (`planner/restore.rs`: only those it generates the restore steps for, see
   known problem 17).
 - **A workflow's runner** (`runs_on`, `src/schema/default_runner.rs`): the GitHub runner of each job that names none

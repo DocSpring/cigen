@@ -118,12 +118,12 @@ pub struct GithubPlanArgs {
     pub after: Vec<String>,
 
     /// A restored edge: `<job>=<a need whose artifacts it restores>` (with `--github-decide`,
-    /// also given as `--needs`). The job takes nothing else from it, so it may skip while the
-    /// job runs. Only `--github-decide` reads it.
+    /// also given as `--needs`; with `--circleci-continue`, also in the job's `requires`). The
+    /// job takes nothing else from it, so it may skip while the job runs.
     #[arg(
         long = "restores",
         value_name = "JOB=NEED",
-        conflicts_with_all = ["github_hashes", "circleci_continue"]
+        conflicts_with = "github_hashes"
     )]
     pub restores: Vec<String>,
 

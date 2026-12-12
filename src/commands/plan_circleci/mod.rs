@@ -163,7 +163,9 @@ pub fn plan_with_off(
             }
         }
         if let Some((job, missing)) = after.difference(&order_only).next() {
-            bail!("`--after {job}={missing}`: `{job}` doesn't require `{missing}`");
+            bail!(
+                "`--after` or `--restores` `{job}={missing}`: `{job}` doesn't require `{missing}`"
+            );
         }
         // An approval in a job's `after` still holds that job back: it passes nothing on, but
         // leaving it out would run the job unapproved.

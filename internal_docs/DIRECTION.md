@@ -486,8 +486,18 @@ them, and cigen builds the same design on each provider's own cache, never a cac
 - **Two stores** (passes in an HTTP store or S3, outputs in the provider's cache): the pass must expire no later than
   its outputs, preferably a little earlier, and validate refuses a config whose output store keeps entries for less
   time than its pass store. Until that check exists, `artifacts:` with a pass store is a config error.
-- **CircleCI** follows on the same rules: `save_cache` keys are immutable too, and `restore_cache` already matches the
-  newest key by prefix. A dependent in the continued pipeline restores the producer's entry into its workspace paths.
+- **CircleCI** follows on the same rules, with one difference: the outputs go in an entry of their own,
+  `<pass key>-outputs-<separator>{{ epoch }}`, beside the pass marker. The setup job looks the markers up with
+  `restore_cache`, and CircleCI has no lookup-only restore, so one entry would download every producer's outputs
+  into the setup job. Two entries are safe there because CircleCI expires an entry a fixed time after it was saved,
+  never by use ("When you save a cache, its retention countdown begins immediately", CircleCI's
+  [persisting data](https://circleci.com/docs/guides/optimize/persist-data/) page, read 12 December 2026). The
+  producer saves its outputs only when it's about to record, and saves its marker last, so no pass is recorded
+  without its outputs. A key ends with a separator before the epoch, so one hash's prefix never matches another's
+  entry; `restore_cache` then takes "the most recent matching cache" ([caching](https://circleci.com/docs/guides/optimize/caching/)).
+  When the producer ran, its dependents attach its outputs from the workspace. When it skipped, the setup job passes
+  `--restores` and a dependent restores the entry after its checkout, checks every output and fails closed as on
+  GitHub, its fix a rerun with `skip_cache: true` or a commit flag with `effect: rerun`.
 - **Replay** models it, so a producer whose dependents only take its `artifacts:` can skip in the count.
 
 Tests (as for every skip change): evict the producer's entry and assert the producer runs; store an entry without one
@@ -1573,8 +1583,10 @@ Next, in this order of weight (the pillars in "What cigen is"):
    beside it (see "DocSpring").
 2. **Other complex projects.** Convert large public projects' CI (monorepos, matrices, several languages) and measure
    the config saved, alongside the minutes. A module that's missing (Python, #310) comes before more skipping work.
-3. **Restoring a skipped producer's outputs**, on GitHub's cache first: the largest cap on skipping after Windows. See
-   "Restoring a skipped producer's outputs" for the design.
+3. **Restoring a skipped producer's outputs**: the largest cap on skipping after Windows. Built on GitHub's cache
+   (STATUS.md known problem 17 has its limits). Next on CircleCI, then in `cigen replay` and the local `cigen plan`,
+   so they count a producer whose dependents only take its `artifacts:` as skipping. See "Restoring a skipped
+   producer's outputs" for the design.
 4. **Fast defaults.** Efficient checkouts for every generated job (done: STATUS "Checkouts"); the self-hosted runner
    local clone (done: STATUS "Local clone", and [the guide](../docs/src/content/docs/local-clone.md)); module caches reviewed against current best practice (reviewed in
    [MODULE_CACHES.md](MODULE_CACHES.md); open: the rust module's CircleCI cache, and measuring the playwright browser
