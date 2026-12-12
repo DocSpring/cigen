@@ -82,9 +82,11 @@ A git submodule under an input glob counts by the commit it's pinned to, as git 
 reruns the job, and nothing inside the submodule counts, so editing its files without committing a new pin doesn't. It
 hashes the same whether the submodule is checked out, left empty, or gone. A glob that reaches inside a submodule
 (`vendor/lib/**/*.c`, `vendor/lib/src/a.c`, `**/*.c`) counts the submodule's pin in the same way, since git lists
-nothing inside it. So does a link to a directory that holds one, or to a path inside one. `.gitmodules` counts only
-when it's an input. A link whose path goes into a submodule and out again (`e2e/assets/src/../../t.ts`) counts the file
-it ends at and the submodule's pin. `cigen explain` lists each submodule an input counts as `submodule <path> at <pin>`.
+nothing inside it. So does a link to a directory that holds one, or to a path inside one. `.gitmodules` counts
+when it's an input, and in every job whose checkout brings in submodules. A link whose path goes into a submodule and out again (`e2e/assets/src/../../t.ts`) counts the file
+it ends at and the submodule's pin. `cigen explain` lists each submodule an input counts as `submodule <path> at <pin>`. A job
+whose checkout sets `submodules`, or that runs `git submodule`, counts every submodule's pin and `.gitmodules`, inputs
+or not ([skipping](/docs/skipping/#checkout-options)) (unreleased, on main).
 
 The pin is read from git, so outside a git checkout (a tree copied without `.git`) a project whose `.gitmodules` lists
 a submodule can't be hashed: every `cigen hash` there fails, saying so, rather than hashing whatever is on disk. Without

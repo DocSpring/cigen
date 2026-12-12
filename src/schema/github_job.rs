@@ -110,6 +110,7 @@ const CIGEN_JOB_KEYS: &[&str] = &[
     "image",
     "image_output",
     "inputs",
+    "local_clone",
     "matrix",
     "modules",
     "run_if_flag",

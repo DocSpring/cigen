@@ -73,6 +73,12 @@ pub struct ConfigDocument {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub runner_speedups: Option<super::RunnerSpeedupsSetting>,
 
+    /// On a self-hosted GitHub runner, the folder holding bare mirrors the checkout borrows
+    /// objects from (`/var/cache/cigen-git`), or `{ path, timeout }`; `false` turns it off. A
+    /// workflow or a job can set its own
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub local_clone: Option<super::LocalCloneSetting>,
+
     /// The planner's and the gate's settings for every `skip: planner` workflow, which a
     /// workflow's own `planner:` replaces: `{ runs_on: <label or labels> }`
     #[serde(default, skip_serializing_if = "Option::is_none")]

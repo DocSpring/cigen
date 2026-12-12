@@ -1541,6 +1541,15 @@ that then skips pays for it. Once #709 lands, with the skip check in the `skip-s
 checkout, the Docker part moves into its own step after it, under `if: steps.cigen.outputs.run != 'false'`.
 `nodiscard`, `git` and `apt` stay before the checkout, since `git` must precede it.
 
+## Local clone: later
+
+- **CircleCI machine runners.** `local_clone:` is GitHub only. CircleCI's self-hosted machine runners keep their disk
+  too, and the built-in `checkout` step could borrow a mirror the same way: a step before it to update the mirror and
+  link the workspace, and Verify after it against `$CIRCLE_SHA1`.
+- **A lock on macOS.** macOS has no `flock`, so Prepare always skips there. A lock built on `mkdir` (atomic on every
+  filesystem), with the holder's pid in it and a stale lock taken over after the timeout, or `shlock`, would let macOS
+  runners use the mirror.
+
 ## Runner speedups on CircleCI
 
 `runner_speedups:` is GitHub only. A CircleCI `machine` executor is a throwaway VM with passwordless `sudo` too, so the
@@ -1567,9 +1576,9 @@ Next, in this order of weight (the pillars in "What cigen is"):
 3. **Restoring a skipped producer's outputs**, on GitHub's cache first: the largest cap on skipping after Windows. See
    "Restoring a skipped producer's outputs" for the design.
 4. **Fast defaults.** Efficient checkouts for every generated job (done: STATUS "Checkouts"); the self-hosted runner
-   local clone (module plus guide); module caches reviewed against current best practice (reviewed in
-   [MODULE_CACHES.md](MODULE_CACHES.md): the rust module's CircleCI cache pruned, the playwright browser cache
-   measured and kept; open: measuring it on CircleCI).
+   local clone (done: STATUS "Local clone", and [the guide](../docs/src/content/docs/local-clone.md)); module caches
+   reviewed against current best practice (reviewed in [MODULE_CACHES.md](MODULE_CACHES.md): the rust module's CircleCI
+   cache pruned, the playwright browser cache measured and kept; open: measuring it on CircleCI).
 5. **`cigen analyze`**, the best-practices linter: the community rule set (detections and the changes an agent
    applies, as data, with a contribution guide), JSON output an agent acts on, and a scheduled CI job that updates
    cigen and reports new suggestions.

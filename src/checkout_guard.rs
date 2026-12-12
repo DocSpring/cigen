@@ -16,7 +16,7 @@
 //!
 //! A limit: a submodule whose `.gitmodules` entry sets `ignore = all` isn't checked. Hashing
 //! reads a submodule's pin from the index, never its files, and a job whose checkout brings in
-//! submodules never skips (`checkout_options`).
+//! submodules hashes every pin (`checkout_options::checks_out_submodules`).
 //!
 //! Off GitHub Actions (`cigen hash` and `cigen explain` on a laptop, CircleCI) nothing is
 //! checked.
