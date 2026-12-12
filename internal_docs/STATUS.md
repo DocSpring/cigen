@@ -1257,6 +1257,43 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
     (`integration_tests/module_go`, `tests/module_go.rs`, `tests/module_go_versions.rs`, `tests/module_go_inputs.rs`;
     mockci can't cache `$RUNNER_TEMP`, so the end-to-end tests run with `cache: false` and the unit tests check the
     cache steps).
+  - `java` (unreleased, on main; Maven only): a JDK from `actions/setup-java` pinned to a commit, and Maven's local
+    repository (`~/.m2/repository`) and wrapper download (`~/.m2/wrapper/dists`) cached by cigen. The version comes from
+    `version:`, else `.java-version`, `.tool-versions` (`java` line) or `.sdkmanrc` (`java=` line) in `path` or the
+    nearest folder above that has one; files that disagree, and a `version:` that disagrees with them, are errors naming
+    each file. An asdf vendor or SDKMAN suffix names the distribution, by setup-java v6.3.0's maps
+    (`src/modules/java/version.rs`, `distributions.rs`). A loose Temurin version (`21`, `21.0`, `21.0.5`) floats
+    (`src/hashing/floating/java.rs`): the hash resolves it to the newest GA release in the Adoptium API's
+    `release_versions` for that feature (`CIGEN_TEMURIN_RELEASES_URL`; a `file://` directory of `<feature>.json` in
+    tests), the planner records it under `temurin:<spec>`, and setup-java installs the API's `semver` for it (output
+    `java_release_<digest>`). Other distributions need at least `major.minor.patch`, hashed as written; ranges,
+    `latest`, early access and `1.8` are refused. setup-java gets the version, never the file; with the cache, its JDK
+    cache is on and `cache-read-only` outside `save_branch`'s condition. The repository cache's key is the OS, the
+    architecture and `hashFiles` of every `pom.xml`, `.mvn/wrapper/maven-wrapper.properties` and `.mvn/extensions.xml`
+    under `path` (setup-java's Maven key files), plus the parent poms and `.mvn/extensions.xml` above `path`, with a
+    fallback to the newest for the OS and architecture. Each pom's own `groupId:artifactId` (`src/modules/java/pom.rs`:
+    the root pom's and every module's, through `<modules>`, `<subprojects>` and profiles', a pom without a `<groupId>`
+    taking its `<parent>`'s), never a whole group, plus each of `exclude_groups`, is removed after the restore and
+    before the save, so a restored SNAPSHOT of a sibling module never stands in for the commit's and a dependency that
+    shares the project's groupId stays cached. The same step removes every `*-SNAPSHOT` folder, `*.lastUpdated` and
+    `resolver-status.properties`, since Maven rechecks a SNAPSHOT or a range only daily. `_remote.repositories` stays,
+    so a cached artifact is served only by the repository it came from. A
+    groupId or artifactId from a property the pom or a parent pom in the project (by `<relativePath>`) defines
+    literally is read in (`properties.rs`); one defined nowhere in the project, a module path from a property, a
+    missing module pom, or XML the small reader (`read.rs`) can't follow is an error, never a guess. Keycloak (185
+    poms, 183 in its module tree) reads cleanly and removes 183 artifact folders: its `${ee.maven.groupId}` entries are
+    dependencies, which never count. The saves are `after` steps (Maven downloads during the job's steps) under
+    `save_branch`'s condition when the restore missed. CircleCI: the image provides the JDK, and the version is still
+    required so the config generates for GitHub too; a step writes the key files' `cksum` list to
+    `/tmp/cigen/java[/<path>]/maven-key`, and each branch saves under its own name and restores its own or
+    `save_branch`'s, as the ruby module does. Inputs: every `pom.xml` under `path` and each module pom by name, each
+    parent pom in the repository on a `<relativePath>` chain, `.mvn/**` in `path` and every folder above it (Maven
+    reads the nearest `.mvn`), a settings or toolchains file `.mvn/maven.config` names (`mvn.rs`), `mvnw` and
+    `mvnw.cmd` in `path`, and the version files in `path` and above it (`integration_tests/module_java`,
+    `tests/module_java.rs`, `tests/module_java_paths.rs`, `tests/module_java_circleci.rs`). Not read yet: subprojects
+    Maven 4 infers from folders (model 4.1.0, `pom` packaging and no `<subprojects>`), so a child module found that way
+    isn't removed from the cache, which matters for a build with `-pl` and without `-am`. Gradle and sbt aren't
+    covered yet.
 - **Runner speedups** (`runner_speedups:`, `src/schema/runner_speedups.rs`,
   `plugins/provider-github/src/job/runner_speedups.rs`, unreleased, GitHub only): ideas from
   lockyer-labs/github-actions-hacks (MIT). The top level, a workflow and a job each set `false` or a mapping of

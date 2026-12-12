@@ -11,7 +11,7 @@ fn an_unknown_module_names_the_closest() {
     let error = spec("elixir").err().unwrap().to_string();
     assert!(
         error.contains(
-            "the modules are `go`, `kache`, `node`, `playwright`, `python`, `ruby`, `rust`, `services`"
+            "the modules are `go`, `java`, `kache`, `node`, `playwright`, `python`, `ruby`, `rust`, `services`"
         ),
         "{error}"
     );
