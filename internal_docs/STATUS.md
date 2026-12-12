@@ -2591,6 +2591,17 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
    path built from a value (`go build -o "$OUT/x"`) is #616. In a job that runs in a container on GitHub
    (`Job::runs_in_github_container`), `/__w/_temp` is `RUNNER_TEMP` and passes as a temporary directory
    (`Rules::temporary`).
+   A package runner that fetches a package at whatever version the registry has is refused as `PackageDownload` (#715,
+   `strict/writers/runners.rs`, from `record_writer`, so a wrapper's words count too): `pnpm dlx`, `pnpx`, `yarn dlx`,
+   `uvx`, `uv tool run` and `pipx run` of a package with no exact version (three numbers for node, `==` or `@` for
+   Python), the package being the program word or a `--package`, `--from`, `--with` or `--spec` value. `npx`,
+   `npm exec`/`x`, `bunx` and `bun x` run an installed copy first, so an unpinned package they run is noted
+   (`Carried::packages`) and the step walk (`steps/runners.rs`) refuses the step unless a `package.json` in a directory
+   the step runs in, or one above it up to the root, declares it in `dependencies`, `devDependencies` or
+   `optionalDependencies`, a `package-lock.json` there lists it as a bin, or it's a bin named apart from its package
+   (`runners::BINS`: `tsc`, `playwright` and a few more). `--no`, `--no-install` and `--offline` fetch nothing. The
+   walk doesn't check that the job installs what it declares: `npx` of a declared package the job never installs
+   fetches the registry's current version, and an exact version's own dependencies resolve when it runs.
    A symbolic link's text is placed from the link's directory, or from both readings of a destination that may be a
    directory (`strict/writers/links.rs`); `ln -r` and hard links read theirs from the command's directory. Each placed
    text (`a/b/up/../outdir`) goes to the step walk's "`..` after a symbolic link" check with the step's words

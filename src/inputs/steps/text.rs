@@ -65,6 +65,8 @@ impl Walk<'_> {
         };
         // The globs each `compgen -G` the grammar read lists (`Carried::listed`).
         let listed = std::cell::RefCell::new(Vec::new());
+        // The packages a runner fetches unless the project installed them (`Carried::packages`).
+        let packages = std::cell::RefCell::new(Vec::new());
         // The write targets that climb above the step's directory (`Carried::climbs`).
         let climbs = std::cell::RefCell::new(Vec::new());
         // Where the step's symbolic links lead (`Carried::links`).
@@ -119,6 +121,7 @@ impl Walk<'_> {
                     outside.artifacts = artifacts;
                 }
                 listed.borrow_mut().append(&mut outside.listed);
+                packages.borrow_mut().append(&mut outside.packages);
                 climbs.borrow_mut().append(&mut outside.climbs);
                 links.borrow_mut().append(&mut outside.links);
                 made.borrow_mut().append(&mut outside.made);
@@ -245,6 +248,9 @@ impl Walk<'_> {
             self.docker_builds(&tokens, &dirs);
             self.docker_mounts(&tokens, &dirs);
             self.docker_composes(&tokens, &dirs);
+        }
+        if let Some(why) = super::runners::undeclared(root, &dirs, &packages.borrow()) {
+            self.unplaced.insert(why);
         }
         // A glob `compgen -G` matches: whether a tracked file matches it decides the step.
         for glob in listed.borrow().iter() {

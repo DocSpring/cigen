@@ -41,6 +41,10 @@ pub(in crate::inputs) struct Carried {
     /// The globs a `compgen -G` in the step lists, top-level or in a substitution: the step
     /// walk takes them as the step's inputs (`steps::text`).
     pub listed: Vec<String>,
+    /// The packages a runner in the step runs that it fetches unless the project installed them
+    /// (`npx eslint`, #715): the step walk refuses the step unless a `package.json` it may run
+    /// under declares each.
+    pub packages: Vec<String>,
     /// The line of the first write cigen couldn't name (`unnamed`), as the error for a later
     /// step refused after it quotes it (#595).
     pub unnamed_line: Option<String>,

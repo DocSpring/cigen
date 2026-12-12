@@ -811,7 +811,16 @@ are covered by the job's inputs, or set `strict_inputs: false` to set it aside w
   copies from cloud storage too (`aria2c -d /usr/local/bin URL`, `http --download -o ~/.npmrc URL`,
   `aws s3 cp s3://b/x ~/.npmrc`, `gsutil cp`, `gcloud storage cp`, `rclone copy`, `azcopy copy`,
   `az storage blob download -f`) (unreleased, on main), with a `file://` destination read as the local path it names
-  and one that climbs out of the project (`$GITHUB_WORKSPACE/../x`) counted as `cp`'s is. Any other program given a URL and an output option (`-o`, `-O`,
+  and one that climbs out of the project (`$GITHUB_WORKSPACE/../x`) counted as `cp`'s is. A package runner that fetches a package at whatever version the registry has makes the job
+  always run too (unreleased, on main): `pnpm dlx`, `pnpx`, `yarn dlx`, `uvx`, `uv tool run` and `pipx run` of a
+  package without an exact version (`create-vite@5.5.2`, `ruff==0.6.9` and `ruff@0.6.9` are exact; `@latest`, `^1`
+  and a bare name aren't), and `npx`, `npm exec`, `npm x`, `bunx` and `bun x` of one that's neither exact nor declared.
+  Those run the project's installed copy first, so a package the `dependencies`, `devDependencies` or
+  `optionalDependencies` of a `package.json` in the step's directory, or one above it, lists is read: the job hashes
+  its lockfile. So is a program `package-lock.json` lists as a package's bin, and a few named apart from their
+  package (`tsc` from `typescript`, `playwright` from `@playwright/test`). `npx --no` fetches nothing. A declared
+  package the job never installs is still fetched by `npx`, and an exact version's own dependencies resolve when it
+  runs. Any other program given a URL and an output option (`-o`, `-O`,
   `-qO`, `-d`, `--output`, `--out-file`, `--save-to`, `--dir`, `--dest` and the like) or any later word that isn't an
   option (`helm pull URL -d charts`, `npx degit https://github.com/o/r ci`) makes the job always run wherever it
   writes, since cigen can't tell where that is, and so does a subcommand of `aws`, `az`, `gcloud`, `gh`, `pip`, `go` or

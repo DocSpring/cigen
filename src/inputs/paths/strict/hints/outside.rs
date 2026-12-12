@@ -16,6 +16,10 @@ pub(super) const DOWNLOAD: &str = "Download into the project or `/tmp`, and comm
 pub(super) const UNLISTED: &str = "Download with `curl` or `wget` into the project or `/tmp`, whose targets cigen reads, as in \
      `curl -sSLo /tmp/chart.tgz https://example.com/chart.tgz`.";
 
+/// A package runner fetching what's current (`Why::PackageDownload`, #715).
+pub(super) const PACKAGE: &str = "Give the package an exact version, or add it to the project's `package.json` and run the copy the \
+     lockfile installs, as in `npx prettier@3.3.3 --check .`.";
+
 /// An edit in place of a file outside the project (`Why::EditOutside`).
 pub(super) const EDIT: &str = "Write the file whole from text cigen reads, or commit it and copy it into place, as in \
      `printf 'registry=https://registry.npmjs.org/\\n' > .npmrc`.";

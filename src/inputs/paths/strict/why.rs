@@ -18,8 +18,9 @@ pub(super) const RUNS: [Why; 4] = [
 
 /// The reasons that say a step leaves outside the project, or where cigen can't tell, what can
 /// differ between runs with the same hash (#564, #667): a download or an in-place edit.
-pub(super) const LEAVES_OUTSIDE: [Why; 5] = [
+pub(super) const LEAVES_OUTSIDE: [Why; 6] = [
     Why::DownloadOutside,
+    Why::PackageDownload,
     Why::EditOutside,
     Why::UnseenTarget,
     Why::UnseenContent,
@@ -161,6 +162,7 @@ reasons! {
     UnseenTarget => "a file changed at a path built from a value cigen can't see, which may name another file on each run",
     DownloadOutside => "a download to a file outside the project, whose content may differ on each run",
     UnlistedDownload => "a download by a program cigen doesn't model, given a URL and a place to write it",
+    PackageDownload => "a package runner fetching a package at whatever version the registry has (`pnpm dlx`, `uvx`, or `npx` of a package the project doesn't declare)",
     EditOutside => "an in-place edit of a file outside the project, whose copy on the runner cigen doesn't hash",
     PipeBesideMove => "a pipe beside a move",
     ProcessSubstitution => "a process substitution",

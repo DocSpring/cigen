@@ -110,6 +110,7 @@ fn refused_line(why: Why) -> (bool, &'static str) {
         Why::UnseenContent => (false, "echo \"$X\" >> /etc/hosts"),
         Why::DownloadOutside => (false, "curl -sSLo ~/.npmrc https://example.com/x"),
         Why::UnlistedDownload => (false, "helm pull https://example.com/c.tgz -d charts"),
+        Why::PackageDownload => (false, "pnpm dlx create-vite app"),
         Why::EditOutside => (false, "sed -i s/a/b/ /etc/apt/apt.conf.d/99x"),
         Why::PipeBesideMove => (false, "cd a | cat"),
         Why::ProcessSubstitution => (false, "diff <(ls) b"),

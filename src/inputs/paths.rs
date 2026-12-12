@@ -21,7 +21,7 @@ pub(super) use strict::{
     mentions_env_file, restored_prefix, strict_moves_after, wrapper_safe,
 };
 pub(super) use strict::{
-    THROUGH_LINK, after_hooks, runs_unseen, text_installs_hooks, text_runs_git,
+    THROUGH_LINK, after_hooks, package_download, runs_unseen, text_installs_hooks, text_runs_git,
 };
 pub(crate) use strict::{leaves_outside, refusal_hint, variable_changes_commands};
 

@@ -192,6 +192,7 @@ impl Why {
             Why::DownloadOutside => outside::DOWNLOAD,
             Why::EditOutside => outside::EDIT,
             Why::UnlistedDownload => outside::UNLISTED,
+            Why::PackageDownload => outside::PACKAGE,
             Why::UnseenContent => outside::CONTENT,
             Why::UnseenTarget => outside::TARGET,
             Why::ConfigDirectory => {
