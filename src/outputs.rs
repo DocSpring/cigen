@@ -44,26 +44,42 @@ impl Dialect {
         } else {
             ""
         };
-        let filled = script
-            .replace("@RUN_MKDIR@", &either(format!(" \"{}\"", self.run_dir)))
-            .replace(
-                "@COPY@",
-                &either(format!(
+        let value = |name: &str| -> String {
+            match name {
+                "RUN_MKDIR" => either(format!(" \"{}\"", self.run_dir)),
+                "COPY" => either(format!(
                     "cp \"{}/$CIGEN_JOB.tar\" \"{}/\"\n",
                     self.cache_dir, self.run_dir
                 )),
-            )
-            .replace(
-                "@RUN_CLEAR@",
-                &either(format!(" \"{}/$CIGEN_PRODUCER.tar\"", self.run_dir)),
-            )
-            .replace("@MATCHED_KEY@", matched)
-            .replace("@CACHE_SOURCE@", self.cache_source)
-            .replace("@RUN_SOURCE@", self.run_source)
-            .replace("@SKIPPED_FIX@", self.skipped_fix)
-            .replace("@RAN_FIX@", self.ran_fix)
-            .replace("@CACHE@", self.cache_dir)
-            .replace("@RUN@", self.run_dir);
+                "RUN_CLEAR" => either(format!(" \"{}/$CIGEN_PRODUCER.tar\"", self.run_dir)),
+                "MATCHED_KEY" => matched.to_string(),
+                "CACHE_SOURCE" => self.cache_source.to_string(),
+                "RUN_SOURCE" => self.run_source.to_string(),
+                "SKIPPED_FIX" => self.skipped_fix.to_string(),
+                "RAN_FIX" => self.ran_fix.to_string(),
+                "CACHE" => self.cache_dir.to_string(),
+                "RUN" => self.run_dir.to_string(),
+                other => panic!("the outputs scripts have no marker `@{other}@`"),
+            }
+        };
+        // One pass over the template, so a dialect's own text is never read for markers.
+        let mut filled = String::new();
+        let mut rest = script;
+        while let Some(at) = rest.find('@') {
+            filled.push_str(&rest[..at]);
+            let after = &rest[at + 1..];
+            let name_len = after
+                .find(|c: char| !(c.is_ascii_uppercase() || c == '_'))
+                .unwrap_or(after.len());
+            if name_len > 0 && after[name_len..].starts_with('@') {
+                filled.push_str(&value(&after[..name_len]));
+                rest = &after[name_len + 1..];
+            } else {
+                filled.push('@');
+                rest = after;
+            }
+        }
+        filled.push_str(rest);
         format!("{}\n{filled}", self.error)
     }
 
@@ -224,63 +240,5 @@ tar --skip-old-files -xf "$tar_file" || fail "$source couldn't be unpacked"
 "#;
 
 #[cfg(test)]
-mod tests {
-    use super::Dialect;
-
-    fn dialect(run_dir: &'static str) -> Dialect {
-        Dialect {
-            error: "cigen_error() { echo \"$1: $2\" >&2; }",
-            cache_dir: "/tmp/cigen/outputs",
-            run_dir,
-            cache_source: "its cache entry",
-            run_source: "this run's copy",
-            skipped_fix: "Rerun it.",
-            ran_fix: ": gone. Rerun it.",
-            matched_key: false,
-        }
-    }
-
-    #[test]
-    fn every_marker_is_filled() {
-        for dialect in [dialect("/tmp/cigen/outputs"), dialect("/tmp/run")] {
-            for script in [dialect.pack(), dialect.clear(), dialect.unpack()] {
-                let marker = script
-                    .split('@')
-                    .skip(1)
-                    .any(|after| after.starts_with(|c: char| c.is_ascii_uppercase()));
-                assert!(!marker, "{script}");
-                assert!(script.starts_with(dialect.error), "{script}");
-            }
-        }
-    }
-
-    /// Where one directory holds both tars, the producer doesn't copy its tar onto itself (`cp`
-    /// fails on the same file), and a job clears the one copy.
-    #[test]
-    fn one_directory_holds_one_tar() {
-        let one = dialect("/tmp/cigen/outputs");
-        assert!(!one.pack().contains("cp "), "{}", one.pack());
-        assert_eq!(
-            one.clear().lines().last(),
-            Some("rm -f \"/tmp/cigen/outputs/$CIGEN_PRODUCER.tar\"")
-        );
-        let two = dialect("/tmp/run");
-        assert!(
-            two.pack()
-                .contains("cp \"/tmp/cigen/outputs/$CIGEN_JOB.tar\" \"/tmp/run/\"")
-        );
-        assert!(two.clear().contains("\"/tmp/run/$CIGEN_PRODUCER.tar\""));
-    }
-
-    #[test]
-    fn only_a_restore_that_names_its_key_checks_it() {
-        let mut checks = dialect("/tmp/run");
-        assert!(!checks.unpack().contains("CIGEN_RESTORED"));
-        checks.matched_key = true;
-        assert!(
-            checks
-                .unpack()
-                .contains("[ \"$CIGEN_RESTORED\" != \"$CIGEN_KEY\" ]")
-        );
-    }
-}
+#[path = "outputs_tests.rs"]
+mod tests;

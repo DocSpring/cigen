@@ -17,7 +17,7 @@ use std::path::Path;
 use support::fixture_repo::FixtureRepo;
 use support::planner::fixture_with_jobs;
 use support::planner_steps::{
-    decide_with_every_hit, planned_fixture_workflows, repository, run_step, step_script,
+    decide_with_every_hit, lookup_key, planned_fixture_workflows, repository, run_step, step_script,
 };
 
 /// `cigen plan --format json --workflow <workflow>`'s jobs, by id.
@@ -92,17 +92,8 @@ fn agrees_with_the_planner(repo: &FixtureRepo, workflow_path: &Path) -> BTreeMap
             local[id]["verdict"]
         );
         if looks_up {
-            // The key the generated lookup step restores, with this job's hash in it.
-            let lookup = workflow["jobs"]["cigen_plan"]["steps"]
-                .as_sequence()
-                .unwrap()
-                .iter()
-                .find(|step| step["id"].as_str() == Some(&format!("lookup_{id}")))
+            let key = lookup_key(&workflow, id, &planned[id])
                 .unwrap_or_else(|| panic!("{at}: no lookup step for `{id}`"));
-            let key = lookup["with"]["key"].as_str().unwrap().replace(
-                &format!("${{{{ steps.hashes.outputs.hash_{id} }}}}"),
-                &planned[id],
-            );
             assert_eq!(local[id]["key"], Json::from(key), "{at}: `{id}`");
         }
     }

@@ -9,7 +9,7 @@ use crate::options::{
 use crate::setup_config::generate_setup_config;
 use anyhow::{Context, Result, bail};
 use cigen::plugin::config_file::cigen_flags;
-use cigen::plugin::protocol::{CigenSchema, Fragment, JobDefinition};
+use cigen::plugin::protocol::{CigenSchema, Diagnostic, Fragment, JobDefinition};
 use serde_yaml::Value;
 use std::collections::BTreeMap;
 use std::io::Write;
@@ -59,8 +59,9 @@ pub(crate) struct Store {
 pub(crate) fn build_circleci_fragments(
     schema: &CigenSchema,
     core_version: &str,
-) -> Result<Vec<Fragment>> {
+) -> Result<(Vec<Fragment>, Vec<Diagnostic>)> {
     let context = build_context(schema, core_version)?;
+    let warnings = crate::outputs_warnings::warnings(&context)?;
     let mut fragments = Vec::new();
 
     // 1. Generate .circleci/config.yml (setup workflow)
@@ -114,7 +115,7 @@ pub(crate) fn build_circleci_fragments(
         });
     }
 
-    Ok(fragments)
+    Ok((fragments, warnings))
 }
 
 /// The context for generating `schema`'s CircleCI configs. `core_version` is the version of the

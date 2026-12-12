@@ -3011,8 +3011,22 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
     so changing one entry reruns only that instance (#47). (Job names were fixed in PR #31: characters neither GitHub
     nor CircleCI allows become `_`, so `1.90` gives `test-1_90` instead of a name both rejected, and collisions are
     errors.)
-17. A job's `artifacts:` (sent as `JobDefinition.artifacts`, its paths, which are in the job's hash) generates
-    nothing on CircleCI. On GitHub it works only for a planned job that saves its own record
+17. A job's `artifacts:` (sent as `JobDefinition.artifacts`, its paths, which are in the job's hash) is handed on
+    but not yet restored on CircleCI (unreleased, on main; `plugins/provider-circleci/src/outputs.rs`). A planned job
+    that records itself, in a Docker image on CircleCI's cloud (no `resource_class` with a `/`), with no pass store,
+    packs its outputs after its own steps and before the gate's marker, so a failed check leaves `cigen_gate` red. It
+    uses the shared scripts and persists the tar to the workspace (root `/tmp/cigen/workspace`) on every pipeline. It saves the tar as `cigen-outputs-v1-<job>-{{ checksum hash }}-branch:{{
+    .Branch }}:{{ epoch }}` after `Mark pass`, which halts a fork build, a tag pipeline and a toolchain mismatch, and
+    before the marker. A job that needs it (not over `after`), in a Docker image on the cloud, clears any old tar,
+    attaches the workspace and unpacks and checks the outputs after its checkout. The attach brings every upstream
+    layer of the workspace, the user's own and the gate's markers too. A POSIX step first checks the image has bash and
+    GNU tar and names the fix when it doesn't; the scripts name `shell: /bin/bash`, and `tests/posix_steps.rs` checks
+    every other CircleCI step. The setup job doesn't pass `--restores` yet and no job restores the entry, so the
+    producer still runs whenever a job that needs it runs. A job on a self-hosted runner, a machine, macOS or Windows
+    executor neither hands on nor receives outputs, nor does a producer with `parallelism` or a job that reaches a
+    producer through an approval job. `cigen generate` warns about each (`CIRCLECI_ARTIFACTS_HANDED_TO_NO_JOB`,
+    `outputs_warnings.rs`), and the restore must never pass `--restores` for those edges. On GitHub
+    it works only for a planned job that saves its own record
     (`Planning::saves_own_record`, `plugins/provider-github/src/planner/restore.rs`: on a Linux runner, not in a
     container, recordable by the gate with no condition on other jobs, and never beside a `pass_store`, which
     `build_jobs_mapping` refuses too): it packs the files under its outputs that git doesn't track (`git ls-files
@@ -3028,11 +3042,14 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
     output (`git clean -ffdxq`, so a kept workspace's copy from an earlier job can't win), and unpacks with
     `--skip-old-files`, so its checkout's files win. The pack lists paths literally (`GIT_LITERAL_PATHSPECS`), each
     file once, and refuses a git repository or a submodule in, at or above an output; the unpack refuses an output at
-    or under a symlink in the dependent's checkout (`planner/restore_scripts.rs`, tested in bash by `restore_scripts_tests.rs`). Any other
+    or under a symlink in the dependent's checkout (the shared templates in `src/outputs.rs`, filled for GitHub by
+    `planner/restore_scripts.rs` and tested in bash by `restore_scripts_tests.rs`). Any other
     dependent gets nothing and keeps the producer running; `cigen generate` warns about it and about a producer that
     saves no record of its own (`GITHUB_ARTIFACTS_HANDED_TO_NO_JOB`, `planner/artifact_warnings.rs`). `cigen validate` refuses an artifact's
     `retention`, a path outside the checkout or in `.git` (also empty, a glob, a leading `:`, a `.` or empty part), `artifacts:` beside a `pass_store` or on a matrix job, and a step's own
-    upload named `cigen-outputs-...` (`invalid_artifacts`, `src/config/artifacts.rs`). Which edges are
+    upload named `cigen-outputs-...` (`invalid_artifacts`, `src/config/artifacts.rs`). It also refuses two producers
+    whose outputs overlap for a job that needs both (`src/config/artifacts_overlap.rs`): each unpack clears its outputs
+    first, so the second would replace the first's files. Which edges are
     restored is one rule in `src/planning/restored.rs` (`Graph::saves_own_record`, `receives`, `restored`, `edges`),
     which the GitHub provider's `Planning` calls and the local `cigen plan` (`src/planning/local.rs`, whose jobs get
     `restores` in `github_workflows`) and `cigen replay` read: a restored producer looks up its key and may skip while
