@@ -13,6 +13,8 @@
 //! checks the tar holds a file (not only directories) under every output. Validation leaves only
 //! plain paths inside the checkout, never `.git` (`src/config/artifacts.rs`).
 
+pub mod circleci;
+
 /// What differs between providers. Every text is shell, pasted into the scripts as it is.
 pub struct Dialect {
     /// Defines `cigen_error <title> <message>`, which reports an error in the provider's format.

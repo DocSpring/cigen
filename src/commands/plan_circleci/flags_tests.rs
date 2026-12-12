@@ -22,6 +22,7 @@ fn an_off_job_leaves_and_the_gate_stops_checking_it() {
         &names(&["extra", "report"]),
         &Default::default(),
         &Default::default(),
+        &Default::default(),
     )
     .unwrap();
     assert_eq!(planned.off, names(&["extra", "report"]));
@@ -132,6 +133,7 @@ fn a_plan_that_cant_leave_an_off_job_out_fails() {
         MAIN,
         &BTreeSet::new(),
         &names(&["extra"]),
+        &Default::default(),
         &Default::default(),
         &Default::default(),
     )

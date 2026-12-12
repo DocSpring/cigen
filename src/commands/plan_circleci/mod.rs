@@ -16,6 +16,7 @@ mod continuation;
 mod entries;
 mod images;
 mod look_up;
+mod restores;
 mod rewrite;
 mod stale;
 
@@ -109,7 +110,14 @@ pub fn plan(
     after: &BTreeSet<(String, String)>,
 ) -> Result<Planned> {
     let edges = after.iter().map(|edge| (edge.clone(), "--after")).collect();
-    plan_with_off(text, passed, &BTreeSet::new(), channels, &edges)
+    plan_with_off(
+        text,
+        passed,
+        &BTreeSet::new(),
+        channels,
+        &edges,
+        &BTreeMap::new(),
+    )
 }
 
 /// The order-only edges a plan may leave a job's need out over, `(job, need)`, each with the
@@ -118,13 +126,15 @@ pub type Edges = BTreeMap<(String, String), &'static str>;
 
 /// [`plan`], also leaving out the `off` jobs, which wait for a commit flag that isn't set. A job
 /// that stays and requires one is an error (generation refuses such a config), so the caller
-/// continues with every job.
+/// continues with every job. `hashes` holds each job's hash file, which a job that restores a
+/// skipped need's outputs takes the checksum of (`restores.rs`).
 pub fn plan_with_off(
     text: &str,
     passed: &BTreeSet<String>,
     off: &BTreeSet<String>,
     channels: &channels::Handed,
     after: &Edges,
+    hashes: &BTreeMap<String, Vec<u8>>,
 ) -> Result<Planned> {
     let mut root: Value = serde_yaml::from_str(text).context("parsing the config")?;
     root.apply_merge().context("applying `<<` merge keys")?;
@@ -267,6 +277,7 @@ pub fn plan_with_off(
     rewrite::add_requires(&mut root, &gained)?;
     rewrite::without(&mut root, &leaving, &gates)?;
     rewrite::check_requires(&root)?;
+    restores::apply(&mut root, after, &leaving, hashes)?;
     channels::apply(&mut root, channels);
     // JSON is YAML, and quotes every string: re-serialised YAML would write `"yes"`, `"1:20"`
     // or `"1_000"` bare, and CircleCI reads YAML 1.1, where those are a boolean and numbers.

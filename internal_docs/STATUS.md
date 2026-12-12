@@ -476,7 +476,8 @@ in_job`, or any job the planner leaves out) runs the steps itself, after its own
   `--github-hashes` it's an error) and lets such a need skip while its dependent runs, with the
   reason "`job` restores its `artifacts:` from that pass" (`plan_github/decide.rs`). `--circleci-continue` takes it
   too (each also a `requires` edge) and plans it as an `after` edge (`plan_circleci/continuation.rs`, unreleased, on
-  main); CircleCI's generated config doesn't pass it yet (known problem 17). The GitHub planner passes it
+  main); CircleCI's setup job passes it for each job's received producers (`outputs::received`, known problem 17), and
+  the plan fills the job's restore (`plan_circleci/restores.rs`). The GitHub planner passes it
   for each job's `restored` producers (`planner/restore.rs`: only those it generates the restore steps for, see
   known problem 17).
 - **A workflow's runner** (`runs_on`, `src/schema/default_runner.rs`): the GitHub runner of each job that names none
@@ -3012,7 +3013,7 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
     nor CircleCI allows become `_`, so `1.90` gives `test-1_90` instead of a name both rejected, and collisions are
     errors.)
 17. A job's `artifacts:` (sent as `JobDefinition.artifacts`, its paths, which are in the job's hash) is handed on
-    but not yet restored on CircleCI (unreleased, on main; `plugins/provider-circleci/src/outputs.rs`). A planned job
+    and restored on CircleCI (unreleased, on main; `plugins/provider-circleci/src/outputs.rs`). A planned job
     that records itself, in a Docker image on CircleCI's cloud (no `resource_class` with a `/`), with no pass store,
     packs its outputs after its own steps and before the gate's marker, so a failed check leaves `cigen_gate` red. It
     uses the shared scripts and persists the tar to the workspace (root `/tmp/cigen/workspace`) on every pipeline. It saves the tar as `cigen-outputs-v1-<job>-{{ checksum hash }}-branch:{{
@@ -3021,11 +3022,19 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
     attaches the workspace and unpacks and checks the outputs after its checkout. The attach brings every upstream
     layer of the workspace, the user's own and the gate's markers too. A POSIX step first checks the image has bash and
     GNU tar and names the fix when it doesn't; the scripts name `shell: /bin/bash`, and `tests/posix_steps.rs` checks
-    every other CircleCI step. The setup job doesn't pass `--restores` yet and no job restores the entry, so the
-    producer still runs whenever a job that needs it runs. A job on a self-hosted runner, a machine, macOS or Windows
+    every other CircleCI step. The job also gets a `restore_cache` of the entry, this branch's and then the default
+    branch's, with `unplanned` in its keys in place of the checksum, so it matches nothing until the plan fills it. The
+    setup job passes `--restores <job>=<producer>` for each such edge, and the producer may skip on its pass while the
+    job runs. The plan then writes the checksum (base64 SHA-256 of the producer's hash file, as CircleCI's `checksum`
+    reads it) into the keys, sets the unpack's `CIGEN_SKIPPED` and `CIGEN_HASH`, and drops the attach when every
+    producer the job takes outputs from skipped (`src/commands/plan_circleci/restores.rs`, shared names in
+    `src/outputs/circleci.rs`). It drops each unfilled restore when it rewrites the config. A skipped producer with no
+    hash, or a job with no restore or unpack step for it, fails the plan, so every job runs. An evicted entry fails the
+    unpack with the fix (`skip_cache`, or a commit flag whose effect is rerun). An evicted marker runs the producer.
+    Only direct needs take outputs, so a job further down never gets a `--restores` edge for it. A job on a self-hosted runner, a machine, macOS or Windows
     executor neither hands on nor receives outputs, nor does a producer with `parallelism` or a job that reaches a
     producer through an approval job. `cigen generate` warns about each (`CIRCLECI_ARTIFACTS_HANDED_TO_NO_JOB`,
-    `outputs_warnings.rs`), and the restore must never pass `--restores` for those edges. On GitHub
+    `outputs_warnings.rs`), and the setup job passes no `--restores` for those edges. On GitHub
     it works only for a planned job that saves its own record
     (`Planning::saves_own_record`, `plugins/provider-github/src/planner/restore.rs`: on a Linux runner, not in a
     container, recordable by the gate with no condition on other jobs, and never beside a `pass_store`, which

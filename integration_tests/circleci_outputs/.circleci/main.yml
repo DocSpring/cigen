@@ -419,6 +419,11 @@ jobs:
           rm -f "${MOCKCI_TMP:-/tmp}/cigen/outputs/$CIGEN_PRODUCER.tar" "${MOCKCI_TMP:-/tmp}/cigen/workspace/$CIGEN_PRODUCER.tar"
     - attach_workspace:
         at: /tmp/cigen/workspace
+    - restore_cache:
+        name: Restore build's outputs
+        keys:
+        - 'cigen-outputs-v1-build-unplanned-branch:{{ .Branch }}:'
+        - 'cigen-outputs-v1-build-unplanned-branch:main:'
     - run:
         name: Unpack build's outputs
         shell: /bin/bash

@@ -12,6 +12,7 @@ pub mod background;
 pub mod breaking;
 pub mod case_folding;
 pub mod circleci;
+pub mod circleci_outputs;
 pub mod compose_routes;
 pub mod container_mounts;
 pub mod doc_examples;

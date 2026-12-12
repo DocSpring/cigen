@@ -50,7 +50,7 @@ pub(crate) fn build_setup_job(
     }
     // The edges a job consumes nothing over: a job in its `after` may stay out while it runs.
     // Job names are only letters, digits, `_` and `-`, so they need no quoting.
-    let after: Vec<String> = job_variants
+    let mut after: Vec<String> = job_variants
         .iter()
         .flat_map(|variant| {
             variant
@@ -60,6 +60,16 @@ pub(crate) fn build_setup_job(
                 .map(|after| format!(" --after {}={after}", variant.variant_name))
         })
         .collect();
+    // The edges a job restores its need's outputs over, so the need may skip while it runs.
+    // Only the producers a job takes outputs from: every other edge holds its need.
+    for variant in job_variants {
+        for producer in crate::outputs::received(variant.job, context)? {
+            after.push(format!(
+                " --restores {}={}",
+                variant.variant_name, producer.id
+            ));
+        }
+    }
     let store = context
         .store
         .as_ref()
