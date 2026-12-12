@@ -2700,6 +2700,26 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
    path built from a value (`go build -o "$OUT/x"`) is #616. In a job that runs in a container on GitHub
    (`Job::runs_in_github_container`), `/__w/_temp` is `RUNNER_TEMP` and passes as a temporary directory
    (`Rules::temporary`).
+   A package runner that fetches a package at whatever version the registry has is refused as `PackageDownload` (#715,
+   `strict/writers/runners.rs`, from `record_writer`, so a wrapper's words count too): `pnpm dlx`, `pnpx`, `yarn dlx`,
+   `uvx`, `uv tool run` and `pipx run` of a package with no exact version (three numbers for node, `==` or `@` for
+   Python), the package being the program word or a `--package`, `--from`, `--with` or `--spec` value (a valued
+   option's value, such as `--python 3.12` or `--workspace web`, is skipped), and `uv run --with` of one. `npx`,
+   `npm exec`/`x`, `bunx` and `bun x` run an installed copy first. Their package with a range or a tag (`eslint@^9`)
+   is refused, since npm fetches it when the installed copy doesn't satisfy it. A bare name is noted in order with the
+   script's installs (`Carried::packages`, `runners::Node`), and the step walk (`steps/runners.rs`) refuses the step
+   unless a `package.json` in a directory the step runs in, or one above it, declares the package, and an install
+   (`npm ci`/`install`, `pnpm install`, `yarn`, `bun install`, or the node module's `cd <path> && <install>`) ran
+   there earlier: in an earlier step, before the runner in the same script, or at a workspace root above it (#725's
+   review, since npm reads `node_modules`, not `package.json`, and fetches the newest release when the package isn't
+   installed). An install after a `cd` counts only where the step's one move reaches. The lockfiles of the declaring
+   directory and those above it join the job's files. A bin counts for its package through `package-lock.json`,
+   Yarn 2's `yarn.lock` and `bun.lock` bin entries, `runners::BINS`, or a declared package named for it whose
+   `pnpm-lock.yaml` entry, if any, has `hasBin`. A bin the lockfile lists counts even where `package.json` declares
+   nothing itself (a workspace root), and `npm exec --workspace <dir>` looks in that workspace too. Only an install
+   from the lockfile counts: none that names a package, `-g`, `--no-package-lock` or `--no-lockfile`. An install
+   counts even when it may not run (an `if`, `|| true`, a step's `if:`), since a cache hit that skips it leaves the
+   same `node_modules`. `--no`, `--no-install`, `--offline` and `-c` without `--package` fetch nothing.
    A symbolic link's text is placed from the link's directory, or from both readings of a destination that may be a
    directory (`strict/writers/links.rs`); `ln -r` and hard links read theirs from the command's directory. Each placed
    text (`a/b/up/../outdir`) goes to the step walk's "`..` after a symbolic link" check with the step's words
@@ -3387,6 +3407,12 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
     it that runs whatever a URL serves (`curl … | sh`), or fetches a package at the registry's newest version, can
     change what the job runs while the hash stays the same. Until its steps are read too, give such an action's `uses:`
     step a reason in `trust_inputs`, or vendor it as a local action.
+70. **An exact package pin doesn't fix the package's own dependencies.** `npx prettier@3.3.3`, `pnpm dlx
+create-vite@5.5.2` and `uvx ruff@0.6.9` read as pinned (#715), but the runner resolves the package's dependencies
+    when it fetches it. A dependency's version range (eslint 9.0.0 depends on `espree` by a caret range) can then pick
+    a new release at the same hash. Most tools people run this way bundle their dependencies or have none, so it's
+    rare. `npx --before=<date>` and `uvx --exclude-newer <date>` freeze the whole resolution, and cigen could count
+    either as a full pin.
 
 ## Next
 

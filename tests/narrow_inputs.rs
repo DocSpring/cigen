@@ -134,7 +134,8 @@ fn a_command_behind_a_wrapper_or_a_path_adds_its_toolchain() {
     for command in [
         "env CI=1 yarn build",
         "nice -n 5 yarn build",
-        "npx eslint .",
+        // Pinned, so it fetches nothing the hash doesn't hold (#715).
+        "npx eslint@9.1.0 .",
         "corepack yarn build",
         "sh -c 'yarn build'",
         "out=$(yarn build)",
