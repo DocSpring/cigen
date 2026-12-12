@@ -19,3 +19,14 @@ steps:
   - run:
       name: JavaScript
       command: pnpm exec biome lint .github
+  # cigen's skip actions are checked against their digest exactly, so a project's prettier must find nothing to
+  # change in them, whichever quotes it prefers (tests/skip_actions_format.rs, which the test shards can't run: they
+  # have no Node). The fixtures' copies are what `cigen generate` writes.
+  - name: Skip actions as prettier writes them
+    run: |
+      set -e
+      for quotes in --no-single-quote --single-quote; do
+        pnpm exec prettier --check --no-config --no-editorconfig --ignore-path /dev/null "$quotes" \
+          'integration_tests/*/.github/cigen/skip-*/action.yml'
+      done
+    trust_inputs: the job's inputs are every file, and prettier only reads the files it names

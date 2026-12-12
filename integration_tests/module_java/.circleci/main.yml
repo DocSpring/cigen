@@ -262,7 +262,7 @@ jobs:
         command: |
           set -eu
           mkdir -p "${MOCKCI_TMP:-/tmp}/cigen/hashes"
-          hash=$(cigen hash --job lib --modules-digest 7b47b56bc6209140 --definition-digest 3e085de9117b96c4 --toolchains "${MOCKCI_TMP:-/tmp}/cigen/toolchains/lib.json")
+          hash=$(cigen hash --job lib --modules-digest 48b7520bc7ad68ce --definition-digest 3e085de9117b96c4 --toolchains "${MOCKCI_TMP:-/tmp}/cigen/toolchains/lib.json")
           printf '%s' "$hash" > "${MOCKCI_TMP:-/tmp}/cigen/hashes/lib"
           echo "Hash: $hash"
     - run:
@@ -277,10 +277,16 @@ jobs:
         - java-maven-v1-{{ arch }}-release~{{ checksum "/tmp/cigen/java/maven-key" }}
         - java-maven-v1-{{ arch }}-release~
     - run:
-        name: Remove the project's own artifacts from Maven's repository
+        name: Remove the project's artifacts and SNAPSHOTs from Maven's repository
         command: |
-          rm -rf "$HOME/.m2/repository/com/example"
-          rm -rf "$HOME/.m2/repository/com/example/generated"
+          cd "$HOME/.m2/repository" 2>/dev/null || exit 0
+          rm -rf \
+            com/example/app \
+            com/example/generated \
+            com/example/lib \
+            com/example/parent
+          find . -type d -name '*-SNAPSHOT' -prune -exec rm -rf {} +
+          find . -type f \( -name '*.lastUpdated' -o -name _remote.repositories -o -name resolver-status.properties \) -exec rm -f {} +
     - restore_cache:
         name: Restore the Maven wrapper
         keys:
@@ -289,10 +295,16 @@ jobs:
     - run:
         command: ./mvnw --batch-mode -pl lib verify
     - run:
-        name: Remove the project's own artifacts before saving
+        name: Remove the project's artifacts and SNAPSHOTs before saving
         command: |
-          rm -rf "$HOME/.m2/repository/com/example"
-          rm -rf "$HOME/.m2/repository/com/example/generated"
+          cd "$HOME/.m2/repository" 2>/dev/null || exit 0
+          rm -rf \
+            com/example/app \
+            com/example/generated \
+            com/example/lib \
+            com/example/parent
+          find . -type d -name '*-SNAPSHOT' -prune -exec rm -rf {} +
+          find . -type f \( -name '*.lastUpdated' -o -name _remote.repositories -o -name resolver-status.properties \) -exec rm -f {} +
     - save_cache:
         name: Save Maven's repository
         key: java-maven-v1-{{ arch }}-{{ .Branch }}~{{ checksum "/tmp/cigen/java/maven-key" }}
@@ -401,7 +413,7 @@ jobs:
         command: |
           set -eu
           mkdir -p "${MOCKCI_TMP:-/tmp}/cigen/hashes"
-          hash=$(cigen hash --job test --modules-digest 535b8b7ab189fd46 --definition-digest 1794c522d5fa61e5 --toolchains "${MOCKCI_TMP:-/tmp}/cigen/toolchains/test.json")
+          hash=$(cigen hash --job test --modules-digest 2754542befe0da73 --definition-digest 1794c522d5fa61e5 --toolchains "${MOCKCI_TMP:-/tmp}/cigen/toolchains/test.json")
           printf '%s' "$hash" > "${MOCKCI_TMP:-/tmp}/cigen/hashes/test"
           echo "Hash: $hash"
     - run:
@@ -416,9 +428,15 @@ jobs:
         - java-maven-v1-{{ arch }}-main~{{ checksum "/tmp/cigen/java/maven-key" }}
         - java-maven-v1-{{ arch }}-main~
     - run:
-        name: Remove the project's own artifacts from Maven's repository
+        name: Remove the project's artifacts and SNAPSHOTs from Maven's repository
         command: |
-          rm -rf "$HOME/.m2/repository/com/example"
+          cd "$HOME/.m2/repository" 2>/dev/null || exit 0
+          rm -rf \
+            com/example/app \
+            com/example/lib \
+            com/example/parent
+          find . -type d -name '*-SNAPSHOT' -prune -exec rm -rf {} +
+          find . -type f \( -name '*.lastUpdated' -o -name _remote.repositories -o -name resolver-status.properties \) -exec rm -f {} +
     - restore_cache:
         name: Restore the Maven wrapper
         keys:
@@ -427,9 +445,15 @@ jobs:
     - run:
         command: ./mvnw --batch-mode verify
     - run:
-        name: Remove the project's own artifacts before saving
+        name: Remove the project's artifacts and SNAPSHOTs before saving
         command: |
-          rm -rf "$HOME/.m2/repository/com/example"
+          cd "$HOME/.m2/repository" 2>/dev/null || exit 0
+          rm -rf \
+            com/example/app \
+            com/example/lib \
+            com/example/parent
+          find . -type d -name '*-SNAPSHOT' -prune -exec rm -rf {} +
+          find . -type f \( -name '*.lastUpdated' -o -name _remote.repositories -o -name resolver-status.properties \) -exec rm -f {} +
     - save_cache:
         name: Save Maven's repository
         key: java-maven-v1-{{ arch }}-{{ .Branch }}~{{ checksum "/tmp/cigen/java/maven-key" }}

@@ -32,18 +32,21 @@ jobs:
 - A Temurin version that isn't a release with its build (`21`, `21.0`, `21.0.5`) floats. The job's hash covers the
   newest GA release it takes in, from the Adoptium API that setup-java installs Temurin from, and the job installs that
   release. When Temurin 21.0.14 ships, a job on `21` reruns and installs it. Other distributions have no release list
-  cigen reads, so they need at least `major.minor.patch` (`21.0.5`), which is hashed as written. Ranges, `latest`,
-  early-access builds and the old notation (`1.8`) are refused.
-- The project's own groupIds come from its poms. cigen reads the root `pom.xml` in `path` and every module it lists, in
-  `<modules>`, Maven 4's `<subprojects>` and `<profiles>`, and each module's own modules in turn. A pom without a
-  `<groupId>` takes its `<parent>`'s. `exclude_groups` adds more, such as a group the build generates.
-- A groupId written with a property (`${base.group}`) is read when the pom or a parent pom in the project defines that
-  property literally in `<properties>`. cigen finds parents by `<relativePath>` (`../pom.xml` unless set), as Maven
-  does. Properties in dependencies and plugins are never read: they don't name the project's own groups.
-- A pom cigen can't follow is an error, not a guess: a groupId from a property defined nowhere in the project (set on
-  the command line or in `.mvn/maven.config`), a module path built from a property, a module whose pom isn't there,
-  or XML cigen can't read. Leaving a group in the cache by mistake would make a build wrong, so cigen asks for the
-  one-line fix instead.
+  cigen reads, so they need at least `major.minor.patch` (`21.0.5`), which is hashed as written. setup-java installs the
+  newest build of that patch, so a vendor's respin of it (Corretto `21.0.5.11.1` to `21.0.5.11.2`) is installed without
+  rerunning a job that skipped. Ranges, `latest`, early-access builds and the old notation (`1.8`) are refused.
+- The project's own artifacts come from its poms. cigen reads the root `pom.xml` in `path` and every module it lists, in
+  `<modules>`, Maven 4's `<subprojects>` and `<profiles>`, and each module's own modules in turn. Each pom's
+  `groupId:artifactId` is left out, never its whole group, since a project often shares its groupId with dependencies it
+  doesn't build. A pom without a `<groupId>` takes its `<parent>`'s. `exclude_groups` leaves out whole groups, such as
+  one the build generates.
+- A groupId or artifactId written with a property (`${base.group}`) is read when the pom or a parent pom in the project
+  defines that property literally in `<properties>`. cigen finds parents by `<relativePath>` (`../pom.xml` unless set),
+  as Maven does. Properties in dependencies and plugins are never read: they don't name the project's own groups.
+- A pom cigen can't follow is an error, not a guess: a groupId or artifactId from a property defined nowhere in the
+  project (set on the command line or in `.mvn/maven.config`), a module path built from a property, a module whose pom
+  isn't there, or XML cigen can't read. Leaving an artifact in the cache by mistake would make a build wrong, so cigen
+  asks for the one-line fix instead.
 
 ## What it adds to a job
 
@@ -55,33 +58,42 @@ On GitHub Actions:
    setup-java's JDK cache is on (`cache-jdk`), and `cache-read-only` holds it to the runs that save the module's caches.
 2. With the cache, `actions/cache/restore` of `~/.m2/repository`, keyed by the OS, the architecture and a hash of every
    `pom.xml`, `.mvn/wrapper/maven-wrapper.properties` and `.mvn/extensions.xml` under `path` (setup-java's own key
-   files), falling back to the newest cache for the same OS and architecture.
-3. A step that removes each of the project's groups from the restored repository (`org.example` is
-   `~/.m2/repository/org/example`). A sibling module's SNAPSHOT from an earlier commit can't stand in for the one this
-   commit builds.
+   files), and of the parent poms and `.mvn/extensions.xml` above `path`. It falls back to the newest cache for the same
+   OS and architecture.
+3. A step that removes each of the project's artifacts from the restored repository (`org.example:core` is
+   `~/.m2/repository/org/example/core`), so a sibling module's SNAPSHOT from an earlier commit can't stand in for the
+   one this commit builds. It also removes every `*-SNAPSHOT` folder, `*.lastUpdated` file, `_remote.repositories` and
+   `resolver-status.properties`. Maven checks a SNAPSHOT or a version range for updates once a day by the time in
+   `resolver-status.properties`, so a third-party SNAPSHOT restored from a cache saved an hour earlier would stand in
+   for the newer one a fresh runner downloads.
 4. With `.mvn/wrapper/maven-wrapper.properties` in `path`, `actions/cache/restore` of `~/.m2/wrapper/dists`, keyed by
    that file alone.
 5. After the job's own steps, since Maven downloads while they run: the same removal, then `actions/cache/save` of the
-   repository and of the wrapper's Maven, each when its restore missed. They save only on a `push`,
-   `workflow_dispatch` or `schedule` run of `save_branch` (unset, the repository's default branch), or the `closed` run
-   of a pull request merged into it, as the `python` and `ruby` modules' caches do. `save_branch: "*"` (quoted) lets
-   every branch save, still never under `pull_request_target`, `issue_comment` or `workflow_run`. setup-java's own
-   Maven cache saves on every ref and saves the project's artifacts too, so the module doesn't use it.
+   repository and of the wrapper's Maven, each when its restore missed. They save only on a `push`, `workflow_dispatch`
+   or `schedule` run of `save_branch` (unset, the repository's default branch), or the `closed` run of a pull request
+   merged into it, as the `python` and `ruby` modules' caches do. `save_branch: "*"` (quoted) lets every branch save,
+   still never under `pull_request_target`, `issue_comment` or `workflow_run`. setup-java's own Maven cache saves on
+   every ref and saves the project's artifacts too, so the module doesn't use it.
 
-On CircleCI the job's image provides the JDK, and its tag is hashed like any image's. The module adds a step that
-writes a checksum of the same key files to `/tmp/cigen/java/maven-key`, then `restore_cache` of the repository (this
-branch's save, else `save_branch`'s for the same files, else `save_branch`'s newest), the removal step, and after the
-job's steps the removal again and `save_cache` under the branch's own key. The wrapper's Maven is cached the same way,
-keyed by its settings.
+On CircleCI the job's image provides the JDK, and its tag is hashed like any image's. cigen still needs a version (from
+`version:` or a version file) and checks that the files agree, so the same config generates for GitHub too; the CircleCI
+steps don't use it. The module adds a step that writes a checksum of the same key files to `/tmp/cigen/java/maven-key`,
+then `restore_cache` of the repository (this branch's save, else `save_branch`'s for the same files, else
+`save_branch`'s newest), the removal step, and after the job's steps the removal again and `save_cache` under the
+branch's own key. The wrapper's Maven is cached the same way, keyed by its settings.
 
 ## Inputs
 
-The module adds every `pom.xml` under `path` (and a module's pom with another name), `.mvn/**` in `path` (the wrapper,
-`maven.config`, `jvm.config`, `extensions.xml`), `mvnw` and `mvnw.cmd`, and the version files in `path` and in each
-folder above it. Its resolved parameters, its steps and the Temurin release its version resolves to go into the job's
-hash, so a changed pom reruns the job.
+The module adds every `pom.xml` under `path` (and a module's pom with another name), each parent pom in the repository
+that one of them inherits from through `<relativePath>` (`../pom.xml` unless set), `mvnw` and `mvnw.cmd`, and the
+version files in `path` and in each folder above it. It adds `.mvn/**` (the wrapper, `maven.config`, `jvm.config`,
+`extensions.xml`) in `path` and in each folder above it, since Maven reads the nearest `.mvn` up from where it runs. A
+settings or toolchains file that `.mvn/maven.config` names (`-s ci/settings.xml`, `--settings=...`) is an input too,
+read from both `path` and the folder holding `.mvn`, or from `${maven.multiModuleProjectDirectory}`. A file named there
+with another property is an error. The module's resolved parameters, its steps and the Temurin release its version
+resolves to go into the job's hash, so a changed pom reruns the job.
 
 Not covered: Maven's user settings (`~/.m2/settings.xml`, outside the repository), a local repository moved with
-`-Dmaven.repo.local` or `localRepository` (the cache then saves nothing useful), and a third-party SNAPSHOT the
-restored cache holds, which Maven checks for updates once a day by default. `cigen replay` hashes the Temurin version
-by name, without resolving it.
+`-Dmaven.repo.local` or `localRepository` (the cache then saves nothing useful), and subprojects Maven 4 infers from
+folders (a `pom` packaging with no `<subprojects>`): only listed modules are read. `cigen replay` hashes the Temurin
+version by name, without resolving it.

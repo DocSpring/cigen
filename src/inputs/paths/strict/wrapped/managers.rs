@@ -15,6 +15,7 @@
 //! `npm config set`, helm's `--post-renderer` and pacman's `--hookdir` and `--config`.
 
 mod languages;
+mod pnpm;
 mod systems;
 
 use super::super::Refusal;
@@ -209,6 +210,7 @@ fn refuse(program: &str, args: &[Word], at: usize) -> Result<(), Refusal> {
 /// every later command reads (`npm config set node-options=…`). Any word may be the command, not
 /// only the first: an option's value can stand before it (`npm --loglevel warn config set`).
 fn node_manager(program: &str, texts: &[&str]) -> bool {
+    let texts = pnpm::own(program, texts);
     let options = texts.iter().any(|text| {
         NPM_OPTIONS.iter().any(|option| names(text, option))
             || (text.starts_with('-') && (text.contains("shell") || text.contains("node-options")))

@@ -1,13 +1,14 @@
 //! GitHub refuses a workflow file over 500 KB. Every job that checks its inputs installs cigen,
 //! and the install script inlined in each of them once took a real repository's workflow to
 //! 963 KB. Jobs share `.github/cigen/install.sh` instead, which `cigen generate` writes and
-//! rewrites, so 190 jobs stay under the limit.
+//! rewrites, and run their skip steps through cigen's skip actions (#628), so 200 jobs stay well
+//! under the limit.
 
 mod support;
 
 use support::fixture_repo::FixtureRepo;
 
-const JOBS: usize = 190;
+const JOBS: usize = 200;
 const GITHUB_LIMIT: usize = cigen::workflow_size::LIMIT;
 
 fn repo(jobs: usize) -> FixtureRepo {
@@ -26,19 +27,19 @@ fn repo(jobs: usize) -> FixtureRepo {
 }
 
 #[test]
-fn a_hundred_and_ninety_jobs_stay_under_githubs_workflow_size_limit() {
+fn two_hundred_jobs_stay_well_under_githubs_workflow_size_limit() {
     let repo = repo(JOBS);
     let workflow = std::fs::read_to_string(repo.path().join(".github/workflows/ci.yml")).unwrap();
-    // About 2.6 KB a job (about 500 KB, which `cigen generate` warns about), `runner_speedups`'
-    // step included; with the scripts inlined it was about 5.3 KB a job.
+    // About 970 bytes a job (196 KB), `runner_speedups`' step included; with the skip steps inline it
+    // was about 2.6 KB (524 KB, over the limit), and with the install script inlined too about 5.3 KB.
     assert!(
-        workflow.len() < GITHUB_LIMIT,
+        workflow.len() < GITHUB_LIMIT / 2,
         "{} bytes for {JOBS} jobs",
         workflow.len()
     );
     assert_eq!(
         workflow
-            .matches("sh \"$GITHUB_WORKSPACE/.github/cigen/install.sh\"")
+            .matches("uses: ./.github/cigen/skip-start\n")
             .count(),
         JOBS
     );
@@ -71,17 +72,22 @@ fn generate_writes_the_script_only_when_a_job_runs_it_and_rewrites_it() {
     assert!(!plain.path().join(".github/cigen").exists());
 }
 
-/// `cigen generate` with the shape above: about 2,412 bytes a job. It warns from 90% of GitHub's
-/// 512,000-byte limit (191 jobs, 460,882 bytes) and refuses past the limit (213 jobs; 212 fit),
-/// writing no workflow GitHub would refuse.
+/// `cigen generate` with the shape above, each job given 60 short `env:` settings to make it about
+/// 2,480 bytes, so a couple of hundred jobs reach the limit. (A long command or step name does
+/// too, but generates far slower.) It warns from 90% of GitHub's 512,000-byte limit (186 jobs,
+/// 463,029 bytes) and refuses past the limit (206 jobs; 205 fit), writing no workflow GitHub
+/// would refuse.
 fn generate(jobs: usize, format: &[&str]) -> std::process::Output {
+    let env: String = (0..60)
+        .map(|index| format!("  SETTING_{index:03}: value\n"))
+        .collect();
     let repo = FixtureRepo::new();
     repo.write(".cigen/config.yml", "provider: github\n");
     for index in 0..jobs {
         repo.write(
             &format!(".cigen/workflows/ci/jobs/test_{index:03}.yml"),
             &format!(
-                "inputs: [\"src/part_{index:03}/**\"]\nsteps:\n  - run:\n      name: Run tests\n      command: make test PART={index:03}\n"
+                "inputs: [\"src/part_{index:03}/**\"]\nenv:\n{env}steps:\n  - run:\n      name: Run tests\n      command: make test PART={index:03}\n"
             ),
         );
     }
@@ -98,8 +104,8 @@ fn generate(jobs: usize, format: &[&str]) -> std::process::Output {
 
 #[test]
 fn a_workflow_over_githubs_limit_is_refused_and_not_written() {
-    assert!(generate(194, &[]).status.success(), "194 jobs fit");
-    let output = generate(195, &[]);
+    assert!(generate(205, &[]).status.success(), "205 jobs fit");
+    let output = generate(206, &[]);
     assert!(!output.status.success());
     let stderr = String::from_utf8_lossy(&output.stderr);
     // The error points at the config that defines the workflow, names the generated file once,
@@ -115,7 +121,12 @@ fn a_workflow_over_githubs_limit_is_refused_and_not_written() {
         1,
         "{stderr}"
     );
-    assert!(stderr.contains("(195 jobs)"), "{stderr}");
+    assert!(stderr.contains("(206 jobs)"), "{stderr}");
+    // What the skip machinery takes of it, which `always_run: true` would drop.
+    assert!(
+        stderr.contains("The skip machinery of its 206 skippable jobs takes "),
+        "{stderr}"
+    );
     assert!(stderr.contains("over 512000 bytes"), "{stderr}");
     assert!(
         stderr.contains("`cigen generate --format json`"),
@@ -123,32 +134,34 @@ fn a_workflow_over_githubs_limit_is_refused_and_not_written() {
     );
     assert!(!stderr.contains("cigen validate"), "{stderr}");
 
-    let json = generate(195, &["--format", "json"]);
+    let json = generate(206, &["--format", "json"]);
     let report: serde_json::Value = serde_json::from_slice(&json.stdout).unwrap();
     let error = &report["errors"][0];
     assert_eq!(error["code"], "workflow_too_large", "{report}");
     assert_eq!(error["file"], ".cigen/workflows/ci", "{report}");
-    assert_eq!(
-        error["suggestion"], "split its jobs into more than one workflow",
+    let suggestion = error["suggestion"].as_str().unwrap();
+    assert!(
+        suggestion.starts_with("split its jobs into more than one workflow, by groups")
+            && suggestion.contains("always_run: true"),
         "{report}"
     );
 }
 
 #[test]
 fn a_workflow_near_the_limit_is_a_warning() {
-    let below = generate(175, &[]);
+    let below = generate(185, &[]);
     assert!(!String::from_utf8_lossy(&below.stderr).contains("warning:"));
 
-    let near = generate(176, &[]);
+    let near = generate(186, &[]);
     let stderr = String::from_utf8_lossy(&near.stderr);
     assert!(
         stderr.contains(
-            "warning: .github/workflows/ci.yml is 463025 bytes (176 jobs), 90% of the 512000 bytes"
+            "warning: .github/workflows/ci.yml is 463029 bytes (186 jobs), 90% of the 512000 bytes"
         ),
         "{stderr}"
     );
 
-    let json = generate(176, &["--format", "json"]);
+    let json = generate(186, &["--format", "json"]);
     let report: serde_json::Value = serde_json::from_slice(&json.stdout).unwrap();
     assert_eq!(report["warnings"][0]["code"], "workflow_size", "{report}");
 }

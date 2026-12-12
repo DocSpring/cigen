@@ -46,8 +46,10 @@ pub fn fixture_for(provider: &str, image: &str, params: &str) -> FixtureRepo {
 
 /// A fake `mvn` for `mvn -pl app install`. Like a build whose reactor doesn't hold `lib`, it
 /// takes `com.example:lib` from the local repository when that has it; otherwise it builds `lib`
-/// from the workspace (as `-am` would). Then it installs both, as `install` does, and fetches a
-/// third-party dependency unless the repository already has it.
+/// from the workspace (as `-am` would). Then it installs both, as `install` does. It downloads a
+/// third-party dependency and one in the project's own groupId when the repository lacks them. It
+/// also writes a third-party SNAPSHOT and the markers Maven leaves beside downloads, and says which
+/// of those came back from the cache.
 const FAKE_MVN: &str = r#"set -eu
 repo="$HOME/.m2/repository"
 lib="$repo/com/example/lib/1.0-SNAPSHOT/lib-1.0-SNAPSHOT.jar"
@@ -59,6 +61,25 @@ else
   echo dep > "$dep"
   echo "downloaded dep"
 fi
+# A dependency in the project's own groupId that the project doesn't build.
+util="$repo/com/example/util/1.0/util-1.0.jar"
+if [ -f "$util" ]; then
+  echo "util from the local repository"
+else
+  mkdir -p "$(dirname "$util")"
+  echo util > "$util"
+  echo "downloaded util"
+fi
+# A third-party SNAPSHOT, and the markers Maven writes beside downloads.
+snapshot="$repo/org/thirdparty/nightly/2.0-SNAPSHOT/nightly-2.0-SNAPSHOT.jar"
+for marker in "$snapshot" "$repo/org/thirdparty/dep/1.0/_remote.repositories" \
+  "$repo/org/thirdparty/absent/1.0/absent-1.0.jar.lastUpdated"; do
+  if [ -f "$marker" ]; then
+    echo "restored: ${marker#"$repo"/}"
+  fi
+  mkdir -p "$(dirname "$marker")"
+  echo marker > "$marker"
+done
 if [ -f "$lib" ]; then
   echo "lib from the local repository: $(cat "$lib")"
   linked=$(cat "$lib")

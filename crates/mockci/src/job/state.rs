@@ -165,6 +165,7 @@ impl State {
             outcome,
             conclusion,
             log,
+            action: None,
         });
     }
 

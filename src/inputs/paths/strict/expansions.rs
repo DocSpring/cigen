@@ -5,7 +5,7 @@
 //! so the rule is turned around: an expansion may stand only where it can't name a script that
 //! runs. Those places are the workspace root before a literal path, an assignment's value, an
 //! output redirection's target, the arguments of a few commands that run nothing (`echo`,
-//! `printf`, `test` and `[`, `true`, `false`, `:`, `exit`, `return`, `rm`, `mkdir`, `touch`), and
+//! `printf`, `test` and `[`, `true`, `false`, `:`, `exit`, `return`, `rm`, `mkdir`, `touch`, `sleep`), and
 //! the directory of a `cd`, `pushd` or `popd` (followed or left unplaced on its own). Anywhere else the command is
 //! refused, and so is a command substitution holding an expansion, wherever it is, since it runs
 //! its commands.
@@ -21,7 +21,8 @@ const RUN_NOTHING: &[&str] = &[
     "popd", // They change files, but run none: no option takes a program.
     "rm", "mkdir", "touch", // They print a name made from their arguments, and open nothing.
     "basename", "dirname", "tee", // `set` refuses any expansion itself (`checks::check_set`).
-    "set",
+    "set", // It waits for the time its arguments give, and reads no file.
+    "sleep",
 ];
 
 /// Commands that read what a pipe hands them without running any of it, besides those that run

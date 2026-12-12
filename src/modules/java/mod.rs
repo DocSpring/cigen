@@ -13,8 +13,10 @@ use std::path::Path;
 mod circleci;
 mod distributions;
 mod expand;
+mod mvn;
 mod pom;
 mod properties;
+mod read;
 #[cfg(test)]
 mod tests;
 mod version;
@@ -71,6 +73,17 @@ const KEY_FILES: &[&str] = &[
     "**/.mvn/extensions.xml",
 ];
 
+/// The start of a run step's command in the local repository, which may not be there yet.
+const IN_REPOSITORY: &str = "cd \"$HOME/.m2/repository\" 2>/dev/null || exit 0\n";
+
+/// Removes what would let a restored repository answer for a remote one. Maven checks a SNAPSHOT
+/// or a version range again only once a day (`updatePolicy`), going by the time in
+/// `resolver-status.properties`, so a SNAPSHOT restored from a cache saved an hour ago would stand
+/// in for a newer one a fresh runner gets. `*.lastUpdated` marks a download that failed, and
+/// `_remote.repositories` records where an artifact came from; without it Maven takes the
+/// artifact as installed locally, which any repository may serve.
+const REMOVE_SNAPSHOTS: &str = "find . -type d -name '*-SNAPSHOT' -prune -exec rm -rf {} +\nfind . -type f \\( -name '*.lastUpdated' -o -name _remote.repositories -o -name resolver-status.properties \\) -exec rm -f {} +\n";
+
 /// The wrapper's settings, whose distribution `~/.m2/wrapper/dists` holds.
 const WRAPPER: &str = ".mvn/wrapper/maven-wrapper.properties";
 
@@ -103,11 +116,16 @@ struct Java {
     path: String,
     version: Version,
     cache: bool,
-    /// The groupIds the project's poms build, then `exclude_groups`, sorted.
-    groups: Vec<String>,
+    /// The folders in the local repository the cache leaves out: each pom's
+    /// `<group path>/<artifactId>`, then each of `exclude_groups`, sorted.
+    removed: Vec<String>,
     exclude_groups: Vec<String>,
     /// Every pom the project reads, relative to the project root.
     poms: Vec<String>,
+    /// Parent poms in the repository that aren't the project's, such as one above `path`.
+    parents: Vec<String>,
+    /// Settings files `.mvn/maven.config` names.
+    settings: Vec<String>,
     /// Whether `path` has the Maven wrapper's settings.
     wrapper: bool,
     save_branch: SaveBranch,
@@ -132,23 +150,29 @@ fn load_java(params: &Mapping, context: &Context) -> Result<Java> {
         pom::check_group(group).map_err(|error| anyhow::anyhow!("`exclude_groups`: {error:#}"))?;
     }
     let project = pom::project(root, &path)?;
-    let mut groups = project.groups;
-    groups.extend(params.exclude_groups.iter().cloned());
-    groups.sort();
-    groups.dedup();
+    let mut removed = project.artifacts;
+    removed.extend(params.exclude_groups.iter().map(|group| pom::folder(group)));
+    removed.sort();
+    removed.dedup();
     if params.save_branch.is_some() && !params.cache {
         bail!(
             "`save_branch` names the branch that saves the caches; set `cache: true`, or remove it"
         );
     }
+    for parent in &project.parents {
+        super::shell::check_token("a parent pom's path", parent, "/")?;
+    }
     let wrapper = crate::tree::is_file(root, Path::new(&in_path(&path, WRAPPER)))?;
+    let settings = mvn::named_files(root, &path)?;
     Ok(Java {
         path,
         version,
         cache: params.cache,
-        groups,
+        removed,
         exclude_groups: params.exclude_groups,
         poms: project.poms,
+        parents: project.parents,
+        settings,
         wrapper,
         save_branch: SaveBranch::parse(params.save_branch.as_deref(), None)?,
         hashed: context.hashed,
@@ -164,9 +188,11 @@ impl Module for Java {
             "version_files": self.version.files,
             "distribution": self.version.distribution,
             "cache": self.cache,
-            "groups": self.groups,
+            "removed": self.removed,
             "exclude_groups": self.exclude_groups,
             "poms": self.poms,
+            "parents": self.parents,
+            "settings": self.settings,
             "wrapper": self.wrapper,
             "save_branch": self.save_branch.resolved(),
         })
@@ -177,12 +203,15 @@ impl Module for Java {
             &self.path,
             &[".java-version", ".tool-versions", ".sdkmanrc"],
         );
-        // Every pom under `path`, a module's that isn't named `pom.xml` too, and Maven's own
-        // settings: `.mvn/` (`maven.config`, `jvm.config`, extensions, the wrapper) and the
+        // Every pom under `path`, a module's that isn't named `pom.xml` too, the parent poms
+        // above them, and Maven's own settings: `.mvn/` (`maven.config`, `jvm.config`,
+        // extensions, the wrapper) here and above, the files `maven.config` names, and the
         // wrapper scripts.
         inputs.push(in_path(&self.path, "**/pom.xml"));
-        inputs.extend(self.poms.iter().map(|pom| paths::anchored(".", pom)));
-        inputs.push(in_path(&self.path, ".mvn/**"));
+        for file in self.poms.iter().chain(&self.parents).chain(&self.settings) {
+            inputs.push(paths::anchored(".", file));
+        }
+        inputs.extend(mvn::folders(&self.path));
         for script in ["mvnw", "mvnw.cmd"] {
             inputs.push(paths::anchored(&self.path, script));
         }
@@ -213,14 +242,31 @@ impl Module for Java {
 }
 
 impl Java {
-    /// The run step's command that removes the project's own groups from the local repository.
-    fn remove_own_groups(&self) -> String {
-        let mut lines: Vec<String> = self
-            .groups
-            .iter()
-            .map(|group| format!("rm -rf \"$HOME/.m2/repository/{}\"", pom::folder(group)))
-            .collect();
-        lines.push(String::new());
-        lines.join("\n")
+    /// The files outside `path` the repository's cache key covers beside [`KEY_FILES`]: parent
+    /// poms, and `.mvn/extensions.xml` in each folder above.
+    fn key_files_above(&self) -> Vec<String> {
+        let mut files = self.parents.clone();
+        for dir in paths::dirs_up(&self.path).iter().skip(1) {
+            files.push(in_path(dir, ".mvn/extensions.xml"));
+        }
+        files
+    }
+
+    /// The run step's command that removes the project's own artifacts, and `exclude_groups`,
+    /// from the local repository.
+    fn remove_own(&self) -> String {
+        let mut command = format!("{IN_REPOSITORY}rm -rf");
+        for folder in &self.removed {
+            command.push_str(&format!(" \\\n  {folder}"));
+        }
+        command.push('\n');
+        command
+    }
+
+    /// The run step's command after the restore and before the save: the project's artifacts,
+    /// then every SNAPSHOT and Maven's markers. After the restore too, for a cache saved by an
+    /// older cigen.
+    fn clean(&self) -> String {
+        format!("{}{REMOVE_SNAPSHOTS}", self.remove_own())
     }
 }

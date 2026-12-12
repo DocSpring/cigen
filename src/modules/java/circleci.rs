@@ -36,10 +36,16 @@ impl Java {
         let dir = format!("${{MOCKCI_TMP:-/tmp}}{JAVA_STATE}{under}");
         let key_file = format!("/tmp{JAVA_STATE}{under}/maven-key");
         let find = "find . \\( -name pom.xml -o -path '*/.mvn/wrapper/maven-wrapper.properties' -o -path '*/.mvn/extensions.xml' \\) -type f -exec cksum {} + | LC_ALL=C sort -k 3";
-        let configure = format!(
-            "mkdir -p \"{dir}\"\n{} > \"{dir}/maven-key\"\n",
-            self.in_dir(find)
-        );
+        let mut listed = self.in_dir(find);
+        let above = self.key_files_above();
+        if !above.is_empty() {
+            // The files above `path`, from the checkout's root, where the step runs.
+            listed = format!(
+                "{{ {listed}; for file in {}; do if [ -f \"$file\" ]; then cksum \"$file\"; fi; done; }}",
+                above.join(" ")
+            );
+        }
+        let configure = format!("mkdir -p \"{dir}\"\n{listed} > \"{dir}/maven-key\"\n");
         let sum = format!("{{{{ checksum \"{key_file}\" }}}}");
         let prefix = "java-maven-v1-{{ arch }}-";
         let mut before = vec![
@@ -53,14 +59,14 @@ impl Java {
                 ],
             ),
             run(
-                "Remove the project's own artifacts from Maven's repository",
-                self.remove_own_groups(),
+                "Remove the project's artifacts and SNAPSHOTs from Maven's repository",
+                self.clean(),
             ),
         ];
         let mut after = vec![
             run(
-                "Remove the project's own artifacts before saving",
-                self.remove_own_groups(),
+                "Remove the project's artifacts and SNAPSHOTs before saving",
+                self.clean(),
             ),
             save_cache(
                 "Save Maven's repository",

@@ -166,6 +166,7 @@ pub fn run(ctx: &JobContext, workflow: &Workflow, job: &Job, needs: &Value) -> R
             outcome,
             conclusion: outcome,
             log: String::new(),
+            action: None,
         });
     }
 

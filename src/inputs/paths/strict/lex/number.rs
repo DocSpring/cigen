@@ -54,6 +54,46 @@ pub(super) fn length(text: &str) -> Option<usize> {
     None
 }
 
+/// The length of the arithmetic expansion `text` starts with, through its `))`, and the
+/// variables it reads, when it holds only what [`length`] reads and variable names
+/// (`$((attempt * 15))`). The parser lets one stand only where each name is a counter over
+/// literal numbers (`counters`), so it's a number too.
+pub(super) fn named_length(text: &str) -> Option<(usize, Vec<String>)> {
+    let body = text.strip_prefix("$((")?;
+    let mut depth = 0usize;
+    let mut at = 0;
+    let mut names = Vec::new();
+    while at < body.len() {
+        let rest = &body[at..];
+        if let Some(length) = count(rest) {
+            at += length;
+            continue;
+        }
+        let c = rest.chars().next()?;
+        match c {
+            ')' if depth == 0 => {
+                return rest
+                    .starts_with("))")
+                    .then_some(("$((".len() + at + 2, names));
+            }
+            ')' => depth -= 1,
+            '(' => depth += 1,
+            c if c.is_ascii_alphabetic() || c == '_' => {
+                let length = rest
+                    .find(|c: char| !c.is_ascii_alphanumeric() && c != '_')
+                    .unwrap_or(rest.len());
+                names.push(rest[..length].to_string());
+                at += length;
+                continue;
+            }
+            c if c.is_ascii_digit() || " \t+-*/%".contains(c) => {}
+            _ => return None,
+        }
+        at += c.len_utf8();
+    }
+    None
+}
+
 /// `text` with each number expansion (arithmetic on numbers, a processor count) written as
 /// `1`, for the raw-text check (`guard`), which reads `$` in a command word as a name built by
 /// expansion.

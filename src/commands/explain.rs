@@ -1,6 +1,6 @@
 //! `cigen explain <job>`: what a job's hash covers, and the hash itself.
 
-use super::hash::{forced_note, job_hash, lockfile_notes};
+use super::hash::{forced_note, job_hash, lockfile_notes, skip_actions_note, uses_skip_actions};
 use super::pipeline_args::PipelineValueArgs;
 use super::report::{OutputFormat, print_json};
 use anyhow::Result;
@@ -10,7 +10,9 @@ use clap::Args;
 use std::path::PathBuf;
 
 mod derived;
+mod explained;
 mod refusals;
+use explained::Explained;
 
 #[derive(Debug, Args)]
 pub struct ExplainArgs {
@@ -54,6 +56,10 @@ pub fn explain_command(args: ExplainArgs) -> Result<()> {
     let missing = lockfile_notes(&args.base_dir, args.config.as_deref(), &args.job)?;
     let forced_by = super::hash::forced_by(&args.base_dir, args.config.as_deref(), &args.job)?;
     let stand_in = super::hash::stand_in(&args.base_dir, args.config.as_deref(), &args.job)?;
+    // A config `generate` refuses (a step `strict_inputs` refuses) has no workflow to add the
+    // skip actions' digest in, and `explain` still explains the job's hash, as it did.
+    let skip_actions =
+        uses_skip_actions(&args.base_dir, args.config.as_deref(), &args.job).unwrap_or(false);
     let built_by = built_by(&args, &explained)?;
     match args.format {
         OutputFormat::Json => print_json(&Explained {
@@ -63,40 +69,19 @@ pub fn explain_command(args: ExplainArgs) -> Result<()> {
             built_by: built_by.as_ref().map(|built| built.at.as_str()),
             star_reads: built_by.as_ref().map_or(&[], |built| &built.reads),
             stand_in: stand_in.as_deref(),
+            skip_actions,
         }),
         OutputFormat::Text => {
             print!(
-                "{}{}{}",
+                "{}{}{}{}",
                 render(&explained, &missing, built_by.as_ref()),
                 forced_note(&explained.job, &forced_by),
-                super::hash::stand_in_note(&args.job, stand_in.as_deref())
+                super::hash::stand_in_note(&args.job, stand_in.as_deref()),
+                skip_actions_note(skip_actions)
             );
             Ok(())
         }
     }
-}
-
-/// The job's hash, with the notes `explain` adds beside its inputs, which aren't hashed.
-#[derive(serde::Serialize)]
-struct Explained<'a> {
-    #[serde(flatten)]
-    job: &'a JobHash,
-    /// A lockfile the job's modules would read is missing (`cigen::modules::lockfile_note`)
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    lockfile_notes: Vec<String>,
-    /// Jobs that always run and `need` this planned one, taking nothing from it, so it runs on
-    /// every commit (`cigen::planning::forced_needs`)
-    #[serde(skip_serializing_if = "<[String]>::is_empty")]
-    forced_by: &'a [String],
-    /// The `.star` file and line that built the job (`file:line`), when one did
-    #[serde(skip_serializing_if = "Option::is_none")]
-    built_by: Option<&'a str>,
-    /// The project files and `repo.glob` patterns the `.star` files looked at, when one built the job
-    #[serde(skip_serializing_if = "<[String]>::is_empty")]
-    star_reads: &'a [String],
-    /// The job whose `when_skipped` steps run in this one's place when it skips
-    #[serde(skip_serializing_if = "Option::is_none")]
-    stand_in: Option<&'a str>,
 }
 
 /// Where a `.star` file built the job, and what the `.star` files read.

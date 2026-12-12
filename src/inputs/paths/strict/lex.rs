@@ -36,6 +36,8 @@ pub(super) struct Redirect {
     /// descriptor (`>`, `>>`, `>&2`, `&>`), or one on descriptor 1 (`1>`). `2>/dev/null` and
     /// `2>&1` leave it going down a pipe.
     pub stdout: bool,
+    /// It empties its target before writing (`>`, `>|`, `&>`, `>& file`), unlike `>>`.
+    pub truncates: bool,
 }
 
 /// A word, quotes removed.
@@ -70,6 +72,28 @@ fn literal_char(c: char) -> bool {
 
 /// The tokens of `text`, or what the grammar doesn't read and where.
 pub(super) fn tokens(text: &str, windows: bool) -> Result<Vec<Token>, (Why, usize)> {
+    lexed(text, windows, None).map(|(tokens, _)| tokens)
+}
+
+/// [`tokens`], with arithmetic on variables read as a number (`$((attempt * 15))`), and each
+/// variable it reads with where: the parser lets each stand only inside a loop that counts
+/// over literal numbers with that name (`counters`).
+pub(super) fn tokens_counting(text: &str, windows: bool) -> Result<Counted, (Why, usize)> {
+    lexed(text, windows, Some(Vec::new()))
+        .map(|(tokens, counted)| (tokens, counted.unwrap_or_default()))
+}
+
+/// Tokens, with the variables arithmetic in them reads and where.
+pub(super) type Counted = (Vec<Token>, Reads);
+
+/// The variables arithmetic reads, each with where (`tokens_counting`).
+pub(super) type Reads = Vec<(String, usize)>;
+
+fn lexed(
+    text: &str,
+    windows: bool,
+    counted: Option<Reads>,
+) -> Result<(Vec<Token>, Option<Reads>), (Why, usize)> {
     // A carriage return, a vertical tab, a no-break space or other Unicode whitespace splits
     // words where bash doesn't, and `$[` is arithmetic: none is read.
     for (at, c) in text.char_indices() {
@@ -90,12 +114,13 @@ pub(super) fn tokens(text: &str, windows: bool) -> Result<Vec<Token>, (Why, usiz
         index: 0,
         windows,
         pending: Vec::new(),
+        counted,
     };
     let mut out = Vec::new();
     while let Some(token) = lexer.next(out.last().map(|token: &Token| &token.kind))? {
         out.push(token);
     }
-    Ok(out)
+    Ok((out, lexer.counted))
 }
 
 struct Lexer<'a> {
@@ -105,6 +130,8 @@ struct Lexer<'a> {
     windows: bool,
     /// The words a brace expansion made after the first, given out before reading on.
     pending: Vec<Token>,
+    /// When reading arithmetic on variables (`tokens_counting`): each variable read, and where.
+    counted: Option<Reads>,
 }
 
 impl Lexer<'_> {

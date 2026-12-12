@@ -59,6 +59,27 @@ fn lookup(root: &Path, pom: &Pom, file: &str, name: &str) -> Result<Option<Strin
     Ok(None)
 }
 
+/// Every parent pom `pom` in `file` inherits from that's in the repository, nearest first: their
+/// settings (`<dependencyManagement>`, plugins, properties) shape the build. The chain ends at a
+/// parent that isn't there, such as one from a remote repository.
+pub(super) fn parents(root: &Path, pom: &Pom, file: &str) -> Result<Vec<String>> {
+    let mut found = Vec::new();
+    let mut next = parent(pom, file);
+    while let Some(parent_file) = next.take() {
+        if found.len() == DEPTH || found.contains(&parent_file) {
+            break;
+        }
+        let Some(text) = crate::tree::read_to_string(root, Path::new(&parent_file))? else {
+            break;
+        };
+        found.push(parent_file.clone());
+        if let Ok(parent_pom) = parse(&text) {
+            next = parent(&parent_pom, &parent_file);
+        }
+    }
+    Ok(found)
+}
+
 /// The parent pom of `pom` in `file`, inside the project, by its `<relativePath>`.
 fn parent(pom: &Pom, file: &str) -> Option<String> {
     pom.parent_group.as_ref()?;

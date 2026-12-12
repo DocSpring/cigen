@@ -12,6 +12,7 @@ pub(in crate::inputs) use carried::folders;
 mod checks;
 mod checksums;
 mod compound;
+mod counters;
 mod env_files;
 mod expansions;
 mod exports;
@@ -22,6 +23,7 @@ pub(in crate::inputs) use hooks::{after_hooks, text_installs_hooks, text_runs_gi
 mod alone;
 mod inline;
 mod lex;
+mod logs;
 mod nested;
 mod path_var;
 mod patterns;
@@ -176,6 +178,18 @@ struct Parser<'a> {
     /// Variables the step set, unexported, to a file that may be in the checkout (`exports`):
     /// exporting one later is refused.
     path_values: Vec<String>,
+    /// Files under `$RUNNER_TEMP` this step emptied and wrote with what its own commands print,
+    /// none a download, that a reader may read (`logs`).
+    logs: Vec<String>,
+    /// How many constructs around the command being read may not run it (after `&&` or `||`, in
+    /// a loop or `case`, a function's body): a write there may not happen (`logs`).
+    conditional: usize,
+    /// Whether a download, or output cigen can't see (a function's), went into the pipeline
+    /// being read: a log written further down it isn't one (`note_logs`).
+    pipe_feeds: bool,
+    /// Bodies of loops counting over literal numbers: the name, and from where to where
+    /// arithmetic on it is a number (`counters`).
+    counters: Vec<(String, usize, usize)>,
     /// A command was sent to the background (`&`) and no `wait` came after: it may still be
     /// running, so a write now may come before what it runs.
     background: bool,

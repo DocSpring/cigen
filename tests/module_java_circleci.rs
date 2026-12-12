@@ -43,4 +43,6 @@ fn circleci_never_hands_the_build_an_old_sibling() {
         log.contains("app linked against: hello from the second lib"),
         "the build must see the commit's lib, not a SNAPSHOT from the cache\n{report}"
     );
+    assert!(log.contains("util from the local repository"), "{report}");
+    assert!(!log.contains("restored: "), "{report}");
 }

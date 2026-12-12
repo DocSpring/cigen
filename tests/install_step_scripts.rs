@@ -226,21 +226,22 @@ fn the_generated_install_and_hash_steps_run_and_agree() {
     repo.commit("initial");
     let workflow: serde_yaml::Value =
         serde_yaml::from_str(&fs::read_to_string(repo.path().join(WORKFLOW)).unwrap()).unwrap();
-    let steps = workflow["jobs"]["test"]["steps"].as_sequence().unwrap();
-    let script = |prefix: &str| -> String {
-        steps
-            .iter()
-            .find(|step| step["name"].as_str().is_some_and(|n| n.starts_with(prefix)))
-            .and_then(|step| step["run"].as_str())
-            .unwrap_or_else(|| panic!("no step `{prefix}` in {steps:?}"))
-            .to_string()
+    // The steps inside cigen's skip action run with their own `env` (the job's inputs) and
+    // `extra`, which comes later and wins.
+    let install_step = support::skip_actions::install_step(repo.path(), &workflow, "test");
+    let hash_step = support::skip_actions::hash_step(repo.path(), &workflow, "test");
+    let run = |step: &serde_yaml::Value, extra: &[(&str, String)]| {
+        let own = support::skip_actions::env_pairs(step);
+        let mut env: Vec<(&str, String)> =
+            own.iter().map(|(n, v)| (n.as_str(), v.clone())).collect();
+        env.extend_from_slice(extra);
+        run_step(step["run"].as_str().unwrap(), repo.path(), &env).expect("bash was found above")
     };
 
     let temp = tempdir().unwrap();
     let release = support::release::release_dir("release", false);
-    let install = run_step(
-        &script("Install cigen"),
-        repo.path(),
+    let install = run(
+        &install_step,
         &[
             ("CIGEN_RELEASE_URL", format!("file://{}", unix(&release))),
             ("RUNNER_TEMP", temp.path().display().to_string()),
@@ -251,8 +252,7 @@ fn the_generated_install_and_hash_steps_run_and_agree() {
             // The step runs the shared script from the checkout.
             ("GITHUB_WORKSPACE", unix(repo.path())),
         ],
-    )
-    .expect("bash was found above");
+    );
     assert!(install.status.success(), "{install:?}");
     let bin = PathBuf::from(fs::read_to_string(temp.path().join("path")).unwrap().trim());
 
@@ -265,18 +265,17 @@ fn the_generated_install_and_hash_steps_run_and_agree() {
             bin.display(),
             std::env::var("PATH").unwrap()
         );
-        let output = run_step(
-            &script("Compute source hash"),
-            repo.path(),
+        let output = run(
+            &hash_step,
             &[
                 ("GITHUB_OUTPUT", output_file.display().to_string()),
                 ("PATH", path),
                 // The job's own `RUNNER_TEMP`, as the install step had: the hash step keeps its
                 // file-hash cache there, never in a `/tmp/cigen` every test run shares.
                 ("RUNNER_TEMP", temp.path().display().to_string()),
+                ("GITHUB_WORKSPACE", unix(repo.path())),
             ],
-        )
-        .expect("bash was found above");
+        );
         assert!(output.status.success(), "{output:?}");
         let outputs = fs::read_to_string(&output_file).unwrap();
         outputs

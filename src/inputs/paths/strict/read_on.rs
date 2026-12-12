@@ -15,14 +15,14 @@ pub(super) fn tokens(
     windows: bool,
     rules: &Rules,
     outside: &mut Carried,
-) -> Result<(Vec<Token>, Option<Refusal>), Refusal> {
-    let tokens = super::lex::tokens(text, windows)
+) -> Result<(Vec<Token>, Option<Refusal>, super::lex::Reads), Refusal> {
+    let (tokens, counted) = super::lex::tokens_counting(text, windows)
         .map_err(|refusal| read_lines(text, text, windows, rules, outside).unwrap_or(refusal))?;
     let single = match windows {
         true => super::windows::single_plain_command(&tokens).err(),
         false => None,
     };
-    Ok((tokens, single))
+    Ok((tokens, single, counted))
 }
 
 impl Parser<'_> {

@@ -60,69 +60,19 @@ impl HashStep<'_> {
     /// The step. It writes `job_hash`, and the release each loose Node version resolved to,
     /// which the `node` module's `setup-node` installs (`node_release_<digest>`).
     pub(crate) fn render(&self) -> Mapping {
-        let mut args = String::new();
-        if !self.modules_digest.is_empty() {
-            args.push_str(&format!("  --modules-digest {} \\\n", self.modules_digest));
-        }
-        if !self.definition_digest.is_empty() {
-            args.push_str(&format!(
-                "  --definition-digest {} \\\n",
-                self.definition_digest
-            ));
-        }
-        if *self.matrix != Matrix::None {
-            args.push_str("  --matrix \"$CIGEN_MATRIX\" \\\n");
-        }
-        if self.unit {
-            args.push_str(&format!("  --unit-output {UNIT_OUTPUT} \\\n"));
-        }
-        if self.expect.is_some() {
-            let flag = if self.unit {
-                "--expect-unit"
-            } else {
-                "--expect"
-            };
-            args.push_str(&format!("  {flag} \"$CIGEN_EXPECT\" \\\n"));
-        }
-        if self.node_releases.is_some() {
-            args.push_str("  --node-releases \"$CIGEN_NODE_RELEASES\" \\\n");
-        }
-        if self.export_env {
-            args.push_str("  --export-env github \\\n");
-        }
-        // What `cigen check-toolchains` reads before the job records: its Rust channels, and
-        // any action ref its plan handed it that moved since.
-        if !self.modules_digest.is_empty() || self.action_refs.is_some() {
-            args.push_str(&format!("  --toolchains {TOOLCHAINS_FILE} \\\n"));
-        }
-        let mut runs_on_args = Vec::new();
-        let mut runs_on_env = Mapping::new();
-        self.runs_on.pass(&mut runs_on_args, &mut runs_on_env);
-        for arg in runs_on_args {
-            args.push_str(&format!("  {arg} \\\n"));
-        }
-        // The project is CI's root unless the flags name another one.
-        let base_dir = if self.config_flag.contains(" --base-dir ") {
-            ""
-        } else {
-            "  --base-dir . \\\n"
-        };
+        let (words, env) = self.parts();
+        let args: String = words.iter().map(|word| format!("  {word} \\\n")).collect();
         let script = format!(
             concat!(
                 "set -eu\n",
                 "mkdir -p {state_dir}\n",
                 "cigen hash \\\n",
-                "  --job {config_id}{config_flag} \\\n",
-                "{base_dir}",
                 "{args}",
                 "  --output job_hash \\\n",
                 "  --cache {file_hashes}\n"
             ),
             state_dir = crate::state_paths::STATE_DIR_SH,
             file_hashes = crate::state_paths::FILE_HASHES_SH,
-            config_id = self.config_id,
-            config_flag = self.config_flag,
-            base_dir = base_dir,
             args = args,
         );
 
@@ -130,6 +80,62 @@ impl HashStep<'_> {
         step.insert("name".into(), "Compute source hash".into());
         step.insert("id".into(), "compute_hash".into());
         step.insert("run".into(), Value::String(script));
+        if !env.is_empty() {
+            step.insert("env".into(), Value::Mapping(env));
+        }
+        step
+    }
+
+    /// The step's `cigen hash` arguments before `--output`, as shell words on one line, and the
+    /// variables they read: what a `skip-start` step passes its hash step (`skip/actions.rs`).
+    pub(crate) fn words(&self) -> (String, Mapping) {
+        let (words, env) = self.parts();
+        (words.join(" "), env)
+    }
+
+    /// The arguments, each flag with its value, and the step's environment.
+    fn parts(&self) -> (Vec<String>, Mapping) {
+        let mut args = vec![format!("--job {}{}", self.config_id, self.config_flag)];
+        // The project is CI's root unless the flags name another one.
+        if !self.config_flag.contains(" --base-dir ") {
+            args.push("--base-dir .".to_string());
+        }
+        if !self.modules_digest.is_empty() {
+            args.push(format!("--modules-digest {}", self.modules_digest));
+        }
+        if !self.definition_digest.is_empty() {
+            args.push(format!("--definition-digest {}", self.definition_digest));
+        }
+        if *self.matrix != Matrix::None {
+            args.push("--matrix \"$CIGEN_MATRIX\"".to_string());
+        }
+        if self.unit {
+            args.push(format!("--unit-output {UNIT_OUTPUT}"));
+        }
+        if self.expect.is_some() {
+            let flag = if self.unit {
+                "--expect-unit"
+            } else {
+                "--expect"
+            };
+            args.push(format!("{flag} \"$CIGEN_EXPECT\""));
+        }
+        if self.node_releases.is_some() {
+            args.push("--node-releases \"$CIGEN_NODE_RELEASES\"".to_string());
+        }
+        if self.export_env {
+            args.push("--export-env github".to_string());
+        }
+        // What `cigen check-toolchains` reads before the job records: its Rust channels, and
+        // any action ref its plan handed it that moved since.
+        if !self.modules_digest.is_empty() || self.action_refs.is_some() {
+            args.push(format!("--toolchains {TOOLCHAINS_FILE}"));
+        }
+        let mut runs_on_args = Vec::new();
+        let mut runs_on_env = Mapping::new();
+        self.runs_on.pass(&mut runs_on_args, &mut runs_on_env);
+        args.extend(runs_on_args);
+
         // Expressions go in environment variables, so the shell never parses their values.
         let mut env = Mapping::new();
         match self.matrix {
@@ -157,10 +163,7 @@ impl HashStep<'_> {
         if let Some(outputs) = self.command_outputs {
             env.insert("CIGEN_COMMAND_OUTPUTS".into(), outputs.into());
         }
-        if !env.is_empty() {
-            step.insert("env".into(), Value::Mapping(env));
-        }
-        step
+        (args, env)
     }
 }
 

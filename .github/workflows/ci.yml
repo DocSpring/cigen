@@ -66,7 +66,7 @@ jobs:
         set -euo pipefail
         cigen plan --github-hashes \
           --github-job 'clippy:clippy=2a399793a7cdb1e4@8bb4b466d36b551f' \
-          --github-job 'lint:lint=c863aa3223e6989c@d0fd2538fc705854' \
+          --github-job 'lint:lint=c863aa3223e6989c@6099d556fd7cb5da' \
           --github-job 'test-1:test=2a399793a7cdb1e4@af43298376d1afb8' \
           --github-matrix 'test-1={"shard":"1"}' \
           --github-job 'test-2:test=2a399793a7cdb1e4@af43298376d1afb8' \
@@ -402,7 +402,7 @@ jobs:
           --job lint \
           --base-dir . \
           --modules-digest c863aa3223e6989c \
-          --definition-digest d0fd2538fc705854 \
+          --definition-digest 6099d556fd7cb5da \
           --expect "$CIGEN_EXPECT" \
           --node-releases "$CIGEN_NODE_RELEASES" \
           --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json" \
@@ -458,6 +458,13 @@ jobs:
       run: sh scripts/tool actionlint
     - name: JavaScript
       run: pnpm exec biome lint .github
+    - name: Skip actions as prettier writes them
+      run: |
+        set -e
+        for quotes in --no-single-quote --single-quote; do
+          pnpm exec prettier --check --no-config --no-editorconfig --ignore-path /dev/null "$quotes" \
+            'integration_tests/*/.github/cigen/skip-*/action.yml'
+        done
     - name: Mark the job passed
       id: cigen_passed
       if: ${{ success() }}

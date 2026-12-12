@@ -8,10 +8,11 @@
 //! Maven's local repository (`~/.m2/repository`) is cigen's own cache, not setup-java's: setup-java
 //! saves on every ref and under every trigger, and it would save the project's own artifacts.
 //! Its key names the OS, the architecture and the files setup-java v6.3.0 keys Maven on (every
-//! `pom.xml`, the wrapper's settings and `.mvn/extensions.xml`), and it falls back to the newest
-//! cache for the same OS and architecture. The project's own groupIds are removed right after
-//! the restore and again before the save: a restored SNAPSHOT of a sibling module would
-//! otherwise stand in for the code the commit builds. The save comes after the job's own steps,
+//! `pom.xml`, the wrapper's settings and `.mvn/extensions.xml`), plus parent poms and
+//! `.mvn/extensions.xml` above `path`. It falls back to the newest cache for the same OS and
+//! architecture. The project's own artifacts are removed right after the restore and again before
+//! the save: a restored SNAPSHOT of a sibling module would otherwise stand in for the code the
+//! commit builds. Every SNAPSHOT and Maven's download markers go too (`super::REMOVE_SNAPSHOTS`). The save comes after the job's own steps,
 //! since Maven downloads while they run, and only on `save_branch` under a trigger that runs its
 //! own ref's code (`modules::save_branch`). The wrapper's Maven (`~/.m2/wrapper/dists`) has a cache
 //! of its own, keyed by the wrapper's settings alone, as setup-java's is.
@@ -54,8 +55,8 @@ impl Java {
             &restore,
         ));
         before.push(run(
-            "Remove the project's own artifacts from Maven's repository",
-            self.remove_own_groups(),
+            "Remove the project's artifacts and SNAPSHOTs from Maven's repository",
+            self.clean(),
         ));
         let save = format!(
             "{} && steps.{restore}.outputs.cache-hit != 'true'",
@@ -63,8 +64,8 @@ impl Java {
         );
         after.push(with_condition(
             run(
-                "Remove the project's own artifacts before saving",
-                self.remove_own_groups(),
+                "Remove the project's artifacts and SNAPSHOTs before saving",
+                self.clean(),
             ),
             &save,
         ));
@@ -150,7 +151,9 @@ impl Java {
     fn key_files(&self) -> String {
         super::KEY_FILES
             .iter()
-            .map(|file| format!("'{}'", in_path(&self.path, file)))
+            .map(|file| in_path(&self.path, file))
+            .chain(self.key_files_above())
+            .map(|file| format!("'{file}'"))
             .collect::<Vec<_>>()
             .join(", ")
     }

@@ -17,37 +17,18 @@ jobs:
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         persist-credentials: false
-    - name: Install cigen 0.4.0
-      run: |
-        sh "$GITHUB_WORKSPACE/.github/cigen/install.sh" 0.4.0
-    - name: Compute source hash
-      id: compute_hash
-      run: |
-        set -eu
-        mkdir -p "${RUNNER_TEMP:-/tmp}/cigen"
-        cigen hash \
-          --job api \
-          --base-dir . \
-          --modules-digest b903df0db1921fa6 \
-          --definition-digest 3e7adc83bdd1b26c \
-          --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json" \
-          --output job_hash \
-          --cache "${RUNNER_TEMP:-/tmp}/cigen/file-hashes.json"
-    - name: Restore skip cache
-      id: job_skip_cache
-      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+    - id: cigen
+      uses: ./.github/cigen/skip-start
       with:
-        path: ~/.cache/cigen/skip-cache/api
-        key: job-skip-${{ runner.os }}-${{ runner.arch }}-api-${{ steps.compute_hash.outputs.job_hash }}
-      if: ${{ env.ACT != 'true' }}
-    - name: Skip job (cached)
-      if: steps.job_skip_cache.outputs.cache-hit == 'true' && github.event_name != 'schedule'
-      run: echo 'Job cache hit; skipping remaining steps.' && exit 0
+        job: api
+        digest: d93ba04fa4379edfb6a212e1b1cba046a70131c844da53a8eb59620137c0210b
+        hash-args: --job api --base-dir . --modules-digest b903df0db1921fa6 --definition-digest 3e7adc83bdd1b26c --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json"
+        cigen-version: 0.4.0
     - name: Set up Ruby
       uses: ruby/setup-ruby@7eaac3fe3108dfb746bef3a3c1a21344d57923c7 # v1.348.0
       with:
         working-directory: api
-      if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
+      if: steps.cigen.outputs.run != 'false'
     - name: Configure Bundler
       run: |
         {
@@ -61,7 +42,7 @@ jobs:
           echo "groups=$({ printf '%s\n' "BUNDLE_WITHOUT=development BUNDLE_WITH=${BUNDLE_WITH:-} BUNDLE_ONLY=${BUNDLE_ONLY:-}"; (cd api && cat "${BUNDLE_APP_CONFIG:-.bundle}/config") 2>/dev/null || true; } | cksum | cut -d ' ' -f 1)"
         } >> "$GITHUB_OUTPUT"
       id: ruby_api
-      if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
+      if: steps.cigen.outputs.run != 'false'
     - name: Restore gems
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
@@ -69,35 +50,25 @@ jobs:
         path: api/vendor/bundle
         restore-keys: ruby-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.ruby_api.outputs.os }}-${{ steps.ruby_api.outputs.ruby }}-${{ steps.ruby_api.outputs.groups }}-
       id: ruby_gems_api
-      if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
+      if: steps.cigen.outputs.run != 'false'
     - name: Install gems
       run: cd api && bundle install && bundle clean
-      if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
+      if: steps.cigen.outputs.run != 'false'
     - name: Save gems
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         key: ruby-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.ruby_api.outputs.os }}-${{ steps.ruby_api.outputs.ruby }}-${{ steps.ruby_api.outputs.groups }}-${{ hashFiles('api/Gemfile.lock') }}
         path: api/vendor/bundle
-      if: ((github.event_name == 'schedule' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch)) && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && steps.ruby_gems_api.outputs.cache-hit != 'true') && (steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule')
+      if: ((github.event_name == 'schedule' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch)) && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && steps.ruby_gems_api.outputs.cache-hit != 'true') && (steps.cigen.outputs.run != 'false')
     - run: cd api && bundle exec rake test
-      if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
-    - name: Record job completion
-      id: cigen_record
-      if: success() && (steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule') && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
-      run: |
-        if ! cigen check-toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json" --hash "${JOB_HASH:-}"; then
-          exit 0
-        fi
-        sh "$GITHUB_WORKSPACE/.github/cigen/record.sh" api
-        echo 'recorded=true' >> "$GITHUB_OUTPUT"
-      env:
-        JOB_HASH: ${{ steps.compute_hash.outputs.job_hash }}
-    - name: Save skip cache
-      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      if: steps.cigen.outputs.run != 'false'
+    - if: success() && steps.cigen.outputs.run != 'false'
+      uses: ./.github/cigen/skip-end
       with:
-        path: ~/.cache/cigen/skip-cache/api
-        key: job-skip-${{ runner.os }}-${{ runner.arch }}-api-${{ steps.compute_hash.outputs.job_hash }}
-      if: env.ACT != 'true' && success() && steps.job_skip_cache.outputs.cache-hit != 'true' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && steps.cigen_record.outputs.recorded == 'true'
+        job: api
+        hash: ${{ steps.cigen.outputs.job_hash }}
+        hit: ${{ steps.cigen.outputs.hit }}
+        checked: 'true'
   test:
     runs-on: ubuntu-latest
     container:
@@ -107,35 +78,16 @@ jobs:
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         persist-credentials: false
-    - name: Install cigen 0.4.0
-      run: |
-        sh "$GITHUB_WORKSPACE/.github/cigen/install.sh" 0.4.0
-    - name: Compute source hash
-      id: compute_hash
-      run: |
-        set -eu
-        mkdir -p "${RUNNER_TEMP:-/tmp}/cigen"
-        cigen hash \
-          --job test \
-          --base-dir . \
-          --modules-digest 1019c7d5abdb1698 \
-          --definition-digest 1f1a9260054aa840 \
-          --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json" \
-          --output job_hash \
-          --cache "${RUNNER_TEMP:-/tmp}/cigen/file-hashes.json"
-    - name: Restore skip cache
-      id: job_skip_cache
-      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+    - id: cigen
+      uses: ./.github/cigen/skip-start
       with:
-        path: ~/.cache/cigen/skip-cache/test
-        key: job-skip-${{ runner.os }}-${{ runner.arch }}-test-${{ steps.compute_hash.outputs.job_hash }}
-      if: ${{ env.ACT != 'true' }}
-    - name: Skip job (cached)
-      if: steps.job_skip_cache.outputs.cache-hit == 'true' && github.event_name != 'schedule'
-      run: echo 'Job cache hit; skipping remaining steps.' && exit 0
+        job: test
+        digest: d93ba04fa4379edfb6a212e1b1cba046a70131c844da53a8eb59620137c0210b
+        hash-args: --job test --base-dir . --modules-digest 1019c7d5abdb1698 --definition-digest 1f1a9260054aa840 --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json"
+        cigen-version: 0.4.0
     - name: Set up Ruby
       uses: ruby/setup-ruby@7eaac3fe3108dfb746bef3a3c1a21344d57923c7 # v1.348.0
-      if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
+      if: steps.cigen.outputs.run != 'false'
     - name: Configure Bundler
       run: |
         {
@@ -148,7 +100,7 @@ jobs:
           echo "groups=$({ printf '%s\n' "BUNDLE_WITHOUT=${BUNDLE_WITHOUT:-} BUNDLE_WITH=${BUNDLE_WITH:-} BUNDLE_ONLY=${BUNDLE_ONLY:-}"; (cd . && cat "${BUNDLE_APP_CONFIG:-.bundle}/config") 2>/dev/null || true; } | cksum | cut -d ' ' -f 1)"
         } >> "$GITHUB_OUTPUT"
       id: ruby
-      if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
+      if: steps.cigen.outputs.run != 'false'
     - name: Restore gems
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
@@ -156,32 +108,22 @@ jobs:
         path: vendor/bundle
         restore-keys: ruby-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.ruby.outputs.os }}-${{ steps.ruby.outputs.ruby }}-${{ steps.ruby.outputs.groups }}-
       id: ruby_gems
-      if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
+      if: steps.cigen.outputs.run != 'false'
     - name: Install gems
       run: bundle install && bundle clean
-      if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
+      if: steps.cigen.outputs.run != 'false'
     - name: Save gems
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         key: ruby-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.ruby.outputs.os }}-${{ steps.ruby.outputs.ruby }}-${{ steps.ruby.outputs.groups }}-${{ hashFiles('Gemfile.lock') }}
         path: vendor/bundle
-      if: ((github.event_name == 'schedule' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch)) && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && steps.ruby_gems.outputs.cache-hit != 'true') && (steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule')
+      if: ((github.event_name == 'schedule' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch)) && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && steps.ruby_gems.outputs.cache-hit != 'true') && (steps.cigen.outputs.run != 'false')
     - run: bundle exec rspec
-      if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
-    - name: Record job completion
-      id: cigen_record
-      if: success() && (steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule') && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
-      run: |
-        if ! cigen check-toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json" --hash "${JOB_HASH:-}"; then
-          exit 0
-        fi
-        sh "$GITHUB_WORKSPACE/.github/cigen/record.sh" test
-        echo 'recorded=true' >> "$GITHUB_OUTPUT"
-      env:
-        JOB_HASH: ${{ steps.compute_hash.outputs.job_hash }}
-    - name: Save skip cache
-      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      if: steps.cigen.outputs.run != 'false'
+    - if: success() && steps.cigen.outputs.run != 'false'
+      uses: ./.github/cigen/skip-end
       with:
-        path: ~/.cache/cigen/skip-cache/test
-        key: job-skip-${{ runner.os }}-${{ runner.arch }}-test-${{ steps.compute_hash.outputs.job_hash }}
-      if: env.ACT != 'true' && success() && steps.job_skip_cache.outputs.cache-hit != 'true' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && steps.cigen_record.outputs.recorded == 'true'
+        job: test
+        hash: ${{ steps.cigen.outputs.job_hash }}
+        hit: ${{ steps.cigen.outputs.hit }}
+        checked: 'true'

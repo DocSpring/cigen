@@ -789,17 +789,21 @@ release it takes in, from the Adoptium API, and the job installs that release, s
 Version files that disagree are an error that names each file. On CircleCI the job's image provides the JDK.
 
 Maven's local repository (`~/.m2/repository`) is keyed by the OS, the architecture and every `pom.xml`, the wrapper's
-settings and `.mvn/extensions.xml`, the files setup-java keys Maven on. It's saved after the job's steps, since Maven
-downloads while they run, and only where `save_branch` allows. The project's own groupIds are removed from it after the
-restore and before the save, so a SNAPSHOT of a sibling module from an earlier commit never stands in for the one the
-commit builds. cigen reads them from the root pom and every module it lists, and a module without a `<groupId>` takes
-its parent's. A groupId written with a property is read when the pom or a parent pom in the project defines it in
-`<properties>`. One defined nowhere in the project, or a module path built from a property, is an error, since a wrong
-guess would make a build wrong. `exclude_groups` adds groups the poms don't name. The wrapper's Maven
-(`~/.m2/wrapper/dists`) has a cache of its own, keyed by `.mvn/wrapper/maven-wrapper.properties`.
+settings and `.mvn/extensions.xml`, the files setup-java keys Maven on, plus parent poms and `.mvn/extensions.xml` above
+`path`. It's saved after the job's steps, since Maven downloads while they run, and only where `save_branch` allows. The
+project's own artifacts are removed from it after the restore and before the save, so a SNAPSHOT of a sibling module
+from an earlier commit never stands in for the one the commit builds. cigen reads each pom's `groupId:artifactId` from
+the root pom and every module it lists, and removes only those, never a whole group. A module without a `<groupId>`
+takes its parent's. A groupId or artifactId written with a property is read when the pom or a parent pom in the project
+defines it in `<properties>`. One defined nowhere in the project, or a module path built from a property, is an error,
+since a wrong guess would make a build wrong. `exclude_groups` leaves out whole groups the poms don't name. Every
+SNAPSHOT and Maven's download markers are removed too: Maven checks a SNAPSHOT only once a day, so a restored one would
+stand in for the newer one a fresh runner downloads. The wrapper's Maven (`~/.m2/wrapper/dists`) has a cache of its own,
+keyed by `.mvn/wrapper/maven-wrapper.properties`.
 
-Every `pom.xml` under `path`, `.mvn/**`, `mvnw`, `mvnw.cmd` and the version files are inputs, so a changed pom reruns
-the job. Its full reference is
+Every `pom.xml` under `path`, the parent poms above it, `.mvn/**` in `path` and each folder above it, a settings file
+`.mvn/maven.config` names, `mvnw`, `mvnw.cmd` and the version files are inputs, so a changed pom reruns the job. Its
+full reference is
 [`src/modules/java/README.md`](https://github.com/DocSpring/cigen/blob/main/src/modules/java/README.md).
 
 ## More modules
