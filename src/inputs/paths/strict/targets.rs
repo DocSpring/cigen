@@ -145,6 +145,12 @@ impl Parser<'_> {
         normalised(text).or_else(|| climbing(text))
     }
 
+    /// Whether `text` starts at the workspace root (`$GITHUB_WORKSPACE/`, `${{ github.workspace
+    /// }}/`) and climbs above it (`$GITHUB_WORKSPACE/../.npmrc`, #731).
+    pub(super) fn leaves_root(&self, text: &str) -> bool {
+        (self.rules.rooted(text).strip_prefix(ROOT)).is_some_and(|rest| normalised(rest).is_none())
+    }
+
     /// Whether a write to `word` (named `path`) outside the project may change what a program
     /// runs, in this step or a later one, so the step is refused where it stands. A write outside
     /// the project is allowed only to a device, GitHub's files, a system file [`super::system`]

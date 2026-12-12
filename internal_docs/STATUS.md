@@ -936,8 +936,10 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
   submodules too, so `recursive` needs nothing more. A local composite action that checks out submodules or runs
   `git submodule` isn't seen (#721). `git submodule` counts after git's global options and their values
   (`checkout_options::git_submodule`). `git submodule update --remote` may move a submodule past its pin, and so may a
-  `foreach` command that can move `HEAD` (`strict/git/foreach.rs`: `pull`, `merge`, `rebase`, `switch`, a `checkout`
-  or `reset` to a ref, `update --remote`, and anything it can't read). The strict reader refuses those as
+  `foreach` command that can move it (`strict/git/foreach.rs`). Only a listed git subcommand leaves the pin alone
+  (`status`, `log`, `fetch`, `clean`, `config`, `lfs` and the like, a `checkout`, `reset` or `restore` with no ref or
+  `--source`, and `submodule update` without `--remote`). Anything else counts as moving it: `pull`, `cherry-pick`,
+  `checkout origin/main -- .`, a program other than git, and text it can't read. The strict reader refuses those as
   `SubmoduleRemote`, before git's other options, and `strict_inputs: false` doesn't set that aside (`strict/git.rs`
   `refuse_submodule_moves`). Other `foreach` commands (`git clean -ffdx`, `git lfs pull`) are refused as running a
   command, which it does set aside.

@@ -92,7 +92,8 @@ counts every submodule's pin and `.gitmodules`, inputs or not ([skipping](/docs/
 A step that runs `git submodule update --remote` makes the job always run (unreleased, on main), even with
 `strict_inputs: false`, whatever git options come before `submodule`: it moves each submodule to its branch's newest
 commit, which no pin in the commit holds. So does a `git submodule foreach` whose command can move a submodule
-(`git submodule foreach git pull`, `git submodule foreach git checkout main`).
+(`git submodule foreach git pull`, `git submodule foreach git checkout main`). Only a git subcommand known to leave
+the pin is read as safe there, such as `git clean`, `git lfs pull` or `git reset --hard`.
 
 The pin is read from git, so outside a git checkout (a tree copied without `.git`) a project whose `.gitmodules` lists
 a submodule can't be hashed: every `cigen hash` there fails, saying so, rather than hashing whatever is on disk. Without
@@ -823,7 +824,9 @@ are covered by the job's inputs, or set `strict_inputs: false` to set it aside w
   copies from cloud storage too (`aria2c -d /usr/local/bin URL`, `http --download -o ~/.npmrc URL`,
   `aws s3 cp s3://b/x ~/.npmrc`, `gsutil cp`, `gcloud storage cp`, `rclone copy`, `azcopy copy`,
   `az storage blob download -f`) (unreleased, on main), with a `file://` destination read as the local path it names
-  and one that climbs out of the project (`$GITHUB_WORKSPACE/../x`) counted as `cp`'s is. Any other program given a URL and an output option (`-o`, `-O`,
+  and one that climbs out of the project (`$GITHUB_WORKSPACE/../x`) counted as `cp`'s is. A download from the
+  workspace root to above it (`curl -o "$GITHUB_WORKSPACE/../.npmrc" URL`, or `${{ github.workspace }}/..`) counts as
+  outside the project (unreleased, on main). Any other program given a URL and an output option (`-o`, `-O`,
   `-qO`, `-d`, `--output`, `--out-file`, `--save-to`, `--dir`, `--dest` and the like) or any later word that isn't an
   option (`helm pull URL -d charts`, `npx degit https://github.com/o/r ci`) makes the job always run wherever it
   writes, since cigen can't tell where that is, and so does a subcommand of `aws`, `az`, `gcloud`, `gh`, `pip`, `go` or

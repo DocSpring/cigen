@@ -117,6 +117,10 @@ fn a_download_outside_the_project_in_any_form_never_skips() {
         "curl -o ../x.cfg https://example.com/x.cfg",
         "wget -qO ../x.cfg https://example.com/x.cfg",
         "aws s3 cp s3://bucket/x.cfg ../x.cfg",
+        // Above the workspace root, by its variable or its expression (#731).
+        "curl -fsSL https://example.com/npmrc -o \"$GITHUB_WORKSPACE/../.npmrc\"",
+        "curl -fsSL https://example.com/npmrc -o \"${{ github.workspace }}/../.npmrc\"",
+        "wget -qO \"$GITHUB_WORKSPACE/../x.cfg\" https://example.com/x.cfg",
     ] {
         let warnings = lenient_warnings(setup);
         let codes: Vec<&str> = (warnings.iter())
