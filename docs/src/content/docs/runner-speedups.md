@@ -29,7 +29,13 @@ any step, so a job with services never gets it. It also needs a step that uses D
 `docker compose` or `docker-compose`, or a `docker/` action): the restart costs about 0.5 s on x64 and 2.5 s on arm64
 ([run](https://github.com/cigen-dev/runner-speedups-probe/actions/runs/48871060637)). A job whose Docker use cigen
 can't see, such as a script that runs `docker`, gets the restart when the job's own `runner_speedups` sets
-`docker: true` or `docker_ram_disk`. When a job asks for Docker's speedups that way and can't have them (it has
+`docker: true` or `docker_ram_disk`.
+
+In a job that can skip, the restart runs in a step of its own, "Speed up Docker", right after the skip check
+(unreleased, on main). A job that finds its earlier pass skips it, so only a job that runs its steps pays for the
+restart. The other settings stay in the first step: `git` must be set before the checkout.
+
+When a job asks for Docker's speedups that way and can't have them (it has
 `services:`, a `container:` or a runner that isn't Linux), `cigen generate` warns (`runner_speedups_docker`).
 
 The settings change how fast a job runs, never what it does, so they aren't part of any job's hash. Turning one on or

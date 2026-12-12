@@ -8,6 +8,10 @@
 //! runners (`runner.environment` is `self-hosted` on others), the script to Linux, and
 //! `continue-on-error` means a setting that fails never fails the job. A job in a `container:`
 //! gets none: its steps run in the container, without the host's `sudo` or Docker.
+//!
+//! In a job with a skip check, the Docker restart moves into a step of its own after the check
+//! ([`split`]), held to a run that didn't find its pass, so a job that skips never pays for it
+//! (0.5 s on x64, 2.5–3 s on arm64). The rest stays before the checkout: `git` must precede it.
 
 use anyhow::{Result, bail};
 use cigen::plugin::protocol::{Diagnostic, JobDefinition, diagnostic};
@@ -47,6 +51,42 @@ pub(crate) const SCRIPT: &str = concat!(
     r#"sudo cp "$RUNNER_TEMP/daemon.json" /etc/docker/daemon.json; fi; "#,
     r#"sudo systemctl start containerd docker"#,
 );
+
+/// The names of the speedups other than Docker's, as `CIGEN_SPEEDUPS_OFF` lists them.
+const ALL_BUT_DOCKER: &str = "nodiscard git apt";
+
+/// The name of a job's Docker step, when the restart runs after the skip check.
+pub(crate) const DOCKER_STEP: &str = "Speed up Docker";
+
+/// Splits a job's speedups `step` for a job whose steps run only when `runs` (its skip check's
+/// condition) holds: the step without the Docker restart, for before the checkout (None when
+/// nothing is left in it), and a step that only restarts Docker, under `runs` too (None when
+/// the job gets no restart). With no skip check, the step stays whole.
+pub(super) fn split(step: Mapping, runs: Option<&str>) -> (Option<Mapping>, Option<Mapping>) {
+    let Some(runs) = runs else {
+        return (Some(step), None);
+    };
+    let mut early = step;
+    let Some(Value::Mapping(env)) = early.get_mut("env") else {
+        return (Some(early), None);
+    };
+    let Some(size) = env.remove("CIGEN_SPEEDUPS_DOCKER") else {
+        return (Some(early), None);
+    };
+    let off = env.get("CIGEN_SPEEDUPS_OFF").and_then(Value::as_str);
+    let nothing_left = off == Some(ALL_BUT_DOCKER);
+    if env.is_empty() {
+        early.remove("env");
+    }
+    let mut docker_env = Mapping::new();
+    docker_env.insert("CIGEN_SPEEDUPS_OFF".into(), ALL_BUT_DOCKER.into());
+    docker_env.insert("CIGEN_SPEEDUPS_DOCKER".into(), size);
+    let mut docker = early.clone();
+    docker.insert("name".into(), DOCKER_STEP.into());
+    docker.insert("if".into(), format!("{CONDITION} && ({runs})").into());
+    docker.insert("env".into(), Value::Mapping(docker_env));
+    ((!nothing_left).then_some(early), Some(docker))
+}
 
 /// The job's speedups step, or None when it gets none.
 pub(super) fn step(

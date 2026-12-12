@@ -138,8 +138,13 @@ pub(crate) fn render_job(
         steps.push(Value::Mapping(with_shell(shell, step)));
     }
 
-    // Machine settings for speed, before the checkout so it gains too (`runner_speedups:`).
-    if let Some(step) = runner_speedups::step(job, &job_map, &running)? {
+    // Machine settings for speed, before the checkout so it gains too (`runner_speedups:`). In a
+    // job with a skip check, the Docker restart waits until after it (`runner_speedups::split`).
+    let (speedups, docker_speedups) = match runner_speedups::step(job, &job_map, &running)? {
+        Some(step) => runner_speedups::split(step, skip_condition),
+        None => (None, None),
+    };
+    if let Some(step) = speedups {
         steps.push(Value::Mapping(step));
     }
 
@@ -192,6 +197,10 @@ pub(crate) fn render_job(
         steps.push(Value::Mapping(with_shell(shell, flow.skip_step.clone())));
     } else if let Some(step) = planned_hash {
         steps.push(Value::Mapping(with_shell(shell, step)));
+    }
+
+    if let Some(step) = docker_speedups {
+        steps.push(Value::Mapping(step));
     }
 
     // PHASE 3: Dependencies (only if not skipped)
