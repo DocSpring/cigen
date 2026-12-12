@@ -185,3 +185,29 @@ fn a_job_that_needs_a_stale_job_records_no_pass_either() {
         assert_eq!(ran, [false, false, false], "{mode}\n{report}");
     }
 }
+
+/// The top level's `strict_inputs` decides, as a workflow's and a job's do, which steps a job's
+/// hash sets aside: changed without regenerating, every job runs as it was generated.
+#[test]
+fn the_top_level_strict_inputs_changed_without_regenerating_runs_the_job() {
+    let config = |strict: &str| {
+        format!(
+            "strict_inputs: {strict}\n{}",
+            yaml_config("in_job", "echo one")
+        )
+    };
+    let repo = FixtureRepo::new();
+    repo.write(".cigen/config.yml", &config("true"))
+        .write("src/lib.rs", "pub fn one() {}\n")
+        .generate();
+    let mut sim = simulator(&repo);
+    let (test, _, report) = run(&repo, &mut sim, "initial");
+    assert!(test, "{report}");
+    let (test, _, report) = run(&repo, &mut sim, "nothing changed");
+    assert!(!test, "{report}");
+
+    repo.write(".cigen/config.yml", &config("false"));
+    let (test, _, report) = run(&repo, &mut sim, "strict_inputs changed, not regenerated");
+    assert!(test, "a stale workflow runs the job\n{report}");
+    assert!(logs(&report).contains("run `cigen generate`"), "{report}");
+}

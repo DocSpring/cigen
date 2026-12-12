@@ -113,6 +113,7 @@ const CIGEN_JOB_KEYS: &[&str] = &[
     "matrix",
     "modules",
     "run_if_flag",
+    "runner_speedups",
     "skip",
     "strict_inputs",
     "toolchains",

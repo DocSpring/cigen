@@ -56,6 +56,7 @@ workflows:
 | `toolchains`      | Hash only the lockfiles and pins of the toolchains listed, the job's modules' and those its steps name. See [inputs](/docs/inputs/#toolchains).                                                                                      |
 | `always_run`      | `true` runs the job on every push, even when nothing it hashes changed. See below.                                                                                                                                                   |
 | `strict_inputs`   | `false` sets aside the steps cigen can't read all of, with a warning. Default: the workflow's, else the project's, else `true`. See [inputs](/docs/inputs/#strict_inputs) (unreleased, on main).                                     |
+| `runner_speedups` | GitHub only: the machine settings cigen applies first thing on a GitHub-hosted Linux runner, changed key by key, or `false` for none. Default: the workflow's, else the project's. See [runner speedups](/docs/runner-speedups/)     |
 | `trust_inputs`    | A mapping from a key of the job cigen refuses (`env.HOME`, `defaults.run.working-directory`, `defaults.run.shell`) to why it's covered by the job's inputs. See [inputs](/docs/inputs/#trust_inputs-on-a-job) (unreleased, on main). |
 | `when_skipped`    | GitHub only: steps that run in the job's place when it skips (unreleased, on main). See below.                                                                                                                                       |
 | `run_if_flag`     | CircleCI only: run the job only when one of these [flags](/docs/configuration/#commit-flags) is set.                                                                                                                                 |
@@ -308,6 +309,9 @@ How it runs:
   covers the build job's, so a new tag reruns it and the same tag lets it skip.
 - **A build that passed skips**, like any job, even while a job that runs in its image runs. That job pulls the image
   the build pushed before.
+- **A build with a [`run_if_flag`](/docs/configuration/#commit-flags) gates the jobs in its image too.** Each must
+  wait for the same flags, or `cigen generate` refuses it (unreleased, on main): with the build left out after a
+  change, nothing would push the tag the job pulls.
 - **A tag the plan can't fill in fails the setup job.** That happens when a command input fails or prints something a
   tag can't hold. No job then runs in an image nobody pushed.
 - **Under a sparse planner checkout, each command input says what it reads.** With `planner: { checkout: sparse }`,

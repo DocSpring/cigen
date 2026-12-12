@@ -453,7 +453,8 @@ in_job`, or any job the planner leaves out) runs the steps itself, after its own
   reads `image: { built_by: <job> }` (the same id or a sibling in the workflow, with `image_output`), puts the build
   job in the job's `after`, writes the image with a placeholder tag and the template into the build job's environment
   (`CIGEN_IMAGE_TEMPLATE`, `CIGEN_IMAGE_INPUTS`). A matrix build job, a bad tag or placeholder, an unknown job or the
-  GitHub provider are errors. The hasher doesn't look the consumer's image up in the registry; it hashes the build
+  GitHub provider are errors, and so is a consumer of a build job with `run_if_flag` that doesn't wait for the same
+  flags (`built_by_errors`, `src/config/flags.rs`), since `after` alone would let it run without the build. The hasher doesn't look the consumer's image up in the registry; it hashes the build
   job's hash through `after`. The setup job's last step before continuing, `cigen plan --circleci-fill-images`
   (`src/commands/plan_circleci/images.rs`), fills each tag in from the hash files and `.command-outputs/`, writing
   `CIGEN_IMAGE` for the build job, planned config or not, and fails the setup job when a tag can't be filled in. Under a
@@ -725,6 +726,13 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
   no skip flow on a provider (no hash step sets it), in `generate` and `validate`. `cigen validate` warns
   (`command_reads_job_env`, `config/command_inputs/env.rs`, textual `$NAME`/ `${NAME}`) when a planned job's command
   names a variable only its `env:`, `github:` `env:` or `circleci:` `environment:` sets.
+- **Checkouts**: efficient by default. On GitHub every checkout is `actions/checkout` at its default depth of one
+  commit, with `persist-credentials: false` (`plugins/provider-github/src/setup.rs`); on CircleCI the built-in
+  `checkout`, whose `method` defaults to `blobless`. A per-job sparse checkout isn't a default: a job's `inputs` say what
+  its hash covers, not every file its steps read. The module caches were reviewed against each tool's docs in
+  [MODULE_CACHES.md](MODULE_CACHES.md): no restored cache can change a job's result; the rust module's CircleCI cache
+  holds more than cargo needs and never prunes `target/`, and the playwright module caches browsers against
+  Playwright's advice without a measurement.
 - **Pinned actions** (#32 part 1, `src/actions/`): every action cigen writes (the checkout, the skip cache's restore and
   save, the planner's lookup and the gate's save, the `cigen-bin` download, and the modules' setup-node, pnpm,
   setup-ruby, rust-cache, kache and `actions/cache` steps) comes from one table, `src/actions/action.yml`, a composite
@@ -1222,6 +1230,28 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
     (`integration_tests/module_go`, `tests/module_go.rs`, `tests/module_go_versions.rs`, `tests/module_go_inputs.rs`;
     mockci can't cache `$RUNNER_TEMP`, so the end-to-end tests run with `cache: false` and the unit tests check the
     cache steps).
+- **Runner speedups** (`runner_speedups:`, `src/schema/runner_speedups.rs`,
+  `plugins/provider-github/src/job/runner_speedups.rs`, unreleased, GitHub only): ideas from
+  lockyer-labs/github-actions-hacks (MIT). The top level, a workflow and a job each set `false` or a mapping of
+  `nodiscard`, `git`, `apt`, `docker` and `docker_ram_disk`, resolved key by key (`ResolvedSpeedups::resolve`, in
+  `orchestrator/convert.rs`, proto `RunnerSpeedups`, field 40). The first step of a GitHub job, after the platform check
+  and before the checkout, runs `eval "$CIGEN_SPEEDUPS"` under `if: runner.environment == 'github-hosted'`, with
+  `continue-on-error`; the script is in the workflow's `env:` once (`workflow.rs`), on one line because GitHub prints
+  the workflow's `env:` in every step's log, starts with `set +e` and returns on anything but Linux. A runner without
+  `/etc/docker/daemon.json` (ubuntu-24.04) gets one for the RAM disk. `CIGEN_SPEEDUPS_OFF` names the speedups a job turned off; `CIGEN_SPEEDUPS_DOCKER` (`metacopy`
+  or a RAM disk's tmpfs size) asks for the Docker restart, given only to a job that has no `services:` (a restart stops
+  them, #704) and whose steps use Docker (a `run:` naming `docker`, a `docker/` action) or whose own setting sets
+  `docker: true` or `docker_ram_disk` (proto `docker_own`). `src/config/runner_speedups.rs` refuses a `docker_ram_disk`
+  that isn't a tmpfs size, or is zero, at every level (`invalid_runner_speedups`). A job whose own setting asks for
+  Docker and gets no restart (services, a container, not Linux) is warned about (`runner_speedups_docker`). Skipped jobs
+  still pay for the restart: it runs before the skip check (DIRECTION). No step for a `container:` job or one whose labels are all macOS or Windows. The
+  setting is in no job's hash (`job_json::hashed_json` drops it, the workflow's is blanked in `hasher.rs`), so it never
+  reruns a job. mockci's `runner.environment` is `self-hosted`, so it never runs the step. About 160 bytes a job, plus the
+  script once (about 1 KB): `tests/workflow_size.rs` and `workflow_size_queue.rs` hold the new limits (194 plain jobs,
+  142 planned with a merge queue; 207 and 149 without the step). Measured in cigen-dev/runner-speedups-probe run
+  48871060637; the generated step checked on GitHub's runners in run 48877493696 (branch `real-step`: settings applied,
+  metacopy and the RAM disk in Docker jobs, a job's `services:` left running). Tested by `tests/runner_speedups.rs` (the step's place, each level turning it off, no hash change, the
+  refusals, a job that still skips in mockci) and the provider's `job/runner_speedups/tests.rs`.
 - **Job graph** (`src/orchestrator/dag.rs`): dependency resolution and matrix expansion, with job names both providers
   accept (`src/orchestrator/job_names.rs`). A cigen `matrix:` of keys may have `exclude` entries (#457,
   `src/schema/job/matrix.rs`, `JobMatrix::Filtered`): a combination whose keys all have an entry's values is no

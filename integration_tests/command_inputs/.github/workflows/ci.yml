@@ -7,6 +7,8 @@ on:
     branches:
     - main
 name: CI
+env:
+  CIGEN_SPEEDUPS: 'set +e; [ "$RUNNER_OS" = Linux ] || exit 0; o=" ${CIGEN_SPEEDUPS_OFF-} "; case $o in *" nodiscard "*) ;; *) sudo mount -o remount,nodiscard / ;; esac; case $o in *" git "*) ;; *) sudo git config --system checkout.workers 0 ;; esac; case $o in *" apt "*) ;; *) echo ''Acquire{Languages "none";PDiffs "false";IndexTargets::deb{DEP-11::DefaultEnabled "false";DEP-11-icons::DefaultEnabled "false";DEP-11-icons-small::DefaultEnabled "false";DEP-11-icons-hidpi::DefaultEnabled "false";CNF::DefaultEnabled "false";};};'' | sudo tee /etc/apt/apt.conf.d/99cigen >/dev/null ;; esac; d=${CIGEN_SPEEDUPS_DOCKER-}; [ -n "$d" ] || exit 0; sudo systemctl stop docker.socket docker containerd; sudo modprobe overlay && echo Y | sudo tee /sys/module/overlay/parameters/metacopy >/dev/null; if [ "$d" != metacopy ]; then sudo mkdir -p /mnt/docker-ram /etc/docker && sudo mount -t tmpfs -o "size=$d,mode=0711" tmpfs /mnt/docker-ram && { sudo cat /etc/docker/daemon.json 2>/dev/null || echo ''{}''; } | jq ''. + {"data-root": "/mnt/docker-ram"}'' > "$RUNNER_TEMP/daemon.json" && sudo cp "$RUNNER_TEMP/daemon.json" /etc/docker/daemon.json; fi; sudo systemctl start containerd docker'
 jobs:
   cigen_plan:
     runs-on: ubuntu-latest
@@ -79,6 +81,11 @@ jobs:
     - image
     - cigen_plan
     steps:
+    - name: Speed up the runner
+      if: runner.environment == 'github-hosted'
+      continue-on-error: true
+      shell: bash
+      run: eval "$CIGEN_SPEEDUPS"
     - name: Checkout repository
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
@@ -119,6 +126,13 @@ jobs:
   image:
     runs-on: ubuntu-latest
     steps:
+    - name: Speed up the runner
+      if: runner.environment == 'github-hosted'
+      continue-on-error: true
+      shell: bash
+      run: eval "$CIGEN_SPEEDUPS"
+      env:
+        CIGEN_SPEEDUPS_DOCKER: metacopy
     - name: Checkout repository
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
@@ -161,6 +175,11 @@ jobs:
   lint:
     runs-on: ubuntu-latest
     steps:
+    - name: Speed up the runner
+      if: runner.environment == 'github-hosted'
+      continue-on-error: true
+      shell: bash
+      run: eval "$CIGEN_SPEEDUPS"
     - name: Checkout repository
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:

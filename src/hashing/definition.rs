@@ -8,7 +8,8 @@
 //! used once: the job runs, and its pass matches no later run.
 //!
 //! The digest covers the parts of the config the job's hash covers: its definition (its modules'
-//! parameters included), its workflow's settings and default runner, and the commands, services
+//! parameters included), its workflow's settings and default runner, the top level's
+//! `strict_inputs`, and the commands, services
 //! and provider blocks it uses. Not what its modules expand to, which the modules digest
 //! (`--modules-digest`) covers, so a job with a cigen `matrix:` its modules read gets a digest
 //! without an entry. Not cigen's version, which the workflow pins, and not files: a `.star`
@@ -96,12 +97,21 @@ fn own_digest(config: &CigenConfig, job_id: &str) -> Result<String> {
     let hashed = crate::modules::services::hashed_job(job);
     hasher.update(super::hasher::job_json::hashed_json(hashed.as_ref())?.as_bytes());
     if let Some(settings) = config.workflows.get(&workflow) {
+        // Not `runner_speedups`, which changes how fast a job runs, never what it does: turning
+        // a speedup on or off reruns no job.
         let settings = crate::schema::WorkflowConfig {
             runs_on: None,
+            runner_speedups: None,
             ..settings.clone()
         };
         hasher.update(b"\0workflow\0");
         hasher.update(crate::inputs::canonical_json(&settings)?.as_bytes());
+    }
+    // The top level's `strict_inputs` decides, as a workflow's and a job's do, which steps the
+    // job's hash sets aside.
+    if let Some(strict) = config.strict_inputs {
+        hasher.update(b"\0strict-inputs\0");
+        hasher.update(if strict { b"true" as &[u8] } else { b"false" });
     }
     if let Some(runner) = config.default_runs_on(job) {
         hasher.update(b"\0default-runs-on\0");

@@ -50,9 +50,13 @@ fn editing_the_hidden_script_reruns(repo: &FixtureRepo) {
     );
 }
 
-/// The generated text of the step `Run tests`, with any refused step set aside.
+/// The generated text of the step `Run tests`, with any refused step set aside. The config is
+/// put back after, so the checks that follow see the step refused.
 fn generated(repo: &FixtureRepo) -> String {
+    let config = repo.path().join(".cigen/config.yml");
+    let text = std::fs::read_to_string(&config).unwrap();
     repo.generate_set_aside();
+    std::fs::write(&config, text).unwrap();
     let workflow = std::fs::read_to_string(repo.path().join(".github/workflows/ci.yml")).unwrap();
     workflow
         .lines()
