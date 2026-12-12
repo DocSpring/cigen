@@ -10,6 +10,7 @@ pub mod catalogue;
 mod env;
 mod expand;
 pub mod go;
+pub mod java;
 pub mod kache;
 pub mod lockfile_note;
 pub mod node;
@@ -44,6 +45,7 @@ use std::path::Path;
 /// Every module, in the order the catalogue lists them.
 pub const REGISTRY: &[ModuleSpec] = &[
     go::SPEC,
+    java::SPEC,
     kache::SPEC,
     node::SPEC,
     playwright::SPEC,

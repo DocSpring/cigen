@@ -26,11 +26,12 @@ pub(super) fn planned_release_warnings(
     planned
         .iter()
         .filter_map(|(key, tag)| {
-            // Python's, uv's and Go's are keyed by toolchain (`python:3.12`), Node's by version alone.
+            // Python's, uv's, Go's and Temurin's are keyed by toolchain (`python:3.12`), Node's by version alone.
             let (tool, spec, v) = match key.split_once(':') {
                 Some(("python", spec)) => ("Python", spec, ""),
                 Some(("uv", spec)) => ("uv", spec, ""),
                 Some(("go", spec)) => ("Go", spec, ""),
+                Some(("temurin", spec)) => ("Temurin", spec, ""),
                 _ => ("Node", key.as_str(), "v"),
             };
             match hashed.get(key) {

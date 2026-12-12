@@ -929,6 +929,7 @@
           "type": "string",
           "enum": [
             "go",
+            "java",
             "kache",
             "node",
             "playwright",
@@ -962,6 +963,34 @@
                 },
                 "version": {
                   "description": "a Go release (`1.23.4`) or a line (`1.23`, `1.23.x`) (default: what `.go-version` in `path` or the nearest folder above it says, else the `toolchain` line of `go.work` or `go.mod`, else its `go` line)"
+                }
+              },
+              "additionalProperties": false
+            },
+            "java": {
+              "description": "Installs a JDK and caches Maven's downloads, leaving the project's own artifacts out.",
+              "type": [
+                "object",
+                "null"
+              ],
+              "properties": {
+                "cache": {
+                  "description": "cache Maven's local repository (`~/.m2/repository`), the wrapper's Maven (`~/.m2/wrapper/dists`) and, on GitHub, the JDK (default: `true`)"
+                },
+                "distribution": {
+                  "description": "the JDK distribution setup-java installs (`temurin`, `zulu`, `corretto`, ...); cigen resolves loose versions for `temurin` only (default: the one the version file names (`java=21-tem`, `java temurin-21`), else `temurin`)"
+                },
+                "exclude_groups": {
+                  "description": "more groupIds to leave out of the cached repository, beside the ones the project's poms build (default: `[]`)"
+                },
+                "path": {
+                  "description": "the directory holding the root `pom.xml` (default: `.`)"
+                },
+                "save_branch": {
+                  "description": "on GitHub, the only branch that saves the caches, which other branches restore; on CircleCI, the only branch whose saves other branches restore. `\"*\"`: every branch saves (GitHub only) (default: the repository's default branch on GitHub, `main` on CircleCI)"
+                },
+                "version": {
+                  "description": "a Java version: a feature release (`21`), a line (`21.0`, `21.0.5`) or a release with its build (`21.0.5+11`); version files beside it must name the same version (default: what `.java-version`, `.tool-versions` or `.sdkmanrc` in `path` or the nearest folder above it says, else an error)"
                 }
               },
               "additionalProperties": false

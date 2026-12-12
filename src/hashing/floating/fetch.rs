@@ -23,7 +23,7 @@ pub(crate) fn fetch_url(url_var: &str, default: &str, timeout: Duration) -> Resu
     )
 }
 
-fn get(url: &str, timeout: Duration) -> Result<String> {
+pub(crate) fn get(url: &str, timeout: Duration) -> Result<String> {
     if let Some(local) = url.strip_prefix("file://") {
         return std::fs::read_to_string(local).with_context(|| format!("reading {url}"));
     }

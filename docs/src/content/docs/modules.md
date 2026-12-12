@@ -49,8 +49,8 @@ workflows:
 A module's steps go after the checkout and the skip check, before the job's own steps. A module that saves a cache
 after the job (CircleCI's `save_cache`) adds that step after the job's steps. Modules run in the order listed.
 
-On GitHub Actions, the modules that cache (`rust`, `node`, `ruby`, `python`, `playwright` and `kache`) restore on every
-ref and save only on a `push`, `workflow_dispatch` or `schedule` run of `save_branch`, and on the
+On GitHub Actions, the modules that cache (`rust`, `node`, `ruby`, `python`, `java`, `playwright` and `kache`) restore
+on every ref and save only on a `push`, `workflow_dispatch` or `schedule` run of `save_branch`, and on the
 `closed` run of a pull request merged into it, in a workflow whose `pull_request` trigger lists `types: [closed]`:
 GitHub runs a merged pull request's `closed` event on its base branch's ref, `refs/heads/<base>`, at the merge commit
 ([observed](https://github.com/cigen-dev/pr-closed-ref-probe/actions/runs/48235727658)), so it saves what the base
@@ -739,6 +739,68 @@ covers the Go sources, and a project with `testdata/` folders, `//go:embed` file
 `.h`) sources declares those in `inputs` too. A cgo build also uses the runner image's C compiler and libraries, which
 aren't hashed. Its full reference is
 [`src/modules/go/README.md`](https://github.com/DocSpring/cigen/blob/main/src/modules/go/README.md).
+
+## The `java` module
+
+Installs a JDK and caches Maven's downloads, leaving the project's own artifacts out of the cache. Maven only, for now.
+For a project with these files:
+
+```xml title="pom.xml"
+<project>
+  <modelVersion>4.0.0</modelVersion>
+  <groupId>org.example</groupId>
+  <artifactId>app</artifactId>
+  <version>1.0-SNAPSHOT</version>
+</project>
+```
+
+```text title=".java-version"
+21
+```
+
+a job lists it in `modules:`:
+
+```yaml
+# cigen.yml
+provider: github
+
+workflows:
+  ci:
+    jobs:
+      test:
+        modules: [java]
+        inputs: ['src/**']
+        steps:
+          - run: mvn --batch-mode verify
+```
+
+| Parameter        | Default                                                                                                            | Meaning                                                                                                                          |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------- |
+| `version`        | what `.java-version`, `.tool-versions` or `.sdkmanrc` in `path` or the nearest folder above it says, else an error | a feature release (`21`), a line (`21.0`, `21.0.5`) or a release with its build (`21.0.5+11`)                                    |
+| `distribution`   | the one the version file names (`java=21-tem`, `java temurin-21`), else `temurin`                                  | the JDK distribution setup-java installs; cigen resolves loose versions for `temurin` only                                       |
+| `cache`          | `true`                                                                                                             | cache Maven's local repository, the wrapper's Maven and, on GitHub, the JDK                                                      |
+| `exclude_groups` | `[]`                                                                                                               | more groupIds to leave out of the cached repository                                                                              |
+| `path`           | `.`                                                                                                                | the directory holding the root `pom.xml`                                                                                         |
+| `save_branch`    | the repository's default branch on GitHub, `main` on CircleCI                                                      | the only branch that saves the caches (on CircleCI, whose saves other branches restore). `"*"`: every branch saves (GitHub only) |
+
+On GitHub it uses `actions/setup-java`, pinned to a commit. A loose Temurin version (`21`) is hashed as the newest GA
+release it takes in, from the Adoptium API, and the job installs that release, so a new release reruns the job (see
+[floating toolchains](/docs/skipping/#floating-toolchains)). Another distribution needs at least `major.minor.patch`.
+Version files that disagree are an error that names each file. On CircleCI the job's image provides the JDK.
+
+Maven's local repository (`~/.m2/repository`) is keyed by the OS, the architecture and every `pom.xml`, the wrapper's
+settings and `.mvn/extensions.xml`, the files setup-java keys Maven on. It's saved after the job's steps, since Maven
+downloads while they run, and only where `save_branch` allows. The project's own groupIds are removed from it after the
+restore and before the save, so a SNAPSHOT of a sibling module from an earlier commit never stands in for the one the
+commit builds. cigen reads them from the root pom and every module it lists, and a module without a `<groupId>` takes
+its parent's. A groupId written with a property is read when the pom or a parent pom in the project defines it in
+`<properties>`. One defined nowhere in the project, or a module path built from a property, is an error, since a wrong
+guess would make a build wrong. `exclude_groups` adds groups the poms don't name. The wrapper's Maven
+(`~/.m2/wrapper/dists`) has a cache of its own, keyed by `.mvn/wrapper/maven-wrapper.properties`.
+
+Every `pom.xml` under `path`, `.mvn/**`, `mvnw`, `mvnw.cmd` and the version files are inputs, so a changed pom reruns
+the job. Its full reference is
+[`src/modules/java/README.md`](https://github.com/DocSpring/cigen/blob/main/src/modules/java/README.md).
 
 ## More modules
 
