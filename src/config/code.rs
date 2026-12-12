@@ -109,6 +109,9 @@ error_codes! {
     UnusedAct,
     /// A workflow `runs_on` that names a container image, or that GitHub Actions doesn't run
     InvalidWorkflowRunner,
+    /// A `runner_speedups: { docker_ram_disk }` that isn't a size `tmpfs` takes, or is zero
+    /// (which `tmpfs` reads as no limit)
+    InvalidRunnerSpeedups,
     /// A workflow `triggers:` that isn't valid: a bad filter pattern or cron, an empty list, or
     /// one set with a GitHub `on:` or on a provider that doesn't render it
     InvalidTriggers,
@@ -212,6 +215,7 @@ mod tests {
         "invalid_gate_name",
         "unused_act",
         "invalid_workflow_runner",
+        "invalid_runner_speedups",
         "invalid_triggers",
         "unknown_module",
         "unknown_module_parameter",

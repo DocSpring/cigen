@@ -38,6 +38,8 @@ fn yaml(text: &str) -> Value {
 }
 
 const COMMANDS: &str = r#"provider: github
+# Only the command's own steps, without the speedups step.
+runner_speedups: false
 commands:
   setup_db:
     parameters:
@@ -151,7 +153,9 @@ workflows:
 
 #[test]
 fn the_top_level_github_block_applies_to_every_workflow() {
+    // The workflow's `env:` alone: the speedups script joins it (`tests/runner_speedups.rs`).
     let config = r#"provider: github
+runner_speedups: false
 github:
   permissions: { contents: read }
   env: { CI: "true" }

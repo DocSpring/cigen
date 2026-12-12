@@ -540,6 +540,11 @@ way each event names it: a push's branch, a `pull_request`'s head or base ref (w
 push (`refs/tags/...`, which matches no branch), and CircleCI's tag pipelines, whose branch is empty. The GitHub
 skip step and planner, and CircleCI's setup job, would then decide per run rather than at generation.
 
+Candidate, the other way round: a job that skips on a pass in a scheduled pipeline too, where every job runs today. An
+image build job is the case: a nightly schedule would rerun every build, though its tag is already in the registry. A
+flag could still rerun it (a weekly schedule that rebuilds the images to pick up base image updates). Until then, the
+job's own step can check the registry and push only when the tag is missing.
+
 ### Migration from the per-job flow
 
 1. Hash `needs` (done in PR #30) and add `cigen hash --expect` (done).
@@ -1529,6 +1534,22 @@ the job's hash ([design](https://github.com/DocSpring/cigen/issues/32#issuecomme
 - A user's own images stay as written. Their digests are already hashed into the job's key (PR #163), so a moved tag
   reruns the job; pinning them is the user's choice, which zizmor on their side reports.
 
+## Runner speedups after the skip check
+
+The Docker restart (0.5 s on x64, 2.5–3 s on arm64) runs in the speedups step, before the checkout, so a Docker job
+that then skips pays for it. Once #709 lands, with the skip check in the `skip-start` composite action after the
+checkout, the Docker part moves into its own step after it, under `if: steps.cigen.outputs.run != 'false'`.
+`nodiscard`, `git` and `apt` stay before the checkout, since `git` must precede it.
+
+## Runner speedups on CircleCI
+
+`runner_speedups:` is GitHub only. A CircleCI `machine` executor is a throwaway VM with passwordless `sudo` too, so the
+same script could run as a job's first step there. Before building it, measure each setting on CircleCI's Linux
+machine images: its disks aren't Azure's, so `nodiscard` may save nothing, and its Docker may not use overlay2. A
+`docker` executor runs steps in a container and gets none, as a GitHub `container:` job does. The step would go before
+CircleCI's `checkout`, gated on the executor being `machine`, and a remote Docker (`setup_remote_docker`) isn't the
+VM's own Docker, so the restart wouldn't reach it.
+
 ## Order of work
 
 Done or nearly done (December 2026): the clean-up, the mock CI harness, one schema in two layouts, derived inputs and
@@ -1545,8 +1566,10 @@ Next, in this order of weight (the pillars in "What cigen is"):
    the config saved, alongside the minutes. A module that's missing (Python, #310) comes before more skipping work.
 3. **Restoring a skipped producer's outputs**, on GitHub's cache first: the largest cap on skipping after Windows. See
    "Restoring a skipped producer's outputs" for the design.
-4. **Fast defaults.** Efficient checkouts for every generated job; the self-hosted runner local clone (module plus
-   guide); module caches reviewed against current best practice.
+4. **Fast defaults.** Efficient checkouts for every generated job (done: STATUS "Checkouts"); the self-hosted runner
+   local clone (module plus guide); module caches reviewed against current best practice (reviewed in
+   [MODULE_CACHES.md](MODULE_CACHES.md); open: the rust module's CircleCI cache, and measuring the playwright browser
+   cache).
 5. **`cigen analyze`**, the best-practices linter: the community rule set (detections and the changes an agent
    applies, as data, with a contribution guide), JSON output an agent acts on, and a scheduled CI job that updates
    cigen and reports new suggestions.

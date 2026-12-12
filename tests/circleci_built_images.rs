@@ -263,3 +263,35 @@ fn a_job_on_arm_in_an_amd64_image_is_warned_about() {
         "{text}"
     );
 }
+
+/// A job that runs in an image a flag-gated job builds must wait for the same flags: with the
+/// build left out after a change, nothing would push the tag the job pulls.
+#[test]
+fn a_gated_build_needs_gated_users() {
+    let gated = CONFIG
+        .replace(
+            "provider: circleci\n",
+            "provider: circleci\nflags:\n  weekly: { parameter: weekly }\n",
+        )
+        .replace(
+            "        inputs: ['docker/ci/**']\n",
+            "        inputs: ['docker/ci/**']\n        run_if_flag: weekly\n",
+        );
+    let error = load_error(&gated);
+    assert!(
+        error.contains(
+            "job `test` runs in the image `build_ci` builds, which runs only with flag weekly, but `test` can run without it"
+        ),
+        "{error}"
+    );
+
+    let matching = gated.replace(
+        "        image: { built_by: build_ci }\n",
+        "        image: { built_by: build_ci }\n        run_if_flag: weekly\n",
+    );
+    let repo = FixtureRepo::new();
+    repo.write(".cigen/config.yml", &matching)
+        .write("docker/base/Dockerfile", "FROM alpine\n")
+        .write("scripts/image_tag.sh", TAG_SCRIPT);
+    repo.generate();
+}

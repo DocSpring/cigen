@@ -158,13 +158,14 @@ that limit. Over it, generate fails and writes nothing. It says how many bytes t
 job, and what to do: split the jobs into more than one workflow, by groups of jobs that don't need each other, shrink a
 matrix, or set `always_run: true` on jobs not worth skipping. At 90% of it (460,800 bytes) generate warns (code
 `workflow_size` in `--format json`), so a workflow that grows is caught before it breaks. A simple job with skipping
-takes about 810 bytes in all, its own steps included, since its skip steps are in the two actions, so a workflow warns
-at about 568 such jobs and fails at 632. The error's figure for each job is smaller: it counts only the skip machinery
-(the two `uses:` steps and the condition on each of the job's own steps), not the rest of the job. A job that carries
-the six steps inline also carries the scripts they run (a job on Windows, say), and takes about 5,500 bytes in all. A
-simple `skip: planner` job takes about 3,340 bytes: a warning at about 137 such jobs and a failure at 152. Under a merge
-queue, which the default `on:` includes, it takes about 3,280 bytes, with [`main` after the
-queue](#main-after-the-queue): a warning at about 138 such jobs and a failure at 154.
+takes about 970 bytes in all, its own steps included, since its skip steps are in the two actions, so a workflow warns
+at 473 such jobs and fails at 525. The error's figure for each job is smaller: it counts only the skip machinery (the
+two `uses:` steps and the condition on each of the job's own steps), not the rest of the job. A job that carries the six
+steps inline also carries the scripts they run (a job on Windows, say), and takes about 5,500 bytes in all. A simple
+`skip: planner` job takes about 3,570 bytes: a warning at about 128 such jobs and a failure at 142. Under a merge queue,
+which the default `on:` includes, it takes about 3,510 bytes, with [`main` after the queue](#main-after-the-queue): a
+warning at about 129 such jobs and a failure at 143. About 160 bytes of each Linux job are its [runner
+speedups](/docs/runner-speedups/) step, which `runner_speedups: false` leaves out.
 
 A repository that builds cigen itself, as cigen's own does to test the commit under review, names the job that builds
 it:
