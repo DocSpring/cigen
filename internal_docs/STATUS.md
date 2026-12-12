@@ -195,11 +195,10 @@ What the code does today, checked against the code in December 2026. Where cigen
   gives other files than its own (`src/planning/checkout.rs`: options that don't change the files, such as
   `persist-credentials` or a positive `fetch-depth`, never count; `lfs` and `filter` are shared by the
   planner's checkout when every planned job sets the same literal values, and leave out the jobs that set any when
-  they don't; `ref`, `path`, `repository`, `github-server-url`, `sparse-checkout`, `submodules`, `fetch-depth: 0`, `fetch-tags: true`,
+  they don't; `ref`, `path`, `repository`, `github-server-url`, `sparse-checkout`, `fetch-depth: 0`, `fetch-tags: true`,
   `clean: false`, a shared option from an expression or an unknown option always leave a job out, since the planner
-  would hash another commit or tree than the job reads; `tests/planner_checkout_options.rs`; a job's hash doesn't cover
-  what's inside its submodules, since `git ls-files` doesn't recurse, so a job with `submodules` gets no skip flow at
-  all), jobs with a run on a Windows runner or on a runner cigen can't resolve and whose job doesn't state
+  would hash another commit or tree than the job reads; `tests/planner_checkout_options.rs`; a job with `submodules`
+  is planned like any other: its hash reads every submodule's pin, `inputs::derive`, so moving one runs it), jobs with a run on a Windows runner or on a runner cigen can't resolve and whose job doesn't state
   `runner_platform` (`src/planning/os.rs`; `runner_platform` fills in the runs `cigen::schema::runner_platforms` can't
   resolve, through `cigen::schema::with_stated`, for the planner, `cigen_install` and replay alike; checked in
   `src/schema/github_runner.rs`, where a container job may state only Linux; a container job on an expression runner
@@ -471,8 +470,10 @@ in_job`, or any job the planner leaves out) runs the steps itself, after its own
   edge read as order-only in `producers` at once, dropping failures until none fail, so a job upstream of two restored
   needs that only they keep running counts as skipping with both. `src/orchestrator/workflow.rs` sends the result as
   `JobDefinition.restores`; `cigen plan --github-decide` takes `--restores JOB=NEED` (each also a `--needs` edge; with
-  `--github-hashes` or `--circleci-continue` it's an error) and lets such a need skip while its dependent runs, with the
-  reason "`job` restores its `artifacts:` from that pass" (`plan_github/decide.rs`). The GitHub planner passes it
+  `--github-hashes` it's an error) and lets such a need skip while its dependent runs, with the
+  reason "`job` restores its `artifacts:` from that pass" (`plan_github/decide.rs`). `--circleci-continue` takes it
+  too (each also a `requires` edge) and plans it as an `after` edge (`plan_circleci/continuation.rs`, unreleased, on
+  main); CircleCI's generated config doesn't pass it yet (known problem 17). The GitHub planner passes it
   for each job's `restored` producers (`planner/restore.rs`: only those it generates the restore steps for, see
   known problem 17).
 - **A workflow's runner** (`runs_on`, `src/schema/default_runner.rs`): the GitHub runner of each job that names none
@@ -730,9 +731,28 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
   commit, with `persist-credentials: false` (`plugins/provider-github/src/setup.rs`); on CircleCI the built-in
   `checkout`, whose `method` defaults to `blobless`. A per-job sparse checkout isn't a default: a job's `inputs` say what
   its hash covers, not every file its steps read. The module caches were reviewed against each tool's docs in
-  [MODULE_CACHES.md](MODULE_CACHES.md): no restored cache can change a job's result; the rust module's CircleCI cache
-  holds more than cargo needs and never prunes `target/`, and the playwright module caches browsers against
-  Playwright's advice without a measurement.
+  [MODULE_CACHES.md](MODULE_CACHES.md): no restored cache can change a job's result. The rust module's CircleCI cache
+  is pruned (#718). The playwright module's browser cache was measured faster than a download in 29 of 32 GitHub jobs,
+  so it stays.
+- **Local clone** (`local_clone:`, `src/schema/local_clone.rs`, `src/config/local_clone.rs`,
+  `plugins/provider-github/src/job/local_clone.rs`): GitHub only. On a self-hosted Linux runner, "Prepare local clone"
+  updates a bare mirror (`<path>/<owner>/<repository>.git`) under `flock -w`, each fetch under `timeout`, and links the
+  workspace's `.git` to its objects through `objects/info/alternates`. It skips `pull_request_target` and every event
+  about a fork's pull request, runs git with no hooks or `fsmonitor`, rewrites the mirror's config under the lock,
+  removes a workspace `.git` whose mirror is gone and an index with skip-worktree or assume-unchanged entries, and
+  gives up (`continue-on-error`) on any problem, leaving `actions/checkout` to fetch everything. "Verify checkout" fails the job unless `HEAD` is
+  `github.sha` with a clean tree, and, when the workspace borrows objects, re-hashes the commit and every file and
+  rebuilds the commit's tree (about 3 s for the Linux kernel on 12 cores). The files are hashed into copies of the
+  index's entries without their stat data, so line-ending conversion follows them (`text=auto` over committed CRLF
+  files) and every file is hashed; the tree is written from a new index, never one whose cache-tree came from the
+  checkout. Verify runs only on self-hosted Linux, and refuses skip-worktree and assume-unchanged entries;
+  both steps expect skip-worktree entries only when the job's `checkout:` has `sparse-checkout`
+  (`CIGEN_LOCAL_CLONE_SPARSE`), never on the workspace's `core.sparseCheckout`, which an earlier job can leave (with
+  `sparse.expectFilesOutsideOfPatterns`, git then keeps the bit on a planted file, and status shows it clean). Both scripts are in the workflow's `env:`,
+  never the checkout. Refused (`invalid_local_clone`) for `true`, a relative path, `timeout: 0`, a job whose checkout
+  names a `ref` or `repository`, and a `pull_request_target` workflow; a `container:` job or a GitHub-hosted label is
+  warned about (`local_clone_unused`). Not in any hash. macOS always skips (no `flock`). `tests/local_clone.rs` runs
+  the generated scripts against real git with mirrors behind, ahead, deleted, locked and poisoned.
 - **Pinned actions** (#32 part 1, `src/actions/`): every action cigen writes (the checkout, the skip cache's restore and
   save, the planner's lookup and the gate's save, the `cigen-bin` download, and the modules' setup-node, pnpm,
   setup-ruby, rust-cache, kache and `actions/cache` steps) comes from one table, `src/actions/action.yml`, a composite
@@ -907,7 +927,20 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
   and out again with `..` (`e2e/assets/src/../../t.ts`) hashes its target as usual and counts the pin of each submodule
   it passed through. A module whose path is inside a submodule reads its lockfile from disk, so it needs submodules
   checked out before the hash step: deinitialised, hashing fails, saying so (`modules::in_unchecked_submodule`).
-  `cigen explain` lists each counted submodule as `submodule <path> at <pin>`, apart from a pattern's files.
+  `cigen explain` lists each counted submodule as `submodule <path> at <pin>`, apart from a pattern's files. A job
+  whose checkout brings in submodules (`submodules` anything but `false`, in its `checkout:`, or in an
+  `actions/checkout` step in its steps or its commands, or a run step with `git submodule`,
+  `checkout_options::checks_out_submodules`) hashes every submodule's pin as a derived file (`inputs::derive`), which
+  `explain` labels `submodule pin`, as it does a submodule a step names, and `.gitmodules` (`submodule settings`): a new
+  `url` or `update = none` changes what the checkout fetches at the same pins. A pin fixes the submodule's own
+  submodules too, so `recursive` needs nothing more. A local composite action that checks out submodules or runs
+  `git submodule` isn't seen (#721). `git submodule` counts after git's global options and their values
+  (`checkout_options::git_submodule`). `git submodule update --remote` may move a submodule past its pin, and so may a
+  `foreach` command that can move `HEAD` (`strict/git/foreach.rs`: `pull`, `merge`, `rebase`, `switch`, a `checkout`
+  or `reset` to a ref, `update --remote`, and anything it can't read). The strict reader refuses those as
+  `SubmoduleRemote`, before git's other options, and `strict_inputs: false` doesn't set that aside (`strict/git.rs`
+  `refuse_submodule_moves`). Other `foreach` commands (`git clean -ffdx`, `git lfs pull`) are refused as running a
+  command, which it does set aside.
 - **Symlinks** (`src/hashing/links.rs`): a tracked symlink is a file of its own, as in git, and hashes by its text
   (`read_link`), where it resolves as a path in the repository, and what it resolves to: a file inside git digests as
   an input file does, by its blob ID, mode and the attributes that decide its checkout bytes (`files/objects.rs`,
@@ -1060,7 +1093,10 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
     and feature branches never restore each other's caches).
   - `rust`: installs the toolchain `rust-toolchain.toml` names (or a channel) with `rustup`, adds components and
     targets, and caches with `Swatinem/rust-cache` (GitHub; `save-if` is `save_branch`'s condition, `rust/cache.rs`)
-    or `restore_cache`/`save_cache` (CircleCI). The install
+    or `restore_cache`/`save_cache` (CircleCI, key `cargo-v2-`: from `~/.cargo` only `registry/index`,
+    `registry/cache` and `git/db`, and `target/` pruned before the save of the workspace crates and the incremental
+    folders, with `CARGO_INCREMENTAL=0` unless the job sets it, `rust/circleci_prune.rs`,
+    `tests/rust_circleci_prune.rs`). The install
     step then runs `rustc`, `cargo` and the requested components' tools; if the install or one of them fails (a
     partial toolchain on the runner image), it uninstalls the toolchain, installs it once more, and fails clearly if
     that fails too. A job's `toolchain:` beside a toolchain file wins for that job (#447): the step installs that
@@ -1227,6 +1263,43 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
     (`integration_tests/module_go`, `tests/module_go.rs`, `tests/module_go_versions.rs`, `tests/module_go_inputs.rs`;
     mockci can't cache `$RUNNER_TEMP`, so the end-to-end tests run with `cache: false` and the unit tests check the
     cache steps).
+  - `java` (unreleased, on main; Maven only): a JDK from `actions/setup-java` pinned to a commit, and Maven's local
+    repository (`~/.m2/repository`) and wrapper download (`~/.m2/wrapper/dists`) cached by cigen. The version comes from
+    `version:`, else `.java-version`, `.tool-versions` (`java` line) or `.sdkmanrc` (`java=` line) in `path` or the
+    nearest folder above that has one; files that disagree, and a `version:` that disagrees with them, are errors naming
+    each file. An asdf vendor or SDKMAN suffix names the distribution, by setup-java v6.3.0's maps
+    (`src/modules/java/version.rs`, `distributions.rs`). A loose Temurin version (`21`, `21.0`, `21.0.5`) floats
+    (`src/hashing/floating/java.rs`): the hash resolves it to the newest GA release in the Adoptium API's
+    `release_versions` for that feature (`CIGEN_TEMURIN_RELEASES_URL`; a `file://` directory of `<feature>.json` in
+    tests), the planner records it under `temurin:<spec>`, and setup-java installs the API's `semver` for it (output
+    `java_release_<digest>`). Other distributions need at least `major.minor.patch`, hashed as written; ranges,
+    `latest`, early access and `1.8` are refused. setup-java gets the version, never the file; with the cache, its JDK
+    cache is on and `cache-read-only` outside `save_branch`'s condition. The repository cache's key is the OS, the
+    architecture and `hashFiles` of every `pom.xml`, `.mvn/wrapper/maven-wrapper.properties` and `.mvn/extensions.xml`
+    under `path` (setup-java's Maven key files), plus the parent poms and `.mvn/extensions.xml` above `path`, with a
+    fallback to the newest for the OS and architecture. Each pom's own `groupId:artifactId` (`src/modules/java/pom.rs`:
+    the root pom's and every module's, through `<modules>`, `<subprojects>` and profiles', a pom without a `<groupId>`
+    taking its `<parent>`'s), never a whole group, plus each of `exclude_groups`, is removed after the restore and
+    before the save, so a restored SNAPSHOT of a sibling module never stands in for the commit's and a dependency that
+    shares the project's groupId stays cached. The same step removes every `*-SNAPSHOT` folder, `*.lastUpdated` and
+    `resolver-status.properties`, since Maven rechecks a SNAPSHOT or a range only daily. `_remote.repositories` stays,
+    so a cached artifact is served only by the repository it came from. A
+    groupId or artifactId from a property the pom or a parent pom in the project (by `<relativePath>`) defines
+    literally is read in (`properties.rs`); one defined nowhere in the project, a module path from a property, a
+    missing module pom, or XML the small reader (`read.rs`) can't follow is an error, never a guess. Keycloak (185
+    poms, 183 in its module tree) reads cleanly and removes 183 artifact folders: its `${ee.maven.groupId}` entries are
+    dependencies, which never count. The saves are `after` steps (Maven downloads during the job's steps) under
+    `save_branch`'s condition when the restore missed. CircleCI: the image provides the JDK, and the version is still
+    required so the config generates for GitHub too; a step writes the key files' `cksum` list to
+    `/tmp/cigen/java[/<path>]/maven-key`, and each branch saves under its own name and restores its own or
+    `save_branch`'s, as the ruby module does. Inputs: every `pom.xml` under `path` and each module pom by name, each
+    parent pom in the repository on a `<relativePath>` chain, `.mvn/**` in `path` and every folder above it (Maven
+    reads the nearest `.mvn`), a settings or toolchains file `.mvn/maven.config` names (`mvn.rs`), `mvnw` and
+    `mvnw.cmd` in `path`, and the version files in `path` and above it (`integration_tests/module_java`,
+    `tests/module_java.rs`, `tests/module_java_paths.rs`, `tests/module_java_circleci.rs`). Not read yet: subprojects
+    Maven 4 infers from folders (model 4.1.0, `pom` packaging and no `<subprojects>`), so a child module found that way
+    isn't removed from the cache, which matters for a build with `-pl` and without `-am`. Gradle and sbt aren't
+    covered yet.
 - **Runner speedups** (`runner_speedups:`, `src/schema/runner_speedups.rs`,
   `plugins/provider-github/src/job/runner_speedups.rs`, unreleased, GitHub only): ideas from
   lockyer-labs/github-actions-hacks (MIT). The top level, a workflow and a job each set `false` or a mapping of
@@ -1240,15 +1313,18 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
   them, #704) and whose steps use Docker (a `run:` naming `docker`, a `docker/` action) or whose own setting sets
   `docker: true` or `docker_ram_disk` (proto `docker_own`). `src/config/runner_speedups.rs` refuses a `docker_ram_disk`
   that isn't a tmpfs size, or is zero, at every level (`invalid_runner_speedups`). A job whose own setting asks for
-  Docker and gets no restart (services, a container, not Linux) is warned about (`runner_speedups_docker`). Skipped jobs
-  still pay for the restart: it runs before the skip check (DIRECTION). No step for a `container:` job or one whose labels are all macOS or Windows. The
+  Docker and gets no restart (services, a container, not Linux) is warned about (`runner_speedups_docker`). In a job with a
+  skip check, `runner_speedups::split` moves the restart into a step of its own, "Speed up Docker", after the check
+  (`skip-start` or the inline steps), under the speedups `if:` and the check's run condition, so a job that skips never
+  pays for it; the first step then carries the rest (none, when the rest is turned off). No step for a `container:` job or one whose labels are all macOS or Windows. The
   setting is in no job's hash (`job_json::hashed_json` drops it, the workflow's is blanked in `hasher.rs`), so it never
   reruns a job. mockci's `runner.environment` is `self-hosted`, so it never runs the step. About 160 bytes a job, plus the
   script once (about 1 KB): `tests/workflow_size.rs` and `workflow_size_queue.rs` hold the new limits (194 plain jobs,
   142 planned with a merge queue; 207 and 149 without the step). Measured in cigen-dev/runner-speedups-probe run
   48871060637; the generated step checked on GitHub's runners in run 48877493696 (branch `real-step`: settings applied,
-  metacopy and the RAM disk in Docker jobs, a job's `services:` left running). Tested by `tests/runner_speedups.rs` (the step's place, each level turning it off, no hash change, the
-  refusals, a job that still skips in mockci) and the provider's `job/runner_speedups/tests.rs`.
+  metacopy and the RAM disk in Docker jobs, a job's `services:` left running). Tested by `tests/runner_speedups.rs` (the step's place, each level
+  turning it off, no hash change, the refusals, a job that still skips in mockci), `tests/runner_speedups_docker.rs`
+  (the Docker step's place and condition) and the provider's `job/runner_speedups/tests.rs`.
 - **Job graph** (`src/orchestrator/dag.rs`): dependency resolution and matrix expansion, with job names both providers
   accept (`src/orchestrator/job_names.rs`). A cigen `matrix:` of keys may have `exclude` entries (#457,
   `src/schema/job/matrix.rs`, `JobMatrix::Filtered`): a combination whose keys all have an entry's values is no
@@ -1286,7 +1362,7 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
     gate checks nothing out) sets `persist-credentials: false` unless the job's `checkout:` sets it
     (`setup.rs`, `checkout_options`), so the token isn't left in `.git/config` for later steps
     (`tests/checkout_credentials.rs` checks every fixture workflow). The core decides which jobs get a skip flow
-    (`src/skip_flow.rs`, sent as `JobDefinition.skip_flow`): a job with `inputs`, and no `checkout:` option that keeps its hash from reading this commit's files (`src/checkout_options.rs`: `ref`, `path`, `repository`, `github-server-url`, `sparse-checkout`, `submodules`, an unknown option, or an expression in an option that may change the files; an `actions/checkout` step in its steps counts too, its name matched in any case; a fork, a wrapper or a `run: git checkout` isn't seen), whose needs (as generated, a stage's included) all have a skip flow too, transitively (a need on the `cigen_install` job doesn't count, and a CircleCI `type: approval` job is looked through to its own needs), except the `cigen_install` job itself: a need with no inputs runs on every commit, so a dependent's own hash can't tell whether what it uses changed; `cigen generate` warns once per such no-inputs job (`no_inputs_need`, `src/skip_flow/no_inputs.rs`) with how many jobs with `inputs` it keeps from skipping. A job with `always_run: true` (`src/schema/job.rs`, #35) gets no skip flow (`AlwaysRuns::Configured`, sent as `JobDefinition.always_run` too), but the jobs that need it keep theirs: it still has a hash, which leaves `always_run` out (`hashed_json` in `src/hashing/hasher.rs`); with no skip flow it records no pass, the planner leaves it out ("it sets `always_run`") and runs its `needs`, and CircleCI's setup job never looks it up; `cigen validate` refuses it on a step or on a job without `inputs` (`misplaced_always_run`, `src/config/always_run.rs`), and a list of branches (planned) at the key, saying to use `true`. On CircleCI, a job whose `circleci:` block names a Windows executor (a `windows.*` `resource_class`, a `machine` image with `windows` in it, an executor from the `circleci/windows` orb, or one of the config's `executors:` that says so; a pipeline parameter, `<< … >>`, in any of them counts too) gets no skip flow (`AlwaysRuns::CircleciWindows`, `src/skip_flow/circleci_windows.rs`, #300): the Linux setup job hashes LF text while the job checks out CRLF, so a line-ending change would skip it. The jobs that need it get none either, and `cigen generate` warns once per such job (`circleci_windows_executor`), with how many jobs with `inputs` it keeps from skipping. Another orb's executors and a self-hosted runner's resource class (`namespace/name`) count as Linux, so a Windows machine behind one can still skip on a line-ending change. `cigen replay` asks the same function. `cigen validate` warns about every job that can never skip (`job_never_skips`, `src/hashing/never_skips.rs`, #389): one with no skip flow for a reason the config can change (any `AlwaysRuns` but no inputs, `always_run`, the `cigen_install` job and an unsupported provider), with the reason `explain` gives (for a step cigen can't place, the steps and words that set it off, each directory word with the line holding it, as `generate` says: `orchestrator::unplaced_why`, #430), and one whose hash, or a needed job's, holds a value used once (`JobHash.used_once`, noted in `hasher/floating_pins.rs` from `floating::used_once_count`, carried up from needed jobs, matrix ones included; pins resolve to fixed values, so only what cigen can't hash at all counts; a matrix job by its first entry), each with a fix line; every value used once is named, and a job that holds them only through its `hashed_needs` names the need instead. `cigen validate` also warns (`needs_force_runs`, `src/planning/forced_needs.rs`, #557) about a job the GitHub planner leaves out, other than one whose `if` runs only on failure or cancellation, that `needs` planned jobs outside its `after` and `restores`: the planner runs every job a running job needs, so they never skip. Each need is sorted by `orchestrator::after_checks::consumption`, the refusals `after` would give: one with none is named with the advice to move it to `after`; one refused only for a read of every need (`toJSON(needs)`, `needs.*`, `needs[expr]`) is named with the advice to require `cigen_gate` instead (an alls-green gate); one it reads by name, downloads the artifacts of or restores the caches of is left out, and so is one `consumption` can't find. `cigen explain` on a planned job adds a line naming the jobs that make it run (`forced_by` in `--format json`). `cigen replay` counts a run whose hash holds a value used once as always running, with that reason, in every mode (an image or action tag gives its own reason only where replay counts tags as running), so such a job is `always_runs: true` (`tests/never_skips.rs`). Generating warns (`GITHUB_ARTIFACT_FROM_SKIPPING_JOB`, `plugins/provider-github/src/artifacts.rs`) about a job with an `actions/download-artifact` step whose need, directly or not, has a skip flow and that the planner doesn't plan (`skip: in_job`, or a job it leaves out): it uploads nothing when it skips (a GitHub matrix it plans as one unit runs every entry in full whenever a downloader runs, #608, so it doesn't warn); a download in a script goes unseen. A download that names a fixed artifact (a non-empty name: `name: ''`, a null or a blank downloads every artifact and passes on none) with no `if`, `continue-on-error` or other option fails when the artifact is missing, so it needs nothing more (`cigen::planning::may_pass_on_nothing`, `src/planning/downloads.rs`); a job with a step cigen expands (a command, a `parallel:` group) may pass on nothing, since a download in it isn't checked there. A download through another action, or an upload in a script, goes unseen. A job with any other download records only when each of those jobs ran its steps (`src/planning/producers.rs`, which `plugins/provider-github/src/producers.rs` calls): one that may upload (any action but `actions/checkout`, `actions/download-artifact`, `actions/cache*` and `actions/setup-*`, or a command) outputs `cigen_ran` (its skip condition) when a downloader reads it, the gate requires `needs.<job>.outputs.cigen_ran == 'true'` for a planned downloader (`Planning::needs_passed`), and an in-job downloader's record and save steps require it of its direct needs (`producers::guard_record`). One it can't read (a GitHub matrix, or a producer reached only through another job for an in-job downloader) means it never records (known problem 51), and the gate writes no record step for it (`Planning::records`). On GitHub Actions `cigen hash` and `cigen plan` check the checkout first (`src/checkout_guard.rs`, #32): `HEAD` must be `$GITHUB_SHA`, no tracked file may be marked assume-unchanged or skip-worktree (`git ls-files -v`), and none may differ (`git status --porcelain --untracked-files=no`); its git runs through `crate::git::command`, so a container job's checkout owned by another user passes and an inherited `GIT_DIR` or `GIT_WORK_TREE` is ignored; a submodule with `ignore = all` in `.gitmodules` isn't checked; otherwise the hash takes a value used once (`FloatingPin::unhashable`), so the job runs with a warning, and `--expect` stays quiet; the GitHub planner checks first and plans no job (`unplanned-checkout-not-the-commit`, as with a non-Linux planner). It's on only in those two commands and only with `GITHUB_ACTIONS=true`; tests drop inherited `GITHUB_*` (`support::inherited_to_drop`) so a run inside Actions doesn't trip it (`tests/checkout_guard.rs`, every trigger mockci runs, in both modes). In a skip flow `cigen hash`
+    (`src/skip_flow.rs`, sent as `JobDefinition.skip_flow`): a job with `inputs`, and no `checkout:` option that keeps its hash from reading this commit's files (`src/checkout_options.rs`: `ref`, `path`, `repository`, `github-server-url`, `sparse-checkout`, an unknown option, or an expression in an option that may change the files; `submodules` isn't one, as the job's hash reads every submodule's pin; an `actions/checkout` step in its steps counts too, its name matched in any case; a fork, a wrapper or a `run: git checkout` isn't seen), whose needs (as generated, a stage's included) all have a skip flow too, transitively (a need on the `cigen_install` job doesn't count, and a CircleCI `type: approval` job is looked through to its own needs), except the `cigen_install` job itself: a need with no inputs runs on every commit, so a dependent's own hash can't tell whether what it uses changed; `cigen generate` warns once per such no-inputs job (`no_inputs_need`, `src/skip_flow/no_inputs.rs`) with how many jobs with `inputs` it keeps from skipping. A job with `always_run: true` (`src/schema/job.rs`, #35) gets no skip flow (`AlwaysRuns::Configured`, sent as `JobDefinition.always_run` too), but the jobs that need it keep theirs: it still has a hash, which leaves `always_run` out (`hashed_json` in `src/hashing/hasher.rs`); with no skip flow it records no pass, the planner leaves it out ("it sets `always_run`") and runs its `needs`, and CircleCI's setup job never looks it up; `cigen validate` refuses it on a step or on a job without `inputs` (`misplaced_always_run`, `src/config/always_run.rs`), and a list of branches (planned) at the key, saying to use `true`. On CircleCI, a job whose `circleci:` block names a Windows executor (a `windows.*` `resource_class`, a `machine` image with `windows` in it, an executor from the `circleci/windows` orb, or one of the config's `executors:` that says so; a pipeline parameter, `<< … >>`, in any of them counts too) gets no skip flow (`AlwaysRuns::CircleciWindows`, `src/skip_flow/circleci_windows.rs`, #300): the Linux setup job hashes LF text while the job checks out CRLF, so a line-ending change would skip it. The jobs that need it get none either, and `cigen generate` warns once per such job (`circleci_windows_executor`), with how many jobs with `inputs` it keeps from skipping. Another orb's executors and a self-hosted runner's resource class (`namespace/name`) count as Linux, so a Windows machine behind one can still skip on a line-ending change. `cigen replay` asks the same function. `cigen validate` warns about every job that can never skip (`job_never_skips`, `src/hashing/never_skips.rs`, #389): one with no skip flow for a reason the config can change (any `AlwaysRuns` but no inputs, `always_run`, the `cigen_install` job and an unsupported provider), with the reason `explain` gives (for a step cigen can't place, the steps and words that set it off, each directory word with the line holding it, as `generate` says: `orchestrator::unplaced_why`, #430), and one whose hash, or a needed job's, holds a value used once (`JobHash.used_once`, noted in `hasher/floating_pins.rs` from `floating::used_once_count`, carried up from needed jobs, matrix ones included; pins resolve to fixed values, so only what cigen can't hash at all counts; a matrix job by its first entry), each with a fix line; every value used once is named, and a job that holds them only through its `hashed_needs` names the need instead. `cigen validate` also warns (`needs_force_runs`, `src/planning/forced_needs.rs`, #557) about a job the GitHub planner leaves out, other than one whose `if` runs only on failure or cancellation, that `needs` planned jobs outside its `after` and `restores`: the planner runs every job a running job needs, so they never skip. Each need is sorted by `orchestrator::after_checks::consumption`, the refusals `after` would give: one with none is named with the advice to move it to `after`; one refused only for a read of every need (`toJSON(needs)`, `needs.*`, `needs[expr]`) is named with the advice to require `cigen_gate` instead (an alls-green gate); one it reads by name, downloads the artifacts of or restores the caches of is left out, and so is one `consumption` can't find. `cigen explain` on a planned job adds a line naming the jobs that make it run (`forced_by` in `--format json`). `cigen replay` counts a run whose hash holds a value used once as always running, with that reason, in every mode (an image or action tag gives its own reason only where replay counts tags as running), so such a job is `always_runs: true` (`tests/never_skips.rs`). Generating warns (`GITHUB_ARTIFACT_FROM_SKIPPING_JOB`, `plugins/provider-github/src/artifacts.rs`) about a job with an `actions/download-artifact` step whose need, directly or not, has a skip flow and that the planner doesn't plan (`skip: in_job`, or a job it leaves out): it uploads nothing when it skips (a GitHub matrix it plans as one unit runs every entry in full whenever a downloader runs, #608, so it doesn't warn); a download in a script goes unseen. A download that names a fixed artifact (a non-empty name: `name: ''`, a null or a blank downloads every artifact and passes on none) with no `if`, `continue-on-error` or other option fails when the artifact is missing, so it needs nothing more (`cigen::planning::may_pass_on_nothing`, `src/planning/downloads.rs`); a job with a step cigen expands (a command, a `parallel:` group) may pass on nothing, since a download in it isn't checked there. A download through another action, or an upload in a script, goes unseen. A job with any other download records only when each of those jobs ran its steps (`src/planning/producers.rs`, which `plugins/provider-github/src/producers.rs` calls): one that may upload (any action but `actions/checkout`, `actions/download-artifact`, `actions/cache*` and `actions/setup-*`, or a command) outputs `cigen_ran` (its skip condition) when a downloader reads it, the gate requires `needs.<job>.outputs.cigen_ran == 'true'` for a planned downloader (`Planning::needs_passed`), and an in-job downloader's record and save steps require it of its direct needs (`producers::guard_record`). One it can't read (a GitHub matrix, or a producer reached only through another job for an in-job downloader) means it never records (known problem 51), and the gate writes no record step for it (`Planning::records`). On GitHub Actions `cigen hash` and `cigen plan` check the checkout first (`src/checkout_guard.rs`, #32): `HEAD` must be `$GITHUB_SHA`, no tracked file may be marked assume-unchanged or skip-worktree (`git ls-files -v`), and none may differ (`git status --porcelain --untracked-files=no`); its git runs through `crate::git::command`, so a container job's checkout owned by another user passes and an inherited `GIT_DIR` or `GIT_WORK_TREE` is ignored; a submodule with `ignore = all` in `.gitmodules` isn't checked; otherwise the hash takes a value used once (`FloatingPin::unhashable`), so the job runs with a warning, and `--expect` stays quiet; the GitHub planner checks first and plans no job (`unplanned-checkout-not-the-commit`, as with a non-Linux planner). It's on only in those two commands and only with `GITHUB_ACTIONS=true`; tests drop inherited `GITHUB_*` (`support::inherited_to_drop`) so a run inside Actions doesn't trip it (`tests/checkout_guard.rs`, every trigger mockci runs, in both modes). In a skip flow `cigen hash`
     computes the job hash (named by its config id, `JobDefinition.config_id`: a job in a subdirectory, `build/test`,
     is generated as `test` or `build_test`, and `cigen_install` finds its job the same way), an exact-key `actions/cache` restore finds a marker, the remaining steps are skipped on a
     hit, and a marker is recorded on success. Every run step it generates says `shell: bash`, and so do module run steps
@@ -2951,9 +3027,12 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
     dependent gets nothing and keeps the producer running; `cigen generate` warns about it and about a producer that
     saves no record of its own (`GITHUB_ARTIFACTS_HANDED_TO_NO_JOB`, `planner/artifact_warnings.rs`). `cigen validate` refuses an artifact's
     `retention`, a path outside the checkout or in `.git` (also empty, a glob, a leading `:`, a `.` or empty part), `artifacts:` beside a `pass_store` or on a matrix job, and a step's own
-    upload named `cigen-outputs-...` (`invalid_artifacts`, `src/config/artifacts.rs`). The local `cigen plan`
-    (`src/planning/local.rs`) and `cigen replay` don't model restored edges yet: they show the producer running for a
-    dependent that restores it, never a false skip.
+    upload named `cigen-outputs-...` (`invalid_artifacts`, `src/config/artifacts.rs`). Which edges are
+    restored is one rule in `src/planning/restored.rs` (`Graph::saves_own_record`, `receives`, `restored`, `edges`),
+    which the GitHub provider's `Planning` calls and the local `cigen plan` (`src/planning/local.rs`, whose jobs get
+    `restores` in `github_workflows`) and `cigen replay` read: a restored producer looks up its key and may skip while
+    the job runs, and replay reports it as `restored_while` (`tests/plan_local_restores.rs` checks the local plan
+    against the generated decide step, and a change to the producer's inputs runs both).
 18. The install step downloads the release whose version generated the workflow, with the asset names of the
     v0.2.0 release workflow (PR #23), the first release with those assets. A workflow generated by an unreleased build
     (from source, on `main`) fails at that step until its version is released. Set `CIGEN_RELEASE_URL` on the runner to
@@ -3117,15 +3196,19 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
     runs unless its `uses:` step has `trust_inputs`. A literal file named through the action path counts only as the
     command itself with a `sh` or `bash` shebang or none, or after `sh`, `bash`, `source` or `.`
     (`src/inputs/named/action/position.rs`); only composite and Docker actions hash, and a Docker `entrypoint` only as
-    `sh` or `bash`. These routes are still known to false-skip: a run step's `shell:` other than bash or sh (`python`,
-    `python {0}`), which reads the step and the files it names as another language; a backslash-continued line, a
-    backtick, or a `(` or `{` inside a word before the action path, which hides what runs the file; a path to the
-    action's files relative to the workspace (`python3 .github/actions/x/main.sh`), a bare name under a
-    `working-directory:` into the action, or such references inside the action's shell files, none of which name the
-    action path; a runner called `sh` or `bash` that isn't the system's (the action's own `bin/sh`, a copied binary, a
-    `PATH=` before it), and aliases and functions named `sh`, `bash` or `source`. The shell can also find its own place
-    in ways a list of words can't fully cover, and a script that does so may false-skip. A path reached without naming
-    it (`eval "P=\$GITHUB_ACTION""_PATH"`, `env | grep`) isn't seen.
+    `sh` or `bash`. Each step of a local composite action is read as a step of the job
+    (`src/inputs/steps/action_steps.rs`, #722), so the strict reader sees its `run:` with its own `shell` and
+    `working-directory`, a nested local action is read in turn (once, if it uses itself), and a refusal names the
+    action's file and step. `${{ inputs.<name> }}` is the caller's literal `with:` value or the input's literal
+    `default`, else an expression cigen can't see. These routes are still known to false-skip: a run step's `shell:`
+    other than bash or sh (`python`, `python {0}`), which reads the step and the files it names as another language; a
+    backslash-continued line, a backtick, or a `(` or `{` inside a word before the action path, which hides what runs
+    the file; a path to the action's files relative to the workspace (`python3 .github/actions/x/main.sh`), a bare name
+    under a `working-directory:` into the action, or such references inside the action's shell files, none of which name
+    the action path; a runner called `sh` or `bash` that isn't the system's (the action's own `bin/sh`, a copied binary,
+    a `PATH=` before it), and aliases and functions named `sh`, `bash` or `source`. The shell can also find its own
+    place in ways a list of words can't fully cover, and a script that does so may false-skip. A path reached without
+    naming it (`eval "P=\$GITHUB_ACTION""_PATH"`, `env | grep`) isn't seen.
 42. Resolved (PR #179): a job whose `checkout:` set `ref` hashed the ref's files in its own skip flow (`skip: in_job`,
     or the planner's fallback), not the commit it ran for, so a commit that changed the job's steps or inputs could skip
     on the ref's old pass; `path`, `repository` and `github-server-url` (the hash read the workspace root, not the
@@ -3314,7 +3397,12 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
     overwrites the first's actions, and every skip job of the first config's workflows fails its digest check (it
     runs no steps and records no pass, so it never skips falsely) until that config is generated again with the same
     release. Generating every config with one cigen release avoids it (#628).
-69. **An exact package pin doesn't fix the package's own dependencies.** `npx prettier@3.3.3`, `pnpm dlx
+69. **A remote composite action's steps aren't read.** A local composite action's `run:` steps go through the strict
+    reader like the job's own (#722), but an action from another repository is hashed by its commit alone. A step in
+    it that runs whatever a URL serves (`curl … | sh`), or fetches a package at the registry's newest version, can
+    change what the job runs while the hash stays the same. Until its steps are read too, give such an action's `uses:`
+    step a reason in `trust_inputs`, or vendor it as a local action.
+70. **An exact package pin doesn't fix the package's own dependencies.** `npx prettier@3.3.3`, `pnpm dlx
 create-vite@5.5.2` and `uvx ruff@0.6.9` read as pinned (#715), but the runner resolves the package's dependencies
     when it fetches it. A dependency's version range (eslint 9.0.0 depends on `espree` by a caret range) can then pick
     a new release at the same hash. Most tools people run this way bundle their dependencies or have none, so it's

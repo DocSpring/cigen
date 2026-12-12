@@ -17,6 +17,7 @@ pub mod container_mounts;
 pub mod doc_examples;
 pub mod fixture_repo;
 pub mod go;
+pub mod java;
 pub mod node_floating;
 pub mod partial_clone;
 pub mod pass_store;

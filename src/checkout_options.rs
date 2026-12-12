@@ -8,13 +8,16 @@
 //!   runs this commit's workflow, so a change to the job could skip on the ref's old pass.
 //! - `sparse-checkout` leaves files out: a change outside the sparse set (`.cigen/` among them)
 //!   wouldn't reach the hash.
-//! - `submodules` (anything but `false`) brings in the submodules' files, which the hash doesn't
-//!   read: a commit that only moves a submodule's pin would skip on the old pass.
+//! - `submodules` (anything but `false`) isn't among them: it brings in the submodules' files,
+//!   which each submodule's pin fixes, and such a job's hash reads every pin
+//!   ([`checks_out_submodules`], `inputs::derive`).
 //! - An option cigen doesn't know might do any of these.
 //! - An option set from an expression may do any of these, and cigen can't evaluate it the way
 //!   the job does. Options that never change the files ([`KEEP_FILES`]: credentials, progress)
 //!   and the history and cleaning options ([`HISTORY_AND_CLEAN`], which the planner judges on
 //!   its own) are exempt, so `token: ${{ secrets.TOKEN }}` keeps a job's skip.
+
+pub(crate) mod git_submodule;
 
 use serde_yaml::Value;
 use std::fmt;
@@ -28,8 +31,6 @@ pub enum TreeChange {
     OtherRef,
     /// `sparse-checkout` or `sparse-checkout-cone-mode`.
     Sparse,
-    /// `submodules`, set to anything but `false`.
-    Submodules,
     /// An option cigen doesn't know.
     Unknown,
     /// Any option set from an expression.
@@ -48,9 +49,6 @@ impl TreeChange {
             }
             Self::Sparse => {
                 "its checkout sets `sparse-checkout`, which leaves out files its hash must read"
-            }
-            Self::Submodules => {
-                "its checkout sets `submodules`, whose files its hash doesn't read, so moving a submodule's pin wouldn't run it"
             }
             Self::Unknown => {
                 "its checkout has an option cigen doesn't know, which might change the files it checks out"
@@ -142,6 +140,33 @@ pub fn job_tree_change(job: &crate::schema::Job) -> Option<TreeChange> {
     })
 }
 
+/// Whether the checkout `options` bring in submodules: `submodules` set to anything but `false`
+/// (`true`, `recursive`), in any case. One set from an expression is a [`TreeChange`].
+pub fn submodules<'a>(options: impl IntoIterator<Item = (&'a str, &'a Value)>) -> bool {
+    (options.into_iter())
+        .any(|(key, value)| key.eq_ignore_ascii_case("submodules") && is_truthy(value))
+}
+
+/// Whether `job`'s `checkout:` options bring in submodules.
+pub fn job_checks_out_submodules(job: &crate::schema::Job) -> bool {
+    (job.checkout.as_ref())
+        .is_some_and(|options| submodules(options.iter().map(|(key, value)| (key.as_str(), value))))
+}
+
+/// Whether `step` brings in submodules at their pins: an `actions/checkout` step with
+/// `submodules`, or a run step with a `git submodule` command (`git submodule update --init`),
+/// after any of git's global options. `--remote` moves past the pins, which the strict reader
+/// refuses even with `strict_inputs: false`; one under `trust_inputs` still gets the pins hashed.
+pub fn checks_out_submodules(step: &crate::schema::Step) -> bool {
+    match step {
+        crate::schema::Step::Uses(step) if is_checkout(&step.uses) => {
+            submodules(step.with.iter().map(|(key, value)| (key.as_str(), value)))
+        }
+        crate::schema::Step::Run(step) => git_submodule::runs(step.run.command()),
+        _ => false,
+    }
+}
+
 /// Whether `value` is, or holds, a GitHub expression.
 pub fn is_expression(value: &Value) -> bool {
     match value {
@@ -175,11 +200,6 @@ pub fn tree_change<'a>(
         !KEEP_FILES.contains(&key) && !HISTORY_AND_CLEAN.contains(&key) && is_expression(value)
     }) {
         Some(TreeChange::Expression)
-    } else if options
-        .clone()
-        .any(|(key, value)| key == "submodules" && is_truthy(value))
-    {
-        Some(TreeChange::Submodules)
     } else if options.clone().any(|(key, _)| !known(key)) {
         Some(TreeChange::Unknown)
     } else {
@@ -189,6 +209,7 @@ pub fn tree_change<'a>(
 
 #[cfg(test)]
 mod tests {
+
     use super::*;
 
     #[test]
@@ -243,12 +264,39 @@ mod tests {
             None
         );
         assert_eq!(change("fetch-depth: 0\nfetch-tags: true\nlfs: true"), None);
-        assert_eq!(change("submodules: true"), Some(TreeChange::Submodules));
+        // Submodules are hashed by their pins instead (`submodules`).
+        assert_eq!(change("submodules: true"), None);
+        assert_eq!(change("Submodules: recursive"), None);
         assert_eq!(
-            change("submodules: recursive"),
-            Some(TreeChange::Submodules)
+            change("submodules: ${{ env.SUBMODULES }}"),
+            Some(TreeChange::Expression)
         );
-        assert_eq!(change("submodules: false"), None);
         assert_eq!(change("new-option: x"), Some(TreeChange::Unknown));
+    }
+
+    #[test]
+    fn submodules_are_brought_in_by_anything_but_false() {
+        let brings = |yaml: &str| {
+            let map: serde_yaml::Mapping = serde_yaml::from_str(yaml).unwrap();
+            submodules(
+                map.iter()
+                    .map(|(key, value)| (key.as_str().unwrap(), value)),
+            )
+        };
+        for yaml in [
+            "submodules: true",
+            "submodules: recursive",
+            "SUBMODULES: 'True'",
+        ] {
+            assert!(brings(yaml), "{yaml}");
+        }
+        for yaml in [
+            "submodules: false",
+            "submodules: 'FALSE'",
+            "submodules:",
+            "lfs: true",
+        ] {
+            assert!(!brings(yaml), "{yaml}");
+        }
     }
 }

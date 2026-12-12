@@ -1,0 +1,26 @@
+provider: [github, circleci]
+workflows:
+  ci:
+    github:
+      on:
+        push:
+          branches: [main]
+    jobs:
+      test:
+        image: cimg/openjdk:21.0.5
+        modules: [java]
+        inputs: ["lib/src/**", "app/src/**"]
+        steps:
+          - run: ./mvnw --batch-mode verify
+      lib:
+        image: cimg/openjdk:21.0.5
+        modules:
+          - java:
+              {
+                version: "21",
+                exclude_groups: [com.example.generated],
+                save_branch: release,
+              }
+        inputs: ["lib/src/**"]
+        steps:
+          - run: ./mvnw --batch-mode -pl lib verify

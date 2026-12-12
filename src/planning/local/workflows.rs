@@ -20,7 +20,10 @@ pub fn github_workflows(
     crate::orchestrator::after_checks::check(&config, "github")?;
     let schema = crate::orchestrator::config_to_proto(&config, "github", config_file);
     let mut workflows: BTreeMap<String, Vec<JobDefinition>> = BTreeMap::new();
-    for job in schema.jobs {
+    for mut job in schema.jobs {
+        // The needs it may restore the outputs of while the plan skips them, as `generate` sends.
+        job.restores =
+            crate::orchestrator::after_checks::restored_needs(&config, "github", &job.id);
         let workflow = if job.workflow.is_empty() {
             "ci".to_string()
         } else {

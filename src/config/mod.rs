@@ -16,6 +16,7 @@ pub mod gate_name;
 mod inline_commands;
 mod input_matches;
 mod layout;
+mod local_clone;
 mod lower;
 mod matrix_values;
 mod modules;

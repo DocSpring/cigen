@@ -18,6 +18,7 @@ export const sections: { title: string; pages: string[] }[] = [
       "jobs",
       "steps-and-commands",
       "inputs",
+      "local-clone",
       "modules",
       "runner-speedups",
       "starlark",

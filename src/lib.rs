@@ -14,6 +14,7 @@ pub mod hashing;
 pub mod inputs;
 pub mod modules;
 pub mod orchestrator;
+pub mod outputs;
 pub mod pathspec;
 pub mod planning;
 pub mod plugin;

@@ -88,6 +88,7 @@ const INSTALL_VALUED: &[&str] = &[
     "--omit",
     "--include",
     "--install-strategy",
+    "--audit-level",
     // Yarn 1
     "--network-timeout",
     "--network-concurrency",
@@ -435,6 +436,7 @@ mod tests {
             ("npm ci --some-new-option value", true),
             ("npm install --omit dev", true),
             ("npm install --loglevel error", true),
+            ("npm install --audit-level high", true),
             // A number is an option's value, known or not.
             ("pnpm install --child-concurrency 4", true),
             ("yarn --some-timeout 600000", true),

@@ -4,6 +4,11 @@ Installs Playwright's browsers and, on Linux, the system packages they need. The
 version. The packages' `.deb` files are cached too, so a job whose packages are cached doesn't wait on a slow apt
 mirror. Both caches work on GitHub Actions and CircleCI.
 
+Playwright's [CI docs](https://playwright.dev/docs/ci) advise against caching browsers, since a restore can take as
+long as the download. Measured on GitHub's Linux runners with Playwright 1.66.0, the restore was faster in 29 of 32
+jobs, two to five times on Azure machines. It lost by 2–3 s only for chromium alone on x64 machines outside Azure
+([measurements](https://github.com/DocSpring/cigen/blob/main/internal_docs/MODULE_CACHES.md)).
+
 ```yaml
 jobs:
   e2e:

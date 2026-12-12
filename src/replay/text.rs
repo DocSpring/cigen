@@ -185,6 +185,12 @@ impl Report {
                     names(&job.skipped_while)
                 ));
             }
+            if !job.restored_while.is_empty() {
+                parts.push(format!(
+                    "skipped while {} ran: they restore its `artifacts:` from its pass",
+                    names(&job.restored_while)
+                ));
+            }
             let note = if parts.is_empty() {
                 String::new()
             } else {

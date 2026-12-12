@@ -33,6 +33,7 @@ const BASH_WITHOUT_ERREXIT: Shell = Shell {
     subshell_pipes: false,
 };
 
+mod action_steps;
 mod actions;
 mod artifacts;
 mod conditional;

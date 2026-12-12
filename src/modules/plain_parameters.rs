@@ -63,6 +63,17 @@ fn baseline(
             "{}",
             "ubuntu-latest",
         ),
+        "java" => (
+            &[
+                (".java-version", "21\n"),
+                (
+                    "pom.xml",
+                    "<project><groupId>org.example</groupId><artifactId>app</artifactId></project>\n",
+                ),
+            ],
+            "{}",
+            "ubuntu-latest",
+        ),
         "python" => (
             &[
                 (

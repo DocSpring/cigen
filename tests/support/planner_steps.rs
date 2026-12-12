@@ -163,8 +163,11 @@ pub fn decide_with_every_hit(
         .find(|step| step["id"].as_str() == Some("decide"))
         .unwrap();
     let lookup =
-        regex::Regex::new(r"^\$\{\{ steps\.lookup_[A-Za-z0-9_-]+\.outputs\.cache-hit \}\}$")
-            .unwrap();
+        // A producer that saves its own record hits on any entry its prefix matched.
+        regex::Regex::new(
+            r"^\$\{\{ steps\.lookup_[A-Za-z0-9_-]+\.outputs\.(cache-hit|cache-matched-key != '') \}\}$",
+        )
+        .unwrap();
     for (name, value) in step["env"].as_mapping().into_iter().flatten() {
         let (Some(name), Some(value)) = (name.as_str(), value.as_str()) else {
             continue;

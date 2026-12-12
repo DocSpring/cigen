@@ -59,41 +59,61 @@ fn circleci_caches_by_toolchain_and_lockfile() {
     let dir = project(&["Cargo.toml", "Cargo.lock", "rust-toolchain.toml"]);
     let circleci = rust("{}", &dir).unwrap().expand("circleci").unwrap();
     let key =
-        r#"cargo-v1-{{ arch }}-{{ checksum "rust-toolchain.toml" }}-{{ checksum "Cargo.lock" }}"#;
+        r#"cargo-v2-{{ arch }}-{{ checksum "rust-toolchain.toml" }}-{{ checksum "Cargo.lock" }}"#;
     match &circleci.before[1] {
         Step::RestoreCache { restore_cache } => {
             assert_eq!(
                 restore_cache.keys,
                 vec![
                     key,
-                    r#"cargo-v1-{{ arch }}-{{ checksum "rust-toolchain.toml" }}-"#
+                    r#"cargo-v2-{{ arch }}-{{ checksum "rust-toolchain.toml" }}-"#
                 ]
             );
         }
         other => panic!("expected restore_cache, got {other:?}"),
     }
-    match &circleci.after[0] {
+    // The Cargo book's list from `~/.cargo`, and `target/` pruned just before the save.
+    match &circleci.after[1] {
         Step::SaveCache { save_cache } => {
             assert_eq!(save_cache.key.as_deref(), Some(key));
             assert_eq!(
                 save_cache.paths,
-                ["~/.cargo/registry", "~/.cargo/git", "target"]
+                [
+                    "~/.cargo/registry/index",
+                    "~/.cargo/registry/cache",
+                    "~/.cargo/git/db",
+                    "target"
+                ]
             );
         }
         other => panic!("expected save_cache, got {other:?}"),
     }
+    let Step::Run(prune) = &circleci.after[0] else {
+        panic!("expected the prune, got {:?}", circleci.after[0]);
+    };
+    assert_eq!(prune.name.as_deref(), Some("Prune cargo cache"));
+    let Step::Run(incremental) = &circleci.before[2] else {
+        panic!(
+            "expected the incremental step, got {:?}",
+            circleci.before[2]
+        );
+    };
+    assert_eq!(
+        incremental.name.as_deref(),
+        Some("Turn off incremental compilation")
+    );
 }
 
 #[test]
 fn without_a_lockfile_the_cache_is_keyed_by_cargo_toml() {
     let dir = project(&["Cargo.toml"]);
     let circleci = rust("{}", &dir).unwrap().expand("circleci").unwrap();
-    let Step::SaveCache { save_cache } = &circleci.after[0] else {
+    let Step::SaveCache { save_cache } = &circleci.after[1] else {
         panic!("expected save_cache");
     };
     assert_eq!(
         save_cache.key.as_deref(),
-        Some(r#"cargo-v1-{{ arch }}-stable-{{ checksum "Cargo.toml" }}"#)
+        Some(r#"cargo-v2-{{ arch }}-stable-{{ checksum "Cargo.toml" }}"#)
     );
 }
 

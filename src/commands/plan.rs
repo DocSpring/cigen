@@ -132,6 +132,7 @@ pub fn plan_command(args: PlanArgs) -> Result<()> {
             args.hash_dir.as_deref(),
             args.flags_dir.as_deref(),
             &args.github.after,
+            &args.github.restores,
             output,
         );
     }

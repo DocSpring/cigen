@@ -145,6 +145,11 @@ pub struct Job {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub runner_speedups: Option<super::RunnerSpeedupsSetting>,
 
+    /// On a self-hosted GitHub runner, the folder of mirrors the checkout borrows objects from:
+    /// changes the workflow's and the project's `local_clone` key by key (`false` turns it off)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub local_clone: Option<super::LocalCloneSetting>,
+
     /// Why each of the job's own keys that cigen refuses (a variable an `env:` sets, such as
     /// `env.HOME`, or `defaults.run.working-directory`) is covered by the job's inputs: the key's
     /// name, then the reason. It covers only that key, never a step

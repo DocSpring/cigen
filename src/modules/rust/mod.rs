@@ -11,6 +11,7 @@ use serde_yaml::Mapping;
 use std::path::Path;
 
 mod cache;
+mod circleci_prune;
 mod floating;
 mod install;
 mod toolchain_file;

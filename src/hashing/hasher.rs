@@ -159,7 +159,8 @@ impl<'a, 'f> JobHasher<'a, 'f> {
         // The workflow's settings (environment, provider blocks) can change what the job does.
         // Its `runs_on` goes only into the jobs that run on it, below: a job that names its own
         // runner doesn't rerun when the default changes. Its `runner_speedups` change only how
-        // fast the job runs (`hashed_json`).
+        // fast the job runs (`hashed_json`), and its `local_clone` only where the checkout's
+        // objects come from: the commit it checks out is the same.
         let workflow_settings = config
             .workflows
             .get(&workflow)
@@ -167,6 +168,7 @@ impl<'a, 'f> JobHasher<'a, 'f> {
                 inputs::canonical_json(&crate::schema::WorkflowConfig {
                     runs_on: None,
                     runner_speedups: None,
+                    local_clone: None,
                     ..settings.clone()
                 })
             })
@@ -237,6 +239,7 @@ impl<'a, 'f> JobHasher<'a, 'f> {
             &declared,
             &derived_patterns,
             &derived.files,
+            &derived.submodules,
             job,
             &mut hasher,
         )?;
@@ -281,7 +284,8 @@ impl<'a, 'f> JobHasher<'a, 'f> {
             inputs: declared,
             derived: DerivedInputs {
                 config: derived.config.into_iter().map(|(label, _)| label).collect(),
-                files: (derived.files.into_iter().map(DerivedFile::new))
+                files: (derived.files.into_iter())
+                    .map(|path| DerivedFile::new(path, &derived.submodules))
                     .chain(beyond)
                     .collect(),
                 patterns: derived_patterns,

@@ -21,6 +21,7 @@ mod cigen_steps;
 mod container;
 mod flow;
 mod install;
+pub(crate) mod local_clone;
 mod mapping;
 mod needs;
 mod planned_hash;
@@ -138,14 +139,27 @@ pub(crate) fn render_job(
         steps.push(Value::Mapping(with_shell(shell, step)));
     }
 
-    // Machine settings for speed, before the checkout so it gains too (`runner_speedups:`).
-    if let Some(step) = runner_speedups::step(job, &job_map, &running)? {
+    // Machine settings for speed, before the checkout so it gains too (`runner_speedups:`). In a
+    // job with a skip check, the Docker restart waits until after it (`runner_speedups::split`).
+    let (speedups, docker_speedups) = match runner_speedups::step(job, &job_map, &running)? {
+        Some(step) => runner_speedups::split(step, skip_condition),
+        None => (None, None),
+    };
+    if let Some(step) = speedups {
         steps.push(Value::Mapping(step));
     }
 
     // PHASE 1: Minimal setup for skip check (checkout + cigen binary)
+    // On a self-hosted runner, the checkout borrows a local mirror's objects, and the commit and
+    // its files are checked right after it (`local_clone:`).
+    if let Some(step) = local_clone::prepare_step(job, &job_map) {
+        steps.push(Value::Mapping(step));
+    }
     let checkout_step = build_checkout_step(job);
     steps.push(Value::Mapping(checkout_step));
+    if let Some(step) = local_clone::verify_step(job, &job_map) {
+        steps.push(Value::Mapping(step));
+    }
 
     // cigen on PATH: from the install job's artifact (for every job, whose steps may run it), or
     // the release that generated the workflow (for jobs that check their inputs).
@@ -192,6 +206,10 @@ pub(crate) fn render_job(
         steps.push(Value::Mapping(with_shell(shell, flow.skip_step.clone())));
     } else if let Some(step) = planned_hash {
         steps.push(Value::Mapping(with_shell(shell, step)));
+    }
+
+    if let Some(step) = docker_speedups {
+        steps.push(Value::Mapping(step));
     }
 
     // PHASE 3: Dependencies (only if not skipped)
