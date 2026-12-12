@@ -52,6 +52,10 @@ pub struct CigenConfig {
     /// may change key by key: None is every default
     pub runner_speedups: Option<super::RunnerSpeedupsSetting>,
 
+    /// The project's `local_clone` (`super::LocalCloneSetting`), which a workflow or job may
+    /// change key by key: None is off
+    pub local_clone: Option<super::LocalCloneSetting>,
+
     /// Settings for running the generated GitHub workflows with `act`
     pub act: Option<super::ActConfig>,
     /// Commit flags, by name

@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use crate::plugin::protocol::{
-    CigenSchema, JobDefinition, MatrixRow, MatrixValue, RunnerSpeedups,
+    CigenSchema, JobDefinition, LocalClone, MatrixRow, MatrixValue, RunnerSpeedups,
     S3PassStore as ProtoS3PassStore, StringList,
 };
 use crate::schema::{self, JobMatrix, MatrixScalar};
@@ -237,7 +237,27 @@ fn job_to_proto(
         command_inputs: !commands.is_empty(),
         command_env: commands.iter().any(|command| command.name.is_some()),
         runner_speedups: (provider == "github").then(|| runner_speedups(config, job)),
+        local_clone: (provider == "github")
+            .then(|| local_clone(config, job))
+            .flatten(),
     }
+}
+
+/// The job's `local_clone:`, after the top level's and its workflow's: None when it's off.
+fn local_clone(config: &schema::CigenConfig, job: &schema::Job) -> Option<LocalClone> {
+    let workflow = job
+        .workflow
+        .as_deref()
+        .and_then(|name| config.workflows.get(name));
+    let resolved = schema::ResolvedLocalClone::resolve([
+        config.local_clone.as_ref(),
+        workflow.and_then(|workflow| workflow.local_clone.as_ref()),
+        job.local_clone.as_ref(),
+    ])?;
+    Some(LocalClone {
+        path: resolved.path,
+        timeout: resolved.timeout,
+    })
 }
 
 /// The job's `runner_speedups:`, after the top level's and its workflow's.

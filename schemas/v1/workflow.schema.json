@@ -33,6 +33,17 @@
       },
       "default": {}
     },
+    "local_clone": {
+      "description": "On a self-hosted GitHub runner, the mirrors' folder for each job that doesn't set its own:\nchanges the project's `local_clone` key by key",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/LocalCloneSetting"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "planner": {
       "description": "With `skip: planner`, the planner's and the gate's settings, in place of the top-level\n`planner:`: `{ runs_on: <label or labels> }`",
       "anyOf": [
@@ -421,6 +432,17 @@
           "description": "What the job's result depends on: globs, or `@group` references to `input_groups`, or\n`{ include: [...], exclude: [...] }`",
           "$ref": "#/$defs/InputList"
         },
+        "local_clone": {
+          "description": "On a self-hosted GitHub runner, the folder of mirrors the checkout borrows objects from:\nchanges the workflow's and the project's `local_clone` key by key (`false` turns it off)",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LocalCloneSetting"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "matrix": {
           "description": "Matrix build configuration",
           "anyOf": [
@@ -579,6 +601,46 @@
               "$ref": "#/$defs/MatrixScalar"
             }
           }
+        }
+      ]
+    },
+    "LocalClone": {
+      "description": "Each key a level changes. A key left out comes from the level above.",
+      "type": "object",
+      "properties": {
+        "path": {
+          "description": "The folder on the runner that holds the mirrors, an absolute path. Each repository's\nmirror is `<path>/<owner>/<repository>.git`",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "timeout": {
+          "description": "The seconds a job waits for another job's fetch into the mirror, and then for its own,\nbefore it checks out without the mirror. 300 by default",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false
+    },
+    "LocalCloneSetting": {
+      "description": "`local_clone: false`, the folder that holds the mirrors (`/var/cache/cigen-git`), or\n`{ path, timeout }`.",
+      "anyOf": [
+        {
+          "description": "`false` turns the local clone off; `true` is refused, since it names no folder",
+          "type": "boolean"
+        },
+        {
+          "description": "The folder on the runner that holds the mirrors, an absolute path",
+          "type": "string"
+        },
+        {
+          "description": "The keys to change; the rest come from the level above",
+          "$ref": "#/$defs/LocalClone"
         }
       ]
     },
