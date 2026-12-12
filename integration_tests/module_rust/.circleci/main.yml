@@ -262,7 +262,7 @@ jobs:
         command: |
           set -eu
           mkdir -p "${MOCKCI_TMP:-/tmp}/cigen/hashes"
-          hash=$(cigen hash --job app --modules-digest 51532a175b8fc1e7 --definition-digest a9d200bceb7adf46 --toolchains "${MOCKCI_TMP:-/tmp}/cigen/toolchains/app.json")
+          hash=$(cigen hash --job app --modules-digest b107373a0b5e7342 --definition-digest a9d200bceb7adf46 --toolchains "${MOCKCI_TMP:-/tmp}/cigen/toolchains/app.json")
           printf '%s' "$hash" > "${MOCKCI_TMP:-/tmp}/cigen/hashes/app"
           echo "Hash: $hash"
     - run:
@@ -296,16 +296,34 @@ jobs:
     - restore_cache:
         name: Restore cargo cache
         keys:
-        - cargo-v1-{{ arch }}-{{ checksum "rust-toolchain.toml" }}-{{ checksum "crates/app/Cargo.toml" }}
-        - cargo-v1-{{ arch }}-{{ checksum "rust-toolchain.toml" }}-
+        - cargo-v2-{{ arch }}-{{ checksum "rust-toolchain.toml" }}-{{ checksum "crates/app/Cargo.toml" }}
+        - cargo-v2-{{ arch }}-{{ checksum "rust-toolchain.toml" }}-
+    - run:
+        name: Turn off incremental compilation
+        command: |
+          [ -n "${CARGO_INCREMENTAL+set}" ] || echo 'export CARGO_INCREMENTAL=0' >> "$BASH_ENV"
     - run:
         command: cd crates/app && cargo build --target wasm32-unknown-unknown
+    - run:
+        name: Prune cargo cache
+        command: |
+          cd crates/app
+          if [ -d target ]; then
+            # Cargo 1.93 and later clean the workspace members in one go; older ones, one by one.
+            cargo clean --offline --workspace 2>/dev/null ||
+              cargo tree --offline --workspace --depth 0 --prefix none --format '{p}' |
+              while read -r name version _; do
+                [ -z "$name" ] || cargo clean --offline -p "$name@${version#v}" || true
+              done || true
+            find target -type d -name incremental -prune -exec rm -rf {} + || true
+          fi
     - save_cache:
         name: Save cargo cache
-        key: cargo-v1-{{ arch }}-{{ checksum "rust-toolchain.toml" }}-{{ checksum "crates/app/Cargo.toml" }}
+        key: cargo-v2-{{ arch }}-{{ checksum "rust-toolchain.toml" }}-{{ checksum "crates/app/Cargo.toml" }}
         paths:
-        - ~/.cargo/registry
-        - ~/.cargo/git
+        - ~/.cargo/registry/index
+        - ~/.cargo/registry/cache
+        - ~/.cargo/git/db
         - crates/app/target
     - run:
         name: Mark job passed for cigen_gate
@@ -405,7 +423,7 @@ jobs:
         command: |
           set -eu
           mkdir -p "${MOCKCI_TMP:-/tmp}/cigen/hashes"
-          hash=$(cigen hash --job clippy --modules-digest 3e4208b63dd57f36 --definition-digest 0cb416d23fbfd426 --toolchains "${MOCKCI_TMP:-/tmp}/cigen/toolchains/clippy.json")
+          hash=$(cigen hash --job clippy --modules-digest 252eb8511dbf5303 --definition-digest 0cb416d23fbfd426 --toolchains "${MOCKCI_TMP:-/tmp}/cigen/toolchains/clippy.json")
           printf '%s' "$hash" > "${MOCKCI_TMP:-/tmp}/cigen/hashes/clippy"
           echo "Hash: $hash"
     - run:
@@ -439,16 +457,33 @@ jobs:
     - restore_cache:
         name: Restore cargo cache
         keys:
-        - cargo-v1-{{ arch }}-{{ checksum "rust-toolchain.toml" }}-{{ checksum "Cargo.lock" }}
-        - cargo-v1-{{ arch }}-{{ checksum "rust-toolchain.toml" }}-
+        - cargo-v2-{{ arch }}-{{ checksum "rust-toolchain.toml" }}-{{ checksum "Cargo.lock" }}
+        - cargo-v2-{{ arch }}-{{ checksum "rust-toolchain.toml" }}-
+    - run:
+        name: Turn off incremental compilation
+        command: |
+          [ -n "${CARGO_INCREMENTAL+set}" ] || echo 'export CARGO_INCREMENTAL=0' >> "$BASH_ENV"
     - run:
         command: cargo clippy --all-targets -- -D warnings
+    - run:
+        name: Prune cargo cache
+        command: |
+          if [ -d target ]; then
+            # Cargo 1.93 and later clean the workspace members in one go; older ones, one by one.
+            cargo clean --offline --workspace 2>/dev/null ||
+              cargo tree --offline --workspace --depth 0 --prefix none --format '{p}' |
+              while read -r name version _; do
+                [ -z "$name" ] || cargo clean --offline -p "$name@${version#v}" || true
+              done || true
+            find target -type d -name incremental -prune -exec rm -rf {} + || true
+          fi
     - save_cache:
         name: Save cargo cache
-        key: cargo-v1-{{ arch }}-{{ checksum "rust-toolchain.toml" }}-{{ checksum "Cargo.lock" }}
+        key: cargo-v2-{{ arch }}-{{ checksum "rust-toolchain.toml" }}-{{ checksum "Cargo.lock" }}
         paths:
-        - ~/.cargo/registry
-        - ~/.cargo/git
+        - ~/.cargo/registry/index
+        - ~/.cargo/registry/cache
+        - ~/.cargo/git/db
         - target
     - run:
         name: Mark job passed for cigen_gate

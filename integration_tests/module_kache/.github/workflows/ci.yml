@@ -22,7 +22,7 @@ jobs:
       with:
         job: release
         digest: d93ba04fa4379edfb6a212e1b1cba046a70131c844da53a8eb59620137c0210b
-        hash-args: --job release --base-dir . --modules-digest 9726f6e526a23f8f --definition-digest 059ead91e829122f --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json"
+        hash-args: --job release --base-dir . --modules-digest 34dae86a8ad6b8b8 --definition-digest 059ead91e829122f --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json"
         cigen-version: 0.4.0
     - name: Install Rust toolchain
       run: |
@@ -101,7 +101,7 @@ jobs:
       with:
         job: shared
         digest: d93ba04fa4379edfb6a212e1b1cba046a70131c844da53a8eb59620137c0210b
-        hash-args: --job shared --base-dir . --modules-digest df97127205858161 --definition-digest a92ddda62f9d87a0 --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json"
+        hash-args: --job shared --base-dir . --modules-digest 21b51e6bfcf50c3b --definition-digest a92ddda62f9d87a0 --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json"
         cigen-version: 0.4.0
     - name: Install Rust toolchain
       run: |
@@ -182,7 +182,7 @@ jobs:
       with:
         job: test
         digest: d93ba04fa4379edfb6a212e1b1cba046a70131c844da53a8eb59620137c0210b
-        hash-args: --job test --base-dir . --modules-digest f83b65d822e1651b --definition-digest fdd05991a29c5828 --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json"
+        hash-args: --job test --base-dir . --modules-digest e473ca0ef546f566 --definition-digest fdd05991a29c5828 --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json"
         cigen-version: 0.4.0
     - name: Install Rust toolchain
       run: |

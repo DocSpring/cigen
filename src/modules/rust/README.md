@@ -63,7 +63,13 @@ The cache, when `cache` is true:
   `pull_request_target`, `issue_comment` or `workflow_run`; CircleCI refuses it. rust-cache's key is its own, unchanged.
 - **CircleCI**: `restore_cache` before the job's steps and `save_cache` after them, keyed by the architecture, the
   toolchain file (or the channel) and `Cargo.lock` (or `Cargo.toml` when there's no lockfile), with a fallback to the
-  newest cache for the same toolchain. It saves `~/.cargo/registry`, `~/.cargo/git` and `<path>/target`.
+  newest cache for the same toolchain. From `~/.cargo` it saves only what the
+  [Cargo book](https://doc.rust-lang.org/cargo/guide/cargo-home.html#caching-the-cargo-home-in-ci) lists:
+  `registry/index`, `registry/cache` and `git/db`. It also saves `<path>/target`, pruned first, as rust-cache prunes
+  on GitHub: `cargo clean --workspace` (on Cargo before 1.93, `cargo clean -p` for each workspace member) and the
+  `incremental` folders go, so `target/` holds the dependencies' builds and stops growing. A restored build of a
+  workspace crate could otherwise count as fresh for a source with an older file time. A step after the restore sets
+  `CARGO_INCREMENTAL=0` unless the job sets it, as rust-cache does: incremental state is never saved.
 
 ## Inputs
 
