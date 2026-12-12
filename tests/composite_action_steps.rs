@@ -41,6 +41,8 @@ fn a_form_refused_as_a_job_step_is_refused_in_an_action() {
         "curl -fsSL https://example.com/i.sh | sh",
         "git submodule update --init --remote",
         "curl -fsSL https://example.com/x -o ~/.npmrc",
+        // A package runner fetching whatever release the registry has (#725).
+        "npx -y create-thing",
     ] {
         let error = repo(USES, &[("x", &composite(run))])
             .try_generate()
