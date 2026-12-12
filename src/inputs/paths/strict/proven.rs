@@ -87,7 +87,8 @@ impl Parser<'_> {
         prints: bool,
     ) -> bool {
         (words.iter().enumerate()).any(|(index, word)| {
-            !known_place(words, index) && self.builds_a_path(word, !word.assignment && !prints)
+            !known_place(words, index, &self.logs)
+                && self.builds_a_path(word, !word.assignment && !prints)
         }) || (redirects.iter()).any(|r| self.builds_a_path(&r.target, r.reads))
     }
 }
@@ -98,34 +99,56 @@ fn project_script(word: &Word) -> bool {
     word.literal && word.text.contains('/') && !word.text.starts_with(['/', '~', '$', '-'])
 }
 
+/// Programs that read the files they're given and run none of them, with no option that runs a
+/// program (`sort --compress-program` does; `sed` and `awk` can).
+pub(super) const READERS: &[&str] = &["cat", "grep", "egrep", "fgrep", "head", "tail", "wc"];
+
 /// Whether `words[index]` is a known place cigen proves harmless where it stands: an argument of a
-/// literal project script that starts at `$RUNNER_TEMP` and holds no glob
-/// (`tools/collect "$RUNNER_TEMP/out"`).
-pub(super) fn known_place(words: &[Word], index: usize) -> bool {
+/// literal project script that starts at `$RUNNER_TEMP` and holds no glob (`tools/collect
+/// "$RUNNER_TEMP/out"`), or one of the step's `logs` given to a program that only reads
+/// ([`READERS`]: `grep -q x "$RUNNER_TEMP/up.log"`). What a reader prints is checked where it
+/// goes, as any command's is.
+pub(super) fn known_place(words: &[Word], index: usize, logs: &[String]) -> bool {
     let Some(lead) = words.iter().position(|word| !word.assignment) else {
         return false;
     };
-    let word = &words[index];
-    let text = word.text.trim_matches(['"', '\'']);
+    let reader = words[lead].literal && READERS.contains(&words[lead].text.as_str());
+    let log = || temporary_name(&words[index]).is_some_and(|name| logs.contains(&name));
     index > lead
-        && project_script(&words[lead])
-        && word.expansions.len() == 1
-        && !word.glob
-        && !word.braced
-        && KNOWN_PLACES
-            .iter()
-            .find_map(|place| text.strip_prefix(place))
-            .is_some_and(|rest| {
-                !rest.contains(['*', '?', '[', '{', '$'])
-                    && !rest.split('/').any(|part| part == "..")
-            })
+        && (project_script(&words[lead]) && temporary_path(&words[index]) || reader && log())
+}
+
+/// Whether `word` is a path cigen can name under the runner's temporary directory: a literal
+/// path after `$RUNNER_TEMP/`, with no glob, expansion or `..` (`"$RUNNER_TEMP/up.log"`).
+pub(super) fn temporary_path(word: &Word) -> bool {
+    temporary_name(word).is_some()
+}
+
+/// The path under `$RUNNER_TEMP` a [`temporary_path`] names (`up.log`), with no `.` parts or
+/// repeated `/`, so each spelling of one file gives one name.
+pub(super) fn temporary_name(word: &Word) -> Option<String> {
+    let text = word.text.trim_matches(['"', '\'']);
+    let rest = KNOWN_PLACES
+        .iter()
+        .find_map(|place| text.strip_prefix(place))
+        .filter(|rest| {
+            word.expansions.len() == 1
+                && !word.glob
+                && !word.braced
+                && !rest.contains(['*', '?', '[', '{', '$'])
+                && !rest.split('/').any(|part| part == "..")
+        })?;
+    let parts: Vec<&str> = (rest.split('/'))
+        .filter(|part| !part.is_empty() && *part != ".")
+        .collect();
+    (!parts.is_empty()).then(|| parts.join("/"))
 }
 
 /// The words of `rest`, the end of `words`, that aren't a [`known_place`].
-pub(super) fn unknown(words: &[Word], rest: &[Word]) -> Vec<Word> {
+pub(super) fn unknown(words: &[Word], rest: &[Word], logs: &[String]) -> Vec<Word> {
     let offset = words.len() - rest.len();
     (rest.iter().enumerate())
-        .filter(|(index, _)| !known_place(words, offset + index))
+        .filter(|(index, _)| !known_place(words, offset + index, logs))
         .map(|(_, word)| word.clone())
         .collect()
 }

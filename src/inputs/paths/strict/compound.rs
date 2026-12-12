@@ -162,7 +162,8 @@ impl Parser<'_> {
         };
         self.index += 1;
         let mut words = vec![name];
-        if self.keyword() == Some("in") {
+        let listed = self.keyword() == Some("in");
+        if listed {
             self.index += 1;
             while let Some(Kind::Word(word)) = self.peek() {
                 words.push(word.clone());
@@ -179,7 +180,11 @@ impl Parser<'_> {
         self.skip_newlines();
         self.moves.push(Move::End);
         self.expect("do", Why::Loop)?;
+        let body = self.index;
         self.list()?;
+        if listed {
+            self.record_counter(&words[0].text, &words[1..], body, self.index);
+        }
         self.expect("done", Why::Loop)
     }
 

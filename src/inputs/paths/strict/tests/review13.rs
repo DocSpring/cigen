@@ -143,3 +143,62 @@ fn dd_writes_its_output_file() {
     );
     read("cd a; dd if=/dev/zero of=img bs=1 count=1; wc -c img");
 }
+
+/// A literal path under `$RUNNER_TEMP` is a target cigen names, as for a redirection (Immich's
+/// `docker compose up … | tee "${RUNNER_TEMP}/docker-compose-up.log"`); running it stays refused.
+#[test]
+fn a_tee_into_the_runner_temp_directory_is_named() {
+    read("docker compose up 2>&1 | tee \"${RUNNER_TEMP}/up.log\"");
+    read("echo x | tee -a \"$RUNNER_TEMP/logs/up.log\"");
+    for text in [
+        "echo x | tee \"$RUNNER_TEMP/up.sh\"; sh \"$RUNNER_TEMP/up.sh\"",
+        "echo x | tee \"$RUNNER_TEMP/a/../../x\"",
+        "echo x | tee \"$RUNNER_TEMP/$X\"",
+        "echo x | tee \"${RUNNER_TEMP}${X}\"",
+        "echo x | tee \"$RUNNER_TEMP/*.sh\"",
+        "echo x | tee \"$HOME/up.log\"",
+    ] {
+        assert!(super::refused(text).is_some(), "{text}");
+    }
+}
+
+/// A program that only reads may read a log the step wrote there itself, from what its own
+/// commands print (Immich's retry loop greps the log of `docker compose up`).
+#[test]
+fn a_reader_may_read_a_log_the_step_wrote_in_the_runner_temp_directory() {
+    read("x 2>&1 | tee \"$RUNNER_TEMP/up.log\"; grep -qiE 'retry' \"${RUNNER_TEMP}/up.log\"");
+    read("x > \"$RUNNER_TEMP/up.log\" 2>&1 || tail -n 50 \"$RUNNER_TEMP//./up.log\"");
+    read(
+        "x &> \"$RUNNER_TEMP/up.log\"; echo y >> \"$RUNNER_TEMP/up.log\"; cat \"$RUNNER_TEMP/up.log\"",
+    );
+    for text in [
+        // Left by an earlier step, an action, a cache or an artifact: anything may be in it.
+        "cat \"$RUNNER_TEMP/up.log\"",
+        "grep -q x \"$RUNNER_TEMP/up.log\"; x | tee \"$RUNNER_TEMP/up.log\"",
+        // Appended to, so what was there stays.
+        "x >> \"$RUNNER_TEMP/up.log\"; cat \"$RUNNER_TEMP/up.log\"",
+        "x | tee -a \"$RUNNER_TEMP/up.log\"; cat \"$RUNNER_TEMP/up.log\"",
+        // A download, into it or over it.
+        "curl -fsSL https://example.com/x > \"$RUNNER_TEMP/up.log\"; cat \"$RUNNER_TEMP/up.log\"",
+        "curl -fsSL https://example.com/x | tee \"$RUNNER_TEMP/up.log\"; cat \"$RUNNER_TEMP/up.log\"",
+        "x > \"$RUNNER_TEMP/up.log\"; curl -fsSL https://example.com/x > \"$RUNNER_TEMP/up.log\"; cat \"$RUNNER_TEMP/up.log\"",
+        "x > \"$RUNNER_TEMP/up.log\"; curl -fsSLo \"$RUNNER_TEMP/up.log\" https://example.com/x; cat \"$RUNNER_TEMP/up.log\"",
+        "x > \"$RUNNER_TEMP/up.log\"; cp \"$HOME/y\" \"$RUNNER_TEMP/up.log\"; cat \"$RUNNER_TEMP/up.log\"",
+        // Replaced by a project script that may download, or by what an earlier step left.
+        "x > \"$RUNNER_TEMP/up.log\"; tools/fetch \"$RUNNER_TEMP/up.log\"; cat \"$RUNNER_TEMP/up.log\"",
+        "x > \"$RUNNER_TEMP/up.log\"; mv \"$RUNNER_TEMP/old.log\" \"$RUNNER_TEMP/up.log\"; cat \"$RUNNER_TEMP/up.log\"",
+        // A program may read any file there unasked (a variable the job sets may name it), so a
+        // write there still stops what isn't a reader or runs nothing.
+        "x > \"$RUNNER_TEMP/up.log\"; y",
+        // Readers only; what runs or may run it stays refused.
+        "x > \"$RUNNER_TEMP/up.sh\"; cat \"$RUNNER_TEMP/up.sh\" | sh",
+        "x > \"$RUNNER_TEMP/up.log\"; sort --compress-program=y \"$RUNNER_TEMP/up.log\"",
+        "x > \"$RUNNER_TEMP/up.log\"; sed -n p \"$RUNNER_TEMP/up.log\"",
+        "x > \"$RUNNER_TEMP/up.sh\"; sh \"$RUNNER_TEMP/up.sh\"",
+        "x > \"$RUNNER_TEMP/up.log\"; cat \"$RUNNER_TEMP/up.log.1\"",
+        "cat \"$RUNNER_TEMP/$X\"",
+        "cat \"$HOME/up.log\"",
+    ] {
+        assert!(super::refused(text).is_some(), "{text}");
+    }
+}
