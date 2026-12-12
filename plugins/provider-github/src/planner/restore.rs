@@ -19,22 +19,13 @@
 
 use super::{PASSED, PLAN_JOB, Planning, pass_key};
 use cigen::github_events::recording_event;
+use cigen::planning::restored::Graph;
 use cigen::plugin::protocol::JobDefinition;
-use cigen::schema::RunnerOs;
 use serde_yaml::{Mapping, Value};
 
-/// Whether `job` runs where the planner does: on a Linux runner, not in a container.
+/// Whether `job` runs where the planner does (`cigen::planning::restored`).
 pub(super) fn caches_like_planner(job: &JobDefinition) -> bool {
-    let container = cigen::planning::runs_in_container(job)
-        || crate::runner::determine_runner(&job.image, &job.default_runs_on)
-            .1
-            .is_some();
-    let platforms = cigen::planning::runner_platforms(job);
-    !container
-        && !platforms.is_empty()
-        && platforms
-            .iter()
-            .all(|platform| platform.is_some_and(|platform| platform.os == RunnerOs::Linux))
+    cigen::planning::restored::caches_like_planner(job)
 }
 
 /// The tar job `name`'s outputs are packed into, as the cache entry's one path.
@@ -61,43 +52,32 @@ pub(super) fn entry_prefix(name: &str, hash: &str) -> String {
 }
 
 impl<'a> Planning<'a> {
-    /// Whether planned job `name` carries its outputs and saves them as its own pass record, in
-    /// place of the gate's: it has `artifacts:`, the gate could record it with no condition on
-    /// other jobs (`needs_passed`), and it runs where the planner does.
-    pub(crate) fn saves_own_record(&self, name: &str) -> bool {
-        self.planned.get(name).is_some_and(|job| {
-            !job.artifacts.is_empty()
-                && !cigen::planning::runs_github_matrix(job)
-                && self.records(name)
-                && self.needs_passed(name).is_none()
-                && caches_like_planner(job)
+    /// The workflow as `cigen::planning::restored` reads it.
+    fn graph<R>(&self, read: impl FnOnce(&Graph<'a, '_>) -> R) -> R {
+        let is_planned = |id: &str| self.is_planned(id);
+        read(&Graph {
+            jobs: self.jobs,
+            install_job: self.install_job,
+            is_planned: &is_planned,
         })
     }
 
-    /// The producers among `job`'s needs whose outputs it takes: when it runs where the planner
-    /// does and its own `if` doesn't decide for itself.
-    pub(super) fn receives(&self, job: &JobDefinition) -> Vec<&'a JobDefinition> {
-        let decides_itself = super::condition::configured_condition(job)
-            .ok()
-            .flatten()
-            .is_some_and(|own| super::condition::decides_itself(&own));
-        if decides_itself || job.extra.contains_key("uses") || !caches_like_planner(job) {
-            return Vec::new();
-        }
-        job.needs
-            .iter()
-            .filter(|need| self.saves_own_record(need))
-            .filter_map(|need| self.planned.get(need.as_str()).copied())
-            .collect()
+    /// Whether planned job `name` carries its outputs and saves them as its own pass record, in
+    /// place of the gate's (`Graph::saves_own_record`).
+    pub(crate) fn saves_own_record(&self, name: &str) -> bool {
+        self.planned
+            .get(name)
+            .is_some_and(|job| self.graph(|graph| graph.saves_own_record(job)))
     }
 
-    /// The producers `job` restores where the plan skips them: those it takes the outputs of
-    /// and takes nothing else from (its `restores`).
+    /// The producers among `job`'s needs whose outputs it takes (`Graph::receives`).
+    pub(super) fn receives(&self, job: &JobDefinition) -> Vec<&'a JobDefinition> {
+        self.graph(|graph| graph.receives(job))
+    }
+
+    /// The producers `job` restores where the plan skips them (`Graph::restored`).
     pub(crate) fn restored(&self, job: &JobDefinition) -> Vec<&'a JobDefinition> {
-        self.receives(job)
-            .into_iter()
-            .filter(|producer| job.restores.contains(&producer.id))
-            .collect()
+        self.graph(|graph| graph.restored(job))
     }
 
     /// A job's steps after its checkout, for each producer whose outputs it takes: the run's

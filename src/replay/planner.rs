@@ -7,7 +7,10 @@
 //! (the planner reads only the status functions in a job's `if:`), and since replay takes it as
 //! never running, it runs what it needs on every push. A job in a running job's `after` isn't run
 //! by it (the plan's `runs_if` leaves `after` edges out): the report says it skipped while that
-//! job ran. Under `skip: in_job` each job checks its own pass, so nothing changes.
+//! job ran. Nor is a producer whose `artifacts:` a running job restores from its pass
+//! (`planning::restored`, the edges GitHub's planner gets as `--restores`): it skips while that
+//! job runs, and the report says so. Under `skip: in_job` each job checks its own pass, so
+//! nothing changes.
 
 use super::commit::Pending;
 use super::model::Outcome;
@@ -23,6 +26,8 @@ pub(super) struct Closure {
     pub ran_for: BTreeMap<String, BTreeSet<String>>,
     /// Runs that skipped while these jobs, which have them in their `after`, ran
     pub skipped_while: BTreeMap<String, BTreeSet<String>>,
+    /// Runs that skipped while these jobs, which restore their `artifacts:`, ran
+    pub restored_while: BTreeMap<String, BTreeSet<String>>,
 }
 
 /// Applies the planner's rule to one commit's runs, by name, and says what it changed. A config with a `skip: planner`
@@ -133,6 +138,27 @@ pub(super) fn run_needs(
                     .filter(|dependent| running.contains(dependent.as_str()))
                     .map(|dependent| name_of(dependent)),
             );
+        }
+        // The edges the plan reads as restored (`planning::restored`), for the report.
+        let planned_ids: BTreeSet<&str> = plan
+            .jobs
+            .iter()
+            .filter(|job| job.planned)
+            .map(|job| job.id.as_str())
+            .collect();
+        let install = crate::planning::install_job(jobs, config.cigen_install.job())
+            .ok()
+            .flatten();
+        let restored =
+            crate::planning::restored::edges(jobs, install, &|id| planned_ids.contains(id));
+        for (dependent, producer) in &restored {
+            if running.contains(dependent.as_str()) && !running.contains(producer.as_str()) {
+                closure
+                    .restored_while
+                    .entry(name_of(producer))
+                    .or_default()
+                    .insert(name_of(dependent));
+            }
         }
         for dependent in jobs.iter().filter(|job| running.contains(job.id.as_str())) {
             for after in dependent

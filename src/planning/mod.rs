@@ -11,6 +11,7 @@ pub mod local;
 pub mod matrix;
 mod os;
 pub mod producers;
+pub mod restored;
 pub mod warnings;
 
 pub use downloads::{downloads_artifacts, may_pass_on_nothing};
