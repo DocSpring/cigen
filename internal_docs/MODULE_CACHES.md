@@ -84,8 +84,9 @@ reinstalling every gem when one changes, so it stays. No fix.
   ([setup-go](https://github.com/actions/setup-go)). Go's module and build caches are content-addressed, so a fallback
   restore can't change what's built. The build cache also replays `go test` results, which could pass a test whose
   inputs Go doesn't track; `go clean -testcache` expires them unless `test_cache: true`.
-- **kache** stores compiles by content, so a compile restored for other inputs is never used. `KACHE_ADAPTIVE_INCREMENTAL=0`
-  stops it from caching incremental state, and only `save_branch` writes the store or the remote bucket.
+- **kache** stores compiles by content, so a compile restored for other inputs is never used.
+  `KACHE_ADAPTIVE_INCREMENTAL=0` stops it from caching incremental state, and only `save_branch` writes the store or
+  the remote bucket.
 - **node** caches the package manager's own cache, never `node_modules`, as setup-node does ("The action does not cache
   `node_modules`"), keyed by the lockfile ([setup-node](https://github.com/actions/setup-node)). The frozen install
   always runs, so a fallback only saves downloads.
