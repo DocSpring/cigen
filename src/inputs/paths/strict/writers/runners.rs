@@ -41,7 +41,10 @@ const LOCAL_FIRST: &[&str] = &["npx", "bunx"];
 ///
 /// Only an install from the lockfile counts: one that names a package (`npm install eslint`),
 /// installs globally (`-g`) or leaves the lockfile out (`--no-package-lock`) may put any version
-/// in place (#725's review).
+/// in place (#725's review). Only `npm install`, `pnpm install` and `bun install` take package
+/// names: a word there that isn't the value of an option known to take one is a package. An
+/// option not known is taken to have no value. `npm ci` and Yarn 1's `yarn install` take none,
+/// so a word after them is an option's value.
 pub(in crate::inputs) fn installs(program: &str, texts: &[&str]) -> bool {
     let mut words = texts.iter();
     let mut subcommand = None;
@@ -55,20 +58,18 @@ pub(in crate::inputs) fn installs(program: &str, texts: &[&str]) -> bool {
         }
         if INSTALL_VALUED.contains(text) {
             words.next();
-        } else if !text.starts_with('-') {
+        } else if !text.starts_with('-') && !text.bytes().all(|byte| byte.is_ascii_digit()) {
             match subcommand {
                 None => subcommand = Some(*text),
                 Some(_) => names_more = true,
             }
         }
     }
-    let from_lockfile = match program {
-        "npm" => matches!(subcommand, Some("ci" | "install" | "i" | "clean-install")),
-        "pnpm" | "bun" => matches!(subcommand, Some("install" | "i")),
-        "yarn" => matches!(subcommand, None | Some("install")),
+    match (program, subcommand) {
+        ("npm", Some("ci" | "clean-install")) | ("yarn", None | Some("install")) => true,
+        ("npm" | "pnpm" | "bun", Some("install" | "i")) => !names_more,
         _ => false,
-    };
-    from_lockfile && !names_more
+    }
 }
 
 /// Options of an install that take the next word as their value.
@@ -82,6 +83,21 @@ const INSTALL_VALUED: &[&str] = &[
     "--registry",
     "--cwd",
     "-C",
+    // npm
+    "--loglevel",
+    "--omit",
+    "--include",
+    "--install-strategy",
+    // Yarn 1
+    "--network-timeout",
+    "--network-concurrency",
+    "--mutex",
+    "--cache-folder",
+    "--modules-folder",
+    // pnpm
+    "--reporter",
+    "--store-dir",
+    "--virtual-store-dir",
 ];
 
 /// The workspace `npm exec` or `npx` runs in: `--workspace`'s or `-w`'s value.
@@ -413,6 +429,22 @@ mod tests {
             ("pnpm install --no-lockfile", false),
             ("yarn add eslint", false),
             ("npm ci --prefix web", true),
+            // Options with values, known or not (#725's review).
+            ("npm ci --loglevel error", true),
+            ("npm ci --omit dev", true),
+            ("npm ci --some-new-option value", true),
+            ("npm install --omit dev", true),
+            ("npm install --loglevel error", true),
+            // A number is an option's value, known or not.
+            ("pnpm install --child-concurrency 4", true),
+            ("yarn --some-timeout 600000", true),
+            ("yarn --frozen-lockfile --network-timeout 600000", true),
+            ("yarn install --frozen-lockfile --mutex network", true),
+            ("pnpm install --reporter append-only", true),
+            (
+                "pnpm install --frozen-lockfile --store-dir .pnpm-store",
+                true,
+            ),
             ("pnpm install --filter web", true),
         ] {
             let words: Vec<&str> = command.split_whitespace().collect();

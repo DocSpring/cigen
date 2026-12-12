@@ -145,6 +145,12 @@ fn a_pinned_or_installed_package_is_read() {
                 ("packages/web/package.json", eslint.as_str()),
             ],
         ),
+        // An install with options that take values (#725's review).
+        (
+            &["yarn --frozen-lockfile --network-timeout 600000 && npx eslint ."],
+            &root,
+        ),
+        (&["npm ci --loglevel error && npx eslint ."], &root),
         (
             &["npm ci && npx tsc --noEmit"],
             &[("package.json", typescript.as_str())],
