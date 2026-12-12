@@ -15,17 +15,17 @@ A review of every module that caches (December 2026), against each tool's own do
 | `go`         | No: Go's caches are content-addressed, and earlier test results expire     | Matches setup-go, with a stricter key                                            |
 | `kache`      | No: content-addressed compiles, and only `save_branch` writes              | Matches kache-action                                                             |
 | `node`       | No: only the package manager's downloads, and a frozen install always runs | Matches setup-node                                                               |
-| `playwright` | No: browsers keyed by Playwright's version, and apt checks every `.deb`    | Playwright's docs advise against caching browsers: measure (finding 2)           |
+| `playwright` | No: browsers keyed by Playwright's version, and apt checks every `.deb`    | Against Playwright's advice, but measured faster in 29 of 32 jobs (finding 2)    |
 | `python`     | No: downloads and wheels built from source, and the install always runs    | Matches uv's CI guidance (`uv cache prune --ci`)                                 |
 | `ruby`       | No: Bundler loads only the locked gems, and the key names Ruby and the OS  | Falls back to an older cache where setup-ruby rebuilds; `bundle clean` bounds it |
-| `rust`       | No on GitHub. On CircleCI, safe only through cargo's mtime checks          | CircleCI caches too much and never prunes `target/` (finding 1)                  |
+| `rust`       | No: the CircleCI cache prunes the workspace crates before the save         | Matches the Cargo book and rust-cache since #718 (finding 1)                     |
 
-No module restores a cache that can change a job's result. Two findings cost time, and one is safe only because of how
-cargo checks freshness, so it's worth closing too.
+No module restores a cache that can change a job's result. Finding 1 is fixed. Finding 2 was measured, and the cache
+stays.
 
 ## Findings
 
-### 1. rust on CircleCI: all of `~/.cargo` and all of `target/`, never pruned
+### 1. rust on CircleCI: all of `~/.cargo` and all of `target/`, never pruned (fixed in #718)
 
 The CircleCI path saves `~/.cargo/registry`, `~/.cargo/git` and `<path>/target`, keyed by the architecture, the
 toolchain and `Cargo.lock`, falling back to the newest cache for the same toolchain (`src/modules/rust/README.md`).
@@ -48,11 +48,14 @@ toolchain and `Cargo.lock`, falling back to the newest cache for the same toolch
   than any artefact a past run saved, so each workspace crate rebuilds. That rests on file times. Dropping the
   workspace crates' artefacts before the save, as rust-cache does, takes the question away.
 
-The fix: save only the Cargo book's list from `~/.cargo`. Before the save, remove the workspace crates' and the
-incremental artefacts from `target/`. Set `CARGO_INCREMENTAL=0` for the job's steps, as rust-cache does on GitHub. A
-pruning step that only removes files can't make a build wrong.
+The fix (#718): the save holds only the Cargo book's list from `~/.cargo`. Before it, `cargo clean --workspace`
+removes the workspace crates from `target/`, and the `incremental` folders go too. `--workspace` arrived in Cargo 1.93
+([Cargo changelog](https://doc.rust-lang.org/cargo/CHANGELOG.html#cargo-193-2026-01-22)), so an older Cargo cleans
+each workspace member with `cargo clean -p`. The job's steps run with `CARGO_INCREMENTAL=0`, as rust-cache sets on
+GitHub. `tests/rust_circleci_prune.rs` builds a real crate and gives a changed source an older file time than the
+cached build. After the prune the build uses the new source; without it, cargo reuses the stale build.
 
-### 2. playwright: browsers cached where Playwright's docs advise against it
+### 2. playwright: browsers cached where Playwright's docs advise against it (measured: the cache stays)
 
 Playwright's CI page says "Caching browser binaries is not recommended, since the amount of time it takes to restore
 the cache is comparable to the time it takes to download the binaries", and that on Linux the operating system
@@ -60,10 +63,26 @@ dependencies "are not cacheable" ([Playwright CI](https://playwright.dev/docs/ci
 keyed by Playwright's version, which is what that page says to do if you cache them anyway. It also caches the system
 packages' `.deb` files, which the page doesn't cover: the README's reason is a slow apt mirror, not the browsers.
 
-Nothing here is wrong, but the browser cache is a claim against the tool's own advice with no measurement behind it.
-The fix: time `playwright install` against the cache restore on GitHub's `ubuntu-24.04` (x64 and arm64) and CircleCI,
-alternating the order, as the runner speedups probe did. If the restore isn't faster, turn the browser cache off by
-default and leave the `.deb` cache, which the apt mirror justifies.
+Measured with Playwright 1.66.0 on GitHub's `ubuntu-24.04` and `ubuntu-24.04-arm`. Each job timed the cache restore
+(`actions/cache/restore`) and `playwright install` of the same browsers, alternating which ran first, in
+cigen-dev/playwright-cache-probe runs
+[48929811492](https://github.com/cigen-dev/playwright-cache-probe/actions/runs/48929811492) and
+[48929976100](https://github.com/cigen-dev/playwright-cache-probe/actions/runs/48929976100). Chromium alone is about
+715 MB on disk. The same `ubuntu-24.04` label lands on Azure and on other machines; each job read Azure's metadata
+service to say which.
+
+| Seconds             | Browsers                  | Jobs | Restore   | Download  | Restore faster |
+| ------------------- | ------------------------- | ---- | --------- | --------- | -------------- |
+| arm64, Azure        | chromium                  | 8    | 2.3–6.0   | 6.8–8.6   | 8 of 8         |
+| arm64, Azure        | chromium, firefox, webkit | 8    | 4.3–6.5   | 13.5–23.0 | 8 of 8         |
+| x64, Azure          | chromium                  | 5    | 3.3–5.4   | 7.5–9.4   | 5 of 5         |
+| x64, Azure          | chromium, firefox, webkit | 4    | 3.7–6.2   | 13.5–28.7 | 4 of 4         |
+| x64, other machines | chromium                  | 3    | 9.5–10.8  | 7.1–8.1   | 0 of 3         |
+| x64, other machines | chromium, firefox, webkit | 4    | 12.2–13.5 | 14.3–16.0 | 4 of 4         |
+
+The restore was faster in 29 of 32 jobs, by two to five times on Azure. Playwright's "comparable" holds only for
+chromium alone on the other x64 machines, where the restore lost by 2–3 s. The browser cache stays on by default.
+CircleCI wasn't measured.
 
 ### 3. ruby: a fallback where setup-ruby has none
 
