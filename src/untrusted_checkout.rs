@@ -72,6 +72,15 @@ fn keeps_passes_in_the_cache(config: &CigenConfig, job: &Job) -> bool {
 /// block's, else the top-level `github:` block's; without one, the provider's default triggers
 /// all record.
 fn untrusted_triggers(config: &CigenConfig, workflow: &str) -> Vec<String> {
+    github_triggers(config, workflow)
+        .into_iter()
+        .filter(|name| !RECORDING_EVENTS.contains(&name.as_str()) && name != "workflow_call")
+        .collect()
+}
+
+/// The events in `workflow`'s GitHub `on:`: the workflow's `github:` block's, else the top-level
+/// `github:` block's; empty without one.
+pub(crate) fn github_triggers(config: &CigenConfig, workflow: &str) -> Vec<String> {
     let on = config
         .workflows
         .get(workflow)
@@ -84,11 +93,7 @@ fn untrusted_triggers(config: &CigenConfig, workflow: &str) -> Vec<String> {
         Some(Value::Mapping(events)) => events.keys().filter_map(Value::as_str).collect(),
         _ => Vec::new(),
     };
-    names
-        .into_iter()
-        .filter(|name| !RECORDING_EVENTS.contains(name) && *name != "workflow_call")
-        .map(str::to_string)
-        .collect()
+    names.into_iter().map(str::to_string).collect()
 }
 
 /// The `ref` a job checks out when it names a pull request's code: on the job's `checkout:`

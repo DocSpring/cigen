@@ -7,7 +7,8 @@ use anyhow::Result;
 /// job skips, never what it does, so turning it on or off keeps the passes of the jobs that
 /// need it; `after_all` and `gates`, whose effect is the `after` list loading resolves (and
 /// that list is hashed); `when_skipped`, which runs only when the job doesn't (#545);
-/// `runner_speedups`, machine settings that change how fast a job runs, never what it does; and `toolchains`
+/// `runner_speedups`, machine settings that change how fast a job runs, never what it does;
+/// `local_clone`, which changes where the checkout's objects come from, never the commit; and `toolchains`
 /// sorted, since its order changes nothing the job hashes.
 pub(in crate::hashing) fn hashed_json(job: &crate::schema::Job) -> Result<String> {
     let mut value = serde_json::to_value(job)?;
@@ -17,6 +18,7 @@ pub(in crate::hashing) fn hashed_json(job: &crate::schema::Job) -> Result<String
         map.remove("gates");
         map.remove("when_skipped");
         map.remove("runner_speedups");
+        map.remove("local_clone");
         if let Some(serde_json::Value::Array(names)) = map.get_mut("toolchains") {
             names.sort_by(|a, b| a.as_str().cmp(&b.as_str()));
         }
@@ -63,6 +65,20 @@ mod tests {
         for setting in ["false", "{apt: false, docker_ram_disk: 8g}"] {
             let with = hashed_json(&job(&format!(
                 "steps: [{{run: make}}]\nrunner_speedups: {setting}\n"
+            )))
+            .unwrap();
+            assert_eq!(plain, with, "{setting}");
+        }
+    }
+
+    /// The local clone changes where the checkout's objects come from, never the commit it
+    /// checks out (its Verify step fails a job whose checkout isn't that commit's tree).
+    #[test]
+    fn local_clone_is_not_in_the_hash() {
+        let plain = hashed_json(&job("steps: [{run: make}]\n")).unwrap();
+        for setting in ["/srv/git", "false", "{path: /srv/git, timeout: 60}"] {
+            let with = hashed_json(&job(&format!(
+                "steps: [{{run: make}}]\nlocal_clone: {setting}\n"
             )))
             .unwrap();
             assert_eq!(plain, with, "{setting}");

@@ -1,6 +1,6 @@
 //! Renders a cigen config as GitHub Actions workflow files, one per workflow.
 use crate::context::Context as GenerationContext;
-use crate::job::{build_jobs_mapping, install_job, runner_speedups};
+use crate::job::{build_jobs_mapping, install_job, local_clone, runner_speedups};
 use crate::planner::{PLAN_JOB, declare_force_input, gate_job_name, plans_any};
 use crate::yaml::make_diagnostic;
 use anyhow::Context;
@@ -57,6 +57,7 @@ pub(crate) fn build_workflow_fragments(
                     && let Some(serde_yaml::Value::Mapping(rendered)) = file.get("jobs")
                 {
                     diagnostics.extend(runner_speedups::warnings(&workflow_name, &jobs, rendered));
+                    diagnostics.extend(local_clone::warnings(&workflow_name, &jobs, rendered));
                 }
                 fragments.push(Fragment {
                     path: format!(".github/workflows/{workflow_name}.yml"),
@@ -180,6 +181,27 @@ pub(crate) fn render_workflow_file(
             env.insert(
                 Value::String(runner_speedups::VARIABLE.into()),
                 Value::String(runner_speedups::SCRIPT.into()),
+            );
+        }
+    }
+    // The local clone's scripts, once for every job that runs them (`local_clone:`).
+    let local_clones = jobs_mapping.values().any(|job| {
+        job.get("steps")
+            .and_then(Value::as_sequence)
+            .is_some_and(|steps| local_clone::runs_scripts(steps))
+    });
+    if local_clones {
+        let env = workflow_map
+            .entry(Value::String("env".into()))
+            .or_insert_with(|| Value::Mapping(Mapping::new()));
+        if let Value::Mapping(env) = env {
+            env.insert(
+                Value::String(local_clone::PREPARE_VARIABLE.into()),
+                Value::String(local_clone::PREPARE.into()),
+            );
+            env.insert(
+                Value::String(local_clone::VERIFY_VARIABLE.into()),
+                Value::String(local_clone::VERIFY.into()),
             );
         }
     }

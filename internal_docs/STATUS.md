@@ -733,6 +733,18 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
   [MODULE_CACHES.md](MODULE_CACHES.md): no restored cache can change a job's result; the rust module's CircleCI cache
   holds more than cargo needs and never prunes `target/`, and the playwright module caches browsers against
   Playwright's advice without a measurement.
+- **Local clone** (`local_clone:`, `src/schema/local_clone.rs`, `src/config/local_clone.rs`,
+  `plugins/provider-github/src/job/local_clone.rs`): GitHub only. On a self-hosted Linux runner, "Prepare local clone"
+  updates a bare mirror (`<path>/<owner>/<repository>.git`) under `flock -w`, each fetch under `timeout`, and links the
+  workspace's `.git` to its objects through `objects/info/alternates`; it skips fork pull requests and
+  `pull_request_target`, removes a workspace `.git` whose mirror is gone, and gives up (`continue-on-error`) on any
+  problem, leaving `actions/checkout` to fetch everything. "Verify checkout" fails the job unless `HEAD` is
+  `github.sha` with a clean tree, and, when the workspace borrows objects, re-hashes the commit and every file and
+  rebuilds the commit's tree (about 2 s for the Linux kernel on 16 cores). Both scripts are in the workflow's `env:`,
+  never the checkout. Refused (`invalid_local_clone`) for `true`, a relative path, `timeout: 0`, a job whose checkout
+  names a `ref` or `repository`, and a `pull_request_target` workflow; a `container:` job or a GitHub-hosted label is
+  warned about (`local_clone_unused`). Not in any hash. macOS always skips (no `flock`). `tests/local_clone.rs` runs
+  the generated scripts against real git with mirrors behind, ahead, deleted, locked and poisoned.
 - **Pinned actions** (#32 part 1, `src/actions/`): every action cigen writes (the checkout, the skip cache's restore and
   save, the planner's lookup and the gate's save, the `cigen-bin` download, and the modules' setup-node, pnpm,
   setup-ruby, rust-cache, kache and `actions/cache` steps) comes from one table, `src/actions/action.yml`, a composite

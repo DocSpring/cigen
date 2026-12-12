@@ -112,6 +112,10 @@ error_codes! {
     /// A `runner_speedups: { docker_ram_disk }` that isn't a size `tmpfs` takes, or is zero
     /// (which `tmpfs` reads as no limit)
     InvalidRunnerSpeedups,
+    /// A `local_clone:` cigen can't apply: `true` (no folder), a folder that isn't an absolute
+    /// path, a zero `timeout`, a job whose checkout names another `ref` or `repository`, or a
+    /// workflow that runs on `pull_request_target`
+    InvalidLocalClone,
     /// A workflow `triggers:` that isn't valid: a bad filter pattern or cron, an empty list, or
     /// one set with a GitHub `on:` or on a provider that doesn't render it
     InvalidTriggers,
@@ -216,6 +220,7 @@ mod tests {
         "unused_act",
         "invalid_workflow_runner",
         "invalid_runner_speedups",
+        "invalid_local_clone",
         "invalid_triggers",
         "unknown_module",
         "unknown_module_parameter",
