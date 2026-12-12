@@ -16,6 +16,7 @@
 //! whose output is missing runs.
 
 mod decide;
+mod hashes;
 mod linux_only;
 mod lookups;
 mod outputs;
@@ -24,14 +25,13 @@ mod passed;
 mod queue;
 pub(crate) mod store;
 
-use super::hash::{ToHash, job_hashes};
-use anyhow::{Result, bail};
+use anyhow::Result;
 use clap::Args;
 use decide::decide;
+use hashes::hashes;
+use hashes::parse_job;
 use lookups::lookups;
-use outputs::{handed, summarize, summarize_commands, write_outputs};
-use pairs::pairs;
-use std::collections::BTreeMap;
+use outputs::{summarize, summarize_commands, write_outputs};
 use std::path::Path;
 
 #[derive(Debug, Args)]
@@ -71,6 +71,15 @@ pub struct GithubPlanArgs {
     /// passes one, then `@<definition digest>` (#671). `--github-decide` needs only the name.
     #[arg(long = "github-job", value_name = "NAME[:ID][=DIGEST][@DEFINITION]")]
     pub github_jobs: Vec<String>,
+
+    /// A planned job that runs on a GitHub-hosted Windows runner, by its generated name: it
+    /// hashes with that runner's checkout settings (`cigen::hashing::HOSTED_WINDOWS_CHECKOUT`)
+    #[arg(
+        long = "github-windows-job",
+        value_name = "NAME",
+        requires = "github_hashes"
+    )]
+    pub github_windows_jobs: Vec<String>,
 
     /// The matrix entry of a planned job that is one instance of a cigen `matrix:` job:
     /// `<name>=<entry as JSON>`, as its hash step passes it to `cigen hash --matrix`
@@ -184,113 +193,4 @@ pub fn run(
         summarize(&plan, &args.stand_ins);
         write_outputs(&outputs::decided(&plan, &lookups, &args.stand_ins))
     }
-}
-
-/// A `--github-job`: its name, config id, modules digest and definition digest.
-type GithubJob = (String, String, Option<String>, Option<String>);
-
-/// A [`GithubJob`] from `<name>:<id>[=<modules digest>][@<definition digest>]`. Names and ids
-/// never hold `=` or `@`, and digests are hex.
-fn parse_job(job: &str) -> Result<GithubJob> {
-    let (rest, definition) = match job.rsplit_once('@') {
-        Some((rest, definition)) => (rest, Some(definition.to_string())),
-        None => (job, None),
-    };
-    let (named, digest) = match rest.split_once('=') {
-        Some((named, digest)) => (named, Some(digest.to_string())),
-        None => (rest, None),
-    };
-    let (name, id) = named.split_once(':').unwrap_or((named, named));
-    if name.is_empty() || id.is_empty() {
-        bail!(
-            "`--github-job {job}` should be `<name>:<config id>[=<modules digest>][@<definition \
-             digest>]`"
-        );
-    }
-    Ok((name.to_string(), id.to_string(), digest, definition))
-}
-
-fn hashes(
-    args: &GithubPlanArgs,
-    runs_on: &[String],
-    base_dir: &Path,
-    config: Option<&Path>,
-) -> Result<Vec<(String, String)>> {
-    // As `job_hashes` does, from before the config loads: the config's own reads and every job's
-    // come from the same listings. The checkout check (`checkout_guard`) runs its own git.
-    let _snapshot = cigen::pathspec::Snapshot::begin();
-    let jobs: Vec<GithubJob> = args
-        .github_jobs
-        .iter()
-        .map(|job| parse_job(job))
-        .collect::<Result<_>>()?;
-    let mut entries: BTreeMap<String, String> = pairs(&args.github_matrix, "github-matrix")?
-        .into_iter()
-        .collect();
-    let requests: Vec<ToHash> = jobs
-        .iter()
-        .map(|(name, id, digest, definition)| ToHash {
-            config_id: id.clone(),
-            modules_digest: digest.clone(),
-            definition_digest: definition.clone(),
-            matrix_entry: entries.remove(name),
-        })
-        .collect();
-    if let Some(name) = entries.keys().next() {
-        bail!("`--github-matrix {name}=...` names no `--github-job`");
-    }
-    // A checkout that isn't `$GITHUB_SHA` as committed would hash another tree than the jobs'.
-    let checkout = cigen::checkout_guard::problem(base_dir).map(|problem| {
-        (
-            super::unplanned::Reason::CheckoutNotTheCommit,
-            format!("{problem}; the planner planned no job, so every job runs"),
-        )
-    });
-    if let Some((reason, warning)) = linux_only::refusal(base_dir).or(checkout) {
-        println!("::warning title=cigen plan::{warning}");
-        return Ok(jobs
-            .into_iter()
-            .map(|(name, ..)| {
-                (
-                    format!("hash_{name}"),
-                    super::unplanned::value(Some(reason)),
-                )
-            })
-            .collect());
-    }
-    let runs_on = cigen::hashing::PipelineValues::default().with_runs_on(runs_on)?;
-    let hashes: Vec<Option<Result<cigen::hashing::JobHash>>> = match job_hashes(
-        base_dir, config, &requests, &runs_on,
-    ) {
-        Ok(hashes) if hashes.len() == jobs.len() => hashes.into_iter().map(Some).collect(),
-        Ok(hashes) => bail!(
-            "cigen plan hashed {} jobs of {}: this is a cigen bug, please report it",
-            hashes.len(),
-            jobs.len()
-        ),
-        Err(error) => {
-            println!(
-                "::warning title=cigen plan::the config didn't load, so every job runs: {error:#}"
-            );
-            jobs.iter().map(|_| None).collect::<Vec<_>>()
-        }
-    };
-    let mut outputs = Vec::new();
-    for ((name, id, ..), hash) in jobs.into_iter().zip(hashes) {
-        let hash = match hash {
-            Some(Ok(job_hash)) => {
-                outputs.extend(handed(&name, &job_hash));
-                job_hash.hash
-            }
-            Some(Err(error)) => {
-                println!(
-                    "::warning title=cigen plan::can't hash job `{id}`, so it runs: {error:#}"
-                );
-                super::unplanned::value(Some(super::unplanned::Reason::CantHash))
-            }
-            None => super::unplanned::value(Some(super::unplanned::Reason::ConfigDidntLoad)),
-        };
-        outputs.push((format!("hash_{name}"), hash));
-    }
-    Ok(outputs)
 }

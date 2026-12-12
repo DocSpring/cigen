@@ -71,7 +71,7 @@ fn under_the_planner_a_need_it_leaves_out_warns() {
     // Each of these keeps the planner from planning `build`, which then checks its own pass.
     for extra in [
         "        github:\n          strategy:\n            matrix: ${{ fromJSON(vars.RUSTS) }}\n",
-        "        github:\n          runs-on: windows-latest\n",
+        "        github:\n          runs-on: [self-hosted, windows]\n",
         "        github:\n          if: always()\n",
     ] {
         let config = config("    skip: planner\n", false).replace(

@@ -78,6 +78,8 @@ pub fn run(
             definition_digest: (!job.definition_digest.is_empty())
                 .then(|| job.definition_digest.clone()),
             matrix_entry: (!job.matrix_entry.is_empty()).then(|| job.matrix_entry.clone()),
+            // As the GitHub provider passes `--github-windows-job`.
+            hosted_windows: cigen::planning::on_hosted_windows(job),
         })
         .collect();
     // GitHub Actions has no pipeline values, so the planner hashes with none.
