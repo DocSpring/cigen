@@ -17,6 +17,9 @@ pub fn run(
     workflow: Option<&str>,
     format: OutputFormat,
 ) -> Result<()> {
+    // One listing of the tree for every path question (#626): planning locally only reads, and
+    // loading the config and expanding each job's modules ask about the same files job after job.
+    let _snapshot = cigen::pathspec::Snapshot::begin();
     let root = canonicalize_path(base_dir)?;
     let config_path = match config {
         Some(path) => resolve_path(&root, path),
