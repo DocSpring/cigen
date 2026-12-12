@@ -202,6 +202,11 @@ pub struct Job {
     #[serde(skip)]
     pub modules_digest: Option<String>,
 
+    /// The job's definition digest (`hashing::definition`), set by `generate` before it
+    /// changes the config, and passed to `cigen hash` so it can tell a stale workflow (#671)
+    #[serde(skip)]
+    pub definition_digest: Option<String>,
+
     /// The indices of the `steps` its modules added (set when modules are expanded for
     /// generation). Their text is cigen's own, with parameters checked as
     /// plain values, so the strict shell grammar doesn't read them (`crate::inputs::steps`).
@@ -284,7 +289,7 @@ fn listed_toolchains<'de, D: serde::Deserializer<'de>>(
 }
 
 mod matrix;
-pub use matrix::{JobMatrix, MatrixScalar};
+pub use matrix::{EntrySettings, JobMatrix, MatrixScalar, describe_row};
 
 #[cfg(test)]
 mod tests;

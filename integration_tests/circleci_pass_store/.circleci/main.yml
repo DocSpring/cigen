@@ -262,7 +262,7 @@ jobs:
         command: |
           set -eu
           mkdir -p "${MOCKCI_TMP:-/tmp}/cigen/hashes"
-          hash=$(cigen hash --job build)
+          hash=$(cigen hash --job build --definition-digest 6fe6de182db240f4)
           printf '%s' "$hash" > "${MOCKCI_TMP:-/tmp}/cigen/hashes/build"
           echo "Hash: $hash"
     - run:
@@ -375,7 +375,7 @@ jobs:
         command: |
           set -eu
           mkdir -p "${MOCKCI_TMP:-/tmp}/cigen/hashes"
-          hash=$(cigen hash --job test)
+          hash=$(cigen hash --job test --definition-digest 8a04bf36e2e025ab)
           printf '%s' "$hash" > "${MOCKCI_TMP:-/tmp}/cigen/hashes/test"
           echo "Hash: $hash"
     - run:

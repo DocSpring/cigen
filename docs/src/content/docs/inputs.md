@@ -545,8 +545,9 @@ On top of the job's `inputs`, a job's hash covers:
   `.nvmrc`, `.python-version`, `.go-version`, `.java-version`, `.terraform-version`, `.tool-versions`, `mise.toml`,
   `.mise.toml`, and `package.json`'s `packageManager`. The same files in a directory a step runs in count too, and so
   do those in each directory between it and the root (unreleased, on main). That covers a step's `working-directory`,
-  an action's `working_directory` input and `defaults.run.working-directory`. mise, asdf and the setup actions read a
-  version file from where they run upward, so a step in `mobile` installs what `mobile/mise.toml` pins.
+  an action's `working_directory` input, `defaults.run.working-directory` and each directory a script's `cd` reaches.
+  mise and asdf read a version file from where they run upward, so `cd mobile && mise run test` runs what
+  `mobile/mise.toml` pins. `ruby/setup-ruby` reads the one in its `working-directory`.
 - **Lockfiles** in the project root: `Cargo.lock`, `Gemfile.lock`, `package-lock.json`, `pnpm-lock.yaml`, `yarn.lock`,
   `bun.lock`, `bun.lockb`, `poetry.lock`, `uv.lock`, `Pipfile.lock`, `composer.lock`, `go.sum`.
 - **Every `package.json`** in the project, tracked by git. `npm run test` runs whatever the `test` script says, and
@@ -651,7 +652,11 @@ are covered by the job's inputs, or set `strict_inputs: false` to set it aside w
   that runs one by a directory cigen can't see (`. "$D/b.sh"`) counts as one that writes. It reads the files of a task
   runner the step or a nested script runs, where it runs and in each directory the text names (`cd sub; make`,
   `npm --prefix sub run`, `npm -w packages/a`): `make` a `Makefile`, `rake`, `bin/rake` and `bin/rails` a `Rakefile`,
-  `rakelib/*.rake` and `lib/tasks/**/*.rake`, `just`, `task`, and `npm`, `pnpm`, `yarn` or `bun` a `package.json`. A
+  `rakelib/*.rake` and `lib/tasks/**/*.rake`, `just`, `task`, and `npm`, `pnpm`, `yarn` or `bun` a `package.json`. Those
+  files hold many tasks a step doesn't run, so a file reached through them (a task file, and what it names) counts as a
+  write only by its text: `$GITHUB_ENV`, `$GITHUB_PATH`, `$BASH_ENV`, `::add-path::` or `::set-env::`. A script there
+  run by a computed path (`sh ${dir}x.sh`) doesn't count there. It still counts in a script the step names, and the
+  scripts the task file names literally beside it are still read (unreleased, on main). A
   local action's steps are read in order, nested local actions included: one that writes such a line, or prints
   `::add-path::`, changes the job's later steps, and a step of the action after it makes cigen refuse the action's step
   (unreleased, on main). A nested script's names and task runners are looked up where the step runs it too

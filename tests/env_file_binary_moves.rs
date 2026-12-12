@@ -139,8 +139,9 @@ fn init_cwd_is_where_an_npm_script_runs_only() {
 }
 
 /// Round 9: a binary file's text before its first NUL is read as text (a makeself installer's
-/// shell header, a Makefile with a NUL after its recipe), and a Latin-1 Makefile's computed
-/// `cd` refuses.
+/// shell header, a Makefile with a NUL after its recipe), and so is a Latin-1 Makefile. A
+/// Makefile is a task runner's file, so its recipes count by their text alone: a write there
+/// refuses, a computed `cd` doesn't (`tests/env_file_task_runner.rs`).
 #[test]
 fn a_binary_s_text_before_its_first_nul_is_text() {
     let installer = [
@@ -153,10 +154,12 @@ fn a_binary_s_text_before_its_first_nul_is_text() {
         &[],
         &[("tools/install.sh", installer)]
     ));
-    let makefile = [b"t:\n\tcd \"$D\" && make s\n".as_slice(), b"\x00\xff"].concat();
+    let makefile = [b"t:\n\techo X=1 >> $$GITHUB_ENV\n".as_slice(), b"\x00\xff"].concat();
     assert!(always_runs("make t", &[], &[("Makefile", makefile)]));
-    let latin1 = b"# calf\xe9\nt:\n\tcd \"$D\" && make s\n".to_vec();
+    let latin1 = b"# calf\xe9\nt:\n\techo X=1 >> $$GITHUB_ENV\n".to_vec();
     assert!(always_runs("make t", &[], &[("Makefile", latin1)]));
+    let computed = [b"t:\n\tcd \"$D\" && make s\n".as_slice(), b"\x00\xff"].concat();
+    assert!(!always_runs("make t", &[], &[("Makefile", computed)]));
 }
 
 /// Round 10: a binary file's clean lines are read as text wherever they sit (a NUL first, a NUL

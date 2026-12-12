@@ -1056,6 +1056,30 @@ These behaviours are covered by end-to-end tests that run generated workflows in
 - A pass expires after 7 days without use.
 - A scheduled run runs every job, even one that passed with the same hash.
 - A new release of a job's floating Rust channel, or of the Node its loose version takes in, reruns it.
+- A job whose config changed since its workflow was generated runs, records no pass a later run uses, and warns
+  (unreleased, on main). A job whose definition didn't change still skips.
+
+## A workflow older than its config
+
+The generated workflow is committed beside `.cigen/`, and someone may change the config without running
+`cigen generate`. That includes a data file a [`.star` script](/docs/starlark/) reads. The workflow then runs each job
+as it was generated, while `cigen hash` reads the config as it is now. In 0.4.0 such a job's pass was recorded under
+the new definition's hash. Once someone regenerated the workflow, the job skipped, and the new definition never ran.
+
+Since (unreleased, on main) `cigen generate` writes each job's definition digest into the workflow
+(`--definition-digest` on its hash step, and `@<digest>` in the planner's job list). It covers what the job's hash
+reads from the config: the job's definition, its workflow's settings, and the commands, services and provider blocks
+it uses. It also covers the digests of the jobs it needs, so a job that needs a stale job is stale too: it ran against
+its need's old commands. The planner, the job itself, and CircleCI's setup job each compute it again. When it differs, the job's hash is a value used once: the job
+runs, and its pass matches no later run. A warning names the job and says to run `cigen generate`. On GitHub it shows
+as an annotation on the run, and on CircleCI it's in the setup job's output. Other jobs, whose definitions didn't
+change, skip as usual.
+
+- Upgrading cigen changes every job's hash, as it always has (the hash covers cigen's version). The digests change
+  only where the new version reads a job's config differently.
+- An edit to the generated workflow alone, with `.cigen/` unchanged, isn't seen. Run
+  [`cigen generate --check`](/docs/cli/#checking-the-files) in CI or a pre-commit hook to catch it. On CircleCI,
+  `setup_options: { self_check: { enabled: true } }` regenerates in the setup job and fails it when the config differs.
 
 ## Artifacts between jobs
 

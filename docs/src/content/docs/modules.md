@@ -382,6 +382,9 @@ container `image` (which it needs), and a step waits for its port. For MariaDB, 
 (`mysql: { image: 'mariadb:12.3' }`): the health check tries `mariadb-admin` before `mysqladmin`, so MariaDB 11.0 and
 later, which have no `mysqladmin`, get healthy. Every job that uses a service lists the module: a job
 that names another job's module service in its `services:` fails validation, since its hash wouldn't cover that service.
+A step that restarts Docker stops the services for the rest of the job, and nothing starts them again:
+`lockyer-labs/github-actions-hacks` does unless `docker: false`, and its `/docker` sub-action always does. `cigen
+validate` warns about either in a job with services (unreleased, on main).
 A module's service belongs to its job, so two jobs, or the entries of a `matrix:` with
 `postgres: '${{ matrix.postgres }}'`, each run their own version under the same name. A top-level service's name may not
 hold an `@`, which cigen keeps for those.

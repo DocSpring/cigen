@@ -123,6 +123,11 @@ fn hashes_step(planning: &Planning, context: &Context) -> Mapping {
             spec.push('=');
             spec.push_str(&job.modules_digest);
         }
+        // What the job was generated from, so a stale config runs it (#671).
+        if !job.definition_digest.is_empty() {
+            spec.push('@');
+            spec.push_str(&job.definition_digest);
+        }
         args.push(format!("--github-job {}", shell_quote(&spec)));
         // An instance of a cigen `matrix:` job hashes its entry, as its own hash step does.
         if !job.matrix_entry.is_empty() {

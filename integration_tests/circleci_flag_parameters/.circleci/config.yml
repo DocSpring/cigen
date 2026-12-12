@@ -281,7 +281,7 @@ jobs:
           set -eu
           dir="${MOCKCI_TMP:-/tmp}/cigen/hashes"
           mkdir -p "$dir"
-          cigen plan --hash-dir "$dir" --job build --job weekly_build || echo "cigen plan failed, so every job runs"
+          cigen plan --hash-dir "$dir" --job build@256418bce249a684 --job weekly_build@b55d4b1e67aecf64 || echo "cigen plan failed, so every job runs"
           [ -s "$dir/build" ] || echo "unplanned-$CIRCLE_BUILD_NUM" > "$dir/build"
           [ -s "$dir/weekly_build" ] || echo "unplanned-$CIRCLE_BUILD_NUM" > "$dir/weekly_build"
     - restore_cache:

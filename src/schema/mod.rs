@@ -43,7 +43,7 @@ pub use github_runner::is_container_image;
 pub use image_output::ImageOutput;
 pub use inputs::{CommandInput, Excluding, GroupGlob, InputList};
 pub use install::CigenInstall;
-pub use job::{Job, JobMatrix, MatrixScalar};
+pub use job::{EntrySettings, Job, JobMatrix, MatrixScalar, describe_row};
 pub use module_use::ModuleUse;
 pub use pass_store::{PassStoreConfig, S3PassStoreConfig, WRITE_ENVIRONMENT};
 pub use planner::{DEFAULT_PLANNER_RUNNER, PlannerCheckout, PlannerConfig, RunnerLabels};

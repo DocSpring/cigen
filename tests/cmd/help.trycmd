@@ -130,6 +130,8 @@ Options:
           Optional cache file path to persist per-file hashes
       --modules-digest <MODULES_DIGEST>
           The digest of the job's module expansions when its CI config was generated. It goes into the hash, so the hash covers the steps that config runs
+      --definition-digest <DEFINITION_DIGEST>
+          The job's definition digest when its CI config was generated. When the config now gives another, the workflow is older than the config: the job's hash is a value used once, so it runs and records no pass a later run uses, with a warning to regenerate (#671)
       --matrix <MATRIX>
           The job's matrix entry as JSON, for a job that runs a matrix: GitHub's own (`${{ toJSON(matrix) }}`) or a cigen `matrix:`, whose job is then hashed as that entry's instance runs it. It goes into the hash, so each entry has its own hash and pass marker
       --pipeline-value <NAME=VALUE>
@@ -146,10 +148,10 @@ Options:
           As `--expect`, for the hash `--unit-output` writes: the planner hashes a matrix job without an entry
       --node-releases <NODE_RELEASES>
           The Node releases the planner resolved this job's loose Node versions to, as JSON (`{"22": "v22.12.0"}`). The job hashes and installs those rather than a release published since. Empty means no plan
-      --rust-channels <RUST_CHANNELS>
-          The checksums the planner resolved this job's Rust channels to, as JSON (`{"stable": "<sha256>"}`). The job hashes those rather than fetching the channels, so only the plan needs to reach the dist server. Empty means no plan. Without it, `--job` reads `CIGEN_RUST_CHANNELS`
   -v, --verbose...
           Enable verbose output (use -vv for debug output)
+      --rust-channels <RUST_CHANNELS>
+          The checksums the planner resolved this job's Rust channels to, as JSON (`{"stable": "<sha256>"}`). The job hashes those rather than fetching the channels, so only the plan needs to reach the dist server. Empty means no plan. Without it, `--job` reads `CIGEN_RUST_CHANNELS`
       --export-env <EXPORT_ENV>
           Give the job's later steps each of its command inputs with `name:` as that environment variable, holding the output its hash covers less one trailing newline (empty when the command failed): `github` appends them to `$GITHUB_ENV`, `bash` exports them in `$BASH_ENV` (CircleCI) [possible values: github, bash]
       --toolchains <FILE>
@@ -185,7 +187,7 @@ Usage: cigen plan [OPTIONS]
 Options:
       --hash-dir <DIR>
           Write each `--job`'s hash to `<dir>/<name>`. With `--circleci-continue`, read them from there: a pass counts only if its file holds the job's hash
-      --job <NAME[:ID][=DIGEST]>
+      --job <NAME[:ID][=DIGEST][@DEFINITION]>
           A job to hash: the name it runs as, its config id if that differs, and the digest its own hash step passes (`test:build/test=4f1c`)
       --matrix <NAME=JSON>
           The matrix entry, as JSON, of a `--job` that is one instance of a cigen `matrix:` job, as its own hash step passes it to `cigen hash --matrix` (`build-linux={"os":"linux"}`)
@@ -221,8 +223,8 @@ Options:
           With `--github-decide` on a push: the merge group's passes file (`<job> <hash>` lines). A job whose line holds the hash given with `--hash` skips; a missing file is no passes
       --queue-run <QUEUE_RUN>
           The run the passes file came from, for the plan's reasons [default: ]
-      --github-job <NAME[:ID][=DIGEST]>
-          A planned job: `<generated name>:<config id>`, then `=<modules digest>` if its hash step passes one. `--github-decide` needs only the name
+      --github-job <NAME[:ID][=DIGEST][@DEFINITION]>
+          A planned job: `<generated name>:<config id>`, then `=<modules digest>` if its hash step passes one, then `@<definition digest>` (#671). `--github-decide` needs only the name
       --github-matrix <NAME=JSON>
           The matrix entry of a planned job that is one instance of a cigen `matrix:` job: `<name>=<entry as JSON>`, as its hash step passes it to `cigen hash --matrix`
       --hit <NAME=VALUE>

@@ -27,6 +27,7 @@ jobs:
         cigen hash \
           --job test \
           --base-dir . \
+          --definition-digest 5bb0809712cb202f \
           --output job_hash \
           --cache "${RUNNER_TEMP:-/tmp}/cigen/file-hashes.json"
       shell: bash

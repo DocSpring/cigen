@@ -121,22 +121,17 @@ pub struct Derived {
 /// than skipping while it fails. 2: CircleCI renders `entrypoint` and `command` (#494).
 pub(crate) const SERVICE_RENDERING: u32 = 2;
 
-/// The inputs `job_id` depends on beyond its declared `inputs`. `project_root` is the directory
-/// its steps run in, where file paths in steps are looked up.
-pub fn derive(config: &CigenConfig, job_id: &str, project_root: &Path) -> Result<Derived> {
-    let job = config
-        .jobs
-        .get(job_id)
-        .with_context(|| format!("Job '{job_id}' not found"))?;
-    // Nothing may write files or the index while derive runs: each repository's listing is read
-    // once for every path a step names (inside an outer snapshot, replay's or `cigen hash`'s and
-    // `cigen plan --github-hashes`'s, that one is reused).
-    let _snapshot = crate::pathspec::Snapshot::begin();
-    let mut derived = Derived::default();
-
-    let commands = commands_used(config, job)?;
-    for name in &commands {
-        derived.config.push((
+/// The parts of the config `job` (`job_id`) depends on beyond its own definition and its
+/// modules, as `(label, canonical JSON)`: the commands it uses, its services and the provider
+/// blocks. They go into its hash, and into its definition digest (`hashing::definition`).
+pub(crate) fn config_entries(
+    config: &CigenConfig,
+    job_id: &str,
+    job: &crate::schema::Job,
+) -> Result<Vec<(String, String)>> {
+    let mut entries = Vec::new();
+    for name in &commands_used(config, job)? {
+        entries.push((
             format!("command:{name}"),
             canonical_json(&config.commands[name])?,
         ));
@@ -155,17 +150,32 @@ pub fn derive(config: &CigenConfig, job_id: &str, project_root: &Path) -> Result
             map.remove("credentials");
         }
         let entry = serde_json::json!({ "definition": definition, "rendering": SERVICE_RENDERING });
-        derived
-            .config
-            .push((format!("service:{name}"), canonical_json(&entry)?));
+        entries.push((format!("service:{name}"), canonical_json(&entry)?));
     }
     for (provider, block) in [("github", &config.github), ("circleci", &config.circleci)] {
         if let Some(block) = block {
-            derived
-                .config
-                .push((format!("provider:{provider}"), canonical_json(block)?));
+            entries.push((format!("provider:{provider}"), canonical_json(block)?));
         }
     }
+    Ok(entries)
+}
+
+/// The inputs `job_id` depends on beyond its declared `inputs`. `project_root` is the directory
+/// its steps run in, where file paths in steps are looked up.
+pub fn derive(config: &CigenConfig, job_id: &str, project_root: &Path) -> Result<Derived> {
+    let job = config
+        .jobs
+        .get(job_id)
+        .with_context(|| format!("Job '{job_id}' not found"))?;
+    // Nothing may write files or the index while derive runs: each repository's listing is read
+    // once for every path a step names (inside an outer snapshot, replay's or `cigen hash`'s and
+    // `cigen plan --github-hashes`'s, that one is reused).
+    let _snapshot = crate::pathspec::Snapshot::begin();
+    let mut derived = Derived {
+        config: config_entries(config, job_id, job)?,
+        ..Derived::default()
+    };
+    let commands = commands_used(config, job)?;
     let modules = crate::modules::for_job(config, job_id, project_root)?;
     derived.config.extend(modules.entries);
     derived.patterns = modules.inputs;

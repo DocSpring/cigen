@@ -240,6 +240,8 @@ impl Walk<'_> {
             dirs.extend(reached);
         }
         if script {
+            // A tool a script runs after a `cd` reads that directory's pins (`dir_pins`).
+            self.dirs.extend(dirs.iter().cloned());
             self.docker_builds(&tokens, &dirs);
             self.docker_mounts(&tokens, &dirs);
             self.docker_composes(&tokens, &dirs);

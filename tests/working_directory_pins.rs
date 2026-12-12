@@ -87,3 +87,14 @@ fn explain_lists_a_steps_pin() {
     assert!(text.contains("mobile/mise.toml"), "{text}");
     assert!(!text.contains("other/mise.toml"), "{text}");
 }
+
+/// A tool a script runs after a `cd` reads that directory's pins: mise's shims, put on PATH by
+/// its action at the root, run the version `mobile/mise.toml` pins (#708 review).
+#[test]
+fn a_pin_in_a_directory_a_script_cds_into_counts() {
+    let steps = format!(
+        "          - uses: jdx/mise-action@{SHA}\n          - run: cd mobile && mise run test\n"
+    );
+    assert!(moves(&project(&steps, ""), "mobile/mise.toml"));
+    assert!(!moves(&project(&steps, ""), "other/mise.toml"));
+}

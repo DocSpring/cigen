@@ -81,7 +81,16 @@ const NPM_HERE: &[&str] = &["${INIT_CWD}", "$INIT_CWD"];
 /// target in a command holding control characters or U+FFFD is more often bytes that look like
 /// one (`-C…$` in a compressed file, `cd` and a backquote between control bytes in a PNG) and
 /// is dropped; a computed target on a clean line refuses, and literal moves count.
+#[cfg(test)]
 pub(super) fn moves(text: &str, npm: bool, binary: bool) -> Option<Vec<String>> {
+    let (found, computed) = all_moves(text, npm, binary);
+    (!computed).then_some(found)
+}
+
+/// The literal directories `moves` returns, all of them, and whether any target is computed: a task
+/// runner's file with one computed move still leads into the directories it names.
+pub(super) fn all_moves(text: &str, npm: bool, binary: bool) -> (Vec<String>, bool) {
+    let mut computed = false;
     let mut here: Vec<&str> = HERE.to_vec();
     if npm {
         here.extend(NPM_HERE);
@@ -185,12 +194,12 @@ pub(super) fn moves(text: &str, npm: bool, binary: bool) -> Option<Vec<String>> 
             match target(&value, &here, opened(value_at)) {
                 Some(value) if !value.is_empty() && !value.starts_with('-') => found.push(value),
                 Some(_) => {}
-                None if refuses => return None,
+                None if refuses => computed = true,
                 None => {}
             }
         }
     }
-    Some(found)
+    (found, computed)
 }
 
 /// Where the command's own program is: its first word after `VAR=value` assignments and the

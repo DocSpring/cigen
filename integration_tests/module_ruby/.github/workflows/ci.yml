@@ -29,6 +29,7 @@ jobs:
           --job api \
           --base-dir . \
           --modules-digest b903df0db1921fa6 \
+          --definition-digest 3e7adc83bdd1b26c \
           --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json" \
           --output job_hash \
           --cache "${RUNNER_TEMP:-/tmp}/cigen/file-hashes.json"
@@ -118,6 +119,7 @@ jobs:
           --job test \
           --base-dir . \
           --modules-digest 1019c7d5abdb1698 \
+          --definition-digest 1f1a9260054aa840 \
           --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json" \
           --output job_hash \
           --cache "${RUNNER_TEMP:-/tmp}/cigen/file-hashes.json"

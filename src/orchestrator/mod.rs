@@ -9,6 +9,7 @@ pub mod matrix;
 mod matrix_commands;
 pub(crate) use matrix_commands::inline as inline_matrix_commands;
 mod matrix_expr;
+pub mod matrix_settings;
 mod needs;
 mod workflow;
 

@@ -33,6 +33,9 @@ fn validate(services: &str, step: &str, commands: &str) -> String {
 
 const PLAIN: &str = "        services: [db]\n";
 const MODULE: &str = "        modules:\n          - services: { postgres: '17' }\n";
+/// Services passed to GitHub as they are, in the job's `github:` block.
+const PASSED_ON: &str =
+    "        github:\n          services:\n            pg:\n              image: postgres:17\n";
 
 #[test]
 fn a_step_that_restarts_docker_beside_services_is_warned() {
@@ -44,11 +47,18 @@ fn a_step_that_restarts_docker_beside_services_is_warned() {
         (PLAIN, all_in_one.as_str(), ""),
         (MODULE, all_in_one.as_str(), ""),
         (PLAIN, docker_only.as_str(), ""),
+        (PASSED_ON, all_in_one.as_str(), ""),
         (PLAIN, "- hacks", in_command.as_str()),
     ] {
         let out = validate(services, step, commands);
         assert!(out.contains(CODE), "{services}{step}: {out}");
         assert!(out.contains("docker: false"), "{out}");
+        // A step from a command is named with its command.
+        assert_eq!(
+            out.contains("in its command `hacks`"),
+            step == "- hacks",
+            "{out}"
+        );
     }
 }
 
@@ -59,7 +69,13 @@ fn no_warning_without_services_or_with_docker_off() {
         "- uses: lockyer-labs/github-actions-hacks@{SHA}\n            with: {{ docker: false }}"
     );
     let apt = format!("- uses: lockyer-labs/github-actions-hacks/apt@{SHA}");
+    // GitHub's `==` ignores case: `inputs.docker == 'true'` is false for `'False'`.
+    let off_capital = format!(
+        "- uses: lockyer-labs/github-actions-hacks@{SHA}\n            with: {{ docker: 'False' }}"
+    );
     for (services, step) in [
+        (PASSED_ON, off.as_str()),
+        (PLAIN, off_capital.as_str()),
         ("", all_in_one.as_str()),
         (PLAIN, off.as_str()),
         (MODULE, off.as_str()),

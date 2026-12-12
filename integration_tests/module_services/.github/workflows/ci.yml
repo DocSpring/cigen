@@ -38,6 +38,7 @@ jobs:
           --job migrate \
           --base-dir . \
           --modules-digest eb25c59fe3354d9d \
+          --definition-digest 04c5d682fa5ddff4 \
           --matrix "$CIGEN_MATRIX" \
           --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json" \
           --output job_hash \
@@ -117,6 +118,7 @@ jobs:
           --job migrate \
           --base-dir . \
           --modules-digest 3451724d27afa954 \
+          --definition-digest 04c5d682fa5ddff4 \
           --matrix "$CIGEN_MATRIX" \
           --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json" \
           --output job_hash \
@@ -197,6 +199,7 @@ jobs:
           --job mysql \
           --base-dir . \
           --modules-digest 8d1b355f9494931a \
+          --definition-digest a1b8461b4ce51a9f \
           --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json" \
           --output job_hash \
           --cache "${RUNNER_TEMP:-/tmp}/cigen/file-hashes.json"
@@ -277,6 +280,7 @@ jobs:
           --job test \
           --base-dir . \
           --modules-digest 7f59697ba7a2a98a \
+          --definition-digest abc38c9f29dacdf3 \
           --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json" \
           --output job_hash \
           --cache "${RUNNER_TEMP:-/tmp}/cigen/file-hashes.json"
