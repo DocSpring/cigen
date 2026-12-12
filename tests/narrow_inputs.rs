@@ -38,7 +38,8 @@ fn files() -> FixtureRepo {
         .write(".nvmrc", "22\n")
         .write(
             "package.json",
-            "{ \"scripts\": { \"assets\": \"bundle exec rake assets\", \"test\": \"echo testing\" } }\n",
+            "{ \"scripts\": { \"assets\": \"bundle exec rake assets\", \"test\": \"echo testing\" }, \
+             \"devDependencies\": { \"eslint\": \"^9.0.0\" } }\n",
         )
         .write("bin/rails", "#!/bin/sh\necho rails \"$@\"\n")
         .write("tools/build.sh", "yarn build\n")

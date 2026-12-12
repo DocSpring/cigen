@@ -26,6 +26,11 @@ fn warning(first: &str, second: &str) -> Option<String> {
         ".github/actions/check/action.yml",
         "name: check\nruns:\n  using: composite\n  steps:\n    - run: sh run.sh\n      shell: bash\n",
     );
+    // `npx playwright` runs the copy the project declares (#715).
+    repo.write(
+        "package.json",
+        "{\"devDependencies\": {\"playwright\": \"^1.0.0\"}}\n",
+    );
     repo.commit("an action");
     always_runs_warning(&repo)
 }

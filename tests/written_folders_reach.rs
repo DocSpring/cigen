@@ -22,6 +22,8 @@ fn explained_on(image: &str, first: &str, second: &str, action: &str) -> String 
         ),
     )
     .write("src/lib.rs", "pub fn one() {}\n")
+    // `npx eslint` runs the copy the project declares (#715).
+    .write("package.json", "{\"devDependencies\": {\"eslint\": \"^9.0.0\"}}\n")
     .write("tools/check.sh", "for f in \"$1\"/*.sh; do sh \"$f\"; done\n")
     .write(
         ".github/actions/check/action.yml",
