@@ -53,7 +53,8 @@ pub(crate) fn shared_command(path: &str, args: &str) -> String {
 /// and `args`, after checking that the file's SHA-256 is `content`'s, the text this generation
 /// wrote. A hand edit, or a file from another `cigen generate`, fails the step: the job's hash
 /// covers the step, not the file it runs, so an edited script would otherwise run unchecked.
-/// `sha256sum` on Linux, `shasum -a 256` on macOS, each reading stdin.
+/// `sha256sum` on Linux, `shasum -a 256` on macOS, each reading stdin; a runner with neither
+/// fails the step and says so.
 pub(crate) fn checked_command(interpreter: &str, path: &str, content: &str, args: &str) -> String {
     let digest = cigen::generated::sha256_hex(content);
     let args = if args.is_empty() {
@@ -63,15 +64,30 @@ pub(crate) fn checked_command(interpreter: &str, path: &str, content: &str, args
     };
     format!(
         "f=\"$GITHUB_WORKSPACE/{path}\"
-s=$(sha256sum < \"$f\" 2>/dev/null || shasum -a 256 < \"$f\" 2>/dev/null || :)
-if [ \"${{s%% *}}\" != {digest} ]; then
-  echo '::error title=cigen::{path} is missing or differs from the script this workflow was generated with (it was edited by hand, or comes from another cigen generate). Run cigen generate and commit .github/.'
-  exit 1
-fi
+c=sha256sum; command -v $c >/dev/null || c='shasum -a 256'
+command -v ${{c%% *}} >/dev/null || {{ echo \"::error::cigen: no sha256sum or shasum to check $f\"; exit 1; }}
+s=$($c 2>/dev/null < \"$f\") || :
+[ \"${{s%% *}}\" = {digest} ] || {{ echo \"::error::cigen: $f is missing or edited: run cigen generate\"; exit 1; }}
 {interpreter} \"$f\"{args}
 "
     )
 }
+
+/// The indentation of each line of a job step's `run: |` block in the workflow.
+const RUN_INDENT: usize = 8;
+
+/// Whether a step should run `checked` ([`checked_command`]) rather than `inline`, its script's
+/// text: only when that makes the workflow smaller, counting each line's indentation as the
+/// workflow writes it. A short script (a small reactor's clean-up, the one-line clear) costs
+/// less inline than the check does.
+pub(crate) fn shared_is_smaller(inline: &str, checked: &str) -> bool {
+    let size = |text: &str| text.len() + RUN_INDENT * text.lines().count();
+    size(checked) < size(inline)
+}
+
+#[cfg(test)]
+#[path = "scripts_tests.rs"]
+mod tests;
 
 /// The header of every shared file.
 pub(crate) fn header(what: &str) -> String {

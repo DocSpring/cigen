@@ -1285,11 +1285,16 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
     before. The script starts with `set -e`, as the inline step ran under `bash -e`, so an `rm` that fails fails the
     step before the save (`tests/shared_script_checks.rs`). The job's hash covers the step, not the file, so each step
     checks the file's SHA-256, baked into the step, with `sha256sum` or `shasum -a 256` before it runs it, and a hand
-    edit fails the step (`scripts::checked_command`). A repository with two configs never deletes a `java-clean-*`
-    script while another config's workflow exists (`orphans()`), so old ones build up there until removed by hand. A
-    job that can't read the shared files (Windows, or a `checkout:` that may move them) runs it inline; the key
-    on a job's own step is refused as no GitHub step key (`tests/module_java_shared_clean.rs`). A
-    groupId or artifactId from a property the pom or a parent pom in the project (by `<relativePath>`) defines
+    edit fails the step, as does a runner with neither tool, which the error names (`scripts::checked_command`,
+    `scripts_tests.rs`). The check is about 450 bytes per step, so a step runs its script inline unless the inline text,
+    each line's indentation counted, is longer (`scripts::shared_is_smaller`): the `module_java` fixture's two-module
+    reactor stays inline (its `ci.yml` is 10,276 bytes, as on main). With a 183-folder reactor, a one-job workflow is
+    6,079 bytes on Linux (shared) against 21,917 on Windows (inline) (`tests/module_java_shared_clean.rs`).
+    A repository with two configs never deletes a `java-clean-*` script while another config's workflow exists
+    (`orphans()`), so old ones build up there until removed by hand. A job that can't read the shared files (Windows,
+    or a `checkout:` that may move them) runs it inline; the key on a job's own step is refused as no GitHub step key
+    (`tests/module_java_shared_clean.rs`). A groupId or artifactId from a property the pom or a parent pom in the
+    project (by `<relativePath>`) defines
     literally is read in (`properties.rs`); one defined nowhere in the project, a module path from a property, a
     missing module pom, or XML the small reader (`read.rs`) can't follow is an error, never a guess. Keycloak (185
     poms, 183 in its module tree) reads cleanly and removes 183 artifact folders: its `${ee.maven.groupId}` entries are
@@ -3010,9 +3015,10 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
     `--skip-old-files`, so its checkout's files win. The pack lists paths literally (`GIT_LITERAL_PATHSPECS`), each
     file once, and refuses a git repository or a submodule in, at or above an output; the unpack refuses an output at
     or under a symlink in the dependent's checkout (`planner/restore_scripts.rs`, tested in bash by `restore_scripts_tests.rs`). The
-    clear, unpack and pack steps run those scripts from `.github/cigen/outputs-{clear,unpack,pack}.bash`, written only
-    when a step runs one and starting with `set -eo pipefail`, and inline in a job that can't read the shared files
-    (`scripts::step_scripts`): the unpack was about 4.3 KB in every job that takes outputs. Each step checks the file's
+    unpack and pack steps run those scripts from `.github/cigen/outputs-{unpack,pack}.bash`, written only when a step
+    runs one and starting with `set -eo pipefail`, and inline in a job that can't read the shared files
+    (`scripts::step_scripts`): the unpack was about 4.3 KB in every job that takes outputs. The clear, one `rm -f`, is
+    always inline, since the check would be longer. Each step checks the file's
     SHA-256 before it runs it (`scripts::checked_command`), so an edited unpack, the check that fails closed, fails the
     job rather than run unchecked (`tests/shared_script_checks.rs`). Any other
     dependent gets nothing and keeps the producer running; `cigen generate` warns about it and about a producer that

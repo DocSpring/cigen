@@ -133,3 +133,29 @@ pub fn github_simulator(repo: &FixtureRepo) -> (Simulator, tempfile::TempDir) {
     );
     (sim, releases)
 }
+
+/// `count` more reactor modules' names: `module001`, `module002`, ...
+pub fn more_modules(count: usize) -> Vec<String> {
+    (1..=count)
+        .map(|index| format!("module{index:03}"))
+        .collect()
+}
+
+/// Puts `modules` into the reactor beside `lib` and `app`, each with its pom, and generates.
+pub fn with_modules<'a>(repo: &'a FixtureRepo, modules: &[String]) -> &'a FixtureRepo {
+    let lines: String = modules
+        .iter()
+        .map(|module| format!("    <module>{module}</module>\n"))
+        .collect();
+    repo.write(
+        "pom.xml",
+        &ROOT_POM.replace(
+            "    <module>app</module>\n",
+            &format!("    <module>app</module>\n{lines}"),
+        ),
+    );
+    for module in modules {
+        repo.write(&format!("{module}/pom.xml"), &module_pom(module));
+    }
+    repo.generate()
+}
