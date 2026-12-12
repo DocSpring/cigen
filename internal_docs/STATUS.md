@@ -1270,15 +1270,18 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
   them, #704) and whose steps use Docker (a `run:` naming `docker`, a `docker/` action) or whose own setting sets
   `docker: true` or `docker_ram_disk` (proto `docker_own`). `src/config/runner_speedups.rs` refuses a `docker_ram_disk`
   that isn't a tmpfs size, or is zero, at every level (`invalid_runner_speedups`). A job whose own setting asks for
-  Docker and gets no restart (services, a container, not Linux) is warned about (`runner_speedups_docker`). Skipped jobs
-  still pay for the restart: it runs before the skip check (DIRECTION). No step for a `container:` job or one whose labels are all macOS or Windows. The
+  Docker and gets no restart (services, a container, not Linux) is warned about (`runner_speedups_docker`). In a job with a
+  skip check, `runner_speedups::split` moves the restart into a step of its own, "Speed up Docker", after the check
+  (`skip-start` or the inline steps), under the speedups `if:` and the check's run condition, so a job that skips never
+  pays for it; the first step then carries the rest (none, when the rest is turned off). No step for a `container:` job or one whose labels are all macOS or Windows. The
   setting is in no job's hash (`job_json::hashed_json` drops it, the workflow's is blanked in `hasher.rs`), so it never
   reruns a job. mockci's `runner.environment` is `self-hosted`, so it never runs the step. About 160 bytes a job, plus the
   script once (about 1 KB): `tests/workflow_size.rs` and `workflow_size_queue.rs` hold the new limits (194 plain jobs,
   142 planned with a merge queue; 207 and 149 without the step). Measured in cigen-dev/runner-speedups-probe run
   48871060637; the generated step checked on GitHub's runners in run 48877493696 (branch `real-step`: settings applied,
-  metacopy and the RAM disk in Docker jobs, a job's `services:` left running). Tested by `tests/runner_speedups.rs` (the step's place, each level turning it off, no hash change, the
-  refusals, a job that still skips in mockci) and the provider's `job/runner_speedups/tests.rs`.
+  metacopy and the RAM disk in Docker jobs, a job's `services:` left running). Tested by `tests/runner_speedups.rs` (the step's place, each level
+  turning it off, no hash change, the refusals, a job that still skips in mockci), `tests/runner_speedups_docker.rs`
+  (the Docker step's place and condition) and the provider's `job/runner_speedups/tests.rs`.
 - **Job graph** (`src/orchestrator/dag.rs`): dependency resolution and matrix expansion, with job names both providers
   accept (`src/orchestrator/job_names.rs`). A cigen `matrix:` of keys may have `exclude` entries (#457,
   `src/schema/job/matrix.rs`, `JobMatrix::Filtered`): a combination whose keys all have an entry's values is no

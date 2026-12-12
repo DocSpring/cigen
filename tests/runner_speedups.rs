@@ -197,7 +197,10 @@ fn a_job_that_asks_for_docker_and_cant_have_it_is_warned_about() {
     ));
     let output = generate(&script);
     assert!(!output.contains("runner_speedups_docker"), "{output}");
-    let docker = steps(&script)[0]["env"]["CIGEN_SPEEDUPS_DOCKER"].clone();
+    let docker = steps(&script)
+        .into_iter()
+        .find_map(|step| step["env"].get("CIGEN_SPEEDUPS_DOCKER").cloned())
+        .unwrap();
     assert_eq!(docker.as_str(), Some("8g"));
     // Services win: the restart would stop them, so the job is warned about.
     let services = repo(&config(
