@@ -1,0 +1,157 @@
+//! The steps the java module adds on GitHub Actions.
+//!
+//! `actions/setup-java` installs the JDK at the release the hash step resolved a loose Temurin
+//! version to (`java_release_<digest of path>`), else the version as written, never from a
+//! version file, so the version the hash covers is the one installed. Its JDK cache is on, and
+//! saves only where the module's caches do (`cache-read-only` elsewhere).
+//!
+//! Maven's local repository (`~/.m2/repository`) is cigen's own cache, not setup-java's: setup-java
+//! saves on every ref and under every trigger, and it would save the project's own artifacts.
+//! Its key names the OS, the architecture and the files setup-java v6.3.0 keys Maven on (every
+//! `pom.xml`, the wrapper's settings and `.mvn/extensions.xml`), and it falls back to the newest
+//! cache for the same OS and architecture. The project's own groupIds are removed right after
+//! the restore and again before the save: a restored SNAPSHOT of a sibling module would
+//! otherwise stand in for the code the commit builds. The save comes after the job's own steps,
+//! since Maven downloads while they run, and only on `save_branch` under a trigger that runs its
+//! own ref's code (`modules::save_branch`). The wrapper's Maven (`~/.m2/wrapper/dists`) has a cache
+//! of its own, keyed by the wrapper's settings alone, as setup-java's is.
+use super::Java;
+use super::version::Java as Version;
+use crate::hashing::floating::release_output;
+use crate::modules::Expansion;
+use crate::modules::in_path;
+use crate::modules::steps::{
+    CACHE_RESTORE, CACHE_SAVE, cache_with, run, step_id, uses, with_condition, with_id,
+};
+use serde_yaml::Value;
+use std::collections::BTreeMap;
+
+/// `actions/setup-java` v6.3.0.
+pub const SETUP_JAVA: &str = crate::actions::SETUP_JAVA;
+
+pub(super) const REPOSITORY: &str = "~/.m2/repository";
+pub(super) const DISTS: &str = "~/.m2/wrapper/dists";
+
+impl Java {
+    pub(super) fn github(&self) -> Expansion {
+        let mut before = vec![uses("Set up Java", SETUP_JAVA, self.setup_java())];
+        let mut after = Vec::new();
+        if !self.cache {
+            return Expansion {
+                before,
+                ..Default::default()
+            };
+        }
+        let restore = step_id("maven_cache", &self.path);
+        let prefix = "java-maven-v1-${{ runner.os }}-${{ runner.arch }}-".to_string();
+        let key = format!("{prefix}${{{{ hashFiles({}) }}}}", self.key_files());
+        before.push(with_id(
+            uses(
+                "Restore Maven's repository",
+                CACHE_RESTORE,
+                cache_with(REPOSITORY, key.clone(), Some(prefix)),
+            ),
+            &restore,
+        ));
+        before.push(run(
+            "Remove the project's own artifacts from Maven's repository",
+            self.remove_own_groups(),
+        ));
+        let save = format!(
+            "{} && steps.{restore}.outputs.cache-hit != 'true'",
+            self.save_branch.github_condition()
+        );
+        after.push(with_condition(
+            run(
+                "Remove the project's own artifacts before saving",
+                self.remove_own_groups(),
+            ),
+            &save,
+        ));
+        after.push(with_condition(
+            uses(
+                "Save Maven's repository",
+                CACHE_SAVE,
+                cache_with(REPOSITORY, key, None),
+            ),
+            &save,
+        ));
+        if self.wrapper {
+            let wrapper = step_id("maven_wrapper", &self.path);
+            let key = format!(
+                "java-maven-wrapper-v1-${{{{ runner.os }}}}-${{{{ runner.arch }}}}-${{{{ hashFiles('{}') }}}}",
+                in_path(&self.path, super::WRAPPER)
+            );
+            before.push(with_id(
+                uses(
+                    "Restore the Maven wrapper",
+                    CACHE_RESTORE,
+                    cache_with(DISTS, key.clone(), None),
+                ),
+                &wrapper,
+            ));
+            after.push(with_condition(
+                uses(
+                    "Save the Maven wrapper",
+                    CACHE_SAVE,
+                    cache_with(DISTS, key, None),
+                ),
+                &format!(
+                    "{} && steps.{wrapper}.outputs.cache-hit != 'true'",
+                    self.save_branch.github_condition()
+                ),
+            ));
+        }
+        Expansion {
+            before,
+            after,
+            ..Default::default()
+        }
+    }
+
+    /// setup-java's inputs.
+    fn setup_java(&self) -> BTreeMap<String, Value> {
+        let Version {
+            spec, distribution, ..
+        } = &self.version;
+        let mut with = BTreeMap::new();
+        with.insert(
+            "distribution".to_string(),
+            Value::from(distribution.clone()),
+        );
+        let version = if self.hashed && self.version.floats() {
+            format!(
+                "${{{{ steps.compute_hash.outputs.{} || '{spec}' }}}}",
+                release_output("java_release", &self.path)
+            )
+        } else {
+            spec.clone()
+        };
+        with.insert("java-version".to_string(), Value::from(version));
+        if self.version.floats() {
+            // A loose version handed over as written takes any match in the runner's tool cache,
+            // which gets new releases late: it must look for the newest.
+            with.insert("check-latest".to_string(), Value::from(true));
+        }
+        if self.cache {
+            with.insert("cache-jdk".to_string(), Value::from(true));
+            with.insert(
+                "cache-read-only".to_string(),
+                Value::from(format!(
+                    "${{{{ !({}) }}}}",
+                    self.save_branch.github_condition()
+                )),
+            );
+        }
+        with
+    }
+
+    /// The files the repository's key covers, quoted for `hashFiles`.
+    fn key_files(&self) -> String {
+        super::KEY_FILES
+            .iter()
+            .map(|file| format!("'{}'", in_path(&self.path, file)))
+            .collect::<Vec<_>>()
+            .join(", ")
+    }
+}

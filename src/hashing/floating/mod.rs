@@ -2,7 +2,7 @@
 //! `1.80`; Node's `22`, `lts/*`, an `engines.node` range; an image tag; an action's tag or branch). Hashing the name would keep a job's
 //! hash when a new release ships, so a job that only fails with the new release would keep
 //! skipping. Instead the hash covers what the name resolves to: for Rust, the channel's current
-//! manifest from the Rust dist server; for Node, Python, uv and Go, the newest release it takes
+//! manifest from the Rust dist server; for Node, Python, uv, Go and Temurin, the newest release it takes
 //! in from the tool's release list.
 //!
 //! - A failed fetch never skips: the hash gets a value used once, so no pass matches it.
@@ -18,6 +18,7 @@ mod fetch;
 mod go;
 mod image;
 mod index;
+mod java;
 mod node;
 mod planned;
 mod pyspec;
@@ -39,6 +40,7 @@ pub(super) use fetch::fetch;
 pub use go::{GO, check as check_go_version, parse as go_spec};
 pub use image::{ImageRef, docker_hub_last_pushed};
 pub use index::{ManifestIndex, utc_date};
+pub use java::TEMURIN;
 pub use node::{NodeIndex, NodeSpec, parse_spec as node_spec};
 pub use planned::{
     is_checksum, resolved_a_rust_channel_itself, take_resolved_rust_channels,
@@ -158,6 +160,16 @@ impl FloatingPin {
         }
     }
 
+    /// The Temurin version of the `java` module in `path`, a loose one the hash resolves.
+    pub fn temurin(spec: String, path: &str) -> Self {
+        Self {
+            toolchain: TEMURIN.to_string(),
+            channel: spec,
+            output: Some(release_output("java_release", path)),
+            host: None,
+        }
+    }
+
     /// The Python (`toolchain` `python`) or uv (`uv`) version of the `python` module in `path`,
     /// already checked with `check_python_version`.
     pub fn python(toolchain: &str, spec: String, path: &str) -> Self {
@@ -240,6 +252,9 @@ pub fn resolve(pin: &FloatingPin) -> Resolution {
     }
     if toolchain == GO {
         return go::resolve(channel, &source);
+    }
+    if toolchain == TEMURIN {
+        return java::resolve(channel, &source);
     }
     if toolchain == PYTHON || toolchain == UV {
         return python::resolve(toolchain, channel, &source);
