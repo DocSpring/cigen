@@ -18,6 +18,7 @@ impl JobHasher<'_, '_> {
         declared: &[DeclaredInput],
         derived_patterns: &[DerivedPattern],
         derived_files: &[String],
+        submodules: &[String],
         job: &Job,
         hasher: &mut Sha256,
     ) -> Result<(Vec<DerivedFile>, Vec<String>)> {
@@ -44,11 +45,9 @@ impl JobHasher<'_, '_> {
             .flat_map(|input| &input.patterns)
             .filter(|pattern| !is_glob(&pattern.pattern) && pattern.files.len() == 1)
             .flat_map(|pattern| &pattern.files)
-            .chain(
-                derived_files
-                    .iter()
-                    .filter(|path| DerivedFile::new((*path).clone()).reason == "named in a step"),
-            )
+            .chain(derived_files.iter().filter(|path| {
+                DerivedFile::new((*path).clone(), submodules).reason == "named in a step"
+            }))
             .cloned()
             .collect();
         let working_dirs = working_directories(job);

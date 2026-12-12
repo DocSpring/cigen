@@ -700,13 +700,12 @@ the same files and nothing else the job might read:
     files could skip a job that has changed;
   - `path`, `repository` or `github-server-url`: the job's files are another tree, or elsewhere;
   - `sparse-checkout` (or `sparse-checkout-cone-mode`): the job has only some of the files;
-  - `submodules` (anything but `false`): the job has its submodules' files, which its hash doesn't read;
   - `fetch-depth: 0` (or any value but a positive number) and `fetch-tags: true`: the job may read history or tags
     (`git describe`, release notes), which no input covers;
   - `clean: false`: a self-hosted runner may leave an earlier run's files in the workspace;
   - an option cigen doesn't know.
 
-`ref`, `path`, `repository`, `github-server-url`, `sparse-checkout`, `submodules` and an option cigen doesn't know, and
+`ref`, `path`, `repository`, `github-server-url`, `sparse-checkout` and an option cigen doesn't know, and
 an expression in any option but the ones that never change the files and the history options
 (`token: ${{ secrets.TOKEN }}` is fine), also turn off a job's own skip under `skip: in_job`: its hash would read
 another commit's files, or not all of this one's, and a change to the job could skip on an old pass. Such a job runs on
@@ -716,7 +715,7 @@ job's reason. An expression always counts, even one that names this commit: `ref
 time.
 
 An `actions/checkout` step in the job's own `steps:` (any version, its name in any case) is read for the options that
-move the tree: its `ref`, `path`, `repository`, `github-server-url`, `sparse-checkout`, `submodules`, an option cigen
+move the tree: its `ref`, `path`, `repository`, `github-server-url`, `sparse-checkout`, an option cigen
 doesn't know, or an expression turn off the job's skip in both modes, as under `checkout:`. Its history and clean
 options (`fetch-depth`, `fetch-tags`, `clean`) don't leave the job out of the plan the way they do under `checkout:`.
 Only `actions/checkout` steps are read: a fork or a wrapper of the action, or a `run:` step that runs `git checkout`,
@@ -735,9 +734,15 @@ nothing is checked. A submodule whose `.gitmodules` entry sets `ignore = all` is
 submodule's pin, not its files.
 
 A job's hash covers the repository's own files, not what's inside its submodules (`cigen hash` reads the files the
-repository's git tracks, and a submodule's files aren't among them, so listing them in `inputs` doesn't help). That's
-why a job with `submodules` always runs: a commit that only moves a submodule to another commit would otherwise skip
-it.
+repository's git tracks, and a submodule's files aren't among them, so listing them in `inputs` doesn't help). It reads
+each submodule's pin instead: the commit the repository points it to. A job whose checkout sets `submodules` (`true`,
+`recursive`, anything but `false`), in `checkout:` or in an `actions/checkout` step, hashes every submodule's pin
+whatever its `inputs` say, so it skips until a commit moves one (unreleased, on main). A pin fixes the submodule's own
+submodules too. It hashes `.gitmodules` as well, since a new `url` or `update = none` changes what the checkout fetches
+at the same pins. A step that runs `git submodule` (`git submodule update --init`) counts the same way, when
+`trust_inputs` or `strict_inputs: false` lets cigen read it. `cigen explain` lists each pin as a `submodule pin`, and
+`.gitmodules` as the `submodule settings`. A local composite action that brings in submodules isn't seen yet
+([#721](https://github.com/DocSpring/cigen/issues/721)).
 
 When the planner can plan none of a workflow's jobs, the workflow gets no planner and every job runs on every commit.
 `cigen generate` and `cigen validate` warn about it and give each job's reason (`cigen validate --format json` lists the

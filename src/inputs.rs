@@ -114,6 +114,9 @@ pub struct Derived {
     /// What cigen refused in the job's steps and keys, where each came from and what became of
     /// it: trusted (`trust_inputs`), set aside (`strict_inputs: false`) or a reason it runs.
     pub refusals: Vec<trust::Refusal>,
+    /// The project's submodules, relative to the root: those among `files` are hashed by their
+    /// pins (`DerivedFile`'s `submodule pin`).
+    pub submodules: Vec<String>,
 }
 
 /// How the providers render a top-level service's definition, hashed with it: bumped when one
@@ -189,6 +192,7 @@ pub fn derive(config: &CigenConfig, job_id: &str, project_root: &Path) -> Result
         .into_keys()
         .map(|path| crate::pathspec::slash(&path))
         .collect();
+    derived.submodules = submodules.clone();
     let mut walk = steps::Walk::new(Some(project_root)).with_submodules(submodules.clone());
     walk.uploads = steps::needed_uploads(config, job_id, Some(project_root));
     walk.modules_ran(&modules.runs);
@@ -269,6 +273,20 @@ pub fn derive(config: &CigenConfig, job_id: &str, project_root: &Path) -> Result
         }
     }
     dir_pins::add(project_root, &step_dirs, &derived.narrowing, &mut files)?;
+    // A checkout that sets `submodules` brings their files in, and each submodule's pin fixes
+    // them (its own submodules too): moving a pin runs the job.
+    if steps
+        .iter()
+        .any(|step| crate::checkout_options::checks_out_submodules(step))
+        || crate::checkout_options::job_checks_out_submodules(job)
+    {
+        files.extend(derived.submodules.iter().cloned());
+        // Where each submodule is fetched from, and whether it is (`update = none`): a new url
+        // can fail the checkout at the same pins.
+        if !derived.submodules.is_empty() {
+            files.insert(".gitmodules".to_string());
+        }
+    }
     derived.config.sort();
     derived.files = files.into_iter().collect();
     Ok(derived)
