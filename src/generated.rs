@@ -40,9 +40,17 @@ pub const STEP_SCRIPTS_DIR: &str = ".github/cigen/steps";
 
 /// The shared script that runs `command` for a step marked [`SHARED_STEP_KEY`] `name`.
 pub fn step_script_path(name: &str, command: &str) -> String {
+    format!(
+        "{STEP_SCRIPTS_DIR}/{name}-{}.sh",
+        &sha256_hex(command)[..16]
+    )
+}
+
+/// The SHA-256 of `content`, in hex: what a step that runs a shared script checks the file
+/// against (`sha256sum`, or `shasum -a 256` on macOS) before running it.
+pub fn sha256_hex(content: &str) -> String {
     use sha2::{Digest, Sha256};
-    let digest = hex::encode(Sha256::digest(command.as_bytes()));
-    format!("{STEP_SCRIPTS_DIR}/{name}-{}.sh", &digest[..16])
+    hex::encode(Sha256::digest(content.as_bytes()))
 }
 
 /// The code of the warning about a directory cigen didn't scan because it's a symlink.

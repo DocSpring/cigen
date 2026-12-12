@@ -51,7 +51,11 @@ pub(crate) fn install_script_file(version: &str) -> String {
     let check = format!(
         "if [ \"${{1:-}}\" != '{version}' ]; then\n  echo \"$0 installs cigen {version}, but this step was generated for ${{1:-no version}}: run cigen generate and commit .github/\" >&2\n  exit 1\nfi\n"
     );
-    format!("{header}{check}{}", release_script(version))
+    // `set -eu` first, as every shared script starts (`tests/generated_scripts.rs`): the check
+    // reads `$1` with a default, so it holds under `-u`.
+    let release = release_script(version);
+    let release = release.strip_prefix("set -eu\n").unwrap_or(&release);
+    format!("{header}set -eu\n{check}{release}")
 }
 
 /// The install step for `version`.
@@ -148,7 +152,10 @@ mod tests {
             "{file}"
         );
         assert!(file.contains("Installs cigen 1.2.3"), "{file}");
-        assert!(file.ends_with(script), "{file}");
+        assert!(
+            file.ends_with(script.strip_prefix("set -eu\n").unwrap()),
+            "{file}"
+        );
         let shared = install_release_step("1.2.3", StepScripts::Shared);
         assert_eq!(
             shared.get("run").and_then(Value::as_str),

@@ -124,10 +124,21 @@ fn a_dependent_downloads_or_restores_the_exact_matched_key_then_checks_every_out
     assert_eq!(with(restore, "path"), "~/.cache/cigen/outputs/build.tar");
     assert_eq!(text(unpack, "if"), format!("{ran} || {skipped}"));
     assert_eq!(unpack["env"]["CIGEN_OUTPUTS"], Value::from("dist\nout"));
-    // The job reads the shared files: the unpack is one line, and the script says what to do.
-    assert_eq!(
-        text(unpack, "run"),
-        "bash \"$GITHUB_WORKSPACE/.github/cigen/outputs-unpack.bash\"\n"
+    // The job reads the shared files: the unpack checks the file's SHA-256 and runs it, and the
+    // script says what to do.
+    let run = text(unpack, "run");
+    assert!(
+        run.starts_with("f=\"$GITHUB_WORKSPACE/.github/cigen/outputs-unpack.bash\"\n")
+            && run.ends_with("\nbash \"$f\"\n"),
+        "{run}"
+    );
+    let (_, file) = super::super::restore_scripts::files()
+        .into_iter()
+        .find(|(path, _)| *path == super::super::restore_scripts::UNPACK_SCRIPT)
+        .unwrap();
+    assert!(
+        run.contains(&format!("!= {} ]", cigen::generated::sha256_hex(&file))),
+        "{run}"
     );
     assert!(super::super::restore_scripts::unpack().contains("Re-run all jobs"));
     // A miss only warns, so the unpack compares the key the restore found with the plan's.
@@ -189,13 +200,20 @@ fn a_container_or_conditioned_job_keeps_the_gates_record_or_restores_nothing() {
 
 #[test]
 fn a_job_whose_checkout_may_lack_the_shared_files_runs_the_scripts_inline() {
-    let mut jobs = build_and_test();
-    jobs[1].checkout.insert("path".into(), "\"src\"".into());
-    let planning = planning(&jobs);
-    let steps = planning.restore_steps(&jobs[1]);
-    let clear = text(&steps[0], "run");
-    let unpack = text(&steps[3], "run");
-    assert_eq!(clear, super::super::restore_scripts::clear());
-    assert_eq!(unpack, super::super::restore_scripts::unpack());
-    assert!(!unpack.contains("outputs-unpack.bash"), "{unpack}");
+    // `github-server-url` checks out another server's copy; an option cigen doesn't know might
+    // do anything.
+    for option in ["path", "github-server-url", "future-option"] {
+        let mut jobs = build_and_test();
+        jobs[1].checkout.insert(option.into(), "\"src\"".into());
+        let planning = planning(&jobs);
+        let steps = planning.restore_steps(&jobs[1]);
+        let clear = text(&steps[0], "run");
+        let unpack = text(&steps[3], "run");
+        assert_eq!(clear, super::super::restore_scripts::clear(), "{option}");
+        assert_eq!(unpack, super::super::restore_scripts::unpack(), "{option}");
+        assert!(
+            !unpack.contains("outputs-unpack.bash"),
+            "{option}: {unpack}"
+        );
+    }
 }

@@ -1,9 +1,11 @@
 //! Module steps run from a shared script (`cigen::generated::SHARED_STEP_KEY`): a long command
 //! every job runs the same, such as the java module's clean-up, which lists one folder per
 //! reactor pom, goes into one file under `.github/cigen/steps/`, named by the command's digest,
-//! and each step runs that file in one line. A job that can't read the shared files
+//! and each step checks that file's SHA-256 and runs it ([`crate::scripts::checked_command`]).
+//! The file starts with `set -e`, so it stops at its first failing command, as the inline step
+//! did under GitHub's `bash -e`. A job that can't read the shared files
 //! ([`crate::scripts::step_scripts`]) runs the command inline, as written.
-use crate::scripts::{StepScripts, script_header, shared_command, step_scripts};
+use crate::scripts::{StepScripts, checked_command, script_header, step_scripts};
 use cigen::generated::{SHARED_STEP_KEY, step_script_path};
 use cigen::plugin::protocol::{JobDefinition, Step, step::StepType};
 
@@ -32,7 +34,8 @@ pub(crate) fn place(job: &JobDefinition) -> Vec<Step> {
         if let Some(StepType::Run(run)) = &mut step.step_type {
             run.extra.remove(SHARED_STEP_KEY);
             if shared {
-                run.command = shared_command(&step_script_path(&name, &run.command), "");
+                let path = step_script_path(&name, &run.command);
+                run.command = checked_command("sh", &path, &file(&name, &run.command), "");
             }
         }
     }
@@ -54,15 +57,19 @@ pub(crate) fn files<'a>(jobs: impl Iterator<Item = &'a JobDefinition>) -> Vec<(S
             };
             files.insert(
                 step_script_path(&name, &run.command),
-                format!(
-                    "{}{}",
-                    script_header(&format!(
-                        "A `{name}` step of a module, shared by the jobs that run it."
-                    )),
-                    run.command
-                ),
+                file(&name, &run.command),
             );
         }
     }
     files.into_iter().collect()
+}
+
+/// The shared script of a `name` step that runs `command`: stops at its first failing command.
+fn file(name: &str, command: &str) -> String {
+    format!(
+        "{}set -e\n{command}",
+        script_header(&format!(
+            "A `{name}` step of a module, shared by the jobs that run it."
+        ))
+    )
 }

@@ -43,42 +43,45 @@ pub(crate) const CLEAR_SCRIPT: &str = ".github/cigen/outputs-clear.bash";
 pub(crate) const UNPACK_SCRIPT: &str = ".github/cigen/outputs-unpack.bash";
 pub(crate) const PACK_SCRIPT: &str = ".github/cigen/outputs-pack.bash";
 
-/// A step's `run:` for `script` (`inline` its text): the one line that runs the shared file, or
-/// the whole script for a job that can't read the shared files.
+/// A step's `run:` for `script` (`inline` its text): the lines that check and run the shared
+/// file ([`crate::scripts::checked_command`]), or the whole script for a job that can't read the
+/// shared files.
 pub(super) fn run(script: &str, inline: &str, scripts: crate::scripts::StepScripts) -> String {
     match scripts {
-        crate::scripts::StepScripts::Shared => format!("bash \"$GITHUB_WORKSPACE/{script}\"\n"),
+        crate::scripts::StepScripts::Shared => {
+            crate::scripts::checked_command("bash", script, &file(script), "")
+        }
         crate::scripts::StepScripts::Inline => inline.to_string(),
     }
 }
 
+/// The shared file at `script`, one of [`CLEAR_SCRIPT`], [`UNPACK_SCRIPT`] and [`PACK_SCRIPT`]:
+/// it stops at its first failing command, a failing pipe's included.
+fn file(script: &str) -> String {
+    let (what, body) = match script {
+        CLEAR_SCRIPT => (
+            "Deletes a producer's outputs tar an earlier job left: bash outputs-clear.bash, with CIGEN_PRODUCER set.",
+            clear(),
+        ),
+        UNPACK_SCRIPT => (
+            "Unpacks and checks a producer's outputs: bash outputs-unpack.bash, with the CIGEN_* variables set.",
+            unpack(),
+        ),
+        PACK_SCRIPT => (
+            "Checks and packs a job's outputs: bash outputs-pack.bash, with CIGEN_JOB and CIGEN_OUTPUTS set.",
+            pack(),
+        ),
+        other => unreachable!("no restored-needs script {other}"),
+    };
+    format!(
+        "#!/bin/bash\n{}set -eo pipefail\n{body}",
+        crate::scripts::header(what)
+    )
+}
+
 /// The shared files, by path, with their contents.
 pub(crate) fn files() -> [(&'static str, String); 3] {
-    let file =
-        |what: &str, script: &str| format!("#!/bin/bash\n{}{script}", crate::scripts::header(what));
-    [
-        (
-            CLEAR_SCRIPT,
-            file(
-                "Deletes a producer's outputs tar an earlier job left: bash outputs-clear.bash, with CIGEN_PRODUCER set.",
-                clear(),
-            ),
-        ),
-        (
-            UNPACK_SCRIPT,
-            file(
-                "Unpacks and checks a producer's outputs: bash outputs-unpack.bash, with the CIGEN_* variables set.",
-                unpack(),
-            ),
-        ),
-        (
-            PACK_SCRIPT,
-            file(
-                "Checks and packs a job's outputs: bash outputs-pack.bash, with CIGEN_JOB and CIGEN_OUTPUTS set.",
-                pack(),
-            ),
-        ),
-    ]
+    [CLEAR_SCRIPT, UNPACK_SCRIPT, PACK_SCRIPT].map(|script| (script, file(script)))
 }
 
 #[cfg(test)]

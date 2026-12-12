@@ -49,6 +49,30 @@ pub(crate) fn shared_command(path: &str, args: &str) -> String {
     format!("sh \"$GITHUB_WORKSPACE/{path}\"{args}\n")
 }
 
+/// A step's command that runs the shared script at `path` with `interpreter` (`sh` or `bash`)
+/// and `args`, after checking that the file's SHA-256 is `content`'s, the text this generation
+/// wrote. A hand edit, or a file from another `cigen generate`, fails the step: the job's hash
+/// covers the step, not the file it runs, so an edited script would otherwise run unchecked.
+/// `sha256sum` on Linux, `shasum -a 256` on macOS, each reading stdin.
+pub(crate) fn checked_command(interpreter: &str, path: &str, content: &str, args: &str) -> String {
+    let digest = cigen::generated::sha256_hex(content);
+    let args = if args.is_empty() {
+        String::new()
+    } else {
+        format!(" {args}")
+    };
+    format!(
+        "f=\"$GITHUB_WORKSPACE/{path}\"
+s=$(sha256sum < \"$f\" 2>/dev/null || shasum -a 256 < \"$f\" 2>/dev/null || :)
+if [ \"${{s%% *}}\" != {digest} ]; then
+  echo '::error title=cigen::{path} is missing or differs from the script this workflow was generated with (it was edited by hand, or comes from another cigen generate). Run cigen generate and commit .github/.'
+  exit 1
+fi
+{interpreter} \"$f\"{args}
+"
+    )
+}
+
 /// The header of every shared file.
 pub(crate) fn header(what: &str) -> String {
     format!("{}# {what}\n", cigen::generated::SCRIPT_MARKER)

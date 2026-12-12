@@ -1282,7 +1282,12 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
     (`generated::SHARED_STEP_KEY`) and the provider runs them from one script,
     `.github/cigen/steps/java-clean-<digest of the command>.sh` (`plugins/provider-github/src/step_scripts.rs`): a new
     module is a new script and a new step line, and the job's hash covers the list through the module's expansion as
-    before. A job that can't read the shared files (Windows, or a `checkout:` that may move them) runs it inline; the key
+    before. The script starts with `set -e`, as the inline step ran under `bash -e`, so an `rm` that fails fails the
+    step before the save (`tests/shared_script_checks.rs`). The job's hash covers the step, not the file, so each step
+    checks the file's SHA-256, baked into the step, with `sha256sum` or `shasum -a 256` before it runs it, and a hand
+    edit fails the step (`scripts::checked_command`). A repository with two configs never deletes a `java-clean-*`
+    script while another config's workflow exists (`orphans()`), so old ones build up there until removed by hand. A
+    job that can't read the shared files (Windows, or a `checkout:` that may move them) runs it inline; the key
     on a job's own step is refused as no GitHub step key (`tests/module_java_shared_clean.rs`). A
     groupId or artifactId from a property the pom or a parent pom in the project (by `<relativePath>`) defines
     literally is read in (`properties.rs`); one defined nowhere in the project, a module path from a property, a
@@ -1452,7 +1457,8 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
       can lose a record (a rerun, never a false skip). The record step fails soft: a home it can't write warns, records
       nothing and leaves the job green. Nothing is added to `info/exclude`. A job on Windows (or a
       runner cigen can't resolve), a job (or the planner, under the options its jobs share) whose `checkout:` sets
-      `ref`, `repository`, `path`, `sparse-checkout` or `filter`, and the planner's gate job get the scripts inline,
+      `ref`, `repository`, `path`, `github-server-url`, `sparse-checkout`, `filter` or an option cigen doesn't know
+      (`skip_actions::checkout_holds_root`), and the planner's gate job get the scripts inline,
       except that the gate, which has no checkout, writes `record.sh` once to `$RUNNER_TEMP/cigen/record.sh` and each
       job's record step runs it in one line (`gate_records.rs`), so a wide workflow stays under the size limit. A
       `.github/cigen/.gitattributes` (`* text eol=lf`) comes with them; whether a Windows job could then use them is
@@ -3004,9 +3010,11 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
     `--skip-old-files`, so its checkout's files win. The pack lists paths literally (`GIT_LITERAL_PATHSPECS`), each
     file once, and refuses a git repository or a submodule in, at or above an output; the unpack refuses an output at
     or under a symlink in the dependent's checkout (`planner/restore_scripts.rs`, tested in bash by `restore_scripts_tests.rs`). The
-    clear, unpack and pack steps run those scripts from `.github/cigen/outputs-{clear,unpack,pack}.bash` in one line each
-    (`bash "$GITHUB_WORKSPACE/..."`), written only when a step runs one, and inline in a job that can't read the shared
-    files (`scripts::step_scripts`): the unpack was about 4.3 KB in every job that takes outputs. Any other
+    clear, unpack and pack steps run those scripts from `.github/cigen/outputs-{clear,unpack,pack}.bash`, written only
+    when a step runs one and starting with `set -eo pipefail`, and inline in a job that can't read the shared files
+    (`scripts::step_scripts`): the unpack was about 4.3 KB in every job that takes outputs. Each step checks the file's
+    SHA-256 before it runs it (`scripts::checked_command`), so an edited unpack, the check that fails closed, fails the
+    job rather than run unchecked (`tests/shared_script_checks.rs`). Any other
     dependent gets nothing and keeps the producer running; `cigen generate` warns about it and about a producer that
     saves no record of its own (`GITHUB_ARTIFACTS_HANDED_TO_NO_JOB`, `planner/artifact_warnings.rs`). `cigen validate` refuses an artifact's
     `retention`, a path outside the checkout or in `.git` (also empty, a glob, a leading `:`, a `.` or empty part), `artifacts:` beside a `pass_store` or on a matrix job, and a step's own

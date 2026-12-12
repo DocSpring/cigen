@@ -28,14 +28,24 @@ pub fn file(dir: &str) -> String {
     format!("{dir}/action.yml")
 }
 
-/// The checkout options that change what the workspace's root holds: with any of them, the
-/// checkout may lack the shared files, or hold another commit's (a pull request's head, under
+/// Whether a checkout with these options holds this generation's files at the workspace's root:
+/// every option is one cigen knows leaves them there
+/// ([`leaves_root`]). Any other (`ref`, `repository`, `path`,
+/// `github-server-url`, `sparse-checkout`, `filter`, or an option cigen doesn't know) may leave
+/// the shared files out, or put another commit's there (a pull request's head, under
 /// `pull_request_target`).
-const CHECKOUT_MOVES_FILES: &[&str] = &["ref", "repository", "path", "sparse-checkout", "filter"];
-
-/// Whether a checkout with these options holds this generation's files at the workspace's root.
 pub fn checkout_holds_root<'a>(mut options: impl Iterator<Item = &'a String>) -> bool {
-    options.all(|key| !CHECKOUT_MOVES_FILES.contains(&key.as_str()))
+    options.all(|key| leaves_root(key))
+}
+
+/// Whether a checkout with option `key` still holds this commit's files, `.github/cigen/` among
+/// them, at the workspace's root, whatever its value: credentials and logging, history and
+/// cleaning, `lfs` and `submodules`.
+fn leaves_root(key: &str) -> bool {
+    use crate::checkout_options::{HISTORY_AND_CLEAN, KEEP_FILES};
+    [KEEP_FILES, HISTORY_AND_CLEAN, &["lfs", "submodules"]]
+        .iter()
+        .any(|list| list.contains(&key))
 }
 
 /// Whether `job`'s steps can run the files under `.github/cigen/` from its checkout: it runs on

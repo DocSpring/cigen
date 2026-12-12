@@ -36,11 +36,13 @@ fn clean_up(repo: &FixtureRepo, job: &str) -> String {
     runs[0].clone()
 }
 
-/// The script the clean-up steps run, by its path from the repository's root.
+/// The script the clean-up steps check and run, by its path from the repository's root.
 fn script(run: &str) -> String {
-    run.strip_prefix("sh \"$GITHUB_WORKSPACE/")
-        .and_then(|rest| rest.strip_suffix("\"\n"))
+    run.strip_prefix("f=\"$GITHUB_WORKSPACE/")
+        .and_then(|rest| rest.split_once("\"\n"))
+        .filter(|_| run.ends_with("sh \"$f\"\n"))
         .unwrap_or_else(|| panic!("the clean-up doesn't run a shared script: {run}"))
+        .0
         .to_string()
 }
 
