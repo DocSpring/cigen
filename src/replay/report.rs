@@ -157,6 +157,10 @@ pub struct JobTotals {
     /// skipped: they consume nothing from it, so it didn't have to run with them
     #[serde(skip_serializing_if = "BTreeSet::is_empty")]
     pub skipped_while: BTreeSet<String>,
+    /// Under the planner, jobs that restore this one's `artifacts:` from its pass and ran at a
+    /// commit where it skipped: they take nothing else from it, so it didn't have to run with them
+    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
+    pub restored_while: BTreeSet<String>,
     /// Runs per push, when that isn't one: the entries of a GitHub `strategy.matrix`
     #[serde(skip_serializing_if = "Option::is_none")]
     pub entries: Option<u64>,

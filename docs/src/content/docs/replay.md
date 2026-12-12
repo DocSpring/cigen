@@ -39,8 +39,12 @@ cigen replay --last 100 --format json   # the same, as data
 7. In a [`skip: planner`](/docs/skipping/#the-planner) workflow, counts a job that would have skipped as **ran** when
    a job that needs it runs, directly or through other jobs, or one the planner leaves out needs it: the planner runs
    every job a running job needs, since a skipped job leaves no outputs or artifacts behind. A job in a running job's
-   [`after`](/docs/jobs/#after) can still skip. The jobs table notes both: "ran after passing when `build` ran" and
-   "skipped while `build` ran" (`ran_for` and `skipped_while` in JSON). Under `skip: in_job` each job checks its own
+   [`after`](/docs/jobs/#after) can still skip. So can a producer whose
+   [`artifacts:`](/docs/skipping/#handing-outputs-on-with-artifacts) every running job that needs it restores, taking
+   nothing else from it (unreleased, on main): those are the same edges the generated planner gets. The jobs table
+   notes each: "ran after passing when `build` ran", "skipped while `build` ran: it's in their `after`" and "skipped
+   while `build` ran: they restore its `artifacts:` from its pass" (`ran_for`, `skipped_while` and `restored_while` in
+   JSON). Under `skip: in_job` each job checks its own
    pass, so a job skips even when a job that needs it runs.
 
 For this config, over five commits:

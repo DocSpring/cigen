@@ -13,6 +13,7 @@ use anyhow::Result;
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
 
+mod reasons;
 mod render;
 mod workflows;
 pub use render::render;
@@ -122,9 +123,16 @@ pub fn plan_workflow(
                 .map(move |after| (job.id.as_str(), after.as_str()))
         })
         .collect();
-    // The dependents that make `id` run when they run: those that need it, not just after it.
+    // `(job, a need whose artifacts it restores)`: the job restores the need's outputs from its
+    // pass where the plan skips it, so the need needn't run with it either (`planning::restored`,
+    // the edges GitHub's planner gets as `--restores`).
+    let restores = super::restored::edges(jobs, install_job, &|id| planned.contains(id));
+    // The dependents that make `id` run when they run: those that need it, not just after it, and
+    // that don't restore its outputs.
     let forcing = |id: &str, dependent: &str, needs: &Vec<&str>| {
-        needs.contains(&id) && !after.contains(&(dependent, id))
+        needs.contains(&id)
+            && !after.contains(&(dependent, id))
+            && !restores.contains(&(dependent.to_string(), id.to_string()))
     };
 
     // As `--github-decide` reads them: the jobs it doesn't plan, but for those whose own `if`
@@ -262,23 +270,7 @@ pub fn plan_workflow(
                     names.join(" or ")
                 ));
             }
-            let after_of: Vec<String> = after
-                .iter()
-                .filter(|(_, job)| *job == id)
-                .map(|(dependent, _)| format!("`{dependent}`"))
-                .collect();
-            if !after_of.is_empty() {
-                let (consume, they) = if after_of.len() == 1 {
-                    ("consumes", "it runs")
-                } else {
-                    ("consume", "they run")
-                };
-                reason.push_str(&format!(
-                    "; it's in the `after` of {}, which {consume} nothing from it, so it can skip \
-                     while {they}",
-                    after_of.join(" and ")
-                ));
-            }
+            reason.push_str(&reasons::order_only(id, &after, &restores));
             if matrix {
                 reason.push_str(
                     "; its pass covers every entry of its GitHub matrix, and when it runs, each \

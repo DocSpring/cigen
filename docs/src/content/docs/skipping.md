@@ -1247,7 +1247,9 @@ wouldn't. A job in a container, or one whose `if:` decides for itself, gets no o
 `cigen generate` warns about it (`GITHUB_ARTIFACTS_HANDED_TO_NO_JOB`), as it does about a producer that can't save its
 outputs.
 `artifacts:` on a matrix job, with `retention`, or in a config with a [`pass_store`](#an-http-pass-store) is refused for
-now, and on CircleCI it generates nothing yet. A local `cigen plan` still shows the producer running for such a job.
+now, and on CircleCI it generates nothing yet. The local `cigen plan` and `cigen replay` read the same restored edges as
+the generated planner (unreleased, on main): the producer looks up its key and can skip while a job that restores its
+outputs runs.
 
 ## Jobs that need a job without inputs
 

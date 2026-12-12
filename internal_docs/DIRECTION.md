@@ -498,7 +498,8 @@ them, and cigen builds the same design on each provider's own cache, never a cac
   When the producer ran, its dependents attach its outputs from the workspace. When it skipped, the setup job passes
   `--restores` and a dependent restores the entry after its checkout, checks every output and fails closed as on
   GitHub, its fix a rerun with `skip_cache: true` or a commit flag with `effect: rerun`.
-- **Replay** models it, so a producer whose dependents only take its `artifacts:` can skip in the count.
+- **Replay** models it (done: `src/planning/restored.rs`), so a producer whose dependents only take its `artifacts:`
+  can skip in the count.
 
 Tests (as for every skip change): evict the producer's entry and assert the producer runs; store an entry without one
 output and assert the dependent fails with the message; change an input and assert the producer runs.
@@ -1584,9 +1585,8 @@ Next, in this order of weight (the pillars in "What cigen is"):
 2. **Other complex projects.** Convert large public projects' CI (monorepos, matrices, several languages) and measure
    the config saved, alongside the minutes. A module that's missing (Python, #310) comes before more skipping work.
 3. **Restoring a skipped producer's outputs**: the largest cap on skipping after Windows. Built on GitHub's cache
-   (STATUS.md known problem 17 has its limits). Next on CircleCI, then in `cigen replay` and the local `cigen plan`,
-   so they count a producer whose dependents only take its `artifacts:` as skipping. See "Restoring a skipped
-   producer's outputs" for the design.
+   (STATUS.md known problem 17 has its limits), and counted by `cigen replay` and the local `cigen plan`. Next on
+   CircleCI. See "Restoring a skipped producer's outputs" for the design.
 4. **Fast defaults.** Efficient checkouts for every generated job (done: STATUS "Checkouts"); the self-hosted runner
    local clone (done: STATUS "Local clone", and [the guide](../docs/src/content/docs/local-clone.md)); module caches reviewed against current best practice (reviewed in
    [MODULE_CACHES.md](MODULE_CACHES.md); open: the rust module's CircleCI cache, and measuring the playwright browser

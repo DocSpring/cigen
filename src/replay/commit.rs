@@ -233,6 +233,9 @@ pub(super) fn replay_commit(
         if let Some(dependents) = closure.skipped_while.get(&name) {
             totals.skipped_while.extend(dependents.iter().cloned());
         }
+        if let Some(dependents) = closure.restored_while.get(&name) {
+            totals.restored_while.extend(dependents.iter().cloned());
+        }
         totals.entries = (entries.count != 1 || !entries.listed).then_some(entries.count);
         let can_skip = outcome.is_ok();
         match outcome {
