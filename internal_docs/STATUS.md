@@ -1052,7 +1052,10 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
     and feature branches never restore each other's caches).
   - `rust`: installs the toolchain `rust-toolchain.toml` names (or a channel) with `rustup`, adds components and
     targets, and caches with `Swatinem/rust-cache` (GitHub; `save-if` is `save_branch`'s condition, `rust/cache.rs`)
-    or `restore_cache`/`save_cache` (CircleCI). The install
+    or `restore_cache`/`save_cache` (CircleCI, key `cargo-v2-`: from `~/.cargo` only `registry/index`,
+    `registry/cache` and `git/db`, and `target/` pruned before the save of the workspace crates and the incremental
+    folders, with `CARGO_INCREMENTAL=0` unless the job sets it, `rust/circleci_prune.rs`,
+    `tests/rust_circleci_prune.rs`). The install
     step then runs `rustc`, `cargo` and the requested components' tools; if the install or one of them fails (a
     partial toolchain on the runner image), it uninstalls the toolchain, installs it once more, and fails clearly if
     that fails too. A job's `toolchain:` beside a toolchain file wins for that job (#447): the step installs that
