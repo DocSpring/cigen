@@ -46,6 +46,17 @@ deploy the docs by hand. None of them run on every push, so they stay as they ar
 
 ## The conversion
 
+The jobs install browsers with `npx playwright`, which runs the copy the project's `package.json` declares, so cigen
+reads it (an `npx` of a package the project doesn't declare would make the job always run):
+
+```json title="package.json"
+{
+  "devDependencies": {
+    "playwright": "^1.65.1"
+  }
+}
+```
+
 The whole config, written by reading `.github/workflows/` at the commit above:
 
 ```yaml

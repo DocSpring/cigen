@@ -200,3 +200,22 @@ pub fn decide_with_every_hit(
     );
     (script.to_string(), env)
 }
+
+/// The key `id`'s lookup step in `cigen_plan` looks for, with `hash` in it, or `None` with no
+/// such step. A restored producer's lookup is a prefix (the key and a `/`) so that it matches
+/// the entry saved under the key and a timestamp: the `/` is left off.
+pub fn lookup_key(workflow: &Value, id: &str, hash: &str) -> Option<String> {
+    let lookup = workflow["jobs"]["cigen_plan"]["steps"]
+        .as_sequence()?
+        .iter()
+        .find(|step| step["id"].as_str() == Some(&format!("lookup_{id}")))?;
+    let key = lookup["with"]["key"]
+        .as_str()?
+        .replace(&format!("${{{{ steps.hashes.outputs.hash_{id} }}}}"), hash);
+    if lookup["with"]["restore-keys"].is_string() {
+        let prefix = key.strip_suffix('/');
+        assert!(prefix.is_some(), "`{id}`'s prefix lookup {key} has no `/`");
+        return prefix.map(str::to_string);
+    }
+    Some(key)
+}

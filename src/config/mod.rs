@@ -4,6 +4,7 @@
 pub mod after_all;
 mod always_run;
 mod artifacts;
+mod artifacts_overlap;
 pub mod built_images;
 mod code;
 pub mod command_inputs;

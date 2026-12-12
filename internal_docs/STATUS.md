@@ -355,7 +355,10 @@ What the code does today, checked against the code in December 2026. Where cigen
   planner's `--github-hashes` each hold one too, from before the config loads until the hashes are done, so the config
   check, the modules and every job share one listing per repository (and its top level) rather than asking git again
   per path: a second job reading the same files starts no more git, and the planner's hash step on cigen's own repo, in
-  a sparse checkout, went from 476 git processes to about 125 (`tests/hash_git_processes.rs`). Each
+  a sparse checkout, went from 476 git processes to about 125 (`tests/hash_git_processes.rs`). The local `cigen plan`
+  (`commands::plan_local`) holds one for its whole run too: without it, loading the config and expanding each job's
+  modules asked git about every pom of a Maven project once per job, 10,805 git runs for 6 jobs and 41 poms, and more
+  than 15 minutes on Keycloak (`tests/maven_project_scaling.rs`). Each
   commit's JSON lists the hash of every run it hashed (`hashes`), and `tests/replay_snapshot.rs` checks each against a
   fresh `cigen hash` at that commit, through files added, renamed, removed and changed in case. A run with an image by
   tag, an action by tag or branch, or a floating toolchain hashes those as replay models them, so its hash differs from
@@ -1288,7 +1291,9 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
     so a cached artifact is served only by the repository it came from. A
     groupId or artifactId from a property the pom or a parent pom in the project (by `<relativePath>`) defines
     literally is read in (`properties.rs`); one defined nowhere in the project, a module path from a property, a
-    missing module pom, or XML the small reader (`read.rs`) can't follow is an error, never a guess. Keycloak (185
+    missing module pom, or XML the small reader (`read.rs`) can't follow is an error, never a guess. One read of the
+    project parses each pom once, parents included (`poms.rs`), and inside a snapshot the project is read once for
+    every job that lists the module (`src/modules/java/tests/scaling.rs` counts the parses). Keycloak (185
     poms, 183 in its module tree) reads cleanly and removes 183 artifact folders: its `${ee.maven.groupId}` entries are
     dependencies, which never count. The saves are `after` steps (Maven downloads during the job's steps) under
     `save_branch`'s condition when the restore missed. CircleCI: the image provides the JDK, and the version is still
@@ -2697,6 +2702,26 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
    path built from a value (`go build -o "$OUT/x"`) is #616. In a job that runs in a container on GitHub
    (`Job::runs_in_github_container`), `/__w/_temp` is `RUNNER_TEMP` and passes as a temporary directory
    (`Rules::temporary`).
+   A package runner that fetches a package at whatever version the registry has is refused as `PackageDownload` (#715,
+   `strict/writers/runners.rs`, from `record_writer`, so a wrapper's words count too): `pnpm dlx`, `pnpx`, `yarn dlx`,
+   `uvx`, `uv tool run` and `pipx run` of a package with no exact version (three numbers for node, `==` or `@` for
+   Python), the package being the program word or a `--package`, `--from`, `--with` or `--spec` value (a valued
+   option's value, such as `--python 3.12` or `--workspace web`, is skipped), and `uv run --with` of one. `npx`,
+   `npm exec`/`x`, `bunx` and `bun x` run an installed copy first. Their package with a range or a tag (`eslint@^9`)
+   is refused, since npm fetches it when the installed copy doesn't satisfy it. A bare name is noted in order with the
+   script's installs (`Carried::packages`, `runners::Node`), and the step walk (`steps/runners.rs`) refuses the step
+   unless a `package.json` in a directory the step runs in, or one above it, declares the package, and an install
+   (`npm ci`/`install`, `pnpm install`, `yarn`, `bun install`, or the node module's `cd <path> && <install>`) ran
+   there earlier: in an earlier step, before the runner in the same script, or at a workspace root above it (#725's
+   review, since npm reads `node_modules`, not `package.json`, and fetches the newest release when the package isn't
+   installed). An install after a `cd` counts only where the step's one move reaches. The lockfiles of the declaring
+   directory and those above it join the job's files. A bin counts for its package through `package-lock.json`,
+   Yarn 2's `yarn.lock` and `bun.lock` bin entries, `runners::BINS`, or a declared package named for it whose
+   `pnpm-lock.yaml` entry, if any, has `hasBin`. A bin the lockfile lists counts even where `package.json` declares
+   nothing itself (a workspace root), and `npm exec --workspace <dir>` looks in that workspace too. Only an install
+   from the lockfile counts: none that names a package, `-g`, `--no-package-lock` or `--no-lockfile`. An install
+   counts even when it may not run (an `if`, `|| true`, a step's `if:`), since a cache hit that skips it leaves the
+   same `node_modules`. `--no`, `--no-install`, `--offline` and `-c` without `--package` fetch nothing.
    A symbolic link's text is placed from the link's directory, or from both readings of a destination that may be a
    directory (`strict/writers/links.rs`); `ln -r` and hard links read theirs from the command's directory. Each placed
    text (`a/b/up/../outdir`) goes to the step walk's "`..` after a symbolic link" check with the step's words
@@ -2988,8 +3013,22 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
     so changing one entry reruns only that instance (#47). (Job names were fixed in PR #31: characters neither GitHub
     nor CircleCI allows become `_`, so `1.90` gives `test-1_90` instead of a name both rejected, and collisions are
     errors.)
-17. A job's `artifacts:` (sent as `JobDefinition.artifacts`, its paths, which are in the job's hash) generates
-    nothing on CircleCI. On GitHub it works only for a planned job that saves its own record
+17. A job's `artifacts:` (sent as `JobDefinition.artifacts`, its paths, which are in the job's hash) is handed on
+    but not yet restored on CircleCI (unreleased, on main; `plugins/provider-circleci/src/outputs.rs`). A planned job
+    that records itself, in a Docker image on CircleCI's cloud (no `resource_class` with a `/`), with no pass store,
+    packs its outputs after its own steps and before the gate's marker, so a failed check leaves `cigen_gate` red. It
+    uses the shared scripts and persists the tar to the workspace (root `/tmp/cigen/workspace`) on every pipeline. It saves the tar as `cigen-outputs-v1-<job>-{{ checksum hash }}-branch:{{
+    .Branch }}:{{ epoch }}` after `Mark pass`, which halts a fork build, a tag pipeline and a toolchain mismatch, and
+    before the marker. A job that needs it (not over `after`), in a Docker image on the cloud, clears any old tar,
+    attaches the workspace and unpacks and checks the outputs after its checkout. The attach brings every upstream
+    layer of the workspace, the user's own and the gate's markers too. A POSIX step first checks the image has bash and
+    GNU tar and names the fix when it doesn't; the scripts name `shell: /bin/bash`, and `tests/posix_steps.rs` checks
+    every other CircleCI step. The setup job doesn't pass `--restores` yet and no job restores the entry, so the
+    producer still runs whenever a job that needs it runs. A job on a self-hosted runner, a machine, macOS or Windows
+    executor neither hands on nor receives outputs, nor does a producer with `parallelism` or a job that reaches a
+    producer through an approval job. `cigen generate` warns about each (`CIRCLECI_ARTIFACTS_HANDED_TO_NO_JOB`,
+    `outputs_warnings.rs`), and the restore must never pass `--restores` for those edges. On GitHub
+    it works only for a planned job that saves its own record
     (`Planning::saves_own_record`, `plugins/provider-github/src/planner/restore.rs`: on a Linux runner, not in a
     container, recordable by the gate with no condition on other jobs, and never beside a `pass_store`, which
     `build_jobs_mapping` refuses too): it packs the files under its outputs that git doesn't track (`git ls-files
@@ -3005,11 +3044,14 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
     output (`git clean -ffdxq`, so a kept workspace's copy from an earlier job can't win), and unpacks with
     `--skip-old-files`, so its checkout's files win. The pack lists paths literally (`GIT_LITERAL_PATHSPECS`), each
     file once, and refuses a git repository or a submodule in, at or above an output; the unpack refuses an output at
-    or under a symlink in the dependent's checkout (`planner/restore_scripts.rs`, tested in bash by `restore_scripts_tests.rs`). Any other
+    or under a symlink in the dependent's checkout (the shared templates in `src/outputs.rs`, filled for GitHub by
+    `planner/restore_scripts.rs` and tested in bash by `restore_scripts_tests.rs`). Any other
     dependent gets nothing and keeps the producer running; `cigen generate` warns about it and about a producer that
     saves no record of its own (`GITHUB_ARTIFACTS_HANDED_TO_NO_JOB`, `planner/artifact_warnings.rs`). `cigen validate` refuses an artifact's
     `retention`, a path outside the checkout or in `.git` (also empty, a glob, a leading `:`, a `.` or empty part), `artifacts:` beside a `pass_store` or on a matrix job, and a step's own
-    upload named `cigen-outputs-...` (`invalid_artifacts`, `src/config/artifacts.rs`). Which edges are
+    upload named `cigen-outputs-...` (`invalid_artifacts`, `src/config/artifacts.rs`). It also refuses two producers
+    whose outputs overlap for a job that needs both (`src/config/artifacts_overlap.rs`): each unpack clears its outputs
+    first, so the second would replace the first's files. Which edges are
     restored is one rule in `src/planning/restored.rs` (`Graph::saves_own_record`, `receives`, `restored`, `edges`),
     which the GitHub provider's `Planning` calls and the local `cigen plan` (`src/planning/local.rs`, whose jobs get
     `restores` in `github_workflows`) and `cigen replay` read: a restored producer looks up its key and may skip while
@@ -3384,6 +3426,12 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
     it that runs whatever a URL serves (`curl … | sh`), or fetches a package at the registry's newest version, can
     change what the job runs while the hash stays the same. Until its steps are read too, give such an action's `uses:`
     step a reason in `trust_inputs`, or vendor it as a local action.
+70. **An exact package pin doesn't fix the package's own dependencies.** `npx prettier@3.3.3`, `pnpm dlx
+create-vite@5.5.2` and `uvx ruff@0.6.9` read as pinned (#715), but the runner resolves the package's dependencies
+    when it fetches it. A dependency's version range (eslint 9.0.0 depends on `espree` by a caret range) can then pick
+    a new release at the same hash. Most tools people run this way bundle their dependencies or have none, so it's
+    rare. `npx --before=<date>` and `uvx --exclude-newer <date>` freeze the whole resolution, and cigen could count
+    either as a full pin.
 
 ## Next
 

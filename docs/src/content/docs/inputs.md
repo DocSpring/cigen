@@ -826,7 +826,23 @@ are covered by the job's inputs, or set `strict_inputs: false` to set it aside w
   `az storage blob download -f`) (unreleased, on main), with a `file://` destination read as the local path it names
   and one that climbs out of the project (`$GITHUB_WORKSPACE/../x`) counted as `cp`'s is. A download from the
   workspace root to above it (`curl -o "$GITHUB_WORKSPACE/../.npmrc" URL`, or `${{ github.workspace }}/..`) counts as
-  outside the project (unreleased, on main). Any other program given a URL and an output option (`-o`, `-O`,
+  outside the project (unreleased, on main). A package runner that fetches a package at whatever version the registry
+  has makes the job always run too (unreleased, on main): `pnpm dlx`, `pnpx`, `yarn dlx`, `uvx`, `uv tool run` and `pipx run` of a
+  package without an exact version (`create-vite@5.5.2`, `ruff==0.6.9` and `ruff@0.6.9` are exact; `@latest`, `^1`
+  and a bare name aren't), a `uv run --with` of one, and `npx`, `npm exec`, `npm x`, `bunx` and `bun x` of one that
+  isn't exact and isn't installed. Those run the copy in `node_modules` when there is one, so a bare name is read when
+  a `package.json` in the step's directory, or one above it, lists it in `dependencies`, `devDependencies` or
+  `optionalDependencies`, and the job installed it earlier (`npm ci`, `npm install`, `pnpm install`, `yarn`,
+  `bun install` or the node module, in that directory or a workspace root above it). The job then hashes the lockfiles
+  of that directory and every one above it. Without the install, `npx` fetches the newest release whatever
+  `package.json` says. A range or a tag (`npx eslint@^9`, `npx eslint@latest`) fetches when the installed copy doesn't
+  match, so it makes the job always run. A program named apart from its package counts as that package's when a
+  lockfile lists it as the package's bin (`package-lock.json`, Yarn 2's `yarn.lock`, `bun.lock`), when it's one of a
+  few known ones (`tsc` from `typescript`), or when a declared package is named for it (`@biomejs/biome`,
+  `firebase-tools`, `@lhci/cli`) and `pnpm-lock.yaml`, if there is one, says the package has bins. Otherwise name the
+  package: `npx -p @commitlint/cli commitlint`. `npx --no` fetches nothing. An exact version's own dependencies still
+  resolve when it runs, so a new release of one can change what the job runs; `npx --before=<date>` and `uvx --exclude-newer <date>` freeze them, but
+  cigen doesn't count either as a pin yet. Any other program given a URL and an output option (`-o`, `-O`,
   `-qO`, `-d`, `--output`, `--out-file`, `--save-to`, `--dir`, `--dest` and the like) or any later word that isn't an
   option (`helm pull URL -d charts`, `npx degit https://github.com/o/r ci`) makes the job always run wherever it
   writes, since cigen can't tell where that is, and so does a subcommand of `aws`, `az`, `gcloud`, `gh`, `pip`, `go` or

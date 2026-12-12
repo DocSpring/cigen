@@ -86,6 +86,7 @@ impl Parser<'_> {
             logs: Vec::new(),
             conditional: 0,
             pipe_feeds: false,
+            packages: std::mem::take(&mut self.packages),
         };
         let read = nested.list().and_then(|()| {
             if nested.index < nested.tokens.len() {
@@ -101,6 +102,7 @@ impl Parser<'_> {
         self.carried = nested.carried;
         self.outside = nested.outside;
         self.listed = nested.listed;
+        self.packages = nested.packages;
         // A climb runs where the command holding the text runs, unless the text moves first.
         self.links = nested.links;
         self.made = nested.made;

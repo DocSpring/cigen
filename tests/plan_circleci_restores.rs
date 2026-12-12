@@ -68,9 +68,19 @@ fn a_restored_edge_must_be_a_requires_edge() {
     let (planned, warning) = plan(dir.path(), &["--restores", "build=test"]);
     assert_eq!(planned, MAIN);
     let (_, shape) = plan(dir.path(), &["--restores", "test"]);
-    let shown = format!("{warning}\n{shape}");
+    let (_, unknown) = plan(dir.path(), &["--restores", "test=deploy"]);
+    let (_, after) = plan(dir.path(), &["--after", "build=test"]);
+    let shown = format!("{warning}\n{shape}\n{unknown}\n{after}");
     assert!(
-        shown.contains("`build=test`: `build` doesn't require `test`"),
+        shown.contains("`--restores build=test`: `build` doesn't require `test`"),
+        "{shown}"
+    );
+    assert!(
+        shown.contains("`--restores test=deploy`: there's no job called `deploy`"),
+        "{shown}"
+    );
+    assert!(
+        shown.contains("`--after build=test`: `build` doesn't require `test`"),
         "{shown}"
     );
     assert!(
