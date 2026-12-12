@@ -67,4 +67,9 @@ fn a_docker_push_of_the_image_hashes_and_skips() {
     repo.write("docker/ci/Dockerfile", "FROM example/base\nRUN true\n");
     repo.commit("Change the CI image");
     assert_ne!(before, hash(&repo, "build_ci"));
+    // The job that builds and pushes in one step.
+    let before = hash(&repo, "build_base");
+    repo.write("docker/base/Dockerfile", "FROM alpine\nRUN true\n");
+    repo.commit("Change the base image");
+    assert_ne!(before, hash(&repo, "build_base"));
 }

@@ -215,7 +215,7 @@ pub(super) fn shell_text<'a>(name: &'a str, args: &'a [Word]) -> Option<&'a str>
 /// Whether `name` with `args` is on the allow-list of programs whose arguments never name a
 /// script, so a value cigen can't see (`unseen`) may stand among them: only quoted, and only as
 /// the value of a named harmless option (`--target "$T"`, `--features="$F"`), or, for `rustup
-/// target add`, `git ls-files` and `docker push|pull|tag`, as a quoted argument. Never as an option or a positional
+/// target add`, `git ls-files` and `docker push`, as a quoted argument. Never as an option or a positional
 /// argument elsewhere (`F=--config; cargo build $F …`), and never unquoted, where it splits.
 pub(super) fn takes_unseen(name: &str, args: &[Word], unseen: &dyn Fn(&Word) -> bool) -> bool {
     let texts: Vec<&str> = args.iter().map(|word| word.text.as_str()).collect();
@@ -227,11 +227,13 @@ pub(super) fn takes_unseen(name: &str, args: &[Word], unseen: &dyn Fn(&Word) -> 
         ["buildx" | "image" | "builder", "build", ..] => Some(2),
         _ => None,
     };
-    // `docker push|pull|tag`, or `docker image push|pull|tag`: their arguments are image
-    // references, and none of their options names a directory or a file (`podman` the same).
-    let reference_lead = match texts.as_slice() {
-        ["push" | "pull" | "tag", ..] => Some(1),
-        ["image", "push" | "pull" | "tag", ..] => Some(2),
+    // `docker push` or `docker image push`: its argument is an image reference, and none of its
+    // options names a file or a directory. Only push: `docker tag "$X" app:test` would give an
+    // image cigen can't see a literal name a later `docker run` or `FROM` reads, and podman's
+    // push takes files (`--digestfile`) and local destinations (`dir:`).
+    let push_lead = match texts.as_slice() {
+        ["push", ..] => Some(1),
+        ["image", "push", ..] => Some(2),
         _ => None,
     };
     // The leading words the program is matched on, the options that may take an unseen value,
@@ -245,9 +247,7 @@ pub(super) fn takes_unseen(name: &str, args: &[Word], unseen: &dyn Fn(&Word) -> 
         ("docker" | "podman", _) if build_lead.is_some() => {
             (build_lead.unwrap_or(1), DOCKER_BUILD_VALUES, false)
         }
-        ("docker" | "podman", _) if reference_lead.is_some() => {
-            (reference_lead.unwrap_or(1), &[], true)
-        }
+        ("docker", _) if push_lead.is_some() => (push_lead.unwrap_or(1), &[], true),
         ("git", Some("ls-files")) => (1, &[], true),
         _ => return false,
     };

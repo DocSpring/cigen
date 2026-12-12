@@ -2279,8 +2279,9 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
    allow-list of programs whose arguments never name a script, `strict/programs.rs`: `cargo` `build`, `test`, `check`,
    `clippy`, `fmt` and `doc` (`--target`, `--features`, `-p`, `-j` and the like), `go test` and `go build` (`-run`,
    `-tags`, `-o` and the like, with one dash or two), `curl -H` and `-o`, and `docker login -u` with `--password-stdin`,
-   plus a quoted argument of `rustup target add`, `rustup component add`, `git ls-files` and `docker` or `podman`
-   `push`, `pull` and `tag` (and their `image` forms), whose arguments are image references (unreleased, on main); an unquoted value, which
+   plus a quoted argument of `rustup target add`, `rustup component add`, `git ls-files` and `docker push` or
+   `docker image push` (unreleased, on main; not `tag`, which names an image for a later `run` or `FROM`); an
+   unquoted value, which
    splits, a value standing as an option or a positional argument, and every other option are refused; a command
    substitution's commands are read as the step's own by `record_substituted`, on every path a simple command takes, so
    a value in one counts where it stands there, #431), a command after a `|` other than one that runs nothing, a filter
@@ -3175,6 +3176,11 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
     workflow (`image: { built_by }`) pulls the tag the build job pushed when its pass was recorded. If the registry
     deletes that image (a retention policy) while the pass stays, the build skips and the job fails to pull. A pipeline
     with `skip_cache` set reruns the build.
+
+67. **A base image passed as a build argument isn't hashed.** `docker build --build-arg BASE="$BASE" img`, with
+    `FROM ${BASE}` in `img/Dockerfile`, is read, and the hash covers the build context but not the value of `BASE`.
+    A step that changes the base image only through that value (a tag from the environment) leaves the job's hash the
+    same, so it can skip. Name the base image in the Dockerfile, or list what sets the value as an input.
 
 ## Next
 
