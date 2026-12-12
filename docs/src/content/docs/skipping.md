@@ -354,9 +354,15 @@ stand-in's (`<name> (skipped)`). Any of those could pass the required check in t
 The gate records the passes, not each job, because the Actions cache files an entry under a version that includes its
 compression method: zstd when the runner has it, gzip when it doesn't. A marker a job saved from a container without
 zstd would never match the planner's lookup, so the planner and the gate both run on the same runner. Nothing in a
-job's hash reads the runner's environment, so hashing in the planner gives the hash the job gets, except on Windows:
-GitHub's Windows runners check text files out with CRLF (`core.autocrlf`), and cigen hashes the files the job builds
-from, so a Windows job's hash differs from the planner's. The planner leaves Windows jobs out.
+job's hash reads the runner's environment except git's settings for line endings and filters. cigen hashes each file
+by its git object ID together with the settings that decide what a checkout writes: its `text`, `eol` and `filter`
+attributes, and `core.autocrlf`. So hashing in the planner gives the hash the job gets.
+
+GitHub's Windows runners check text files out with CRLF (`core.autocrlf=true`). The planner hashes a job on a
+GitHub-hosted Windows image (`windows-latest`, `windows-2025`, `windows-11-arm`) with that setting, so it plans Windows
+jobs too (unreleased, on main). A file committed with CRLF, or a `.gitattributes` change, still reruns the job, though
+the Windows checkout may write the same bytes. If a runner's settings differ from what the planner assumed, the job's
+own hash differs, and it records its pass under that, so the plan runs it.
 
 #### The planner's runner
 
@@ -575,15 +581,23 @@ The planner leaves some jobs out, and they run on every commit (checking their o
 have `inputs`): jobs with `skip: in_job`, jobs with [`always_run: true`](/docs/jobs/#always_run) (which never check a
 pass), jobs without `inputs` or that need one without them, jobs that run GitHub's own matrix (`github: { strategy }`)
 from an expression, with `continue-on-error`, or with a runner, container, image or service that reads `matrix` (below),
-jobs whose `checkout` options give other files than the planner's checkout (below), jobs on a Windows runner (their
-checkout has CRLF text where the planner's has LF) or a runner cigen can't resolve (unless the job states its platform
+jobs whose `checkout` options give other files than the planner's checkout (below), jobs on a Windows runner that
+isn't GitHub-hosted (the runner's own git settings decide its checkout's line endings), jobs whose GitHub matrix mixes
+Windows entries with others, Windows jobs that set `core.autocrlf` or `core.eol` themselves, jobs on a runner cigen
+can't resolve (unless the job states its platform
 with [`runner_platform`](/docs/jobs/#image) and its runner reads only `github`, `vars` or `inputs`), and the
 `cigen_install` job. **Every job they need runs too**, on every commit, since they always run: a job without inputs, or
 with a GitHub matrix the planner leaves out, that needs your build job keeps that build from ever skipping. Give such a
 job `inputs`, or a cigen [`matrix:`](/docs/jobs/#matrix) in place of a GitHub matrix built from an expression, to let
-its needs skip. That doesn't help a Windows job: whatever it needs (a Linux build job that feeds a Windows test job,
-say) runs on every commit, while the Windows job itself still skips when its inputs are unchanged. To let such a build
-job skip, give it `skip: in_job`: it then starts on every commit but checks its own pass and stops early on a hit.
+its needs skip. A self-hosted Windows job doesn't have that option: whatever it needs (a Linux build job that feeds a
+Windows test job, say) runs on every commit, while the Windows job itself still skips when its inputs are unchanged. To
+let such a build job skip, give it `skip: in_job`: it then starts on every commit but checks its own pass and stops
+early on a hit.
+
+A GitHub matrix whose entries run on more than one OS shares one pass, so the planner can't skip one entry without the
+others, and every entry gets a runner on each push. `cigen generate` and `cigen validate` warn about it as
+`mixed_os_matrix` (unreleased, on main). Write it as a cigen `matrix:`, which makes each entry a job the planner skips
+on its own.
 
 **A job that runs GitHub's own matrix is planned as one unit**. 0.2.2 leaves every such job out. The planner looks up
 one pass for all its entries, under the job's hash without an entry, which covers the `strategy` block as written (axes,

@@ -78,7 +78,7 @@ impl FileHasher {
             return Ok(Vec::new());
         }
         let paths: Vec<String> = wanted.iter().map(|(_, path, _)| path.clone()).collect();
-        let attributes = repository.attributes(&paths)?;
+        let attributes = repository.attributes(&paths, self.core.as_deref())?;
 
         let mut digests: Vec<Option<Vec<u8>>> = vec![None; wanted.len()];
         let mut from_disk = Vec::new();

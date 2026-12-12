@@ -1,12 +1,24 @@
-//! Jobs the planner leaves out for their runner: on Windows, text checks out with CRLF, so the
-//! planner (on Linux) would hash other bytes than the job does.
-use super::{runner_platforms, runs_in_container};
-use crate::plugin::protocol::JobDefinition;
+//! Jobs the planner leaves out for their runner. A Windows checkout turns LF text into CRLF, but
+//! cigen hashes files by git object ID with the settings that decide their checkout bytes
+//! (`hashing::files::objects`), so the planner, on Linux, hashes a job on a GitHub-hosted Windows
+//! runner as that runner checks out ([`HOSTED_WINDOWS_CHECKOUT`]). Any other Windows runner's
+//! config is its owner's, which the planner can't know.
+use super::{on_hosted_windows, runner_platforms, runs_in_container};
+use crate::plugin::protocol::{JobDefinition, step::StepType};
 use crate::schema::RunnerOs;
 
-/// The reason given for a job on a Windows runner, which checks its own pass.
-pub const WINDOWS_REASON: &str =
-    "it runs on Windows, where text files check out with CRLF, so it checks its own pass";
+pub use crate::hashing::HOSTED_WINDOWS_CHECKOUT;
+
+/// The reason given for a job on a Windows runner that isn't GitHub-hosted, which checks its
+/// own pass.
+pub const WINDOWS_REASON: &str = "it runs on a Windows runner that isn't GitHub-hosted (`windows-latest`, `windows-2025`, `windows-11-arm`), whose git config decides its checkout's line endings, which the planner can't see, so it checks its own pass";
+
+/// The reason given for a GitHub matrix with Windows entries among others: its entries share
+/// one pass, which the planner can't hash for two checkouts at once.
+pub const MIXED_WINDOWS_REASON: &str = "its GitHub matrix runs Windows entries beside others, which check out with other line endings and share one pass, so it checks its own pass (a cigen `matrix:` plans each entry on its own)";
+
+/// The reason given for a job on hosted Windows that changes git's line-ending settings itself.
+pub const WINDOWS_EOL_REASON: &str = "it runs on Windows and changes git's line-ending settings itself (`core.autocrlf`, `core.eol` or `GIT_CONFIG_*`), so the planner can't hash its checkout, and it checks its own pass";
 
 /// The reason given for a container job on a runner an expression picks: Linux, but on an
 /// architecture cigen can't tell, so the planner can't hash what the runner resolves to.
@@ -35,7 +47,15 @@ fn os_platform_reason(job: &JobDefinition) -> Option<&'static str> {
         .map(|platform| platform.map(|platform| platform.os))
         .collect();
     if oses.contains(&Some(RunnerOs::Windows)) {
-        Some(WINDOWS_REASON)
+        if !oses.iter().all(|os| *os == Some(RunnerOs::Windows)) {
+            Some(MIXED_WINDOWS_REASON)
+        } else if !on_hosted_windows(job) {
+            Some(WINDOWS_REASON)
+        } else if sets_line_endings(job) {
+            Some(WINDOWS_EOL_REASON)
+        } else {
+            None
+        }
     } else if oses.contains(&None) && runs_in_container(job) {
         Some(CONTAINER_EXPRESSION_REASON)
     } else if oses.contains(&None) {
@@ -47,14 +67,35 @@ fn os_platform_reason(job: &JobDefinition) -> Option<&'static str> {
     }
 }
 
+/// Whether `job` may change git's line-ending settings before its checkout: a step or an `env`
+/// that names `autocrlf`, `core.eol` or a `GIT_CONFIG_*` variable. The planner hashes with the
+/// runner's own settings, so it leaves such a job to check its own pass.
+fn sets_line_endings(job: &JobDefinition) -> bool {
+    let names = |text: &str| {
+        let lower = text.to_ascii_lowercase();
+        lower.contains("autocrlf") || lower.contains("core.eol") || lower.contains("git_config")
+    };
+    let in_map = |map: &std::collections::BTreeMap<String, String>| {
+        map.iter().any(|(k, v)| names(k) || names(v))
+    };
+    in_map(&job.env)
+        || job.steps.iter().any(|step| match &step.step_type {
+            Some(StepType::Run(run)) => {
+                names(&run.command) || in_map(&run.env) || in_map(&run.extra)
+            }
+            Some(StepType::Uses(uses)) => in_map(&uses.with) || in_map(&uses.extra),
+            _ => false,
+        })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    /// A job with any run on Windows is left out, not only one whose every run is: a GitHub
-    /// matrix with one Windows entry among Linux ones counts.
+    /// A GitHub matrix with Windows entries among others is left out: its entries share one
+    /// pass, hashed for one checkout.
     #[test]
-    fn any_windows_run_leaves_a_job_out() {
+    fn a_matrix_mixing_windows_with_others_is_left_out() {
         let job = |matrix: &str| JobDefinition {
             image: "${{ matrix.os }}".into(),
             extra: [("strategy".to_string(), format!("matrix:\n  os: {matrix}"))]
@@ -64,17 +105,18 @@ mod tests {
         };
         assert_eq!(
             os_reason(&job("[ubuntu-latest, windows-latest]")),
-            Some(WINDOWS_REASON)
+            Some(MIXED_WINDOWS_REASON)
         );
         assert_eq!(
             os_reason(&job("[windows-latest, ubuntu-latest, macos-15]")),
-            Some(WINDOWS_REASON)
+            Some(MIXED_WINDOWS_REASON)
         );
+        assert_eq!(os_reason(&job("[windows-latest, windows-11-arm]")), None);
         assert_eq!(os_reason(&job("[ubuntu-latest, macos-15]")), None);
     }
 
     /// A stated platform plans a job on a runner expression, but a stated Windows one leaves it
-    /// out for CRLF, as a Windows label would; a runner reading `matrix` leaves it out too.
+    /// out, since the planner can't tell it's a GitHub-hosted image; a runner reading `matrix` leaves it out too.
     #[test]
     fn a_stated_platform_plans_an_expression_runner_unless_it_is_windows() {
         let job = |runs_on: &str, platform: &str| JobDefinition {
@@ -97,6 +139,72 @@ mod tests {
             Some(UNEVALUATED_REASON)
         );
         assert!(os_reason(&job(expression, "")).is_some());
+    }
+
+    fn on(runs_on: &str) -> JobDefinition {
+        JobDefinition {
+            image: "ubuntu-latest".into(),
+            extra: [("runs-on".to_string(), runs_on.to_string())]
+                .into_iter()
+                .collect(),
+            ..Default::default()
+        }
+    }
+
+    /// A job on a GitHub-hosted Windows image is planned: the planner hashes it with that
+    /// image's git config. A self-hosted Windows runner's config is its owner's, so it stays out.
+    #[test]
+    fn hosted_windows_is_planned_and_self_hosted_windows_is_not() {
+        for label in ["windows-latest", "windows-2022", "windows-11-arm"] {
+            assert_eq!(os_reason(&on(label)), None, "{label}");
+        }
+        assert_eq!(
+            os_reason(&on("[self-hosted, windows, X64]")),
+            Some(WINDOWS_REASON)
+        );
+        assert_eq!(
+            os_reason(&on("windows-latest-16-cores")),
+            Some(WINDOWS_REASON)
+        );
+    }
+
+    /// A hosted Windows job that may change git's line-ending settings itself is left out: its
+    /// checkout isn't the one the planner hashes for.
+    #[test]
+    fn a_windows_job_that_sets_line_endings_is_left_out() {
+        use crate::plugin::protocol::{RunStep, Step};
+        let with_step = |command: &str| {
+            let mut job = on("windows-latest");
+            job.steps.push(Step {
+                step_type: Some(StepType::Run(RunStep {
+                    command: command.into(),
+                    ..Default::default()
+                })),
+            });
+            job
+        };
+        for command in [
+            "git config --global core.autocrlf false",
+            "git config --system core.eol lf",
+            "echo GIT_CONFIG_COUNT=1 >> $GITHUB_ENV",
+        ] {
+            assert_eq!(
+                os_reason(&with_step(command)),
+                Some(WINDOWS_EOL_REASON),
+                "{command}"
+            );
+        }
+        assert_eq!(os_reason(&with_step("cargo test")), None);
+        let mut env = on("windows-latest");
+        env.env.insert(
+            "GIT_CONFIG_PARAMETERS".into(),
+            "'core.autocrlf=input'".into(),
+        );
+        assert_eq!(os_reason(&env), Some(WINDOWS_EOL_REASON));
+        // Elsewhere the setting is the job's own business: the planner hashes it as it runs.
+        let mut linux = with_step("git config --global core.autocrlf input");
+        linux.extra.insert("runs-on".into(), "ubuntu-latest".into());
+        assert_eq!(os_reason(&linux), None);
     }
 
     /// A container job on an expression runner is left out for its architecture: it runs on

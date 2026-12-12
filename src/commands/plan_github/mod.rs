@@ -72,6 +72,15 @@ pub struct GithubPlanArgs {
     #[arg(long = "github-job", value_name = "NAME[:ID][=DIGEST][@DEFINITION]")]
     pub github_jobs: Vec<String>,
 
+    /// A planned job that runs on a GitHub-hosted Windows runner, by its generated name: it
+    /// hashes with that runner's checkout settings (`cigen::hashing::HOSTED_WINDOWS_CHECKOUT`)
+    #[arg(
+        long = "github-windows-job",
+        value_name = "NAME",
+        requires = "github_hashes"
+    )]
+    pub github_windows_jobs: Vec<String>,
+
     /// The matrix entry of a planned job that is one instance of a cigen `matrix:` job:
     /// `<name>=<entry as JSON>`, as its hash step passes it to `cigen hash --matrix`
     #[arg(long = "github-matrix", value_name = "NAME=JSON")]
@@ -234,10 +243,18 @@ fn hashes(
             modules_digest: digest.clone(),
             definition_digest: definition.clone(),
             matrix_entry: entries.remove(name),
+            hosted_windows: args.github_windows_jobs.contains(name),
         })
         .collect();
     if let Some(name) = entries.keys().next() {
         bail!("`--github-matrix {name}=...` names no `--github-job`");
+    }
+    if let Some(name) = args
+        .github_windows_jobs
+        .iter()
+        .find(|windows| !jobs.iter().any(|(name, ..)| name == *windows))
+    {
+        bail!("`--github-windows-job {name}` names no `--github-job`");
     }
     // A checkout that isn't `$GITHUB_SHA` as committed would hash another tree than the jobs'.
     let checkout = cigen::checkout_guard::problem(base_dir).map(|problem| {

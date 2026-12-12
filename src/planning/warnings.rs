@@ -4,7 +4,7 @@
 
 use super::local::github_workflows;
 use super::{install_job, workflow_planning};
-use crate::schema::{CigenConfig, CigenInstall};
+use crate::schema::{CigenConfig, CigenInstall, RunnerOs};
 use anyhow::Result;
 use std::path::Path;
 
@@ -48,6 +48,54 @@ pub fn nothing_planned(
             "workflow `{name}` has `skip: planner`, but the planner can plan none of its jobs, so it gets no planner and every job runs every time:{}",
             reasons.concat()
         ));
+    }
+    Ok(warnings)
+}
+
+/// The stable code of [`mixed_os_matrices`]' warnings.
+pub const MIXED_OS_CODE: &str = "mixed_os_matrix";
+
+/// One warning for each job under `skip: planner` that runs GitHub's own matrix on more than one
+/// OS. Its entries share one pass and can't be planned one by one, so every entry gets a runner
+/// on each push; as a cigen `matrix:`, each entry is a job the planner skips on its own.
+pub fn mixed_os_matrices(
+    config: &CigenConfig,
+    config_file: &str,
+    project_root: &Path,
+) -> Result<Vec<String>> {
+    if !config.providers.iter().any(|provider| provider == "github") {
+        return Ok(Vec::new());
+    }
+    let mut warnings = Vec::new();
+    for (name, jobs) in github_workflows(config, config_file, project_root)? {
+        for job in jobs.iter().filter(|job| job.skip_mode == "planner") {
+            if !super::runs_github_matrix(job) {
+                continue;
+            }
+            let mut oses: Vec<RunnerOs> = Vec::new();
+            for os in super::runner_platforms(job).into_iter().flatten() {
+                if !oses.contains(&os.os) {
+                    oses.push(os.os);
+                }
+            }
+            if oses.len() < 2 {
+                continue;
+            }
+            let names: Vec<&str> = [RunnerOs::Linux, RunnerOs::MacOs, RunnerOs::Windows]
+                .into_iter()
+                .filter(|os| oses.contains(os))
+                .map(RunnerOs::name)
+                .collect();
+            let names = match names.split_last() {
+                Some((last, [])) => (*last).to_string(),
+                Some((last, rest)) => format!("{} and {last}", rest.join(", ")),
+                None => String::new(),
+            };
+            warnings.push(format!(
+                "job `{}` in workflow `{name}` runs GitHub's own matrix on {names}: its entries share one pass, so the planner can't skip one without the others, and every entry gets a runner on each push. Write it as a cigen `matrix:` instead, which makes each entry a job the planner skips on its own.",
+                job.id
+            ));
+        }
     }
     Ok(warnings)
 }

@@ -98,6 +98,14 @@ pub fn validate_command(args: ValidateArgs) -> Result<bool> {
                     message,
                 })
                 .chain(
+                    cigen::planning::warnings::mixed_os_matrices(config, &hash.file, root)?
+                        .into_iter()
+                        .map(|message| cigen::report::Warning {
+                            code: cigen::planning::warnings::MIXED_OS_CODE.to_string(),
+                            message,
+                        }),
+                )
+                .chain(
                     cigen::planning::forced_needs::warnings(config, &hash.file, root)?
                         .into_iter()
                         .map(|message| cigen::report::Warning {

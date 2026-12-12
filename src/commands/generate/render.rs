@@ -34,6 +34,8 @@ pub(super) struct Rendered {
     symlinks: Vec<String>,
     /// The warnings to give once the files are written or checked.
     planned_warnings: Vec<String>,
+    /// GitHub matrices on more than one OS, which the planner can't skip entry by entry.
+    matrix_warnings: Vec<String>,
     /// Gate checks a workflow's `triggers:` keep off pull requests.
     trigger_warnings: Vec<String>,
     /// Pull request base branches CircleCI can't filter on.
@@ -46,6 +48,13 @@ impl Rendered {
         for warning in &self.planned_warnings {
             cigen::report::warn(
                 cigen::planning::warnings::CODE,
+                warning.clone(),
+                format!("warning: {warning}"),
+            );
+        }
+        for warning in &self.matrix_warnings {
+            cigen::report::warn(
+                cigen::planning::warnings::MIXED_OS_CODE,
                 warning.clone(),
                 format!("warning: {warning}"),
             );
@@ -191,6 +200,8 @@ pub(super) fn render(
             },
         )?;
     let planned_warnings = cigen::planning::warnings::nothing_planned(&config, config_file, &root)?;
+    let matrix_warnings =
+        cigen::planning::warnings::mixed_os_matrices(&config, config_file, &root)?;
 
     // Each workflow and CircleCI config names the config it came from, by its path from the
     // output directory, so configs that share one each own only their own files.
@@ -253,6 +264,7 @@ pub(super) fn render(
         orphans: orphans.paths,
         symlinks: orphans.symlinks,
         planned_warnings,
+        matrix_warnings,
         trigger_warnings: cigen::config::triggers::gate_warnings(&config),
         bases_warnings: cigen::config::triggers::circleci_warnings(&config),
     })
