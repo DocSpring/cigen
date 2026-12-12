@@ -56,7 +56,7 @@ fn os_platform_reason(job: &JobDefinition) -> Option<&'static str> {
         Some(CONTAINER_EXPRESSION_REASON)
     } else if oses.contains(&None) {
         Some(
-            "its runner is an expression cigen can't resolve, and on Windows its text would check out with CRLF, so it checks its own pass (give it `runner_platform` to plan it)",
+            "its runner is an expression or a runner group cigen can't resolve, which could be a Windows runner whose git config the planner can't see, so it checks its own pass (give it `runner_platform` to plan it)",
         )
     } else {
         None

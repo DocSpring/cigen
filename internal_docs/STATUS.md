@@ -222,10 +222,20 @@ What the code does today, checked against the code in December 2026. Where cigen
   and records under it, so the plan runs it; any other Windows runner checks its own pass), and the `cigen_install`
   job; the planner runs every job those need, so a Linux job that a self-hosted Windows job needs never skips. Each
   core and filter config key is hashed once, at its last value, as git reads it (macOS sets `filter.lfs.*` in its
-  system and global config). `cigen generate` and `cigen validate` warn about a planned workflow's job that runs
-  GitHub's own matrix on more than one OS (`mixed_os_matrix`, `planning::warnings::mixed_os_matrices`): its runner
-  reads `matrix`, so the planner leaves it out and every entry gets a runner on each push, and a cigen `matrix:`
-  plans each on its own. When it can plan none of a workflow's jobs, the workflow gets no planner, and
+  system and global config). A job under the planner that runs GitHub's own matrix on more than one OS (its runner
+  reads `matrix`, so the planner would leave it out) is split by the loader into a cigen `matrix:`, a job per entry
+  (`config::split_matrix`, right after lowering, so every command sees the parts): each part's GitHub `name:` gives
+  the check name GitHub gave its entry (`schema::named_entries`: a combination shows its dimensions' values, an
+  `include`-added entry its own keys, in order; a `name:` with an expression as written, otherwise `<name or
+  generated id> (<values>)`, probed on GitHub), `strategy` goes (and `fail-fast` with it), and `needs` on the job
+  reaches every part. It leaves the matrix whole when the job has `outputs`, a job that needs it reads `needs.<job>`,
+  `needs.*`, `needs[…]` or `toJSON(needs)`, the job reads `strategy.`, its `strategy` sets anything but `matrix` and
+  `fail-fast`, its entries show different keys in their check names, a value isn't text, a whole number or a
+  boolean, a key is one a cigen matrix reads (`stage`, `job_name`, `job_name_suffix`), two entries share their
+  values, or substituting an entry fails; `cigen generate` and `cigen validate` then warn with the reason
+  (`mixed_os_matrix`, `planning::warnings::mixed_os_matrices`, from `CigenConfig::unsplit_matrices`;
+  `tests/matrix_split.rs`, `tests/mixed_os_matrix_warning.rs`). A runner group without `labels` resolves to no
+  platform (`schema::runner_platforms`), as it can hold Windows or self-hosted runners. When it can plan none of a workflow's jobs, the workflow gets no planner, and
   `cigen generate` and `cigen validate` warn with each job's reason (`src/planning/warnings.rs`). It also leaves out
   a job whose own `if:` calls `failure()`, `always()` or `cancelled()`, keeps that `if:` as written, and doesn't run
   its needs for it (a `failure()` job fires when `cigen_plan` crashes, as it's an ancestor), except a downloader

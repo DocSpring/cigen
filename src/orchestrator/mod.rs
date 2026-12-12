@@ -2,7 +2,7 @@
 pub mod after_checks;
 pub mod command_env;
 mod convert;
-mod dag;
+pub(crate) mod dag;
 mod diagnostics;
 mod job_names;
 pub mod matrix;

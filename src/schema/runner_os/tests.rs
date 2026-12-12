@@ -98,8 +98,9 @@ fn labels_and_images_name_the_os() {
         oses(Some("{group: big, labels: [windows-latest]}"), "", None),
         [Some(Windows)]
     );
-    // A group without labels names no OS.
-    assert_eq!(oses(Some("{group: big}"), "", None), [Some(Linux)]);
+    // A group without labels names no OS: it can hold Windows or self-hosted runners.
+    assert_eq!(oses(Some("{group: big}"), "", None), [None]);
+    assert_eq!(oses(Some("{group: big, labels: []}"), "", None), [None]);
     // A group that is still an expression could be any runner, with or without `labels: []`.
     assert_eq!(oses(Some("{group: '${{ vars.GROUP }}'}"), "", None), [None]);
     assert_eq!(
@@ -117,7 +118,7 @@ fn labels_and_images_name_the_os() {
     let groups = Some("matrix:\n  group: [big, small]");
     assert_eq!(
         oses(Some("{group: '${{ matrix.group }}'}"), "", groups),
-        [Some(Linux), Some(Linux)]
+        [None, None]
     );
     assert_eq!(
         runner_oses(None, "windows-latest", true, None),

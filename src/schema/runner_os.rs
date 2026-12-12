@@ -43,7 +43,8 @@ pub fn runner_oses(
 /// entry of its `strategy.matrix` when the matrix lists them. A job with a `container:`, or whose
 /// image is a container image, runs on Linux (on `ubuntu-latest`, x64, without a `runs-on`).
 /// Labels name the OS: `windows-*` or `windows`, `macos-*` or `macos`; any other labels
-/// (`ubuntu-latest`, `self-hosted`, a group without labels) count as Linux. A runner vendor's
+/// (`ubuntu-latest`, `self-hosted`) count as Linux. A group without labels is `None`: its runners
+/// can be on any OS. A runner vendor's
 /// label reads as the GitHub-hosted label it mirrors (`depot-windows-2025`,
 /// [`super::vendor_labels`]). `None` for a run whose labels, or whose group without labels,
 /// still hold an expression (`${{ inputs.runner }}`, `${{ vars.GROUP }}`, or `${{ matrix.os }}`
@@ -59,6 +60,19 @@ pub fn runner_platforms(
         .and_then(|strategy| strategy.get("matrix"))
         .and_then(matrix_entries)
         .unwrap_or_else(|| vec![Mapping::new()]);
+    // A group holds whatever runners its owner put in it, Windows or self-hosted ones among
+    // them, so a group without labels names no platform.
+    let group_only = runs_on.is_some_and(|runs_on| {
+        runs_on.get("group").is_some()
+            && runs_on
+                .get("labels")
+                .map(labels)
+                .unwrap_or_default()
+                .is_empty()
+    });
+    if group_only {
+        return entries.iter().map(|_| None).collect();
+    }
     let runner = runs_on.map_or_else(|| vec![image.to_string()], labels);
     entries
         .iter()

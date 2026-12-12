@@ -73,6 +73,10 @@ pub struct CigenConfig {
     /// `(code, message)`: a warning for each refusal set aside and each `trust_inputs` that
     /// covers nothing (set by the loader, `crate::inputs::trust::report`)
     pub input_warnings: Vec<(&'static str, String)>,
+
+    /// Why the loader didn't split a job's mixed-OS GitHub matrix into a job per entry, by job
+    /// id (`crate::config::split_matrix`)
+    pub unsplit_matrices: BTreeMap<String, String>,
 }
 
 impl CigenConfig {

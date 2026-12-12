@@ -90,7 +90,7 @@ fn a_runner_cigen_cant_resolve_with_inputs_is_an_error() {
         let error = with_linux_builder(job_mode_job("deploy", "", &runner, true)).unwrap_err();
         assert!(
             error.contains(
-                "job 'deploy' checks its inputs, but its runner is an expression cigen can't resolve"
+                "job 'deploy' checks its inputs, but its runner is an expression or a runner group cigen can't resolve"
             ),
             "{runs_on}: {error}"
         );
@@ -124,16 +124,21 @@ fn the_error_names_the_config_job() {
     assert!(error.contains("job 'cgmatrix' runs on Windows"), "{error}");
 }
 
-/// A runner group without labels names no OS: it counts as Linux, like a self-hosted runner
-/// with only custom labels.
+/// A self-hosted runner with only custom labels counts as Linux. A runner group without labels
+/// names no OS (it can hold Windows runners), so a job on one that checks its inputs is refused,
+/// as on an expression runner.
 #[test]
-fn a_runner_group_without_labels_takes_linux_cigen() {
-    for runs_on in ["{group: big}", "[self-hosted, gpu]"] {
-        let job = job_mode_job("big", "", &[("runs-on", runs_on)], true);
-        let mapping = with_linux_builder(job).unwrap();
-        let job = mapping.get("big").and_then(Value::as_mapping).unwrap();
-        assert!(has_step(job, "Download cigen binary"), "{runs_on}: {job:?}");
-    }
+fn a_runner_group_without_labels_takes_no_cigen() {
+    let job = job_mode_job("big", "", &[("runs-on", "{group: big}")], true);
+    let error = with_linux_builder(job).unwrap_err();
+    assert!(
+        error.contains("its runner is an expression or a runner group cigen can't resolve"),
+        "{error}"
+    );
+    let job = job_mode_job("big", "", &[("runs-on", "[self-hosted, gpu]")], true);
+    let mapping = with_linux_builder(job).unwrap();
+    let job = mapping.get("big").and_then(Value::as_mapping).unwrap();
+    assert!(has_step(job, "Download cigen binary"), "{job:?}");
 }
 
 /// The workflow for `job` beside the install job `builder`, or the generate error.
