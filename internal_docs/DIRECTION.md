@@ -1545,8 +1545,10 @@ Next, in this order of weight (the pillars in "What cigen is"):
    the config saved, alongside the minutes. A module that's missing (Python, #310) comes before more skipping work.
 3. **Restoring a skipped producer's outputs**, on GitHub's cache first: the largest cap on skipping after Windows. See
    "Restoring a skipped producer's outputs" for the design.
-4. **Fast defaults.** Efficient checkouts for every generated job; the self-hosted runner local clone (module plus
-   guide); module caches reviewed against current best practice.
+4. **Fast defaults.** Efficient checkouts for every generated job (done: STATUS "Checkouts"); the self-hosted runner
+   local clone (module plus guide); module caches reviewed against current best practice (reviewed in
+   [MODULE_CACHES.md](MODULE_CACHES.md); open: the rust module's CircleCI cache, and measuring the playwright browser
+   cache).
 5. **`cigen analyze`**, the best-practices linter: the community rule set (detections and the changes an agent
    applies, as data, with a contribution guide), JSON output an agent acts on, and a scheduled CI job that updates
    cigen and reports new suggestions.

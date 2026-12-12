@@ -725,6 +725,13 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
   no skip flow on a provider (no hash step sets it), in `generate` and `validate`. `cigen validate` warns
   (`command_reads_job_env`, `config/command_inputs/env.rs`, textual `$NAME`/ `${NAME}`) when a planned job's command
   names a variable only its `env:`, `github:` `env:` or `circleci:` `environment:` sets.
+- **Checkouts**: efficient by default. On GitHub every checkout is `actions/checkout` at its default depth of one
+  commit, with `persist-credentials: false` (`plugins/provider-github/src/setup.rs`); on CircleCI the built-in
+  `checkout`, whose `method` defaults to `blobless`. A per-job sparse checkout isn't a default: a job's `inputs` say what
+  its hash covers, not every file its steps read. The module caches were reviewed against each tool's docs in
+  [MODULE_CACHES.md](MODULE_CACHES.md): no restored cache can change a job's result; the rust module's CircleCI cache
+  holds more than cargo needs and never prunes `target/`, and the playwright module caches browsers against
+  Playwright's advice without a measurement.
 - **Pinned actions** (#32 part 1, `src/actions/`): every action cigen writes (the checkout, the skip cache's restore and
   save, the planner's lookup and the gate's save, the `cigen-bin` download, and the modules' setup-node, pnpm,
   setup-ruby, rust-cache, kache and `actions/cache` steps) comes from one table, `src/actions/action.yml`, a composite
