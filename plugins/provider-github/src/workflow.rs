@@ -82,10 +82,11 @@ pub(crate) fn build_workflow_fragments(
     let shared = crate::scripts::shared_files(
         fragments.iter().map(|fragment| fragment.content.as_str()),
         install,
+        crate::step_scripts::files(schema.jobs.iter()),
     );
     for (path, content) in shared {
         fragments.push(Fragment {
-            path: path.to_string(),
+            path,
             content,
             strategy: MergeStrategy::Replace as i32,
             order: 0,

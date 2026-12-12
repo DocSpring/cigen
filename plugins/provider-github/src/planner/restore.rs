@@ -85,6 +85,7 @@ impl<'a> Planning<'a> {
     /// the unpacking and check of every output.
     pub(crate) fn restore_steps(&self, job: &JobDefinition) -> Vec<Mapping> {
         let restored = self.restored(job);
+        let scripts = crate::scripts::step_scripts(job);
         let mut steps = Vec::new();
         for producer in self.receives(job) {
             let name = &producer.id;
@@ -100,7 +101,15 @@ impl<'a> Planning<'a> {
                 Value::String(format!("Clear {name}'s outputs")),
             );
             clear.insert("env".into(), Value::Mapping(env));
-            clear.insert("run".into(), super::restore_scripts::clear().into());
+            clear.insert(
+                "run".into(),
+                super::restore_scripts::run(
+                    super::restore_scripts::CLEAR_SCRIPT,
+                    super::restore_scripts::clear(),
+                    scripts,
+                )
+                .into(),
+            );
             clear.insert("shell".into(), "bash".into());
             steps.push(clear);
 
@@ -186,7 +195,11 @@ impl<'a> Planning<'a> {
             check.insert("env".into(), Value::Mapping(env));
             check.insert(
                 "run".into(),
-                Value::String(super::restore_scripts::unpack().into()),
+                Value::String(super::restore_scripts::run(
+                    super::restore_scripts::UNPACK_SCRIPT,
+                    super::restore_scripts::unpack(),
+                    scripts,
+                )),
             );
             check.insert("shell".into(), "bash".into());
             steps.push(check);
@@ -211,7 +224,11 @@ impl<'a> Planning<'a> {
         pack.insert("env".into(), Value::Mapping(env));
         pack.insert(
             "run".into(),
-            Value::String(super::restore_scripts::pack().into()),
+            Value::String(super::restore_scripts::run(
+                super::restore_scripts::PACK_SCRIPT,
+                super::restore_scripts::pack(),
+                crate::scripts::step_scripts(job),
+            )),
         );
         pack.insert("shell".into(), "bash".into());
 

@@ -21,7 +21,7 @@ mod plan_job;
 mod plan_outputs;
 mod queue;
 mod restore;
-mod restore_scripts;
+pub(crate) mod restore_scripts;
 mod sparse;
 
 use crate::context::Context;

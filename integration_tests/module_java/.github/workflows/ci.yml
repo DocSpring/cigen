@@ -22,7 +22,7 @@ jobs:
       with:
         job: lib
         digest: d93ba04fa4379edfb6a212e1b1cba046a70131c844da53a8eb59620137c0210b
-        hash-args: --job lib --base-dir . --modules-digest bc127e22ea195c8a --definition-digest 3e085de9117b96c4 --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json"
+        hash-args: --job lib --base-dir . --modules-digest 7901924354bbb2e0 --definition-digest 3e085de9117b96c4 --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json"
         cigen-version: 0.4.0
     - name: Set up Java
       uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
@@ -43,14 +43,13 @@ jobs:
       if: steps.cigen.outputs.run != 'false'
     - name: Remove the project's artifacts and SNAPSHOTs from Maven's repository
       run: |
-        cd "$HOME/.m2/repository" 2>/dev/null || exit 0
-        rm -rf \
-          com/example/app \
-          com/example/generated \
-          com/example/lib \
-          com/example/parent
-        find . -type d -name '*-SNAPSHOT' -prune -exec rm -rf {} +
-        find . -type f \( -name '*.lastUpdated' -o -name resolver-status.properties \) -exec rm -f {} +
+        f="$GITHUB_WORKSPACE/.github/cigen/steps/java-clean-67a0a92b5ace0040.sh"
+        s=$(sha256sum < "$f" 2>/dev/null || shasum -a 256 < "$f" 2>/dev/null || :)
+        if [ "${s%% *}" != 6a4f923fadca3d4eb27f19bbcf786b14445def0e14580879b802b893f4134d29 ]; then
+          echo '::error title=cigen::.github/cigen/steps/java-clean-67a0a92b5ace0040.sh is missing or differs from the script this workflow was generated with (it was edited by hand, or comes from another cigen generate). Run cigen generate and commit .github/.'
+          exit 1
+        fi
+        sh "$f"
       if: steps.cigen.outputs.run != 'false'
     - name: Restore the Maven wrapper
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -63,14 +62,13 @@ jobs:
       if: steps.cigen.outputs.run != 'false'
     - name: Remove the project's artifacts and SNAPSHOTs before saving
       run: |
-        cd "$HOME/.m2/repository" 2>/dev/null || exit 0
-        rm -rf \
-          com/example/app \
-          com/example/generated \
-          com/example/lib \
-          com/example/parent
-        find . -type d -name '*-SNAPSHOT' -prune -exec rm -rf {} +
-        find . -type f \( -name '*.lastUpdated' -o -name resolver-status.properties \) -exec rm -f {} +
+        f="$GITHUB_WORKSPACE/.github/cigen/steps/java-clean-67a0a92b5ace0040.sh"
+        s=$(sha256sum < "$f" 2>/dev/null || shasum -a 256 < "$f" 2>/dev/null || :)
+        if [ "${s%% *}" != 6a4f923fadca3d4eb27f19bbcf786b14445def0e14580879b802b893f4134d29 ]; then
+          echo '::error title=cigen::.github/cigen/steps/java-clean-67a0a92b5ace0040.sh is missing or differs from the script this workflow was generated with (it was edited by hand, or comes from another cigen generate). Run cigen generate and commit .github/.'
+          exit 1
+        fi
+        sh "$f"
       if: (github.ref == 'refs/heads/release' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && steps.maven_cache.outputs.cache-hit != 'true') && (steps.cigen.outputs.run != 'false')
     - name: Save Maven's repository
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -105,7 +103,7 @@ jobs:
       with:
         job: test
         digest: d93ba04fa4379edfb6a212e1b1cba046a70131c844da53a8eb59620137c0210b
-        hash-args: --job test --base-dir . --modules-digest d8027a8350149b43 --definition-digest 1794c522d5fa61e5 --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json"
+        hash-args: --job test --base-dir . --modules-digest 2cccdc3e286e94fb --definition-digest 1794c522d5fa61e5 --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json"
         cigen-version: 0.4.0
     - name: Set up Java
       uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
@@ -126,13 +124,13 @@ jobs:
       if: steps.cigen.outputs.run != 'false'
     - name: Remove the project's artifacts and SNAPSHOTs from Maven's repository
       run: |
-        cd "$HOME/.m2/repository" 2>/dev/null || exit 0
-        rm -rf \
-          com/example/app \
-          com/example/lib \
-          com/example/parent
-        find . -type d -name '*-SNAPSHOT' -prune -exec rm -rf {} +
-        find . -type f \( -name '*.lastUpdated' -o -name resolver-status.properties \) -exec rm -f {} +
+        f="$GITHUB_WORKSPACE/.github/cigen/steps/java-clean-b406222587a48880.sh"
+        s=$(sha256sum < "$f" 2>/dev/null || shasum -a 256 < "$f" 2>/dev/null || :)
+        if [ "${s%% *}" != 6995462fb0c08a07b3c99219637a1b4736fae85abd55da62f0c10e41962292bf ]; then
+          echo '::error title=cigen::.github/cigen/steps/java-clean-b406222587a48880.sh is missing or differs from the script this workflow was generated with (it was edited by hand, or comes from another cigen generate). Run cigen generate and commit .github/.'
+          exit 1
+        fi
+        sh "$f"
       if: steps.cigen.outputs.run != 'false'
     - name: Restore the Maven wrapper
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -145,13 +143,13 @@ jobs:
       if: steps.cigen.outputs.run != 'false'
     - name: Remove the project's artifacts and SNAPSHOTs before saving
       run: |
-        cd "$HOME/.m2/repository" 2>/dev/null || exit 0
-        rm -rf \
-          com/example/app \
-          com/example/lib \
-          com/example/parent
-        find . -type d -name '*-SNAPSHOT' -prune -exec rm -rf {} +
-        find . -type f \( -name '*.lastUpdated' -o -name resolver-status.properties \) -exec rm -f {} +
+        f="$GITHUB_WORKSPACE/.github/cigen/steps/java-clean-b406222587a48880.sh"
+        s=$(sha256sum < "$f" 2>/dev/null || shasum -a 256 < "$f" 2>/dev/null || :)
+        if [ "${s%% *}" != 6995462fb0c08a07b3c99219637a1b4736fae85abd55da62f0c10e41962292bf ]; then
+          echo '::error title=cigen::.github/cigen/steps/java-clean-b406222587a48880.sh is missing or differs from the script this workflow was generated with (it was edited by hand, or comes from another cigen generate). Run cigen generate and commit .github/.'
+          exit 1
+        fi
+        sh "$f"
       if: ((github.event_name == 'schedule' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch)) && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && steps.maven_cache.outputs.cache-hit != 'true') && (steps.cigen.outputs.run != 'false')
     - name: Save Maven's repository
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

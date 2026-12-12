@@ -798,8 +798,12 @@ takes its parent's. A groupId or artifactId written with a property is read when
 defines it in `<properties>`. One defined nowhere in the project, or a module path built from a property, is an error,
 since a wrong guess would make a build wrong. `exclude_groups` leaves out whole groups the poms don't name. Every
 SNAPSHOT and Maven's download markers are removed too: Maven checks a SNAPSHOT only once a day, so a restored one would
-stand in for the newer one a fresh runner downloads. The wrapper's Maven (`~/.m2/wrapper/dists`) has a cache of its own,
-keyed by `.mvn/wrapper/maven-wrapper.properties`.
+stand in for the newer one a fresh runner downloads. The clean-up lists one folder per pom, so on GitHub both steps run
+one generated script, `.github/cigen/steps/java-clean-<digest>.sh`, named by the digest of what it runs: a new module
+makes a new script, and the job reruns. The script stops at its first failing command, and each step checks the
+script's SHA-256 before it runs it, so a script edited by hand fails the step. A job on Windows, or one whose
+`checkout:` may leave cigen's files out, runs the list inline. The wrapper's Maven (`~/.m2/wrapper/dists`) has a cache
+of its own, keyed by `.mvn/wrapper/maven-wrapper.properties`.
 
 Every `pom.xml` under `path`, the parent poms above it, `.mvn/**` in `path` and each folder above it, a settings file
 `.mvn/maven.config` names, `mvnw`, `mvnw.cmd` and the version files are inputs, so a changed pom reruns the job. Its

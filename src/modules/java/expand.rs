@@ -24,6 +24,7 @@ use crate::modules::in_path;
 use crate::modules::steps::{
     CACHE_RESTORE, CACHE_SAVE, cache_with, run, step_id, uses, with_condition, with_id,
 };
+use crate::schema::Step;
 use serde_yaml::Value;
 use std::collections::BTreeMap;
 
@@ -32,6 +33,18 @@ pub const SETUP_JAVA: &str = crate::actions::SETUP_JAVA;
 
 pub(super) const REPOSITORY: &str = "~/.m2/repository";
 pub(super) const DISTS: &str = "~/.m2/wrapper/dists";
+
+/// `step`, a clean-up whose list grows with the project's poms, marked for the GitHub provider
+/// to run from one shared script (`cigen::generated::SHARED_STEP_KEY`) where the job can.
+fn shared(mut step: Step) -> Step {
+    if let Step::Run(run) = &mut step {
+        run.extra.insert(
+            crate::generated::SHARED_STEP_KEY.to_string(),
+            Value::from("java-clean"),
+        );
+    }
+    step
+}
 
 impl Java {
     pub(super) fn github(&self) -> Expansion {
@@ -54,19 +67,19 @@ impl Java {
             ),
             &restore,
         ));
-        before.push(run(
+        before.push(shared(run(
             "Remove the project's artifacts and SNAPSHOTs from Maven's repository",
             self.clean(),
-        ));
+        )));
         let save = format!(
             "{} && steps.{restore}.outputs.cache-hit != 'true'",
             self.save_branch.github_condition()
         );
         after.push(with_condition(
-            run(
+            shared(run(
                 "Remove the project's artifacts and SNAPSHOTs before saving",
                 self.clean(),
-            ),
+            )),
             &save,
         ));
         after.push(with_condition(

@@ -49,6 +49,30 @@ pub(crate) fn shared_command(path: &str, args: &str) -> String {
     format!("sh \"$GITHUB_WORKSPACE/{path}\"{args}\n")
 }
 
+/// A step's command that runs the shared script at `path` with `interpreter` (`sh` or `bash`)
+/// and `args`, after checking that the file's SHA-256 is `content`'s, the text this generation
+/// wrote. A hand edit, or a file from another `cigen generate`, fails the step: the job's hash
+/// covers the step, not the file it runs, so an edited script would otherwise run unchecked.
+/// `sha256sum` on Linux, `shasum -a 256` on macOS, each reading stdin.
+pub(crate) fn checked_command(interpreter: &str, path: &str, content: &str, args: &str) -> String {
+    let digest = cigen::generated::sha256_hex(content);
+    let args = if args.is_empty() {
+        String::new()
+    } else {
+        format!(" {args}")
+    };
+    format!(
+        "f=\"$GITHUB_WORKSPACE/{path}\"
+s=$(sha256sum < \"$f\" 2>/dev/null || shasum -a 256 < \"$f\" 2>/dev/null || :)
+if [ \"${{s%% *}}\" != {digest} ]; then
+  echo '::error title=cigen::{path} is missing or differs from the script this workflow was generated with (it was edited by hand, or comes from another cigen generate). Run cigen generate and commit .github/.'
+  exit 1
+fi
+{interpreter} \"$f\"{args}
+"
+    )
+}
+
 /// The header of every shared file.
 pub(crate) fn header(what: &str) -> String {
     format!("{}# {what}\n", cigen::generated::SCRIPT_MARKER)
@@ -82,12 +106,14 @@ pub(crate) const ACT_NODE_SCRIPT: &str = ".github/cigen/act-node.sh";
 pub(crate) const ACT_NODE: &str = "set -e\nif ! command -v node >/dev/null 2>&1; then\n  apt-get update\n  apt-get install -y nodejs\nfi\n";
 
 /// The shared files a set of workflows runs, by path, with their contents: each only when a
-/// step runs it. `install` is the install script's file, when jobs install a release.
+/// step runs it. `install` is the install script's file, when jobs install a release; `steps`
+/// are the module steps' scripts (`crate::step_scripts`).
 pub(crate) fn shared_files<'a>(
     workflows: impl Iterator<Item = &'a str> + Clone,
     install: Option<String>,
-) -> Vec<(&'static str, String)> {
-    let mut files = Vec::new();
+    steps: Vec<(String, String)>,
+) -> Vec<(String, String)> {
+    let mut files: Vec<(String, String)> = Vec::new();
     // cigen's skip actions, when a job uses them: they run the install script themselves.
     let uses = |dir: &str| {
         let needle = format!("uses: ./{dir}\n");
@@ -104,23 +130,23 @@ pub(crate) fn shared_files<'a>(
             || actions.iter().any(|content| content.contains(&needle))
     };
     if let [start, end] = actions.as_slice() {
-        files.push((START_FILE, start.clone()));
-        files.push((END_FILE, end.clone()));
+        files.push((START_FILE.to_string(), start.clone()));
+        files.push((END_FILE.to_string(), end.clone()));
     }
     if let Some(install) = install
         && runs(crate::install::INSTALL_SCRIPT)
     {
-        files.push((crate::install::INSTALL_SCRIPT, install));
+        files.push((crate::install::INSTALL_SCRIPT.to_string(), install));
     }
     if runs(crate::install::PREPARE_SCRIPT) {
         files.push((
-            crate::install::PREPARE_SCRIPT,
+            crate::install::PREPARE_SCRIPT.to_string(),
             crate::install::prepare_script_file(),
         ));
     }
     if runs(RECORD_SCRIPT) {
         files.push((
-            RECORD_SCRIPT,
+            RECORD_SCRIPT.to_string(),
             format!(
                 "{}{}",
                 script_header(
@@ -132,18 +158,28 @@ pub(crate) fn shared_files<'a>(
     }
     if runs(ACT_NODE_SCRIPT) {
         files.push((
-            ACT_NODE_SCRIPT,
+            ACT_NODE_SCRIPT.to_string(),
             format!(
                 "{}{ACT_NODE}",
                 script_header("Installs Node under act, for JavaScript actions.")
             ),
         ));
     }
+    for (path, content) in crate::planner::restore_scripts::files() {
+        if runs(path) {
+            files.push((path.to_string(), content));
+        }
+    }
+    for (path, content) in steps {
+        if runs(&path) {
+            files.push((path, content));
+        }
+    }
     if !files.is_empty() {
         // A Windows runner's checkout gives text files CRLF line endings by default, which `sh`
         // refuses: these keep LF everywhere.
         files.push((
-            GITATTRIBUTES,
+            GITATTRIBUTES.to_string(),
             format!(
                 "{}* text eol=lf\n",
                 header("Keeps these scripts' line endings LF in every checkout.")
