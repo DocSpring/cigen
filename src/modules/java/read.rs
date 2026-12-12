@@ -30,8 +30,21 @@ const MODULES: &[&str] = &[
     "project/profiles/profile/subprojects/subproject",
 ];
 
+#[cfg(test)]
+thread_local! {
+    static PARSES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// How many poms this thread has parsed, for tests.
+#[cfg(test)]
+pub(super) fn parses() -> usize {
+    PARSES.with(std::cell::Cell::get)
+}
+
 /// Reads what [`Pom`] holds from a pom's text.
 pub(super) fn parse(text: &str) -> Result<Pom> {
+    #[cfg(test)]
+    PARSES.with(|parses| parses.set(parses.get() + 1));
     let mut pom = Pom::default();
     let mut stack: Vec<String> = Vec::new();
     let mut texts: Vec<String> = Vec::new();

@@ -355,7 +355,10 @@ What the code does today, checked against the code in December 2026. Where cigen
   planner's `--github-hashes` each hold one too, from before the config loads until the hashes are done, so the config
   check, the modules and every job share one listing per repository (and its top level) rather than asking git again
   per path: a second job reading the same files starts no more git, and the planner's hash step on cigen's own repo, in
-  a sparse checkout, went from 476 git processes to about 125 (`tests/hash_git_processes.rs`). Each
+  a sparse checkout, went from 476 git processes to about 125 (`tests/hash_git_processes.rs`). The local `cigen plan`
+  (`commands::plan_local`) holds one for its whole run too: without it, loading the config and expanding each job's
+  modules asked git about every pom of a Maven project once per job, 10,805 git runs for 6 jobs and 41 poms, and more
+  than 15 minutes on Keycloak (`tests/maven_project_scaling.rs`). Each
   commit's JSON lists the hash of every run it hashed (`hashes`), and `tests/replay_snapshot.rs` checks each against a
   fresh `cigen hash` at that commit, through files added, renamed, removed and changed in case. A run with an image by
   tag, an action by tag or branch, or a floating toolchain hashes those as replay models them, so its hash differs from
@@ -1256,7 +1259,9 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
     so a cached artifact is served only by the repository it came from. A
     groupId or artifactId from a property the pom or a parent pom in the project (by `<relativePath>`) defines
     literally is read in (`properties.rs`); one defined nowhere in the project, a module path from a property, a
-    missing module pom, or XML the small reader (`read.rs`) can't follow is an error, never a guess. Keycloak (185
+    missing module pom, or XML the small reader (`read.rs`) can't follow is an error, never a guess. One read of the
+    project parses each pom once, parents included (`poms.rs`), and inside a snapshot the project is read once for
+    every job that lists the module (`src/modules/java/tests/scaling.rs` counts the parses). Keycloak (185
     poms, 183 in its module tree) reads cleanly and removes 183 artifact folders: its `${ee.maven.groupId}` entries are
     dependencies, which never count. The saves are `after` steps (Maven downloads during the job's steps) under
     `save_branch`'s condition when the restore missed. CircleCI: the image provides the JDK, and the version is still
