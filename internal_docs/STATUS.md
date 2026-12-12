@@ -2325,7 +2325,14 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
    of a checklist whose every file is under `$RUNNER_TEMP` or `/tmp` (`proven::checklist`,
    `Parser::piped_checklist`; the check reads those files, so one in the project would go unhashed),
    `command -v`/`-V` (read as `type`), and `$RUNNER_TEMP` at the start of a glob-free argument to a literal
-   project script (`known_place`, left out of the built-path, directory-option and unseen-value checks).
+   project script (`known_place`, left out of the built-path, directory-option and unseen-value checks). A reader
+   (`proven::READERS`: `cat`, `grep`, `head`, `tail`, `wc`) may take such a path too, when the step itself emptied and
+   wrote that file earlier from what isn't a download (`strict/logs.rs`, `Parser::logs`: a `>`, `&>` or `>|`
+   redirection, `Redirect::truncates`, or a `tee` without `-a`), and a `tee` may write one (`proven::temporary_path`). The write must always run
+   (`Parser::conditional`, raised by `Parser::maybe` after `&&` or `||`, in a `case`, a `while` or `until` loop, a
+   function's body and a `for` loop over anything but literal words, and any `if` frame); a background command blocks
+   every log until the step ends (`readable_logs`). A download, or a function's output, feeds every later command of its
+   pipeline, and one inside a group or a function's body feeds the pipeline around it (`Parser::pipe_feeds`). A write there still leaves only readers and commands that run nothing after it.
    `docker run -v "$PWD/…"` stays refused: the container may run project scripts. It refuses a
    carriage return, whitespace other than spaces, tabs and newlines and `$[` before it reads anything (`strict/lex.rs`),
    any here-doc (`strict/lex/redirect.rs`: where its body ends is something bash and a reader can disagree on),
@@ -2335,8 +2342,8 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
    template or glob other than the workspace root, or a `$` or backtick in quoted text another program may expand, such
    as `bash -c 'sh $0' x`, anywhere but an assignment, an output target or the arguments of a command that runs nothing:
    `echo`, `printf`, `test`, `[`, `[[`, `true`, `false`, `:`, `exit`, `return`, `set`, `rm`, `mkdir`, `touch`,
-   `basename`, `dirname`, `tee` (not its target, but for `"$GITHUB_STEP_SUMMARY"`, `"$GITHUB_OUTPUT"` and
-   `"$GITHUB_STATE"`), `cd`, `pushd` and `popd`, and, quoted and only as the value of a named harmless option, on an
+   `basename`, `dirname`, `sleep`, `tee` (not its target, but for `"$GITHUB_STEP_SUMMARY"`, `"$GITHUB_OUTPUT"`,
+   `"$GITHUB_STATE"` and a literal path under `$RUNNER_TEMP`), `cd`, `pushd` and `popd`, and, quoted and only as the value of a named harmless option, on an
    allow-list of programs whose arguments never name a script, `strict/programs.rs`: `cargo` `build`, `test`, `check`,
    `clippy`, `fmt` and `doc` (`--target`, `--features`, `-p`, `-j` and the like), `go test` and `go build` (`-run`,
    `-tags`, `-o` and the like, with one dash or two), `curl -H` and `-o`, and `docker login -u` with `--password-stdin`,
@@ -2354,7 +2361,9 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
    carry a script's name or text (`echo $S | xargs sh`, so `curl … | sh` always runs: a remote script is an input cigen
    can't hash), an expression or template in single quotes (GitHub and CircleCI put its value in before the shell runs),
    a `~` other than `~/` (`~+`, `~-`, `~name`), a here-string, arithmetic but a number (`strict/lex/number.rs`:
-   arithmetic on literal numbers and `$(nproc)`, read as `${#}` and accepted only as the value of an option that takes a
+   arithmetic on literal numbers and `$(nproc)`, and on the counter of a `for` over literal numbers inside its body
+   when nothing there sets it again, calls a step function or the step declares a nameref (`strict/counters.rs`,
+   `lex::tokens_counting`), read as `${#}` and accepted only as the value of an option that takes a
    count, `-jN` or `--jobs` and the like for any program, `-n` and `-P` only for `xargs`, `pytest` and the
    `parallel_tests` commands (`PROGRAM_COUNTS`), never after a shell or interpreter, a versioned name included
    (`python3.12`), `expansions::number_value`, or in a `$GITHUB_ENV` line; a typed `$?` or `$#` isn't one; `guard` reads
@@ -2445,7 +2454,9 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
    `strict/wrapped/managers.rs`, which also refuses `cmake -E` but for commands that run nothing, go's `-exec`,
    `-toolexec` and `-vettool`, cargo's `--config`, a gh shell alias (`--shell`, an expansion starting `!`,
    `gh alias import`), maven's `exec:` goals, apt's `-c` and an `-o` outside a short list in any case (`--Option`),
-   npm's `--script-shell`, `--node-options`, `--userconfig` and `--globalconfig`, abbreviated too (`--node-opt=`), and
+   npm's `--script-shell`, `--node-options`, `--userconfig` and `--globalconfig`, abbreviated too (`--node-opt=`), only
+   up to the program of `pnpm exec` or `pnpm dlx` right after the command (`managers/pnpm.rs`); each later word a wrapper
+   runs, its `@version` dropped, gets the same checks as a program of its own (`Parser::record_wrapped`), and
    `npm config set` of a key outside a short list (the command read as npm reads it: `c`, or a prefix such as `conf`,
    after any option's value), helm's `--post-renderer` and pacman's `--hookdir`, while `bun exec` is read as a shell's
    text; a function named like a writer is checked as the writer too, and functions defined in nested text stay there),

@@ -199,6 +199,7 @@ impl Parser<'_> {
         } else {
             super::system::printed(program, given)
         };
+        self.note_logs(program, given, redirects);
         self.record_written(Some(program), given, redirects, printed.as_deref(), at)?;
         // What it prints goes down a pipe unless a redirection takes it (`2>/dev/null` doesn't).
         let piped = !redirects.iter().any(|r| r.stdout);
@@ -209,7 +210,17 @@ impl Parser<'_> {
         self.seen_output = seen.filter(|_| piped).map(|files| (self.index, files));
         self.note_modelled(program, wrote);
         self.checklist = (piped && super::proven::checklist(program, given)).then_some(self.index);
-        self.downloaded = (piped && fetches::prints_download(program, given)).then_some(self.index);
+        // Every command after a download in a pipeline hands it on (`curl … | sed … | tee log`).
+        let download = fetches::prints_download(program, given);
+        self.downloaded = (piped && (self.piped_download || download)).then_some(self.index);
+        if download
+            || self
+                .functions
+                .iter()
+                .any(|(function, ..)| function == program)
+        {
+            self.pipe_feeds = true;
+        }
         self.printed = printed.filter(|_| piped).map(|text| (self.index, text));
         self.record_shell_text(name, rest, at)
     }

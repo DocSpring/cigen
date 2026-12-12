@@ -13,7 +13,7 @@ pub(super) fn read(
     rules: &Rules,
     outside: &mut Carried,
 ) -> Result<Vec<Move>, Refusal> {
-    let (tokens, single) = read_on::tokens(text, windows, rules, outside)?;
+    let (tokens, single, counted) = read_on::tokens(text, windows, rules, outside)?;
     let values = values::leading(&tokens, rules);
     let mut parser = Parser {
         tokens,
@@ -52,10 +52,15 @@ pub(super) fn read(
         piped_checklist: false,
         downloaded: None,
         piped_download: false,
+        counters: Vec::new(),
+        logs: Vec::new(),
+        conditional: 0,
+        pipe_feeds: false,
     };
     let mut refusal = single
         .or_else(|| parser.list().err())
-        .or_else(|| (parser.index < parser.tokens.len()).then(|| (Why::OutOfPlace, parser.at())));
+        .or_else(|| (parser.index < parser.tokens.len()).then(|| (Why::OutOfPlace, parser.at())))
+        .or_else(|| parser.uncounted(&counted));
     if refusal.is_some() {
         // A later run of what cigen never saw is the reason given (#626).
         refusal = parser.read_on(single.is_none()).or(refusal);
