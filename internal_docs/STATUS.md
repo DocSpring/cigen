@@ -934,7 +934,13 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
   `explain` labels `submodule pin`, as it does a submodule a step names, and `.gitmodules` (`submodule settings`): a new
   `url` or `update = none` changes what the checkout fetches at the same pins. A pin fixes the submodule's own
   submodules too, so `recursive` needs nothing more. A local composite action that checks out submodules or runs
-  `git submodule` isn't seen (#721).
+  `git submodule` isn't seen (#721). `git submodule` counts after git's global options and their values
+  (`checkout_options::git_submodule`). `git submodule update --remote` may move a submodule past its pin, and so may a
+  `foreach` command that can move `HEAD` (`strict/git/foreach.rs`: `pull`, `merge`, `rebase`, `switch`, a `checkout`
+  or `reset` to a ref, `update --remote`, and anything it can't read). The strict reader refuses those as
+  `SubmoduleRemote`, before git's other options, and `strict_inputs: false` doesn't set that aside (`strict/git.rs`
+  `refuse_submodule_moves`). Other `foreach` commands (`git clean -ffdx`, `git lfs pull`) are refused as running a
+  command, which it does set aside.
 - **Symlinks** (`src/hashing/links.rs`): a tracked symlink is a file of its own, as in git, and hashes by its text
   (`read_link`), where it resolves as a path in the repository, and what it resolves to: a file inside git digests as
   an input file does, by its blob ID, mode and the attributes that decide its checkout bytes (`files/objects.rs`,
@@ -3170,15 +3176,19 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
     runs unless its `uses:` step has `trust_inputs`. A literal file named through the action path counts only as the
     command itself with a `sh` or `bash` shebang or none, or after `sh`, `bash`, `source` or `.`
     (`src/inputs/named/action/position.rs`); only composite and Docker actions hash, and a Docker `entrypoint` only as
-    `sh` or `bash`. These routes are still known to false-skip: a run step's `shell:` other than bash or sh (`python`,
-    `python {0}`), which reads the step and the files it names as another language; a backslash-continued line, a
-    backtick, or a `(` or `{` inside a word before the action path, which hides what runs the file; a path to the
-    action's files relative to the workspace (`python3 .github/actions/x/main.sh`), a bare name under a
-    `working-directory:` into the action, or such references inside the action's shell files, none of which name the
-    action path; a runner called `sh` or `bash` that isn't the system's (the action's own `bin/sh`, a copied binary, a
-    `PATH=` before it), and aliases and functions named `sh`, `bash` or `source`. The shell can also find its own place
-    in ways a list of words can't fully cover, and a script that does so may false-skip. A path reached without naming
-    it (`eval "P=\$GITHUB_ACTION""_PATH"`, `env | grep`) isn't seen.
+    `sh` or `bash`. Each step of a local composite action is read as a step of the job
+    (`src/inputs/steps/action_steps.rs`, #722), so the strict reader sees its `run:` with its own `shell` and
+    `working-directory`, a nested local action is read in turn (once, if it uses itself), and a refusal names the
+    action's file and step. `${{ inputs.<name> }}` is the caller's literal `with:` value or the input's literal
+    `default`, else an expression cigen can't see. These routes are still known to false-skip: a run step's `shell:`
+    other than bash or sh (`python`, `python {0}`), which reads the step and the files it names as another language; a
+    backslash-continued line, a backtick, or a `(` or `{` inside a word before the action path, which hides what runs
+    the file; a path to the action's files relative to the workspace (`python3 .github/actions/x/main.sh`), a bare name
+    under a `working-directory:` into the action, or such references inside the action's shell files, none of which name
+    the action path; a runner called `sh` or `bash` that isn't the system's (the action's own `bin/sh`, a copied binary,
+    a `PATH=` before it), and aliases and functions named `sh`, `bash` or `source`. The shell can also find its own
+    place in ways a list of words can't fully cover, and a script that does so may false-skip. A path reached without
+    naming it (`eval "P=\$GITHUB_ACTION""_PATH"`, `env | grep`) isn't seen.
 42. Resolved (PR #179): a job whose `checkout:` set `ref` hashed the ref's files in its own skip flow (`skip: in_job`,
     or the planner's fallback), not the commit it ran for, so a commit that changed the job's steps or inputs could skip
     on the ref's old pass; `path`, `repository` and `github-server-url` (the hash read the workspace root, not the
@@ -3367,6 +3377,11 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
     overwrites the first's actions, and every skip job of the first config's workflows fails its digest check (it
     runs no steps and records no pass, so it never skips falsely) until that config is generated again with the same
     release. Generating every config with one cigen release avoids it (#628).
+69. **A remote composite action's steps aren't read.** A local composite action's `run:` steps go through the strict
+    reader like the job's own (#722), but an action from another repository is hashed by its commit alone. A step in
+    it that runs whatever a URL serves (`curl … | sh`), or fetches a package at the registry's newest version, can
+    change what the job runs while the hash stays the same. Until its steps are read too, give such an action's `uses:`
+    step a reason in `trust_inputs`, or vendor it as a local action.
 
 ## Next
 

@@ -70,7 +70,12 @@ impl Walk<'_> {
                     Some(Place::Unknown) => {
                         let shell = each[0].shell.unwrap_or(BASH_WITHOUT_ERREXIT);
                         let read = unquote(&own, shell.windows).unwrap_or(own.clone());
-                        self.unplaced.insert(quoted(&self.rules.rooted(&read)));
+                        // An empty one is named, never shown as nothing (#729's review).
+                        let shown = match read.trim() {
+                            "" => "working-directory: \"\"".to_string(),
+                            _ => self.rules.rooted(&read),
+                        };
+                        self.unplaced.insert(quoted(&shown));
                     }
                 }
             }
