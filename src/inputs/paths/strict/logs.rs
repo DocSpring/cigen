@@ -18,7 +18,7 @@ impl Parser<'_> {
         let tee = program == "tee";
         // A function's output is whatever its commands print, a download among them.
         let function = (self.functions.iter()).any(|(name, ..)| name == program);
-        let download = function || self.writes_download(Some(program), args);
+        let download = function || self.pipe_feeds || self.writes_download(Some(program), args);
         // A write that may not run leaves what was there before (`if …; then x > log; fi`).
         let always = self.conditional == 0
             && !(self.frames.iter()).any(|frame| matches!(frame, super::Frame::If(_)));

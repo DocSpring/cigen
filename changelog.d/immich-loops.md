@@ -5,4 +5,4 @@
   `pnpm exec playwright install chromium --only-shell` no longer reads as a pnpm option. A `tee` may write a file
   under `$RUNNER_TEMP` named literally, and `cat`, `grep`, `head`, `tail` and `wc` may read it back once the same step
   has written it in full, by a write that always runs, from its own commands' output. A file there from an earlier
-  step, an action or a download (through any filter) is still refused.
+  step, an action or a download (through any later command of its pipeline) is still refused.

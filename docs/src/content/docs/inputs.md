@@ -615,8 +615,8 @@ are covered by the job's inputs, or set `strict_inputs: false` to set it aside w
   `tee` without `-a` (`grep -q toomanyrequests "$RUNNER_TEMP/up.log"`) (unreleased, on main). The write must always
   run: one inside an `if`, a `case`, a `while` loop, a function, after `&&` or `||`, or in a `for` loop over anything
   but literal words may not happen, and a write in the background may not have finished. A file there that an earlier
-  step or an action left, one the step only appended to, and one written from a download (`curl`, through any filter
-  such as `cat`, or a function the step defined) may hold anything, so reading it is still refused. After such a
+  step or an action left, one the step only appended to, and one written from a download (`curl`, through any later
+  command of its pipeline, a group holding it, or a function the step defined) may hold anything, so reading it is still refused. After such a
   write, only readers and commands that run nothing (`echo`, `sleep`) may follow, since a variable the job sets may
   name the file for a program to read: write a log you read back into the project (`docker-compose-up.log`) to run
   other commands after it. `sha256sum -c` reads the files its checklist names, so a checklist from a
@@ -722,8 +722,9 @@ are covered by the job's inputs, or set `strict_inputs: false` to set it aside w
   (`--shell`, `!…`, `gh alias import`), maven's `exec:` goals, apt's `-c` and most `-o` settings in any case, npm's
   `--script-shell`, `--node-options` and `--userconfig`, abbreviated too (in `pnpm exec` and `pnpm dlx`, only before
   the program they run: after it, pnpm hands every word to the program, so playwright's `--only-shell` in
-  `pnpm exec playwright install --only-shell` is read (unreleased, on main); a package manager it runs is checked
-  the same way, `pnpm exec npm --userconfig .npmrc.ci` too), an `npm_config_*` variable or `npm config set`
+  `pnpm exec playwright install --only-shell` is read (unreleased, on main); the program's own words are checked
+  as a command of their own, so `pnpm dlx npm@10 --userconfig .npmrc.ci` and `pnpm exec env npm --userconfig x` are
+  refused), an `npm_config_*` variable or `npm config set`
   key outside a short list (`registry`, an auth token; `npm conf set` too, since npm takes a unique prefix of a
   command's name), helm's `--post-renderer`, and git's `ext::` URLs and `GIT_ALLOW_PROTOCOL`. rsync's `-e` holding a
   quote or backslash is refused, since rsync splits it as a shell would. A function named like a

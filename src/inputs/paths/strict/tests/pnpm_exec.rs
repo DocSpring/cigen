@@ -28,6 +28,13 @@ fn pnpm_still_reads_its_own_options() {
         "pnpm exec npm config set node-options x",
         "pnpm exec yarn --shell-emulator",
         "pnpm dlx ./node_modules/.bin/npm --node-options x",
+        // At a version, or through another wrapper (#714 review, round 2).
+        "pnpm dlx npm@latest --userconfig .npmrc.ci run test",
+        "pnpm dlx npm@10 config set node-options x",
+        "pnpm dlx yarn@1 --shell-emulator",
+        "pnpm exec env npm --userconfig .npmrc.ci run test",
+        "pnpm exec env FOO=1 npm --userconfig .npmrc.ci run test",
+        "pnpm exec corepack npm --userconfig .npmrc.ci run test",
         // Other commands and other managers read every word.
         "pnpm run build --shell-emulator",
         "npm exec playwright install --node-options x",

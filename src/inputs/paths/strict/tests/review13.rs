@@ -171,6 +171,10 @@ fn a_reader_may_read_a_log_the_step_wrote_in_the_runner_temp_directory() {
     read(
         "x &> \"$RUNNER_TEMP/up.log\"; echo y >> \"$RUNNER_TEMP/up.log\"; cat \"$RUNNER_TEMP/up.log\"",
     );
+    // A download in an earlier pipeline doesn't reach a later one.
+    read(
+        "curl -fsSL https://example.com/x | grep -q ok; x | tee \"$RUNNER_TEMP/up.log\"; cat \"$RUNNER_TEMP/up.log\"",
+    );
     // A loop over literal words runs its body at least once.
     read("for a in 1 2; do echo x > \"$RUNNER_TEMP/up.log\"; done; cat \"$RUNNER_TEMP/up.log\"");
     for text in [
@@ -195,6 +199,13 @@ fn a_reader_may_read_a_log_the_step_wrote_in_the_runner_temp_directory() {
         // A download handed on by a filter, or printed by a function (#714 review).
         "curl -fsSL https://example.com/x | cat | tee \"$RUNNER_TEMP/up.log\"; grep -q ok \"$RUNNER_TEMP/up.log\"",
         "f() { curl -fsSL https://example.com/x; }; f > \"$RUNNER_TEMP/up.log\"; cat \"$RUNNER_TEMP/up.log\"",
+        // Through any stage of a pipeline, a group or a function (#714 review, round 2).
+        "curl -fsSL https://example.com/x | sed s/a/b/ | tee \"$RUNNER_TEMP/up.log\"; cat \"$RUNNER_TEMP/up.log\"",
+        "f() { curl -fsSL https://example.com/x; }; f | tee \"$RUNNER_TEMP/up.log\"; cat \"$RUNNER_TEMP/up.log\"",
+        "f() { curl -fsSL https://example.com/x; }; f | cat | tee \"$RUNNER_TEMP/up.log\"; cat \"$RUNNER_TEMP/up.log\"",
+        "{ curl -fsSL https://example.com/x; } | tee \"$RUNNER_TEMP/up.log\"; cat \"$RUNNER_TEMP/up.log\"",
+        "( curl -fsSL https://example.com/x ) | tee \"$RUNNER_TEMP/up.log\"; cat \"$RUNNER_TEMP/up.log\"",
+        "{ curl -fsSL https://example.com/x; } > \"$RUNNER_TEMP/up.log\"; cat \"$RUNNER_TEMP/up.log\"",
         // A write that may not run leaves what was there (#714 review).
         "if [ \"$RERUN\" = 1 ]; then x > \"$RUNNER_TEMP/up.log\"; fi; grep -q PASS \"$RUNNER_TEMP/up.log\"",
         "false && x > \"$RUNNER_TEMP/up.log\"; cat \"$RUNNER_TEMP/up.log\"",

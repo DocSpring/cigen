@@ -55,6 +55,7 @@ pub(super) fn read(
         counters: Vec::new(),
         logs: Vec::new(),
         conditional: 0,
+        pipe_feeds: false,
     };
     let mut refusal = single
         .or_else(|| parser.list().err())

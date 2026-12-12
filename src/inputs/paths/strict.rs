@@ -184,6 +184,9 @@ struct Parser<'a> {
     /// How many constructs around the command being read may not run it (after `&&` or `||`, in
     /// a loop or `case`, a function's body): a write there may not happen (`logs`).
     conditional: usize,
+    /// Whether a download, or output cigen can't see (a function's), went into the pipeline
+    /// being read: a log written further down it isn't one (`note_logs`).
+    pipe_feeds: bool,
     /// Bodies of loops counting over literal numbers: the name, and from where to where
     /// arithmetic on it is a number (`counters`).
     counters: Vec<(String, usize, usize)>,

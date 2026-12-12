@@ -210,10 +210,17 @@ impl Parser<'_> {
         self.seen_output = seen.filter(|_| piped).map(|files| (self.index, files));
         self.note_modelled(program, wrote);
         self.checklist = (piped && super::proven::checklist(program, given)).then_some(self.index);
-        // A filter hands on the download a pipe gave it (`curl … | cat | tee log`).
-        let passes = self.piped_download && super::expansions::reads_without_running(program);
-        self.downloaded =
-            (piped && (passes || fetches::prints_download(program, given))).then_some(self.index);
+        // Every command after a download in a pipeline hands it on (`curl … | sed … | tee log`).
+        let download = fetches::prints_download(program, given);
+        self.downloaded = (piped && (self.piped_download || download)).then_some(self.index);
+        if download
+            || self
+                .functions
+                .iter()
+                .any(|(function, ..)| function == program)
+        {
+            self.pipe_feeds = true;
+        }
         self.printed = printed.filter(|_| piped).map(|text| (self.index, text));
         self.record_shell_text(name, rest, at)
     }
