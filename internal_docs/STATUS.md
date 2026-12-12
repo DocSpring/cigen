@@ -736,11 +736,16 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
 - **Local clone** (`local_clone:`, `src/schema/local_clone.rs`, `src/config/local_clone.rs`,
   `plugins/provider-github/src/job/local_clone.rs`): GitHub only. On a self-hosted Linux runner, "Prepare local clone"
   updates a bare mirror (`<path>/<owner>/<repository>.git`) under `flock -w`, each fetch under `timeout`, and links the
-  workspace's `.git` to its objects through `objects/info/alternates`; it skips fork pull requests and
-  `pull_request_target`, removes a workspace `.git` whose mirror is gone, and gives up (`continue-on-error`) on any
-  problem, leaving `actions/checkout` to fetch everything. "Verify checkout" fails the job unless `HEAD` is
+  workspace's `.git` to its objects through `objects/info/alternates`. It skips `pull_request_target` and every event
+  about a fork's pull request, runs git with no hooks or `fsmonitor`, rewrites the mirror's config under the lock,
+  removes a workspace `.git` whose mirror is gone and an index with skip-worktree or assume-unchanged entries, and
+  gives up (`continue-on-error`) on any problem, leaving `actions/checkout` to fetch everything. "Verify checkout" fails the job unless `HEAD` is
   `github.sha` with a clean tree, and, when the workspace borrows objects, re-hashes the commit and every file and
-  rebuilds the commit's tree (about 2 s for the Linux kernel on 16 cores). Both scripts are in the workflow's `env:`,
+  rebuilds the commit's tree (about 3 s for the Linux kernel on 12 cores). The files are hashed into copies of the
+  index's entries without their stat data, so line-ending conversion follows them (`text=auto` over committed CRLF
+  files) and every file is hashed; the tree is written from a new index, never one whose cache-tree came from the
+  checkout. Verify runs only on self-hosted Linux, and refuses skip-worktree (outside a sparse checkout) and
+  assume-unchanged entries. Both scripts are in the workflow's `env:`,
   never the checkout. Refused (`invalid_local_clone`) for `true`, a relative path, `timeout: 0`, a job whose checkout
   names a `ref` or `repository`, and a `pull_request_target` workflow; a `container:` job or a GitHub-hosted label is
   warned about (`local_clone_unused`). Not in any hash. macOS always skips (no `flock`). `tests/local_clone.rs` runs

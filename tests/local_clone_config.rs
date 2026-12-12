@@ -140,3 +140,39 @@ fn a_job_with_a_local_clone_still_skips_and_reruns_when_an_input_changes() {
     let third = sim.run(WORKFLOW, &push(&repo.commit("change"))).unwrap();
     assert!(tests_ran(&third), "{third}");
 }
+
+/// Prepare runs only for trusted code: never under `pull_request_target`, and never for any event
+/// about a fork's pull request (`pull_request`, `pull_request_review`, …). Verify runs on every
+/// self-hosted Linux run, since a workspace keeps its link to the mirror.
+#[test]
+fn prepare_is_held_to_trusted_runs_and_verify_to_linux() {
+    let repo = FixtureRepo::new();
+    repo.write(
+        ".cigen/config.yml",
+        &format!("provider: github\nlocal_clone: /srv/git\n{JOB}"),
+    )
+    .generate();
+    let text = std::fs::read_to_string(repo.path().join(".github/workflows/ci.yml")).unwrap();
+    let workflow: serde_yaml::Value = serde_yaml::from_str(&text).unwrap();
+    let steps = workflow["jobs"]["test"]["steps"].as_sequence().unwrap();
+    let condition = |name: &str| {
+        steps
+            .iter()
+            .find(|step| step["name"].as_str() == Some(name))
+            .and_then(|step| step["if"].as_str())
+            .unwrap_or_else(|| panic!("no {name} in {text}"))
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    assert_eq!(
+        condition("Prepare local clone"),
+        "runner.environment == 'self-hosted' && runner.os == 'Linux' && github.event_name != \
+         'pull_request_target' && (github.event.pull_request == null || \
+         github.event.pull_request.head.repo.full_name == github.repository)"
+    );
+    assert_eq!(
+        condition("Verify checkout"),
+        "runner.environment == 'self-hosted' && runner.os == 'Linux'"
+    );
+}

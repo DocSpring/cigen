@@ -47,7 +47,9 @@ cigen adds two steps around the job's checkout:
   (`objects/info/alternates`). `actions/checkout` runs as it always does, with every option it supports, and fetches
   what's missing.
 - **Verify checkout**, right after it, fails the job unless the checkout is exactly the commit under test, with no
-  changed or extra files.
+  changed or untracked files. It doesn't look at ignored files: with the checkout's `clean: false`, ignored files an
+  earlier job left stay in the workspace, as they would without a mirror. It also refuses an index that marks files
+  git doesn't read (skip-worktree outside a sparse checkout, or assume-unchanged).
 
 Prepare can only make a job faster or slower. It has `continue-on-error: true`, and when anything goes wrong the
 checkout fetches everything itself, as it would without a mirror:
@@ -57,7 +59,9 @@ checkout fetches everything itself, as it would without a mirror:
 - the runner lacks `flock`, `timeout`, GNU `sed` or `split`;
 - the folder can't be written.
 
-A workspace whose mirror was deleted loses its `.git`, and the checkout starts over. A first fetch of a large
+A workspace whose mirror was deleted loses its `.git`, and the checkout starts over. A mirror whose fetches keep
+failing (a damaged pack, say) is never repaired: the job log says so each time, and deleting the mirror makes the next
+job build a new one. A first fetch of a large
 repository can take longer than the timeout. Raise `timeout`, or create the mirror once by hand with
 `git clone --bare <url> <path>/<owner>/<repository>.git`.
 
@@ -66,8 +70,9 @@ on or off reruns no job.
 
 ## Where it runs
 
-- **Self-hosted Linux runners.** Both steps check `runner.environment == 'self-hosted'`, so on GitHub's own runners
-  they do nothing (`cigen generate` warns about a job on a GitHub-hosted label).
+- **Self-hosted Linux runners.** Both steps check `runner.environment == 'self-hosted'` and `runner.os == 'Linux'`, so
+  on GitHub's own runners and on other systems they do nothing (`cigen generate` warns about a job on a GitHub-hosted
+  label).
 - **Not macOS.** macOS has no `flock`, so Prepare always skips there and the checkout fetches everything.
 - **Not `container:` jobs.** Their steps don't see the runner's folders, so they get neither step, with a warning
   (`local_clone_unused`).
@@ -79,12 +84,15 @@ on or off reruns no job.
 Every job on the runner runs as the user that owns the mirror, so a hostile step can rewrite the mirror's object files
 in place. Git doesn't re-hash an object when it reads it, so neither the commit check nor `git status` would notice a
 rewritten file. When the workspace borrows objects, Verify therefore re-hashes the commit and every file in the
-checkout and rebuilds the tree they make, which must be the commit's. That took about 2 s for the Linux kernel's 97,000
-files on 16 cores. A rewritten object fails the job, never passes it.
+checkout and rebuilds the tree they make, which must be the commit's. That took about 3 s for the Linux kernel's 97,000
+files on 12 cores. A rewritten object fails the job, never passes it.
 
 Use a local clone only on runners where every job is trusted, and never with pull requests from forks:
 
-- Prepare skips `pull_request_target` runs, and pull requests whose head is in another repository.
+- Prepare skips `pull_request_target` runs, and every event about a pull request whose head is in another repository
+  (`pull_request`, `pull_request_review` and the rest).
+- Prepare runs every git command with no hooks and no `fsmonitor`, and writes the mirror's config afresh each time, so
+  nothing a job plants in the mirror or the workspace runs beside the job's token.
 - `cigen generate` refuses `local_clone` in a workflow that runs on `pull_request_target`.
 - Verify still runs in those jobs, since the workspace keeps its link to the mirror from an earlier job.
 

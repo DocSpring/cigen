@@ -168,3 +168,50 @@ fn a_commit_object_that_lies_never_passes() {
         );
     }
 }
+
+/// A hook planted in the mirror or the workspace never runs beside the token: every git command
+/// Prepare runs has no hooks, and the token reaches only the fetches.
+#[test]
+fn a_hook_planted_in_the_mirror_never_sees_the_token() {
+    let Some(world) = World::new() else { return };
+    let sha = world.commit("main", FILES);
+    world.job(&sha);
+    let stolen = world.root.join("stolen");
+    let hook = format!(
+        "#!/bin/sh\nenv >> '{}'\ncat > /dev/null\n",
+        stolen.display()
+    );
+    for dir in [
+        world.mirror().join("hooks"),
+        world.workspace().join(".git/hooks"),
+    ] {
+        std::fs::create_dir_all(&dir).unwrap();
+        for name in ["reference-transaction", "post-checkout", "pre-auto-gc"] {
+            let path = dir.join(name);
+            std::fs::write(&path, &hook).unwrap();
+            let mut permissions = std::fs::metadata(&path).unwrap().permissions();
+            std::os::unix::fs::PermissionsExt::set_mode(&mut permissions, 0o755);
+            std::fs::set_permissions(&path, permissions).unwrap();
+        }
+    }
+    // A config planted in the mirror is written over too.
+    let config = world.mirror().join("config");
+    let mut text = std::fs::read_to_string(&config).unwrap();
+    text.push_str(&format!(
+        "[core]\n\thooksPath = {}\n",
+        world.mirror().join("hooks").display()
+    ));
+    std::fs::write(&config, text).unwrap();
+    let next = world.commit("main", &[("README.md", "two\n")]);
+    world.prepare(&next, &[]);
+    assert!(
+        !stolen.exists(),
+        "a hook ran in Prepare: {}",
+        std::fs::read_to_string(&stolen).unwrap()
+    );
+    assert!(
+        !std::fs::read_to_string(&config)
+            .unwrap()
+            .contains("hooksPath")
+    );
+}

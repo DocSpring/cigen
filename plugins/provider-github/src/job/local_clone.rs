@@ -7,7 +7,7 @@
 //! `flock`, a lock held past the timeout, a failed fetch) leaves the checkout to fetch everything
 //! itself. A mirror that lies can't pass a job either: git trusts stored objects without
 //! re-hashing them, so when the workspace borrows objects, Verify re-hashes the commit and every
-//! file and rebuilds the tree they make (about 2 s for the Linux kernel's 97,000 files on 16
+//! file and rebuilds the tree they make (about 3 s for the Linux kernel's 97,000 files on 12
 //! cores). The scripts are written once, in the workflow's `env:`, never from the checkout,
 //! which is what Verify checks. The setting isn't in any hash: the commit checked out is the same.
 
@@ -21,68 +21,83 @@ pub(crate) const VERIFY_VARIABLE: &str = "CIGEN_LOCAL_CLONE_VERIFY";
 const PREPARE_RUN: &str = "eval \"$CIGEN_LOCAL_CLONE_PREPARE\"";
 const VERIFY_RUN: &str = "eval \"$CIGEN_LOCAL_CLONE_VERIFY\"";
 
-/// Where Prepare runs: a self-hosted runner, for a run whose code is trusted. A fork's pull
-/// request and `pull_request_target` run code as the user that owns the mirror.
-const PREPARE_CONDITION: &str = "runner.environment == 'self-hosted' && \
-     github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || \
+/// Where Prepare runs: a self-hosted Linux runner, for a run whose code is trusted.
+/// `pull_request_target`, and any event about a pull request from a fork (`pull_request`,
+/// `pull_request_review`, …), run code as the user that owns the mirror.
+const PREPARE_CONDITION: &str = "runner.environment == 'self-hosted' && runner.os == 'Linux' && \
+     github.event_name != 'pull_request_target' && (github.event.pull_request == null || \
      github.event.pull_request.head.repo.full_name == github.repository)";
 
-/// Where Verify runs: every self-hosted run, since a workspace keeps the link to the mirror
-/// from an earlier job whatever this run's event.
-const VERIFY_CONDITION: &str = "runner.environment == 'self-hosted'";
+/// Where Verify runs: every self-hosted Linux run, since a workspace keeps the link to the mirror
+/// from an earlier job whatever this run's event. Prepare links a workspace only on Linux.
+const VERIFY_CONDITION: &str = "runner.environment == 'self-hosted' && runner.os == 'Linux'";
 
 /// Prepare, on one line. `s` gives up, leaving the checkout to fetch everything: Linux only
-/// (macOS has no `flock`), and only where Verify's tools work. A link to a mirror that's gone
-/// takes the workspace's `.git` with it. The fetches run under the lock, each under `timeout`;
-/// a `.lock` file inside the mirror is then a stopped fetch's. The token goes to git through
-/// the environment, never its arguments or config. A new workspace gets a `.git` whose `HEAD`
-/// is a commit from the mirror, since `actions/checkout` wipes one it can't `reset --hard`.
+/// (macOS has no `flock`), and only where Verify's tools work. Every git command runs with no
+/// hooks and no fsmonitor (`G`), so nothing planted in the mirror or the workspace runs beside the
+/// token, which goes only to the fetches, through the environment. A link to a mirror that's gone
+/// takes the workspace's `.git` with it, and an index that marks files git doesn't read
+/// (skip-worktree outside a sparse checkout, assume-unchanged) is removed. Under the lock the
+/// mirror's config is written afresh, a `.lock` file inside it is a stopped fetch's, and each
+/// fetch runs under `timeout`. A new workspace gets a `.git` whose `HEAD` is a commit from the
+/// mirror, since `actions/checkout` wipes one it can't `reset --hard`.
 pub(crate) const PREPARE: &str = concat!(
     r#"set +e +o pipefail; s() { echo "cigen local clone: $1, so the checkout fetches everything itself"; exit 0; }; "#,
+    r#"G() { git -c core.hooksPath=/dev/null -c core.fsmonitor=false "$@"; }; "#,
+    r#"k="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$CIGEN_LOCAL_CLONE_TOKEN" | base64 | tr -d '\n')"; unset CIGEN_LOCAL_CLONE_TOKEN; "#,
     r#"[ "$RUNNER_OS" = Linux ] || s "it runs on Linux only"; "#,
-    r#"for c in flock timeout split nproc; do command -v "$c" >/dev/null || s "this runner has no $c"; done; "#,
-    r#"[ "$(printf 'a\0' | sed -z 's/a/b/' 2>/dev/null | tr -d '\0')" = b ] || s "this runner's sed has no -z"; "#,
+    r#"for c in flock timeout split nproc sort comm; do command -v "$c" >/dev/null || s "this runner has no $c"; done; "#,
+    r#"{ [ "$(printf 'a\0' | sed -z 's/a/b/' 2>/dev/null | tr -d '\0')" = b ] && printf 'a\0' | sort -z >/dev/null 2>&1 && comm -z /dev/null /dev/null >/dev/null 2>&1; } || s "this runner's sed, sort or comm has no -z"; "#,
     r#"r="$GITHUB_WORKSPACE${CIGEN_LOCAL_CLONE_PATH:+/$CIGEN_LOCAL_CLONE_PATH}"; g="$r/.git"; a="$g/objects/info/alternates"; "#,
     r#"if [ -f "$a" ]; then while IFS= read -r o; do [ -d "$o" ] || { echo "cigen local clone: $o is gone, so $g is removed"; rm -rf "$g"; break; }; done < "$a"; fi; "#,
+    r#"if [ -f "$g/index" ]; then x='^[a-zS] '; [ "$(G -C "$r" config --bool core.sparseCheckout)" = true ] && x='^[a-z] '; "#,
+    r#"G -C "$r" ls-files -v 2>/dev/null | grep -q "$x" && { echo "cigen local clone: $g/index marks files git doesn't read, so it's removed"; rm -f "$g/index"; }; fi; "#,
     r#"m="$CIGEN_LOCAL_CLONE/$GITHUB_REPOSITORY.git"; t="${CIGEN_LOCAL_CLONE_TIMEOUT:-300}"; u="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"; "#,
     r#"mkdir -p "${m%/*}" || s "it can't create ${m%/*}"; exec 9>"$m.lock" || s "it can't open $m.lock"; "#,
     r#"flock -w "$t" 9 || s "another job held the mirror for ${t}s"; "#,
-    r#"if [ ! -d "$m/objects" ]; then rm -rf "$m"; { git init -q --bare "$m" && git -C "$m" config gc.auto 0; } || s "it can't create $m"; fi; "#,
+    r#"if [ ! -d "$m/objects" ]; then rm -rf "$m"; G init -q --bare "$m" || s "it can't create $m"; fi; "#,
+    r#"printf '[core]\n\trepositoryformatversion = 0\n\tbare = true\n[gc]\n\tauto = 0\n' > "$m/config" || s "it can't write $m/config"; "#,
     r#"find "$m" -name '*.lock' -type f -delete; "#,
-    r#"f() { GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="http.$u.extraheader" "#,
-    r#"GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$CIGEN_LOCAL_CLONE_TOKEN" | base64 | tr -d '\n')" "#,
-    r#"timeout "$t" git -C "$m" -c protocol.version=2 fetch --quiet --no-tags "$@"; }; "#,
-    r#"f --prune "$u" '+refs/heads/*:refs/heads/*' || echo "cigen local clone: the mirror's branches weren't updated"; "#,
+    r#"f() { GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="http.$u.extraheader" GIT_CONFIG_VALUE_0="$k" "#,
+    r#"timeout "$t" git -c core.hooksPath=/dev/null -c core.fsmonitor=false -C "$m" -c protocol.version=2 fetch --quiet --no-tags "$@"; }; "#,
+    r#"f --prune "$u" '+refs/heads/*:refs/heads/*' || echo "cigen local clone: the mirror's branches weren't updated (if this repeats, delete $m)"; "#,
     r#"f "$u" "+$CIGEN_LOCAL_CLONE_SHA:refs/cigen/last" || echo "cigen local clone: the mirror didn't get $CIGEN_LOCAL_CLONE_SHA"; "#,
     r#"exec 9>&-; o="$m/objects"; "#,
     r#"if [ -d "$g" ]; then { mkdir -p "${a%/*}" && { grep -qxF "$o" "$a" 2>/dev/null || echo "$o" >> "$a"; }; } || s "it can't write $a"; "#,
-    r#"else h=$(git -C "$m" rev-parse -q --verify 'refs/cigen/last^{commit}' || git -C "$m" for-each-ref --count=1 --format='%(objectname)' refs/heads); "#,
+    r#"else h=$(G -C "$m" rev-parse -q --verify 'refs/cigen/last^{commit}' || G -C "$m" for-each-ref --count=1 --format='%(objectname)' refs/heads); "#,
     r#"[ -n "$h" ] || s "the mirror is empty"; "#,
-    r#"{ mkdir -p "$r" && git init -q "$r" && echo "$o" > "$a" && git -C "$r" remote add origin "$u" && git -C "$r" update-ref --no-deref HEAD "$h"; } "#,
+    r#"{ mkdir -p "$r" && G init -q "$r" && echo "$o" > "$a" && G -C "$r" remote add origin "$u" && G -C "$r" update-ref --no-deref HEAD "$h"; } "#,
     r#"|| { rm -rf "$g"; s "it couldn't set up $g"; }; fi; "#,
     r#"echo "cigen local clone: $r borrows objects from $m""#,
 );
 
-/// Verify, on one line. The checkout must be the run's commit with nothing changed. When the
-/// workspace borrows objects, the commit is re-hashed, and every file and symlink is hashed
-/// fresh from the work tree into temporary indexes, in parallel; gitlinks and the entries a
-/// sparse checkout leaves out join from the index. The tree those make must be the commit's.
+/// Verify, on one line, with no hooks, fsmonitor or untracked cache. The checkout must be the
+/// run's commit with nothing changed, and the index may not mark files git doesn't read. When the
+/// workspace borrows objects, the commit is re-hashed, and every file and symlink is hashed fresh
+/// from the work tree, in parallel, into indexes holding every entry of the checkout's (whose
+/// entries decide line-ending conversion as they did for the checkout) without its stat data, so
+/// git hashes each file rather than trusting its stat. A new index takes every entry, then the
+/// changed ones over them, and the tree it writes must be the commit's. A copy of the checkout's index wouldn't do: its
+/// cache-tree holds each folder's tree as read, lie and all, and `write-tree` would reuse it.
 pub(crate) const VERIFY: &str = concat!(
-    r#"set -e; r="$GITHUB_WORKSPACE${CIGEN_LOCAL_CLONE_PATH:+/$CIGEN_LOCAL_CLONE_PATH}"; cd "$r"; "#,
-    r#"w=$CIGEN_LOCAL_CLONE_SHA; h=$(git rev-parse HEAD); "#,
+    r#"set -e; export LC_ALL=C; G() { git -c core.hooksPath=/dev/null -c core.fsmonitor=false -c core.untrackedCache=false "$@"; }; "#,
+    r#"r="$GITHUB_WORKSPACE${CIGEN_LOCAL_CLONE_PATH:+/$CIGEN_LOCAL_CLONE_PATH}"; cd "$r"; "#,
+    r#"w=$CIGEN_LOCAL_CLONE_SHA; h=$(G rev-parse HEAD); "#,
     r#"[ "$h" = "$w" ] || { echo "::error::local clone: the checkout is at $h, not $w"; exit 1; }; "#,
-    r#"[ -z "$(git status --porcelain --untracked-files=all)" ] || { echo "::error::local clone: the checkout has changes"; git status --short | head -20; exit 1; }; "#,
+    r#"[ -z "$(G status --porcelain --untracked-files=all)" ] || { echo "::error::local clone: the checkout has changes"; G status --short | head -20; exit 1; }; "#,
+    r#"x='^[a-zS] '; [ "$(G config --bool core.sparseCheckout || true)" = true ] && x='^[a-z] '; "#,
+    r#"[ -z "$(G ls-files -v | grep "$x" || true)" ] || { echo "::error::local clone: the index marks files git doesn't read (skip-worktree or assume-unchanged)"; exit 1; }; "#,
     r#"[ -s .git/objects/info/alternates ] || exit 0; "#,
-    r#"[ "$(git cat-file commit HEAD | git hash-object -t commit --stdin)" = "$w" ] || { echo "::error::local clone: commit $w's object doesn't hash to its name"; exit 1; }; "#,
-    r#"t=$(git cat-file commit HEAD | sed -n '1s/^tree //p'); d=$(mktemp -d "${RUNNER_TEMP:-/tmp}/cigen-verify.XXXXXX"); "#,
-    r#"git ls-files -s -t -z > "$d/all"; "#,
-    r#"sed -z -n 's/^H 1\(00644\|00755\|20000\) [0-9a-f]* 0\t//p' "$d/all" > "$d/paths"; "#,
-    r#"sed -z -n '/^H 1\(00644\|00755\|20000\) /d; s/^. //p' "$d/all" > "$d/kept"; "#,
+    r#"[ "$(G cat-file commit HEAD | G hash-object -t commit --stdin)" = "$w" ] || { echo "::error::local clone: commit $w's object doesn't hash to its name"; exit 1; }; "#,
+    r#"t=$(G cat-file commit HEAD | sed -n '1s/^tree //p'); d=$(mktemp -d "${RUNNER_TEMP:-/tmp}/cigen-verify.XXXXXX"); "#,
+    r#"G ls-files -s -z | sort -z > "$d/before"; "#,
+    r#"G ls-files -s -t -z | sed -z -n 's/^H 1\(00644\|00755\|20000\) [0-9a-f]* 0\t//p' > "$d/paths"; "#,
     r#"mkdir "$d/p"; split -n r/"$(nproc)" -t '\0' "$d/paths" "$d/p/"; "#,
-    r#"for p in "$d"/p/*; do [ -s "$p" ] && GIT_INDEX_FILE="$p.i" git update-index --add -z --stdin < "$p" & done; wait; "#,
-    r#"for p in "$d"/p/*; do case $p in *.i) ;; *) [ ! -s "$p" ] || [ -f "$p.i" ] || { echo "::error::local clone: the files couldn't be hashed"; exit 1; } ;; esac; done; "#,
-    r#"{ for p in "$d"/p/*.i; do [ ! -f "$p" ] || GIT_INDEX_FILE="$p" git ls-files -s -z; done; cat "$d/kept"; } | GIT_INDEX_FILE="$d/index" git update-index -z --index-info; "#,
-    r#"n=$(GIT_INDEX_FILE="$d/index" git write-tree); rm -rf "$d"; "#,
+    r#"for p in "$d"/p/*; do [ -s "$p" ] && { GIT_INDEX_FILE="$p.i" G update-index -z --index-info < "$d/before" && GIT_INDEX_FILE="$p.i" G update-index --add -z --stdin < "$p" && "#,
+    r#"GIT_INDEX_FILE="$p.i" G ls-files -s -z | sort -z | comm -z -13 "$d/before" - > "$p.c" && touch "$p.ok"; } & done; wait; "#,
+    r#"for p in "$d"/p/*; do case $p in *.i|*.ok|*.c) ;; *) [ ! -s "$p" ] || [ -f "$p.ok" ] || { echo "::error::local clone: the files couldn't be hashed"; exit 1; } ;; esac; done; "#,
+    r#"{ cat "$d/before"; for c in "$d"/p/*.c; do [ ! -f "$c" ] || cat "$c"; done; } | GIT_INDEX_FILE="$d/index" G update-index -z --index-info; "#,
+    r#"n=$(GIT_INDEX_FILE="$d/index" G write-tree); rm -rf "$d"; "#,
     r#"[ "$n" = "$t" ] || { echo "::error::local clone: the files checked out aren't commit $w's tree ($n, not $t)"; exit 1; }"#,
 );
 

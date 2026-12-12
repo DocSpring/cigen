@@ -109,3 +109,43 @@ fn a_mirror_that_was_deleted_or_is_locked_only_costs_time() {
     world.checkout(&second);
     assert!(world.verify(&second).status.success());
 }
+
+/// A repository whose CRLF files were committed before `* text=auto` (common in older ones): the
+/// honest checkout passes. Hashing into an empty index would convert the line endings and make
+/// a different tree; Verify's indexes start as copies of the checkout's.
+#[test]
+fn crlf_files_committed_before_text_auto_pass_verify() {
+    let Some(world) = World::new() else { return };
+    world.commit(
+        "main",
+        &[("win.txt", "crlf line\r\nsecond\r\n"), ("lf.txt", "lf\n")],
+    );
+    let sha = world.commit("main", &[(".gitattributes", "* text=auto\n")]);
+    world.job(&sha);
+    world.job(&sha);
+}
+
+/// A skip-worktree bit a previous job left in the reused workspace hides a planted file from
+/// git: Prepare drops that index, so the checkout writes the file again, and Verify refuses such
+/// an index where Prepare didn't run (a fork's pull request).
+#[test]
+fn a_skip_worktree_bit_left_in_the_workspace_never_hides_a_planted_file() {
+    let Some(world) = World::new() else { return };
+    let sha = world.commit("main", &[("a.txt", "honest\n"), ("x", "x\n")]);
+    world.job(&sha);
+    let ws = world.workspace();
+    let plant = || {
+        git(&ws, &["update-index", "--skip-worktree", "a.txt"]);
+        std::fs::write(ws.join("a.txt"), "PLANTED\n").unwrap();
+    };
+    plant();
+    let said = world.job(&sha);
+    assert!(said.contains("doesn't read"), "{said}");
+    assert_eq!(world.read("a.txt"), "honest\n");
+
+    plant();
+    world.checkout(&sha);
+    let output = world.verify(&sha);
+    assert!(!output.status.success(), "{output:?}");
+    assert!(String::from_utf8_lossy(&output.stdout).contains("doesn't read"));
+}
