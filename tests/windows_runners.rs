@@ -130,7 +130,7 @@ fn a_windows_job_in_a_planner_workflow_checks_its_own_pass() {
     assert!(plan.contains("--github-job lint"), "{plan}");
     assert!(!plan.contains("--github-job test"), "{plan}");
     assert!(
-        plan.contains("test=it runs on a Windows runner that isn't GitHub-hosted"),
+        plan.contains("test=it runs on a Windows runner that isn't one of GitHub's hosted images"),
         "{plan}"
     );
     assert!(!text.contains("hash_test"), "{text}");

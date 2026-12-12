@@ -1,6 +1,5 @@
-//! A job under `skip: planner` that runs GitHub's own matrix on more than one OS: its entries
-//! share one pass, so the planner can't skip them one by one, and each gets a runner on every
-//! push. `cigen generate` and `cigen validate` warn (`mixed_os_matrix` in `--format json`) and
+//! A job under `skip: planner` that runs GitHub's own matrix on more than one OS: its runner
+//! reads `matrix`, so the planner leaves it out, and each entry gets a runner on every push. `cigen generate` and `cigen validate` warn (`mixed_os_matrix` in `--format json`) and
 //! suggest a cigen `matrix:`, whose entries the planner skips on their own.
 
 mod support;
@@ -35,7 +34,7 @@ fn stderr(repo: &FixtureRepo, args: &[&str]) -> String {
 const GITHUB_MATRIX: &str = "        image: ${{ matrix.os }}\n        github:\n          strategy:\n            \
                              matrix:\n              os: [ubuntu-latest, macos-latest, windows-latest]\n";
 
-const WARNING: &str = "warning: job `test` in workflow `ci` runs GitHub's own matrix on Linux, macOS and Windows: its entries share one pass, so the planner can't skip one without the others, and every entry gets a runner on each push. Write it as a cigen `matrix:` instead, which makes each entry a job the planner skips on its own.";
+const WARNING: &str = "warning: job `test` in workflow `ci` runs GitHub's own matrix on Linux, macOS and Windows, so its runner reads `matrix`: the planner leaves it out, and every entry gets a runner on each push. Write it as a cigen `matrix:` instead, which makes each entry a job the planner can skip on its own.";
 
 #[test]
 fn a_github_matrix_on_several_oses_is_warned_about() {

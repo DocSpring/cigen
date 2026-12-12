@@ -198,7 +198,7 @@ What the code does today, checked against the code in December 2026. Where cigen
   they don't; `ref`, `path`, `repository`, `github-server-url`, `sparse-checkout`, `fetch-depth: 0`, `fetch-tags: true`,
   `clean: false`, a shared option from an expression or an unknown option always leave a job out, since the planner
   would hash another commit or tree than the job reads; `tests/planner_checkout_options.rs`; a job with `submodules`
-  is planned like any other: its hash reads every submodule's pin, `inputs::derive`, so moving one runs it), jobs with a run on a Windows runner that isn't GitHub-hosted, a GitHub matrix mixing Windows entries with others, a hosted Windows job that names `autocrlf`, `core.eol` or `GIT_CONFIG_*` in a step or an `env`, or a run on a runner cigen can't resolve and whose job doesn't state
+  is planned like any other: its hash reads every submodule's pin, `inputs::derive`, so moving one runs it), jobs with a run on a Windows runner that isn't one of GitHub's hosted images (a self-hosted label, a larger runner, any `runs-on: { group }`), a hosted Windows job that names `autocrlf`, `core.eol` or `GIT_CONFIG_*` in a step, its `env` or a `github:` key (a workflow-level `env` setting one isn't seen, but it's in the job's hash), or a run on a runner cigen can't resolve and whose job doesn't state
   `runner_platform` (`src/planning/os.rs`; `runner_platform` fills in the runs `cigen::schema::runner_platforms` can't
   resolve, through `cigen::schema::with_stated`, for the planner, `cigen_install` and replay alike; checked in
   `src/schema/github_runner.rs`, where a container job may state only Linux; a container job on an expression runner
@@ -213,7 +213,7 @@ What the code does today, checked against the code in December 2026. Where cigen
   the job's first step fails it on another platform;
   `tests/planner_runner_platform.rs`; `src/planning/os.rs` is shared with
   `cigen plan`: a job on a GitHub-hosted Windows image (`windows-latest`, `windows-20xx`, `windows-11-arm`,
-  `schema::hosted_windows`, every entry of a GitHub matrix, no container) is planned: cigen hashes a file by its object
+  `schema::hosted_windows`: no container and no runner group) is planned: cigen hashes a file by its object
   ID with the settings that decide its checkout bytes (`hashing::files::objects`), so the planner hashes it, and the
   jobs it needs, with that runner's settings (`HOSTED_WINDOWS_CHECKOUT`, `core.autocrlf=true`, in a file hasher of
   its own, `FileHasher::for_hosted_windows`; the provider passes `--github-windows-job`, the local plan asks
@@ -223,8 +223,9 @@ What the code does today, checked against the code in December 2026. Where cigen
   job; the planner runs every job those need, so a Linux job that a self-hosted Windows job needs never skips. Each
   core and filter config key is hashed once, at its last value, as git reads it (macOS sets `filter.lfs.*` in its
   system and global config). `cigen generate` and `cigen validate` warn about a planned workflow's job that runs
-  GitHub's own matrix on more than one OS (`mixed_os_matrix`, `planning::warnings::mixed_os_matrices`): its entries
-  share one pass, so every entry gets a runner on each push, and a cigen `matrix:` plans each on its own. When it can plan none of a workflow's jobs, the workflow gets no planner, and
+  GitHub's own matrix on more than one OS (`mixed_os_matrix`, `planning::warnings::mixed_os_matrices`): its runner
+  reads `matrix`, so the planner leaves it out and every entry gets a runner on each push, and a cigen `matrix:`
+  plans each on its own. When it can plan none of a workflow's jobs, the workflow gets no planner, and
   `cigen generate` and `cigen validate` warn with each job's reason (`src/planning/warnings.rs`). It also leaves out
   a job whose own `if:` calls `failure()`, `always()` or `cancelled()`, keeps that `if:` as written, and doesn't run
   its needs for it (a `failure()` job fires when `cigen_plan` crashes, as it's an ancestor), except a downloader

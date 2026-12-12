@@ -20,7 +20,7 @@ pub use install::{
     stated_runner_reads_vars,
 };
 pub use matrix::runs_github_matrix;
-pub use os::{HOSTED_WINDOWS_CHECKOUT, MIXED_WINDOWS_REASON, WINDOWS_EOL_REASON, WINDOWS_REASON};
+pub use os::{HOSTED_WINDOWS_CHECKOUT, WINDOWS_EOL_REASON, WINDOWS_REASON};
 
 use crate::plugin::protocol::JobDefinition;
 use anyhow::Result;

@@ -56,8 +56,8 @@ pub fn nothing_planned(
 pub const MIXED_OS_CODE: &str = "mixed_os_matrix";
 
 /// One warning for each job under `skip: planner` that runs GitHub's own matrix on more than one
-/// OS. Its entries share one pass and can't be planned one by one, so every entry gets a runner
-/// on each push; as a cigen `matrix:`, each entry is a job the planner skips on its own.
+/// OS. Its runner reads `matrix`, so the planner leaves it out (`matrix::MATRIX_RUNNER`) and every
+/// entry gets a runner on each push; as a cigen `matrix:`, each entry is a job the planner plans.
 pub fn mixed_os_matrices(
     config: &CigenConfig,
     config_file: &str,
@@ -92,7 +92,7 @@ pub fn mixed_os_matrices(
                 None => String::new(),
             };
             warnings.push(format!(
-                "job `{}` in workflow `{name}` runs GitHub's own matrix on {names}: its entries share one pass, so the planner can't skip one without the others, and every entry gets a runner on each push. Write it as a cigen `matrix:` instead, which makes each entry a job the planner skips on its own.",
+                "job `{}` in workflow `{name}` runs GitHub's own matrix on {names}, so its runner reads `matrix`: the planner leaves it out, and every entry gets a runner on each push. Write it as a cigen `matrix:` instead, which makes each entry a job the planner can skip on its own.",
                 job.id
             ));
         }

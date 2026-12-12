@@ -11,11 +11,7 @@ pub use crate::hashing::HOSTED_WINDOWS_CHECKOUT;
 
 /// The reason given for a job on a Windows runner that isn't GitHub-hosted, which checks its
 /// own pass.
-pub const WINDOWS_REASON: &str = "it runs on a Windows runner that isn't GitHub-hosted (`windows-latest`, `windows-2025`, `windows-11-arm`), whose git config decides its checkout's line endings, which the planner can't see, so it checks its own pass";
-
-/// The reason given for a GitHub matrix with Windows entries among others: its entries share
-/// one pass, which the planner can't hash for two checkouts at once.
-pub const MIXED_WINDOWS_REASON: &str = "its GitHub matrix runs Windows entries beside others, which check out with other line endings and share one pass, so it checks its own pass (a cigen `matrix:` plans each entry on its own)";
+pub const WINDOWS_REASON: &str = "it runs on a Windows runner that isn't one of GitHub's hosted images (`windows-latest`, `windows-2025`, `windows-11-arm`); that runner's git config decides its checkout's line endings, which the planner can't see, so it checks its own pass";
 
 /// The reason given for a job on hosted Windows that changes git's line-ending settings itself.
 pub const WINDOWS_EOL_REASON: &str = "it runs on Windows and changes git's line-ending settings itself (`core.autocrlf`, `core.eol` or `GIT_CONFIG_*`), so the planner can't hash its checkout, and it checks its own pass";
@@ -47,9 +43,9 @@ fn os_platform_reason(job: &JobDefinition) -> Option<&'static str> {
         .map(|platform| platform.map(|platform| platform.os))
         .collect();
     if oses.contains(&Some(RunnerOs::Windows)) {
-        if !oses.iter().all(|os| *os == Some(RunnerOs::Windows)) {
-            Some(MIXED_WINDOWS_REASON)
-        } else if !on_hosted_windows(job) {
+        // A GitHub matrix mixing Windows with other systems reads `matrix` in its runner, so
+        // `matrix_reason` leaves it out first; here it isn't all hosted Windows either.
+        if !on_hosted_windows(job) {
             Some(WINDOWS_REASON)
         } else if sets_line_endings(job) {
             Some(WINDOWS_EOL_REASON)
@@ -78,7 +74,9 @@ fn sets_line_endings(job: &JobDefinition) -> bool {
     let in_map = |map: &std::collections::BTreeMap<String, String>| {
         map.iter().any(|(k, v)| names(k) || names(v))
     };
+    // `extra` holds the job's `github:` keys, its `env` among them.
     in_map(&job.env)
+        || job.extra.values().any(|value| names(value))
         || job.steps.iter().any(|step| match &step.step_type {
             Some(StepType::Run(run)) => {
                 names(&run.command) || in_map(&run.env) || in_map(&run.extra)
@@ -93,7 +91,8 @@ mod tests {
     use super::*;
 
     /// A GitHub matrix with Windows entries among others is left out: its entries share one
-    /// pass, hashed for one checkout.
+    /// pass, hashed for one checkout. (Its runner reads `matrix`, so the planner leaves it out
+    /// before asking this.)
     #[test]
     fn a_matrix_mixing_windows_with_others_is_left_out() {
         let job = |matrix: &str| JobDefinition {
@@ -105,11 +104,11 @@ mod tests {
         };
         assert_eq!(
             os_reason(&job("[ubuntu-latest, windows-latest]")),
-            Some(MIXED_WINDOWS_REASON)
+            Some(WINDOWS_REASON)
         );
         assert_eq!(
             os_reason(&job("[windows-latest, ubuntu-latest, macos-15]")),
-            Some(MIXED_WINDOWS_REASON)
+            Some(WINDOWS_REASON)
         );
         assert_eq!(os_reason(&job("[windows-latest, windows-11-arm]")), None);
         assert_eq!(os_reason(&job("[ubuntu-latest, macos-15]")), None);
@@ -201,6 +200,12 @@ mod tests {
             "'core.autocrlf=input'".into(),
         );
         assert_eq!(os_reason(&env), Some(WINDOWS_EOL_REASON));
+        // The job's `github: { env }` arrives among its passthrough keys.
+        let mut github_env = on("windows-latest");
+        github_env
+            .extra
+            .insert("env".into(), "GIT_CONFIG_COUNT: '1'\n".into());
+        assert_eq!(os_reason(&github_env), Some(WINDOWS_EOL_REASON));
         // Elsewhere the setting is the job's own business: the planner hashes it as it runs.
         let mut linux = with_step("git config --global core.autocrlf input");
         linux.extra.insert("runs-on".into(), "ubuntu-latest".into());

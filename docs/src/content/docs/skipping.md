@@ -582,8 +582,8 @@ have `inputs`): jobs with `skip: in_job`, jobs with [`always_run: true`](/docs/j
 pass), jobs without `inputs` or that need one without them, jobs that run GitHub's own matrix (`github: { strategy }`)
 from an expression, with `continue-on-error`, or with a runner, container, image or service that reads `matrix` (below),
 jobs whose `checkout` options give other files than the planner's checkout (below), jobs on a Windows runner that
-isn't GitHub-hosted (the runner's own git settings decide its checkout's line endings), jobs whose GitHub matrix mixes
-Windows entries with others, Windows jobs that set `core.autocrlf` or `core.eol` themselves, jobs on a runner cigen
+isn't one of GitHub's hosted images, such as a self-hosted one or a runner group (the runner's own git settings decide
+its checkout's line endings), Windows jobs that set `core.autocrlf` or `core.eol` themselves, jobs on a runner cigen
 can't resolve (unless the job states its platform
 with [`runner_platform`](/docs/jobs/#image) and its runner reads only `github`, `vars` or `inputs`), and the
 `cigen_install` job. **Every job they need runs too**, on every commit, since they always run: a job without inputs, or
@@ -594,8 +594,8 @@ Windows test job, say) runs on every commit, while the Windows job itself still 
 let such a build job skip, give it `skip: in_job`: it then starts on every commit but checks its own pass and stops
 early on a hit.
 
-A GitHub matrix whose entries run on more than one OS shares one pass, so the planner can't skip one entry without the
-others, and every entry gets a runner on each push. `cigen generate` and `cigen validate` warn about it as
+A GitHub matrix whose entries run on more than one OS has a runner that reads `matrix`, so the planner leaves it out,
+and every entry gets a runner on each push. `cigen generate` and `cigen validate` warn about it as
 `mixed_os_matrix` (unreleased, on main). Write it as a cigen `matrix:`, which makes each entry a job the planner skips
 on its own.
 
@@ -1166,7 +1166,7 @@ A job that skips its steps uploads no artifacts. Under `skip: in_job` each job c
 before skips its steps even when a job that needs it runs, and that job's `actions/download-artifact` finds nothing.
 Under [`skip: planner`](#the-planner) the planner runs every job a running job needs (through a job it leaves out for an
 `if:` of its own, such as `always()`), so a job that downloads the artifacts of a job the planner plans gets them. A job
-the planner leaves out (a GitHub matrix from an expression, a Windows runner, an `if: always()`: `cigen plan` says why)
+the planner leaves out (a GitHub matrix from an expression, a self-hosted Windows runner, an `if: always()`: `cigen plan` says why)
 checks its own pass in the job, as under `skip: in_job`. Each entry of a GitHub matrix it plans checks its own pass only
 when no job that downloads from it runs, so it uploads for each one that does (unreleased, on main). A cigen
 [`matrix:`](/docs/jobs/#matrix) has none of this, since the planner plans each of its instances as a job.

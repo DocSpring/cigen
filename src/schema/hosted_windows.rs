@@ -15,7 +15,8 @@ pub fn hosted_windows(
     container: bool,
     strategy: Option<&Value>,
 ) -> bool {
-    if container {
+    // A runner group holds self-hosted or larger runners, whose git config is their owner's.
+    if container || runs_on.is_some_and(|runs_on| runs_on.get("group").is_some()) {
         return false;
     }
     let entries = strategy
@@ -83,6 +84,13 @@ mod tests {
             "${{ matrix.os }}",
             Some(&matrix("[windows-latest, ubuntu-latest]"))
         ));
+        for group in [
+            "{ group: windows-runners, labels: [windows-latest] }",
+            "{ group: windows-runners, labels: windows-2025 }",
+            "{ group: windows-runners }",
+        ] {
+            assert!(!hosted(group, None), "{group}");
+        }
         assert!(!hosted_windows(
             Some(&parse("windows-latest")),
             "",
