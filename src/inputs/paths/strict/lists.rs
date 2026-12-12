@@ -62,13 +62,21 @@ impl Parser<'_> {
             });
             self.index += 1;
             self.skip_newlines();
-            self.pipeline()?;
+            self.maybe(Self::pipeline)?;
         }
         Ok(())
     }
 
     /// One command, or commands joined by `|`, none of which may move, set `errexit` or exit.
     fn pipeline(&mut self) -> Result<(), Refusal> {
+        // A download in a group or a function's body feeds the pipeline around it too.
+        let outer = std::mem::replace(&mut self.pipe_feeds, false);
+        let read = self.pipeline_commands();
+        self.pipe_feeds |= outer;
+        read
+    }
+
+    fn pipeline_commands(&mut self) -> Result<(), Refusal> {
         if self.peek() == Some(&Kind::Op("!")) {
             self.index += 1;
             let start = self.index;

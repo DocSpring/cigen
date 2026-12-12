@@ -51,8 +51,9 @@ impl FixtureRepo {
         self
     }
 
-    /// Generates as if the config set `strict_inputs: false`, for a test of the text it writes
-    /// for a step cigen refuses, then puts the config back.
+    /// Sets `strict_inputs: false` in the config and generates, for a test of the text it writes
+    /// for a step cigen refuses. The setting stays: it's in each job's definition digest, so
+    /// putting the config back would leave the workflow stale and every job running.
     pub fn generate_set_aside(&self) -> &Self {
         let path = [".cigen/config.yml", "cigen.yml"]
             .into_iter()
@@ -60,10 +61,12 @@ impl FixtureRepo {
             .find(|path| path.is_file())
             .expect("a config file");
         let text = std::fs::read_to_string(&path).expect("read the config");
-        std::fs::write(&path, format!("strict_inputs: false\n{text}")).expect("write the config");
-        let generated = self.try_generate();
-        std::fs::write(&path, text).expect("put the config back");
-        generated.expect("generate with the step set aside");
+        if !text.starts_with("strict_inputs: false\n") {
+            std::fs::write(&path, format!("strict_inputs: false\n{text}"))
+                .expect("write the config");
+        }
+        self.try_generate()
+            .expect("generate with the step set aside");
         self
     }
 

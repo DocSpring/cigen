@@ -46,7 +46,7 @@ fn act_node_adds_the_step_for_jobs_whose_actions_need_node() {
     assert!(
         condition
             .trim_start()
-            .starts_with("if: (env.ACT == 'true') && (steps.job_skip_cache"),
+            .starts_with("if: (env.ACT == 'true') && (steps.cigen.outputs.run != 'false')"),
         "{condition}"
     );
     let script = std::fs::read_to_string(repo.path().join(SCRIPT)).unwrap();

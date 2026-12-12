@@ -113,7 +113,7 @@ fn a_plain_download_behind_a_github_matrix_producer_records() {
                 step["name"]
                     .as_str()
                     .is_some_and(|name| name.starts_with("Record") && name.contains("report"))
-                    || (!planner && step["name"].as_str() == Some("Record job completion"))
+                    || (!planner && step["uses"].as_str() == Some("./.github/cigen/skip-end"))
             })
             .unwrap_or_else(|| panic!("no record step for report: {steps:?}"));
         assert_ne!(record["if"].as_str(), Some("false"), "{record:?}");

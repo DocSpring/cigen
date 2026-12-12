@@ -1,6 +1,6 @@
 //! Renders a cigen config as GitHub Actions workflow files, one per workflow.
 use crate::context::Context as GenerationContext;
-use crate::job::{build_jobs_mapping, install_job};
+use crate::job::{build_jobs_mapping, install_job, runner_speedups};
 use crate::planner::{PLAN_JOB, declare_force_input, gate_job_name, plans_any};
 use crate::yaml::make_diagnostic;
 use anyhow::Context;
@@ -52,13 +52,20 @@ pub(crate) fn build_workflow_fragments(
             diagnostics.extend(planning.artifact_warnings(&workflow_name));
         }
         match render_workflow_file(&workflow_name, &jobs, metadata, &context, gate) {
-            Ok(content) => fragments.push(Fragment {
-                path: format!(".github/workflows/{workflow_name}.yml"),
-                content,
-                strategy: MergeStrategy::Replace as i32,
-                order: 0,
-                format: "yaml".to_string(),
-            }),
+            Ok(content) => {
+                if let Ok(serde_yaml::Value::Mapping(file)) = serde_yaml::from_str(&content)
+                    && let Some(serde_yaml::Value::Mapping(rendered)) = file.get("jobs")
+                {
+                    diagnostics.extend(runner_speedups::warnings(&workflow_name, &jobs, rendered));
+                }
+                fragments.push(Fragment {
+                    path: format!(".github/workflows/{workflow_name}.yml"),
+                    content,
+                    strategy: MergeStrategy::Replace as i32,
+                    order: 0,
+                    format: "yaml".to_string(),
+                });
+            }
             Err(error) => diagnostics.push(make_diagnostic(&workflow_name, error)),
         }
     }
@@ -158,6 +165,23 @@ pub(crate) fn render_workflow_file(
         && let Some(on) = workflow_map.get_mut(&on_key)
     {
         declare_force_input(on);
+    }
+    // The speedups script, once for every job whose first step runs it (`runner_speedups:`).
+    let speedups = jobs_mapping.values().any(|job| {
+        job.get("steps")
+            .and_then(Value::as_sequence)
+            .is_some_and(|steps| runner_speedups::runs_script(steps))
+    });
+    if speedups {
+        let env = workflow_map
+            .entry(Value::String("env".into()))
+            .or_insert_with(|| Value::Mapping(Mapping::new()));
+        if let Value::Mapping(env) = env {
+            env.insert(
+                Value::String(runner_speedups::VARIABLE.into()),
+                Value::String(runner_speedups::SCRIPT.into()),
+            );
+        }
     }
     workflow_map.insert(Value::String("jobs".into()), Value::Mapping(jobs_mapping));
 

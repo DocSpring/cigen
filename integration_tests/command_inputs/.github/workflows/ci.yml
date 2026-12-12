@@ -7,6 +7,8 @@ on:
     branches:
     - main
 name: CI
+env:
+  CIGEN_SPEEDUPS: 'set +e; [ "$RUNNER_OS" = Linux ] || exit 0; o=" ${CIGEN_SPEEDUPS_OFF-} "; case $o in *" nodiscard "*) ;; *) sudo mount -o remount,nodiscard / ;; esac; case $o in *" git "*) ;; *) sudo git config --system checkout.workers 0 ;; esac; case $o in *" apt "*) ;; *) echo ''Acquire{Languages "none";PDiffs "false";IndexTargets::deb{DEP-11::DefaultEnabled "false";DEP-11-icons::DefaultEnabled "false";DEP-11-icons-small::DefaultEnabled "false";DEP-11-icons-hidpi::DefaultEnabled "false";CNF::DefaultEnabled "false";};};'' | sudo tee /etc/apt/apt.conf.d/99cigen >/dev/null ;; esac; d=${CIGEN_SPEEDUPS_DOCKER-}; [ -n "$d" ] || exit 0; sudo systemctl stop docker.socket docker containerd; sudo modprobe overlay && echo Y | sudo tee /sys/module/overlay/parameters/metacopy >/dev/null; if [ "$d" != metacopy ]; then sudo mkdir -p /mnt/docker-ram /etc/docker && sudo mount -t tmpfs -o "size=$d,mode=0711" tmpfs /mnt/docker-ram && { sudo cat /etc/docker/daemon.json 2>/dev/null || echo ''{}''; } | jq ''. + {"data-root": "/mnt/docker-ram"}'' > "$RUNNER_TEMP/daemon.json" && sudo cp "$RUNNER_TEMP/daemon.json" /etc/docker/daemon.json; fi; sudo systemctl start containerd docker'
 jobs:
   cigen_plan:
     runs-on: ubuntu-latest
@@ -79,6 +81,11 @@ jobs:
     - image
     - cigen_plan
     steps:
+    - name: Speed up the runner
+      if: runner.environment == 'github-hosted'
+      continue-on-error: true
+      shell: bash
+      run: eval "$CIGEN_SPEEDUPS"
     - name: Checkout repository
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
@@ -119,6 +126,13 @@ jobs:
   image:
     runs-on: ubuntu-latest
     steps:
+    - name: Speed up the runner
+      if: runner.environment == 'github-hosted'
+      continue-on-error: true
+      shell: bash
+      run: eval "$CIGEN_SPEEDUPS"
+      env:
+        CIGEN_SPEEDUPS_DOCKER: metacopy
     - name: Checkout repository
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
@@ -161,52 +175,30 @@ jobs:
   lint:
     runs-on: ubuntu-latest
     steps:
+    - name: Speed up the runner
+      if: runner.environment == 'github-hosted'
+      continue-on-error: true
+      shell: bash
+      run: eval "$CIGEN_SPEEDUPS"
     - name: Checkout repository
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         persist-credentials: false
-    - name: Install cigen 0.4.0
-      run: |
-        sh "$GITHUB_WORKSPACE/.github/cigen/install.sh" 0.4.0
-      shell: bash
-    - name: Compute source hash
-      id: compute_hash
-      run: |
-        set -eu
-        mkdir -p "${RUNNER_TEMP:-/tmp}/cigen"
-        cigen hash \
-          --job lint \
-          --base-dir . \
-          --definition-digest 1f2d3ca14d47b3d9 \
-          --output job_hash \
-          --cache "${RUNNER_TEMP:-/tmp}/cigen/file-hashes.json"
-      shell: bash
-    - name: Restore skip cache
-      id: job_skip_cache
-      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+    - id: cigen
+      uses: ./.github/cigen/skip-start
       with:
-        path: ~/.cache/cigen/skip-cache/lint
-        key: job-skip-${{ runner.os }}-${{ runner.arch }}-lint-${{ steps.compute_hash.outputs.job_hash }}
-      if: ${{ env.ACT != 'true' }}
-    - name: Skip job (cached)
-      if: steps.job_skip_cache.outputs.cache-hit == 'true' && github.event_name != 'schedule'
-      run: echo 'Job cache hit; skipping remaining steps.' && exit 0
-      shell: bash
+        job: lint
+        digest: d93ba04fa4379edfb6a212e1b1cba046a70131c844da53a8eb59620137c0210b
+        hash-args: --job lint --base-dir . --definition-digest 1f2d3ca14d47b3d9
+        cigen-version: 0.4.0
     - run: ./src/lint.sh
-      if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
-    - name: Record job completion
-      if: success() && (steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule') && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
-      run: |
-        sh "$GITHUB_WORKSPACE/.github/cigen/record.sh" lint
-      env:
-        JOB_HASH: ${{ steps.compute_hash.outputs.job_hash }}
-      shell: bash
-    - name: Save skip cache
-      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      if: steps.cigen.outputs.run != 'false'
+    - if: success() && steps.cigen.outputs.run != 'false'
+      uses: ./.github/cigen/skip-end
       with:
-        path: ~/.cache/cigen/skip-cache/lint
-        key: job-skip-${{ runner.os }}-${{ runner.arch }}-lint-${{ steps.compute_hash.outputs.job_hash }}
-      if: env.ACT != 'true' && success() && steps.job_skip_cache.outputs.cache-hit != 'true' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
+        job: lint
+        hash: ${{ steps.cigen.outputs.job_hash }}
+        hit: ${{ steps.cigen.outputs.hit }}
   cigen_gate:
     needs:
     - cli

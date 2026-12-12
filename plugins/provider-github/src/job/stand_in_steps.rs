@@ -22,12 +22,7 @@ pub(super) fn in_job_stand_in(
     let Some(flow) = skip_flow else {
         return Err(crate::stand_in::never_skips(job));
     };
-    let skipped = flow
-        .skip_step
-        .get("if")
-        .and_then(Value::as_str)
-        .expect("the skip step has a condition")
-        .to_string();
+    let skipped = flow.skipped.clone();
     steps.push(Value::Mapping(super::cigen_steps::with_shell(
         shell,
         read_passed_sha(&job.id, &skipped),

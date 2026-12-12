@@ -56,7 +56,11 @@ impl Parser<'_> {
 
     /// Whether what the command `name` writes comes from a download: it prints one, or a pipe
     /// hands it one.
-    fn writes_download(&self, name: Option<&str>, args: &[Word]) -> bool {
+    pub(in crate::inputs::paths::strict) fn writes_download(
+        &self,
+        name: Option<&str>,
+        args: &[Word],
+    ) -> bool {
         self.piped_download || name.is_some_and(|name| prints_download(name, args))
     }
 }

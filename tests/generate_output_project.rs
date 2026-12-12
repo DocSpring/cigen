@@ -25,12 +25,13 @@ workflows:
 }
 
 /// The `cigen hash` command the generated file runs, as arguments: `--job`, `--config` and
-/// `--base-dir` with their values.
+/// `--base-dir` with their values. A GitHub job passes them to cigen's skip-start action as its
+/// `hash-args` input (#628).
 fn hash_args(generated: &str) -> Vec<String> {
-    let start = generated
-        .find("cigen hash")
-        .unwrap_or_else(|| panic!("no hash step: {generated}"))
-        + "cigen hash".len();
+    let start = ["cigen hash", "hash-args:"]
+        .iter()
+        .find_map(|marker| generated.find(marker).map(|at| at + marker.len()))
+        .unwrap_or_else(|| panic!("no hash step: {generated}"));
     let rest = generated[start..].replace("\\\n", " ");
     let line = rest.lines().next().unwrap();
     let words: Vec<&str> = line.split_whitespace().collect();

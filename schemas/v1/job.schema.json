@@ -130,6 +130,17 @@
         "null"
       ]
     },
+    "runner_speedups": {
+      "description": "The machine settings cigen applies first thing on a GitHub-hosted Linux runner: changes\nthe workflow's and the project's `runner_speedups` key by key (`false` turns them off)",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/RunnerSpeedupsSetting"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "services": {
       "description": "Service containers, by name from the top-level `services`",
       "type": "array",
@@ -883,6 +894,61 @@
       "additionalProperties": true,
       "required": [
         "command"
+      ]
+    },
+    "RunnerSpeedups": {
+      "description": "Each speedup a level changes. A key left out comes from the level above.",
+      "type": "object",
+      "properties": {
+        "apt": {
+          "description": "An `apt.conf.d` file so `apt-get update` skips translations, package list diffs,\nAppStream metadata and the `command-not-found` index. On by default",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "docker": {
+          "description": "Restart Docker with overlay `metacopy`, so a layer that changes owners or permissions\n(`chown -R`) copies metadata, not files. On by default, in a job whose steps use Docker and\nthat has no `services:` (a restart stops service containers). A job's own `docker: true`\nrestarts it even when no step cigen can see uses Docker (a script that runs it)",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "docker_ram_disk": {
+          "description": "Move Docker's data to a RAM disk of at most this size (`tmpfs` sizes: `8g`, `50%`), with\nthe Docker restart. Off by default: the job and Docker then share the runner's memory",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "git": {
+          "description": "`git config --system checkout.workers 0` before the checkout: git writes the checkout's\nfiles with one worker per CPU. On by default",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "nodiscard": {
+          "description": "Remount `/` without online discard, so deleting files sends no TRIM to the disk. On by\ndefault",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "RunnerSpeedupsSetting": {
+      "description": "`runner_speedups: false`, `true`, or the speedups to change, such as `{ apt: false }` or\n`{ docker_ram_disk: 8g }`.",
+      "anyOf": [
+        {
+          "description": "Every speedup on (`true`, the defaults) or off (`false`)",
+          "type": "boolean"
+        },
+        {
+          "description": "The speedups to change; the rest come from the level above",
+          "$ref": "#/$defs/RunnerSpeedups"
+        }
       ]
     },
     "SaveCacheDefinition": {

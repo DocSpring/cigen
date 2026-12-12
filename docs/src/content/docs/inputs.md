@@ -621,7 +621,17 @@ are covered by the job's inputs, or set `strict_inputs: false` to set it aside w
   (`echo "<sum>  $RUNNER_TEMP/tool.tgz" | sha256sum -c`, and `shasum -a 256 -c`), when every file the checklist names
   is under `$RUNNER_TEMP` or `/tmp`; a lookup through `command` (`command -v tmux`); and `$RUNNER_TEMP` at the start
   of an argument to a script the project holds, named literally and holding no glob
-  (`scripts/collect "$RUNNER_TEMP/out"`). `sha256sum -c` reads the files its checklist names, so a checklist from a
+  (`scripts/collect "$RUNNER_TEMP/out"`). A `tee` may write to a file under `$RUNNER_TEMP` named literally, as a
+  redirection may (`make 2>&1 | tee "$RUNNER_TEMP/build.log"`) (unreleased, on main). `cat`, `grep`, `head`, `tail`
+  and `wc` may read one back after the same step wrote it in full from its own commands' output, with `>`, `&>` or a
+  `tee` without `-a` (`grep -q toomanyrequests "$RUNNER_TEMP/up.log"`) (unreleased, on main). The write must always
+  run: one inside an `if`, a `case`, a `while` loop, a function, after `&&` or `||`, or in a `for` loop over anything
+  but literal words may not happen, and a write in the background may not have finished. A file there that an earlier
+  step or an action left, one the step only appended to, and one written from a download (`curl`, through any later
+  command of its pipeline, a group holding it, or a function the step defined) may hold anything, so reading it is still refused. After such a
+  write, only readers and commands that run nothing (`echo`, `sleep`) may follow, since a variable the job sets may
+  name the file for a program to read: write a log you read back into the project (`docker-compose-up.log`) to run
+  other commands after it. `sha256sum -c` reads the files its checklist names, so a checklist from a
   file, or one naming a file in the project or under `$HOME` (where GitHub-hosted runners check the project out),
   is still refused, as are a download and its check in one
   step (`curl -o "$RUNNER_TEMP/t" URL && echo "<sum>  $RUNNER_TEMP/t" | sha256sum -c`: the download refuses first),
@@ -726,7 +736,11 @@ are covered by the job's inputs, or set `strict_inputs: false` to set it aside w
   program make cigen refuse the step: `cmake -E` with anything but a command that runs nothing (`echo`,
   `make_directory`, `remove`), go's `-exec`, `-toolexec` and `-vettool`, cargo's `--config`, a gh shell alias
   (`--shell`, `!…`, `gh alias import`), maven's `exec:` goals, apt's `-c` and most `-o` settings in any case, npm's
-  `--script-shell`, `--node-options` and `--userconfig`, abbreviated too, an `npm_config_*` variable or `npm config set`
+  `--script-shell`, `--node-options` and `--userconfig`, abbreviated too (in `pnpm exec` and `pnpm dlx`, only before
+  the program they run: after it, pnpm hands every word to the program, so playwright's `--only-shell` in
+  `pnpm exec playwright install --only-shell` is read (unreleased, on main); the program's own words are checked
+  as a command of their own, so `pnpm dlx npm@10 --userconfig .npmrc.ci` and `pnpm exec env npm --userconfig x` are
+  refused), an `npm_config_*` variable or `npm config set`
   key outside a short list (`registry`, an auth token; `npm conf set` too, since npm takes a unique prefix of a
   command's name), helm's `--post-renderer`, and git's `ext::` URLs and `GIT_ALLOW_PROTOCOL`. rsync's `-e` holding a
   quote or backslash is refused, since rsync splits it as a shell would. A function named like a
@@ -893,7 +907,11 @@ are covered by the job's inputs, or set `strict_inputs: false` to set it aside w
   and the parallel_tests commands, since elsewhere they're flags) or in a `$GITHUB_ENV` line. After any other option
   (`python -u $((2+2))`, `make -f $(nproc)`, `sort -n $(nproc)`), after a shell or interpreter, a versioned name
   included (`python3.12`, `pypy3`), or alone (`sh $((1))`) it could name a file, and arithmetic on a variable evaluates
-  its value, whose array subscripts can run commands, so these stay refused, as do a typed `$?` and `$#`.
+  its value, whose array subscripts can run commands, so these stay refused, as do a typed `$?` and `$#`. One variable
+  is a number too: the counter of a `for` loop over literal numbers, inside its body (`sleep $((attempt * 15))` in
+  `for attempt in 1 2 3`) (unreleased, on main), unless the body sets it again (`attempt=…`, `read attempt`),
+  calls a function the step defined, or the step declares a name reference (`declare -n`). `sleep` takes any
+  argument, a variable too, since it reads no file (unreleased, on main).
   `compgen -G 'tmp/*.json'`, with the glob quoted and inside the project, runs nothing, and the glob becomes an input,
   inside a command substitution too (`[ -n "$(compgen -G 'tools/skip*')" ]`): adding or removing a tracked file it
   matches reruns the job, and `explain` lists it as "listed by a step's `compgen -G`". Any other compgen (`-C`, `-F`,
@@ -944,8 +962,8 @@ are covered by the job's inputs, or set `strict_inputs: false` to set it aside w
   program reads (`awk -f $S`). So such a value stands only where it can't name a script: an assignment (`S=$D`), an
   output redirection (`> "$OUT"`), the workspace before a literal path (`"$GITHUB_WORKSPACE/tools/check.sh"`), and the
   arguments of commands that run nothing (`echo`, `printf`, `test`, `[`, `[[`, `true`, `false`, `:`, `exit`, `return`,
-  `set`, `rm`, `mkdir`, `touch`, `basename` and `dirname`, `tee` but not for its target (only
-  GitHub's own `"$GITHUB_STEP_SUMMARY"` and `"$GITHUB_OUTPUT"`), and `cd`, `pushd` and `popd`, whose directory is placed
+  `set`, `rm`, `mkdir`, `touch`, `basename` and `dirname`, `sleep` (unreleased, on main), `tee` but not for its target
+  (only GitHub's own `"$GITHUB_STEP_SUMMARY"` and `"$GITHUB_OUTPUT"`, and a literal path under `$RUNNER_TEMP`), and `cd`, `pushd` and `popd`, whose directory is placed
   or not on its own). A few programs whose arguments never name a script take one too, quoted and only as the value of a
   harmless option, written `--opt "$X"` or `--opt="$X"`: `cargo build`, `test`, `check`, `clippy`, `fmt` and `doc` with
   `--target`, `--features`, `-F`, `-p`, `--package`, `-j`, `--jobs`, `--bin`, `--test`, `--example`, `--bench`,

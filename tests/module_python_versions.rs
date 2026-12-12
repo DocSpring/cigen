@@ -129,7 +129,7 @@ fn an_ignored_file_never_picks_the_manager_or_the_version() {
     assert!(workflow.contains("python -m pip install"), "{workflow}");
     assert!(!workflow.contains("uv sync"), "{workflow}");
     assert!(
-        workflow.contains("python-version-file: ${{ steps.compute_hash.outputs.")
+        workflow.contains("python-version-file: ${{ fromJSON(steps.cigen.outputs.hash-outputs).")
             && workflow.contains("'pyproject.toml'"),
         "{workflow}"
     );

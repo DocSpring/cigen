@@ -19,6 +19,7 @@ export const sections: { title: string; pages: string[] }[] = [
       "steps-and-commands",
       "inputs",
       "modules",
+      "runner-speedups",
       "starlark",
     ],
   },

@@ -81,6 +81,20 @@ fn stale_then_regenerated(mode: &str, repo: &FixtureRepo, edit: &dyn Fn(&Fixture
     assert!(!test, "{mode}: the new definition's pass counts\n{report}");
 }
 
+/// An in-job `test` checks its pass through cigen's skip actions (#628), whose hash step runs
+/// the `hash-args` the `skip-start` step passes: the definition digest must be among them, or
+/// the stale scenario above would skip on a pass recorded under the new definition.
+fn assert_skip_start_passes_the_digest(repo: &FixtureRepo) {
+    let text = std::fs::read_to_string(repo.path().join(WORKFLOW)).unwrap();
+    let workflow: serde_yaml::Value = serde_yaml::from_str(&text).unwrap();
+    let steps = workflow["jobs"]["test"]["steps"].as_sequence().unwrap();
+    let start = (steps.iter())
+        .find(|step| step["uses"].as_str() == Some("./.github/cigen/skip-start"))
+        .unwrap_or_else(|| panic!("test uses skip-start\n{text}"));
+    let args = start["with"]["hash-args"].as_str().unwrap();
+    assert!(args.contains(" --definition-digest "), "{args}");
+}
+
 #[test]
 fn a_command_changed_without_regenerating_runs_the_job_until_it_passes_as_generated() {
     for mode in ["in_job", "planner"] {
@@ -88,6 +102,9 @@ fn a_command_changed_without_regenerating_runs_the_job_until_it_passes_as_genera
         repo.write(".cigen/config.yml", &yaml_config(mode, "echo one"))
             .write("src/lib.rs", "pub fn one() {}\n")
             .generate();
+        if mode == "in_job" {
+            assert_skip_start_passes_the_digest(&repo);
+        }
         stale_then_regenerated(mode, &repo, &|repo| {
             repo.write(".cigen/config.yml", &yaml_config(mode, "echo two"));
         });
@@ -184,4 +201,30 @@ fn a_job_that_needs_a_stale_job_records_no_pass_either() {
         let (ran, report) = step("regenerated again");
         assert_eq!(ran, [false, false, false], "{mode}\n{report}");
     }
+}
+
+/// The top level's `strict_inputs` decides, as a workflow's and a job's do, which steps a job's
+/// hash sets aside: changed without regenerating, every job runs as it was generated.
+#[test]
+fn the_top_level_strict_inputs_changed_without_regenerating_runs_the_job() {
+    let config = |strict: &str| {
+        format!(
+            "strict_inputs: {strict}\n{}",
+            yaml_config("in_job", "echo one")
+        )
+    };
+    let repo = FixtureRepo::new();
+    repo.write(".cigen/config.yml", &config("true"))
+        .write("src/lib.rs", "pub fn one() {}\n")
+        .generate();
+    let mut sim = simulator(&repo);
+    let (test, _, report) = run(&repo, &mut sim, "initial");
+    assert!(test, "{report}");
+    let (test, _, report) = run(&repo, &mut sim, "nothing changed");
+    assert!(!test, "{report}");
+
+    repo.write(".cigen/config.yml", &config("false"));
+    let (test, _, report) = run(&repo, &mut sim, "strict_inputs changed, not regenerated");
+    assert!(test, "a stale workflow runs the job\n{report}");
+    assert!(logs(&report).contains("run `cigen generate`"), "{report}");
 }

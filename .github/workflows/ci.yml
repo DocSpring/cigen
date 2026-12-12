@@ -10,6 +10,8 @@ on:
   pull_request: {}
   merge_group: {}
 name: CI
+env:
+  CIGEN_SPEEDUPS: 'set +e; [ "$RUNNER_OS" = Linux ] || exit 0; o=" ${CIGEN_SPEEDUPS_OFF-} "; case $o in *" nodiscard "*) ;; *) sudo mount -o remount,nodiscard / ;; esac; case $o in *" git "*) ;; *) sudo git config --system checkout.workers 0 ;; esac; case $o in *" apt "*) ;; *) echo ''Acquire{Languages "none";PDiffs "false";IndexTargets::deb{DEP-11::DefaultEnabled "false";DEP-11-icons::DefaultEnabled "false";DEP-11-icons-small::DefaultEnabled "false";DEP-11-icons-hidpi::DefaultEnabled "false";CNF::DefaultEnabled "false";};};'' | sudo tee /etc/apt/apt.conf.d/99cigen >/dev/null ;; esac; d=${CIGEN_SPEEDUPS_DOCKER-}; [ -n "$d" ] || exit 0; sudo systemctl stop docker.socket docker containerd; sudo modprobe overlay && echo Y | sudo tee /sys/module/overlay/parameters/metacopy >/dev/null; if [ "$d" != metacopy ]; then sudo mkdir -p /mnt/docker-ram /etc/docker && sudo mount -t tmpfs -o "size=$d,mode=0711" tmpfs /mnt/docker-ram && { sudo cat /etc/docker/daemon.json 2>/dev/null || echo ''{}''; } | jq ''. + {"data-root": "/mnt/docker-ram"}'' > "$RUNNER_TEMP/daemon.json" && sudo cp "$RUNNER_TEMP/daemon.json" /etc/docker/daemon.json; fi; sudo systemctl start containerd docker'
 jobs:
   cigen_plan:
     runs-on: ubuntu-latest
@@ -64,7 +66,7 @@ jobs:
         set -euo pipefail
         cigen plan --github-hashes \
           --github-job 'clippy:clippy=2a399793a7cdb1e4@8bb4b466d36b551f' \
-          --github-job 'lint:lint=c863aa3223e6989c@d0fd2538fc705854' \
+          --github-job 'lint:lint=c863aa3223e6989c@6099d556fd7cb5da' \
           --github-job 'test-1:test=2a399793a7cdb1e4@af43298376d1afb8' \
           --github-matrix 'test-1={"shard":"1"}' \
           --github-job 'test-2:test=2a399793a7cdb1e4@af43298376d1afb8' \
@@ -244,6 +246,11 @@ jobs:
     needs:
     - build_cigen
     steps:
+    - name: Speed up the runner
+      if: runner.environment == 'github-hosted'
+      continue-on-error: true
+      shell: bash
+      run: eval "$CIGEN_SPEEDUPS"
     - name: Checkout repository
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
@@ -368,6 +375,11 @@ jobs:
     - build_cigen
     - cigen_plan
     steps:
+    - name: Speed up the runner
+      if: runner.environment == 'github-hosted'
+      continue-on-error: true
+      shell: bash
+      run: eval "$CIGEN_SPEEDUPS"
     - name: Checkout repository
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
@@ -390,7 +402,7 @@ jobs:
           --job lint \
           --base-dir . \
           --modules-digest c863aa3223e6989c \
-          --definition-digest d0fd2538fc705854 \
+          --definition-digest 6099d556fd7cb5da \
           --expect "$CIGEN_EXPECT" \
           --node-releases "$CIGEN_NODE_RELEASES" \
           --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json" \
@@ -446,6 +458,13 @@ jobs:
       run: sh scripts/tool actionlint
     - name: JavaScript
       run: pnpm exec biome lint .github
+    - name: Skip actions as prettier writes them
+      run: |
+        set -e
+        for quotes in --no-single-quote --single-quote; do
+          pnpm exec prettier --check --no-config --no-editorconfig --ignore-path /dev/null "$quotes" \
+            'integration_tests/*/.github/cigen/skip-*/action.yml'
+        done
     - name: Mark the job passed
       id: cigen_passed
       if: ${{ success() }}

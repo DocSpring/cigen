@@ -67,6 +67,12 @@ pub struct ConfigDocument {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub strict_inputs: Option<bool>,
 
+    /// The machine settings cigen applies first thing on a GitHub-hosted Linux runner
+    /// (`nodiscard`, `git`, `apt`, `docker`, `docker_ram_disk`): `false` turns them off, a
+    /// mapping changes the keys it names. A workflow or a job can set its own
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub runner_speedups: Option<super::RunnerSpeedupsSetting>,
+
     /// The planner's and the gate's settings for every `skip: planner` workflow, which a
     /// workflow's own `planner:` replaces: `{ runs_on: <label or labels> }`
     #[serde(default, skip_serializing_if = "Option::is_none")]
