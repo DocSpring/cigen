@@ -37,7 +37,7 @@ const VERIFY_CONDITION: &str = "runner.environment == 'self-hosted' && runner.os
 /// hooks and no fsmonitor (`G`), so nothing planted in the mirror or the workspace runs beside the
 /// token, which goes only to the fetches, through the environment. A link to a mirror that's gone
 /// takes the workspace's `.git` with it, and an index that marks files git doesn't read
-/// (skip-worktree outside a sparse checkout, assume-unchanged) is removed. Under the lock the
+/// (skip-worktree in a job whose checkout isn't sparse, assume-unchanged) is removed. Under the lock the
 /// mirror's config is written afresh, a `.lock` file inside it is a stopped fetch's, and each
 /// fetch runs under `timeout`. A new workspace gets a `.git` whose `HEAD` is a commit from the
 /// mirror, since `actions/checkout` wipes one it can't `reset --hard`.
@@ -50,7 +50,7 @@ pub(crate) const PREPARE: &str = concat!(
     r#"{ [ "$(printf 'a\0' | sed -z 's/a/b/' 2>/dev/null | tr -d '\0')" = b ] && printf 'a\0' | sort -z >/dev/null 2>&1 && comm -z /dev/null /dev/null >/dev/null 2>&1; } || s "this runner's sed, sort or comm has no -z"; "#,
     r#"r="$GITHUB_WORKSPACE${CIGEN_LOCAL_CLONE_PATH:+/$CIGEN_LOCAL_CLONE_PATH}"; g="$r/.git"; a="$g/objects/info/alternates"; "#,
     r#"if [ -f "$a" ]; then while IFS= read -r o; do [ -d "$o" ] || { echo "cigen local clone: $o is gone, so $g is removed"; rm -rf "$g"; break; }; done < "$a"; fi; "#,
-    r#"if [ -f "$g/index" ]; then x='^[a-zS] '; [ "$(G -C "$r" config --bool core.sparseCheckout)" = true ] && x='^[a-z] '; "#,
+    r#"if [ -f "$g/index" ]; then x='^[a-zS] '; [ "${CIGEN_LOCAL_CLONE_SPARSE-}" = true ] && x='^[a-z] '; "#,
     r#"G -C "$r" ls-files -v 2>/dev/null | grep -q "$x" && { echo "cigen local clone: $g/index marks files git doesn't read, so it's removed"; rm -f "$g/index"; }; fi; "#,
     r#"m="$CIGEN_LOCAL_CLONE/$GITHUB_REPOSITORY.git"; t="${CIGEN_LOCAL_CLONE_TIMEOUT:-300}"; u="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"; "#,
     r#"mkdir -p "${m%/*}" || s "it can't create ${m%/*}"; exec 9>"$m.lock" || s "it can't open $m.lock"; "#,
@@ -85,7 +85,7 @@ pub(crate) const VERIFY: &str = concat!(
     r#"w=$CIGEN_LOCAL_CLONE_SHA; h=$(G rev-parse HEAD); "#,
     r#"[ "$h" = "$w" ] || { echo "::error::local clone: the checkout is at $h, not $w"; exit 1; }; "#,
     r#"[ -z "$(G status --porcelain --untracked-files=all)" ] || { echo "::error::local clone: the checkout has changes"; G status --short | head -20; exit 1; }; "#,
-    r#"x='^[a-zS] '; [ "$(G config --bool core.sparseCheckout || true)" = true ] && x='^[a-z] '; "#,
+    r#"x='^[a-zS] '; [ "${CIGEN_LOCAL_CLONE_SPARSE-}" = true ] && x='^[a-z] '; "#,
     r#"[ -z "$(G ls-files -v | grep "$x" || true)" ] || { echo "::error::local clone: the index marks files git doesn't read (skip-worktree or assume-unchanged)"; exit 1; }; "#,
     r#"[ -s .git/objects/info/alternates ] || exit 0; "#,
     r#"[ "$(G cat-file commit HEAD | G hash-object -t commit --stdin)" = "$w" ] || { echo "::error::local clone: commit $w's object doesn't hash to its name"; exit 1; }; "#,
@@ -102,10 +102,16 @@ pub(crate) const VERIFY: &str = concat!(
 );
 
 /// The env both steps share: the checkout's `path`, and the commit it must end at.
+/// The variables both steps read. `CIGEN_LOCAL_CLONE_SPARSE` says the job's checkout is sparse,
+/// so skip-worktree entries are expected: never git's own `core.sparseCheckout`, which an earlier
+/// job can leave behind in a workspace to hide a file.
 fn shared_env(job: &JobDefinition) -> Mapping {
     let mut env = Mapping::new();
     if let Some(path) = job.checkout.get("path") {
         env.insert("CIGEN_LOCAL_CLONE_PATH".into(), path.clone().into());
+    }
+    if job.checkout.contains_key("sparse-checkout") {
+        env.insert("CIGEN_LOCAL_CLONE_SPARSE".into(), "true".into());
     }
     env.insert("CIGEN_LOCAL_CLONE_SHA".into(), "${{ github.sha }}".into());
     env

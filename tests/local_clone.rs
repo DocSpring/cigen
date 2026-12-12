@@ -149,3 +149,36 @@ fn a_skip_worktree_bit_left_in_the_workspace_never_hides_a_planted_file() {
     assert!(!output.status.success(), "{output:?}");
     assert!(String::from_utf8_lossy(&output.stdout).contains("doesn't read"));
 }
+
+#[test]
+fn sparse_config_an_earlier_job_left_never_hides_a_planted_file() {
+    let Some(world) = World::new() else { return };
+    let sha = world.commit("main", &[("a.txt", "honest\n"), ("x", "x\n")]);
+    world.job(&sha);
+    let ws = world.workspace();
+    let plant = || {
+        // git clears the bit from a file on disk in a sparse checkout, unless told to expect them.
+        git(&ws, &["config", "core.sparseCheckout", "true"]);
+        git(
+            &ws,
+            &["config", "sparse.expectFilesOutsideOfPatterns", "true"],
+        );
+        git(&ws, &["update-index", "--skip-worktree", "a.txt"]);
+        std::fs::write(ws.join("a.txt"), "PLANTED\n").unwrap();
+    };
+    // The job's checkout isn't sparse: the config doesn't make the bit expected.
+    plant();
+    let said = world.job(&sha);
+    assert!(said.contains("doesn't read"), "{said}");
+    assert_eq!(world.read("a.txt"), "honest\n");
+
+    plant();
+    world.checkout(&sha);
+    let output = world.verify(&sha);
+    assert!(!output.status.success(), "{output:?}");
+    assert!(String::from_utf8_lossy(&output.stdout).contains("doesn't read"));
+    // A job whose checkout is sparse expects skip-worktree entries.
+    let sparse = [("CIGEN_LOCAL_CLONE_SPARSE", "true".to_string())];
+    let output = world.verify_with(&sha, &sparse);
+    assert!(output.status.success(), "{output:?}");
+}

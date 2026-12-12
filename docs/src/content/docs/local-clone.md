@@ -49,7 +49,8 @@ cigen adds two steps around the job's checkout:
 - **Verify checkout**, right after it, fails the job unless the checkout is exactly the commit under test, with no
   changed or untracked files. It doesn't look at ignored files: with the checkout's `clean: false`, ignored files an
   earlier job left stay in the workspace, as they would without a mirror. It also refuses an index that marks files
-  git doesn't read (skip-worktree outside a sparse checkout, or assume-unchanged).
+  git doesn't read (skip-worktree in a job whose `checkout:` has no `sparse-checkout`, or assume-unchanged), whatever
+  git's own config in the workspace says.
 
 Prepare can only make a job faster or slower. It has `continue-on-error: true`, and when anything goes wrong the
 checkout fetches everything itself, as it would without a mirror:
@@ -91,8 +92,9 @@ Use a local clone only on runners where every job is trusted, and never with pul
 
 - Prepare skips `pull_request_target` runs, and every event about a pull request whose head is in another repository
   (`pull_request`, `pull_request_review` and the rest).
-- Prepare runs every git command with no hooks and no `fsmonitor`, and writes the mirror's config afresh each time, so
-  nothing a job plants in the mirror or the workspace runs beside the job's token.
+- Prepare and Verify run every git command with no hooks and no `fsmonitor`, and Prepare writes the mirror's config
+  afresh each time, so nothing a job plants in the mirror or the workspace runs in either step. `actions/checkout`
+  itself still runs the workspace's hooks, as it does without a mirror.
 - `cigen generate` refuses `local_clone` in a workflow that runs on `pull_request_target`.
 - Verify still runs in those jobs, since the workspace keeps its link to the mirror from an earlier job.
 
