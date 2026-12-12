@@ -109,7 +109,8 @@ fn each_instance_installs_the_release_its_hash_names() {
             .expect("a setup-node step");
         let version = setup["with"]["node-version"].as_str().unwrap();
         assert!(
-            version.starts_with("${{ steps.compute_hash.outputs.node_release_")
+            // The hash step's outputs, as cigen's skip-start action passes them on (#628).
+            version.starts_with("${{ fromJSON(steps.cigen.outputs.hash-outputs).node_release_")
                 && version.ends_with(&format!("|| '{node}' }}}}")),
             "{version}"
         );

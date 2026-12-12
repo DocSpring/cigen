@@ -14,28 +14,18 @@ pub(crate) enum StepScripts {
     Inline,
 }
 
-/// The checkout options that change what the workspace's root holds: with any of them, the
-/// checkout may lack the shared files, or hold another commit's (a pull request's head, under
-/// `pull_request_target`).
-const CHECKOUT_MOVES_FILES: &[&str] = &["ref", "repository", "path", "sparse-checkout", "filter"];
-
-/// Whether a checkout with these options keeps this generation's files at the workspace's root.
-pub(crate) fn checkout_keeps_root<'a>(mut options: impl Iterator<Item = &'a String>) -> bool {
-    options.all(|key| !CHECKOUT_MOVES_FILES.contains(&key.as_str()))
+/// Whether a checkout with these options holds this generation's files at the workspace's root
+/// (`cigen::skip_actions::checkout_holds_root`).
+pub(crate) fn checkout_keeps_root<'a>(options: impl Iterator<Item = &'a String>) -> bool {
+    cigen::skip_actions::checkout_holds_root(options)
 }
 
 /// Where `job` finds the scripts: the shared files, unless it runs on Windows (or a runner cigen
 /// can't resolve), where the checkout gives text CRLF line endings that `sh` refuses, or its
-/// checkout options may leave the files out or put another commit's in.
+/// checkout options may leave the files out or put another commit's in
+/// (`cigen::skip_actions::shared_files`, which decides the skip actions too).
 pub(crate) fn step_scripts(job: &JobDefinition) -> StepScripts {
-    let not_windows = cigen::planning::runner_platforms(job)
-        .iter()
-        .all(|platform| {
-            platform
-                .as_ref()
-                .is_some_and(|platform| platform.os != cigen::schema::RunnerOs::Windows)
-        });
-    if not_windows && checkout_keeps_root(job.checkout.keys()) {
+    if cigen::skip_actions::shared_files(job) {
         StepScripts::Shared
     } else {
         StepScripts::Inline
@@ -98,10 +88,25 @@ pub(crate) fn shared_files<'a>(
     install: Option<String>,
 ) -> Vec<(&'static str, String)> {
     let mut files = Vec::new();
+    // cigen's skip actions, when a job uses them: they run the install script themselves.
+    let uses = |dir: &str| {
+        let needle = format!("uses: ./{dir}\n");
+        workflows.clone().any(|content| content.contains(&needle))
+    };
+    let mut actions = Vec::new();
+    if uses(cigen::skip_actions::START) || uses(cigen::skip_actions::END) {
+        actions.push(crate::skip::actions::start_file());
+        actions.push(crate::skip::actions::end_file());
+    }
     let runs = |path: &str| {
         let needle = format!("/{path}\"");
         workflows.clone().any(|content| content.contains(&needle))
+            || actions.iter().any(|content| content.contains(&needle))
     };
+    if let [start, end] = actions.as_slice() {
+        files.push((START_FILE, start.clone()));
+        files.push((END_FILE, end.clone()));
+    }
     if let Some(install) = install
         && runs(crate::install::INSTALL_SCRIPT)
     {
@@ -147,6 +152,10 @@ pub(crate) fn shared_files<'a>(
     }
     files
 }
+
+/// Where cigen writes its skip actions (`cigen::skip_actions::START` and `END`'s files).
+const START_FILE: &str = ".github/cigen/skip-start/action.yml";
+const END_FILE: &str = ".github/cigen/skip-end/action.yml";
 
 /// Keeps the shared scripts' line endings LF in every checkout.
 pub(crate) const GITATTRIBUTES: &str = ".github/cigen/.gitattributes";

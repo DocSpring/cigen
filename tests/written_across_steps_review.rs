@@ -26,11 +26,6 @@ fn warning(first: &str, second: &str) -> Option<String> {
         ".github/actions/check/action.yml",
         "name: check\nruns:\n  using: composite\n  steps:\n    - run: sh run.sh\n      shell: bash\n",
     );
-    // `npx playwright` runs the copy the project declares (#715).
-    repo.write(
-        "package.json",
-        "{\"devDependencies\": {\"playwright\": \"^1.0.0\"}}\n",
-    );
     repo.commit("an action");
     always_runs_warning(&repo)
 }
@@ -119,7 +114,7 @@ fn a_local_action_that_runs_what_an_earlier_step_wrote() {
 fn named_writes_and_package_installs_still_skip() {
     for (first, second) in [
         (
-            "npx playwright install --with-deps chromium firefox webkit",
+            "npx playwright@1.48.0 install --with-deps chromium firefox webkit",
             "GRID_TEST_BROWSER=firefox sh tools/check.sh",
         ),
         ("cp tools/check.sh tools/copy.sh", "sh tools/check.sh"),

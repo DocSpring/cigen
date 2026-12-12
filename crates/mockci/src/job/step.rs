@@ -23,6 +23,8 @@ pub(super) struct Ran {
     pub(super) killed: bool,
     /// A run step's process group, for the job to kill when it ends.
     pub(super) group: Option<u32>,
+    /// A local composite action's own steps, for the job's report.
+    pub(super) inner: Vec<crate::report::StepReport>,
 }
 
 /// Runs `step`, a run or uses step: in the foreground, or in the background when its
@@ -39,6 +41,12 @@ pub(crate) fn run_or_start(
     let name = step.display_name();
     let scope = state.scope(ctx, github, needs, &BTreeMap::new());
     if !expr::evaluate_condition(step.condition.as_deref(), &scope)? {
+        let inner = match &step.uses {
+            Some(uses) if crate::local_action::is_local(uses) => {
+                crate::local_action::skipped_steps(uses, ctx, &name)
+            }
+            _ => Vec::new(),
+        };
         state.record(
             step,
             name,
@@ -47,6 +55,7 @@ pub(crate) fn run_or_start(
             String::new(),
             BTreeMap::new(),
         );
+        state.reports.extend(inner);
         return Ok(());
     }
     // Only a step that starts can be stopped: one its `if` skips never runs, and the run then
@@ -130,7 +139,14 @@ pub(super) fn execute(
         let result = if crate::local_action::is_local(uses) {
             let mut env = env.clone();
             env.extend(step_env.clone());
-            crate::local_action::run(uses, &with, ctx, &env, path)?
+            let caller = crate::local_action::Caller {
+                ctx,
+                scope,
+                env: &env,
+                path,
+                name,
+            };
+            crate::local_action::run(uses, &with, &caller)?
         } else {
             actions::run(uses, &with, ctx)?
         };
@@ -142,9 +158,10 @@ pub(super) fn execute(
             log: result.log,
             outputs: result.outputs,
             env: result.env,
-            path: Vec::new(),
+            path: result.path,
             killed: false,
             group: None,
+            inner: result.steps,
         });
     }
     let script = expr::interpolate(step.run.as_deref().unwrap_or_default(), scope)?;
@@ -176,6 +193,7 @@ pub(super) fn execute(
         path: result.path,
         killed: result.killed,
         group: result.group,
+        inner: Vec::new(),
     })
 }
 
@@ -199,4 +217,5 @@ fn finish(step: &Step, name: String, ran: Ran, state: &mut State) {
         state.failed = true;
     }
     state.record(step, name, outcome, conclusion, ran.log, ran.outputs);
+    state.reports.extend(ran.inner);
 }

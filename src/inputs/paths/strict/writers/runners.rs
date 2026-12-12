@@ -18,8 +18,63 @@ pub(in crate::inputs::paths::strict) enum Fetch {
     Current(String),
 }
 
+/// What a script does with node packages, in order: the step walk takes a package a runner
+/// finds installed as the lockfile's only after an install (#725's review).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Node {
+    /// An install from the lockfile, where the script is (`npm ci`, `pnpm install`): `moved`
+    /// when a move came before it, so it may not be where the step starts.
+    Install { moved: bool },
+    /// A package a runner runs from the installed tree, or fetches when it isn't there.
+    Run(String),
+}
+
 /// Node's runners that use an installed package first.
 const LOCAL_FIRST: &[&str] = &["npx", "bunx"];
+
+/// Whether `program` with the words `texts` installs a project's node packages: `npm ci` or
+/// `install`, `pnpm install`, `yarn` alone or `yarn install`, and `bun install`.
+pub(in crate::inputs) fn installs(program: &str, texts: &[&str]) -> bool {
+    let subcommand = texts.iter().find(|text| !text.starts_with('-')).copied();
+    match program {
+        "npm" => matches!(subcommand, Some("ci" | "install" | "i" | "clean-install")),
+        "pnpm" | "bun" => matches!(subcommand, Some("install" | "i")),
+        "yarn" => matches!(subcommand, None | Some("install")),
+        _ => false,
+    }
+}
+
+/// The options of node's runners that take a value, which is never the package.
+const NODE_VALUED: &[&str] = &[
+    "--workspace",
+    "-w",
+    "--prefix",
+    "--registry",
+    "--userconfig",
+    "--cache",
+    "--call",
+    "-c",
+];
+
+/// The options of Python's runners that take a value, which is never the package.
+const PYTHON_VALUED: &[&str] = &[
+    "--python",
+    "-p",
+    "--index-url",
+    "--extra-index-url",
+    "--default-index",
+    "--index",
+    "--exclude-newer",
+    "--constraints",
+    "-c",
+    "--pip-args",
+];
+
+/// Whether `text` is one of `valued` with its value in the next word (`--prefix web`), not
+/// after `=`.
+fn takes_next(text: &str, valued: &[&str]) -> bool {
+    valued.contains(&text)
+}
 
 /// What `program` with the words `texts` may fetch, or `None` when it runs no package runner
 /// or fetches only exact versions.
@@ -35,6 +90,8 @@ pub(in crate::inputs::paths::strict) fn fetches(program: &str, texts: &[&str]) -
         ("pnpm" | "yarn", Some(("dlx", at))) => node(after(at), false),
         ("uvx", _) => python(texts),
         ("uv", Some(("tool", at))) if after(at).first() == Some(&"run") => python(&after(at)[1..]),
+        // `uv run` runs the project's environment, plus each `--with` from the registry.
+        ("uv", Some(("run", at))) => with_only(after(at)),
         ("pipx", Some(("run", at))) => python(after(at)),
         _ => None,
     }
@@ -52,12 +109,22 @@ fn node(texts: &[&str], local_first: bool) -> Option<Fetch> {
     let mut packages = Vec::new();
     let mut words = texts.iter();
     let mut program = None;
+    // `-c` runs its text with the installed bins on `PATH`, and fetches only `--package`'s.
+    let mut call = false;
     while let Some(text) = words.next() {
         if let Some(value) = text.strip_prefix("--package=") {
             packages.push(value.to_string());
         } else if matches!(*text, "--package" | "-p") {
             packages.extend(words.next().map(|value| value.to_string()));
+        } else if takes_next(text, NODE_VALUED) {
+            call |= matches!(*text, "-c" | "--call");
+            words.next();
+        } else if text.starts_with("--call=") {
+            call = true;
         } else if *text == "--" || !text.starts_with('-') {
+            if call {
+                break;
+            }
             program = if *text == "--" {
                 words.next()
             } else {
@@ -70,8 +137,10 @@ fn node(texts: &[&str], local_first: bool) -> Option<Fetch> {
         packages.extend(program.map(|text| text.to_string()));
     }
     let unpinned = packages.into_iter().find(|package| !node_pinned(package))?;
-    Some(match local_first {
-        true => Fetch::Local(name(&unpinned).to_string()),
+    // A range or a tag (`eslint@^9`, `eslint@latest`) is fetched when the installed copy
+    // doesn't satisfy it, and nothing hashed holds what it fetches.
+    Some(match local_first && name(&unpinned) == unpinned {
+        true => Fetch::Local(unpinned),
         false => Fetch::Current(unpinned),
     })
 }
@@ -90,6 +159,8 @@ fn python(texts: &[&str]) -> Option<Fetch> {
         } else if valued.contains(text) {
             from |= !matches!(*text, "--with" | "-w");
             packages.extend(words.next().map(|value| value.to_string()));
+        } else if takes_next(text, PYTHON_VALUED) {
+            words.next();
         } else if !text.starts_with('-') {
             if !from {
                 packages.push(text.to_string());
@@ -101,6 +172,29 @@ fn python(texts: &[&str]) -> Option<Fetch> {
         .into_iter()
         .find(|package| !python_pinned(package))?;
     Some(Fetch::Current(unpinned))
+}
+
+/// What `uv run`'s words fetch: each `--with`, which resolves from the registry rather than
+/// `uv.lock`, and any `--with-requirements` file, whose lines cigen doesn't read.
+fn with_only(texts: &[&str]) -> Option<Fetch> {
+    let mut words = texts.iter();
+    while let Some(text) = words.next() {
+        let value = match text.split_once('=') {
+            Some(("--with", value)) => Some(value.to_string()),
+            _ if *text == "--with" => words.next().map(|value| value.to_string()),
+            _ if text.starts_with("--with-requirements") => {
+                return Some(Fetch::Current(text.to_string()));
+            }
+            _ if *text == "--" || !text.starts_with('-') => break,
+            _ => None,
+        };
+        if let Some(value) = value
+            && !python_pinned(&value)
+        {
+            return Some(Fetch::Current(value));
+        }
+    }
+    None
 }
 
 /// A package's name without its version (`@scope/name@1` is `@scope/name`).
@@ -169,8 +263,29 @@ mod tests {
         let current = |spec: &str| Some(Fetch::Current(spec.to_string()));
         for (command, fetch) in [
             ("npx eslint .", local("eslint")),
-            ("npx -y create-vite@latest app", local("create-vite")),
-            ("npx --package=@s/x@^1 run", local("@s/x")),
+            // A range or a tag fetches unless the installed copy satisfies it (#725's review).
+            (
+                "npx -y create-vite@latest app",
+                current("create-vite@latest"),
+            ),
+            ("npx --package=@s/x@^1 run", current("@s/x@^1")),
+            ("npx eslint@^9 .", current("eslint@^9")),
+            // The values of options that take one aren't the package.
+            ("npm exec --workspace web -- eslint", local("eslint")),
+            ("npx --prefix web eslint", local("eslint")),
+            ("npx -c 'eslint .'", None),
+            ("npx -p eslint -c 'eslint .'", local("eslint")),
+            ("uvx --python 3.12 ruff==0.6.9", None),
+            ("uvx --python 3.12 ruff", current("ruff")),
+            ("pipx run --python python3.12 black==24.8.0", None),
+            ("uv run --with ruff ruff check", current("ruff")),
+            ("uv run --with=pytest-cov pytest", current("pytest-cov")),
+            ("uv run --with ruff==0.6.9 ruff check", None),
+            (
+                "uv run --with-requirements extra.txt pytest",
+                current("--with-requirements"),
+            ),
+            ("uv run pytest", None),
             ("npx -p typescript tsc", local("typescript")),
             ("npm exec -- prettier --check .", local("prettier")),
             ("npm x jest", local("jest")),
@@ -215,6 +330,31 @@ mod tests {
             ("1.2.3 || 2", false),
         ] {
             assert_eq!(exact(version), whole, "{version}");
+        }
+    }
+
+    #[test]
+    fn an_install_from_the_lockfile_is_one() {
+        for (command, installs) in [
+            ("npm ci", true),
+            ("npm install", true),
+            ("npm --silent ci", true),
+            ("pnpm install --frozen-lockfile", true),
+            ("yarn", true),
+            ("yarn --frozen-lockfile", true),
+            ("yarn install --immutable", true),
+            ("bun install", true),
+            ("npm run build", false),
+            ("yarn build", false),
+            ("pnpm exec eslint", false),
+            ("npx eslint", false),
+        ] {
+            let words: Vec<&str> = command.split_whitespace().collect();
+            assert_eq!(
+                super::installs(words[0], &words[1..]),
+                installs,
+                "{command}"
+            );
         }
     }
 }

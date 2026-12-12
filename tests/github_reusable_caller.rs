@@ -201,7 +201,8 @@ fn a_job_that_needs_a_caller_never_skips_in_either_mode() {
         assert!(
             !steps
                 .iter()
-                .any(|step| step["name"] == "Compute source hash"),
+                .any(|step| step["name"] == "Compute source hash"
+                    || step["uses"] == "./.github/cigen/skip-start"),
             "`report` must have no skip flow: {steps:?}"
         );
         // `build`, which needs nothing that always runs, still skips.
@@ -209,7 +210,7 @@ fn a_job_that_needs_a_caller_never_skips_in_either_mode() {
         assert!(
             build
                 .iter()
-                .any(|step| step["name"] == "Compute source hash")
+                .any(|step| step["uses"] == "./.github/cigen/skip-start")
         );
     }
 

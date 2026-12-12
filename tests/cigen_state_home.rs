@@ -93,8 +93,10 @@ fn a_home_cigen_cant_write_costs_the_record_never_the_job() {
     }
 }
 
-/// Every actions/cache step's `path:` in `workflow`, by the job and step names it's in.
-fn cache_paths(workflow: &Value) -> Vec<(String, String, String)> {
+/// Every actions/cache step's `path:` in `workflow`, by the job and step names it's in, with the
+/// steps inside cigen's skip actions under `root` (their `inputs.job` is the job the step names,
+/// which GitHub substitutes before actions/cache reads the path).
+fn cache_paths(root: &std::path::Path, workflow: &Value) -> Vec<(String, String, String)> {
     let mut paths = Vec::new();
     for (job, body) in workflow["jobs"].as_mapping().unwrap() {
         let Some(steps) = body["steps"].as_sequence() else {
@@ -102,7 +104,26 @@ fn cache_paths(workflow: &Value) -> Vec<(String, String, String)> {
         };
         for step in steps {
             let uses = step["uses"].as_str().unwrap_or_default();
-            if uses.starts_with("actions/cache") {
+            if let Some(action) = uses.strip_prefix("./.github/cigen/") {
+                let file = root.join(".github/cigen").join(action).join("action.yml");
+                let action: Value =
+                    serde_yaml::from_str(&std::fs::read_to_string(file).unwrap()).unwrap();
+                let named = step["with"]["job"].as_str().unwrap();
+                for inner in action["runs"]["steps"].as_sequence().unwrap() {
+                    if inner["uses"]
+                        .as_str()
+                        .unwrap_or_default()
+                        .starts_with("actions/cache")
+                    {
+                        let path = inner["with"]["path"].as_str().unwrap();
+                        paths.push((
+                            job.as_str().unwrap().to_string(),
+                            inner["name"].as_str().unwrap_or_default().to_string(),
+                            path.replace("${{ inputs.job }}", named),
+                        ));
+                    }
+                }
+            } else if uses.starts_with("actions/cache") {
                 paths.push((
                     job.as_str().unwrap().to_string(),
                     step["name"].as_str().unwrap_or_default().to_string(),
@@ -120,7 +141,7 @@ fn every_lookup_restore_and_save_names_one_path_with_no_expression() {
         let repo = repo_in(mode);
         let text = std::fs::read_to_string(repo.path().join(WORKFLOW)).unwrap();
         let workflow: Value = serde_yaml::from_str(&text).unwrap();
-        let paths = cache_paths(&workflow);
+        let paths = cache_paths(repo.path(), &workflow);
         assert!(!paths.is_empty(), "{mode}\n{text}");
         for (job, step, path) in &paths {
             assert_eq!(

@@ -119,9 +119,16 @@ impl Parser<'_> {
         }
         // A package runner fetches a package the hash may not hold (#715).
         let texts: Vec<&str> = args.iter().map(|word| word.text.as_str()).collect();
+        if runners::installs(name, &texts) {
+            let moved = (self.moves.iter()).any(|step| {
+                use crate::inputs::paths::Move;
+                matches!(step, Move::Cd(_) | Move::Push(_) | Move::Pop | Move::Back)
+            });
+            self.packages.push(runners::Node::Install { moved });
+        }
         match runners::fetches(name, &texts) {
             Some(runners::Fetch::Current(_)) => return Err((Why::PackageDownload, at)),
-            Some(runners::Fetch::Local(package)) => self.packages.push(package),
+            Some(runners::Fetch::Local(package)) => self.packages.push(runners::Node::Run(package)),
             None => {}
         }
         let Some(why) = writes else {

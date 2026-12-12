@@ -14,6 +14,10 @@
 //! A fixture's workflow may call a reusable workflow of the project's own that isn't committed
 //! with the fixture (`uses: ./.github/workflows/x.yml`): a stand-in with no inputs takes its
 //! place, so actionlint can read the call.
+//!
+//! cigen's skip actions (`.github/cigen/skip-start` and `skip-end`, #628) are copied with the
+//! workflows: actionlint checks each `uses:` of them against the action's inputs, and zizmor
+//! audits the actions themselves. `tests/skip_actions_lint.rs` runs ShellCheck on their scripts.
 
 mod support;
 
@@ -86,11 +90,32 @@ fn fixtures() -> Vec<(String, tempfile::TempDir)> {
                 .unwrap();
             }
         }
+        copy_dir(
+            &fixture.join(".github/cigen"),
+            &repo.path().join(".github/cigen"),
+        );
         let name = fixture.file_name().unwrap().to_string_lossy().to_string();
         found.push((name, repo));
     }
     assert!(!found.is_empty(), "no fixture has workflows");
     found
+}
+
+/// Copies `from` into `to`, if it exists.
+fn copy_dir(from: &std::path::Path, to: &std::path::Path) {
+    let Ok(entries) = std::fs::read_dir(from) else {
+        return;
+    };
+    std::fs::create_dir_all(to).unwrap();
+    for entry in entries {
+        let path = entry.unwrap().path();
+        let target = to.join(path.file_name().unwrap());
+        if path.is_dir() {
+            copy_dir(&path, &target);
+        } else {
+            std::fs::copy(&path, &target).unwrap();
+        }
+    }
 }
 
 #[test]
@@ -145,7 +170,8 @@ fn zizmor_finds_no_template_injection() {
             // `pedantic`: every `${{ }}` cigen pastes into a script, not only those an attacker
             // can set, such as `github.repository_id` (#584's follow-up).
             .args(["--offline", "--no-config", "--persona", "pedantic", "--format", "json"])
-            .arg(repo.path().join(".github/workflows"))
+            // The repository, so its local actions (cigen's skip actions) are audited too.
+            .arg(repo.path())
             .output()
             .unwrap();
         let stdout = String::from_utf8_lossy(&output.stdout);

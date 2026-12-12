@@ -40,6 +40,8 @@ pub struct StepReport {
     /// The result after `continue-on-error`.
     pub conclusion: Outcome,
     pub log: String,
+    /// For a step of a local composite action: the name of the job's step that used it.
+    pub action: Option<String>,
 }
 
 #[derive(Debug, Clone)]

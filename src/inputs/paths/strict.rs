@@ -66,6 +66,9 @@ pub(in crate::inputs) use restored::restored_prefix;
 pub(in crate::inputs) use wording::climbs_out;
 use wording::numbered;
 pub(in crate::inputs) use writers::Made;
+pub(in crate::inputs) use writers::runners::{
+    Node, installs as installs_packages, name as package_name,
+};
 
 /// The variable that turns GitHub's old workflow commands (`::set-env`, `::add-path`) back on, so
 /// any step's output can change later steps' `PATH` and environment (#532).
@@ -195,7 +198,7 @@ struct Parser<'a> {
     pipe_feeds: bool,
     /// The packages a runner here runs that it fetches unless the project installed them
     /// (`npx eslint`): the step walk checks that the project declares each (`Carried::packages`).
-    packages: Vec<String>,
+    packages: Vec<writers::runners::Node>,
     /// Bodies of loops counting over literal numbers: the name, and from where to where
     /// arithmetic on it is a number (`counters`).
     counters: Vec<(String, usize, usize)>,

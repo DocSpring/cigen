@@ -71,7 +71,11 @@ fn assert_trust_needed(config: &str) {
     assert!(!stderr.contains("remove it"), "{stderr}");
     repo.generate();
     let workflow = std::fs::read_to_string(repo.path().join(".github/workflows/ci.yml")).unwrap();
-    assert!(workflow.contains("Skip job (cached)"), "{workflow}");
+    // Its skip steps run in cigen's skip actions (#628).
+    assert!(
+        workflow.contains("uses: ./.github/cigen/skip-start\n"),
+        "{workflow}"
+    );
 }
 
 fn trusted(step: &str) -> String {

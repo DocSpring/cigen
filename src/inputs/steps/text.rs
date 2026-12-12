@@ -249,7 +249,8 @@ impl Walk<'_> {
             self.docker_mounts(&tokens, &dirs);
             self.docker_composes(&tokens, &dirs);
         }
-        if let Some(why) = super::runners::undeclared(root, &dirs, &packages.borrow()) {
+        if let Some(why) = self.node_packages(root, &starts.start, &here, &dirs, &packages.borrow())
+        {
             self.unplaced.insert(why);
         }
         // A glob `compgen -G` matches: whether a tracked file matches it decides the step.

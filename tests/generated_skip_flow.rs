@@ -37,7 +37,10 @@ fn has_hash_step(workflow: &Value, job: &str) -> bool {
         .as_sequence()
         .unwrap_or_else(|| panic!("job `{job}` has steps"))
         .iter()
-        .any(|step| step["name"].as_str() == Some("Compute source hash"))
+        .any(|step| {
+            step["name"].as_str() == Some("Compute source hash")
+                || step["uses"].as_str() == Some("./.github/cigen/skip-start")
+        })
 }
 
 #[test]
@@ -65,15 +68,10 @@ fn only_jobs_cigen_can_hash_get_a_skip_flow() {
             has_hash_step(&workflow, instance),
             "`{instance}` has inputs"
         );
-        let step = workflow["jobs"][instance]["steps"]
-            .as_sequence()
-            .unwrap()
-            .iter()
-            .find(|step| step["name"].as_str() == Some("Compute source hash"))
-            .unwrap();
-        let run = step["run"].as_str().unwrap();
-        assert!(run.contains("--job test \\\n"), "{run}");
-        assert!(run.contains("--matrix \"$CIGEN_MATRIX\""), "{run}");
+        let step = support::skip_actions::hash_step(repo.path(), &workflow, instance);
+        let args = step["env"]["CIGEN_HASH_ARGS"].as_str().unwrap();
+        assert!(args.starts_with("--job test "), "{args}");
+        assert!(args.contains("--matrix \"$CIGEN_MATRIX\""), "{args}");
         assert_eq!(step["env"]["CIGEN_MATRIX"].as_str(), Some(entry));
     }
 }
@@ -181,7 +179,10 @@ fn a_job_that_needs_a_matrix_job_keeps_its_skip_flow() {
         &AFTER_MATRIX.replace("IMAGE", "rust:latest"),
         "after",
     );
-    assert!(github.contains("Compute source hash"), "{github}");
+    assert!(
+        github.contains("uses: ./.github/cigen/skip-start"),
+        "{github}"
+    );
     let circleci = generated_job(
         "circleci",
         &AFTER_MATRIX.replace("IMAGE", "cimg/base:current"),
