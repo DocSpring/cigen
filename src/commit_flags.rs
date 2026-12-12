@@ -22,16 +22,25 @@ pub struct Decision {
     pub gated: BTreeSet<String>,
 }
 
-/// Decides for `subject` (the commit's first line). On a fork's pull request (`fork`), only
-/// flags with `forks: true` count. `config` must have its jobs expanded (one per instance, as
+/// Decides for `subject` (the commit's first line) and `parameters`, the flags whose pipeline
+/// parameter the pipeline was started with set to `true`. On a fork's pull request (`fork`), only
+/// flags with `forks: true` count from the subject; a parameter is set by whoever started the
+/// pipeline, so it counts on any. `config` must have its jobs expanded (one per instance, as
 /// generated), so `off` holds the names the generated config uses.
-pub fn decide(config: &CigenConfig, subject: &str, fork: bool) -> Decision {
+pub fn decide(
+    config: &CigenConfig,
+    subject: &str,
+    fork: bool,
+    parameters: &BTreeSet<String>,
+) -> Decision {
     let mut decision = Decision::default();
     for (name, flag) in &config.flags {
-        if !subject.contains(flag.subject.as_str()) {
+        let by_parameter = flag.parameter.is_some() && parameters.contains(name);
+        let by_subject = !flag.subject.is_empty() && subject.contains(flag.subject.as_str());
+        if !by_parameter && !by_subject {
             continue;
         }
-        if fork && !flag.forks {
+        if !by_parameter && fork && !flag.forks {
             decision.ignored.insert(name.clone());
             continue;
         }

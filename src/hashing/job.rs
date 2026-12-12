@@ -110,7 +110,10 @@ pub struct NeededJob {
 /// Hashes `job_id`. `base_dir` is the project root, where patterns and step paths are looked up.
 /// `modules_digest` is the digest of the job's module expansions that its generated CI config
 /// passes (`--modules-digest`); without it, the digest this cigen computes is used. Either way
-/// it goes into the hash, with a warning when the generated one differs. `matrix_entry` is the
+/// it goes into the hash, with a warning when the generated one differs. `definition_digest` is
+/// the job's definition digest its generated CI config passes (`--definition-digest`): when the
+/// config now gives another, the workflow is stale (#671), and the hash is a value used once,
+/// with a warning. `matrix_entry` is the
 /// job's matrix entry as JSON (`--matrix`), mixed into its hash; for a cigen `matrix:` job, the
 /// job is hashed as that entry's instance runs it (see `matrix`). `pipeline` holds the pipeline
 /// values each job uses, mixed into its own digest (see `pipeline`).
@@ -120,12 +123,24 @@ pub fn hash_job(
     base_dir: &Path,
     files: &mut FileHasher,
     modules_digest: Option<&str>,
+    definition_digest: Option<&str>,
     matrix_entry: Option<&str>,
     pipeline: &PipelineValues,
 ) -> Result<JobHash> {
     pipeline.check_jobs(config)?;
     let Some(job) = config.jobs.get(job_id) else {
         return Err(unknown_job(config, job_id).into());
+    };
+    // The workflow running this job was generated from another config (#671).
+    let stale = match definition_digest {
+        Some(generated) => {
+            let current = super::definition::definition_digest(config, job_id)?;
+            (generated != current).then(|| {
+                let warning = super::definition::stale_warning(job_id, generated, &current);
+                (job_id.to_string(), say_stale(job_id, warning))
+            })
+        }
+        None => None,
     };
     let cigen_matrix = job.matrix.is_some();
     let instance;
@@ -150,6 +165,7 @@ pub fn hash_job(
     let (digest, mut explained) = JobHasher::new(config, base_dir, files)
         .with_pipeline_values(pipeline)
         .with_github_matrix_entry(github_entry)
+        .with_stale_definition(stale)
         .explain(job_id, modules_digest)?;
     explained.rust_channels = super::floating::take_resolved_rust_channels();
     explained.action_refs = super::floating::take_resolved_action_refs();
@@ -174,6 +190,21 @@ pub fn hash_job(
         explained.matrix_entry = Some(serde_json::from_str(entry)?);
     }
     Ok(explained)
+}
+
+/// Says `warning` once in the job's log, and returns the reason its hash is used once. The
+/// used-once path prints that reason on stderr as a warning, which carries `warning` itself
+/// everywhere but GitHub Actions. There `warning` is an annotation, which the run's summary
+/// lists, and the reason only points at it, so the summary shows one.
+fn say_stale(job_id: &str, warning: String) -> String {
+    if std::env::var("GITHUB_ACTIONS").is_ok_and(|value| value == "true") {
+        println!("::warning title=cigen: stale workflow::{warning}");
+        format!(
+            "job `{job_id}`'s generated workflow is older than its config (the annotation above)"
+        )
+    } else {
+        warning
+    }
 }
 
 pub(super) fn warn_on_stale_modules(job_id: &str, generated: &str, current: &str) {

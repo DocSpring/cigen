@@ -262,7 +262,7 @@ jobs:
         command: |
           set -eu
           mkdir -p "${MOCKCI_TMP:-/tmp}/cigen/hashes"
-          hash=$(cigen hash --job cli --export-env bash)
+          hash=$(cigen hash --job cli --definition-digest 07edf2509de9f79d --export-env bash)
           printf '%s' "$hash" > "${MOCKCI_TMP:-/tmp}/cigen/hashes/cli"
           echo "Hash: $hash"
     - run:
@@ -361,7 +361,7 @@ jobs:
         command: |
           set -eu
           mkdir -p "${MOCKCI_TMP:-/tmp}/cigen/hashes"
-          hash=$(cigen hash --job image --export-env bash)
+          hash=$(cigen hash --job image --definition-digest 54781d4ce4193c50 --export-env bash)
           printf '%s' "$hash" > "${MOCKCI_TMP:-/tmp}/cigen/hashes/image"
           echo "Hash: $hash"
     - run:
@@ -460,7 +460,7 @@ jobs:
         command: |
           set -eu
           mkdir -p "${MOCKCI_TMP:-/tmp}/cigen/hashes"
-          hash=$(cigen hash --job lint)
+          hash=$(cigen hash --job lint --definition-digest 1f2d3ca14d47b3d9)
           printf '%s' "$hash" > "${MOCKCI_TMP:-/tmp}/cigen/hashes/lint"
           echo "Hash: $hash"
     - run:

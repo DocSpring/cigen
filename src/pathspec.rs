@@ -19,6 +19,7 @@
 //! skip, so both paths are tested against each other (`tests/glob_inputs.rs`).
 
 mod bang;
+mod braces;
 mod case;
 mod checks;
 mod disk;
@@ -133,6 +134,9 @@ fn list(
     files.sort();
     files.dedup();
     check_matched(pattern, &files)?;
+    if files.is_empty() {
+        braces::check_names(base_dir, pattern)?;
+    }
     Ok(Listed {
         files,
         links: texts,
@@ -165,6 +169,14 @@ fn globs(pattern: &str) -> Result<[String; 2]> {
     };
     let under = format!("{glob}/**");
     Ok([glob, under])
+}
+
+/// `globs` as git's glob pathspecs ([`braces::expanded`]), written as [`git_glob`] writes them.
+fn pathspecs(globs: &[String; 2]) -> Result<Vec<String>> {
+    Ok(braces::expanded(globs)?
+        .iter()
+        .map(|one| git_glob(one))
+        .collect())
 }
 
 /// `glob` as git reads it: each escape (`\*`, `\[`) as a one-character class (`[*]`, `[[]`),
@@ -232,7 +244,7 @@ fn read_tracked_names(
     let magic = if icase { "glob,icase" } else { "glob" };
     let output = crate::git::command(base_dir)
         .args(["ls-files", "-z", "--"])
-        .args(globs.iter().map(|glob| format!(":({magic}){}", git_glob(glob))))
+        .args(pathspecs(globs)?.iter().map(|glob| format!(":({magic}){glob}")))
         // Untranslated, so "not a git repository" can be recognised.
         .env("LC_ALL", "C")
         .output()
@@ -278,13 +290,12 @@ pub fn matches_untracked(base_dir: &Path, pattern: &str) -> bool {
     let Ok(globs) = globs(pattern) else {
         return false;
     };
+    let Ok(pathspecs) = pathspecs(&globs) else {
+        return false;
+    };
     crate::git::command(base_dir)
         .args(["ls-files", "-z", "--others", "--exclude-standard", "--"])
-        .args(
-            globs
-                .iter()
-                .map(|glob| format!(":(glob){}", git_glob(glob))),
-        )
+        .args(pathspecs.iter().map(|glob| format!(":(glob){glob}")))
         .output()
         .is_ok_and(|output| output.status.success() && !output.stdout.is_empty())
 }

@@ -9,7 +9,7 @@ use anyhow::Result;
 /// that list is hashed); `when_skipped`, which runs only when the job doesn't (#545);
 /// `runner_speedups`, machine settings that change how fast a job runs, never what it does; and `toolchains`
 /// sorted, since its order changes nothing the job hashes.
-pub(super) fn hashed_json(job: &crate::schema::Job) -> Result<String> {
+pub(in crate::hashing) fn hashed_json(job: &crate::schema::Job) -> Result<String> {
     let mut value = serde_json::to_value(job)?;
     if let Some(map) = value.as_object_mut() {
         map.remove("always_run");

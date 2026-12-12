@@ -17,12 +17,28 @@ pub(crate) const FLAGS_DIR: &str = "${MOCKCI_TMP:-/tmp}/cigen/flags";
 /// `unread` marker and empty job lists: the plan then plans from the config without the
 /// flag-gated jobs (which has none, so the empty lists are true of it), and the setup job and
 /// the gate fail.
-pub(crate) fn flags_step(config_flag: &str) -> Value {
+///
+/// A flag's pipeline parameter (`flag_parameters`, flag to parameter) passes the flag on as
+/// `--parameter` when the pipeline was started with it `true`. Both names hold only lowercase
+/// letters, digits and `_` (the core checks them), so they're safe in the shell unquoted.
+pub(crate) fn flags_step(
+    config_flag: &str,
+    flag_parameters: &std::collections::BTreeMap<String, String>,
+) -> Value {
     let end = cigen::commit_flags::lists::END;
+    let parameters: String = flag_parameters
+        .iter()
+        .map(|(flag, parameter)| {
+            format!(
+                "if [ \"<< pipeline.parameters.{parameter} >>\" = \"true\" ]; then parameters=\"$parameters --parameter {flag}\"; fi\n"
+            )
+        })
+        .collect();
     let command = format!(
         "set -eu
 rm -rf \"{FLAGS_DIR}\"
-if ! cigen flags --out \"{FLAGS_DIR}\"{config_flag}; then
+parameters=\"\"
+{parameters}if ! cigen flags --out \"{FLAGS_DIR}\"{config_flag} $parameters; then
   echo \"WARNING: cigen flags failed, so no job waiting for a commit flag runs, and this setup job fails after continuing\"
   rm -rf \"{FLAGS_DIR}\"
   mkdir -p \"{FLAGS_DIR}/none\"
@@ -60,7 +76,7 @@ pub(crate) fn flagged_plan_step(
         .map(|test| {
             format!(
                 "elif {test}; then
-  echo \"A scheduled pipeline, so every job without a flag runs, and commit flags are ignored\"
+  echo \"A scheduled pipeline, so every job without a flag runs, and commit flags are ignored (a flag's pipeline parameter still counts)\"
   # It ignores them, so not reading them loses nothing: the setup job and the gate pass.
   rm -f \"{FLAGS_DIR}/unread\"
   {}

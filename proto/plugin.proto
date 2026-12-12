@@ -96,10 +96,17 @@ message CigenSchema {
   // Set when the config defines commit flags (`flags:`): the CircleCI setup job reads them with
   // `cigen flags`.
   bool commit_flags = 19;
+  // Each commit flag's pipeline parameter (`flags: { <name>: { parameter } }`), by flag: the
+  // CircleCI setup declares each as a boolean and passes the flags of those set to `cigen flags`.
+  map<string, string> flag_parameters = 22;
   // The project's path from where CI runs the generated steps (the output directory, its
   // checkout's root), `/`-separated: generated `cigen` commands pass it as `--base-dir`. Empty or
   // `.` when that's the project itself.
   string base_dir = 20;
+  // The folders, from the project's root, that a sparse planner checkout holds beside the config:
+  // those of the image build jobs' inputs and of the scripts their command inputs run, which the
+  // plan runs to fill in the images' tags.
+  repeated string planner_reads = 21;
 }
 
 // An S3-compatible bucket of passes (`pass_store: { s3 }`)
@@ -190,6 +197,7 @@ message JobDefinition {
   repeated Step when_skipped_steps = 37; // The stand-in's steps
   RunnerSpeedups runner_speedups = 40;  // GitHub only: the machine settings the job's first step applies (`runner_speedups:`); unset elsewhere
   string refused = 38;                  // A job with no skip flow because of a step cigen refuses (one that runs every time anyway, `always_run`): that step, where it is and why (`cigen::inputs::trust::first_refused`); empty otherwise
+  string definition_digest = 39;        // The job's definition digest when generated (#671), passed to `cigen hash --definition-digest`
   reserved 4, 14;                      // packages, package_specs: replaced by modules
 }
 

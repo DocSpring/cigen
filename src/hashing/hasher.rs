@@ -22,7 +22,7 @@ mod compiled_in;
 mod declared;
 mod derive;
 mod floating_pins;
-mod job_json;
+pub(super) mod job_json;
 mod loaded;
 mod needed;
 mod tolerating;
@@ -62,6 +62,9 @@ pub(super) struct JobHasher<'a, 'f> {
     scans: compiled_in::Scans,
     /// What each Ruby or shell file loads, read once per run (`loaded`)
     loads: loaded::Scans,
+    /// The job whose generated workflow is older than its config, and why (#671,
+    /// `super::definition`): its hash holds a value used once.
+    stale: Option<(String, String)>,
 }
 
 impl<'a, 'f> JobHasher<'a, 'f> {
@@ -81,7 +84,15 @@ impl<'a, 'f> JobHasher<'a, 'f> {
             generated_needs: None,
             scans: Default::default(),
             loads: Default::default(),
+            stale: None,
         }
+    }
+
+    /// Makes `job_id`'s hash a value used once, for `reason`: its generated workflow is older
+    /// than its config (`super::definition`).
+    pub fn with_stale_definition(mut self, stale: Option<(String, String)>) -> Self {
+        self.stale = stale;
+        self
     }
 
     /// Fills `${{ matrix.<key> }}` in the explained job's images from `entry`.
@@ -180,6 +191,11 @@ impl<'a, 'f> JobHasher<'a, 'f> {
         let (derived_patterns, mut unreadable) =
             self.tolerating(|this| this.hash_derived(base_dir, job, &derived, &mut hasher));
         let derived_patterns = derived_patterns?;
+        if let Some((stale, reason)) = &self.stale
+            && stale == job_id
+        {
+            unreadable.push(reason.clone());
+        }
 
         let mut also_hashed = vec![
             format!("cigen {}", env!("CARGO_PKG_VERSION")),

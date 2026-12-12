@@ -407,7 +407,7 @@ jobs:
         command: |
           set -eu
           mkdir -p "${MOCKCI_TMP:-/tmp}/cigen/hashes"
-          hash=$(cigen hash --job rspec)
+          hash=$(cigen hash --job rspec --definition-digest 4bb9c9afe4f41779)
           printf '%s' "$hash" > "${MOCKCI_TMP:-/tmp}/cigen/hashes/rspec"
           echo "Hash: $hash"
     - run:

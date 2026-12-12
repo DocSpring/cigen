@@ -11,32 +11,40 @@ impl Scan<'_> {
     /// The project directories `text` (with its own directories already put as paths,
     /// `own_dirs_replaced`), in a file in `dir`, moves into (`moves.rs`), each resolved from
     /// every directory a name in it is.
-    /// `npm`: `text` is a `package.json`'s; `binary`: a binary file's (`moves.rs`).
+    /// `npm`: `text` is a `package.json`'s; `binary`: a binary file's (`moves.rs`). The flag says
+    /// a move is to a computed directory: the literal ones are listed all the same.
     pub(super) fn moves(
         &self,
         dir: &str,
         text: &str,
         npm: bool,
         binary: bool,
-    ) -> Option<Vec<String>> {
+    ) -> (Vec<String>, bool) {
         let forms: BTreeSet<&str> = self.dirs.iter().map(String::as_str).chain([dir]).collect();
-        let moves = crate::inputs::steps::env_files::moves::moves(text, npm, binary)?;
-        Some(
-            (moves.iter())
-                .flat_map(|word| forms.iter().filter_map(move |from| resolve(from, word)))
-                .filter(|path| !path.starts_with('/') && !path.starts_with(".."))
-                .filter(|path| crate::tree::is_dir(self.root, Path::new(path)).unwrap_or(true))
-                .collect(),
-        )
+        let (moves, computed) =
+            crate::inputs::steps::env_files::moves::all_moves(text, npm, binary);
+        let dirs = (moves.iter())
+            .flat_map(|word| forms.iter().filter_map(move |from| resolve(from, word)))
+            .filter(|path| !path.starts_with('/') && !path.starts_with(".."))
+            .filter(|path| crate::tree::is_dir(self.root, Path::new(path)).unwrap_or(true))
+            .collect();
+        (dirs, computed)
     }
 
     /// The project files `text` (with its own directories already put as paths), in a file in
     /// `dir`, leads to: those it names from `dir`, from
     /// each directory the step runs in or from the root, and the files of each task runner it
-    /// runs in any of those or in a directory it names. `None` when it may write one cigen
-    /// can't follow (when `nested`, a script by an unseen directory). A word is looked up only
-    /// when its last part is a name in the project's paths (`cache::names`).
-    pub(super) fn links(&self, dir: &str, text: &str, nested: bool) -> Option<Vec<String>> {
+    /// runs in any of those or in a directory it names. A word is looked up only when its last
+    /// part is a name in the project's paths (`cache::names`). The second list holds the task
+    /// runners' files, apart. The flag says it may write one cigen can't follow (when `nested`,
+    /// a script by an unseen directory): the files it names literally are listed all the same,
+    /// since a task runner's file may name a writer beside such a script (#683).
+    pub(super) fn links(
+        &self,
+        dir: &str,
+        text: &str,
+        nested: bool,
+    ) -> (Vec<String>, Vec<String>, bool) {
         let words: HashSet<&str> = (text.split(|c: char| {
             c.is_whitespace() || "\"'`;&|<>(),[]{}\0\u{feff}\u{fffd}".contains(c)
         }))
@@ -47,13 +55,9 @@ impl Scan<'_> {
         })
         .filter(|word| !word.is_empty() && !word.starts_with('-'))
         .collect();
-        if nested
-            && words
-                .iter()
-                .any(|word| word.contains('$') && SCRIPTS.iter().any(|ext| word.ends_with(ext)))
-        {
-            return None;
-        }
+        let computed = nested
+            && (words.iter())
+                .any(|word| word.contains('$') && SCRIPTS.iter().any(|ext| word.ends_with(ext)));
         let mut forms: BTreeSet<&str> = self.dirs.iter().map(String::as_str).collect();
         forms.insert(dir);
         let listed = |word: &&&str| {
@@ -96,7 +100,7 @@ impl Scan<'_> {
             .map(|word| word.rsplit('/').next().unwrap_or(word))
             .filter(|word| RUNNERS.contains(word))
             .collect();
-        let mut next: Vec<String> = (named.iter())
+        let next: Vec<String> = (named.iter())
             .filter(|path| {
                 self.in_submodule(path)
                     || crate::tree::is_file(self.root, Path::new(path)).unwrap_or(true)
@@ -104,7 +108,7 @@ impl Scan<'_> {
             .cloned()
             .collect();
         if runners.is_empty() {
-            return Some(next);
+            return (next, Vec::new(), computed);
         }
         let mut dirs: BTreeSet<String> = forms.iter().map(|from| from.to_string()).collect();
         dirs.extend(
@@ -112,11 +116,12 @@ impl Scan<'_> {
                 .into_iter()
                 .filter(|path| crate::tree::is_dir(self.root, Path::new(path)).unwrap_or(false)),
         );
+        let mut runner_next = Vec::new();
         for dir in &dirs {
             for runner in &runners {
-                next.extend(self.runner_files(dir, runner));
+                runner_next.extend(self.runner_files(dir, runner));
             }
         }
-        Some(next)
+        (next, runner_next, computed)
     }
 }

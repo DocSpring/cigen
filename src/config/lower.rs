@@ -68,6 +68,7 @@ pub fn lower(document: &Document) -> Result<CigenConfig, ConfigErrors> {
 
     // Jobs that failed to parse: other jobs may still name them in `needs`.
     let mut broken = BTreeSet::new();
+    let mut built_by_taken = Vec::new();
     for (name, value) in &top.workflows {
         let Some(name) = name_of(name, document, &["workflows"], &mut errors) else {
             continue;
@@ -155,6 +156,10 @@ pub fn lower(document: &Document) -> Result<CigenConfig, ConfigErrors> {
             let image_written = value
                 .as_mapping()
                 .is_some_and(|job| job.contains_key("image"));
+            let mut value = value;
+            if let Some(built_by) = super::built_images::take(&mut value) {
+                built_by_taken.push((id.clone(), built_by));
+            }
             match parse::<Job>(value, document, &at) {
                 Ok(mut job) => {
                     extended.extend(job.extends.iter().cloned());
@@ -180,6 +185,9 @@ pub fn lower(document: &Document) -> Result<CigenConfig, ConfigErrors> {
     // Before the jobs are checked, so their modules are placed with the command's steps in.
     errors.extend(super::inline_commands::inline(&mut config));
     resolve_sibling_needs(&mut config.jobs, &broken);
+    // Before `after_all`, which then sees each build job as a need of the jobs that run in its
+    // image.
+    errors.extend(super::built_images::resolve(&mut config, &built_by_taken));
     // Before the checks, which then see the jobs it adds as if written in `after`.
     super::after_all::resolve(&mut config.jobs);
     errors.extend(check_input_groups(&config));

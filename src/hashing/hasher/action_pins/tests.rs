@@ -29,6 +29,7 @@ fn hash(root: &Path, job: &str) -> String {
         &mut FileHasher::new(None),
         None,
         None,
+        None,
         &PipelineValues::default(),
     )
     .unwrap()

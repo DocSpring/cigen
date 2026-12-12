@@ -100,9 +100,21 @@ pub struct Job {
     #[serde(default, skip_serializing_if = "InputList::is_empty")]
     pub inputs: InputList,
 
-    /// Docker image or runner label (e.g. "rust:latest", "ubuntu-latest")
+    /// Docker image or runner label (e.g. "rust:latest", "ubuntu-latest"), or `{ built_by: <job> }`
+    /// for the image another job of the workflow builds
     #[serde(default = "default_image")]
+    #[schemars(with = "super::image_output::ImageValue")]
     pub image: String,
+
+    /// The image this job builds and pushes, for other jobs of its workflow to run in (`image: {
+    /// built_by: <job> }`). CircleCI only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub image_output: Option<super::ImageOutput>,
+
+    /// The job whose `image_output` this job runs in, from `image: { built_by: <job> }`; `image`
+    /// then holds that image's name with a placeholder tag, which the plan fills in.
+    #[serde(skip)]
+    pub image_built_by: Option<String>,
 
     /// GitHub only: the platform a job runs on when cigen can't resolve its `runs-on`, which is an
     /// expression (`${{ fromJSON(vars.RUNNER || '"ubuntu-latest"') }}`): `linux`, `macos` or
@@ -195,6 +207,11 @@ pub struct Job {
     #[serde(skip)]
     pub modules_digest: Option<String>,
 
+    /// The job's definition digest (`hashing::definition`), set by `generate` before it
+    /// changes the config, and passed to `cigen hash` so it can tell a stale workflow (#671)
+    #[serde(skip)]
+    pub definition_digest: Option<String>,
+
     /// The indices of the `steps` its modules added (set when modules are expanded for
     /// generation). Their text is cigen's own, with parameters checked as
     /// plain values, so the strict shell grammar doesn't read them (`crate::inputs::steps`).
@@ -277,7 +294,7 @@ fn listed_toolchains<'de, D: serde::Deserializer<'de>>(
 }
 
 mod matrix;
-pub use matrix::{JobMatrix, MatrixScalar};
+pub use matrix::{EntrySettings, JobMatrix, MatrixScalar, describe_row};
 
 #[cfg(test)]
 mod tests;

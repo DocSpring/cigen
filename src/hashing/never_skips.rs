@@ -126,7 +126,7 @@ fn used_once_warning(
 
 /// The jobs each job's hash takes in (the config ids of the instances it waits for): a value
 /// used once in one of them reaches the job's hash too.
-fn needed_jobs(config: &CigenConfig) -> BTreeMap<String, BTreeSet<String>> {
+pub(crate) fn needed_jobs(config: &CigenConfig) -> BTreeMap<String, BTreeSet<String>> {
     let owners: BTreeMap<String, String> = crate::orchestrator::JobDAG::build(config)
         .map(|dag| {
             dag.jobs()
@@ -235,6 +235,7 @@ fn used_once(
         job_id,
         root,
         files,
+        None,
         None,
         entry.as_deref(),
         &pipeline,

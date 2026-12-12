@@ -250,6 +250,13 @@
           "description": "The environment variable the job's steps get the hashed output in, with one trailing\nnewline removed, so the build uses the value its hash covers. Not `CIGEN_*`, `GITHUB_*`,\n`RUNNER_*`, `NODE_OPTIONS` or `CI`, nor a variable that changes which programs or scripts\nlater steps run (`PATH`, `BASH_ENV`, `LD_PRELOAD`, `CC` and their kin), and unique in the\njob. The output may then be at most 64 KiB: it travels through the plan's job outputs.\nOnly a job that can skip gets it.",
           "type": "string"
         },
+        "reads": {
+          "description": "Globs of the project files the command reads (`[docker/**, versions/**]`). They count as\nthe job's own file inputs, so a change to them reruns the job whatever the command\nprints, and a sparse planner checkout holds their folders. Required under\n`planner: { checkout: sparse }`, where the command runs in a checkout without the rest.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
         "timeout": {
           "description": "Seconds the command may take, from 1 to 60 (default 5). After that its process group is\nkilled, and the job runs.",
           "type": "integer",
@@ -290,6 +297,37 @@
       },
       "additionalProperties": true
     },
+    "EntrySettings": {
+      "description": "One `settings:` entry.",
+      "type": "object",
+      "properties": {
+        "circleci": {
+          "description": "CircleCI job keys for those instances, over the job's own `circleci:` (`resource_class`)",
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": {
+            "$ref": "#/$defs/PassedOnValue"
+          }
+        },
+        "for": {
+          "description": "The instances it applies to: each key it names has the value it gives (`{ arch: arm64 }`)",
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/MatrixScalar"
+          }
+        },
+        "run_if_flag": {
+          "description": "CircleCI only: commit flags those instances wait for, as a job's `run_if_flag`. The other\ninstances run on every commit",
+          "$ref": "#/$defs/OneOrMany"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "for"
+      ]
+    },
     "EnvValue": {
       "description": "An `env` value as the schema allows it: text, a number or a boolean.",
       "anyOf": [
@@ -324,15 +362,19 @@
           "description": "Whether a pull request from a fork may set the flag. Off by default, so a fork's author\ncan't make the pipeline run more than its defaults",
           "type": "boolean"
         },
+        "parameter": {
+          "description": "A boolean pipeline parameter that sets the flag when a pipeline is started with it\n`true`, a scheduled one included. cigen declares it, with `false` by default",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "subject": {
-          "description": "The text that sets the flag when the commit's subject contains it, matched literally\nand with case (`[run all]`)",
+          "description": "The text that sets the flag when the commit's subject contains it, matched literally\nand with case (`[run all]`). A flag needs a `subject`, a `parameter` or both",
           "type": "string"
         }
       },
-      "additionalProperties": false,
-      "required": [
-        "subject"
-      ]
+      "additionalProperties": false
     },
     "FlagEffect": {
       "description": "What a flag does to the whole pipeline.",
@@ -341,6 +383,47 @@
           "description": "Every job runs, whatever passed before, and records its pass",
           "type": "string",
           "const": "rerun"
+        }
+      ]
+    },
+    "ImageOutput": {
+      "description": "The image a job builds and pushes. Its tag comes from the job, so a job that runs in the image\n(`image: { built_by: <job> }`) runs in the one this commit's build made.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "description": "The image's name, without a tag: `example/ci`, `ghcr.io/example/app`.",
+          "type": "string"
+        },
+        "tag": {
+          "description": "The tag, with placeholders: `{hash}` (the job's cigen hash), `{arch}` (`amd64`, or `arm64`\non an Arm resource class) and `{NAME}` (the output of the job's command input named\n`NAME`). The job's steps get the whole reference as `$CIGEN_IMAGE`.",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "tag"
+      ]
+    },
+    "ImageValue": {
+      "description": "Where a job runs: an image or runner label, or the image another job of the workflow builds.",
+      "anyOf": [
+        {
+          "description": "A Docker image or runner label (`rust:latest`, `ubuntu-latest`)",
+          "type": "string"
+        },
+        {
+          "description": "The image another job of the workflow builds (`image_output`). CircleCI only.",
+          "type": "object",
+          "properties": {
+            "built_by": {
+              "description": "The job that builds it",
+              "type": "string"
+            }
+          },
+          "required": [
+            "built_by"
+          ]
         }
       ]
     },
@@ -497,9 +580,20 @@
           }
         },
         "image": {
-          "description": "Docker image or runner label (e.g. \"rust:latest\", \"ubuntu-latest\")",
-          "type": "string",
+          "description": "Docker image or runner label (e.g. \"rust:latest\", \"ubuntu-latest\"), or `{ built_by: <job> }`\nfor the image another job of the workflow builds",
+          "$ref": "#/$defs/ImageValue",
           "default": "ubuntu-latest"
+        },
+        "image_output": {
+          "description": "The image this job builds and pushes, for other jobs of its workflow to run in (`image: {\nbuilt_by: <job> }`). CircleCI only.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ImageOutput"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "inputs": {
           "description": "What the job's result depends on: globs, or `@group` references to `input_groups`, or\n`{ include: [...], exclude: [...] }`",
@@ -638,7 +732,7 @@
           }
         },
         {
-          "description": "Dimensions less the combinations an `exclude` entry matches: every key it names has the\nvalue it gives, compared by the value's text exactly (case and kind included)",
+          "description": "Dimensions less the combinations an `exclude` entry matches: every key it names has the\nvalue it gives, compared by the value's text exactly (case and kind included). `settings`\nentries give the instances they match settings of their own",
           "type": "object",
           "properties": {
             "exclude": {
@@ -649,6 +743,12 @@
                   "$ref": "#/$defs/MatrixScalar"
                 }
               }
+            },
+            "settings": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/EntrySettings"
+              }
             }
           },
           "additionalProperties": {
@@ -656,10 +756,7 @@
             "items": {
               "$ref": "#/$defs/MatrixScalar"
             }
-          },
-          "required": [
-            "exclude"
-          ]
+          }
         }
       ]
     },

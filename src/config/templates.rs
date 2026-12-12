@@ -46,6 +46,7 @@ pub const JOB_ONLY_KEYS: &[&str] = &[
     "toolchains",
     "run_if_flag",
     "extends",
+    "image_output",
 ];
 
 /// The code of the warning about a template no job extends.

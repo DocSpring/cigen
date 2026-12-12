@@ -22,6 +22,7 @@ pub fn substitute(job: &Job, entry: &Entry) -> Result<Job> {
     instance.image_written = job.image_written;
     instance.stage = job.stage.clone();
     instance.modules_digest = job.modules_digest.clone();
+    instance.definition_digest = job.definition_digest.clone();
     instance.matrix_entry = job.matrix_entry.clone();
     instance.config_id = job.config_id.clone();
     Ok(instance)

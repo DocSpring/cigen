@@ -53,7 +53,8 @@ pub(crate) fn fallback(schema: &CigenSchema) -> &'static str {
 /// (unread, or lost to a failed plan), so `cigen_gate`, the one required check, fails too.
 pub(crate) const UNHONOURED: &str = "cigen_flags_unhonoured";
 
-/// Declares [`UNHONOURED`] among the config's pipeline parameters, for a config with flags.
+/// Declares [`UNHONOURED`] among the config's pipeline parameters, for a config with flags, and
+/// each flag's own parameter, a boolean that defaults to `false`.
 pub(crate) fn add_parameter(raw_config: &mut Value, schema: &CigenSchema) -> Result<()> {
     if !schema.commit_flags {
         return Ok(());
@@ -80,6 +81,21 @@ pub(crate) fn add_parameter(raw_config: &mut Value, schema: &CigenSchema) -> Res
         "Set by the setup job when the commit's flags weren't honoured, so the gate fails".into(),
     );
     parameters.insert(UNHONOURED.into(), Value::Mapping(definition));
+    for (flag, parameter) in &schema.flag_parameters {
+        if parameters.contains_key(parameter.as_str()) {
+            bail!(
+                "`parameters:` declares `{parameter}`, which cigen declares for flag `{flag}`: rename it"
+            );
+        }
+        let mut definition = Mapping::new();
+        definition.insert("type".into(), "boolean".into());
+        definition.insert("default".into(), false.into());
+        definition.insert(
+            "description".into(),
+            format!("Sets the commit flag `{flag}`, as its text in a commit's subject does").into(),
+        );
+        parameters.insert(parameter.as_str().into(), Value::Mapping(definition));
+    }
     Ok(())
 }
 

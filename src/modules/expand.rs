@@ -28,6 +28,8 @@ pub struct JobModules {
     pub floating: Vec<crate::hashing::floating::FloatingPin>,
     /// The commands of the `run:` steps the modules add (the node module's `npm ci`).
     pub runs: Vec<String>,
+    /// The ids of the service containers the modules add.
+    pub services: std::collections::BTreeSet<String>,
 }
 
 /// The hash entries, inputs and digest of `job_id`'s modules. Each entry holds the module's
@@ -53,6 +55,7 @@ pub fn for_job(config: &CigenConfig, job_id: &str, project_root: &Path) -> Resul
                     _ => None,
                 }),
             );
+            result.services.extend(expansion.services.keys().cloned());
             expansions.insert(provider.clone(), expansion);
         }
         let label = format!("module:{position}:{name}");

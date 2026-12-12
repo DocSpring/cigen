@@ -4,7 +4,7 @@ description: Machine settings cigen applies first thing on GitHub-hosted Linux r
 ---
 
 GitHub throws its hosted runners away after every job, so several defaults that protect a long-lived server only cost
-time there. Since (unreleased, on main) cigen turns them off in each GitHub job's first step. That step runs before the
+time there. cigen (unreleased, on main) turns them off in each GitHub job's first step. That step runs before the
 checkout, so the checkout is faster too. The ideas come from
 [lockyer-labs/github-actions-hacks](https://github.com/lockyer-labs/github-actions-hacks) (MIT). cigen applies them
 itself, only in the jobs where they help, and runs none of that repository's actions.
@@ -85,12 +85,13 @@ and the order alternated between jobs ([run](https://github.com/cigen-dev/runner
 | A Docker layer running `chown -R` and `chmod -R` over `node:24`'s `/usr` and `/opt` | 13.1–22.4 → 4.5–8.7                           | 14.5–27.1 → 4.5–6.8 |
 
 The same `ubuntu-24.04` label lands on Azure and on AWS machines, and discard only costs time on Azure's network disks.
-github-actions-hacks' README has more measurements, such as up to 10.4× faster deletes on Azure x64 and up to 2.2×
+[github-actions-hacks' README](https://github.com/lockyer-labs/github-actions-hacks#readme) has more measurements, such as up to 10.4× faster deletes on Azure x64 and up to 2.2×
 faster Docker builds with the RAM disk on AWS x64.
 
 ## What it costs in the workflow
 
 The script is written once, in the workflow's `env:` as `CIGEN_SPEEDUPS` (about 1 KB on one line), and each job's
 step runs it with `eval "$CIGEN_SPEEDUPS"`. GitHub lists a workflow's `env:` in each step's log, so the script shows
-there as one line. A job's step adds about 160 bytes to the workflow, or about 200 for a planned job.
-GitHub refuses a workflow file over 512,000 bytes, so a workflow of 198 plain jobs, or 145 planned ones, still fits.
+there as one line. A job's step adds about 160 bytes to the workflow.
+GitHub refuses a workflow file over 512,000 bytes. With the step a workflow fits 194 plain jobs, or 142 planned ones.
+Without it, 207 and 149 fit, so `runner_speedups: false` wins that room back.

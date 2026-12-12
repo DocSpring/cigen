@@ -73,22 +73,28 @@ pub fn check(config: &CigenConfig) -> Vec<ConfigError> {
                 .suggest("Name it with lowercase letters, digits and `_`, starting with a letter (`run_all`)."),
             );
         }
-        if flag.subject.trim().is_empty() || flag.subject.contains(['\n', '\r']) {
+        let no_subject = flag.subject.is_empty() && flag.parameter.is_some();
+        if !no_subject && (flag.subject.trim().is_empty() || flag.subject.contains(['\n', '\r'])) {
             errors.push(
                 ConfigError::new(
                     ErrorCode::InvalidFlag,
-                    format!("flag `{name}` needs a `subject` of one line to look for"),
+                    format!("flag `{name}` needs a `subject` of one line to look for, or a `parameter`"),
                 )
                 .at(&["flags", name, "subject"])
                 .suggest(
-                    "Give the text a commit's subject contains to set it, such as `[run all]`.",
+                    "Give the text a commit's subject contains to set it, such as `[run all]`, or a pipeline parameter that sets it (`parameter: weekly`).",
                 ),
             );
         }
     }
+    errors.extend(super::flag_parameters::check(config));
 
     let mut by_subject: BTreeMap<&str, &str> = BTreeMap::new();
-    for (name, flag) in &config.flags {
+    for (name, flag) in config
+        .flags
+        .iter()
+        .filter(|(_, flag)| !flag.subject.is_empty())
+    {
         if let Some(first) = by_subject.insert(flag.subject.as_str(), name) {
             errors.push(
                 ConfigError::new(
@@ -101,7 +107,9 @@ pub fn check(config: &CigenConfig) -> Vec<ConfigError> {
         }
     }
 
-    let gated = config.jobs.values().any(|job| !job.run_if_flag.is_empty());
+    let gated = config.jobs.values().any(|job| {
+        !job.run_if_flag.is_empty() || !crate::orchestrator::matrix_settings::flags(job).is_empty()
+    });
     if (gated || !config.flags.is_empty()) && config.providers.iter().any(|p| p == "github") {
         errors.push(
             ConfigError::new(
@@ -115,7 +123,13 @@ pub fn check(config: &CigenConfig) -> Vec<ConfigError> {
 
     for (id, job) in &config.jobs {
         let workflow = job.workflow.as_deref().unwrap_or_default();
-        for flag in &job.run_if_flag {
+        let in_settings = crate::orchestrator::matrix_settings::flags(job);
+        for flag in job
+            .run_if_flag
+            .iter()
+            .map(String::as_str)
+            .chain(in_settings)
+        {
             if !config.flags.contains_key(flag) {
                 let names: Vec<&str> = config.flags.keys().map(String::as_str).collect();
                 errors.push(
@@ -134,44 +148,7 @@ pub fn check(config: &CigenConfig) -> Vec<ConfigError> {
         }
     }
 
-    // A config whose graph can't be built is reported where it's built.
-    let Ok(needs) = crate::orchestrator::generated_needs(config) else {
-        return errors;
-    };
-    for (id, needed) in &needs {
-        let Some(job) = config.jobs.get(id) else {
-            continue;
-        };
-        let workflow = job.workflow.as_deref().unwrap_or_default();
-        for need in needed {
-            let Some(upstream) = config.jobs.get(need) else {
-                continue;
-            };
-            if upstream.run_if_flag.is_empty() {
-                continue;
-            }
-            let covered = !job.run_if_flag.is_empty()
-                && job
-                    .run_if_flag
-                    .iter()
-                    .all(|flag| upstream.run_if_flag.contains(flag));
-            if !covered {
-                let flags = upstream.run_if_flag.join(", ");
-                errors.push(
-                    ConfigError::new(
-                        ErrorCode::InvalidFlag,
-                        format!(
-                            "job `{id}` needs `{need}`, which runs only with flag {flags}, but `{id}` can run without it"
-                        ),
-                    )
-                    .at(&["workflows", workflow, "jobs", id, "needs"])
-                    .suggest(format!(
-                        "Give `{id}` a `run_if_flag` with only flags `{need}` waits for ({flags}), or put `{need}` in its `after` if it uses nothing `{need}` makes."
-                    )),
-                );
-            }
-        }
-    }
+    errors.extend(super::flag_needs::check(config));
     errors
 }
 
@@ -207,6 +184,7 @@ pub fn warnings(config: &CigenConfig) -> Vec<String> {
     for (name, flag) in &config.flags {
         for (other, inner) in &config.flags {
             if name != other
+                && !inner.subject.is_empty()
                 && flag.subject != inner.subject
                 && flag.subject.contains(inner.subject.as_str())
             {

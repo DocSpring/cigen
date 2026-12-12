@@ -90,8 +90,17 @@ pub(super) fn render(
     let located = locate(config.map(Path::new), base_dir.map(Path::new))?;
     let (config_path, root) = (located.config.clone(), located.root.clone());
     say(format!("Loading config from: {}", located.shown.display()));
-    let config = cigen::config::load_for(&config_path, &root)?;
+    let mut config = cigen::config::load_for(&config_path, &root)?;
     say(format!("Parsed config with {} job(s)", config.jobs.len()));
+    // Each job's definition digest, from the config as `cigen hash` loads it, before anything
+    // below changes it: the planner and the job compare it with their own (#671).
+    for (id, digest) in cigen::hashing::definition::definition_digests(&config)? {
+        config
+            .jobs
+            .get_mut(&id)
+            .expect("a job of the config")
+            .definition_digest = Some(digest);
+    }
     // Each step set aside (`strict_inputs: false`) and each `trust_inputs` that covers nothing.
     for (code, warning) in &config.input_warnings {
         cigen::report::warn(code, warning.clone(), format!("warning: {warning}"));
@@ -110,7 +119,10 @@ pub(super) fn render(
             format!("warning: {warning}"),
         );
     }
-    for (code, warning) in cigen::config::after_all::warnings(&config) {
+    for (code, warning) in cigen::config::after_all::warnings(&config)
+        .into_iter()
+        .chain(cigen::config::built_images::warnings(&config))
+    {
         cigen::report::warn(code, warning.clone(), format!("warning: {warning}"));
     }
     for warning in &config.unused_templates {
