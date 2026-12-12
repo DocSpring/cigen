@@ -210,7 +210,10 @@ impl Parser<'_> {
         self.seen_output = seen.filter(|_| piped).map(|files| (self.index, files));
         self.note_modelled(program, wrote);
         self.checklist = (piped && super::proven::checklist(program, given)).then_some(self.index);
-        self.downloaded = (piped && fetches::prints_download(program, given)).then_some(self.index);
+        // A filter hands on the download a pipe gave it (`curl … | cat | tee log`).
+        let passes = self.piped_download && super::expansions::reads_without_running(program);
+        self.downloaded =
+            (piped && (passes || fetches::prints_download(program, given))).then_some(self.index);
         self.printed = printed.filter(|_| piped).map(|text| (self.index, text));
         self.record_shell_text(name, rest, at)
     }

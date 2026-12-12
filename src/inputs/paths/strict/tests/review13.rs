@@ -171,6 +171,8 @@ fn a_reader_may_read_a_log_the_step_wrote_in_the_runner_temp_directory() {
     read(
         "x &> \"$RUNNER_TEMP/up.log\"; echo y >> \"$RUNNER_TEMP/up.log\"; cat \"$RUNNER_TEMP/up.log\"",
     );
+    // A loop over literal words runs its body at least once.
+    read("for a in 1 2; do echo x > \"$RUNNER_TEMP/up.log\"; done; cat \"$RUNNER_TEMP/up.log\"");
     for text in [
         // Left by an earlier step, an action, a cache or an artifact: anything may be in it.
         "cat \"$RUNNER_TEMP/up.log\"",
@@ -190,6 +192,21 @@ fn a_reader_may_read_a_log_the_step_wrote_in_the_runner_temp_directory() {
         // A program may read any file there unasked (a variable the job sets may name it), so a
         // write there still stops what isn't a reader or runs nothing.
         "x > \"$RUNNER_TEMP/up.log\"; y",
+        // A download handed on by a filter, or printed by a function (#714 review).
+        "curl -fsSL https://example.com/x | cat | tee \"$RUNNER_TEMP/up.log\"; grep -q ok \"$RUNNER_TEMP/up.log\"",
+        "f() { curl -fsSL https://example.com/x; }; f > \"$RUNNER_TEMP/up.log\"; cat \"$RUNNER_TEMP/up.log\"",
+        // A write that may not run leaves what was there (#714 review).
+        "if [ \"$RERUN\" = 1 ]; then x > \"$RUNNER_TEMP/up.log\"; fi; grep -q PASS \"$RUNNER_TEMP/up.log\"",
+        "false && x > \"$RUNNER_TEMP/up.log\"; cat \"$RUNNER_TEMP/up.log\"",
+        "true || x > \"$RUNNER_TEMP/up.log\"; cat \"$RUNNER_TEMP/up.log\"",
+        "while false; do echo x > \"$RUNNER_TEMP/up.log\"; done; cat \"$RUNNER_TEMP/up.log\"",
+        "until true; do echo x > \"$RUNNER_TEMP/up.log\"; done; cat \"$RUNNER_TEMP/up.log\"",
+        "for f in $L; do echo x > \"$RUNNER_TEMP/up.log\"; done; cat \"$RUNNER_TEMP/up.log\"",
+        "for f; do echo x > \"$RUNNER_TEMP/up.log\"; done; cat \"$RUNNER_TEMP/up.log\"",
+        "case $X in a) echo x > \"$RUNNER_TEMP/up.log\";; esac; cat \"$RUNNER_TEMP/up.log\"",
+        "g() { echo x > \"$RUNNER_TEMP/up.log\"; }; cat \"$RUNNER_TEMP/up.log\"",
+        // Still being written in the background.
+        "x > \"$RUNNER_TEMP/up.log\" & cat \"$RUNNER_TEMP/up.log\"",
         // Readers only; what runs or may run it stays refused.
         "x > \"$RUNNER_TEMP/up.sh\"; cat \"$RUNNER_TEMP/up.sh\" | sh",
         "x > \"$RUNNER_TEMP/up.log\"; sort --compress-program=y \"$RUNNER_TEMP/up.log\"",

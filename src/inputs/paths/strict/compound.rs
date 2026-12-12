@@ -22,7 +22,7 @@ impl Parser<'_> {
         let start = self.moves.len();
         match self.keyword() {
             Some("while" | "until" | "for") => self.repeated(Self::a_loop)?,
-            Some("case") => self.case()?,
+            Some("case") => self.maybe(Self::case)?,
             _ => self.group()?,
         }
         self.collapse(start, at)?;
@@ -33,7 +33,7 @@ impl Parser<'_> {
     fn a_loop(&mut self) -> Result<(), Refusal> {
         match self.keyword() {
             Some("for") => self.for_loop(),
-            _ => self.while_loop(),
+            _ => self.maybe(Self::while_loop),
         }
     }
 
@@ -80,7 +80,7 @@ impl Parser<'_> {
         let climbs = self.climbs.get_mut().len();
         // A function may run more than once, and after any write the step makes later: it's
         // read twice like a loop, and a call after a later write is refused (`after_write`).
-        self.repeated(Self::group)?;
+        self.maybe(|parser| parser.repeated(Self::group))?;
         // It runs where it's called, which may be anywhere: a write in it that climbs (#551) can't
         // be placed.
         if self.climbs.get_mut().len() > climbs {
@@ -181,7 +181,12 @@ impl Parser<'_> {
         self.moves.push(Move::End);
         self.expect("do", Why::Loop)?;
         let body = self.index;
-        self.list()?;
+        // Over literal words it runs at least once.
+        let runs = listed && words.len() > 1 && words[1..].iter().all(|word| word.literal);
+        match runs {
+            true => self.list()?,
+            false => self.maybe(Self::list)?,
+        }
         if listed {
             self.record_counter(&words[0].text, &words[1..], body, self.index);
         }

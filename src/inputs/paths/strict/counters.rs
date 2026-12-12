@@ -68,8 +68,13 @@ impl Parser<'_> {
 }
 
 /// Whether `text` names the variable `name` other than to read it (`$name`, `${name}`): an
-/// assignment, an argument that sets it, or plain text holding it.
+/// assignment, an argument that sets it, an option cluster ending in it (`read -ai`), or plain
+/// text holding it.
 fn bare(text: &str, name: &str) -> bool {
+    // An option cluster ending in it sets it (`read -ai`, `printf -vi x`).
+    if text.starts_with('-') && text.len() > name.len() && text.ends_with(name) {
+        return true;
+    }
     let ident = |c: char| c.is_ascii_alphanumeric() || c == '_';
     text.match_indices(name).any(|(at, _)| {
         let before = &text[..at];
@@ -98,6 +103,11 @@ mod tests {
             ("${attempt:-x}", true),
             ("${!attempt}", true),
             ("attempt++", true),
+            ("-aattempt", true),
+            ("-raattempt", true),
+            ("-vattempt", true),
+            ("--attempt", true),
+            ("-attempts", false),
         ] {
             assert_eq!(bare(text, "attempt"), is_bare, "{text}");
         }

@@ -87,7 +87,7 @@ impl Parser<'_> {
         prints: bool,
     ) -> bool {
         (words.iter().enumerate()).any(|(index, word)| {
-            !known_place(words, index, &self.logs)
+            !known_place(words, index, self.readable_logs())
                 && self.builds_a_path(word, !word.assignment && !prints)
         }) || (redirects.iter()).any(|r| self.builds_a_path(&r.target, r.reads))
     }

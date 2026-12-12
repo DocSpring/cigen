@@ -33,6 +33,10 @@ fn arithmetic_on_anything_else_stays_refused() {
         // The body sets the counter again.
         "for i in 1 2; do i='a[$(sh run.sh)]'; sleep $((i)); done",
         "for i in 1 2; do read i; sleep $((i)); done",
+        // An option cluster ending in its name sets it (#714 review).
+        "for i in 1 2; do read -ai < .ci-count; sleep $((i)); done",
+        "for i in 1 2; do read -rai < .ci-count; sleep $((i)); done",
+        "for i in 1 2; do printf -vi x; sleep $((i)); done",
         "for i in 1 2; do source env.sh; sleep $((i)); done",
         "for i in 1 2; do . ./env.sh; sleep $((i)); done",
         "for i in 1 2; do eval \"$X\"; sleep $((i)); done",

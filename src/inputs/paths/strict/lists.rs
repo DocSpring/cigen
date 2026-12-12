@@ -62,7 +62,7 @@ impl Parser<'_> {
             });
             self.index += 1;
             self.skip_newlines();
-            self.pipeline()?;
+            self.maybe(Self::pipeline)?;
         }
         Ok(())
     }

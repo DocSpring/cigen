@@ -181,6 +181,9 @@ struct Parser<'a> {
     /// Files under `$RUNNER_TEMP` this step emptied and wrote with what its own commands print,
     /// none a download, that a reader may read (`logs`).
     logs: Vec<String>,
+    /// How many constructs around the command being read may not run it (after `&&` or `||`, in
+    /// a loop or `case`, a function's body): a write there may not happen (`logs`).
+    conditional: usize,
     /// Bodies of loops counting over literal numbers: the name, and from where to where
     /// arithmetic on it is a number (`counters`).
     counters: Vec<(String, usize, usize)>,

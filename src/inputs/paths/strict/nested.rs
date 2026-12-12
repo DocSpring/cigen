@@ -84,6 +84,7 @@ impl Parser<'_> {
             piped_download: false,
             counters: Vec::new(),
             logs: Vec::new(),
+            conditional: 0,
         };
         let read = nested.list().and_then(|()| {
             if nested.index < nested.tokens.len() {

@@ -51,6 +51,7 @@ impl Parser<'_> {
             piped_download: false,
             counters: Vec::new(),
             logs: Vec::new(),
+            conditional: 0,
         };
         let _ = alone.list();
         self.written.extend(alone.written);

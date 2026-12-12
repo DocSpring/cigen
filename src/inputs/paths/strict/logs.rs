@@ -16,7 +16,12 @@ impl Parser<'_> {
     /// (`RunsWritten`), so nothing else can change one.
     pub(super) fn note_logs(&mut self, program: &str, args: &[Word], redirects: &[Redirect]) {
         let tee = program == "tee";
-        let download = self.writes_download(Some(program), args);
+        // A function's output is whatever its commands print, a download among them.
+        let function = (self.functions.iter()).any(|(name, ..)| name == program);
+        let download = function || self.writes_download(Some(program), args);
+        // A write that may not run leaves what was there before (`if …; then x > log; fi`).
+        let always = self.conditional == 0
+            && !(self.frames.iter()).any(|frame| matches!(frame, super::Frame::If(_)));
         let appends = tee && args.iter().any(|word| appends(&word.text));
         let tee_targets = (args.iter())
             .filter(|_| tee)
@@ -32,10 +37,29 @@ impl Parser<'_> {
             };
             if download {
                 self.logs.retain(|log| *log != name);
-            } else if empties && !self.logs.contains(&name) {
+            } else if empties && always && !self.logs.contains(&name) {
                 self.logs.push(name);
             }
         }
+    }
+}
+
+impl Parser<'_> {
+    /// Reads with `read` what may not run: a write there isn't a log (`note_logs`).
+    pub(super) fn maybe<T>(
+        &mut self,
+        read: impl FnOnce(&mut Self) -> Result<T, super::Refusal>,
+    ) -> Result<T, super::Refusal> {
+        self.conditional += 1;
+        let result = read(self);
+        self.conditional -= 1;
+        result
+    }
+
+    /// The logs a reader may read now: none while a command sent to the background may still
+    /// be writing one.
+    pub(super) fn readable_logs(&self) -> &[String] {
+        if self.background { &[] } else { &self.logs }
     }
 }
 
