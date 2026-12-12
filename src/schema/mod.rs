@@ -10,6 +10,7 @@ mod flags;
 mod github_job;
 mod github_matrix;
 mod github_runner;
+mod hosted_windows;
 pub(crate) mod image_output;
 mod inputs;
 mod install;
@@ -42,6 +43,7 @@ pub use flags::{FlagConfig, FlagEffect};
 pub use github_job::is_reusable_caller;
 pub use github_matrix::matrix_entries;
 pub use github_runner::is_container_image;
+pub use hosted_windows::hosted_windows;
 pub use image_output::ImageOutput;
 pub use inputs::{CommandInput, Excluding, GroupGlob, InputList};
 pub use install::CigenInstall;
@@ -55,9 +57,7 @@ pub use planner::{DEFAULT_PLANNER_RUNNER, PlannerCheckout, PlannerConfig, Runner
 pub use platform::{
     Arch, Platform, STATED_PLATFORMS, build_platform, can_run_build, parse_stated, with_stated,
 };
-pub use runner_os::{
-    RunnerOs, hosted_windows, labels as runner_labels, runner_oses, runner_platforms,
-};
+pub use runner_os::{RunnerOs, labels as runner_labels, runner_oses, runner_platforms};
 pub use runner_speedups::{ResolvedSpeedups, RunnerSpeedups, RunnerSpeedupsSetting, is_tmpfs_size};
 pub use runs_on_value::{runner_reads_vars, runs_on_value};
 pub use step::{
