@@ -730,9 +730,9 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
   commit, with `persist-credentials: false` (`plugins/provider-github/src/setup.rs`); on CircleCI the built-in
   `checkout`, whose `method` defaults to `blobless`. A per-job sparse checkout isn't a default: a job's `inputs` say what
   its hash covers, not every file its steps read. The module caches were reviewed against each tool's docs in
-  [MODULE_CACHES.md](MODULE_CACHES.md): no restored cache can change a job's result; the rust module's CircleCI cache
-  holds more than cargo needs and never prunes `target/`, and the playwright module caches browsers against
-  Playwright's advice without a measurement.
+  [MODULE_CACHES.md](MODULE_CACHES.md): no restored cache can change a job's result. The rust module's CircleCI cache
+  is pruned (#718). The playwright module's browser cache was measured faster than a download in 29 of 32 GitHub jobs,
+  so it stays.
 - **Pinned actions** (#32 part 1, `src/actions/`): every action cigen writes (the checkout, the skip cache's restore and
   save, the planner's lookup and the gate's save, the `cigen-bin` download, and the modules' setup-node, pnpm,
   setup-ruby, rust-cache, kache and `actions/cache` steps) comes from one table, `src/actions/action.yml`, a composite

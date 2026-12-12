@@ -1568,8 +1568,8 @@ Next, in this order of weight (the pillars in "What cigen is"):
    "Restoring a skipped producer's outputs" for the design.
 4. **Fast defaults.** Efficient checkouts for every generated job (done: STATUS "Checkouts"); the self-hosted runner
    local clone (module plus guide); module caches reviewed against current best practice (reviewed in
-   [MODULE_CACHES.md](MODULE_CACHES.md); open: the rust module's CircleCI cache, and measuring the playwright browser
-   cache).
+   [MODULE_CACHES.md](MODULE_CACHES.md): the rust module's CircleCI cache pruned, the playwright browser cache
+   measured and kept; open: measuring it on CircleCI).
 5. **`cigen analyze`**, the best-practices linter: the community rule set (detections and the changes an agent
    applies, as data, with a contribution guide), JSON output an agent acts on, and a scheduled CI job that updates
    cigen and reports new suggestions.
