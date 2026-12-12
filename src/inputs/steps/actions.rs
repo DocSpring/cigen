@@ -31,10 +31,11 @@ impl Walk<'_> {
             self.files.insert(crate::pathspec::slash(&path));
         }
         self.action_runs_written(root, &relative, map)?;
+        // Its steps, read as the job's own (#722), before what they leave for later steps: an
+        // environment file one writes, or hooks one installs, comes after the steps before it.
+        self.action_steps(root, &relative, map)?;
         self.notes_action_env_file(root, &relative);
-        self.local_action_hooks(root, &relative)?;
-        // Its steps, read as the job's own (#722).
-        self.action_steps(root, &relative, map)
+        self.local_action_hooks(root, &relative)
     }
 
     /// A local action's `run:` steps after an earlier step may have installed git hooks, if one

@@ -159,10 +159,21 @@ fn hash(repo: &FixtureRepo) -> String {
 #[test]
 fn a_submodule_update_to_the_branch_tip_always_runs() {
     let run = "git submodule update --init --remote";
-    for (uses, actions) in [
-        (format!("  - run: {run}\n"), vec![]),
-        (USES.to_string(), vec![("x", composite(run))]),
+    let mut cases = Vec::new();
+    // Whatever git options come before `submodule` (#729's review), and `foreach`, whose command
+    // may move a submodule too.
+    for run in [
+        run,
+        "git -c http.extraHeader=x submodule update --remote",
+        "git -C vendor/lib submodule update --remote",
+        // Behind a wrapper, git's own words are read where it runs.
+        "env GIT_TERMINAL_PROMPT=0 git -c http.extraHeader=x submodule update --remote",
+        "git submodule foreach git pull",
     ] {
+        cases.push((format!("  - run: {run}\n"), vec![]));
+        cases.push((USES.to_string(), vec![("x", composite(run))]));
+    }
+    for (uses, actions) in cases {
         let actions: Vec<(&str, &str)> = (actions.iter())
             .map(|(dir, text)| (*dir, text.as_str()))
             .collect();
@@ -173,4 +184,29 @@ fn a_submodule_update_to_the_branch_tip_always_runs() {
         // A hash used once: the job runs every time, the same commit or not.
         assert_ne!(hash(&repo), hash(&repo), "{uses}");
     }
+}
+
+/// An action's last step that writes an environment file leaves the steps before it read
+/// (#729's review): those run before the write. A step after it is refused, as on main (#529).
+#[test]
+fn a_later_steps_environment_write_leaves_earlier_steps_read() {
+    let action = "name: x\nruns:\n  using: composite\n  steps:\n    - run: echo installing\n      shell: bash\n    - run: echo \"path=$(pwd)\" >> \"$GITHUB_OUTPUT\"\n      shell: bash\n    - run: echo \"X=1\" >> \"$GITHUB_ENV\"\n      shell: bash\n";
+    repo(USES, &[("x", action)]).generate();
+}
+
+/// `working-directory: ${{ inputs.dir }}` with an empty default runs in the workspace, and a
+/// matrix value the caller passes reads as a job step's does (#729's review).
+#[test]
+fn an_empty_directory_and_a_matrix_value_read() {
+    let action = "name: x\ninputs:\n  dir:\n    default: \"\"\n  v:\n    required: false\nruns:\n  using: composite\n  steps:\n    - working-directory: ${{ inputs.dir }}\n      shell: bash\n      run: echo ${{ inputs.v }}\n";
+    let repo = FixtureRepo::new();
+    repo.write(".cigen/config.yml", "provider: github\n")
+        .write(
+            ".cigen/workflows/ci/jobs/test.yml",
+            "image: ubuntu-latest\ninputs: \"src/**\"\ngithub:\n  strategy:\n    matrix:\n      node: [18, 20]\nsteps:\n  - uses: ./.github/actions/x\n    with:\n      v: ${{ matrix.node }}\n  - name: Run tests\n    run: echo testing\n",
+        )
+        .write(".github/actions/x/action.yml", action)
+        .write("src/lib.rs", "pub fn one() {}\n");
+    repo.commit("initial");
+    repo.generate();
 }

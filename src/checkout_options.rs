@@ -17,7 +17,7 @@
 //!   and the history and cleaning options ([`HISTORY_AND_CLEAN`], which the planner judges on
 //!   its own) are exempt, so `token: ${{ secrets.TOKEN }}` keeps a job's skip.
 
-mod git_submodule;
+pub(crate) mod git_submodule;
 
 use serde_yaml::Value;
 use std::fmt;

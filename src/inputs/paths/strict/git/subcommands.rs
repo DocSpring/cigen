@@ -103,6 +103,19 @@ fn names(text: &str, option: &str) -> bool {
     name.len() > 2 && name.starts_with("--") && option.starts_with(name)
 }
 
+/// Refuses a `git submodule` that may move a submodule past its pin, given `args`, the words
+/// after `submodule`: `--remote` (or a prefix of it), which takes each branch's newest commit,
+/// and `foreach`, which runs any command in each (`git pull`).
+pub(super) fn refuse_moving(args: &[&str], at: usize) -> Result<(), Refusal> {
+    let options = args.iter().take_while(|text| **text != "--");
+    let remote = options.into_iter().any(|text| names(text, "--remote"));
+    let foreach = args.iter().find(|text| !text.starts_with('-')) == Some(&"foreach");
+    match remote || foreach {
+        true => Err((Why::SubmoduleRemote, at)),
+        false => Ok(()),
+    }
+}
+
 /// The letters of a cluster of short options (`-qx`).
 fn cluster(text: &str) -> Option<&str> {
     text.strip_prefix('-')
@@ -169,10 +182,6 @@ fn repository(subcommand: &str, args: &[Word], at: usize) -> Result<(), Refusal>
         // `--exec` is `ls-remote`'s and `fetch`'s old name for `--upload-pack`.
         if names(text, "--template") || names(text, "--upload-pack") || names(text, "--exec") {
             return Err((Why::GitOptionRuns, at));
-        }
-        // The newest commit of each submodule's branch, which no pin in the commit names.
-        if subcommand == "submodule" && names(text, "--remote") {
-            return Err((Why::SubmoduleRemote, at));
         }
         if subcommand != "clone" {
             continue;

@@ -69,7 +69,14 @@ impl Walk<'_> {
         let depth = std::mem::replace(&mut self.depth, 0);
         let mut read = Ok(());
         for (index, step) in steps.iter().enumerate() {
-            let step = filled(step, &inputs, relative);
+            let mut step = filled(step, &inputs, relative);
+            // An empty `working-directory` is the workspace, where a step runs anyway (an input
+            // that defaults to `""`).
+            if let Some(map) = step.as_object_mut()
+                && map.get("working-directory").and_then(Value::as_str) == Some("")
+            {
+                map.remove("working-directory");
+            }
             let before = self.unplaced.clone();
             read = self.value(&step, &starts);
             let refused: Vec<String> = self.unplaced.difference(&before).cloned().collect();
@@ -106,11 +113,14 @@ fn metadata(root: &Path, relative: &str) -> Result<Option<(String, Value)>> {
 }
 
 /// Each input the action's steps may read whose value cigen sees: the caller's literal in
-/// `with:`, or else the input's literal `default`. An input the caller sets to an expression
-/// has no value here.
+/// `with:`, or else the input's literal `default`. An expression the caller gives that the step
+/// would evaluate the same (`${{ matrix.node }}`, `${{ github.sha }}`) is put in as written, for
+/// the walk to read in the job's context as it reads a job step's. One naming what differs inside
+/// the action (`inputs`, `env`, `steps`, `job`) has no value here.
 fn literal_inputs(metadata: &Value, map: &Map<String, Value>) -> BTreeMap<String, String> {
     let literal = |value: &Value| match value {
         Value::String(text) if !text.contains("${{") => Some(text.clone()),
+        Value::String(text) if same_in_the_action(text) => Some(text.clone()),
         Value::Bool(_) | Value::Number(_) => Some(value.to_string()),
         _ => None,
     };
@@ -133,6 +143,19 @@ fn literal_inputs(metadata: &Value, map: &Map<String, Value>) -> BTreeMap<String
         };
     }
     inputs
+}
+
+/// Whether every expression in `text` evaluates the same in the action as in the caller: none
+/// names a context the action has its own of (`inputs`, `env`, `steps`, `job`) or a function.
+fn same_in_the_action(text: &str) -> bool {
+    text.split("${{").skip(1).all(|part| {
+        let inside = part.split("}}").next().unwrap_or_default().trim();
+        let lower = inside.to_ascii_lowercase();
+        !["inputs", "env", "steps", "job", "strategy"]
+            .iter()
+            .any(|context| lower.contains(context))
+            && !inside.contains('(')
+    })
 }
 
 /// `step` with each `${{ inputs.<name> }}` whose value cigen sees put in, and the action path

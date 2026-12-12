@@ -5,8 +5,8 @@
   Before, only the action's files were hashed, so a job could skip while its action fetched something new. The error
   names the action's file and step. `${{ inputs.<name> }}` reads as the caller's literal `with:` value or the input's
   literal default (#722).
-- `git submodule update --remote` makes the job always run, even with `strict_inputs: false`: it moves each submodule
-  to its branch's newest commit, which no pin in the commit holds.
+- `git submodule update --remote` and `git submodule foreach` make the job always run, even with
+  `strict_inputs: false`: they may move a submodule past its pin, to a commit nothing in the commit holds.
 - A job counts every submodule's pin when it runs `git submodule` after git's global options too
   (`git -c protocol.file.allow=always submodule update --init`).
 

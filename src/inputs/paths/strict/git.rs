@@ -49,6 +49,8 @@ impl Parser<'_> {
     /// changes the work tree (checkout, clone, apply and the rest, which can bring in a script
     /// cigen didn't hash). `-c` and `--config-env` may set only [`GIT_SAFE_KEYS`].
     pub(super) fn git_writes(&self, args: &[Word], at: usize) -> Result<bool, Refusal> {
+        let texts: Vec<&str> = args.iter().map(|word| word.text.as_str()).collect();
+        refuse_submodule_moves(&texts, at)?;
         let mut index = 0;
         while let Some(word) = args.get(index) {
             let text = word.text.as_str();
@@ -93,6 +95,19 @@ impl Parser<'_> {
             | "sparse-checkout" | "mv" | "init" => true,
             _ => false,
         })
+    }
+}
+
+/// Refuses a `git submodule` that may move a submodule past its pin (`--remote`, `foreach`),
+/// given `args`, git's words: checked before anything else about them, since a refusal for a
+/// `-c` or `-C` is one `strict_inputs: false` sets aside, and this one it doesn't (#729's
+/// review).
+pub(super) fn refuse_submodule_moves(args: &[&str], at: usize) -> Result<(), Refusal> {
+    match crate::checkout_options::git_submodule::subcommand_at(args) {
+        Some(found) if args[found] == "submodule" => {
+            subcommands::refuse_moving(&args[found + 1..], at)
+        }
+        _ => Ok(()),
     }
 }
 

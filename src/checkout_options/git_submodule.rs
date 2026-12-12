@@ -20,16 +20,25 @@ pub(super) fn runs(command: &str) -> bool {
         if !words[at].ends_with("git") {
             return false;
         }
-        let mut rest = words[at + 1..].iter();
-        while let Some(word) = rest.next() {
-            if GIT_VALUED.contains(word) {
-                rest.next();
-            } else if !word.starts_with('-') {
-                return *word == "submodule";
-            }
-        }
-        false
+        let rest = &words[at + 1..];
+        subcommand_at(rest).is_some_and(|index| rest[index] == "submodule")
     })
+}
+
+/// Where git's subcommand is in `args`, the words after `git`: past its global options and the
+/// values of those that take one (`-c x=y`, `-C dir`).
+pub(crate) fn subcommand_at(args: &[&str]) -> Option<usize> {
+    let mut index = 0;
+    while let Some(word) = args.get(index) {
+        if GIT_VALUED.contains(word) {
+            index += 2;
+        } else if word.starts_with('-') {
+            index += 1;
+        } else {
+            return Some(index);
+        }
+    }
+    None
 }
 
 #[cfg(test)]
