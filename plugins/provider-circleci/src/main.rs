@@ -21,6 +21,7 @@ mod job;
 mod job_keys;
 mod main_config;
 mod options;
+mod outputs;
 mod passes;
 mod pipeline_values;
 mod recorder;

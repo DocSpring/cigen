@@ -712,10 +712,10 @@ and `--uses-pipeline-value`, as for `cigen hash`.
 
 With `--circleci-continue`, it writes the config to continue the pipeline with, without each job that has a file in
 the `--passed` directory. With `--hash-dir` too, a pass counts only if its file holds the job's hash from that
-directory. A passed job stays when a job that requires it runs, since that job may need what it produces (unless it's
-in that job's [`after`](/docs/jobs/#after), given as `--after <job>=<after>`, or one whose `artifacts:` that job
-restores, given as `--restores <job>=<need>` (unreleased, on main)), and an
-approval job goes when everything waiting on it does. The gate (`cigen_gate`, or `cigen_gate_<workflow>`) always stays,
+directory. A passed job stays when a job that requires it runs, since that job may need what it produces. Two kinds of
+edge let it go anyway. One is an edge to a job in that job's [`after`](/docs/jobs/#after), given as
+`--after <job>=<after>`. The other is an edge to a need whose `artifacts:` that job restores, given as
+`--restores <job>=<need>` (unreleased, on main). An approval job goes when everything waiting on it does. The gate (`cigen_gate`, or `cigen_gate_<workflow>`) always stays,
 requiring only the jobs that remain, and the jobs it checks (`CIGEN_GATE_JOBS` in its `environment`) shrink to match.
 The planned config is JSON, which CircleCI reads as YAML: every string stays quoted, so `"yes"` or `"1:20"` keeps its
 meaning.

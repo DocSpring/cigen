@@ -1247,9 +1247,18 @@ wouldn't. A job in a container, or one whose `if:` decides for itself, gets no o
 `cigen generate` warns about it (`GITHUB_ARTIFACTS_HANDED_TO_NO_JOB`), as it does about a producer that can't save its
 outputs.
 `artifacts:` on a matrix job, with `retention`, or in a config with a [`pass_store`](#an-http-pass-store) is refused for
-now, and on CircleCI it generates nothing yet. The local `cigen plan` and `cigen replay` read the same restored edges as
-the generated planner (unreleased, on main): the producer looks up its key and can skip while a job that restores its
-outputs runs.
+now. The local `cigen plan` and `cigen replay` read the same restored edges as the generated planner (unreleased,
+on main): the producer looks up its key and can skip while a job that restores its outputs runs.
+
+On CircleCI, `artifacts:` hands the outputs on but doesn't restore them yet (unreleased, on main). `build` runs
+whenever `test` runs, so `test` always gets this pipeline's outputs. After its own steps, `build` checks and packs its
+outputs with the same checks as on GitHub, and persists the tar to the workspace. When it records its pass, it also
+saves the tar in a cache entry of its own (`cigen-outputs-v1-build-<hash>-branch:<branch>:<epoch>`) just before the
+pass, so a pass is never saved without its outputs. A fork build or a tag pipeline saves neither. `test` attaches the
+workspace after its checkout, then unpacks and checks the outputs before its own steps. Both jobs must run in a Docker
+image on CircleCI's cloud, with bash and GNU tar in it: a job on a self-hosted runner, or on a machine, macOS or
+Windows executor, neither hands on nor receives outputs. Restoring the cache entry when the plan skips `build` comes
+next.
 
 ## Jobs that need a job without inputs
 
