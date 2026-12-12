@@ -26,6 +26,25 @@ pub const SCRIPT_MARKER: &str =
 /// The directory of the scripts the GitHub provider shares between jobs.
 pub const SCRIPTS_DIR: &str = ".github/cigen";
 
+/// The key a module sets on a run step whose command the GitHub provider may move into a shared
+/// script under [`STEP_SCRIPTS_DIR`], with the script's name as its value: a long command that
+/// every job runs the same (the java module's clean-up lists every reactor pom). The command must
+/// be POSIX `sh` with no GitHub expression in it. The provider removes the key, and keeps the
+/// command inline in a job that can't read the shared files.
+pub const SHARED_STEP_KEY: &str = "cigen-shared-script";
+
+/// Where the scripts of [`SHARED_STEP_KEY`] steps go, each named `<name>-<digest>.sh` by the
+/// digest of its command ([`step_script_path`]), so a changed command is a new file, and the step
+/// that runs it, and so the job's definition, changes with it.
+pub const STEP_SCRIPTS_DIR: &str = ".github/cigen/steps";
+
+/// The shared script that runs `command` for a step marked [`SHARED_STEP_KEY`] `name`.
+pub fn step_script_path(name: &str, command: &str) -> String {
+    use sha2::{Digest, Sha256};
+    let digest = hex::encode(Sha256::digest(command.as_bytes()));
+    format!("{STEP_SCRIPTS_DIR}/{name}-{}.sh", &digest[..16])
+}
+
 /// The code of the warning about a directory cigen didn't scan because it's a symlink.
 pub const SYMLINK_CODE: &str = "symlink_not_followed";
 

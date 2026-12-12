@@ -1236,6 +1236,9 @@ later than that needs "Re-run all jobs".
   such steps in a job without `artifacts:`, or stamp in the job that uses the outputs.
 - **Every trigger hands them on.** The artifact is uploaded on every trigger, so a run that may not write the cache
   (`issue_comment`, `workflow_run`, ...) still hands its outputs on; it records no pass, as always.
+- **Workflow size.** The clear, unpack and pack steps run scripts `cigen generate` writes beside the workflows
+  (`.github/cigen/outputs-clear.bash`, `outputs-unpack.bash`, `outputs-pack.bash`), so each is one line in the
+  workflow. A job whose `checkout:` sets `ref`, `repository`, `path`, `sparse-checkout` or `filter` runs them inline.
 - **Size.** The tar counts against the repository's Actions cache limit (10 GB unless raised; past it GitHub evicts the
   least recently used entries) and its artifact storage. The artifact is kept for one day, which is enough within a
   run.

@@ -1277,7 +1277,13 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
     before the save, so a restored SNAPSHOT of a sibling module never stands in for the commit's and a dependency that
     shares the project's groupId stays cached. The same step removes every `*-SNAPSHOT` folder, `*.lastUpdated` and
     `resolver-status.properties`, since Maven rechecks a SNAPSHOT or a range only daily. `_remote.repositories` stays,
-    so a cached artifact is served only by the repository it came from. A
+    so a cached artifact is served only by the repository it came from. The clean-up lists one folder per pom (Keycloak's
+    is about 10 KB), so on GitHub the module marks both steps `cigen-shared-script: java-clean`
+    (`generated::SHARED_STEP_KEY`) and the provider runs them from one script,
+    `.github/cigen/steps/java-clean-<digest of the command>.sh` (`plugins/provider-github/src/step_scripts.rs`): a new
+    module is a new script and a new step line, and the job's hash covers the list through the module's expansion as
+    before. A job that can't read the shared files (Windows, or a `checkout:` that may move them) runs it inline; the key
+    on a job's own step is refused as no GitHub step key (`tests/module_java_shared_clean.rs`). A
     groupId or artifactId from a property the pom or a parent pom in the project (by `<relativePath>`) defines
     literally is read in (`properties.rs`); one defined nowhere in the project, a module path from a property, a
     missing module pom, or XML the small reader (`read.rs`) can't follow is an error, never a guess. Keycloak (185
@@ -2997,7 +3003,10 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
     output (`git clean -ffdxq`, so a kept workspace's copy from an earlier job can't win), and unpacks with
     `--skip-old-files`, so its checkout's files win. The pack lists paths literally (`GIT_LITERAL_PATHSPECS`), each
     file once, and refuses a git repository or a submodule in, at or above an output; the unpack refuses an output at
-    or under a symlink in the dependent's checkout (`planner/restore_scripts.rs`, tested in bash by `restore_scripts_tests.rs`). Any other
+    or under a symlink in the dependent's checkout (`planner/restore_scripts.rs`, tested in bash by `restore_scripts_tests.rs`). The
+    clear, unpack and pack steps run those scripts from `.github/cigen/outputs-{clear,unpack,pack}.bash` in one line each
+    (`bash "$GITHUB_WORKSPACE/..."`), written only when a step runs one, and inline in a job that can't read the shared
+    files (`scripts::step_scripts`): the unpack was about 4.3 KB in every job that takes outputs. Any other
     dependent gets nothing and keeps the producer running; `cigen generate` warns about it and about a producer that
     saves no record of its own (`GITHUB_ARTIFACTS_HANDED_TO_NO_JOB`, `planner/artifact_warnings.rs`). `cigen validate` refuses an artifact's
     `retention`, a path outside the checkout or in `.git` (also empty, a glob, a leading `:`, a `.` or empty part), `artifacts:` beside a `pass_store` or on a matrix job, and a step's own

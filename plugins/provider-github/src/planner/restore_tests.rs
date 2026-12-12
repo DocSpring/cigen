@@ -124,7 +124,12 @@ fn a_dependent_downloads_or_restores_the_exact_matched_key_then_checks_every_out
     assert_eq!(with(restore, "path"), "~/.cache/cigen/outputs/build.tar");
     assert_eq!(text(unpack, "if"), format!("{ran} || {skipped}"));
     assert_eq!(unpack["env"]["CIGEN_OUTPUTS"], Value::from("dist\nout"));
-    assert!(text(unpack, "run").contains("Re-run all jobs"));
+    // The job reads the shared files: the unpack is one line, and the script says what to do.
+    assert_eq!(
+        text(unpack, "run"),
+        "bash \"$GITHUB_WORKSPACE/.github/cigen/outputs-unpack.bash\"\n"
+    );
+    assert!(super::super::restore_scripts::unpack().contains("Re-run all jobs"));
     // A miss only warns, so the unpack compares the key the restore found with the plan's.
     assert_eq!(text(restore, "id"), "cigen_restore_build");
     assert_eq!(
@@ -180,4 +185,17 @@ fn a_container_or_conditioned_job_keeps_the_gates_record_or_restores_nothing() {
     jobs[0].artifacts.clear();
     assert!(!planning(&jobs).saves_own_record("build"));
     assert!(planning(&jobs).restored(&jobs[1]).is_empty());
+}
+
+#[test]
+fn a_job_whose_checkout_may_lack_the_shared_files_runs_the_scripts_inline() {
+    let mut jobs = build_and_test();
+    jobs[1].checkout.insert("path".into(), "\"src\"".into());
+    let planning = planning(&jobs);
+    let steps = planning.restore_steps(&jobs[1]);
+    let clear = text(&steps[0], "run");
+    let unpack = text(&steps[3], "run");
+    assert_eq!(clear, super::super::restore_scripts::clear());
+    assert_eq!(unpack, super::super::restore_scripts::unpack());
+    assert!(!unpack.contains("outputs-unpack.bash"), "{unpack}");
 }

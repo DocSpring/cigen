@@ -36,6 +36,51 @@ pub(super) fn unpack() -> &'static str {
     &UNPACK
 }
 
+/// The shared files of [`clear`], [`unpack`] and [`pack`], for a job that reads the shared files
+/// (`crate::scripts::step_scripts`). bash scripts (`set -euo pipefail`), so `.bash`, which the
+/// POSIX checks of the `.sh` scripts leave out.
+pub(crate) const CLEAR_SCRIPT: &str = ".github/cigen/outputs-clear.bash";
+pub(crate) const UNPACK_SCRIPT: &str = ".github/cigen/outputs-unpack.bash";
+pub(crate) const PACK_SCRIPT: &str = ".github/cigen/outputs-pack.bash";
+
+/// A step's `run:` for `script` (`inline` its text): the one line that runs the shared file, or
+/// the whole script for a job that can't read the shared files.
+pub(super) fn run(script: &str, inline: &str, scripts: crate::scripts::StepScripts) -> String {
+    match scripts {
+        crate::scripts::StepScripts::Shared => format!("bash \"$GITHUB_WORKSPACE/{script}\"\n"),
+        crate::scripts::StepScripts::Inline => inline.to_string(),
+    }
+}
+
+/// The shared files, by path, with their contents.
+pub(crate) fn files() -> [(&'static str, String); 3] {
+    let file =
+        |what: &str, script: &str| format!("#!/bin/bash\n{}{script}", crate::scripts::header(what));
+    [
+        (
+            CLEAR_SCRIPT,
+            file(
+                "Deletes a producer's outputs tar an earlier job left: bash outputs-clear.bash, with CIGEN_PRODUCER set.",
+                clear(),
+            ),
+        ),
+        (
+            UNPACK_SCRIPT,
+            file(
+                "Unpacks and checks a producer's outputs: bash outputs-unpack.bash, with the CIGEN_* variables set.",
+                unpack(),
+            ),
+        ),
+        (
+            PACK_SCRIPT,
+            file(
+                "Checks and packs a job's outputs: bash outputs-pack.bash, with CIGEN_JOB and CIGEN_OUTPUTS set.",
+                pack(),
+            ),
+        ),
+    ]
+}
+
 #[cfg(test)]
 #[path = "restore_scripts_tests.rs"]
 mod tests;
