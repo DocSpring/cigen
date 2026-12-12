@@ -91,6 +91,9 @@ impl State {
                     Value::object([
                         ("os", Value::string(self.runner_os)),
                         ("arch", Value::string(self.runner_arch)),
+                        // The simulator runs on the developer's own machine, as a self-hosted
+                        // runner does: what needs GitHub's own machines (`sudo`) is held back.
+                        ("environment", Value::string("self-hosted")),
                         // `RUNNER_TEMP`, as the job's steps see it.
                         (
                             "temp",

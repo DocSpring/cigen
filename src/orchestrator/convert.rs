@@ -1,7 +1,8 @@
 use std::collections::BTreeMap;
 
 use crate::plugin::protocol::{
-    CigenSchema, JobDefinition, MatrixRow, MatrixValue, S3PassStore as ProtoS3PassStore, StringList,
+    CigenSchema, JobDefinition, MatrixRow, MatrixValue, RunnerSpeedups,
+    S3PassStore as ProtoS3PassStore, StringList,
 };
 use crate::schema::{self, JobMatrix, MatrixScalar};
 use serde_yaml::{Mapping, Value};
@@ -235,6 +236,32 @@ fn job_to_proto(
         action_refs: false,
         command_inputs: !commands.is_empty(),
         command_env: commands.iter().any(|command| command.name.is_some()),
+        runner_speedups: (provider == "github").then(|| runner_speedups(config, job)),
+    }
+}
+
+/// The job's `runner_speedups:`, after the top level's and its workflow's.
+fn runner_speedups(config: &schema::CigenConfig, job: &schema::Job) -> RunnerSpeedups {
+    let workflow = job
+        .workflow
+        .as_deref()
+        .and_then(|name| config.workflows.get(name));
+    let resolved = schema::ResolvedSpeedups::resolve([
+        config.runner_speedups.as_ref(),
+        workflow.and_then(|workflow| workflow.runner_speedups.as_ref()),
+        job.runner_speedups.as_ref(),
+    ]);
+    RunnerSpeedups {
+        nodiscard: resolved.nodiscard,
+        git: resolved.git,
+        apt: resolved.apt,
+        docker: resolved.docker,
+        docker_ram_disk: resolved.docker_ram_disk.unwrap_or_default(),
+        docker_own: matches!(
+            &job.runner_speedups,
+            Some(schema::RunnerSpeedupsSetting::Each(own))
+                if own.docker == Some(true) || own.docker_ram_disk.is_some()
+        ),
     }
 }
 

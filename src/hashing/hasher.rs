@@ -158,13 +158,15 @@ impl<'a, 'f> JobHasher<'a, 'f> {
 
         // The workflow's settings (environment, provider blocks) can change what the job does.
         // Its `runs_on` goes only into the jobs that run on it, below: a job that names its own
-        // runner doesn't rerun when the default changes.
+        // runner doesn't rerun when the default changes. Its `runner_speedups` change only how
+        // fast the job runs (`hashed_json`).
         let workflow_settings = config
             .workflows
             .get(&workflow)
             .map(|settings| {
                 inputs::canonical_json(&crate::schema::WorkflowConfig {
                     runs_on: None,
+                    runner_speedups: None,
                     ..settings.clone()
                 })
             })

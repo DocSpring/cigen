@@ -44,6 +44,10 @@ pub struct WorkflowConfig {
     /// project's `strict_inputs`
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub strict_inputs: Option<bool>,
+    /// The machine settings cigen applies first thing on a GitHub-hosted Linux runner, for each
+    /// job that doesn't set its own: changes the project's `runner_speedups` key by key
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub runner_speedups: Option<super::RunnerSpeedupsSetting>,
     /// With `skip: planner`, the planner's and the gate's settings, in place of the top-level
     /// `planner:`: `{ runs_on: <label or labels> }`
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -82,6 +86,7 @@ impl Default for WorkflowConfig {
             stage_prefix_separator: default_stage_prefix_separator(),
             skip: None,
             strict_inputs: None,
+            runner_speedups: None,
             planner: None,
             runs_on: None,
             triggers: None,

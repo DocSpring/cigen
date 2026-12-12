@@ -46,6 +46,7 @@ pub fn lower(document: &Document) -> Result<CigenConfig, ConfigErrors> {
         pass_store: top.pass_store,
         planner: top.planner,
         strict_inputs: top.strict_inputs,
+        runner_speedups: top.runner_speedups,
         act: top.act,
         flags,
         github: top.github,
@@ -199,6 +200,7 @@ pub fn lower(document: &Document) -> Result<CigenConfig, ConfigErrors> {
     errors.extend(super::narrow::check(&config));
     errors.extend(super::planner_runner::check(&config));
     errors.extend(super::workflow_runner::check(&config));
+    errors.extend(super::runner_speedups::check(&config));
     errors.extend(super::triggers::check(&config));
     errors.extend(super::flags::check(&config));
     errors.extend(config.validate(&broken));

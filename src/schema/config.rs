@@ -48,6 +48,10 @@ pub struct CigenConfig {
     /// override: None is `true`
     pub strict_inputs: Option<bool>,
 
+    /// The project's `runner_speedups` (`super::RunnerSpeedupsSetting`), which a workflow or job
+    /// may change key by key: None is every default
+    pub runner_speedups: Option<super::RunnerSpeedupsSetting>,
+
     /// Settings for running the generated GitHub workflows with `act`
     pub act: Option<super::ActConfig>,
     /// Commit flags, by name
