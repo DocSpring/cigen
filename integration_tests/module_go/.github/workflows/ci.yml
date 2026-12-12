@@ -22,50 +22,28 @@ jobs:
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         persist-credentials: false
-    - name: Install cigen 0.4.0
-      run: |
-        sh "$GITHUB_WORKSPACE/.github/cigen/install.sh" 0.4.0
-      shell: bash
-    - name: Compute source hash
-      id: compute_hash
-      run: |
-        set -eu
-        mkdir -p "${RUNNER_TEMP:-/tmp}/cigen"
-        cigen hash \
-          --job api \
-          --base-dir . \
-          --modules-digest 4380e5c109fb9511 \
-          --definition-digest d7d4ef07f8fbef8b \
-          --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json" \
-          --output job_hash \
-          --cache "${RUNNER_TEMP:-/tmp}/cigen/file-hashes.json"
-      shell: bash
-    - name: Restore skip cache
-      id: job_skip_cache
-      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+    - id: cigen
+      uses: ./.github/cigen/skip-start
       with:
-        path: ~/.cache/cigen/skip-cache/api
-        key: job-skip-${{ runner.os }}-${{ runner.arch }}-api-${{ steps.compute_hash.outputs.job_hash }}
-      if: ${{ env.ACT != 'true' }}
-    - name: Skip job (cached)
-      if: steps.job_skip_cache.outputs.cache-hit == 'true' && github.event_name != 'schedule'
-      run: echo 'Job cache hit; skipping remaining steps.' && exit 0
-      shell: bash
+        job: api
+        digest: d93ba04fa4379edfb6a212e1b1cba046a70131c844da53a8eb59620137c0210b
+        hash-args: --job api --base-dir . --modules-digest 4380e5c109fb9511 --definition-digest d7d4ef07f8fbef8b --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json"
+        cigen-version: 0.4.0
     - name: Set up Go
       uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
       with:
         cache: false
         check-latest: true
-        go-version: ${{ steps.compute_hash.outputs.go_release_14c2529eb449 }}
-        go-version-file: ${{ steps.compute_hash.outputs.go_release_14c2529eb449 == '' && 'api/go.mod' || '' }}
+        go-version: ${{ fromJSON(steps.cigen.outputs.hash-outputs).go_release_14c2529eb449 }}
+        go-version-file: ${{ fromJSON(steps.cigen.outputs.hash-outputs).go_release_14c2529eb449 == '' && 'api/go.mod' || '' }}
       id: go_api
-      if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
+      if: steps.cigen.outputs.run != 'false'
     - name: Configure the Go caches
       run: |
         echo "GOMODCACHE=$RUNNER_TEMP/cigen-go_cache_api/mod" >> "$GITHUB_ENV"
         echo "GOCACHE=$RUNNER_TEMP/cigen-go_cache_api/build" >> "$GITHUB_ENV"
       shell: bash
-      if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
+      if: steps.cigen.outputs.run != 'false'
     - name: Restore the Go caches
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
@@ -73,43 +51,32 @@ jobs:
         path: ${{ runner.temp }}/cigen-go_cache_api
         restore-keys: go-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.go_api.outputs.go-version }}-
       id: go_cache_api
-      if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
+      if: steps.cigen.outputs.run != 'false'
     - name: Expire earlier Go test results
       run: |
         GOFLAGS='' GOWORK=off go clean -testcache
       shell: bash
-      if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
+      if: steps.cigen.outputs.run != 'false'
     - name: Download Go modules
       run: |
         cd api && go mod download
       shell: bash
-      if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
+      if: steps.cigen.outputs.run != 'false'
     - run: cd api && go vet ./...
-      if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
+      if: steps.cigen.outputs.run != 'false'
     - name: Save the Go caches
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         key: go-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.go_api.outputs.go-version }}-${{ hashFiles('api/go.sum') }}
         path: ${{ runner.temp }}/cigen-go_cache_api
-      if: ((github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && steps.go_cache_api.outputs.cache-hit != 'true') && (steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule')
-    - name: Record job completion
-      id: cigen_record
-      if: success() && (steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule') && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
-      run: |
-        if ! cigen check-toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json" --hash "${JOB_HASH:-}"; then
-          exit 0
-        fi
-        sh "$GITHUB_WORKSPACE/.github/cigen/record.sh" api
-        echo 'recorded=true' >> "$GITHUB_OUTPUT"
-      env:
-        JOB_HASH: ${{ steps.compute_hash.outputs.job_hash }}
-      shell: bash
-    - name: Save skip cache
-      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      if: ((github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && steps.go_cache_api.outputs.cache-hit != 'true') && (steps.cigen.outputs.run != 'false')
+    - if: success() && steps.cigen.outputs.run != 'false'
+      uses: ./.github/cigen/skip-end
       with:
-        path: ~/.cache/cigen/skip-cache/api
-        key: job-skip-${{ runner.os }}-${{ runner.arch }}-api-${{ steps.compute_hash.outputs.job_hash }}
-      if: env.ACT != 'true' && success() && steps.job_skip_cache.outputs.cache-hit != 'true' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && steps.cigen_record.outputs.recorded == 'true'
+        job: api
+        hash: ${{ steps.cigen.outputs.job_hash }}
+        hit: ${{ steps.cigen.outputs.hit }}
+        checked: 'true'
   test:
     runs-on: ubuntu-latest
     steps:
@@ -122,50 +89,28 @@ jobs:
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         persist-credentials: false
-    - name: Install cigen 0.4.0
-      run: |
-        sh "$GITHUB_WORKSPACE/.github/cigen/install.sh" 0.4.0
-      shell: bash
-    - name: Compute source hash
-      id: compute_hash
-      run: |
-        set -eu
-        mkdir -p "${RUNNER_TEMP:-/tmp}/cigen"
-        cigen hash \
-          --job test \
-          --base-dir . \
-          --modules-digest bcc175eae7b21b7a \
-          --definition-digest 4da3c575fb77f8cd \
-          --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json" \
-          --output job_hash \
-          --cache "${RUNNER_TEMP:-/tmp}/cigen/file-hashes.json"
-      shell: bash
-    - name: Restore skip cache
-      id: job_skip_cache
-      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+    - id: cigen
+      uses: ./.github/cigen/skip-start
       with:
-        path: ~/.cache/cigen/skip-cache/test
-        key: job-skip-${{ runner.os }}-${{ runner.arch }}-test-${{ steps.compute_hash.outputs.job_hash }}
-      if: ${{ env.ACT != 'true' }}
-    - name: Skip job (cached)
-      if: steps.job_skip_cache.outputs.cache-hit == 'true' && github.event_name != 'schedule'
-      run: echo 'Job cache hit; skipping remaining steps.' && exit 0
-      shell: bash
+        job: test
+        digest: d93ba04fa4379edfb6a212e1b1cba046a70131c844da53a8eb59620137c0210b
+        hash-args: --job test --base-dir . --modules-digest bcc175eae7b21b7a --definition-digest 4da3c575fb77f8cd --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json"
+        cigen-version: 0.4.0
     - name: Set up Go
       uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
       with:
         cache: false
         check-latest: true
-        go-version: ${{ steps.compute_hash.outputs.go_release_cdb4ee2aea69 }}
-        go-version-file: ${{ steps.compute_hash.outputs.go_release_cdb4ee2aea69 == '' && 'go.mod' || '' }}
+        go-version: ${{ fromJSON(steps.cigen.outputs.hash-outputs).go_release_cdb4ee2aea69 }}
+        go-version-file: ${{ fromJSON(steps.cigen.outputs.hash-outputs).go_release_cdb4ee2aea69 == '' && 'go.mod' || '' }}
       id: go
-      if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
+      if: steps.cigen.outputs.run != 'false'
     - name: Configure the Go caches
       run: |
         echo "GOMODCACHE=$RUNNER_TEMP/cigen-go_cache/mod" >> "$GITHUB_ENV"
         echo "GOCACHE=$RUNNER_TEMP/cigen-go_cache/build" >> "$GITHUB_ENV"
       shell: bash
-      if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
+      if: steps.cigen.outputs.run != 'false'
     - name: Restore the Go caches
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
@@ -173,40 +118,29 @@ jobs:
         path: ${{ runner.temp }}/cigen-go_cache
         restore-keys: go-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-
       id: go_cache
-      if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
+      if: steps.cigen.outputs.run != 'false'
     - name: Expire earlier Go test results
       run: |
         GOFLAGS='' GOWORK=off go clean -testcache
       shell: bash
-      if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
+      if: steps.cigen.outputs.run != 'false'
     - name: Download Go modules
       run: |
         go mod download
       shell: bash
-      if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
+      if: steps.cigen.outputs.run != 'false'
     - run: go test ./...
-      if: steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule'
+      if: steps.cigen.outputs.run != 'false'
     - name: Save the Go caches
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         key: go-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('go.sum') }}
         path: ${{ runner.temp }}/cigen-go_cache
-      if: ((github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && steps.go_cache.outputs.cache-hit != 'true') && (steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule')
-    - name: Record job completion
-      id: cigen_record
-      if: success() && (steps.job_skip_cache.outputs.cache-hit != 'true' || github.event_name == 'schedule') && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
-      run: |
-        if ! cigen check-toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json" --hash "${JOB_HASH:-}"; then
-          exit 0
-        fi
-        sh "$GITHUB_WORKSPACE/.github/cigen/record.sh" test
-        echo 'recorded=true' >> "$GITHUB_OUTPUT"
-      env:
-        JOB_HASH: ${{ steps.compute_hash.outputs.job_hash }}
-      shell: bash
-    - name: Save skip cache
-      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      if: ((github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && steps.go_cache.outputs.cache-hit != 'true') && (steps.cigen.outputs.run != 'false')
+    - if: success() && steps.cigen.outputs.run != 'false'
+      uses: ./.github/cigen/skip-end
       with:
-        path: ~/.cache/cigen/skip-cache/test
-        key: job-skip-${{ runner.os }}-${{ runner.arch }}-test-${{ steps.compute_hash.outputs.job_hash }}
-      if: env.ACT != 'true' && success() && steps.job_skip_cache.outputs.cache-hit != 'true' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && steps.cigen_record.outputs.recorded == 'true'
+        job: test
+        hash: ${{ steps.cigen.outputs.job_hash }}
+        hit: ${{ steps.cigen.outputs.hit }}
+        checked: 'true'

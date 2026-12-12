@@ -34,6 +34,8 @@ Also hashed:
 
 Hash: d88cea48fc46f81966f37a9428e12d4b4e59a6dc7eafd0399238aa229bd769c9
 
+On GitHub its hash step also hashes cigen's skip actions (.github/cigen/skip-start and skip-end), so CI's hash is this one with their digest added: `cigen plan` shows it.
+
 ```
 
 ```console
@@ -98,7 +100,8 @@ $ cigen explain test --format json
   ],
   "runs_matrix": false,
   "matrix_entry": null,
-  "hash": "d88cea48fc46f81966f37a9428e12d4b4e59a6dc7eafd0399238aa229bd769c9"
+  "hash": "d88cea48fc46f81966f37a9428e12d4b4e59a6dc7eafd0399238aa229bd769c9",
+  "skip_actions": true
 }
 
 ```

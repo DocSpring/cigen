@@ -25,8 +25,9 @@ fn workflows_install_the_release_that_generated_them() {
     let repo = fixture("provider: github\n");
     repo.generate();
     let workflow = std::fs::read_to_string(repo.path().join(WORKFLOW)).unwrap();
+    // The job's skip-start action installs that release (#628).
     assert!(
-        workflow.contains(&format!("name: Install cigen {VERSION}")),
+        workflow.contains(&format!("cigen-version: {VERSION}\n")),
         "{workflow}"
     );
     assert!(!workflow.contains("build_cigen"), "{workflow}");

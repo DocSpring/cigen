@@ -9,7 +9,7 @@ use warnings::{
 };
 
 mod stand_in;
-pub use stand_in::{stand_in, stand_in_note};
+pub use stand_in::{skip_actions_note, stand_in, stand_in_note, uses_skip_actions};
 mod args;
 mod batch;
 mod export_env;
@@ -54,6 +54,7 @@ pub fn hash_command(args: HashArgs) -> Result<()> {
                 })
             })
         })?;
+        let job_hash = stand_in::with_skip_actions(job_hash, args.skip_actions.as_deref())?;
         if let Some(how) = args.export_env {
             export_env::export(how, &job_hash.command_env)?;
         }

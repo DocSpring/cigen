@@ -17,6 +17,10 @@ pub struct ActionResult {
     /// Variables the action exported (`core.exportVariable`), which later steps see even when
     /// it failed.
     pub env: BTreeMap<String, String>,
+    /// Directories the action added to `PATH` (`GITHUB_PATH`): a composite action's steps can.
+    pub path: Vec<String>,
+    /// A local composite action's own steps, for the job's report.
+    pub steps: Vec<crate::report::StepReport>,
     pub post: Option<PostStep>,
 }
 
@@ -33,6 +37,8 @@ impl ActionResult {
             log: log.into(),
             outputs: BTreeMap::new(),
             env: BTreeMap::new(),
+            path: Vec::new(),
+            steps: Vec::new(),
             post: None,
         }
     }
@@ -43,6 +49,8 @@ impl ActionResult {
             log: log.into(),
             outputs: BTreeMap::new(),
             env: BTreeMap::new(),
+            path: Vec::new(),
+            steps: Vec::new(),
             post: None,
         }
     }

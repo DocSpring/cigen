@@ -196,7 +196,7 @@ fn record_if(config: &str) -> String {
     let steps = workflow["jobs"]["report"]["steps"].as_sequence().unwrap();
     let record = steps
         .iter()
-        .find(|step| step["name"].as_str() == Some("Record job completion"))
+        .find(|step| step["uses"].as_str() == Some("./.github/cigen/skip-end"))
         .unwrap_or_else(|| panic!("no record step: {steps:?}"));
     record["if"].as_str().unwrap().to_string()
 }

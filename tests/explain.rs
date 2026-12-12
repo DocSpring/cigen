@@ -83,7 +83,8 @@ fn explain_prints_exactly_the_hash_that_hash_job_prints() {
     let before = hash();
     assert_eq!(explain_json(&repo)["hash"], before.as_str());
     let text = run(&repo, &["explain", "test"]);
-    assert!(text.ends_with(&format!("\nHash: {before}\n")), "{text}");
+    // A note on what CI adds may follow (cigen's skip actions, #628).
+    assert!(text.contains(&format!("\nHash: {before}\n")), "{text}");
 
     // Change a derived input: both move together.
     repo.write("scripts/check.sh", "echo changed\n");

@@ -126,9 +126,10 @@ fn generating_agrees_with_replay() {
         let steps = workflow["jobs"][name.as_str()]["steps"]
             .as_sequence()
             .unwrap_or_else(|| panic!("no job `{name}` in:\n{text}"));
-        let hashes = steps
-            .iter()
-            .any(|step| step["name"].as_str() == Some("Compute source hash"));
+        let hashes = steps.iter().any(|step| {
+            step["name"].as_str() == Some("Compute source hash")
+                || step["uses"].as_str() == Some("./.github/cigen/skip-start")
+        });
         assert_eq!(hashes, !always, "{name}");
     }
 }

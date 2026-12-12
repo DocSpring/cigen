@@ -81,6 +81,20 @@ fn stale_then_regenerated(mode: &str, repo: &FixtureRepo, edit: &dyn Fn(&Fixture
     assert!(!test, "{mode}: the new definition's pass counts\n{report}");
 }
 
+/// An in-job `test` checks its pass through cigen's skip actions (#628), whose hash step runs
+/// the `hash-args` the `skip-start` step passes: the definition digest must be among them, or
+/// the stale scenario above would skip on a pass recorded under the new definition.
+fn assert_skip_start_passes_the_digest(repo: &FixtureRepo) {
+    let text = std::fs::read_to_string(repo.path().join(WORKFLOW)).unwrap();
+    let workflow: serde_yaml::Value = serde_yaml::from_str(&text).unwrap();
+    let steps = workflow["jobs"]["test"]["steps"].as_sequence().unwrap();
+    let start = (steps.iter())
+        .find(|step| step["uses"].as_str() == Some("./.github/cigen/skip-start"))
+        .unwrap_or_else(|| panic!("test uses skip-start\n{text}"));
+    let args = start["with"]["hash-args"].as_str().unwrap();
+    assert!(args.contains(" --definition-digest "), "{args}");
+}
+
 #[test]
 fn a_command_changed_without_regenerating_runs_the_job_until_it_passes_as_generated() {
     for mode in ["in_job", "planner"] {
@@ -88,6 +102,9 @@ fn a_command_changed_without_regenerating_runs_the_job_until_it_passes_as_genera
         repo.write(".cigen/config.yml", &yaml_config(mode, "echo one"))
             .write("src/lib.rs", "pub fn one() {}\n")
             .generate();
+        if mode == "in_job" {
+            assert_skip_start_passes_the_digest(&repo);
+        }
         stale_then_regenerated(mode, &repo, &|repo| {
             repo.write(".cigen/config.yml", &yaml_config(mode, "echo two"));
         });
