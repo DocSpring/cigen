@@ -31,7 +31,10 @@ pub(super) fn incremental_step() -> Step {
     )
 }
 
-/// The script that prunes `target/` before the save, run from the crate's folder. A failure
+/// The script that prunes `target/` before the save, run from the crate's folder. `cargo clean
+/// --workspace` arrived in Cargo 1.93 (the Cargo Book's changelog,
+/// <https://doc.rust-lang.org/cargo/CHANGELOG.html#cargo-193-2026-01-22>), so an older Cargo cleans
+/// each member with `-p`. A failure
 /// leaves the cache as cargo left it and never fails the job.
 pub(super) const PRUNE: &str = r#"if [ -d target ]; then
   # Cargo 1.93 and later clean the workspace members in one go; older ones, one by one.
