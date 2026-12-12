@@ -17,8 +17,6 @@
 //!   - `ref` checks out another commit, so the planner would hash that commit's files while the
 //!     job runs this commit's workflow: a change to the job could skip on the ref's old pass;
 //!   - `sparse-checkout` leaves files out, and on the planner it would leave out `.cigen/`;
-//!   - `submodules` brings in submodules' files, which the hash doesn't read, so a commit that
-//!     only moves a submodule's pin would skip;
 //!   - `fetch-depth: 0` (or any value but a positive number) and `fetch-tags: true` bring history
 //!     and tags, which a job may read (`git describe`, release notes) and no input covers;
 //!   - `clean: false` leaves an earlier run's files in the workspace of a self-hosted runner;
@@ -42,9 +40,6 @@ pub const ELSEWHERE: &str = TreeChange::Elsewhere.reason();
 
 /// The reason for a job whose checkout sets `ref`.
 pub const OTHER_REF: &str = TreeChange::OtherRef.reason();
-
-/// The reason for a job whose checkout brings in submodules.
-pub const SUBMODULES: &str = TreeChange::Submodules.reason();
 
 /// The reason for a job whose checkout is sparse.
 pub const SPARSE: &str = TreeChange::Sparse.reason();
@@ -175,7 +170,7 @@ mod tests {
             (&[("clean", "true")], None),
             (&[("lfs", "true")], None),
             (&[("submodules", "false")], None),
-            (&[("submodules", "recursive")], Some(SUBMODULES)),
+            (&[("submodules", "recursive")], None),
             (&[("filter", "blob:none")], None),
             (&[("path", "app")], Some(ELSEWHERE)),
             (&[("repository", "a/b")], Some(ELSEWHERE)),

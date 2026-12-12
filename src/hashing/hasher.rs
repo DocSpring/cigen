@@ -219,6 +219,7 @@ impl<'a, 'f> JobHasher<'a, 'f> {
             &declared,
             &derived_patterns,
             &derived.files,
+            &derived.submodules,
             job,
             &mut hasher,
         )?;
@@ -263,7 +264,8 @@ impl<'a, 'f> JobHasher<'a, 'f> {
             inputs: declared,
             derived: DerivedInputs {
                 config: derived.config.into_iter().map(|(label, _)| label).collect(),
-                files: (derived.files.into_iter().map(DerivedFile::new))
+                files: (derived.files.into_iter())
+                    .map(|path| DerivedFile::new(path, &derived.submodules))
                     .chain(beyond)
                     .collect(),
                 patterns: derived_patterns,

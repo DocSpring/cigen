@@ -2,8 +2,9 @@
 //! files its own checkout gives, so it can plan a job only when the job's checkout gives the same
 //! files at the same commit: options that leave the files alone never stop it, `lfs` and
 //! `filter` need every planned job to agree (and then the planner checks out with them too),
-//! everything else (`ref`, `sparse-checkout`, `submodules`, history, `path`, …) leaves the job
-//! out. When nothing can be planned, `cigen generate` and `cigen validate` say why
+//! everything else (`ref`, `sparse-checkout`, history, `path`, …) leaves the job out. A job that
+//! checks out submodules is planned: the planner hashes each submodule's pin from the index,
+//! with no need to check them out. When nothing can be planned, `cigen generate` and `cigen validate` say why
 //! (`tests/nothing_planned_warning.rs`).
 
 mod support;
@@ -178,6 +179,20 @@ fn when_every_planned_job_agrees_the_planner_checks_out_with_their_options() {
     assert_eq!(ran(&changed), ["docs"], "{changed}");
 }
 
+/// The pins come from the index, so the planner's own checkout needs no submodules.
+#[test]
+fn a_job_that_checks_out_submodules_stays_planned() {
+    if support::case_folding::planned_skips_refused() {
+        return;
+    }
+    for option in ["submodules: true", "submodules: recursive"] {
+        let repo = fixture_with(&format!("        checkout:\n          {option}\n"), "");
+        let (verdict, reason) = reason_of(&repo, "test");
+        assert_eq!(verdict, "looks_up", "{option}: {reason}");
+        assert_eq!(planner_checkout(&repo), None, "{option}");
+    }
+}
+
 #[test]
 fn options_that_change_the_commit_tree_or_history_leave_a_job_out() {
     let cases = [
@@ -196,8 +211,6 @@ fn options_that_change_the_commit_tree_or_history_leave_a_job_out() {
             "`github-server-url`",
         ),
         ("lfs: ${{ env.LFS }}", "from an expression"),
-        ("submodules: true", "sets `submodules`"),
-        ("submodules: recursive", "sets `submodules`"),
         ("new-option: x", "doesn't know"),
     ];
     for (option, expected) in cases {

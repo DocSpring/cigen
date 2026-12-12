@@ -84,7 +84,9 @@ hashes the same whether the submodule is checked out, left empty, or gone. A glo
 (`vendor/lib/**/*.c`, `vendor/lib/src/a.c`, `**/*.c`) counts the submodule's pin in the same way, since git lists
 nothing inside it. So does a link to a directory that holds one, or to a path inside one. `.gitmodules` counts only
 when it's an input. A link whose path goes into a submodule and out again (`e2e/assets/src/../../t.ts`) counts the file
-it ends at and the submodule's pin. `cigen explain` lists each submodule an input counts as `submodule <path> at <pin>`.
+it ends at and the submodule's pin. `cigen explain` lists each submodule an input counts as `submodule <path> at <pin>`. A job
+whose checkout sets `submodules` counts every submodule's pin, inputs or not
+([skipping](/docs/skipping/#checkout-options)) (unreleased, on main).
 
 The pin is read from git, so outside a git checkout (a tree copied without `.git`) a project whose `.gitmodules` lists
 a submodule can't be hashed: every `cigen hash` there fails, saying so, rather than hashing whatever is on disk. Without

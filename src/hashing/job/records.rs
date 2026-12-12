@@ -103,7 +103,8 @@ impl DerivedPattern {
 #[derive(Debug, Serialize)]
 pub struct DerivedFile {
     pub path: String,
-    /// Why it's an input: `toolchain pin`, `lockfile`, `named in a step`, `compiled in` or `loaded`
+    /// Why it's an input: `toolchain pin`, `lockfile`, `submodule pin`, `named in a step`,
+    /// `compiled in` or `loaded`
     pub reason: &'static str,
     /// For a file compiled in (#554): the Rust source that includes it; for a file loaded (#631):
     /// the Ruby or shell file that loads it
@@ -112,10 +113,14 @@ pub struct DerivedFile {
 }
 
 impl DerivedFile {
-    pub(in crate::hashing) fn new(path: String) -> Self {
+    /// The file at `path`, one of a job's derived files; `submodules` are the project's.
+    pub(in crate::hashing) fn new(path: String, submodules: &[String]) -> Self {
         // A pin in a step's directory (`mobile/mise.toml`, #701) is a pin too.
         let name = path.rsplit('/').next().unwrap_or(&path);
-        let reason = if TOOLCHAIN_PINS.contains(&name) {
+        let reason = if submodules.contains(&path) {
+            // A step named a path inside it, or the checkout brought it in (`submodules: true`).
+            "submodule pin"
+        } else if TOOLCHAIN_PINS.contains(&name) {
             "toolchain pin"
         } else if LOCKFILES.contains(&path.as_str()) {
             "lockfile"
