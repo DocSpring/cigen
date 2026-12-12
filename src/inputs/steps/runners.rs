@@ -84,9 +84,16 @@ impl Walk<'_> {
                     installed_here.extend(moved_to.clone());
                     continue;
                 }
-                Node::Run(bin) => bin,
+                Node::Run { bin, workspace } => (bin, workspace),
             };
-            let Some(declared) = declaring(root, dirs, bin) else {
+            let (bin, workspace) = bin;
+            // `npm exec --workspace packages/web` runs in that workspace too.
+            let mut dirs = dirs.clone();
+            if let Some(workspace) = workspace {
+                let workspace = workspace.trim_start_matches("./").trim_matches('/');
+                dirs.extend(here.iter().map(|dir| in_dir(dir, workspace)));
+            }
+            let Some(declared) = declaring(root, &dirs, bin) else {
                 refused.get_or_insert(format!(
                     "{} (`{bin}`, which no `package.json` where the step runs declares)",
                     crate::inputs::paths::package_download()
@@ -173,18 +180,19 @@ fn provides(root: &Path, dir: &str, bin: &str) -> bool {
     let Some(json) = read_json(root, &in_dir(dir, "package.json")) else {
         return false;
     };
+    // A bin the lockfile lists, even where the `package.json` declares nothing itself (a
+    // workspace root, whose packages' bins land in its `node_modules`, #725's review).
+    if lockfile_bins(root, dir).contains(bin) {
+        return true;
+    }
     let names: BTreeSet<String> = DEPENDENCIES
         .iter()
         .flat_map(|list| json[list].as_object().into_iter().flatten())
         .map(|(name, _)| name.clone())
         .collect();
-    if names.is_empty() {
-        return false;
-    }
     let table = BINS.iter().find(|(name, _)| *name == bin);
     if names.contains(bin)
         || table.is_some_and(|(_, packages)| packages.iter().any(|name| names.contains(*name)))
-        || lockfile_bins(root, dir).contains(bin)
     {
         return true;
     }

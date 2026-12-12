@@ -128,7 +128,10 @@ impl Parser<'_> {
         }
         match runners::fetches(name, &texts) {
             Some(runners::Fetch::Current(_)) => return Err((Why::PackageDownload, at)),
-            Some(runners::Fetch::Local(package)) => self.packages.push(runners::Node::Run(package)),
+            Some(runners::Fetch::Local(bin)) => self.packages.push(runners::Node::Run {
+                bin,
+                workspace: runners::workspace(&texts),
+            }),
             None => {}
         }
         let Some(why) = writes else {

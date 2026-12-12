@@ -25,8 +25,12 @@ pub enum Node {
     /// An install from the lockfile, where the script is (`npm ci`, `pnpm install`): `moved`
     /// when a move came before it, so it may not be where the step starts.
     Install { moved: bool },
-    /// A package a runner runs from the installed tree, or fetches when it isn't there.
-    Run(String),
+    /// A package a runner runs from the installed tree, or fetches when it isn't there, with the
+    /// workspace it runs in (`npm exec --workspace packages/web`), if one is named.
+    Run {
+        bin: String,
+        workspace: Option<String>,
+    },
 }
 
 /// Node's runners that use an installed package first.
@@ -34,14 +38,67 @@ const LOCAL_FIRST: &[&str] = &["npx", "bunx"];
 
 /// Whether `program` with the words `texts` installs a project's node packages: `npm ci` or
 /// `install`, `pnpm install`, `yarn` alone or `yarn install`, and `bun install`.
+///
+/// Only an install from the lockfile counts: one that names a package (`npm install eslint`),
+/// installs globally (`-g`) or leaves the lockfile out (`--no-package-lock`) may put any version
+/// in place (#725's review).
 pub(in crate::inputs) fn installs(program: &str, texts: &[&str]) -> bool {
-    let subcommand = texts.iter().find(|text| !text.starts_with('-')).copied();
-    match program {
+    let mut words = texts.iter();
+    let mut subcommand = None;
+    let mut names_more = false;
+    while let Some(text) = words.next() {
+        if matches!(
+            *text,
+            "-g" | "--global" | "--no-package-lock" | "--no-lockfile"
+        ) {
+            return false;
+        }
+        if INSTALL_VALUED.contains(text) {
+            words.next();
+        } else if !text.starts_with('-') {
+            match subcommand {
+                None => subcommand = Some(*text),
+                Some(_) => names_more = true,
+            }
+        }
+    }
+    let from_lockfile = match program {
         "npm" => matches!(subcommand, Some("ci" | "install" | "i" | "clean-install")),
         "pnpm" | "bun" => matches!(subcommand, Some("install" | "i")),
         "yarn" => matches!(subcommand, None | Some("install")),
         _ => false,
+    };
+    from_lockfile && !names_more
+}
+
+/// Options of an install that take the next word as their value.
+const INSTALL_VALUED: &[&str] = &[
+    "--prefix",
+    "--workspace",
+    "-w",
+    "--filter",
+    "-F",
+    "--cache",
+    "--registry",
+    "--cwd",
+    "-C",
+];
+
+/// The workspace `npm exec` or `npx` runs in: `--workspace`'s or `-w`'s value.
+pub(in crate::inputs) fn workspace(texts: &[&str]) -> Option<String> {
+    let mut words = texts.iter();
+    while let Some(text) = words.next() {
+        if let Some(value) = text.strip_prefix("--workspace=") {
+            return Some(value.to_string());
+        }
+        if matches!(*text, "--workspace" | "-w") {
+            return words.next().map(|value| value.to_string());
+        }
+        if *text == "--" {
+            break;
+        }
     }
+    None
 }
 
 /// The options of node's runners that take a value, which is never the package.
@@ -348,6 +405,15 @@ mod tests {
             ("yarn build", false),
             ("pnpm exec eslint", false),
             ("npx eslint", false),
+            // Not from the lockfile (#725's review).
+            ("npm install eslint", false),
+            ("npm install eslint@latest", false),
+            ("npm i -g eslint", false),
+            ("npm install --no-package-lock", false),
+            ("pnpm install --no-lockfile", false),
+            ("yarn add eslint", false),
+            ("npm ci --prefix web", true),
+            ("pnpm install --filter web", true),
         ] {
             let words: Vec<&str> = command.split_whitespace().collect();
             assert_eq!(

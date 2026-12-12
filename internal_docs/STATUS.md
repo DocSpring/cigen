@@ -2634,8 +2634,11 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
    installed). An install after a `cd` counts only where the step's one move reaches. The lockfiles of the declaring
    directory and those above it join the job's files. A bin counts for its package through `package-lock.json`,
    Yarn 2's `yarn.lock` and `bun.lock` bin entries, `runners::BINS`, or a declared package named for it whose
-   `pnpm-lock.yaml` entry, if any, has `hasBin`. `--no`, `--no-install`, `--offline` and `-c` without `--package`
-   fetch nothing.
+   `pnpm-lock.yaml` entry, if any, has `hasBin`. A bin the lockfile lists counts even where `package.json` declares
+   nothing itself (a workspace root), and `npm exec --workspace <dir>` looks in that workspace too. Only an install
+   from the lockfile counts: none that names a package, `-g`, `--no-package-lock` or `--no-lockfile`. An install
+   counts even when it may not run (an `if`, `|| true`, a step's `if:`), since a cache hit that skips it leaves the
+   same `node_modules`. `--no`, `--no-install`, `--offline` and `-c` without `--package` fetch nothing.
    A symbolic link's text is placed from the link's directory, or from both readings of a destination that may be a
    directory (`strict/writers/links.rs`); `ln -r` and hard links read theirs from the command's directory. Each placed
    text (`a/b/up/../outdir`) goes to the step walk's "`..` after a symbolic link" check with the step's words

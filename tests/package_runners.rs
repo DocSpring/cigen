@@ -66,6 +66,11 @@ fn a_runner_fetching_the_current_version_makes_the_job_run() {
         // Installed where the package isn't declared, outside a workspace.
         (&["npm ci && cd web && npx eslint ."], &web),
         (&["npm ci", "cd web && npx eslint ."], &web),
+        // An install that doesn't come from the lockfile (#725's review).
+        (&["npm install eslint && npx eslint ."], &root),
+        (&["npm install eslint@latest && npx eslint ."], &root),
+        (&["npm i -g eslint && npx eslint ."], &root),
+        (&["npm install --no-package-lock && npx eslint ."], &root),
         // A range or a tag the installed copy may not satisfy.
         (&["npm ci && npx eslint@^9 ."], &root),
         (&["npm ci && npx eslint@latest ."], &root),
@@ -96,6 +101,9 @@ fn a_pinned_or_installed_package_is_read() {
     let lock = "{\"lockfileVersion\": 3, \"packages\": {\"node_modules/@s/gen\": \
                 {\"version\": \"1.0.0\", \"bin\": {\"gen-docs\": \"bin/gen.js\"}}}}\n";
     let workspace = "{\"name\": \"root\", \"workspaces\": [\"web\"]}\n";
+    let packages = "{\"name\": \"root\", \"workspaces\": [\"packages/web\"]}\n";
+    let eslint_lock = "{\"lockfileVersion\": 3, \"packages\": {\"node_modules/eslint\": \
+                       {\"version\": \"9.1.0\", \"bin\": {\"eslint\": \"bin/eslint.js\"}}}}\n";
     let root = [("package.json", eslint.as_str())];
     let web = [("web/package.json", eslint.as_str())];
     let cases: &[Case] = &[
@@ -112,6 +120,29 @@ fn a_pinned_or_installed_package_is_read() {
             &[
                 ("package.json", workspace),
                 ("web/package.json", eslint.as_str()),
+            ],
+        ),
+        // A workspace root that declares nothing itself: its lockfile lists the bin, or the
+        // workspace `--workspace` names declares it (#725's review).
+        (
+            &["npm ci && npx eslint ."],
+            &[
+                ("package.json", packages),
+                ("package-lock.json", eslint_lock),
+            ],
+        ),
+        (
+            &["npm ci && npm exec --workspace packages/web -- eslint ."],
+            &[
+                ("package.json", packages),
+                ("package-lock.json", eslint_lock),
+            ],
+        ),
+        (
+            &["npm ci && npm exec --workspace packages/web -- eslint ."],
+            &[
+                ("package.json", packages),
+                ("packages/web/package.json", eslint.as_str()),
             ],
         ),
         (
