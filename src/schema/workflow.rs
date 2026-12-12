@@ -48,6 +48,10 @@ pub struct WorkflowConfig {
     /// job that doesn't set its own: changes the project's `runner_speedups` key by key
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub runner_speedups: Option<super::RunnerSpeedupsSetting>,
+    /// On a self-hosted GitHub runner, the mirrors' folder for each job that doesn't set its own:
+    /// changes the project's `local_clone` key by key
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub local_clone: Option<super::LocalCloneSetting>,
     /// With `skip: planner`, the planner's and the gate's settings, in place of the top-level
     /// `planner:`: `{ runs_on: <label or labels> }`
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -87,6 +91,7 @@ impl Default for WorkflowConfig {
             skip: None,
             strict_inputs: None,
             runner_speedups: None,
+            local_clone: None,
             planner: None,
             runs_on: None,
             triggers: None,

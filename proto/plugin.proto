@@ -196,6 +196,7 @@ message JobDefinition {
   bool when_skipped_checkout = 36;      // `when_skipped: { checkout: true }`: the stand-in checks the repository out first
   repeated Step when_skipped_steps = 37; // The stand-in's steps
   RunnerSpeedups runner_speedups = 40;  // GitHub only: the machine settings the job's first step applies (`runner_speedups:`); unset elsewhere
+  LocalClone local_clone = 41;          // GitHub only: the mirrors the job's checkout borrows objects from on a self-hosted runner (`local_clone:`); unset when off
   string refused = 38;                  // A job with no skip flow because of a step cigen refuses (one that runs every time anyway, `always_run`): that step, where it is and why (`cigen::inputs::trust::first_refused`); empty otherwise
   string definition_digest = 39;        // The job's definition digest when generated (#671), passed to `cigen hash --definition-digest`
   reserved 4, 14;                      // packages, package_specs: replaced by modules
@@ -209,6 +210,12 @@ message RunnerSpeedups {
   bool docker = 4;                      // Restart Docker with overlay metacopy (the provider decides which jobs)
   string docker_ram_disk = 5;           // With the restart, Docker's data on a tmpfs of this size; empty for none
   bool docker_own = 6;                  // The job's own setting asks for Docker (`docker: true`, `docker_ram_disk`): restart it even when no step cigen sees uses Docker
+}
+
+// `local_clone:` as resolved for one job: the top level, its workflow, then the job.
+message LocalClone {
+  string path = 1;                      // The folder on the runner that holds the mirrors
+  uint32 timeout = 2;                   // Seconds to wait for the mirror's lock, then for its fetch
 }
 
 message MatrixRow {

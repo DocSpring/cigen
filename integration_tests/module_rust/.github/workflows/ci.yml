@@ -27,7 +27,7 @@ jobs:
       with:
         job: app
         digest: d93ba04fa4379edfb6a212e1b1cba046a70131c844da53a8eb59620137c0210b
-        hash-args: --job app --base-dir . --modules-digest 51532a175b8fc1e7 --definition-digest a9d200bceb7adf46 --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json"
+        hash-args: --job app --base-dir . --modules-digest b107373a0b5e7342 --definition-digest a9d200bceb7adf46 --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json"
         cigen-version: 0.4.0
     - name: Install Rust toolchain
       run: |
@@ -90,7 +90,7 @@ jobs:
       with:
         job: clippy
         digest: d93ba04fa4379edfb6a212e1b1cba046a70131c844da53a8eb59620137c0210b
-        hash-args: --job clippy --base-dir . --modules-digest 3e4208b63dd57f36 --definition-digest 0cb416d23fbfd426 --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json"
+        hash-args: --job clippy --base-dir . --modules-digest 252eb8511dbf5303 --definition-digest 0cb416d23fbfd426 --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json"
         cigen-version: 0.4.0
     - name: Install Rust toolchain
       run: |

@@ -38,14 +38,16 @@ fn modules_wrap_the_job_steps_in_order() {
         [
             "cigen_rust_install() {",
             "restore",
+            "[ -n \"${CARGO_INCREMENTAL+set}\" ] || echo 'export CARGO_INCREMENTAL=0' >> \"$BASH_ENV\"",
             "cd tool",
             "cargo test",
+            "if [ -d target ]; then",
             "save",
         ]
     );
     assert_eq!(job.modules_digest.as_deref().map(str::len), Some(16));
     // Every step but the job's own `cargo test` is a module's, which the strict grammar skips.
-    assert_eq!(job.module_steps, BTreeSet::from([0, 1, 2, 4]));
+    assert_eq!(job.module_steps, BTreeSet::from([0, 1, 2, 3, 5, 6]));
 }
 
 #[test]
@@ -174,12 +176,17 @@ fn a_marker_puts_the_modules_steps_where_it_is() {
             "apt-get install -y libssl-dev",
             "cigen_rust_install() {",
             "restore",
+            "[ -n \"${CARGO_INCREMENTAL+set}\" ] || echo 'export CARGO_INCREMENTAL=0' >> \"$BASH_ENV\"",
             "cargo test",
+            "if [ -d target ]; then",
             "save",
         ],
         "the steps it adds after the job's own stay at the end"
     );
-    assert_eq!(config.jobs["test"].module_steps, BTreeSet::from([1, 2, 4]));
+    assert_eq!(
+        config.jobs["test"].module_steps,
+        BTreeSet::from([1, 2, 3, 5, 6])
+    );
 }
 
 /// Moving a marker changes the generated config, so it changes the digest; a job with no

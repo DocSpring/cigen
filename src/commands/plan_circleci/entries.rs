@@ -144,16 +144,27 @@ pub(super) fn check_names(workflows: &[(String, Vec<Entry<'_>>)]) -> Result<()> 
 
 /// `--after <job>=<a job in its after>`, as `(job, after job)` pairs.
 pub fn after_edges(values: &[String]) -> Result<BTreeSet<(String, String)>> {
+    edge_set(values, "after", "<job>=<a job in its after>")
+}
+
+/// `--restores <job>=<need>`: a need whose `artifacts:` the job restores when the need skips.
+pub fn restored_edges(values: &[String]) -> Result<BTreeSet<(String, String)>> {
+    edge_set(
+        values,
+        "restores",
+        "<job>=<a need whose artifacts it restores>",
+    )
+}
+
+fn edge_set(values: &[String], flag: &str, shape: &str) -> Result<BTreeSet<(String, String)>> {
     values
         .iter()
         .map(|pair| {
-            let (job, after) = pair
+            let (job, other) = pair
                 .split_once('=')
-                .filter(|(job, after)| !job.is_empty() && !after.is_empty() && !after.contains('='))
-                .with_context(|| {
-                    format!("`--after {pair}` should be `<job>=<a job in its after>`")
-                })?;
-            Ok((job.to_string(), after.to_string()))
+                .filter(|(job, other)| !job.is_empty() && !other.is_empty() && !other.contains('='))
+                .with_context(|| format!("`--{flag} {pair}` should be `{shape}`"))?;
+            Ok((job.to_string(), other.to_string()))
         })
         .collect()
 }

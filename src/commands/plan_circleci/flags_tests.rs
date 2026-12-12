@@ -80,7 +80,15 @@ fn continue_with(flags: Flags, ungated: bool) -> (anyhow::Result<()>, Option<Str
         Flags::NotGiven => None,
     };
     let output = dir.path().join("planned.yml");
-    let result = continue_config(&main, &dir.path().join("passed"), None, given, &[], &output);
+    let result = continue_config(
+        &main,
+        &dir.path().join("passed"),
+        None,
+        given,
+        &[],
+        &[],
+        &output,
+    );
     (result, std::fs::read_to_string(&output).ok())
 }
 
@@ -268,6 +276,7 @@ fn a_stale_refusal_leaves_a_marker() {
             &dir.path().join("passed"),
             None,
             Some(&flags),
+            &[],
             &[],
             &output,
         )

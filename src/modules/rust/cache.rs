@@ -7,9 +7,9 @@
 //! key is rust-cache's own, unchanged.
 //!
 //! On CircleCI, the cache is keyed on the toolchain and the lockfile, restored from the newest
-//! save with the same toolchain on a miss, and saved after the job's steps on every branch.
+//! save with the same toolchain on a miss, pruned and saved after the job's steps on every branch
+//! (`circleci_prune`).
 use super::{Rust, Toolchain};
-use crate::modules::in_path;
 use crate::schema::{RestoreCacheDefinition, SaveCacheDefinition, Step, UsesStep};
 use anyhow::{Result, bail};
 use std::collections::BTreeMap;
@@ -42,15 +42,14 @@ impl Rust {
                     save_cache: SaveCacheDefinition {
                         name: Some("Save cargo cache".to_string()),
                         key: Some(key),
-                        paths: vec![
-                            "~/.cargo/registry".to_string(),
-                            "~/.cargo/git".to_string(),
-                            in_path(&self.path, "target"),
-                        ],
+                        paths: super::circleci_prune::paths(&self.path),
                         extra: BTreeMap::new(),
                     },
                 };
-                Ok((vec![restore], vec![save]))
+                Ok((
+                    vec![restore, super::circleci_prune::incremental_step()],
+                    vec![super::circleci_prune::prune_step(&self.path), save],
+                ))
             }
             other => bail!("the rust module doesn't support provider `{other}`"),
         }
@@ -83,7 +82,8 @@ impl Rust {
             Toolchain::File(file) => format!("{{{{ checksum \"{file}\" }}}}"),
             Toolchain::Channel(channel) => channel.clone(),
         };
-        let prefix = format!("cargo-v1-{{{{ arch }}}}-{toolchain}-");
+        // v2: the pruned cache. A key is written once, so v1's would never be replaced.
+        let prefix = format!("cargo-v2-{{{{ arch }}}}-{toolchain}-");
         let key = format!("{prefix}{{{{ checksum \"{}\" }}}}", self.lockfile);
         (key, prefix)
     }

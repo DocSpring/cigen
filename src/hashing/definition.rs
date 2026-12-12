@@ -98,10 +98,12 @@ fn own_digest(config: &CigenConfig, job_id: &str) -> Result<String> {
     hasher.update(super::hasher::job_json::hashed_json(hashed.as_ref())?.as_bytes());
     if let Some(settings) = config.workflows.get(&workflow) {
         // Not `runner_speedups`, which changes how fast a job runs, never what it does: turning
-        // a speedup on or off reruns no job.
+        // a speedup on or off reruns no job. Nor `local_clone`, which changes only where the
+        // checkout's objects come from.
         let settings = crate::schema::WorkflowConfig {
             runs_on: None,
             runner_speedups: None,
+            local_clone: None,
             ..settings.clone()
         };
         hasher.update(b"\0workflow\0");
