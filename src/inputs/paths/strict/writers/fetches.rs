@@ -72,7 +72,11 @@ impl Parser<'_> {
         let text = home(target.trim_matches(['"', '\'']));
         let path = (self.named(word, &text))
             .or_else(|| text.starts_with(['/', '~']).then(|| text.clone()));
-        !harmless_output(&text) && path.is_some() && self.outside_write(word, path.as_deref(), None)
+        // A path from the workspace root that climbs above it (`$GITHUB_WORKSPACE/../.npmrc`)
+        // can't be named, but it's outside all the same (#731).
+        !harmless_output(&text)
+            && (self.leaves_root(&text)
+                || (path.is_some() && self.outside_write(word, path.as_deref(), None)))
     }
 }
 
