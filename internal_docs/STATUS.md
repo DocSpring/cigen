@@ -745,8 +745,10 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
   rebuilds the commit's tree (about 3 s for the Linux kernel on 12 cores). The files are hashed into copies of the
   index's entries without their stat data, so line-ending conversion follows them (`text=auto` over committed CRLF
   files) and every file is hashed; the tree is written from a new index, never one whose cache-tree came from the
-  checkout. Verify runs only on self-hosted Linux, and refuses skip-worktree (outside a sparse checkout) and
-  assume-unchanged entries. Both scripts are in the workflow's `env:`,
+  checkout. Verify runs only on self-hosted Linux, and refuses skip-worktree and assume-unchanged entries;
+  both steps expect skip-worktree entries only when the job's `checkout:` has `sparse-checkout`
+  (`CIGEN_LOCAL_CLONE_SPARSE`), never on the workspace's `core.sparseCheckout`, which an earlier job can leave (with
+  `sparse.expectFilesOutsideOfPatterns`, git then keeps the bit on a planted file, and status shows it clean). Both scripts are in the workflow's `env:`,
   never the checkout. Refused (`invalid_local_clone`) for `true`, a relative path, `timeout: 0`, a job whose checkout
   names a `ref` or `repository`, and a `pull_request_target` workflow; a `container:` job or a GitHub-hosted label is
   warned about (`local_clone_unused`). Not in any hash. macOS always skips (no `flock`). `tests/local_clone.rs` runs

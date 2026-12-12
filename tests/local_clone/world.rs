@@ -189,6 +189,11 @@ impl World {
         self.step(&self.verify, sha, &[])
     }
 
+    /// Verify, with `extra` variables.
+    pub fn verify_with(&self, sha: &str, extra: &[(&str, String)]) -> Output {
+        self.step(&self.verify, sha, extra)
+    }
+
     /// The commands `actions/checkout` runs (v7, `fetch-depth: 1`, `clean: true`): reuse a
     /// workspace whose origin matches after detaching, deleting branches, `clean -ffdx` and
     /// `reset --hard HEAD`, wiping it when any of those fails; then fetch the commit and check
