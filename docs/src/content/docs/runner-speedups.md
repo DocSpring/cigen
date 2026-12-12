@@ -93,5 +93,5 @@ faster Docker builds with the RAM disk on AWS x64.
 The script is written once, in the workflow's `env:` as `CIGEN_SPEEDUPS` (about 1 KB on one line), and each job's
 step runs it with `eval "$CIGEN_SPEEDUPS"`. GitHub lists a workflow's `env:` in each step's log, so the script shows
 there as one line. A job's step adds about 160 bytes to the workflow.
-GitHub refuses a workflow file over 512,000 bytes. With the step a workflow fits 194 plain jobs, or 142 planned ones.
-Without it, 207 and 149 fit, so `runner_speedups: false` wins that room back.
+GitHub refuses a workflow file over 512,000 bytes. With the step a workflow fits 524 plain jobs, or 142 planned ones.
+Without it, 631 and 149 fit, so `runner_speedups: false` wins that room back.

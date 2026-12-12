@@ -2,9 +2,9 @@
 
 - As with any cigen release, upgrading changes every job's hash, so each job runs once. The speedups themselves
   aren't hashed.
-- Each GitHub job's speedups step adds about 160 bytes to its workflow. A workflow of 195 to 207 plain jobs, or 143
-  to 149 planned ones, generated before and now fails with `workflow_too_large`. `runner_speedups: false` wins the
-  room back.
+- Each GitHub job's speedups step adds about 160 bytes to its workflow. A workflow of 143 to 149 planned jobs
+  generated before and now fails with `workflow_too_large`. `runner_speedups: false` wins the room back. Plain jobs
+  have room to spare: their skip steps now run through the skip actions, so a workflow fits 524 of them.
 
 ### GitHub Actions
 

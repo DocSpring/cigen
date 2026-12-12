@@ -185,6 +185,13 @@ impl Parser<'_> {
                 continue;
             }
             let name = unwrap::base(text);
+            // A package manager it runs reads its own options (`pnpm dlx npm@10 --userconfig x`,
+            // `pnpm exec env npm …`), at any version.
+            let manager = name
+                .rfind('@')
+                .filter(|at| *at > 0)
+                .map_or(name, |at| &name[..at]);
+            managers::read(manager, &args[index..], at)?;
             if self.calls_after_write(name) {
                 return Err((Why::FunctionAfterWrite, at));
             }

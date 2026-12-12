@@ -20,6 +20,7 @@ pub mod plugin;
 pub mod replay;
 pub mod report;
 pub mod schema;
+pub mod skip_actions;
 pub mod skip_flow;
 pub mod store;
 pub mod templates;

@@ -69,7 +69,13 @@ fn a_config_outside_the_repository_generates_for_base_dir() {
     );
     let workflow = std::fs::read_to_string(repo.path().join(".github/workflows/ci.yml"))
         .expect("the workflow is written in the repository");
-    assert!(workflow.contains("cigen hash"), "{workflow}");
+    assert!(workflow.contains("hash-args: --job"), "{workflow}");
+    assert!(
+        repo.path()
+            .join(".github/cigen/skip-start/action.yml")
+            .is_file(),
+        "the skip actions are written in the repository too"
+    );
     assert!(!outside.path().join(".github").exists());
     // CI's checkout has no such config until it's copied in, and generate says so.
     let warning = report["warnings"]

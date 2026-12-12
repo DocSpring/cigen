@@ -84,6 +84,18 @@ impl Lexer<'_> {
                 text.push_str(super::number::NUMBER);
                 self.index += rest[..length].chars().count();
                 return Ok(true);
+            } else if self.counted.is_some()
+                && let Some((length, names)) = super::number::named_length(rest)
+            {
+                // On variables: a number only where each is a counter (`counters`), which the
+                // parser checks once it knows the loops.
+                let chars = rest[..length].chars().count();
+                if let Some(counted) = &mut self.counted {
+                    counted.extend(names.into_iter().map(|name| (name, here)));
+                }
+                text.push_str(super::number::NUMBER);
+                self.index += chars;
+                return Ok(true);
             } else if after.starts_with('(') {
                 return Err((Why::Arithmetic, here));
             } else if let Some(inner) = after.strip_prefix('{') {

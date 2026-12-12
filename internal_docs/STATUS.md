@@ -1391,6 +1391,34 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
       `tests/github_record_script.rs` checks the record script writes the job's marker and makes the pass): inlined in
       every job, the scripts once took a real
       repository's workflow past the limit.
+    - A job that checks its own pass in the job (not planned; a planned GitHub matrix's entries aside) and whose
+      checkout holds the shared files (`cigen::skip_actions::shared_files`, the same rule as the scripts) runs the
+      flow through two local composite actions `cigen generate` writes (`src/skip_actions.rs`,
+      `plugins/provider-github/src/skip/actions.rs`, #628): `.github/cigen/skip-start/action.yml` (install, hash,
+      restore, skip decision; outputs `run`, `job_hash`, `hit` and `hash-outputs`, every hash-step output as JSON) and
+      `skip-end/action.yml` (record and save, the record only under a recording event). The job carries `id: cigen`
+      `uses: ./.github/cigen/skip-start` with the job's name, the actions' digest, its `cigen hash` arguments as shell
+      words (`HashStep::words`, which the action `eval`s), the release to install and its matrix entry, with the
+      stated runners in the step's `env:` as the inline hash step's `CIGEN_RUNS_ON_<n>` (a composite action's steps
+      get them, and a runner array `toJSON` writes over several lines reaches the hash whole,
+      `tests/skip_actions_runners.rs`), then its own steps under
+      `steps.cigen.outputs.run != 'false'` (so a failed `skip-start` leaves `failure()` steps to run, as a failed
+      inline hash step does), and `uses: ./.github/cigen/skip-end` under
+      `success() && steps.cigen.outputs.run != 'false'` plus the conditions the inline record step gets
+      (`SkipFlow::recording_steps`). A step that reads `steps.compute_hash.outputs.<x>` (a module's release) reads
+      `fromJSON(steps.cigen.outputs.hash-outputs).<x>` instead, and `job_hash` from `steps.cigen`; a user step with
+      `id: cigen` is refused. `cigen hash --skip-actions <digest>` reads both files from the current directory, fails
+      on a missing file or a digest other than the
+      workflow's (a hand edit, or another `cigen generate`'s files), and mixes the digest into the hash
+      (`skip_actions::check_and_mix`), so editing an action moves the hash of every job that uses it; `cigen plan`
+      mixes in the digest of the files in the project for those jobs, and `cigen explain` notes it. The inner steps
+      retain the inline names. A job on Windows, with a checkout option that moves the files, or an entry of a planned
+      GitHub matrix carries the six steps inline as before; CircleCI is unchanged. mockci runs composite actions with
+      inputs, outputs, `if:`, `id`, expressions and the actions it simulates, fails a step whose local action has no
+      `action.yml` (as GitHub does), and reports an action's steps after the step that used it
+      (`StepReport::action`; `tests/skip_actions_e2e.rs`). `workflow_too_large` and `workflow_size` say how many bytes
+      the skip machinery takes, measured from the text (`src/workflow_size/skip_bytes.rs`), and what to do: split by
+      groups of jobs that don't need each other, shrink a matrix, or `always_run: true` on jobs not worth skipping.
     - Jobs with a skip flow get cigen from `cigen_install`. By default (`release`) a step downloads the release that
       generated the workflow (its version is baked in) for the runner's OS and architecture, checks it against the
       release's `.sha256`, and puts it on `PATH`; a checksum mismatch fails the job. `cigen_install: { job: <id> }`
@@ -2328,7 +2356,14 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
    of a checklist whose every file is under `$RUNNER_TEMP` or `/tmp` (`proven::checklist`,
    `Parser::piped_checklist`; the check reads those files, so one in the project would go unhashed),
    `command -v`/`-V` (read as `type`), and `$RUNNER_TEMP` at the start of a glob-free argument to a literal
-   project script (`known_place`, left out of the built-path, directory-option and unseen-value checks).
+   project script (`known_place`, left out of the built-path, directory-option and unseen-value checks). A reader
+   (`proven::READERS`: `cat`, `grep`, `head`, `tail`, `wc`) may take such a path too, when the step itself emptied and
+   wrote that file earlier from what isn't a download (`strict/logs.rs`, `Parser::logs`: a `>`, `&>` or `>|`
+   redirection, `Redirect::truncates`, or a `tee` without `-a`), and a `tee` may write one (`proven::temporary_path`). The write must always run
+   (`Parser::conditional`, raised by `Parser::maybe` after `&&` or `||`, in a `case`, a `while` or `until` loop, a
+   function's body and a `for` loop over anything but literal words, and any `if` frame); a background command blocks
+   every log until the step ends (`readable_logs`). A download, or a function's output, feeds every later command of its
+   pipeline, and one inside a group or a function's body feeds the pipeline around it (`Parser::pipe_feeds`). A write there still leaves only readers and commands that run nothing after it.
    `docker run -v "$PWD/…"` stays refused: the container may run project scripts. It refuses a
    carriage return, whitespace other than spaces, tabs and newlines and `$[` before it reads anything (`strict/lex.rs`),
    any here-doc (`strict/lex/redirect.rs`: where its body ends is something bash and a reader can disagree on),
@@ -2338,8 +2373,8 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
    template or glob other than the workspace root, or a `$` or backtick in quoted text another program may expand, such
    as `bash -c 'sh $0' x`, anywhere but an assignment, an output target or the arguments of a command that runs nothing:
    `echo`, `printf`, `test`, `[`, `[[`, `true`, `false`, `:`, `exit`, `return`, `set`, `rm`, `mkdir`, `touch`,
-   `basename`, `dirname`, `tee` (not its target, but for `"$GITHUB_STEP_SUMMARY"`, `"$GITHUB_OUTPUT"` and
-   `"$GITHUB_STATE"`), `cd`, `pushd` and `popd`, and, quoted and only as the value of a named harmless option, on an
+   `basename`, `dirname`, `sleep`, `tee` (not its target, but for `"$GITHUB_STEP_SUMMARY"`, `"$GITHUB_OUTPUT"`,
+   `"$GITHUB_STATE"` and a literal path under `$RUNNER_TEMP`), `cd`, `pushd` and `popd`, and, quoted and only as the value of a named harmless option, on an
    allow-list of programs whose arguments never name a script, `strict/programs.rs`: `cargo` `build`, `test`, `check`,
    `clippy`, `fmt` and `doc` (`--target`, `--features`, `-p`, `-j` and the like), `go test` and `go build` (`-run`,
    `-tags`, `-o` and the like, with one dash or two), `curl -H` and `-o`, and `docker login -u` with `--password-stdin`,
@@ -2357,7 +2392,9 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
    carry a script's name or text (`echo $S | xargs sh`, so `curl … | sh` always runs: a remote script is an input cigen
    can't hash), an expression or template in single quotes (GitHub and CircleCI put its value in before the shell runs),
    a `~` other than `~/` (`~+`, `~-`, `~name`), a here-string, arithmetic but a number (`strict/lex/number.rs`:
-   arithmetic on literal numbers and `$(nproc)`, read as `${#}` and accepted only as the value of an option that takes a
+   arithmetic on literal numbers and `$(nproc)`, and on the counter of a `for` over literal numbers inside its body
+   when nothing there sets it again, calls a step function or the step declares a nameref (`strict/counters.rs`,
+   `lex::tokens_counting`), read as `${#}` and accepted only as the value of an option that takes a
    count, `-jN` or `--jobs` and the like for any program, `-n` and `-P` only for `xargs`, `pytest` and the
    `parallel_tests` commands (`PROGRAM_COUNTS`), never after a shell or interpreter, a versioned name included
    (`python3.12`), `expansions::number_value`, or in a `$GITHUB_ENV` line; a typed `$?` or `$#` isn't one; `guard` reads
@@ -2448,7 +2485,9 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
    `strict/wrapped/managers.rs`, which also refuses `cmake -E` but for commands that run nothing, go's `-exec`,
    `-toolexec` and `-vettool`, cargo's `--config`, a gh shell alias (`--shell`, an expansion starting `!`,
    `gh alias import`), maven's `exec:` goals, apt's `-c` and an `-o` outside a short list in any case (`--Option`),
-   npm's `--script-shell`, `--node-options`, `--userconfig` and `--globalconfig`, abbreviated too (`--node-opt=`), and
+   npm's `--script-shell`, `--node-options`, `--userconfig` and `--globalconfig`, abbreviated too (`--node-opt=`), only
+   up to the program of `pnpm exec` or `pnpm dlx` right after the command (`managers/pnpm.rs`); each later word a wrapper
+   runs, its `@version` dropped, gets the same checks as a program of its own (`Parser::record_wrapped`), and
    `npm config set` of a key outside a short list (the command read as npm reads it: `c`, or a prefix such as `conf`,
    after any option's value), helm's `--post-renderer` and pacman's `--hookdir`, while `bun exec` is read as a shell's
    text; a function named like a writer is checked as the writer too, and functions defined in nested text stay there),
@@ -3247,11 +3286,17 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
     workflow (`image: { built_by }`) pulls the tag the build job pushed when its pass was recorded. If the registry
     deletes that image (a retention policy) while the pass stays, the build skips and the job fails to pull. A pipeline
     with `skip_cache` set reruns the build.
-
 67. **A base image passed as a build argument isn't hashed.** `docker build --build-arg BASE="$BASE" img`, with
     `FROM ${BASE}` in `img/Dockerfile`, is read, and the hash covers the build context but not the value of `BASE`.
     A step that changes the base image only through that value (a tag from the environment) leaves the job's hash the
     same, so it can skip. Name the base image in the Dockerfile, or list what sets the value as an input.
+
+68. **Two configs in one repository share the skip actions, and the last one generated wins.** Every config whose
+    output is the repository's root writes `.github/cigen/skip-start/action.yml` and `skip-end/action.yml`. When two
+    of them are generated by different cigen releases whose action text differs, the second `cigen generate`
+    overwrites the first's actions, and every skip job of the first config's workflows fails its digest check (it
+    runs no steps and records no pass, so it never skips falsely) until that config is generated again with the same
+    release. Generating every config with one cigen release avoids it (#628).
 
 ## Next
 

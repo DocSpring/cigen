@@ -24,7 +24,8 @@ fn a_windows_job_is_planned_like_an_in_job_one() {
     let jobs = vec![
         lint,
         job("winjob_x", "windows-latest", "planner"),
-        job("ownjob_x", "ubuntu-latest", "in_job"),
+        job("ownjob_x", "windows-latest", "in_job"),
+        job("linjob_x", "ubuntu-latest", "in_job"),
     ];
     let commands = Default::default();
     let context = Context {
@@ -50,9 +51,9 @@ fn a_windows_job_is_planned_like_an_in_job_one() {
     assert!(!text.contains("hash_winjob_x"), "{text}");
     assert!(!text.contains("Record winjob_x"), "{text}");
 
-    // Apart from its runner, its name and the scripts its install, act Node and record steps
-    // run (inline on Windows, where the checkout gives the shared files CRLF line endings), the
-    // Windows job is the in-job one.
+    // Apart from its name, the Windows job is the in-job one on Windows, whose install, act
+    // Node and record steps run their scripts inline (the checkout gives the shared files CRLF
+    // line endings there).
     const SCRIPT_STEPS: [&str; 3] = [
         "Install cigen 9.9.9",
         "Prepare Node runtime for actions",
@@ -79,8 +80,9 @@ fn a_windows_job_is_planned_like_an_in_job_one() {
         )
     };
     let (windows, windows_runs) = rendered("winjob_x");
-    let (linux, linux_runs) = rendered("ownjob_x");
-    assert_eq!(windows, linux);
+    let (own, own_runs) = rendered("ownjob_x");
+    assert_eq!(windows, own);
+    assert_eq!(windows_runs, own_runs);
     assert!(
         windows_runs[0].contains("version=9.9.9\n"),
         "{windows_runs:?}"
@@ -93,14 +95,15 @@ fn a_windows_job_is_planned_like_an_in_job_one() {
         windows_runs[2].contains("\"$HOME/.cache/cigen/skip-cache/JOB\""),
         "{windows_runs:?}"
     );
-    assert_eq!(
-        linux_runs,
-        [
-            "sh \"$GITHUB_WORKSPACE/.github/cigen/install.sh\" 9.9.9\n",
-            "sh \"$GITHUB_WORKSPACE/.github/cigen/act-node.sh\"\n",
-            "sh \"$GITHUB_WORKSPACE/.github/cigen/record.sh\" JOB\n",
-        ]
+    // On Linux the in-job job checks its pass with cigen's skip actions, which install the
+    // release themselves.
+    let linux = serde_yaml::to_string(mapping.get("linjob_x").unwrap()).unwrap();
+    assert!(
+        linux.contains("uses: ./.github/cigen/skip-start\n")
+            && linux.contains("cigen-version: 9.9.9\n"),
+        "{linux}"
     );
+    assert!(!linux.contains("Install cigen"), "{linux}");
 
     let plan = serde_yaml::to_string(mapping.get(PLAN_JOB).unwrap()).unwrap();
     assert!(plan.contains("--github-job lint"), "{plan}");

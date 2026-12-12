@@ -41,15 +41,37 @@ fn prune_script() -> String {
     prune["run"]["command"].as_str().unwrap().to_string()
 }
 
+/// Runs `command` with no stdin, killing it and failing the test after two minutes: a hang
+/// fails fast rather than holding a CI runner until its own timeout.
+fn bounded(mut command: Command) -> std::process::Output {
+    use std::process::Stdio;
+    let mut child = command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let started = std::time::Instant::now();
+    while child.try_wait().unwrap().is_none() {
+        if started.elapsed() > std::time::Duration::from_secs(120) {
+            child.kill().ok();
+            let output = child.wait_with_output().unwrap();
+            panic!("{command:?} ran for over 120 s: {output:?}");
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    child.wait_with_output().unwrap()
+}
+
 fn cargo(dir: &Path, path: &str, args: &[&str]) -> String {
-    let output = Command::new(std::env::var("CARGO").unwrap_or_else(|_| "cargo".into()))
+    let mut command = Command::new(real_cargo());
+    command
         .args(args)
         .current_dir(dir)
         .env("PATH", path)
         .env_remove("CARGO_TARGET_DIR")
-        .env_remove("CARGO_INCREMENTAL")
-        .output()
-        .unwrap();
+        .env_remove("CARGO_INCREMENTAL");
+    let output = bounded(command);
     assert!(output.status.success(), "{output:?}");
     String::from_utf8_lossy(&output.stdout).into_owned()
 }
@@ -74,13 +96,16 @@ fn rebuilt(prune: Option<&str>, path: &str) -> String {
     );
 
     if let Some(script) = prune {
-        let status = Command::new("bash")
+        let mut command = Command::new("bash");
+        command
             .args(["-eo", "pipefail", "-c", script])
             .current_dir(dir.path())
-            .env("PATH", path)
-            .status()
-            .unwrap();
-        assert!(status.success(), "the prune never fails the job");
+            .env("PATH", path);
+        let output = bounded(command);
+        assert!(
+            output.status.success(),
+            "the prune never fails the job: {output:?}"
+        );
     }
     std::fs::write(&main, "fn main() { println!(\"two\"); }\n").unwrap();
     let old = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(946_684_800);
@@ -107,16 +132,31 @@ fn a_workspace_crate_changed_after_a_restore_is_built_from_its_new_source() {
     assert_eq!(rebuilt(Some(&script), &path), "two\n");
 }
 
+/// The real cargo, by its absolute path: `CARGO` when the test runner sets it (`cargo nextest`
+/// does, `cargo-nextest` run directly doesn't), else the first `cargo` on `PATH`. The shim must
+/// never run `cargo` by name: with the shim first on `PATH`, it would run itself forever.
+fn real_cargo() -> std::path::PathBuf {
+    if let Some(cargo) = std::env::var_os("CARGO") {
+        return cargo.into();
+    }
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    std::env::split_paths(&path)
+        .map(|dir| dir.join("cargo"))
+        .find(|candidate| candidate.is_file())
+        .expect("a cargo on PATH")
+}
+
 #[test]
 fn before_cargo_1_93_each_workspace_member_is_cleaned() {
     // A `cargo` that refuses `clean --workspace`, as Cargo before 1.93 does.
     let shim = tempfile::tempdir().unwrap();
-    let real = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
+    let real = real_cargo();
     let cargo = shim.path().join("cargo");
     std::fs::write(
         &cargo,
         format!(
-            "#!/bin/sh\nfor arg in \"$@\"; do [ \"$arg\" = --workspace ] && [ \"$1\" = clean ] && exit 1; done\nexec '{real}' \"$@\"\n"
+            "#!/bin/sh\nfor arg in \"$@\"; do [ \"$arg\" = --workspace ] && [ \"$1\" = clean ] && exit 1; done\nexec '{}' \"$@\"\n",
+            real.display()
         ),
     )
     .unwrap();

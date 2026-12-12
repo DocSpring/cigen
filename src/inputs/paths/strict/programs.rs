@@ -140,8 +140,13 @@ pub(super) fn check(
             Err((Why::ArithmeticUnseen, at))
         }
         // A target cigen can't see may be a script a later command runs; GitHub's own step
-        // files never are.
-        "tee" if args.iter().any(|word| unseen(word) && !runner_file(word)) => {
+        // files never are. A literal path under `$RUNNER_TEMP` is named like a redirection's
+        // target, and carried to later steps (`written`), which may not run it.
+        "tee"
+            if args.iter().any(|word| {
+                unseen(word) && !runner_file(word) && !super::proven::temporary_path(word)
+            }) =>
+        {
             Err((Why::TeeUnseen, at))
         }
         // An integer variable's every assignment is arithmetic (`declare -i n; n=$S`).

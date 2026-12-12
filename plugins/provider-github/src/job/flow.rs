@@ -19,6 +19,9 @@ pub(super) struct Flow<'a> {
     pub runs_on: &'a RunsOn,
     /// The job runs GitHub's own matrix, planned as one unit.
     pub planned_matrix: bool,
+    /// The job checks its pass with cigen's skip actions (`cigen::skip_actions::uses_actions`),
+    /// and installs this cigen release first, if any.
+    pub actions: Option<Option<&'a str>>,
 }
 
 impl Flow<'_> {
@@ -45,6 +48,9 @@ impl Flow<'_> {
                 export_env: job.command_env,
             },
         );
+        if let Some(version) = self.actions {
+            flow.use_actions(&job.id, version);
+        }
         if configured_condition(job)?.is_some_and(|own| decides_itself(&own)) {
             let behind_one = crate::artifacts::needs_of(job, self.jobs)
                 .into_iter()

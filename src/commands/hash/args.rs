@@ -95,4 +95,16 @@ pub struct HashArgs {
     /// `cigen check-toolchains` to compare with the toolchains the job installs
     #[arg(long = "toolchains", value_name = "FILE", requires = "job")]
     pub toolchains: Option<PathBuf>,
+
+    /// For a job that checks its own pass with cigen's skip actions: the digest of
+    /// `.github/cigen/skip-start/action.yml` and `skip-end/action.yml` when the workflow was
+    /// generated. The files are read from the current directory (the checkout's root); a missing
+    /// or different file fails the hash, and their digest goes into the hash.
+    #[arg(
+        long = "skip-actions",
+        value_name = "DIGEST",
+        requires = "job",
+        conflicts_with_all = ["expect", "expect_unit", "unit_output"]
+    )]
+    pub skip_actions: Option<String>,
 }
