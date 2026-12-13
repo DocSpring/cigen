@@ -824,7 +824,10 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
   already makes the hash a value used once) they come from the disk through `git hash-object --stdin-paths` (clean
   filters and eol normalisation applied, as `git add` does; run from the top level, which is where it reads paths;
   it drops a line's trailing CR and unquotes a line starting with `"`, so a name with a newline or CR, or starting
-  with a quote, goes to its own `git hash-object -- <path>`),
+  with a quote, goes to its own `git hash-object -- <path>`; `hash-object` doesn't read the index, where `git add`
+  keeps CRLF under `core.autocrlf` in a file whose index blob has it, so where its ID isn't the index's, `git diff`
+  with git's default stat checks decides, and a file it finds unchanged takes the index's ID, #736,
+  `tests/hash_crlf_blob_disk.rs`; the `--cache` entry is keyed on the index entry too),
   a few git processes per pattern (`FileHasher::prepare`), with the mode from the disk's exec bit on Unix unless
   `core.filemode` is false. So an edit nobody staged moves the hash, and a clean laptop tree hashes as CI does. A
   tracked file a sparse checkout left off the disk (skip-worktree) takes the index's ID; one

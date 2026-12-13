@@ -204,3 +204,45 @@ pub(super) fn run(
     }
     Ok(output.stdout)
 }
+
+/// The paths of `paths` (relative to the top level) that `git diff` finds changed against the
+/// index, in batches so no command line grows too long.
+pub(super) fn changed(top: &Path, paths: &[String]) -> Result<std::collections::BTreeSet<String>> {
+    let mut changed = std::collections::BTreeSet::new();
+    for batch in paths.chunks(500) {
+        let output = crate::git::command(top)
+            .args([
+                "-c",
+                "core.trustctime=true",
+                "-c",
+                "core.checkStat=default",
+                "-c",
+                "core.fsmonitor=false",
+                "--no-optional-locks",
+                "--literal-pathspecs",
+                "diff",
+                "--no-ext-diff",
+                "--no-renames",
+                "--name-only",
+                "-z",
+                "--",
+            ])
+            .args(batch)
+            .output()
+            .context("running git diff")?;
+        if !output.status.success() {
+            anyhow::bail!(
+                "git diff failed: {}",
+                String::from_utf8_lossy(&output.stderr).trim()
+            );
+        }
+        changed.extend(
+            output
+                .stdout
+                .split(|byte| *byte == 0)
+                .filter(|name| !name.is_empty())
+                .map(|name| String::from_utf8_lossy(name).into_owned()),
+        );
+    }
+    Ok(changed)
+}

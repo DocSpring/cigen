@@ -13,6 +13,10 @@
 //! - Anywhere else (a laptop, CircleCI, a guard that failed), from the disk through
 //!   `git hash-object --stdin-paths`, which applies clean filters and eol normalisation as
 //!   `git add` would, so an edit nobody staged moves the hash and a clean tree gives CI's IDs.
+//!   `hash-object` doesn't read the index, though, and `git add` does: under `core.autocrlf` it
+//!   keeps CRLF in a file whose index blob has CRLF. So where `hash-object` gives another ID
+//!   than the index's, `git diff` decides, and a file it finds unchanged takes the index's ID
+//!   (#736). The stat cache keys an entry on the file's index entry too.
 //!   A tracked file missing from the disk (left out by a sparse checkout) takes the index's ID.
 //!   When the checkout left a `.gitattributes` out, `hash-object` reads the attributes from
 //!   `HEAD`, as long as every `.gitattributes` is `HEAD`'s: git ignores a left-out one there.
@@ -240,6 +244,22 @@ impl Repository {
             .collect()
     }
 
+    /// Which of `paths` (relative to the project directory) `git diff` finds changed against
+    /// the index. Its conversion reads the index as `git add`'s does, which `git hash-object`
+    /// doesn't: under `core.autocrlf`, a blob with CRLF in the index stays CRLF (git's safe
+    /// autocrlf), where `hash-object` turns the checkout's CRLF into LF (#736). Stat checks run
+    /// with git's defaults, as the checkout guard's do.
+    pub(super) fn changed(&self, paths: &[String]) -> Result<std::collections::BTreeSet<String>> {
+        let top_paths = self.all_top_paths(paths)?;
+        let changed = changed(&self.top, &top_paths)?;
+        Ok(paths
+            .iter()
+            .zip(&top_paths)
+            .filter(|(_, top)| changed.contains(*top))
+            .map(|(path, _)| path.clone())
+            .collect())
+    }
+
     /// The object IDs `git add` would store for `paths` (relative to the project directory),
     /// in order.
     pub(super) fn hash_objects(&self, paths: &[String]) -> Result<Vec<String>> {
@@ -282,4 +302,4 @@ pub(super) fn digest(mode: &str, oid: &str, attributes: &str) -> Vec<u8> {
 }
 
 mod git;
-use git::{attributes_match_head, config, hash_objects, index, run};
+use git::{attributes_match_head, changed, config, hash_objects, index, run};
