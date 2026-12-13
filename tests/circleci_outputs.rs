@@ -1,59 +1,13 @@
 //! A producer's `artifacts:` on CircleCI, run in mockci: the producer packs its outputs and hands
 //! them to the jobs that need it through the workspace, and saves them in a cache entry of their
 //! own just before its pass marker, only when it records (DIRECTION.md, "Restoring a skipped
-//! producer's outputs"). Restoring them where the plan skipped the producer is the next step.
+//! producer's outputs"). `circleci_restore_outputs.rs` covers a consumer of a skipped producer.
 
 mod support;
 
-use cigen_mockci::{Event, Outcome, PipelineReport, Simulator};
+use cigen_mockci::Outcome;
+use support::circleci_outputs::{BUILDS, OUTPUTS, fixture, got, run, simulator};
 use support::fixture_repo::FixtureRepo;
-
-const OUTPUTS: &str = "cigen-outputs-v1-build-";
-
-fn fixture(build_command: &str) -> FixtureRepo {
-    let repo = FixtureRepo::new();
-    let build = format!(
-        "image: cimg/base:current\ninputs: \"src/**/*\"\nartifacts: [{{path: dist}}]\nsteps:\n  - run:\n      name: Build\n      command: {build_command}\n"
-    );
-    repo.write(".cigen/config.yml", "provider: circleci\n")
-        .write(".cigen/workflows/ci/jobs/build.yml", &build)
-        .write(
-            ".cigen/workflows/ci/jobs/test.yml",
-            "image: cimg/base:current\nneeds: build\ninputs: \"tests/**/*\"\nsteps:\n  - run:\n      name: Run tests\n      command: sh tests/test.sh\n",
-        )
-        .write("src/version", "one\n")
-        .write("tests/test.sh", "echo \"got: $(cat dist/app.txt)\"\n")
-        .write(".gitignore", "dist/\n")
-        .generate();
-    repo
-}
-
-const BUILDS: &str = "mkdir -p dist && cp src/version dist/app.txt";
-
-fn simulator(repo: &FixtureRepo) -> Simulator {
-    let mut sim = Simulator::new(repo.path()).expect("start mockci");
-    sim.runner_env("CIGEN_RELEASE_URL", &support::release::release_url());
-    sim.runner_env("CIGEN_IMAGE_DIGESTS", &support::image_digests_url());
-    sim
-}
-
-fn run(sim: &mut Simulator, sha: &str) -> PipelineReport {
-    let event = Event::Push {
-        branch: "main".into(),
-        sha: sha.into(),
-    };
-    let report = sim.run_circleci(&event).expect("run the pipeline");
-    assert_eq!(report.job("setup").result, Outcome::Success, "{report}");
-    report
-}
-
-fn got(report: &PipelineReport) -> String {
-    let log = &report.job("test").step("Run tests").log;
-    log.lines()
-        .find_map(|line| line.strip_prefix("got: "))
-        .unwrap_or_else(|| panic!("the test printed no output: {report}"))
-        .to_string()
-}
 
 #[test]
 fn a_changed_producer_hands_its_new_outputs_on() {
@@ -205,4 +159,34 @@ fn which(tool: &str) -> std::path::PathBuf {
         .map(|dir| dir.join(tool))
         .find(|path| path.is_file())
         .unwrap_or_else(|| panic!("no {tool} on PATH"))
+}
+
+/// A tag pipeline never records, so it saves no outputs, but it still hands them on.
+#[test]
+fn a_tag_pipeline_hands_its_outputs_on_and_saves_none() {
+    let repo = FixtureRepo::new();
+    repo.write(
+        ".cigen/config.yml",
+        "provider: circleci\nworkflows:\n  ci:\n    triggers:\n      pushes: [main]\n      tags: ['v**']\n    jobs:\n      \
+         build:\n        image: cimg/base:current\n        inputs: ['src/**']\n        artifacts: [{path: dist}]\n        steps:\n          - run: { name: Build, command: mkdir -p dist && cp src/version dist/app.txt }\n      \
+         test:\n        image: cimg/base:current\n        needs: [build]\n        inputs: ['tests/**']\n        steps:\n          - run: { name: Run tests, command: sh tests/test.sh }\n",
+    )
+    .write("src/version", "one\n")
+    .write("tests/test.sh", "echo \"got: $(cat dist/app.txt)\"\n")
+    .write(".gitignore", "dist/\n")
+    .generate();
+    let sha = repo.commit("initial");
+    let mut sim = simulator(&repo);
+    let event = cigen_mockci::Event::TagPush {
+        tag: "v1.0.0".into(),
+        sha,
+    };
+    let report = sim.run_circleci(&event).expect("run the pipeline");
+    assert_eq!(got(&report), "one", "{report}");
+    assert_eq!(
+        report.job("cigen_gate").result,
+        Outcome::Success,
+        "{report}"
+    );
+    assert!(sim.cached_copy(OUTPUTS, 0).is_err(), "{report}");
 }

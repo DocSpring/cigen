@@ -500,7 +500,8 @@ them, and cigen builds the same design on each provider's own cache, never a cac
   entry; `restore_cache` then takes "the most recent matching cache" ([caching](https://circleci.com/docs/guides/optimize/caching/)).
   When the producer ran, its dependents attach its outputs from the workspace. When it skipped, the setup job passes
   `--restores` and a dependent restores the entry after its checkout, checks every output and fails closed as on
-  GitHub, its fix a rerun with `skip_cache: true` or a commit flag with `effect: rerun`.
+  GitHub, its fix a rerun with `skip_cache: true` or a commit flag with `effect: rerun` (done, unreleased: known
+  problem 17).
 - **Replay** models it (done: `src/planning/restored.rs`), so a producer whose dependents only take its `artifacts:`
   can skip in the count.
 - **Next: Windows and macOS consumers.** Today only a Linux job restores (`restored::caches_like_planner`), so a
