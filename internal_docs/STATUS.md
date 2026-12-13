@@ -3031,7 +3031,8 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
     `src/outputs/circleci.rs`). It drops each unfilled restore when it rewrites the config. A skipped producer with no
     hash, or a job with no restore or unpack step for it, fails the plan, so every job runs. An evicted entry fails the
     unpack with the fix (`skip_cache`, or a commit flag whose effect is rerun). An evicted marker runs the producer.
-    Only direct needs take outputs, so a job further down never gets a `--restores` edge for it. A job on a self-hosted runner, a machine, macOS or Windows
+    Only direct needs take outputs, so a job further down never gets a `--restores` edge for it, and nor does an
+    approval job, which runs no steps. A job on a self-hosted runner, a machine, macOS or Windows
     executor neither hands on nor receives outputs, nor does a producer with `parallelism` or a job that reaches a
     producer through an approval job. `cigen generate` warns about each (`CIRCLECI_ARTIFACTS_HANDED_TO_NO_JOB`,
     `outputs_warnings.rs`), and the setup job passes no `--restores` for those edges. On GitHub

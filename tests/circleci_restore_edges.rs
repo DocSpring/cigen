@@ -65,6 +65,20 @@ fn only_a_direct_consumer_restores_its_producer() {
     assert!(!command.contains("machine_test=build"), "{command}");
 }
 
+/// An approval job runs no steps, so it never restores: a `--restores` edge for it would make
+/// the plan fail, and every job would run.
+#[test]
+fn an_approval_job_never_restores() {
+    let repo = generate(
+        "provider: circleci\nworkflows:\n  ci:\n    jobs:\n      \
+         build:\n        image: cimg/base:current\n        inputs: ['src/**']\n        artifacts: [{path: dist}]\n        steps:\n          - run: mkdir -p dist && cp src/app.txt dist/\n      \
+         hold:\n        circleci: { type: approval }\n        needs: [build]\n      \
+         test:\n        image: cimg/base:current\n        needs: [hold]\n        inputs: ['tests/**']\n        steps:\n          - run: echo hi\n",
+    );
+    let command = plan_command(&repo);
+    assert!(!command.contains("--restores"), "{command}");
+}
+
 /// A job with modules records only when its toolchains match its hash: the save of its outputs
 /// comes after that check, so a mismatch saves no outputs.
 #[test]

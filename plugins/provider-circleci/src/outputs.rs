@@ -60,7 +60,8 @@ pub(crate) fn received<'a>(
     job: &JobDefinition,
     context: &'a CircleciContext,
 ) -> Result<Vec<&'a JobDefinition>> {
-    if !runs_in_cloud_docker(job) {
+    // An approval job runs no steps, so it takes nothing (and gets the default image).
+    if !runs_in_cloud_docker(job) || crate::main_config::is_approval(job) {
         return Ok(Vec::new());
     }
     let mut producers = Vec::new();
