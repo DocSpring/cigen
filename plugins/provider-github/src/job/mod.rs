@@ -117,7 +117,8 @@ pub(crate) fn render_job(
 
     // Check what dependencies are actually needed
     let has_download_step = cigen_from.is_some();
-    let user_steps = render_steps(&job.steps, context, &mut Vec::new())
+    let own_steps = crate::step_scripts::place(job);
+    let user_steps = render_steps(&own_steps, context, &mut Vec::new())
         .with_context(|| format!("job '{}'", job.id))?;
     let running: Vec<Mapping> = flat_steps(&user_steps).cloned().collect();
     // Only under `act`, and only when the config asks: GitHub's runners provide Node to actions.

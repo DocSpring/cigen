@@ -146,8 +146,8 @@ other config's skip jobs fail until it's generated again.
 
 A job whose checkout may not hold these files, or holds another commit's, has the scripts in its steps instead, and
 the skip steps inline rather than the skip actions: a job on Windows (or a runner cigen can't resolve), a job whose
-`checkout:` sets `ref`, `repository`, `path`, `sparse-checkout` or `filter`, and the planner's gate job, which checks
-nothing out. If the files are missing anyway (`.github/cigen/`
+`checkout:` sets `ref`, `repository`, `path`, `github-server-url`, `sparse-checkout`, `filter` or an option cigen
+doesn't know, and the planner's gate job, which checks nothing out. If the files are missing anyway (`.github/cigen/`
 deleted or not committed, or a later step that checks out a ref without them over the workspace), the step that runs one
 fails, and so does the job, which records no pass: it never skips on a missing script.
 
@@ -1260,6 +1260,11 @@ later than that needs "Re-run all jobs".
   such steps in a job without `artifacts:`, or stamp in the job that uses the outputs.
 - **Every trigger hands them on.** The artifact is uploaded on every trigger, so a run that may not write the cache
   (`issue_comment`, `workflow_run`, ...) still hands its outputs on; it records no pass, as always.
+- **Workflow size.** The unpack and pack steps run scripts `cigen generate` writes beside the workflows
+  (`.github/cigen/outputs-unpack.bash`, `outputs-pack.bash`), so each is a few lines in the workflow. Each step checks
+  the script's SHA-256 first, and a script that is missing or was edited by hand fails the step, as does a runner with
+  neither `sha256sum` nor `shasum`. The clear step is one line, so it stays inline. A job whose checkout may move
+  cigen's files (above) runs them inline.
 - **Size.** The tar counts against the repository's Actions cache limit (10 GB unless raised; past it GitHub evicts the
   least recently used entries) and its artifact storage. The artifact is kept for one day, which is enough within a
   run.

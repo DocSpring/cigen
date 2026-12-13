@@ -22,7 +22,7 @@ jobs:
       with:
         job: lib
         digest: d93ba04fa4379edfb6a212e1b1cba046a70131c844da53a8eb59620137c0210b
-        hash-args: --job lib --base-dir . --modules-digest bc127e22ea195c8a --definition-digest 3e085de9117b96c4 --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json"
+        hash-args: --job lib --base-dir . --modules-digest 7901924354bbb2e0 --definition-digest 3e085de9117b96c4 --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json"
         cigen-version: 0.4.0
     - name: Set up Java
       uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
@@ -105,7 +105,7 @@ jobs:
       with:
         job: test
         digest: d93ba04fa4379edfb6a212e1b1cba046a70131c844da53a8eb59620137c0210b
-        hash-args: --job test --base-dir . --modules-digest d8027a8350149b43 --definition-digest 1794c522d5fa61e5 --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json"
+        hash-args: --job test --base-dir . --modules-digest 2cccdc3e286e94fb --definition-digest 1794c522d5fa61e5 --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json"
         cigen-version: 0.4.0
     - name: Set up Java
       uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0

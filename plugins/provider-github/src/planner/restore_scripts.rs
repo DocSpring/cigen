@@ -36,6 +36,51 @@ pub(super) fn unpack() -> &'static str {
     &UNPACK
 }
 
+/// The shared files of [`unpack`] and [`pack`], for a job that reads the shared files
+/// (`crate::scripts::step_scripts`). bash scripts (`set -euo pipefail`), so `.bash`, which the
+/// POSIX checks of the `.sh` scripts leave out. [`clear`], one `rm -f`, is always shorter inline
+/// than the step that would check a file (`crate::scripts::shared_is_smaller`), so it has none.
+pub(crate) const UNPACK_SCRIPT: &str = ".github/cigen/outputs-unpack.bash";
+pub(crate) const PACK_SCRIPT: &str = ".github/cigen/outputs-pack.bash";
+
+/// A step's `run:` for `script` (`inline` its text): the lines that check and run the shared
+/// file ([`crate::scripts::checked_command`]), or the whole script for a job that can't read the
+/// shared files, or where it's shorter than the check.
+pub(super) fn run(script: &str, inline: &str, scripts: crate::scripts::StepScripts) -> String {
+    if scripts == crate::scripts::StepScripts::Shared {
+        let checked = crate::scripts::checked_command("bash", script, &file(script), "");
+        if crate::scripts::shared_is_smaller(inline, &checked) {
+            return checked;
+        }
+    }
+    inline.to_string()
+}
+
+/// The shared file at `script`, [`UNPACK_SCRIPT`] or [`PACK_SCRIPT`]:
+/// it stops at its first failing command, a failing pipe's included.
+fn file(script: &str) -> String {
+    let (what, body) = match script {
+        UNPACK_SCRIPT => (
+            "Unpacks and checks a producer's outputs: bash outputs-unpack.bash, with the CIGEN_* variables set.",
+            unpack(),
+        ),
+        PACK_SCRIPT => (
+            "Checks and packs a job's outputs: bash outputs-pack.bash, with CIGEN_JOB and CIGEN_OUTPUTS set.",
+            pack(),
+        ),
+        other => unreachable!("no restored-needs script {other}"),
+    };
+    format!(
+        "#!/bin/bash\n{}set -eo pipefail\n{body}",
+        crate::scripts::header(what)
+    )
+}
+
+/// The shared files, by path, with their contents.
+pub(crate) fn files() -> [(&'static str, String); 2] {
+    [UNPACK_SCRIPT, PACK_SCRIPT].map(|script| (script, file(script)))
+}
+
 #[cfg(test)]
 #[path = "restore_scripts_tests.rs"]
 mod tests;

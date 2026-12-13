@@ -39,10 +39,11 @@ fn the_files_are_composite_actions_cigen_owns() {
     assert_eq!(
         crate::scripts::shared_files(
             ["      uses: ./.github/cigen/skip-start\n"].into_iter(),
-            Some("install".into())
+            Some("install".into()),
+            Vec::new()
         )
         .iter()
-        .map(|(path, _)| *path)
+        .map(|(path, _)| path.as_str())
         .collect::<Vec<_>>(),
         [
             cigen::skip_actions::file(START).as_str(),
