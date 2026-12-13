@@ -64,3 +64,35 @@ fn the_shown_keys_follow_github() {
         .collect();
     assert_eq!(shown, [vec!["os", "beta", "alpha"], vec!["alpha", "os"]]);
 }
+
+/// A read of another need whose id starts with the job's isn't a read of the job's.
+#[test]
+fn a_needs_read_matches_the_whole_id() {
+    assert!(reads_need("if: needs.test.result == 'success'", "test"));
+    assert!(reads_need("${{ needs.test.outputs.v }}", "test"));
+    assert!(reads_need("needs.test", "test"));
+    assert!(!reads_need(
+        "if: needs.test-mypy.result == 'success'",
+        "test"
+    ));
+    assert!(!reads_need("needs.test_two.result", "test"));
+    assert!(!reads_need("needs.tests.result", "test"));
+    assert!(reads_need(
+        "needs.test-mypy.result || needs.test.result",
+        "test"
+    ));
+}
+
+/// Values that differ only in what a job id can't hold give one id, as `orchestrator::dag`
+/// names them.
+#[test]
+fn instance_ids_are_compared_as_generated() {
+    let row = |value: &str| {
+        BTreeMap::from([
+            ("v".to_string(), MatrixScalar::Text(value.into())),
+            ("os".to_string(), MatrixScalar::Text("ubuntu-latest".into())),
+        ])
+    };
+    assert_eq!(instance_suffix(&row("3.12")), instance_suffix(&row("3_12")));
+    assert_ne!(instance_suffix(&row("3.12")), instance_suffix(&row("3.13")));
+}

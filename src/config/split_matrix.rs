@@ -14,7 +14,7 @@
 
 use crate::orchestrator::matrix::{Entry, literals, substitute, texts};
 use crate::schema::{
-    CigenConfig, Job, JobMatrix, MatrixScalar, RunnerOs, SkipMode, is_container_image,
+    CigenConfig, Job, JobMatrix, MatrixScalar, RunnerOs, SkipMode, Unsplit, is_container_image,
     named_entries, runner_oses,
 };
 use serde_yaml::Value;
@@ -29,15 +29,15 @@ pub fn split(config: &mut CigenConfig) {
             Some(Ok(job)) => {
                 config.jobs.insert(id, job);
             }
-            Some(Err(reason)) => {
-                config.unsplit_matrices.insert(id, reason);
+            Some(Err(unsplit)) => {
+                config.unsplit_matrices.insert(id, unsplit);
             }
         }
     }
 }
 
 /// `None` for a job this doesn't apply to; otherwise the split job, or why it can't be split.
-fn split_job(config: &CigenConfig, id: &str) -> Option<Result<Job, String>> {
+fn split_job(config: &CigenConfig, id: &str) -> Option<Result<Job, Unsplit>> {
     let job = &config.jobs[id];
     let github = job.github.as_ref()?;
     let strategy = github.get("strategy")?;
@@ -64,7 +64,15 @@ fn split_job(config: &CigenConfig, id: &str) -> Option<Result<Job, String>> {
     if oses.len() < 2 {
         return None;
     }
-    Some(split_entries(config, id, job, strategy))
+    if let Some(reader) = needs_reader(config, id) {
+        return Some(Err(Unsplit {
+            reason: format!("`{reader}` reads its `needs` context"),
+            fix: Some(format!(
+                "Let `cigen_gate` stand in for a job that checks every need's result, or move `{id}` to `{reader}`'s `after` if it takes nothing from it; then cigen splits the matrix."
+            )),
+        }));
+    }
+    Some(split_entries(config, id, job, strategy).map_err(|reason| Unsplit { reason, fix: None }))
 }
 
 fn split_entries(
@@ -86,15 +94,17 @@ fn split_entries(
     if github.contains_key("outputs") {
         return Err("it has `outputs`, which one job per entry can't give".into());
     }
-    if let Some(reader) = needs_reader(config, id) {
-        return Err(format!("`{reader}` reads its `needs` context"));
-    }
     let text = serde_yaml::to_string(job).unwrap_or_default();
     if text.contains("strategy.") {
         return Err("it reads the `strategy` context".into());
     }
     let named = named_entries(&strategy["matrix"]).ok_or("its matrix isn't a literal one")?;
     let mut rows = Vec::new();
+    // A name with an expression is used as written, so what an entry shows doesn't matter.
+    let templated = github
+        .get("name")
+        .and_then(Value::as_str)
+        .is_some_and(|name| name.contains("${{"));
     let mut shown_keys: Option<Vec<String>> = None;
     for (entry, shown) in &named {
         rows.push(row(entry)?);
@@ -104,7 +114,7 @@ fn split_entries(
             .map(String::from)
             .collect();
         match &shown_keys {
-            Some(first) if *first != keys => {
+            Some(first) if *first != keys && !templated => {
                 return Err(
                     "its entries show different matrix keys in their check names, so no one `name:` gives each its own".into(),
                 );
@@ -140,7 +150,7 @@ fn split_entries(
     }
     ids.sort();
     if ids.windows(2).any(|pair| pair[0] == pair[1]) {
-        return Err("two of its entries have the same values".into());
+        return Err("two of its entries would get the same job id".into());
     }
     Ok(split)
 }
@@ -193,17 +203,17 @@ fn check_name(id: &str, name: Option<&Value>, shown: &[String]) -> Result<String
     Ok(format!("{base} ({})", values.join(", ")))
 }
 
-/// The suffix the instance's job id gets (`orchestrator::dag`): its values, sorted.
+/// The suffix the instance's job id gets (`orchestrator::dag`): its values, sorted, with what a
+/// job id can't hold made `_` (`3.12` and `3_12` both give `3_12`).
 fn instance_suffix(row: &BTreeMap<String, MatrixScalar>) -> String {
     let mut values: Vec<String> = row.values().map(MatrixScalar::text).collect();
     values.sort();
-    values.join("-")
+    crate::orchestrator::job_names::clean(&values.join("-"))
 }
 
 /// A job that needs `id` and reads its `needs` context, which a job per entry can't give as the
 /// matrix did: by name, or every need at once (`needs[…]`, `toJSON(needs)`).
 fn needs_reader(config: &CigenConfig, id: &str) -> Option<String> {
-    let by_name = format!("needs.{}", id.to_ascii_lowercase());
     config
         .jobs
         .iter()
@@ -212,12 +222,24 @@ fn needs_reader(config: &CigenConfig, id: &str) -> Option<String> {
             let text = serde_yaml::to_string(job)
                 .unwrap_or_default()
                 .to_ascii_lowercase();
-            text.contains(&by_name)
+            reads_need(&text, id)
                 || text.contains("needs.*")
                 || text.contains("needs[")
                 || text.contains("tojson(needs")
         })
         .map(|(reader, _)| reader.clone())
+}
+
+/// Whether `text` (lowercased) reads `needs.<id>` itself, not a job whose id starts with it
+/// (`needs.test-mypy` for `test`).
+fn reads_need(text: &str, id: &str) -> bool {
+    let by_name = format!("needs.{}", id.to_ascii_lowercase());
+    text.match_indices(&by_name).any(|(at, _)| {
+        !text[at + by_name.len()..]
+            .chars()
+            .next()
+            .is_some_and(|next| next.is_ascii_alphanumeric() || next == '-' || next == '_')
+    })
 }
 
 #[cfg(test)]

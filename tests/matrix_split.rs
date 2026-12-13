@@ -161,34 +161,81 @@ fn the_planner_skips_each_part_on_its_own_pass() {
 /// says why.
 #[test]
 fn a_matrix_the_split_would_change_stays_whole() {
-    for (extra, report_extra, reason) in [
+    const MATRIX: &str = "Write it as a cigen `matrix:` instead";
+    const GATE: &str = "Let `cigen_gate` stand in for a job that checks every need's result, or move `test` to `report`'s `after`";
+    for (extra, report_extra, reason, fix) in [
         (
             "            max-parallel: 1\n",
             "",
             "its `strategy` sets `max-parallel`",
+            MATRIX,
         ),
         (
             "          outputs:\n            v: x\n",
             "",
             "it has `outputs`",
+            MATRIX,
         ),
         (
             "",
             "        github:\n          if: needs.test.result == 'success'\n",
             "`report` reads its `needs` context",
+            GATE,
         ),
         (
             "",
             "        github:\n          if: contains(toJSON(needs), 'failure')\n",
             "`report` reads its `needs` context",
+            GATE,
+        ),
+        // `3.12` and `3_12` would both be generated as `test-3_12-…`.
+        (
+            "              v: ['3.12', '3_12']\n",
+            "",
+            "two of its entries would get the same job id",
+            MATRIX,
+        ),
+        // The added entry shows `v` and `os`, the others `os` alone.
+        (
+            "              include:\n                - { v: '1', os: macos-latest }\n",
+            "",
+            "its entries show different matrix keys",
+            MATRIX,
         ),
     ] {
         let repo = fixture(extra, report_extra);
         let stderr = generate_stderr(&repo);
         assert!(
-            stderr.contains(&format!("but not this one: {reason}")),
+            stderr.contains(&format!("but not this one: {reason}")) && stderr.contains(fix),
             "{extra}{report_extra}\n{stderr}"
         );
         assert!(workflow(&repo)["jobs"].get("test").is_some());
+    }
+}
+
+/// What reads only another need, and a name with an expression, leave the split alone.
+#[test]
+fn a_sibling_read_or_a_written_name_still_splits() {
+    // `report` reads `test-mypy`'s result, not `test`'s.
+    let sibling = with_report(
+        "",
+        "      test-mypy:\n        image: ubuntu-latest\n        inputs: ['src/**']\n        \
+         steps:\n          - run: { name: Mypy, command: echo mypy }\n      \
+         report:\n        image: ubuntu-latest\n        needs: [test, test-mypy]\n        \
+         inputs: ['src/**']\n        github:\n          if: needs.test-mypy.result == 'success'\n        \
+         steps:\n          - run: { name: Report, command: echo done }\n",
+    );
+    // GitHub appends nothing to a name with an expression, so the entries' shown keys don't matter.
+    let named = fixture(
+        "              include:\n                - { v: '1', os: macos-latest }\n          \
+         name: Test on ${{ matrix.os }}\n",
+        "",
+    );
+    for repo in [sibling, named] {
+        let stderr = generate_stderr(&repo);
+        assert!(!stderr.contains("but not this one"), "{stderr}");
+        let jobs = &workflow(&repo)["jobs"];
+        assert!(jobs.get("test").is_none(), "{jobs:?}");
+        assert!(jobs.get("test-ubuntu-latest").is_some(), "{jobs:?}");
     }
 }
