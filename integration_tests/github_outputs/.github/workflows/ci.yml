@@ -140,11 +140,10 @@ jobs:
         CIGEN_OUTPUTS: dist
       run: |
         f="$GITHUB_WORKSPACE/.github/cigen/outputs-pack.bash"
-        s=$(sha256sum < "$f" 2>/dev/null || shasum -a 256 < "$f" 2>/dev/null || :)
-        if [ "${s%% *}" != b804be8c094e62f4d50c8744104b33343904cd62d25e22d4013758841faf4beb ]; then
-          echo '::error title=cigen::.github/cigen/outputs-pack.bash is missing or differs from the script this workflow was generated with (it was edited by hand, or comes from another cigen generate). Run cigen generate and commit .github/.'
-          exit 1
-        fi
+        c=sha256sum; command -v $c >/dev/null || c='shasum -a 256'
+        command -v "${c%% *}" >/dev/null || { echo "::error::cigen: no sha256sum or shasum to check $f"; exit 1; }
+        s=$($c 2>/dev/null < "$f") || :
+        [ "${s%% *}" = b804be8c094e62f4d50c8744104b33343904cd62d25e22d4013758841faf4beb ] || { echo "::error::cigen: $f is missing or edited: run cigen generate"; exit 1; }
         bash "$f"
       shell: bash
     - name: Upload the job's outputs
@@ -212,13 +211,8 @@ jobs:
       env:
         CIGEN_PRODUCER: build
       run: |
-        f="$GITHUB_WORKSPACE/.github/cigen/outputs-clear.bash"
-        s=$(sha256sum < "$f" 2>/dev/null || shasum -a 256 < "$f" 2>/dev/null || :)
-        if [ "${s%% *}" != 0660d1b48bde27dca75ff82c0172203e83f72c72f81115ef47511f3dbf90b5c5 ]; then
-          echo '::error title=cigen::.github/cigen/outputs-clear.bash is missing or differs from the script this workflow was generated with (it was edited by hand, or comes from another cigen generate). Run cigen generate and commit .github/.'
-          exit 1
-        fi
-        bash "$f"
+        cigen_error() { echo "::error title=$1::$2"; }
+        rm -f "$HOME/.cache/cigen/outputs/$CIGEN_PRODUCER.tar" "${RUNNER_TEMP:-/tmp}/cigen-outputs/$CIGEN_PRODUCER.tar"
       shell: bash
     - name: Download build's outputs
       if: needs.build.result == 'success'
@@ -246,11 +240,10 @@ jobs:
         CIGEN_RESTORED: ${{ steps.cigen_restore_build.outputs.cache-matched-key }}
       run: |
         f="$GITHUB_WORKSPACE/.github/cigen/outputs-unpack.bash"
-        s=$(sha256sum < "$f" 2>/dev/null || shasum -a 256 < "$f" 2>/dev/null || :)
-        if [ "${s%% *}" != 2fcc0ecea446ac1064143f2271a01adf00ee355e63a3027e6206dd73de3fe799 ]; then
-          echo '::error title=cigen::.github/cigen/outputs-unpack.bash is missing or differs from the script this workflow was generated with (it was edited by hand, or comes from another cigen generate). Run cigen generate and commit .github/.'
-          exit 1
-        fi
+        c=sha256sum; command -v $c >/dev/null || c='shasum -a 256'
+        command -v "${c%% *}" >/dev/null || { echo "::error::cigen: no sha256sum or shasum to check $f"; exit 1; }
+        s=$($c 2>/dev/null < "$f") || :
+        [ "${s%% *}" = 2fcc0ecea446ac1064143f2271a01adf00ee355e63a3027e6206dd73de3fe799 ] || { echo "::error::cigen: $f is missing or edited: run cigen generate"; exit 1; }
         bash "$f"
       shell: bash
     - run: cat dist/app.txt

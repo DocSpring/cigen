@@ -101,15 +101,8 @@ impl<'a> Planning<'a> {
                 Value::String(format!("Clear {name}'s outputs")),
             );
             clear.insert("env".into(), Value::Mapping(env));
-            clear.insert(
-                "run".into(),
-                super::restore_scripts::run(
-                    super::restore_scripts::CLEAR_SCRIPT,
-                    super::restore_scripts::clear(),
-                    scripts,
-                )
-                .into(),
-            );
+            // One `rm -f`: shorter inline than a checked shared file.
+            clear.insert("run".into(), super::restore_scripts::clear().into());
             clear.insert("shell".into(), "bash".into());
             steps.push(clear);
 

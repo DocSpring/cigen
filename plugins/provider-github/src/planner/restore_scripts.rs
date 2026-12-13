@@ -36,33 +36,30 @@ pub(super) fn unpack() -> &'static str {
     &UNPACK
 }
 
-/// The shared files of [`clear`], [`unpack`] and [`pack`], for a job that reads the shared files
+/// The shared files of [`unpack`] and [`pack`], for a job that reads the shared files
 /// (`crate::scripts::step_scripts`). bash scripts (`set -euo pipefail`), so `.bash`, which the
-/// POSIX checks of the `.sh` scripts leave out.
-pub(crate) const CLEAR_SCRIPT: &str = ".github/cigen/outputs-clear.bash";
+/// POSIX checks of the `.sh` scripts leave out. [`clear`], one `rm -f`, is always shorter inline
+/// than the step that would check a file (`crate::scripts::shared_is_smaller`), so it has none.
 pub(crate) const UNPACK_SCRIPT: &str = ".github/cigen/outputs-unpack.bash";
 pub(crate) const PACK_SCRIPT: &str = ".github/cigen/outputs-pack.bash";
 
 /// A step's `run:` for `script` (`inline` its text): the lines that check and run the shared
 /// file ([`crate::scripts::checked_command`]), or the whole script for a job that can't read the
-/// shared files.
+/// shared files, or where it's shorter than the check.
 pub(super) fn run(script: &str, inline: &str, scripts: crate::scripts::StepScripts) -> String {
-    match scripts {
-        crate::scripts::StepScripts::Shared => {
-            crate::scripts::checked_command("bash", script, &file(script), "")
+    if scripts == crate::scripts::StepScripts::Shared {
+        let checked = crate::scripts::checked_command("bash", script, &file(script), "");
+        if crate::scripts::shared_is_smaller(inline, &checked) {
+            return checked;
         }
-        crate::scripts::StepScripts::Inline => inline.to_string(),
     }
+    inline.to_string()
 }
 
-/// The shared file at `script`, one of [`CLEAR_SCRIPT`], [`UNPACK_SCRIPT`] and [`PACK_SCRIPT`]:
+/// The shared file at `script`, [`UNPACK_SCRIPT`] or [`PACK_SCRIPT`]:
 /// it stops at its first failing command, a failing pipe's included.
 fn file(script: &str) -> String {
     let (what, body) = match script {
-        CLEAR_SCRIPT => (
-            "Deletes a producer's outputs tar an earlier job left: bash outputs-clear.bash, with CIGEN_PRODUCER set.",
-            clear(),
-        ),
         UNPACK_SCRIPT => (
             "Unpacks and checks a producer's outputs: bash outputs-unpack.bash, with the CIGEN_* variables set.",
             unpack(),
@@ -80,8 +77,8 @@ fn file(script: &str) -> String {
 }
 
 /// The shared files, by path, with their contents.
-pub(crate) fn files() -> [(&'static str, String); 3] {
-    [CLEAR_SCRIPT, UNPACK_SCRIPT, PACK_SCRIPT].map(|script| (script, file(script)))
+pub(crate) fn files() -> [(&'static str, String); 2] {
+    [UNPACK_SCRIPT, PACK_SCRIPT].map(|script| (script, file(script)))
 }
 
 #[cfg(test)]

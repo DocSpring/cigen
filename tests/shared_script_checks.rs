@@ -7,14 +7,23 @@
 mod support;
 
 use cigen_mockci::Outcome;
-use support::java::{fixture, fixture_for, github_simulator};
+use support::fixture_repo::FixtureRepo;
+use support::java::{fixture_for, github_simulator, more_modules, with_modules};
 use support::skip::{WORKFLOW, push};
 
 const CLEAN_UP: &str = "Remove the project's artifacts and SNAPSHOTs from Maven's repository";
 const CLEAN_UP_BEFORE_SAVE: &str = "Remove the project's artifacts and SNAPSHOTs before saving";
 
+/// The java project with a reactor large enough that its clean-up runs from a shared script
+/// (a small one's runs inline, `tests/module_java_shared_clean.rs`), generated.
+fn large() -> FixtureRepo {
+    let repo = fixture_for("github", "ubuntu-latest", "");
+    with_modules(&repo, &more_modules(12));
+    repo
+}
+
 /// The shared script a job's first clean-up step runs, from the repository's root.
-fn clean_up_script(repo: &support::fixture_repo::FixtureRepo) -> String {
+fn clean_up_script(repo: &FixtureRepo) -> String {
     let workflow = std::fs::read_to_string(repo.path().join(WORKFLOW)).unwrap();
     let start = workflow
         .find(".github/cigen/steps/java-clean-")
@@ -35,7 +44,7 @@ exec /bin/rm "$@"
 
 #[test]
 fn a_clean_up_that_cant_remove_an_artifact_fails_its_step() {
-    let repo = fixture("");
+    let repo = large();
     let (mut sim, _releases) = github_simulator(&repo);
     sim.provide_command("rm", RM_REFUSES_LIB).unwrap();
     let run = sim.run(WORKFLOW, &push(&repo.commit("initial"))).unwrap();
@@ -54,7 +63,7 @@ fn a_clean_up_that_cant_remove_an_artifact_fails_its_step() {
 
 #[test]
 fn a_hand_edited_clean_up_script_fails_its_step() {
-    let repo = fixture("");
+    let repo = large();
     let script = clean_up_script(&repo);
     let path = repo.path().join(&script);
     let text = std::fs::read_to_string(&path).unwrap();
@@ -65,7 +74,7 @@ fn a_hand_edited_clean_up_script_fails_its_step() {
     assert_eq!(step.outcome, Outcome::Failure, "{run}");
     assert!(
         step.log
-            .contains("differs from the script this workflow was generated with"),
+            .contains("is missing or edited: run cigen generate"),
         "{run}"
     );
     assert!(!step.log.contains("modified locally"), "{run}");
@@ -73,7 +82,7 @@ fn a_hand_edited_clean_up_script_fails_its_step() {
 
 #[test]
 fn the_clean_up_step_checks_its_script_with_either_sha256_tool() {
-    let repo = fixture("");
+    let repo = large();
     let script = clean_up_script(&repo);
     let bytes = std::fs::read(repo.path().join(&script)).unwrap();
     let digest = {
@@ -98,7 +107,7 @@ fn a_hand_edited_unpack_script_fails_the_dependent() {
     let report = run(&mut sim, &push(&change(&repo, "tests/more.txt", "1\n")));
     let log = unpack_error(&report);
     assert!(
-        log.contains("differs from the script this workflow was generated with"),
+        log.contains("is missing or edited: run cigen generate"),
         "{log}"
     );
 }
@@ -111,7 +120,7 @@ fn a_checkout_that_may_move_the_files_runs_the_clean_up_inline() {
         "github-server-url: https://git.example",
         "future-option: on",
     ] {
-        let repo = fixture_for("github", "ubuntu-latest", "");
+        let repo = large();
         let job = std::fs::read_to_string(repo.path().join(".cigen/workflows/ci/jobs/test.yml"))
             .unwrap()
             .replace(

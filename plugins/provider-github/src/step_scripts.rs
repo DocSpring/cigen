@@ -4,8 +4,12 @@
 //! and each step checks that file's SHA-256 and runs it ([`crate::scripts::checked_command`]).
 //! The file starts with `set -e`, so it stops at its first failing command, as the inline step
 //! did under GitHub's `bash -e`. A job that can't read the shared files
-//! ([`crate::scripts::step_scripts`]) runs the command inline, as written.
-use crate::scripts::{StepScripts, checked_command, script_header, step_scripts};
+//! ([`crate::scripts::step_scripts`]), or whose command is shorter than the check
+//! ([`crate::scripts::shared_is_smaller`]: a small reactor's list), runs the command inline, as
+//! written. `cigen generate` writes only the scripts a step runs.
+use crate::scripts::{
+    StepScripts, checked_command, script_header, shared_is_smaller, step_scripts,
+};
 use cigen::generated::{SHARED_STEP_KEY, step_script_path};
 use cigen::plugin::protocol::{JobDefinition, Step, step::StepType};
 
@@ -35,7 +39,10 @@ pub(crate) fn place(job: &JobDefinition) -> Vec<Step> {
             run.extra.remove(SHARED_STEP_KEY);
             if shared {
                 let path = step_script_path(&name, &run.command);
-                run.command = checked_command("sh", &path, &file(&name, &run.command), "");
+                let checked = checked_command("sh", &path, &file(&name, &run.command), "");
+                if shared_is_smaller(&run.command, &checked) {
+                    run.command = checked;
+                }
             }
         }
     }

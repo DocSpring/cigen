@@ -1,5 +1,6 @@
-//! The scripts `cigen generate` writes under `.github/cigen/`, in every fixture and in a
-//! restored-needs project (whose `outputs-*.bash` no fixture has): each `.sh` starts with a POSIX
+//! The scripts `cigen generate` writes under `.github/cigen/`, in every fixture, in a
+//! restored-needs project (whose `outputs-*.bash` no fixture has) and in a java project whose
+//! reactor is large enough to share its clean-up: each `.sh` starts with a POSIX
 //! `sh` shebang, so a repository that runs shellcheck over its scripts doesn't fail on them
 //! (SC2148: the shell is unknown), and each `.bash` with a bash one. Each then stops at its first
 //! failing command (`set -e`, and `set -o pipefail` in bash), as the steps they replace did under
@@ -44,6 +45,9 @@ fn every_generated_script_has_its_shebang_and_stops_at_the_first_failure() {
     }
     let restored = support::artifacts::fixture(support::artifacts::BUILD);
     scripts(&restored.path().join(".github/cigen"), &mut found);
+    let java = support::java::fixture("");
+    support::java::with_modules(&java, &support::java::more_modules(12));
+    scripts(&java.path().join(".github/cigen"), &mut found);
 
     let mut names = std::collections::BTreeSet::new();
     for path in &found {
@@ -81,7 +85,6 @@ fn every_generated_script_has_its_shebang_and_stops_at_the_first_failure() {
         "record.sh",
         "prepare.sh",
         "java-clean",
-        "outputs-clear.bash",
         "outputs-unpack.bash",
         "outputs-pack.bash",
     ] {

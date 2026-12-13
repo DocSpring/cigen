@@ -9,7 +9,7 @@
 mod support;
 
 use support::fixture_repo::FixtureRepo;
-use support::java::{ROOT_POM, fixture_for, module_pom};
+use support::java::{fixture_for, more_modules, with_modules};
 
 /// The `run:` of each step named `name` in `job` of the generated workflow.
 fn runs(repo: &FixtureRepo, job: &str, name: &str) -> Vec<String> {
@@ -61,9 +61,28 @@ fn hash(repo: &FixtureRepo) -> String {
         .to_string()
 }
 
+/// The size of the generated workflow, in bytes.
+fn workflow_bytes(repo: &FixtureRepo) -> usize {
+    std::fs::read(repo.path().join(".github/workflows/ci.yml"))
+        .unwrap()
+        .len()
+}
+
+#[test]
+fn a_small_reactors_clean_up_stays_inline() {
+    // Two modules: the list is shorter than the step that checks and runs a shared script.
+    let repo = fixture_for("github", "ubuntu-latest", "");
+    let run = clean_up(&repo, "test");
+    assert!(run.contains("com/example/lib"), "{run}");
+    assert!(!run.contains(".github/cigen/steps/"), "{run}");
+    assert!(!repo.path().join(".github/cigen/steps").exists());
+}
+
 #[test]
 fn the_clean_up_runs_a_shared_script_and_a_new_reactor_pom_makes_a_new_one() {
     let repo = fixture_for("github", "ubuntu-latest", "");
+    let mut modules = more_modules(12);
+    with_modules(&repo, &modules);
     let first = script(&clean_up(&repo, "test"));
     assert!(
         first.starts_with(".github/cigen/steps/java-clean-"),
@@ -79,16 +98,9 @@ fn the_clean_up_runs_a_shared_script_and_a_new_reactor_pom_makes_a_new_one() {
     repo.commit("initial");
     let before = hash(&repo);
 
-    // A third reactor module: the list, and so the script, changes.
-    repo.write(
-        "pom.xml",
-        &ROOT_POM.replace(
-            "    <module>app</module>\n",
-            "    <module>app</module>\n    <module>extra</module>\n",
-        ),
-    )
-    .write("extra/pom.xml", &module_pom("extra"))
-    .generate();
+    // Another reactor module: the list, and so the script, changes.
+    modules.push("extra".to_string());
+    with_modules(&repo, &modules);
     let second = script(&clean_up(&repo, "test"));
     assert_ne!(first, second);
     let text = std::fs::read_to_string(repo.path().join(&second)).unwrap();
@@ -103,6 +115,25 @@ fn the_clean_up_runs_a_shared_script_and_a_new_reactor_pom_makes_a_new_one() {
         before,
         "the job must rerun for a new reactor pom"
     );
+}
+
+/// A reactor the size of Keycloak's (183 artifact folders): the shared script makes the job's
+/// workflow much smaller than the Windows job's, which runs the list inline. The sizes print with
+/// `--nocapture`.
+#[test]
+fn a_keycloak_sized_reactor_shares_its_clean_up() {
+    let modules = more_modules(181);
+    let shared = fixture_for("github", "ubuntu-latest", "");
+    with_modules(&shared, &modules);
+    let inline = fixture_for("github", "windows-latest", "");
+    with_modules(&inline, &modules);
+    let script = script(&clean_up(&shared, "test"));
+    let script_bytes = std::fs::read(shared.path().join(&script)).unwrap().len();
+    let (shared, inline) = (workflow_bytes(&shared), workflow_bytes(&inline));
+    eprintln!(
+        "183 folders: workflow {shared} bytes shared, {inline} inline; script {script_bytes}"
+    );
+    assert!(shared + 10_000 < inline, "{shared} against {inline}");
 }
 
 #[test]

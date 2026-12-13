@@ -110,6 +110,11 @@ fn a_dependent_downloads_or_restores_the_exact_matched_key_then_checks_every_out
         ]
     );
     let (download, restore, unpack) = (&steps[1], &steps[2], &steps[3]);
+    // The clear is one `rm -f`, shorter inline than a checked shared file.
+    assert_eq!(
+        text(&steps[0], "run"),
+        super::super::restore_scripts::clear()
+    );
     assert_eq!(steps[0]["env"]["CIGEN_PRODUCER"], Value::from("build"));
     let ran = "needs.build.result == 'success'";
     let skipped = "needs.cigen_plan.outputs.plan_build == 'skip'";
@@ -137,7 +142,7 @@ fn a_dependent_downloads_or_restores_the_exact_matched_key_then_checks_every_out
         .find(|(path, _)| *path == super::super::restore_scripts::UNPACK_SCRIPT)
         .unwrap();
     assert!(
-        run.contains(&format!("!= {} ]", cigen::generated::sha256_hex(&file))),
+        run.contains(&format!("= {} ]", cigen::generated::sha256_hex(&file))),
         "{run}"
     );
     assert!(super::super::restore_scripts::unpack().contains("Re-run all jobs"));
