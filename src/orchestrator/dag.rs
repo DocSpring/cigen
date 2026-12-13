@@ -293,14 +293,7 @@ fn expand_matrix_job(
     match &job.matrix {
         None => {
             let stage = default_stage;
-            let instance_id = if should_prefix(&stage, wf_config) {
-                format!(
-                    "{}{}{}",
-                    stage, wf_config.stage_prefix_separator, base_clean_name
-                )
-            } else {
-                base_clean_name.clone()
-            };
+            let instance_id = unsplit_id(job_id, job, wf_config);
 
             Ok(vec![ConcreteJob {
                 job_id: job_id.to_string(),
@@ -514,6 +507,22 @@ fn resolve_need(
         all.into_iter().map(|(id, _)| id.clone()).collect()
     } else {
         same_stage.into_iter().cloned().collect()
+    }
+}
+
+/// The id a job without a `matrix:` is generated as: its name after any `/`, after its stage
+/// when the workflow prefixes stages.
+pub(crate) fn unsplit_id(job_id: &str, job: &Job, wf_config: &WorkflowConfig) -> String {
+    let stage = job.stage.clone().unwrap_or_else(|| "default".to_string());
+    let base = job_id
+        .split('/')
+        .next_back()
+        .unwrap_or(job_id)
+        .replace('/', "_");
+    if should_prefix(&stage, wf_config) {
+        format!("{stage}{}{base}", wf_config.stage_prefix_separator)
+    } else {
+        base
     }
 }
 

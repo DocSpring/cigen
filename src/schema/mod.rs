@@ -41,7 +41,7 @@ pub use config::CigenConfig;
 pub use document::{ConfigDocument, WorkflowDocument};
 pub use flags::{FlagConfig, FlagEffect};
 pub use github_job::is_reusable_caller;
-pub use github_matrix::matrix_entries;
+pub use github_matrix::{matrix_entries, named_entries};
 pub use github_runner::is_container_image;
 pub use hosted_windows::hosted_windows;
 pub use image_output::ImageOutput;

@@ -56,8 +56,9 @@ pub fn nothing_planned(
 pub const MIXED_OS_CODE: &str = "mixed_os_matrix";
 
 /// One warning for each job under `skip: planner` that runs GitHub's own matrix on more than one
-/// OS. Its runner reads `matrix`, so the planner leaves it out (`matrix::MATRIX_RUNNER`) and every
-/// entry gets a runner on each push; as a cigen `matrix:`, each entry is a job the planner plans.
+/// OS and that the loader couldn't split (`config::split_matrix`), with its reason. Its runner
+/// reads `matrix`, so the planner leaves it out (`matrix::MATRIX_RUNNER`) and every entry gets a
+/// runner on each push; as a cigen `matrix:`, each entry is a job the planner plans.
 pub fn mixed_os_matrices(
     config: &CigenConfig,
     config_file: &str,
@@ -91,8 +92,13 @@ pub fn mixed_os_matrices(
                 Some((last, rest)) => format!("{} and {last}", rest.join(", ")),
                 None => String::new(),
             };
+            let why = config
+                .unsplit_matrices
+                .get(&job.config_id)
+                .map(|reason| format!(" cigen splits such a matrix into a job per entry, but not this one: {reason}."))
+                .unwrap_or_default();
             warnings.push(format!(
-                "job `{}` in workflow `{name}` runs GitHub's own matrix on {names}, so its runner reads `matrix`: the planner leaves it out, and every entry gets a runner on each push. Write it as a cigen `matrix:` instead, which makes each entry a job the planner can skip on its own.",
+                "job `{}` in workflow `{name}` runs GitHub's own matrix on {names}, so its runner reads `matrix`: the planner leaves it out, and every entry gets a runner on each push.{why} Write it as a cigen `matrix:` instead, which makes each entry a job the planner can skip on its own.",
                 job.id
             ));
         }

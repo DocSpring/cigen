@@ -1,6 +1,8 @@
 //! A job under `skip: planner` that runs GitHub's own matrix on more than one OS: its runner
-//! reads `matrix`, so the planner leaves it out, and each entry gets a runner on every push. `cigen generate` and `cigen validate` warn (`mixed_os_matrix` in `--format json`) and
-//! suggest a cigen `matrix:`, whose entries the planner skips on their own.
+//! reads `matrix`, so the planner leaves it out, and each entry gets a runner on every push.
+//! cigen splits such a matrix into a job per entry (`tests/matrix_split.rs`). When it can't,
+//! `cigen generate` and `cigen validate` warn (`mixed_os_matrix` in `--format json`) with the
+//! reason, and suggest a cigen `matrix:`, whose entries the planner skips on their own.
 
 mod support;
 
@@ -32,9 +34,10 @@ fn stderr(repo: &FixtureRepo, args: &[&str]) -> String {
 }
 
 const GITHUB_MATRIX: &str = "        image: ${{ matrix.os }}\n        github:\n          strategy:\n            \
-                             matrix:\n              os: [ubuntu-latest, macos-latest, windows-latest]\n";
+                             matrix:\n              os: [ubuntu-latest, macos-latest, windows-latest]\n          \
+                             outputs:\n            version: x\n";
 
-const WARNING: &str = "warning: job `test` in workflow `ci` runs GitHub's own matrix on Linux, macOS and Windows, so its runner reads `matrix`: the planner leaves it out, and every entry gets a runner on each push. Write it as a cigen `matrix:` instead, which makes each entry a job the planner can skip on its own.";
+const WARNING: &str = "warning: job `test` in workflow `ci` runs GitHub's own matrix on Linux, macOS and Windows, so its runner reads `matrix`: the planner leaves it out, and every entry gets a runner on each push. cigen splits such a matrix into a job per entry, but not this one: it has `outputs`, which one job per entry can't give. Write it as a cigen `matrix:` instead, which makes each entry a job the planner can skip on its own.";
 
 #[test]
 fn a_github_matrix_on_several_oses_is_warned_about() {
@@ -59,14 +62,16 @@ fn a_github_matrix_on_several_oses_is_warned_about() {
     assert!(codes.contains(&"mixed_os_matrix"), "{report}");
 }
 
-/// One OS, or a cigen `matrix:` (a job per entry), gets no warning.
+/// One OS, a cigen `matrix:` (a job per entry) or a matrix cigen splits gets no warning.
 #[test]
 fn one_os_or_a_cigen_matrix_gets_none() {
     let one_os = "        image: ${{ matrix.os }}\n        github:\n          strategy:\n            \
                   matrix:\n              os: [ubuntu-latest, ubuntu-24.04-arm]\n";
     let cigen_matrix = "        image: ${{ matrix.os }}\n        matrix:\n          \
                         - { os: ubuntu-latest }\n          - { os: windows-latest }\n";
-    for job in [one_os, cigen_matrix] {
+    let split = "        image: ${{ matrix.os }}\n        github:\n          strategy:\n            \
+                 matrix:\n              os: [ubuntu-latest, windows-latest]\n";
+    for job in [one_os, cigen_matrix, split] {
         let repo = repo(job);
         let generated = stderr(&repo, &["generate", "--config", ".cigen"]);
         assert!(!generated.contains("GitHub's own matrix on"), "{generated}");

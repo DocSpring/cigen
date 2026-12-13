@@ -146,7 +146,7 @@ fn cant_run_build(job: &JobDefinition, builder: &JobDefinition, id: &str) -> Str
         .find(|run| !schema::can_run_build(*run, built));
     match (run.flatten(), built) {
         (None, _) => format!(
-            "job '{name}' checks its inputs, but its runner is an expression cigen can't resolve, so it can't tell whether the job can run the cigen the `cigen_install` job '{id}' builds on {}. Give it a runner label (or a matrix that lists its runners), state its platform with `runner_platform`, remove its `inputs` (it then runs on every commit), {fix}.",
+            "job '{name}' checks its inputs, but its runner is an expression or a runner group cigen can't resolve, so it can't tell whether the job can run the cigen the `cigen_install` job '{id}' builds on {}. Give it a runner label (or a matrix that lists its runners), state its platform with `runner_platform`, remove its `inputs` (it then runs on every commit), {fix}.",
             built.map_or("its runner".to_string(), Platform::name)
         ),
         (Some(run), None) => format!(

@@ -130,7 +130,8 @@ fn a_self_hosted_windows_job_is_planned_like_an_in_job_one() {
     assert!(!plan.contains("--github-windows-job lint"), "{plan}");
 }
 
-/// A runner cigen can't resolve might be Windows, so the planner leaves that job out too.
+/// A runner cigen can't resolve, an expression or a runner group without labels, might be
+/// Windows, so the planner leaves that job out too.
 #[test]
 fn the_planner_leaves_out_a_job_whose_runner_it_cant_resolve() {
     let job = |id: &str, extra: &[(&str, &str)]| JobDefinition {
@@ -149,6 +150,8 @@ fn the_planner_leaves_out_a_job_whose_runner_it_cant_resolve() {
     let jobs = vec![
         job("lint", &[]),
         job("deploy", &[("runs-on", "${{ inputs.runner }}")]),
+        // A runner group without labels can hold Windows runners.
+        job("pool", &[("runs-on", "{group: big}")]),
     ];
     let commands = Default::default();
     let context = Context {
@@ -174,7 +177,12 @@ fn the_planner_leaves_out_a_job_whose_runner_it_cant_resolve() {
     assert!(plan.contains("--github-job lint"), "{plan}");
     assert!(!plan.contains("--github-job deploy"), "{plan}");
     assert!(
-        plan.contains("deploy=its runner is an expression cigen can"),
+        plan.contains("deploy=its runner is an expression or a runner group cigen can"),
+        "{plan}"
+    );
+    assert!(!plan.contains("--github-job pool"), "{plan}");
+    assert!(
+        plan.contains("pool=its runner is an expression or a runner group cigen can"),
         "{plan}"
     );
 }

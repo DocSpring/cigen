@@ -214,17 +214,18 @@ workflows:
 
 The install job's build runs only on its own OS and architecture. A job on another one (Windows or macOS, or an Arm
 runner, when the install job runs on Linux x64), or one whose runner is an expression cigen can't resolve (`runs-on:
-${{ inputs.runner }}`), neither waits for the install job nor downloads its artifact, and it can't have `inputs`:
-`cigen generate` refuses them, since its hash step would run that build. A job whose runner is such an expression can
-state its platform with [`runner_platform`](/docs/jobs/#image), and then counts as on that platform. A GitHub matrix
+${{ inputs.runner }}`) or a runner group without labels (unreleased, on main), neither waits for the install job nor
+downloads its artifact, and it can't have `inputs`: `cigen generate` refuses them, since its hash step would run that
+build. A job on such a runner can state its platform with [`runner_platform`](/docs/jobs/#image), and then counts as
+on that platform. A GitHub matrix
 whose entries pick the runner (`${{ matrix.os }}`) counts each entry, filled in from the entry's value: a nested key
 (`${{ matrix.platform.runs-on }}`), a key in any case (`matrix.OS`) or indexed (`matrix['os']`), and a list of labels
-as the value. A runner group whose name is an expression and that has no `labels:` (`group: ${{ vars.GROUP }}`) can't
-be resolved either, nor can a matrix value that is a map. Run such a job on every commit, or leave out `cigen_install`
+as the value. A matrix value that is a map can't be resolved either. Run such a job on every commit, or leave out `cigen_install`
 so every job installs the release for its own runner.
 
 cigen reads the OS from the runner's labels (`windows-*`, `macos-*`, or `windows` or `macos` among a self-hosted
-runner's labels); any other runner, a named runner group without `labels:` included, counts as Linux. It reads the
+runner's labels); any other runner counts as Linux. A runner group without `labels:` counts as unknown, since it can
+hold Windows or self-hosted runners (unreleased, on main). Earlier releases count a named group as Linux. It reads the
 architecture where the labels name it: `-arm` on GitHub's Ubuntu and Windows images (x64 otherwise), `macos-13` and
 older, `-large` and `-intel` for Intel Macs (Arm otherwise), and `ARM64` or `X64` among a self-hosted runner's labels.
 Depot's runner labels read as the GitHub label they mirror: `depot-ubuntu-24.04-arm-16` as
@@ -594,10 +595,17 @@ Windows test job, say) runs on every commit, while the Windows job itself still 
 let such a build job skip, give it `skip: in_job`: it then starts on every commit but checks its own pass and stops
 early on a hit.
 
-A GitHub matrix whose entries run on more than one OS has a runner that reads `matrix`, so the planner leaves it out,
-and every entry gets a runner on each push. `cigen generate` and `cigen validate` warn about it as
-`mixed_os_matrix` (unreleased, on main). Write it as a cigen `matrix:`, which makes each entry a job the planner skips
-on its own.
+A GitHub matrix whose entries run on more than one OS has a runner that reads `matrix`, so the planner would leave it
+out, and every entry would get a runner on each push. cigen splits such a matrix into a job per entry, which the
+planner skips on its own (unreleased, on main). Each part's check name is the one GitHub gave its entry
+(`test (ubuntu-latest)`, or the job's `name:` with the entry's values filled in), so required checks still match, and
+a job that needs the matrix job needs every part. The parts lose `fail-fast`: a failing part doesn't cancel the others.
+
+cigen leaves the matrix whole when the split would change something the workflow reads: the job has `outputs`, a job
+that needs it reads its `needs` context (`needs.<job>.result`, `toJSON(needs)`), it reads the `strategy` context, its
+`strategy` sets `max-parallel`, its entries name a matrix key differently in their check names, or cigen can't fill in
+a `matrix` expression for each entry. `cigen generate` and `cigen validate` then warn with the reason, as
+`mixed_os_matrix`. Write such a job as a cigen [`matrix:`](/docs/jobs/#matrix) to let its entries skip.
 
 **A job that runs GitHub's own matrix is planned as one unit**. 0.2.2 leaves every such job out. The planner looks up
 one pass for all its entries, under the job's hash without an entry, which covers the `strategy` block as written (axes,

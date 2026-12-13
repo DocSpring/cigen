@@ -1431,11 +1431,12 @@ Its skip would have to hash on the Windows machine, as GitHub's does. Not part o
 
 A job that runs GitHub's own matrix on more than one OS shares one pass, so every entry gets a runner on each push,
 even the entries whose OS could skip (in pydantic's last 100 commits, 193 entry starts, 600 of their 740 minutes at
-private-repository rates on Linux and macOS entries). `cigen generate` warns and suggests a cigen `matrix:` (done:
-`mixed_os_matrix`). Next, generate can split a literal mixed-OS matrix into one job per entry itself: each keeps the
-check name its entry gave (the evaluated `name:`), and the jobs that need it need every part. It refuses to split a
-job with `outputs:`, one a dependent reads through `needs.<job>` in an expression, and a matrix from an expression.
-Skipping each entry in its own job instead saves nothing (each still starts a runner), and a matrix the planner
+private-repository rates on Linux and macOS entries). Done: the loader splits a literal mixed-OS matrix under the
+planner into a cigen `matrix:`, a job per entry (`config::split_matrix`). Each keeps the check name GitHub gave its
+entry (`schema::named_entries`, probed on GitHub), and the jobs that need it need every part. It leaves whole a job
+with `outputs:`, one a dependent reads through `needs` in an expression, and a matrix from an expression, and
+`mixed_os_matrix` warns with the reason. A matrix on one OS whose runner reads `matrix` could be split the same way;
+not yet, since no replay has shown one worth it. Skipping each entry in its own job instead saves nothing (each still starts a runner), and a matrix the planner
 filters (`fromJSON` of the entries to run) leaves a required check per entry waiting forever.
 
 ## Pipeline values on CircleCI
