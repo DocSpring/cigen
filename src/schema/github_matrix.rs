@@ -94,6 +94,20 @@ fn scalar(value: &Value) -> Option<String> {
 /// minus `exclude`, with each `include` merged into every combination whose original values it
 /// doesn't overwrite, or added as an entry of its own. `None` when any part is an expression.
 pub fn matrix_entries(matrix: &Value) -> Option<Vec<Mapping>> {
+    Some(
+        named_entries(matrix)?
+            .into_iter()
+            .map(|(entry, _)| entry)
+            .collect(),
+    )
+}
+
+/// [`matrix_entries`], each with the keys whose values GitHub shows in its check name,
+/// `<job> (<values>)`: a combination shows its dimensions in the order the matrix gives them (not
+/// what an `include` merged in), and an entry an `include` adds shows each of its own keys, in its
+/// order. Probed on GitHub on 13 December 2026
+/// (<https://github.com/cigen-dev/matrix-name-probe/actions>).
+pub fn named_entries(matrix: &Value) -> Option<Vec<(Mapping, Vec<Value>)>> {
     let matrix = matrix.as_mapping()?;
     let mut dims: Vec<(Value, Vec<Value>)> = Vec::new();
     for (key, values) in matrix {
@@ -155,7 +169,23 @@ pub fn matrix_entries(matrix: &Value) -> Option<Vec<Mapping>> {
             combos.push(entry.clone());
         }
     }
-    Some(combos)
+    let shown = |index: usize, combo: &Mapping| -> Vec<Value> {
+        if index < base {
+            dims.iter()
+                .filter(|(key, _)| combo.contains_key(key))
+                .map(|(key, _)| key.clone())
+                .collect()
+        } else {
+            combo.keys().cloned().collect()
+        }
+    };
+    Some(
+        combos
+            .iter()
+            .enumerate()
+            .map(|(index, combo)| (combo.clone(), shown(index, combo)))
+            .collect(),
+    )
 }
 
 #[cfg(test)]

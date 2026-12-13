@@ -13,6 +13,10 @@
 //! - Anywhere else (a laptop, CircleCI, a guard that failed), from the disk through
 //!   `git hash-object --stdin-paths`, which applies clean filters and eol normalisation as
 //!   `git add` would, so an edit nobody staged moves the hash and a clean tree gives CI's IDs.
+//!   `hash-object` doesn't read the index, though, and `git add` does: under `core.autocrlf` it
+//!   keeps CRLF in a file whose index blob has CRLF. So where `hash-object` gives another ID
+//!   than the index's, `git diff` decides, and a file it finds unchanged takes the index's ID
+//!   (#736). The stat cache keys an entry on the file's index entry too.
 //!   A tracked file missing from the disk (left out by a sparse checkout) takes the index's ID.
 //!   When the checkout left a `.gitattributes` out, `hash-object` reads the attributes from
 //!   `HEAD`, as long as every `.gitattributes` is `HEAD`'s: git ignores a left-out one there.
@@ -34,6 +38,24 @@ const ATTRIBUTES: [&str; 6] = [
     "ident",
     "crlf",
 ];
+
+/// The git settings that decide checkout bytes on a GitHub-hosted Windows runner, as the
+/// planner hashes a job there: `core.autocrlf=true` from the image's system config, and no
+/// `core.eol`. `actions/checkout` sets neither, and the images set `filter.lfs.*` as Linux's do.
+/// Every Windows image had them on 12 December 2026 (windows-latest, windows-2022,
+/// windows-11-arm): https://github.com/cigen-dev/windows-git-config-probe/actions/runs/48992116671
+/// A job whose runner differs hashes to something else in its own run and records under that,
+/// so the plan runs it; an image that changed them after a pass was recorded isn't seen
+/// (STATUS.md, known problems).
+pub const HOSTED_WINDOWS_CHECKOUT: &[(&str, &str)] = &[("core.autocrlf", "true")];
+
+/// [`HOSTED_WINDOWS_CHECKOUT`] as [`Repository::attributes`] hashes core settings.
+pub(super) fn hosted_windows_core() -> String {
+    HOSTED_WINDOWS_CHECKOUT
+        .iter()
+        .map(|(key, value)| format!("{key}={value}\0"))
+        .collect()
+}
 
 /// One index entry: its mode and object ID, and whether git is told not to look at it on disk
 /// (assume-unchanged, a lower-case `ls-files -v` tag, or skip-worktree, `S`).
@@ -97,30 +119,45 @@ impl Repository {
             });
         };
         let mut file_mode = true;
-        let mut core = String::new();
-        let mut filters: BTreeMap<String, String> = BTreeMap::new();
+        // Each key once, at its last value, as git reads a single-valued key: an image may set
+        // the same key in its system and global config (macOS sets `filter.lfs.*` in both).
+        let mut core: Vec<(String, String)> = Vec::new();
+        let mut filters: BTreeMap<String, Vec<(String, String)>> = BTreeMap::new();
+        let set = |list: &mut Vec<(String, String)>, key: String, value: String| match list
+            .iter_mut()
+            .find(|(known, _)| *known == key)
+        {
+            Some(entry) => entry.1 = value,
+            None => list.push((key, value)),
+        };
         for (key, value) in config(base)? {
             let lower = key.to_ascii_lowercase();
             match lower.as_str() {
                 "core.filemode" => {
                     file_mode = !matches!(value.as_str(), "false" | "no" | "off" | "0")
                 }
-                "core.autocrlf" | "core.eol" => {
-                    core.push_str(&format!("{lower}={value}\0"));
-                }
+                "core.autocrlf" | "core.eol" => set(&mut core, lower, value),
                 _ => {
                     // `filter.<name>.<variable>`; a name may hold dots.
                     if let Some(rest) = key.strip_prefix("filter.")
                         && let Some((name, variable)) = rest.rsplit_once('.')
                     {
-                        filters
-                            .entry(name.to_string())
-                            .or_default()
-                            .push_str(&format!("{}={value}\0", variable.to_ascii_lowercase()));
+                        let list = filters.entry(name.to_string()).or_default();
+                        set(list, variable.to_ascii_lowercase(), value);
                     }
                 }
             }
         }
+        let render = |list: &[(String, String)]| -> String {
+            list.iter()
+                .map(|(key, value)| format!("{key}={value}\0"))
+                .collect()
+        };
+        let core = render(&core);
+        let filters: BTreeMap<String, String> = filters
+            .into_iter()
+            .map(|(name, list)| (name, render(&list)))
+            .collect();
         Ok(Self {
             git: true,
             trusted: crate::checkout_guard::trusted(base),
@@ -136,8 +173,9 @@ impl Repository {
 
     /// The text hashed with each path's object ID: its attributes (from the index when it's
     /// trusted, else the worktree, as `git hash-object` reads them), the filter driver's config
-    /// when one is set, and the core settings.
-    pub(super) fn attributes(&self, paths: &[String]) -> Result<Vec<String>> {
+    /// when one is set, and the core settings: this repository's, or `core` for a checkout the
+    /// hash stands for elsewhere ([`HOSTED_WINDOWS_CHECKOUT`]).
+    pub(super) fn attributes(&self, paths: &[String], core: Option<&str>) -> Result<Vec<String>> {
         let paths = self.all_top_paths(paths)?;
         let mut command = crate::git::command(&self.top);
         command.args(["check-attr", "-z", "--stdin"]);
@@ -173,7 +211,7 @@ impl Repository {
                         text.push_str(self.filters.get(value).map_or("", String::as_str));
                     }
                 }
-                text.push_str(&self.core);
+                text.push_str(core.unwrap_or(&self.core));
                 Ok(text)
             })
             .collect()
@@ -204,6 +242,22 @@ impl Repository {
                     .with_context(|| format!("`{path}` is outside the work tree"))
             })
             .collect()
+    }
+
+    /// Which of `paths` (relative to the project directory) `git diff` finds changed against
+    /// the index. Its conversion reads the index as `git add`'s does, which `git hash-object`
+    /// doesn't: under `core.autocrlf`, a blob with CRLF in the index stays CRLF (git's safe
+    /// autocrlf), where `hash-object` turns the checkout's CRLF into LF (#736). Stat checks run
+    /// with git's defaults, as the checkout guard's do.
+    pub(super) fn changed(&self, paths: &[String]) -> Result<std::collections::BTreeSet<String>> {
+        let top_paths = self.all_top_paths(paths)?;
+        let changed = changed(&self.top, &top_paths)?;
+        Ok(paths
+            .iter()
+            .zip(&top_paths)
+            .filter(|(_, top)| changed.contains(*top))
+            .map(|(path, _)| path.clone())
+            .collect())
     }
 
     /// The object IDs `git add` would store for `paths` (relative to the project directory),
@@ -248,4 +302,4 @@ pub(super) fn digest(mode: &str, oid: &str, attributes: &str) -> Vec<u8> {
 }
 
 mod git;
-use git::{attributes_match_head, config, hash_objects, index, run};
+use git::{attributes_match_head, changed, config, hash_objects, index, run};

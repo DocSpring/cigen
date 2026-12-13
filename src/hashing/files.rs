@@ -11,6 +11,7 @@ mod objects;
 mod prepare;
 mod unreadable;
 pub use cache::HashCache;
+pub use objects::HOSTED_WINDOWS_CHECKOUT;
 use std::io::{BufReader, Read};
 use std::path::{Path, PathBuf};
 
@@ -24,6 +25,9 @@ pub struct FileHasher {
     repositories: BTreeMap<PathBuf, objects::Repository>,
     /// Files git can't give, and what a job hasher has met of them (`unreadable.rs`).
     unreadable: unreadable::Unreadables,
+    /// The core settings hashed in place of the repository's, for a checkout made elsewhere
+    /// ([`Self::for_hosted_windows`]); `None` hashes this checkout's own.
+    core: Option<String>,
 }
 
 impl FileHasher {
@@ -34,6 +38,18 @@ impl FileHasher {
             links: Default::default(),
             repositories: BTreeMap::new(),
             unreadable: Default::default(),
+            core: None,
+        }
+    }
+
+    /// A hasher for a job on a GitHub-hosted Windows runner, hashed elsewhere (the planner, on
+    /// Linux): each file's digest holds that runner's checkout settings
+    /// ([`objects::HOSTED_WINDOWS_CHECKOUT`]) in place of this repository's, so it's the
+    /// digest the job's own run gives. Its digests stay its own: no other hasher shares them.
+    pub fn for_hosted_windows() -> Self {
+        Self {
+            core: Some(objects::hosted_windows_core()),
+            ..Self::new(None)
         }
     }
 

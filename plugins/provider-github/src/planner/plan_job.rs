@@ -136,6 +136,11 @@ fn hashes_step(planning: &Planning, context: &Context) -> Mapping {
                 shell_quote(&format!("{}={}", job.id, job.matrix_entry))
             ));
         }
+        // A job on hosted Windows hashes with that runner's checkout settings, as it does
+        // itself (`cigen::planning::HOSTED_WINDOWS_CHECKOUT`).
+        if cigen::planning::on_hosted_windows(job) {
+            args.push(format!("--github-windows-job {}", job.id));
+        }
     }
     // What the runners of the jobs that state `runner_platform` resolve to, as each job's own
     // hash step passes them.

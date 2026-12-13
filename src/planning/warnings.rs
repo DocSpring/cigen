@@ -4,7 +4,7 @@
 
 use super::local::github_workflows;
 use super::{install_job, workflow_planning};
-use crate::schema::{CigenConfig, CigenInstall};
+use crate::schema::{CigenConfig, CigenInstall, RunnerOs};
 use anyhow::Result;
 use std::path::Path;
 
@@ -48,6 +48,67 @@ pub fn nothing_planned(
             "workflow `{name}` has `skip: planner`, but the planner can plan none of its jobs, so it gets no planner and every job runs every time:{}",
             reasons.concat()
         ));
+    }
+    Ok(warnings)
+}
+
+/// The stable code of [`mixed_os_matrices`]' warnings.
+pub const MIXED_OS_CODE: &str = "mixed_os_matrix";
+
+/// One warning for each job under `skip: planner` that runs GitHub's own matrix on more than one
+/// OS and that the loader couldn't split (`config::split_matrix`), with its reason. Its runner
+/// reads `matrix`, so the planner leaves it out (`matrix::MATRIX_RUNNER`) and every entry gets a
+/// runner on each push; as a cigen `matrix:`, each entry is a job the planner plans.
+pub fn mixed_os_matrices(
+    config: &CigenConfig,
+    config_file: &str,
+    project_root: &Path,
+) -> Result<Vec<String>> {
+    if !config.providers.iter().any(|provider| provider == "github") {
+        return Ok(Vec::new());
+    }
+    let mut warnings = Vec::new();
+    for (name, jobs) in github_workflows(config, config_file, project_root)? {
+        for job in jobs.iter().filter(|job| job.skip_mode == "planner") {
+            if !super::runs_github_matrix(job) {
+                continue;
+            }
+            let mut oses: Vec<RunnerOs> = Vec::new();
+            for os in super::runner_platforms(job).into_iter().flatten() {
+                if !oses.contains(&os.os) {
+                    oses.push(os.os);
+                }
+            }
+            if oses.len() < 2 {
+                continue;
+            }
+            let names: Vec<&str> = [RunnerOs::Linux, RunnerOs::MacOs, RunnerOs::Windows]
+                .into_iter()
+                .filter(|os| oses.contains(os))
+                .map(RunnerOs::name)
+                .collect();
+            let names = match names.split_last() {
+                Some((last, [])) => (*last).to_string(),
+                Some((last, rest)) => format!("{} and {last}", rest.join(", ")),
+                None => String::new(),
+            };
+            let unsplit = config.unsplit_matrices.get(&job.config_id);
+            let why = unsplit
+                .map(|unsplit| {
+                    format!(
+                        " cigen splits such a matrix into a job per entry, but not this one: {}.",
+                        unsplit.reason
+                    )
+                })
+                .unwrap_or_default();
+            let fix = unsplit.and_then(|unsplit| unsplit.fix.clone()).unwrap_or_else(|| {
+                "Write it as a cigen `matrix:` instead, which makes each entry a job the planner can skip on its own.".to_string()
+            });
+            warnings.push(format!(
+                "job `{}` in workflow `{name}` runs GitHub's own matrix on {names}, so its runner reads `matrix`: the planner leaves it out, and every entry gets a runner on each push.{why} {fix}",
+                job.id
+            ));
+        }
     }
     Ok(warnings)
 }

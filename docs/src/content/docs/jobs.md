@@ -596,9 +596,9 @@ the job sets `continue-on-error`, which the stand-in takes too, and a stand-in t
 job fails the gate unless the job's own `if` was false. It never records a pass and saves nothing, and its steps
 aren't in the job's hash, so changing them doesn't run the job.
 
-Under `skip: in_job`, and for any job the planner leaves to check its own pass (a Windows job, or one whose runner is
-an expression cigen can't resolve; `cigen plan` says why), the steps run in the job itself, after its own steps, only
-when it skipped on a pass.
+Under `skip: in_job`, and for any job the planner leaves to check its own pass (a self-hosted Windows job, or one
+whose runner is an expression cigen can't resolve; `cigen plan` says why), the steps run in the job itself, after its
+own steps, only when it skipped on a pass.
 
 The stand-in's steps can read why the job skipped from two variables (unreleased, on main), such as for a service that
 accepts "no new results" with a reason:

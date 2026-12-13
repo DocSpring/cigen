@@ -1,13 +1,15 @@
-//! How the planner treats a job by its runner: a Windows job, or one whose runner cigen can't
-//! resolve, checks its own pass instead of being planned.
+//! How the planner treats a job by its runner: a job on a Windows runner that isn't GitHub-hosted,
+//! or one whose runner cigen can't resolve, checks its own pass instead of being planned. A job
+//! on a GitHub-hosted Windows image is planned, hashed with that image's checkout settings.
 use super::*;
 use crate::planner::PLAN_JOB;
 
-/// In a `skip: planner` workflow a Windows job is left to check its own pass, exactly as a
-/// `skip: in_job` job is: the same `needs`, `if`, steps and outputs, the same `--always` and
-/// `--needs` in the plan, and no `Record` in the gate. It never gets a hash from the plan.
+/// In a `skip: planner` workflow a self-hosted Windows job is left to check its own pass, exactly
+/// as a `skip: in_job` job is: the same `needs`, `if`, steps and outputs, the same `--always` and
+/// `--needs` in the plan, and no `Record` in the gate. It never gets a hash from the plan. A job
+/// on a hosted Windows image is planned, and hashed as on Windows (`--github-windows-job`).
 #[test]
-fn a_windows_job_is_planned_like_an_in_job_one() {
+fn a_self_hosted_windows_job_is_planned_like_an_in_job_one() {
     use cigen::planning::WINDOWS_REASON;
     let job = |id: &str, image: &str, mode: &str| JobDefinition {
         id: id.into(),
@@ -19,13 +21,19 @@ fn a_windows_job_is_planned_like_an_in_job_one() {
         skip_mode: mode.into(),
         ..Default::default()
     };
+    let self_hosted = |mut job: JobDefinition| {
+        job.extra
+            .insert("runs-on".into(), "[self-hosted, windows]".into());
+        job
+    };
     let mut lint = job("lint", "ubuntu-latest", "planner");
     lint.needs.clear();
     let jobs = vec![
         lint,
-        job("winjob_x", "windows-latest", "planner"),
-        job("ownjob_x", "windows-latest", "in_job"),
+        self_hosted(job("winjob_x", "windows-latest", "planner")),
+        self_hosted(job("ownjob_x", "windows-latest", "in_job")),
         job("linjob_x", "ubuntu-latest", "in_job"),
+        job("hosted_x", "windows-latest", "planner"),
     ];
     let commands = Default::default();
     let context = Context {
@@ -109,14 +117,21 @@ fn a_windows_job_is_planned_like_an_in_job_one() {
     assert!(plan.contains("--github-job lint"), "{plan}");
     assert!(!plan.contains("--github-job winjob_x"), "{plan}");
     assert!(
-        plan.contains(&format!("--always 'winjob_x={WINDOWS_REASON}'")),
+        plan.contains(&format!(
+            "--always \"winjob_x={}\"",
+            WINDOWS_REASON.replace('`', "\\`")
+        )),
         "{plan}"
     );
     assert!(plan.contains("--needs winjob_x=lint"), "{plan}");
     assert!(plan.contains("--needs ownjob_x=lint"), "{plan}");
+    assert!(plan.contains("--github-job hosted_x:hosted_x"), "{plan}");
+    assert!(plan.contains("--github-windows-job hosted_x"), "{plan}");
+    assert!(!plan.contains("--github-windows-job lint"), "{plan}");
 }
 
-/// A runner cigen can't resolve might be Windows, so the planner leaves that job out too.
+/// A runner cigen can't resolve, an expression or a runner group without labels, might be
+/// Windows, so the planner leaves that job out too.
 #[test]
 fn the_planner_leaves_out_a_job_whose_runner_it_cant_resolve() {
     let job = |id: &str, extra: &[(&str, &str)]| JobDefinition {
@@ -135,6 +150,8 @@ fn the_planner_leaves_out_a_job_whose_runner_it_cant_resolve() {
     let jobs = vec![
         job("lint", &[]),
         job("deploy", &[("runs-on", "${{ inputs.runner }}")]),
+        // A runner group without labels can hold Windows runners.
+        job("pool", &[("runs-on", "{group: big}")]),
     ];
     let commands = Default::default();
     let context = Context {
@@ -160,7 +177,12 @@ fn the_planner_leaves_out_a_job_whose_runner_it_cant_resolve() {
     assert!(plan.contains("--github-job lint"), "{plan}");
     assert!(!plan.contains("--github-job deploy"), "{plan}");
     assert!(
-        plan.contains("deploy=its runner is an expression cigen can"),
+        plan.contains("deploy=its runner is an expression or a runner group cigen can"),
+        "{plan}"
+    );
+    assert!(!plan.contains("--github-job pool"), "{plan}");
+    assert!(
+        plan.contains("pool=its runner is an expression or a runner group cigen can"),
         "{plan}"
     );
 }

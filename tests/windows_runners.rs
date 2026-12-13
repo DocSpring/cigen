@@ -100,10 +100,11 @@ fn the_install_jobs_steps_say_shell_bash() {
     assert_eq!(prepare["shell"].as_str(), Some("bash"), "{prepare:?}");
 }
 
-/// In a `skip: planner` workflow a Windows job checks its own pass: the planner runs on Linux,
-/// where text files have LF, but the job checks out CRLF (`core.autocrlf`, which mockci models),
-/// so a hash from the planner would never match the job's and the job would never skip. The
-/// job's steps say `shell: bash` too: mockci refuses a Windows step that would get PowerShell.
+/// In a `skip: planner` workflow a self-hosted Windows job checks its own pass: the planner can't
+/// know that runner's git settings, which decide the line endings its checkout writes
+/// (`core.autocrlf`, which mockci models). A hosted one is planned
+/// (`tests/planner_hosted_windows.rs`). The job's steps say `shell: bash` too: mockci refuses a
+/// Windows step that would get PowerShell.
 #[test]
 fn a_windows_job_in_a_planner_workflow_checks_its_own_pass() {
     if support::case_folding::planned_skips_refused() {
@@ -113,7 +114,8 @@ fn a_windows_job_in_a_planner_workflow_checks_its_own_pass() {
     repo.write(
         ".cigen/config.yml",
         "provider: github\nworkflows:\n  ci:\n    skip: planner\n    jobs:\n      test:\n        \
-         image: windows-latest\n        inputs: ['src/**']\n        steps:\n          - run:\n              \
+         image: windows-latest\n        github:\n          runs-on: [self-hosted, windows]\n        \
+         inputs: ['src/**']\n        steps:\n          - run:\n              \
          name: Run tests\n              command: sh src/test.sh\n              shell: bash\n      \
          lint:\n        image: ubuntu-latest\n        inputs: ['src/**']\n        steps:\n          \
          - run:\n              name: Lint\n              command: echo lint\n",
@@ -127,7 +129,10 @@ fn a_windows_job_in_a_planner_workflow_checks_its_own_pass() {
     let plan = serde_yaml::to_string(&workflow["jobs"]["cigen_plan"]).unwrap();
     assert!(plan.contains("--github-job lint"), "{plan}");
     assert!(!plan.contains("--github-job test"), "{plan}");
-    assert!(plan.contains("test=it runs on Windows"), "{plan}");
+    assert!(
+        plan.contains("test=it runs on a Windows runner that isn't one of GitHub's hosted images"),
+        "{plan}"
+    );
     assert!(!text.contains("hash_test"), "{text}");
     let test = serde_yaml::to_string(&workflow["jobs"]["test"]).unwrap();
     assert!(!test.contains("CIGEN_EXPECT"), "{test}");

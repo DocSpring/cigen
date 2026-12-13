@@ -214,17 +214,18 @@ workflows:
 
 The install job's build runs only on its own OS and architecture. A job on another one (Windows or macOS, or an Arm
 runner, when the install job runs on Linux x64), or one whose runner is an expression cigen can't resolve (`runs-on:
-${{ inputs.runner }}`), neither waits for the install job nor downloads its artifact, and it can't have `inputs`:
-`cigen generate` refuses them, since its hash step would run that build. A job whose runner is such an expression can
-state its platform with [`runner_platform`](/docs/jobs/#image), and then counts as on that platform. A GitHub matrix
+${{ inputs.runner }}`) or a runner group without labels (unreleased, on main), neither waits for the install job nor
+downloads its artifact, and it can't have `inputs`: `cigen generate` refuses them, since its hash step would run that
+build. A job on such a runner can state its platform with [`runner_platform`](/docs/jobs/#image), and then counts as
+on that platform. A GitHub matrix
 whose entries pick the runner (`${{ matrix.os }}`) counts each entry, filled in from the entry's value: a nested key
 (`${{ matrix.platform.runs-on }}`), a key in any case (`matrix.OS`) or indexed (`matrix['os']`), and a list of labels
-as the value. A runner group whose name is an expression and that has no `labels:` (`group: ${{ vars.GROUP }}`) can't
-be resolved either, nor can a matrix value that is a map. Run such a job on every commit, or leave out `cigen_install`
+as the value. A matrix value that is a map can't be resolved either. Run such a job on every commit, or leave out `cigen_install`
 so every job installs the release for its own runner.
 
 cigen reads the OS from the runner's labels (`windows-*`, `macos-*`, or `windows` or `macos` among a self-hosted
-runner's labels); any other runner, a named runner group without `labels:` included, counts as Linux. It reads the
+runner's labels); any other runner counts as Linux. A runner group without `labels:` counts as unknown, since it can
+hold Windows or self-hosted runners (unreleased, on main). Earlier releases count a named group as Linux. It reads the
 architecture where the labels name it: `-arm` on GitHub's Ubuntu and Windows images (x64 otherwise), `macos-13` and
 older, `-large` and `-intel` for Intel Macs (Arm otherwise), and `ARM64` or `X64` among a self-hosted runner's labels.
 Depot's runner labels read as the GitHub label they mirror: `depot-ubuntu-24.04-arm-16` as
@@ -354,9 +355,15 @@ stand-in's (`<name> (skipped)`). Any of those could pass the required check in t
 The gate records the passes, not each job, because the Actions cache files an entry under a version that includes its
 compression method: zstd when the runner has it, gzip when it doesn't. A marker a job saved from a container without
 zstd would never match the planner's lookup, so the planner and the gate both run on the same runner. Nothing in a
-job's hash reads the runner's environment, so hashing in the planner gives the hash the job gets, except on Windows:
-GitHub's Windows runners check text files out with CRLF (`core.autocrlf`), and cigen hashes the files the job builds
-from, so a Windows job's hash differs from the planner's. The planner leaves Windows jobs out.
+job's hash reads the runner's environment except git's settings for line endings and filters. cigen hashes each file
+by its git object ID together with the settings that decide what a checkout writes: its `text`, `eol` and `filter`
+attributes, and `core.autocrlf`. So hashing in the planner gives the hash the job gets.
+
+GitHub's Windows runners check text files out with CRLF (`core.autocrlf=true`). The planner hashes a job on a
+GitHub-hosted Windows image (`windows-latest`, `windows-2025`, `windows-11-arm`) with that setting, so it plans Windows
+jobs too (unreleased, on main). A file committed with CRLF, or a `.gitattributes` change, still reruns the job, though
+the Windows checkout may write the same bytes. If a runner's settings differ from what the planner assumed, the job's
+own hash differs, and it records its pass under that, so the plan runs it.
 
 #### The planner's runner
 
@@ -575,15 +582,32 @@ The planner leaves some jobs out, and they run on every commit (checking their o
 have `inputs`): jobs with `skip: in_job`, jobs with [`always_run: true`](/docs/jobs/#always_run) (which never check a
 pass), jobs without `inputs` or that need one without them, jobs that run GitHub's own matrix (`github: { strategy }`)
 from an expression, with `continue-on-error`, or with a runner, container, image or service that reads `matrix` (below),
-jobs whose `checkout` options give other files than the planner's checkout (below), jobs on a Windows runner (their
-checkout has CRLF text where the planner's has LF) or a runner cigen can't resolve (unless the job states its platform
+jobs whose `checkout` options give other files than the planner's checkout (below), jobs on a Windows runner that
+isn't one of GitHub's hosted images, such as a self-hosted one or a runner group (the runner's own git settings decide
+its checkout's line endings), Windows jobs that set `core.autocrlf` or `core.eol` themselves, jobs on a runner cigen
+can't resolve (unless the job states its platform
 with [`runner_platform`](/docs/jobs/#image) and its runner reads only `github`, `vars` or `inputs`), and the
 `cigen_install` job. **Every job they need runs too**, on every commit, since they always run: a job without inputs, or
 with a GitHub matrix the planner leaves out, that needs your build job keeps that build from ever skipping. Give such a
 job `inputs`, or a cigen [`matrix:`](/docs/jobs/#matrix) in place of a GitHub matrix built from an expression, to let
-its needs skip. That doesn't help a Windows job: whatever it needs (a Linux build job that feeds a Windows test job,
-say) runs on every commit, while the Windows job itself still skips when its inputs are unchanged. To let such a build
-job skip, give it `skip: in_job`: it then starts on every commit but checks its own pass and stops early on a hit.
+its needs skip. A self-hosted Windows job doesn't have that option: whatever it needs (a Linux build job that feeds a
+Windows test job, say) runs on every commit, while the Windows job itself still skips when its inputs are unchanged. To
+let such a build job skip, give it `skip: in_job`: it then starts on every commit but checks its own pass and stops
+early on a hit.
+
+A GitHub matrix whose entries run on more than one OS has a runner that reads `matrix`, so the planner would leave it
+out, and every entry would get a runner on each push. cigen splits such a matrix into a job per entry, which the
+planner skips on its own (unreleased, on main). Each part's check name is the one GitHub gave its entry
+(`test (ubuntu-latest)`, or the job's `name:` with the entry's values filled in), so required checks still match, and
+a job that needs the matrix job needs every part. The parts lose `fail-fast`: a failing part doesn't cancel the others.
+
+cigen leaves the matrix whole when the split would change something the workflow reads: the job has `outputs`, a job
+that needs it reads its `needs` context (`needs.<job>.result`, `toJSON(needs)`), it reads the `strategy` context, its
+`strategy` sets `max-parallel`, its entries name a matrix key differently in their check names, or cigen can't fill in
+a `matrix` expression for each entry. `cigen generate` and `cigen validate` then warn with the reason, as
+`mixed_os_matrix`. Write such a job as a cigen [`matrix:`](/docs/jobs/#matrix) to let its entries skip. When the reason
+is a job that reads its `needs` context, such as a required check over `toJSON(needs)`, let `cigen_gate` stand in for
+that check, or move the matrix job to its `after` if it takes nothing from it; then cigen splits the matrix.
 
 **A job that runs GitHub's own matrix is planned as one unit**. 0.2.2 leaves every such job out. The planner looks up
 one pass for all its entries, under the job's hash without an entry, which covers the `strategy` block as written (axes,
@@ -1152,7 +1176,7 @@ A job that skips its steps uploads no artifacts. Under `skip: in_job` each job c
 before skips its steps even when a job that needs it runs, and that job's `actions/download-artifact` finds nothing.
 Under [`skip: planner`](#the-planner) the planner runs every job a running job needs (through a job it leaves out for an
 `if:` of its own, such as `always()`), so a job that downloads the artifacts of a job the planner plans gets them. A job
-the planner leaves out (a GitHub matrix from an expression, a Windows runner, an `if: always()`: `cigen plan` says why)
+the planner leaves out (a GitHub matrix from an expression, a self-hosted Windows runner, an `if: always()`: `cigen plan` says why)
 checks its own pass in the job, as under `skip: in_job`. Each entry of a GitHub matrix it plans checks its own pass only
 when no job that downloads from it runs, so it uploads for each one that does (unreleased, on main). A cigen
 [`matrix:`](/docs/jobs/#matrix) has none of this, since the planner plans each of its instances as a job.
@@ -1256,18 +1280,19 @@ now. Two jobs whose outputs overlap (`dist` and `dist/api`) are refused for a jo
 the second would replace the first's files. The local `cigen plan` and `cigen replay` read the same restored edges as the generated planner (unreleased,
 on main): the producer looks up its key and can skip while a job that restores its outputs runs.
 
-On CircleCI, `artifacts:` hands the outputs on but doesn't restore them yet (unreleased, on main). `build` runs
-whenever `test` runs, so `test` always gets this pipeline's outputs. After its own steps, `build` checks and packs its
+On CircleCI, `artifacts:` works the same way (unreleased, on main). After its own steps, `build` checks and packs its
 outputs with the same checks as on GitHub, and persists the tar to the workspace. It does this before it marks
 itself passed, so a missing output fails `cigen_gate` too. When it records its pass, it also
 saves the tar in a cache entry of its own (`cigen-outputs-v1-build-<hash>-branch:<branch>:<epoch>`) just before the
-pass, so a pass is never saved without its outputs. A fork build or a tag pipeline saves neither. `test` attaches the
-workspace after its checkout, then unpacks and checks the outputs before its own steps. Both jobs must run in a Docker
+pass, so a pass is never saved without its outputs. A fork build or a tag pipeline saves neither. When `build` runs,
+`test` attaches the workspace after its checkout, then unpacks and checks the outputs before its own steps. When the
+plan skips `build` on its pass, `test` restores the entry `build` saved with that pass, from this branch or the default
+branch. If the entry has expired, `test` fails and says how to rerun `build`: set the pipeline parameter `skip_cache`
+to `true`, or push a commit with a commit flag whose effect is `rerun`. Both jobs must run in a Docker
 image on CircleCI's cloud, with bash and GNU tar in it. A step checks for both and names the fix when one is missing. A
 job on a self-hosted runner, or on a machine, macOS or Windows executor, neither hands on nor receives outputs. Nor does
 a producer with `parallelism`, or a job that reaches the producer through an approval job. `cigen generate` warns about
-each (`CIRCLECI_ARTIFACTS_HANDED_TO_NO_JOB`). Restoring the cache entry when the plan skips `build` comes
-next.
+each (`CIRCLECI_ARTIFACTS_HANDED_TO_NO_JOB`), and `build` runs whenever such a job runs.
 
 ## Jobs that need a job without inputs
 

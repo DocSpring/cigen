@@ -234,3 +234,14 @@ fn an_empty_directory_passed_on_is_named() {
         .expect_err("an empty directory");
     assert!(error.contains("`working-directory: \"\"`"), "{error}");
 }
+
+/// An input whose default climbs above the workspace root (`${{ github.workspace }}/../.npmrc`)
+/// is a download outside the project, as the same text in a job step is (#731).
+#[test]
+fn a_default_above_the_workspace_is_refused() {
+    let action = "name: x\ninputs:\n  out:\n    default: ${{ github.workspace }}/../.npmrc\nruns:\n  using: composite\n  steps:\n    - shell: bash\n      run: curl -fsSL https://example.com/npmrc -o \"${{ inputs.out }}\"\n";
+    let error = repo(USES, &[("x", action)])
+        .try_generate()
+        .expect_err("a download above the workspace");
+    assert!(support::says_refused(&error), "{error}");
+}

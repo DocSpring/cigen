@@ -227,6 +227,8 @@ Options:
           The run the passes file came from, for the plan's reasons [default: ]
       --github-job <NAME[:ID][=DIGEST][@DEFINITION]>
           A planned job: `<generated name>:<config id>`, then `=<modules digest>` if its hash step passes one, then `@<definition digest>` (#671). `--github-decide` needs only the name
+      --github-windows-job <NAME>
+          A planned job that runs on a GitHub-hosted Windows runner, by its generated name: it hashes with that runner's checkout settings (`cigen::hashing::HOSTED_WINDOWS_CHECKOUT`)
       --github-matrix <NAME=JSON>
           The matrix entry of a planned job that is one instance of a cigen `matrix:` job: `<name>=<entry as JSON>`, as its hash step passes it to `cigen hash --matrix`
       --hit <NAME=VALUE>

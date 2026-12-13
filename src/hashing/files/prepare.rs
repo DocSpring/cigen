@@ -78,7 +78,7 @@ impl FileHasher {
             return Ok(Vec::new());
         }
         let paths: Vec<String> = wanted.iter().map(|(_, path, _)| path.clone()).collect();
-        let attributes = repository.attributes(&paths)?;
+        let attributes = repository.attributes(&paths, self.core.as_deref())?;
 
         let mut digests: Vec<Option<Vec<u8>>> = vec![None; wanted.len()];
         let mut from_disk = Vec::new();
@@ -98,7 +98,10 @@ impl FileHasher {
                 continue;
             }
             let mode = repository.mode(path, metadata);
-            let salt = format!("{mode}\0{}", attributes[at]);
+            // The index entry too: the same bytes can stand for another blob once the index
+            // changes (a CRLF file committed unconverted, #736).
+            let indexed = entry.map_or("", |entry| entry.oid.as_str());
+            let salt = format!("{mode}\0{}\0{indexed}", attributes[at]);
             if let Some(cache) = self.persistent.as_ref().filter(|_| persistent)
                 && let Some(bytes) = cache.lookup(relative, metadata, &salt)
             {
@@ -111,11 +114,35 @@ impl FileHasher {
             .iter()
             .map(|(at, _, _)| wanted[*at].1.clone())
             .collect();
-        let ids = if disk_paths.is_empty() {
+        let mut ids = if disk_paths.is_empty() {
             Vec::new()
         } else {
             repository.hash_objects(&disk_paths)?
         };
+        // `hash-object` converts without the index, and can give a CRLF blob's checkout the ID
+        // of the LF blob another commit stores (#736). Where its ID isn't the index's, `git
+        // diff` decides as `git add` would: a file it finds unchanged takes the index's ID.
+        let differs: Vec<usize> = disk_paths
+            .iter()
+            .zip(&ids)
+            .enumerate()
+            .filter(|(_, (path, oid))| {
+                repository
+                    .index
+                    .get(*path)
+                    .is_some_and(|entry| !entry.hidden && entry.oid != **oid)
+            })
+            .map(|(at, _)| at)
+            .collect();
+        if !differs.is_empty() {
+            let paths: Vec<String> = differs.iter().map(|at| disk_paths[*at].clone()).collect();
+            let changed = repository.changed(&paths)?;
+            for at in differs {
+                if !changed.contains(&disk_paths[at]) {
+                    ids[at] = repository.index[&disk_paths[at]].oid.clone();
+                }
+            }
+        }
         for ((at, mode, salt), oid) in from_disk.into_iter().zip(ids) {
             let digest = objects::digest(&mode, &oid, &attributes[at]);
             if let Some(cache) = self.persistent.as_mut().filter(|_| persistent)

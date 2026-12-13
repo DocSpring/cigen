@@ -225,6 +225,8 @@ fn write_hashes(args: &PlanArgs, dir: &Path) -> Result<()> {
             modules_digest: job.digest.clone(),
             definition_digest: job.definition.clone(),
             matrix_entry: entries.remove(&job.name),
+            // CircleCI's planner hashes no Windows job: those check their own pass.
+            hosted_windows: false,
         })
         .collect();
     std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;

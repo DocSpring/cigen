@@ -83,7 +83,10 @@ pub fn continue_config(
                 .map(|edge| (edge, "--restores"));
             Ok(after.chain(restored).collect())
         })
-        .and_then(|edges| plan_with_off(&original, &passed, &off, &channels, &edges));
+        .and_then(|edges| {
+            let hashes = hash_dir.map(hash_files).unwrap_or_default();
+            plan_with_off(&original, &passed, &off, &channels, &edges, &hashes)
+        });
     let planned = match planned {
         Ok(planned) => {
             report(&planned);
@@ -172,5 +175,19 @@ fn passed_jobs(dir: &Path, hash_dir: Option<&Path>) -> BTreeSet<String> {
             }
         })
         .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .collect()
+}
+
+/// Each job's hash file in `dir`, as bytes: CircleCI's checksum reads the file whole.
+fn hash_files(dir: &Path) -> std::collections::BTreeMap<String, Vec<u8>> {
+    std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|entry| entry.path().is_file())
+        .filter_map(|entry| {
+            let bytes = std::fs::read(entry.path()).ok()?;
+            Some((entry.file_name().into_string().ok()?, bytes))
+        })
         .collect()
 }

@@ -2,9 +2,9 @@
 pub mod after_checks;
 pub mod command_env;
 mod convert;
-mod dag;
+pub(crate) mod dag;
 mod diagnostics;
-mod job_names;
+pub(crate) mod job_names;
 pub mod matrix;
 mod matrix_commands;
 pub(crate) use matrix_commands::inline as inline_matrix_commands;

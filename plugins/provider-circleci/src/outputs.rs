@@ -36,7 +36,7 @@ const CIRCLECI: cigen::outputs::Dialect = cigen::outputs::Dialect {
 /// The cache entry's tar and the workspace's, as literal paths for `save_cache` and
 /// `persist_to_workspace`.
 const CACHE_DIR: &str = "/tmp/cigen/outputs";
-const WORKSPACE_DIR: &str = "/tmp/cigen/workspace";
+use cigen::outputs::circleci::WORKSPACE_DIR;
 
 /// Whether `job` runs where the scripts can: in a Docker image on CircleCI's cloud.
 pub(crate) fn runs_in_cloud_docker(job: &JobDefinition) -> bool {
@@ -60,7 +60,8 @@ pub(crate) fn received<'a>(
     job: &JobDefinition,
     context: &'a CircleciContext,
 ) -> Result<Vec<&'a JobDefinition>> {
-    if !runs_in_cloud_docker(job) {
+    // An approval job runs no steps, so it takes nothing (and gets the default image).
+    if !runs_in_cloud_docker(job) || crate::main_config::is_approval(job) {
         return Ok(Vec::new());
     }
     let mut producers = Vec::new();
@@ -152,8 +153,9 @@ pub(crate) fn entry_prefix(job: &str, branch: &str) -> String {
 }
 
 /// A job's steps after its checkout, for each producer whose outputs it takes: the clear, the
-/// workspace attach (after the clear, so it never removes what the attach brought), and the
-/// unpacking and check of every output.
+/// workspace attach (after the clear, so it never removes what the attach brought), the cache
+/// restore, and the unpacking and check of every output. `cigen plan --circleci-continue` keeps
+/// the attach or the restore, whichever applies (`cigen::outputs::circleci`).
 pub(crate) fn receive_steps(job: &JobDefinition, context: &CircleciContext) -> Result<Vec<Value>> {
     let producers = received(job, context)?;
     let mut steps = Vec::new();
@@ -174,6 +176,7 @@ pub(crate) fn receive_steps(job: &JobDefinition, context: &CircleciContext) -> R
     let mut attach = Mapping::new();
     attach.insert("at".into(), WORKSPACE_DIR.into());
     steps.push(single("attach_workspace", Value::Mapping(attach)));
+    steps.extend(producers.iter().map(|producer| restore_step(&producer.id)));
     for producer in &producers {
         let env = [
             ("CIGEN_JOB", job.id.clone()),
@@ -182,10 +185,36 @@ pub(crate) fn receive_steps(job: &JobDefinition, context: &CircleciContext) -> R
             ("CIGEN_SKIPPED", String::new()),
         ];
         steps.push(script_step(
-            &format!("Unpack {}'s outputs", producer.id),
+            &cigen::outputs::circleci::unpack_name(&producer.id),
             CIRCLECI.unpack(),
             &env,
         ));
     }
     Ok(steps)
+}
+
+/// The restore of `producer`'s outputs entry, this branch's first and then the default
+/// branch's, as the setup job looks up its pass. The keys hold a placeholder for the checksum
+/// until the plan skips the producer and writes it in; until then they match nothing.
+fn restore_step(producer: &str) -> Value {
+    let unplanned = |branch: &str| {
+        entry_prefix(producer, branch).replacen(
+            &format!("{{{{ checksum \"/tmp/cigen/hashes/{producer}\" }}}}"),
+            cigen::outputs::circleci::UNPLANNED,
+            1,
+        )
+    };
+    let mut restore = Mapping::new();
+    restore.insert(
+        "name".into(),
+        cigen::outputs::circleci::restore_name(producer).into(),
+    );
+    restore.insert(
+        "keys".into(),
+        Value::Sequence(vec![
+            unplanned("{{ .Branch }}").into(),
+            unplanned(crate::passes::DEFAULT_BRANCH).into(),
+        ]),
+    );
+    single("restore_cache", Value::Mapping(restore))
 }
