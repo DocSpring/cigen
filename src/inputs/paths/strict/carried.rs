@@ -110,6 +110,10 @@ pub(in crate::inputs) enum Placed {
     /// A file the command writes into a system file as text cigen sees (`cat ci/hosts >>
     /// /etc/hosts`, #602): only a file the job's hash reads is seen.
     Text(String),
+    /// A download's write target in or below the command's directory (`curl -o x`, `wget URL`'s
+    /// `.`): outside the project only after a `cd` above its root, which the step walk sees
+    /// (#738's review).
+    Download(String),
 }
 
 /// Why writes in `climbs` (#551) that can't be placed are refused: a download's never is set

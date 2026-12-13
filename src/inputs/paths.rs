@@ -18,7 +18,7 @@ pub(in crate::inputs) use shell::group_end;
 pub(super) use shell::{SEPARATORS, UNREADABLE, shell_tokens, unquote};
 pub(super) use strict::{
     Carried, EarlierStep, Left, Made, Placed, UNSECURE_COMMANDS, after_earlier_step, climbs_out,
-    mentions_env_file, restored_prefix, strict_moves_after, wrapper_safe,
+    download_above, mentions_env_file, restored_prefix, strict_moves_after, wrapper_safe,
 };
 pub(super) use strict::{
     Node, THROUGH_LINK, after_hooks, installs_packages, package_download, package_name,
@@ -285,6 +285,8 @@ fn join(dir: &str, path: &str) -> Option<String> {
     }
     Some(parts.join("/"))
 }
+
+mod above;
 
 #[cfg(test)]
 mod tests;

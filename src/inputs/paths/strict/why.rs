@@ -192,7 +192,7 @@ reasons! {
     ArithmeticCommand => "an arithmetic command",
     Arithmetic => "an arithmetic expansion",
     ExpressionInSingleQuotes => "an expression in single quotes",
-    Expression => "an expression other than `github.workspace`",
+    Expression => "an expression other than `github.workspace` or `runner.workspace`",
     ExpressionNeverCloses => "an expression that never closes",
     Inline => "an inline program, which may run a script cigen can't see (move it into a script file the step names)",
     Integer => "an integer variable, whose assignments are arithmetic",

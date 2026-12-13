@@ -21,6 +21,15 @@ pub(in crate::inputs) fn climbs_out(dir: &str, path: &str, download: bool) -> Op
     })
 }
 
+/// Why a step that downloads to `path` after a `cd` to `target` (quoted) above the project's
+/// root is refused: it's never set aside (#738's review).
+pub(in crate::inputs) fn download_above(path: &str, target: &str) -> String {
+    format!(
+        "{} (`{path}`, after a `cd` to {target})",
+        Why::DownloadOutside
+    )
+}
+
 /// The line of `text` holding byte `at`, with each template `guard::normalize` read as a
 /// variable numbered in the order the step holds them (`<<#2>>`), for
 /// [`crate::inputs::paths::templates_restored`] to put the original back.

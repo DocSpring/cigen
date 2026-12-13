@@ -1,16 +1,20 @@
 //! What `git submodule foreach` runs in each submodule, and whether it can move a submodule's
 //! `HEAD` past its pin (#729's review). Only a command that can is refused as
-//! `Why::SubmoduleRemote`, which `strict_inputs: false` doesn't set aside: `git pull`; `checkout`,
-//! `switch`, `merge`, `rebase` or `reset` to a ref; `submodule update --remote`; and anything
-//! cigen can't read (a program other than git, an expansion, a pipe or a redirection). Only a
-//! listed git subcommand counts as leaving the pin alone (`git clean -ffdx`, `git reset --hard`,
-//! `git lfs pull`, `git checkout -- .`): that's left to the rule for `foreach` itself, which
-//! runs a command (`Why::GitOptionRuns`).
+//! `Why::SubmoduleRemote`, which `strict_inputs: false` doesn't set aside. Only a listed git
+//! subcommand counts as leaving the pin alone (`git clean -ffdx`, `git reset --hard`,
+//! `git lfs pull`, `git checkout -- .`, `git reflog expire`, `git branch -a`): that's left to the
+//! rule for `foreach` itself, which runs a command (`Why::GitOptionRuns`). Anything else counts
+//! as moving it: `git pull`, a `checkout` or `reset` to a ref, `submodule update --remote`, a
+//! program other than git, and what cigen can't read (an expansion, a pipe, a lone `&`).
 
 /// Whether the command `foreach` runs, given as its words, may move a submodule past its pin.
 pub(super) fn moves(words: &[&str]) -> bool {
     let text = words.join(" ");
-    if text.contains(['$', '`', '|', '>', '<', '(', ')', '\n']) {
+    // A lone `&` runs the command before it in the background and goes on: a list cigen doesn't
+    // split, so it can't read it (#738's review).
+    if text.contains(['$', '`', '|', '>', '<', '(', ')', '\n'])
+        || text.replace("&&", "").contains('&')
+    {
         return true;
     }
     (text.split("&&"))
@@ -36,20 +40,45 @@ fn command_moves(command: &[&str]) -> bool {
         .filter(|word| !word.starts_with('-'))
         .copied()
         .collect();
-    let names_ref = || refs.iter().any(|word| !matches!(*word, "." | "HEAD" | "@"));
+    // `-` is the branch checked out before (`checkout -`).
+    let names_ref = || {
+        refs.iter().any(|word| !matches!(*word, "." | "HEAD" | "@"))
+            || rest
+                .iter()
+                .take_while(|word| **word != "--")
+                .any(|word| *word == "-")
+    };
+    let has = |long: &[&str], short: char| {
+        rest.iter().take_while(|word| **word != "--").any(|word| {
+            long.iter().any(|option| word.starts_with(option))
+                || (word.starts_with('-') && !word.starts_with("--") && word[1..].contains(short))
+        })
+    };
     // Only what's listed leaves the submodule's `HEAD` and files at its pin; anything else
     // (`cherry-pick`, `update-ref`, `branch -f`) may move it (#729's review).
     match args[at] {
-        "status" | "log" | "diff" | "show" | "rev-parse" | "describe" | "ls-files" | "config"
-        | "fetch" | "clean" | "gc" | "lfs" => false,
+        "status" | "log" | "diff" | "show" | "rev-parse" | "describe" | "ls-files" | "ls-tree"
+        | "rev-list" | "for-each-ref" | "cat-file" | "archive" | "config" | "remote" | "fetch"
+        | "clean" | "gc" | "reflog" | "repack" | "prune" => false,
+        // `lfs migrate` rewrites history and checks the result out.
+        "lfs" => refs.first() == Some(&"migrate"),
+        // Only a list of tags is read as safe.
+        "tag" => !(rest.is_empty() || has(&["--list"], 'l')),
+        // Making or listing branches; `-f`, `-m` and `-c` move or rewrite one.
+        "branch" => {
+            has(&["--force", "--move", "--copy"], 'f')
+                || has(&[], 'm')
+                || has(&[], 'M')
+                || has(&[], 'c')
+                || has(&[], 'C')
+        }
         // To the commit it's at, never one a ref names (`checkout origin/main -- .`).
         "checkout" | "reset" => names_ref(),
-        "restore" => rest
-            .iter()
-            .any(|word| word.starts_with("--source") || word.starts_with("-s")),
+        // `-s` alone or among other short options (`-Ws`).
+        "restore" => has(&["--source"], 's'),
         "submodule" => match refs.first() {
             Some(&"foreach") => true,
-            _ => rest.iter().any(|word| word.starts_with("--rem")),
+            _ => has(&["--rem", "--merge", "--rebase"], '\0'),
         },
         _ => true,
     }
@@ -91,6 +120,35 @@ mod tests {
             ("git restore .", false),
             ("git submodule update --init", false),
             ("git clean -ffdx && git reset --hard", false),
+            // #738's review.
+            ("git status & git checkout main", true),
+            ("git status &", true),
+            (
+                "git reflog expire --expire=now --all && git repack -a -d -q && git prune",
+                false,
+            ),
+            ("git remote -v", false),
+            ("git tag -l", false),
+            ("git tag", false),
+            ("git tag v1", true),
+            ("git ls-tree HEAD", false),
+            ("git rev-list --count HEAD", false),
+            ("git for-each-ref refs/tags", false),
+            ("git cat-file -p HEAD", false),
+            ("git archive HEAD", false),
+            ("git branch -a", false),
+            ("git branch -m old new", true),
+            ("git branch -c old new", true),
+            ("git branch --force main", true),
+            ("git restore -Ws origin/main .", true),
+            ("git restore -W .", false),
+            ("git lfs migrate import --everything", true),
+            ("git lfs fetch --all", false),
+            ("git submodule update --merge", true),
+            ("git submodule update --rebase", true),
+            ("git submodule update -i -r", false),
+            ("git checkout -", true),
+            ("git checkout -- -", false),
         ] {
             let words: Vec<&str> = command.split(' ').collect();
             assert_eq!(super::moves(&words), moves, "{command}");
