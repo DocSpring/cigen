@@ -605,7 +605,9 @@ cigen leaves the matrix whole when the split would change something the workflow
 that needs it reads its `needs` context (`needs.<job>.result`, `toJSON(needs)`), it reads the `strategy` context, its
 `strategy` sets `max-parallel`, its entries name a matrix key differently in their check names, or cigen can't fill in
 a `matrix` expression for each entry. `cigen generate` and `cigen validate` then warn with the reason, as
-`mixed_os_matrix`. Write such a job as a cigen [`matrix:`](/docs/jobs/#matrix) to let its entries skip.
+`mixed_os_matrix`. Write such a job as a cigen [`matrix:`](/docs/jobs/#matrix) to let its entries skip. When the reason
+is a job that reads its `needs` context, such as a required check over `toJSON(needs)`, let `cigen_gate` stand in for
+that check, or move the matrix job to its `after` if it takes nothing from it; then cigen splits the matrix.
 
 **A job that runs GitHub's own matrix is planned as one unit**. 0.2.2 leaves every such job out. The planner looks up
 one pass for all its entries, under the job's hash without an entry, which covers the `strategy` block as written (axes,

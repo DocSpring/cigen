@@ -229,10 +229,12 @@ What the code does today, checked against the code in December 2026. Where cigen
   `include`-added entry its own keys, in order; a `name:` with an expression as written, otherwise `<name or
   generated id> (<values>)`, probed on GitHub), `strategy` goes (and `fail-fast` with it), and `needs` on the job
   reaches every part. It leaves the matrix whole when the job has `outputs`, a job that needs it reads `needs.<job>`,
-  `needs.*`, `needs[…]` or `toJSON(needs)`, the job reads `strategy.`, its `strategy` sets anything but `matrix` and
-  `fail-fast`, its entries show different keys in their check names, a value isn't text, a whole number or a
-  boolean, a key is one a cigen matrix reads (`stage`, `job_name`, `job_name_suffix`), two entries share their
-  values, or substituting an entry fails; `cigen generate` and `cigen validate` then warn with the reason
+  `needs.*`, `needs[…]` or `toJSON(needs)` (`needs.<job>` matched as a whole id, so `needs.test-mypy` isn't a read
+  of `test`; the warning then points at `cigen_gate` or `after`, `Unsplit::fix`), the job reads `strategy.`, its
+  `strategy` sets anything but `matrix` and `fail-fast`, its entries show different keys in their check names
+  (unless its `name:` has an expression, which GitHub uses as written), a value isn't text, a whole number or a
+  boolean, a key is one a cigen matrix reads (`stage`, `job_name`, `job_name_suffix`), two entries would get the
+  same job id once sanitised (`3.12` and `3_12`), or substituting an entry fails; `cigen generate` and `cigen validate` then warn with the reason
   (`mixed_os_matrix`, `planning::warnings::mixed_os_matrices`, from `CigenConfig::unsplit_matrices`;
   `tests/matrix_split.rs`, `tests/mixed_os_matrix_warning.rs`). A runner group without `labels` resolves to no
   platform (`schema::runner_platforms`), as it can hold Windows or self-hosted runners. When it can plan none of a workflow's jobs, the workflow gets no planner, and

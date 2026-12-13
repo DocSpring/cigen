@@ -21,7 +21,7 @@ pub(super) fn provider_job_name(job_id: &str, name: &str) -> Result<String> {
 
 /// `name` with every character a job name can't hold replaced by `_`, as instance names are:
 /// `build-3.2` is generated as `build-3_2`.
-pub(super) fn clean(name: &str) -> String {
+pub(crate) fn clean(name: &str) -> String {
     name.chars()
         .map(|c| {
             if c.is_ascii_alphanumeric() || c == '-' || c == '_' {

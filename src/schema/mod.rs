@@ -37,7 +37,7 @@ mod workflow;
 
 pub use act::ActConfig;
 pub use command::{CommandDefinition, CommandParameter};
-pub use config::CigenConfig;
+pub use config::{CigenConfig, Unsplit};
 pub use document::{ConfigDocument, WorkflowDocument};
 pub use flags::{FlagConfig, FlagEffect};
 pub use github_job::is_reusable_caller;

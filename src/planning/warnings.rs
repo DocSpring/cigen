@@ -92,13 +92,20 @@ pub fn mixed_os_matrices(
                 Some((last, rest)) => format!("{} and {last}", rest.join(", ")),
                 None => String::new(),
             };
-            let why = config
-                .unsplit_matrices
-                .get(&job.config_id)
-                .map(|reason| format!(" cigen splits such a matrix into a job per entry, but not this one: {reason}."))
+            let unsplit = config.unsplit_matrices.get(&job.config_id);
+            let why = unsplit
+                .map(|unsplit| {
+                    format!(
+                        " cigen splits such a matrix into a job per entry, but not this one: {}.",
+                        unsplit.reason
+                    )
+                })
                 .unwrap_or_default();
+            let fix = unsplit.and_then(|unsplit| unsplit.fix.clone()).unwrap_or_else(|| {
+                "Write it as a cigen `matrix:` instead, which makes each entry a job the planner can skip on its own.".to_string()
+            });
             warnings.push(format!(
-                "job `{}` in workflow `{name}` runs GitHub's own matrix on {names}, so its runner reads `matrix`: the planner leaves it out, and every entry gets a runner on each push.{why} Write it as a cigen `matrix:` instead, which makes each entry a job the planner can skip on its own.",
+                "job `{}` in workflow `{name}` runs GitHub's own matrix on {names}, so its runner reads `matrix`: the planner leaves it out, and every entry gets a runner on each push.{why} {fix}",
                 job.id
             ));
         }
