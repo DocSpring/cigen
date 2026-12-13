@@ -17,6 +17,8 @@
 //!   and the history and cleaning options ([`HISTORY_AND_CLEAN`], which the planner judges on
 //!   its own) are exempt, so `token: ${{ secrets.TOKEN }}` keeps a job's skip.
 
+pub(crate) mod git_submodule;
+
 use serde_yaml::Value;
 use std::fmt;
 
@@ -152,20 +154,15 @@ pub fn job_checks_out_submodules(job: &crate::schema::Job) -> bool {
 }
 
 /// Whether `step` brings in submodules at their pins: an `actions/checkout` step with
-/// `submodules`, or a run step with a `git submodule` command (`git submodule update --init`).
-/// `--remote` moves past the pins, which the strict reader refuses; one under `trust_inputs` or
-/// `strict_inputs: false` still gets the pins hashed.
+/// `submodules`, or a run step with a `git submodule` command (`git submodule update --init`),
+/// after any of git's global options. `--remote` moves past the pins, which the strict reader
+/// refuses even with `strict_inputs: false`; one under `trust_inputs` still gets the pins hashed.
 pub fn checks_out_submodules(step: &crate::schema::Step) -> bool {
     match step {
         crate::schema::Step::Uses(step) if is_checkout(&step.uses) => {
             submodules(step.with.iter().map(|(key, value)| (key.as_str(), value)))
         }
-        crate::schema::Step::Run(step) => {
-            let words: Vec<&str> = step.run.command().split_whitespace().collect();
-            words
-                .windows(2)
-                .any(|pair| pair[0].ends_with("git") && pair[1] == "submodule")
-        }
+        crate::schema::Step::Run(step) => git_submodule::runs(step.run.command()),
         _ => false,
     }
 }
@@ -212,6 +209,7 @@ pub fn tree_change<'a>(
 
 #[cfg(test)]
 mod tests {
+
     use super::*;
 
     #[test]

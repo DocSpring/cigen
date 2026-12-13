@@ -56,6 +56,7 @@ pub(super) fn read(
         logs: Vec::new(),
         conditional: 0,
         pipe_feeds: false,
+        packages: Vec::new(),
     };
     let mut refusal = single
         .or_else(|| parser.list().err())
@@ -66,6 +67,7 @@ pub(super) fn read(
         refusal = parser.read_on(single.is_none()).or(refusal);
     }
     outside.listed.extend(parser.listed);
+    outside.packages.extend(parser.packages);
     let tainted = parser.tainted;
     outside.climbs.extend(parser.climbs.into_inner());
     outside.links.extend(parser.links);

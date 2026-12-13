@@ -197,7 +197,7 @@ fn a_write_the_hash_covers_leaves_tools_given_the_root_skipping() {
         "echo ok | sort > out.txt",
     ] {
         for second in [
-            "npx eslint .",
+            "npx eslint@9.1.0 .",
             "ruff check .",
             "docker build .",
             "prettier --check .",
@@ -232,7 +232,7 @@ fn a_write_the_hash_covers_leaves_tools_given_the_root_skipping() {
         "docker run --rm img cat /x.sh > tools/dl/x.sh",
         "gh api repos/o/r/contents/x.sh | jq -r .content > tools/dl/x.sh",
     ] {
-        for second in ["npx eslint .", "tools/check.sh tools"] {
+        for second in ["npx eslint@9.1.0 .", "tools/check.sh tools"] {
             let explained = explained(first, second);
             assert!(
                 explained.contains(RUNS),

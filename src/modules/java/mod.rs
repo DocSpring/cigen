@@ -15,6 +15,7 @@ mod distributions;
 mod expand;
 mod mvn;
 mod pom;
+mod poms;
 mod properties;
 mod read;
 #[cfg(test)]

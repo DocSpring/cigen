@@ -3,6 +3,7 @@
 use super::*;
 
 mod artifacts;
+mod scaling;
 use crate::schema::Step;
 use std::fs;
 

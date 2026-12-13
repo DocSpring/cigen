@@ -76,7 +76,13 @@ pub fn continue_config(
     // A restored edge plans as an `after` one: the job takes nothing else from the need, so
     // the need may skip on its own pass while the job runs and restores its outputs.
     let planned = after_edges(after)
-        .and_then(|after| Ok(after.into_iter().chain(restored_edges(restores)?).collect()))
+        .and_then(|after| {
+            let after = after.into_iter().map(|edge| (edge, "--after"));
+            let restored = restored_edges(restores)?
+                .into_iter()
+                .map(|edge| (edge, "--restores"));
+            Ok(after.chain(restored).collect())
+        })
         .and_then(|edges| plan_with_off(&original, &passed, &off, &channels, &edges));
     let planned = match planned {
         Ok(planned) => {

@@ -12,6 +12,9 @@ pub struct ToHash {
     pub modules_digest: Option<String>,
     pub definition_digest: Option<String>,
     pub matrix_entry: Option<String>,
+    /// The job runs on a GitHub-hosted Windows runner: it hashes with that runner's checkout
+    /// settings (`FileHasher::for_hosted_windows`), as its own run does.
+    pub hosted_windows: bool,
 }
 
 /// Hashes several jobs with one config load and one file cache, for `cigen plan` (`--hash-dir`
@@ -36,6 +39,8 @@ pub fn job_hashes(
     // As `job_hash` loads it, so a planner's hash is the one `cigen hash --job` gives.
     let config = cigen::config::load_for_hashing(&config_path, &root)?;
     let mut file_hasher = FileHasher::new(None);
+    // A file's digest holds the checkout's settings, so Windows jobs share their own cache.
+    let mut windows_hasher = FileHasher::for_hosted_windows();
     Ok(jobs
         .iter()
         .map(|job| {
@@ -43,7 +48,11 @@ pub fn job_hashes(
                 &config,
                 &job.config_id,
                 &root,
-                &mut file_hasher,
+                if job.hosted_windows {
+                    &mut windows_hasher
+                } else {
+                    &mut file_hasher
+                },
                 job.modules_digest.as_deref(),
                 job.definition_digest.as_deref(),
                 job.matrix_entry.as_deref(),

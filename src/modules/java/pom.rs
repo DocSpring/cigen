@@ -10,7 +10,10 @@
 //! cigen can't read fails loudly (a groupId from a property no pom in the project defines, a module
 //! that isn't there, XML it can't parse), rather than guessing: a wrong guess is a wrong build, and
 //! the fix is one line in the pom or in `exclude_groups`.
-pub(super) use super::read::{Pom, parse};
+use super::poms::Poms;
+pub(super) use super::read::Pom;
+#[cfg(test)]
+pub(super) use super::read::parse;
 use crate::modules::{in_path, paths, shell};
 use anyhow::{Result, bail};
 use std::collections::{BTreeSet, VecDeque};
@@ -18,6 +21,7 @@ use std::path::Path;
 
 /// The project's poms, the parent poms they inherit from in the repository, and the artifacts
 /// they build, starting from `path`'s `pom.xml`.
+#[derive(Clone)]
 pub(super) struct Project {
     pub poms: Vec<String>,
     /// Parent poms in the repository that aren't among `poms`, such as one above `path`.
@@ -26,24 +30,47 @@ pub(super) struct Project {
     pub artifacts: Vec<String>,
 }
 
-/// Reads the root pom in `path` and every module under it.
+/// Reads the root pom in `path` and every module under it, once per snapshot: generate loads
+/// the module for every job that lists it, and the poms can't change while the snapshot lives.
 pub(super) fn project(root: &Path, path: &str) -> Result<Project> {
+    let key = (root.to_path_buf(), path.to_string());
+    let remembered = crate::pathspec::snapshot_memo("java poms", |projects: &mut Projects| {
+        projects.get(&key).cloned()
+    });
+    if let Some(Some(project)) = remembered {
+        return Ok(project);
+    }
+    let project = read_project(root, path)?;
+    crate::pathspec::snapshot_memo("java poms", |projects: &mut Projects| {
+        projects.insert(key, project.clone());
+    });
+    Ok(project)
+}
+
+type Projects = std::collections::BTreeMap<(std::path::PathBuf, String), Project>;
+
+/// [`project`], read from the checkout, each pom parsed once.
+fn read_project(root: &Path, path: &str) -> Result<Project> {
+    let mut poms = Poms::new(root);
     let first = in_path(path, "pom.xml");
     let mut queue = VecDeque::from([first.clone()]);
     let mut seen = BTreeSet::from([first]);
     let mut artifacts = BTreeSet::new();
     let mut parents = BTreeSet::new();
     while let Some(file) = queue.pop_front() {
-        let Some(text) = crate::tree::read_to_string(root, Path::new(&file))? else {
+        let Some(parsed) = poms.get(&file)? else {
             bail!("there's no `{file}`; set `path:` to the directory holding the root pom");
         };
-        let pom = parse(&text).map_err(|error| anyhow::anyhow!("`{file}`: {error}"))?;
+        let pom = match parsed.as_ref() {
+            Ok(pom) => pom,
+            Err(error) => bail!("`{file}`: {error}"),
+        };
         artifacts.insert(format!(
             "{}/{}",
-            folder(&group_of(root, &pom, &file)?),
-            artifact_of(root, &pom, &file)?
+            folder(&group_of(&mut poms, pom, &file)?),
+            artifact_of(&mut poms, pom, &file)?
         ));
-        parents.extend(super::properties::parents(root, &pom, &file)?);
+        parents.extend(super::properties::parents(&mut poms, pom, &file)?);
         let dir = file.rsplit_once('/').map_or(".", |(dir, _)| dir);
         for module in &pom.modules {
             let module = module.trim();
@@ -87,12 +114,12 @@ fn module_pom(dir: &str, module: &str) -> Option<String> {
 
 /// The groupId `pom` builds: its own, else its parent's, with a property the pom or a parent in
 /// the project defines literally read in (`super::properties`).
-fn group_of(root: &Path, pom: &Pom, file: &str) -> Result<String> {
+fn group_of(poms: &mut Poms, pom: &Pom, file: &str) -> Result<String> {
     let Some(group) = pom.group.as_ref().or(pom.parent_group.as_ref()) else {
         bail!("`{file}` has no `<groupId>` and no `<parent>` to inherit one from");
     };
     let written = group.trim();
-    let group = super::properties::expand(root, pom, file, written)?;
+    let group = super::properties::expand(poms, pom, file, written)?;
     if group.contains("${") {
         bail!(
             "`{file}` builds its groupId from a property (`{written}`) that neither it nor a parent pom in the project defines literally, so cigen can't tell which artifacts in `~/.m2` are the project's own; write the groupId or the property out"
@@ -104,11 +131,11 @@ fn group_of(root: &Path, pom: &Pom, file: &str) -> Result<String> {
 
 /// The artifactId `pom` builds, which Maven never inherits, with a property read in as for the
 /// groupId.
-fn artifact_of(root: &Path, pom: &Pom, file: &str) -> Result<String> {
+fn artifact_of(poms: &mut Poms, pom: &Pom, file: &str) -> Result<String> {
     let Some(written) = pom.artifact.as_deref().map(str::trim) else {
         bail!("`{file}` has no `<artifactId>`; Maven needs one in every pom");
     };
-    let artifact = super::properties::expand(root, pom, file, written)?;
+    let artifact = super::properties::expand(poms, pom, file, written)?;
     let plain = !artifact.starts_with('.')
         && artifact
             .chars()

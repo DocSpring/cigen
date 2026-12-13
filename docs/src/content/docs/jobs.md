@@ -52,7 +52,7 @@ workflows:
 | `matrix`          | Run the job once per combination of values. See below.                                                                                                                                                                                           |
 | `packages`        | GitHub only: `rust` or `node` adds a dependency cache restore step.                                                                                                                                                                              |
 | `checkout`        | GitHub only: options for the `actions/checkout` step cigen adds, such as `fetch-depth`.                                                                                                                                                          |
-| `artifacts`       | Outputs handed to the jobs that need it, under the planner on GitHub. See [skipping](/docs/skipping/#handing-outputs-on-with-artifacts).                                                                                                         |
+| `artifacts`       | Outputs handed to the jobs that need it: under the planner on GitHub, and on CircleCI (unreleased, on main). See [skipping](/docs/skipping/#handing-outputs-on-with-artifacts).                                                                  |
 | `toolchains`      | Hash only the lockfiles and pins of the toolchains listed, the job's modules' and those its steps name. See [inputs](/docs/inputs/#toolchains).                                                                                                  |
 | `always_run`      | `true` runs the job on every push, even when nothing it hashes changed. See below.                                                                                                                                                               |
 | `strict_inputs`   | `false` sets aside the steps cigen can't read all of, with a warning. Default: the workflow's, else the project's, else `true`. See [inputs](/docs/inputs/#strict_inputs) (unreleased, on main).                                                 |
@@ -596,9 +596,9 @@ the job sets `continue-on-error`, which the stand-in takes too, and a stand-in t
 job fails the gate unless the job's own `if` was false. It never records a pass and saves nothing, and its steps
 aren't in the job's hash, so changing them doesn't run the job.
 
-Under `skip: in_job`, and for any job the planner leaves to check its own pass (a Windows job, or one whose runner is
-an expression cigen can't resolve; `cigen plan` says why), the steps run in the job itself, after its own steps, only
-when it skipped on a pass.
+Under `skip: in_job`, and for any job the planner leaves to check its own pass (a self-hosted Windows job, or one
+whose runner is an expression cigen can't resolve; `cigen plan` says why), the steps run in the job itself, after its
+own steps, only when it skipped on a pass.
 
 The stand-in's steps can read why the job skipped from two variables (unreleased, on main), such as for a service that
 accepts "no new results" with a reason:

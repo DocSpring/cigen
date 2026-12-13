@@ -17,6 +17,9 @@ pub fn run(
     workflow: Option<&str>,
     format: OutputFormat,
 ) -> Result<()> {
+    // One listing of the tree for every path question (#626): planning locally only reads, and
+    // loading the config and expanding each job's modules ask about the same files job after job.
+    let _snapshot = cigen::pathspec::Snapshot::begin();
     let root = canonicalize_path(base_dir)?;
     let config_path = match config {
         Some(path) => resolve_path(&root, path),
@@ -75,6 +78,8 @@ pub fn run(
             definition_digest: (!job.definition_digest.is_empty())
                 .then(|| job.definition_digest.clone()),
             matrix_entry: (!job.matrix_entry.is_empty()).then(|| job.matrix_entry.clone()),
+            // As the GitHub provider passes `--github-windows-job`.
+            hosted_windows: cigen::planning::on_hosted_windows(job),
         })
         .collect();
     // GitHub Actions has no pipeline values, so the planner hashes with none.

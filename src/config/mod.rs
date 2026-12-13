@@ -4,6 +4,7 @@
 pub mod after_all;
 mod always_run;
 mod artifacts;
+mod artifacts_overlap;
 pub mod built_images;
 mod code;
 pub mod command_inputs;
@@ -26,6 +27,7 @@ mod planner_runner;
 mod runner_speedups;
 mod services;
 mod skip_mode;
+mod split_matrix;
 pub mod starlark;
 pub(crate) mod suggest;
 pub mod template_excludes;
@@ -168,6 +170,7 @@ fn check(
     inputs: bool,
 ) -> Result<CigenConfig, ConfigErrors> {
     let mut config = lower::lower(document)?;
+    split_matrix::split(&mut config);
     // Loading for a hash (`inputs` false) leaves a file git can't give to the hash.
     let checked = modules::check(&config, document, project_dir, !inputs);
     let mut errors = services::check(&config, document, &checked);

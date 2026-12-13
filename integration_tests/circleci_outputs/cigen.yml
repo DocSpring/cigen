@@ -1,0 +1,18 @@
+# A producer's outputs on CircleCI: `build` packs `dist`, hands it to `test` through the
+# workspace, and saves it beside its pass.
+provider: circleci
+workflows:
+  ci:
+    jobs:
+      build:
+        image: cimg/base:current
+        inputs: ["src/**"]
+        artifacts: [{ path: dist }]
+        steps:
+          - run: mkdir -p dist && cp src/app.txt dist/
+      test:
+        image: cimg/base:current
+        needs: [build]
+        inputs: ["tests/**"]
+        steps:
+          - run: cat dist/app.txt

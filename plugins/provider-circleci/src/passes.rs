@@ -93,7 +93,7 @@ pub(crate) const DEFAULT_BRANCH: &str = "main";
 /// The key a pass of `job` on `branch` is saved under (`branch` is a template such as
 /// `{{ .Branch }}`, or a name). Git branch names can't contain `:`, so `branch:<name>:` ends the
 /// key exactly: no other branch's key starts with it.
-fn pass_key(job: &str, branch: &str) -> String {
+pub(crate) fn pass_key(job: &str, branch: &str) -> String {
     format!("cigen-pass-v2-{job}-{{{{ checksum \"/tmp/cigen/hashes/{job}\" }}}}-branch:{branch}:")
 }
 

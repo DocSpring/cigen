@@ -145,7 +145,8 @@ error_codes! {
     /// template, a key a template can't hold, a list set in two places that can't be merged)
     InvalidTemplate,
     /// A job's `artifacts:` that cigen can't keep with its pass: one with `retention`, one outside
-    /// the checkout, one in a config with a `pass_store`, or one on a matrix job; or a step's own
+    /// the checkout, one in a config with a `pass_store`, one on a matrix job, or one that overlaps
+    /// another producer's for a job that needs both; or a step's own
     /// upload named `cigen-outputs-...`
     InvalidArtifacts,
     /// A step (or a job's key, such as a variable its `env:` sets) cigen can't read all of, under

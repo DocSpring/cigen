@@ -55,6 +55,20 @@ pub fn runner_platforms(job: &JobDefinition) -> Vec<Option<Platform>> {
     schema::with_stated(runs, schema::parse_stated(&job.runner_platform))
 }
 
+/// Whether every run of `job` is on a GitHub-hosted Windows runner (`schema::hosted_windows`).
+pub fn on_hosted_windows(job: &JobDefinition) -> bool {
+    let strategy = job
+        .extra
+        .get("strategy")
+        .map(|value| serde_yaml::from_str(value).unwrap_or_else(|_| Value::String(value.clone())));
+    schema::hosted_windows(
+        runs_on(job).as_ref(),
+        &job.image,
+        runs_in_container(job),
+        strategy.as_ref(),
+    )
+}
+
 /// Whether `job` runs in a container on its runner: its own `github: { container }`, or a
 /// container `image` under its workflow's `runs_on`.
 pub fn runs_in_container(job: &JobDefinition) -> bool {
@@ -132,7 +146,7 @@ fn cant_run_build(job: &JobDefinition, builder: &JobDefinition, id: &str) -> Str
         .find(|run| !schema::can_run_build(*run, built));
     match (run.flatten(), built) {
         (None, _) => format!(
-            "job '{name}' checks its inputs, but its runner is an expression cigen can't resolve, so it can't tell whether the job can run the cigen the `cigen_install` job '{id}' builds on {}. Give it a runner label (or a matrix that lists its runners), state its platform with `runner_platform`, remove its `inputs` (it then runs on every commit), {fix}.",
+            "job '{name}' checks its inputs, but its runner is an expression or a runner group cigen can't resolve, so it can't tell whether the job can run the cigen the `cigen_install` job '{id}' builds on {}. Give it a runner label (or a matrix that lists its runners), state its platform with `runner_platform`, remove its `inputs` (it then runs on every commit), {fix}.",
             built.map_or("its runner".to_string(), Platform::name)
         ),
         (Some(run), None) => format!(

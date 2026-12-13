@@ -65,7 +65,7 @@ pub(crate) fn checked_command(interpreter: &str, path: &str, content: &str, args
     format!(
         "f=\"$GITHUB_WORKSPACE/{path}\"
 c=sha256sum; command -v $c >/dev/null || c='shasum -a 256'
-command -v ${{c%% *}} >/dev/null || {{ echo \"::error::cigen: no sha256sum or shasum to check $f\"; exit 1; }}
+command -v \"${{c%% *}}\" >/dev/null || {{ echo \"::error::cigen: no sha256sum or shasum to check $f\"; exit 1; }}
 s=$($c 2>/dev/null < \"$f\") || :
 [ \"${{s%% *}}\" = {digest} ] || {{ echo \"::error::cigen: $f is missing or edited: run cigen generate\"; exit 1; }}
 {interpreter} \"$f\"{args}

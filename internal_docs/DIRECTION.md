@@ -487,11 +487,14 @@ them, and cigen builds the same design on each provider's own cache, never a cac
   its outputs, preferably a little earlier, and validate refuses a config whose output store keeps entries for less
   time than its pass store. Until that check exists, `artifacts:` with a pass store is a config error.
 - **CircleCI** follows on the same rules, with one difference: the outputs go in an entry of their own,
-  `<pass key>-outputs-<separator>{{ epoch }}`, beside the pass marker. The setup job looks the markers up with
-  `restore_cache`, and CircleCI has no lookup-only restore, so one entry would download every producer's outputs
-  into the setup job. Two entries are safe there because CircleCI expires an entry a fixed time after it was saved,
-  never by use ("When you save a cache, its retention countdown begins immediately", CircleCI's
-  [persisting data](https://circleci.com/docs/guides/optimize/persist-data/) page, read 12 December 2026). The
+  `cigen-outputs-v1-<job>-<hash checksum>-branch:<branch>:{{ epoch }}`, beside the pass marker. The setup job looks
+  the markers up with `restore_cache`, and CircleCI has no lookup-only restore, so one entry would download every
+  producer's outputs into the setup job. Two entries are safe there because CircleCI expires an entry a fixed time
+  after it was saved ("When you save a cache, its retention countdown begins immediately", CircleCI's
+  [persisting data](https://circleci.com/docs/guides/optimize/persist-data/) page, read 12 December 2026). That a
+  restore never extends an entry's life is our inference from that sentence: the page doesn't say so outright. A
+  dependent restores the outputs from its own branch, then from the default branch, as the setup job looks up markers:
+  a pass on another branch never counts, and that branch's outputs could differ for the same hash. The
   producer saves its outputs only when it's about to record, and saves its marker last, so no pass is recorded
   without its outputs. A key ends with a separator before the epoch, so one hash's prefix never matches another's
   entry; `restore_cache` then takes "the most recent matching cache" ([caching](https://circleci.com/docs/guides/optimize/caching/)).
@@ -500,6 +503,21 @@ them, and cigen builds the same design on each provider's own cache, never a cac
   GitHub, its fix a rerun with `skip_cache: true` or a commit flag with `effect: rerun`.
 - **Replay** models it (done: `src/planning/restored.rs`), so a producer whose dependents only take its `artifacts:`
   can skip in the count.
+- **Next: Windows and macOS consumers.** Today only a Linux job restores (`restored::caches_like_planner`), so a
+  Windows job that needs a Linux build makes the build run. A probe settled what blocks the others
+  ([run](https://github.com/cigen-dev/restore-crossos-probe/actions/runs/48988951458)): the `~/.cache/cigen/outputs`
+  entry a Linux producer saves restores on `windows-latest`, `windows-2022` and `macos-latest` with the same version
+  (every image has zstd), once a Windows restore sets `enableCrossOsArchive: true`. `actions/cache` stores paths
+  relative to the workspace, so on Windows the tar lands in `D:\.cache\cigen\outputs`
+  (`$GITHUB_WORKSPACE/../../../.cache`), not the runner's home, and a `../` path in place of `~` is refused ("Relative
+  pathing '.' and '..' is not allowed"). So the entry, its key, the producer and the planner stay as they are, and
+  Linux consumers' steps don't change. A hosted Windows or macOS consumer outside a container may receive. A Windows
+  one restores with `enableCrossOsArchive`, and its unpack reads the tar from that path, through `cygpath -u` (GNU
+  tar reads `D:` as a remote host), as it must the run artifact's `$RUNNER_TEMP`. On macOS, whose `tar` is bsdtar
+  without `--skip-old-files`, it unpacks with `gtar`. The producer must be on a GitHub-hosted Linux runner, whose
+  workspace is three folders under its home: anywhere else the tar lands elsewhere and the unpack fails with "its
+  cache entry is gone", never a silent rebuild. Tests: a producer that isn't on a hosted Linux runner fails closed, and
+  macOS unpacks with `gtar`.
 
 Tests (as for every skip change): evict the producer's entry and assert the producer runs; store an entry without one
 output and assert the dependent fails with the message; change an input and assert the producer runs.
@@ -1346,9 +1364,12 @@ Windows run never reuses a Linux pass. What's left is a Windows hash missing som
   reads. That's the right thing to hash, and it never matches Linux's, which only costs sharing. cigen must not
   normalize line endings: a hash of LF text would miss a `.gitattributes` change that changes what Windows builds. A
   test hashes a CRLF checkout and checks that changing `.gitattributes` `eol` changes the hash
-  (`tests/windows_runners.rs`, #302). For the same reason
-  the planner (on Linux) leaves Windows jobs out and they check their own pass; mockci's checkout uses
-  `core.autocrlf=true` on a `windows-*` runner, so a test catches a Windows job hashed anywhere but on Windows. cigen's
+  (`tests/windows_runners.rs`, #302). cigen now hashes a file by its git object ID with the settings that decide its
+  checkout bytes (`core.autocrlf` among them), so the planner hashes a job on a GitHub-hosted Windows image with that
+  image's settings and plans it (done: `HOSTED_WINDOWS_CHECKOUT`, probed on every hosted Windows image,
+  [run](https://github.com/cigen-dev/windows-git-config-probe/actions/runs/48992116671)); other Windows runners check
+  their own pass. mockci's checkout uses `core.autocrlf=true` on a `windows-*` runner, so a test catches a Windows job
+  hashed with other settings. cigen's
   own `*.sh` files are LF on Windows checkouts too (`.gitattributes`), so `install.sh` runs under Git Bash there.
 - **Path separators.** A `\` in an input glob escapes the next character, so a Windows path (`docs\guide`) would
   match nothing; cigen refuses a `\` that doesn't escape a glob metacharacter, a `\\`, and any glob with a `\` that
@@ -1405,6 +1426,18 @@ Its skip would have to hash on the Windows machine, as GitHub's does. Not part o
    replay counts Windows runs as skipping like any other (except a run that can't run the install job's build, and
    every Windows run when the cigen it models has no Windows release), and the docs lose their Windows caveats. Done.
    The case studies and the 0.2.1 post are marketing's to rerun, after the 0.2.1 version bump.
+
+### Splitting a mixed-OS GitHub matrix
+
+A job that runs GitHub's own matrix on more than one OS shares one pass, so every entry gets a runner on each push,
+even the entries whose OS could skip (in pydantic's last 100 commits, 193 entry starts, 600 of their 740 minutes at
+private-repository rates on Linux and macOS entries). Done: the loader splits a literal mixed-OS matrix under the
+planner into a cigen `matrix:`, a job per entry (`config::split_matrix`). Each keeps the check name GitHub gave its
+entry (`schema::named_entries`, probed on GitHub), and the jobs that need it need every part. It leaves whole a job
+with `outputs:`, one a dependent reads through `needs` in an expression, and a matrix from an expression, and
+`mixed_os_matrix` warns with the reason. A matrix on one OS whose runner reads `matrix` could be split the same way;
+not yet, since no replay has shown one worth it. Skipping each entry in its own job instead saves nothing (each still starts a runner), and a matrix the planner
+filters (`fromJSON` of the entries to run) leaves a required check per entry waiting forever.
 
 ## Pipeline values on CircleCI
 

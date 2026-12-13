@@ -12,9 +12,17 @@ pub(super) const SYSTEM_SETTINGS: &str = "Write system settings with `printf` or
 pub(super) const DOWNLOAD: &str = "Download into the project or `/tmp`, and commit what a later step reads, as in \
      `curl -sSLo /tmp/tool.tgz https://example.com/tool.tgz`.";
 
+/// A submodule moved to its branch's newest commit (`Why::SubmoduleRemote`).
+pub(super) const SUBMODULE_REMOTE: &str = "Update submodules to the commits the project pins (`git submodule update --init`), \
+     and move a pin with a commit.";
+
 /// A download by a program cigen doesn't model (`Why::UnlistedDownload`).
 pub(super) const UNLISTED: &str = "Download with `curl` or `wget` into the project or `/tmp`, whose targets cigen reads, as in \
      `curl -sSLo /tmp/chart.tgz https://example.com/chart.tgz`.";
+
+/// A package runner fetching what's current (`Why::PackageDownload`, #715).
+pub(super) const PACKAGE: &str = "Give the package an exact version, as in `uvx ruff@0.6.9` or `npx prettier@3.3.3 --check .`. For \
+     `npx`, declaring it in `package.json` and installing first (`npm ci`) also works.";
 
 /// An edit in place of a file outside the project (`Why::EditOutside`).
 pub(super) const EDIT: &str = "Write the file whole from text cigen reads, or commit it and copy it into place, as in \

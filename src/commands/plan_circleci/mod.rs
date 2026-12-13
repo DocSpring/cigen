@@ -108,8 +108,13 @@ pub fn plan(
     channels: &channels::Handed,
     after: &BTreeSet<(String, String)>,
 ) -> Result<Planned> {
-    plan_with_off(text, passed, &BTreeSet::new(), channels, after)
+    let edges = after.iter().map(|edge| (edge.clone(), "--after")).collect();
+    plan_with_off(text, passed, &BTreeSet::new(), channels, &edges)
 }
+
+/// The order-only edges a plan may leave a job's need out over, `(job, need)`, each with the
+/// flag that gave it (`--after` or `--restores`), for the error when it's wrong.
+pub type Edges = BTreeMap<(String, String), &'static str>;
 
 /// [`plan`], also leaving out the `off` jobs, which wait for a commit flag that isn't set. A job
 /// that stays and requires one is an error (generation refuses such a config), so the caller
@@ -119,7 +124,7 @@ pub fn plan_with_off(
     passed: &BTreeSet<String>,
     off: &BTreeSet<String>,
     channels: &channels::Handed,
-    after: &BTreeSet<(String, String)>,
+    after: &Edges,
 ) -> Result<Planned> {
     let mut root: Value = serde_yaml::from_str(text).context("parsing the config")?;
     root.apply_merge().context("applying `<<` merge keys")?;
@@ -147,7 +152,7 @@ pub fn plan_with_off(
                         .entry(entry.name.clone())
                         .or_default()
                         .push(required.clone());
-                    if after.contains(&(entry.name.clone(), required.clone())) {
+                    if after.contains_key(&(entry.name.clone(), required.clone())) {
                         order_only.insert((entry.name.clone(), required));
                         continue;
                     }
@@ -162,10 +167,14 @@ pub fn plan_with_off(
                 names.insert(entry.name.clone());
             }
         }
-        if let Some((job, missing)) = after.difference(&order_only).next() {
-            bail!(
-                "`--after` or `--restores` `{job}={missing}`: `{job}` doesn't require `{missing}`"
-            );
+        if let Some(((job, need), flag)) =
+            after.iter().find(|(edge, _)| !order_only.contains(*edge))
+        {
+            let unknown = [job, need].into_iter().find(|name| !names.contains(*name));
+            match unknown {
+                Some(name) => bail!("`{flag} {job}={need}`: there's no job called `{name}`"),
+                None => bail!("`{flag} {job}={need}`: `{job}` doesn't require `{need}`"),
+            }
         }
         // An approval in a job's `after` still holds that job back: it passes nothing on, but
         // leaving it out would run the job unapproved.

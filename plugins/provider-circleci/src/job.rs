@@ -26,12 +26,18 @@ pub(crate) fn convert_job(
 
     let mut map = job_settings(job, context)?;
     let mut steps = vec![build_checkout_invocation(&context.checkout)];
+    steps.extend(crate::outputs::receive_steps(job, context)?);
     let planned = records_itself(job, context)?;
+    let saves_outputs = crate::outputs::saves_outputs(job, context)?;
     if planned {
         steps.push(install_step(&context.version));
         steps.push(hash_step(job, context));
     }
     steps.extend(convert_steps_list(&job.steps)?);
+    if saves_outputs {
+        // Before the gate's marker: a job whose outputs fail their check never counts as passed.
+        steps.extend(crate::outputs::pack_steps(job));
+    }
     steps.extend(marker_steps(job));
     if planned {
         let check = if job.modules_digest.is_empty() {
@@ -39,12 +45,17 @@ pub(crate) fn convert_job(
         } else {
             ToolchainCheck::Own
         };
-        steps.extend(record_steps(
+        let mut record = record_steps(
             job,
             check,
             context.store.as_ref(),
             crate::tag_pipelines::any(&context.triggers),
-        ));
+        );
+        if saves_outputs {
+            // After `Mark pass`, which halts a job that mustn't record, and before the marker.
+            record.insert(1, crate::outputs::save_step(job));
+        }
+        steps.extend(record);
     } else if crate::recorder::has_recorder(job, context)? && !job.modules_digest.is_empty() {
         // Its recorder checks each container's toolchains.
         steps.extend(crate::toolchains::persist_steps(job));

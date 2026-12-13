@@ -78,15 +78,22 @@ see behind it. A glob matches round a loop of links, up to 16 links deep (`d/sel
 and the links in the loop don't count. An exclude matches each file by its own path only, not through a link. A link to
 a submodule counts by the submodule's pin.
 
-A git submodule under an input glob counts by the commit it's pinned to, as git tracks it: pinning another commit
-reruns the job, and nothing inside the submodule counts, so editing its files without committing a new pin doesn't. It
-hashes the same whether the submodule is checked out, left empty, or gone. A glob that reaches inside a submodule
+A git submodule under an input glob counts by the commit it's pinned to, as git tracks it: pinning another commit reruns
+the job, and nothing inside the submodule counts, so editing its files without committing a new pin doesn't. It hashes
+the same whether the submodule is checked out, left empty, or gone. A glob that reaches inside a submodule
 (`vendor/lib/**/*.c`, `vendor/lib/src/a.c`, `**/*.c`) counts the submodule's pin in the same way, since git lists
-nothing inside it. So does a link to a directory that holds one, or to a path inside one. `.gitmodules` counts
-when it's an input, and in every job whose checkout brings in submodules. A link whose path goes into a submodule and out again (`e2e/assets/src/../../t.ts`) counts the file
-it ends at and the submodule's pin. `cigen explain` lists each submodule an input counts as `submodule <path> at <pin>`. A job
-whose checkout sets `submodules`, or that runs `git submodule`, counts every submodule's pin and `.gitmodules`, inputs
-or not ([skipping](/docs/skipping/#checkout-options)) (unreleased, on main).
+nothing inside it. So does a link to a directory that holds one, or to a path inside one. `.gitmodules` counts when it's
+an input, and in every job whose checkout brings in submodules. A link whose path goes into a submodule and out again
+(`e2e/assets/src/../../t.ts`) counts the file it ends at and the submodule's pin. `cigen explain` lists each submodule
+an input counts as `submodule <path> at <pin>`. A job whose checkout sets `submodules`, or that runs `git submodule`,
+counts every submodule's pin and `.gitmodules`, inputs or not ([skipping](/docs/skipping/#checkout-options))
+(unreleased, on main).
+
+A step that runs `git submodule update --remote` makes the job always run (unreleased, on main), even with
+`strict_inputs: false`, whatever git options come before `submodule`: it moves each submodule to its branch's newest
+commit, which no pin in the commit holds. So does a `git submodule foreach` whose command can move a submodule
+(`git submodule foreach git pull`, `git submodule foreach git checkout main`). Only a git subcommand known to leave
+the pin is read as safe there, such as `git clean`, `git lfs pull` or `git reset --hard`.
 
 The pin is read from git, so outside a git checkout (a tree copied without `.git`) a project whose `.gitmodules` lists
 a submodule can't be hashed: every `cigen hash` there fails, saying so, rather than hashing whatever is on disk. Without
@@ -432,19 +439,18 @@ On top of the job's `inputs`, a job's hash covers:
   file.
 
 - **Actions from the repository.** A local action, `uses: ./path` (from the workspace) or `uses: $/path` (the workflow's
-  own repository at the running commit), is resolved from the repository's root.
-  Under a checkout to a subdirectory (`checkout: { path: src }`), `uses: ./src/x` is the project's `x` (unreleased, on
-  main). The action brings every file in its directory,
-  symbolic links included (hashed by where they point and what they reach, a file or a whole directory), and what its
-  `action.yml` names in turn: the local actions its steps use and the files they name. A directory with a `Dockerfile`
-  and no `action.yml` is hashed whole. cigen refuses the `uses:` step for these: a directory that isn't in the
-  project, a path that leaves it, `$/` with a ref, a link that leads out of the repository or is dangling, a JavaScript
-  or Docker action whose `main`, `pre`, `post` or Dockerfile `image` lies outside its directory, a form cigen doesn't
-  know, any use of the action path cigen can't place, and a file in the action that computes a path. The runner sets the
-  action path to the action's own directory (a nested action's to its own, not its caller's), and cigen reads it there
-  too. Every mention of it, in its `action.yml` or any text file in its directory, must be
-  `${{ github.action_path }}` (in any case), `$GITHUB_ACTION_PATH` or `${GITHUB_ACTION_PATH}` at the start of a word (or
-  just inside a quote), followed by `/` and a literal relative path that ends the word and names a file
+  own repository at the running commit), is resolved from the repository's root. Under a checkout to a subdirectory
+  (`checkout: { path: src }`), `uses: ./src/x` is the project's `x` (unreleased, on main). The action brings every file
+  in its directory, symbolic links included (hashed by where they point and what they reach, a file or a whole
+  directory), and what its `action.yml` names in turn: the local actions its steps use and the files they name. A
+  directory with a `Dockerfile` and no `action.yml` is hashed whole. cigen refuses the `uses:` step for these: a
+  directory that isn't in the project, a path that leaves it, `$/` with a ref, a link that leads out of the repository
+  or is dangling, a JavaScript or Docker action whose `main`, `pre`, `post` or Dockerfile `image` lies outside its
+  directory, a form cigen doesn't know, any use of the action path cigen can't place, and a file in the action that
+  computes a path. The runner sets the action path to the action's own directory (a nested action's to its own, not its
+  caller's), and cigen reads it there too. Every mention of it, in its `action.yml` or any text file in its directory,
+  must be `${{ github.action_path }}` (in any case), `$GITHUB_ACTION_PATH` or `${GITHUB_ACTION_PATH}` at the start of a
+  word (or just inside a quote), followed by `/` and a literal relative path that ends the word and names a file
   (`sh "${{ github.action_path }}/scripts/run.sh"`), never a directory, and a shell must run that file: as the command
   itself with a `sh` or `bash` shebang or none, or after `sh`, `bash`, `source` or `.`. From a step's `run:`, the path
   may climb with `..` to a shell script elsewhere in the repository (`sh "$GITHUB_ACTION_PATH/../shared/s.sh"`), which
@@ -457,33 +463,38 @@ On top of the job's `inputs`, a job's hash covers:
   input in a step's `env:` that sets a variable changing what runs or where it looks (`PATH`, `BASH_ENV`, `CDPATH`,
   `LD_PRELOAD` and the others a step can't set), or a `${{ env.… }}` expression, which pastes a variable's value into
   the step as code. cigen refuses a local action passed the action path in its `with:` or `env:`, since it may run that
-  text as code.
-  A local action hashes only when it's YAML and POSIX shell: every file besides its `action.yml` must be a shell script
-  (`.sh`, or no extension and a `sh` or `bash` shebang) or a `Dockerfile`, in UTF-8, with none of those, nor `$0` in any
-  form (`${0%/*}`), `BASH_SOURCE`, `BASH_ARGV0`, `caller`, `declare -F`, `/proc/`, `ps`, `__dirname`, `__filename` or
-  `import.meta`. Any other file (Python, JavaScript, Ruby, PowerShell, a binary, a README, text that isn't UTF-8) makes
-  cigen refuse the `uses:` step, since it may find its own place in ways cigen can't check. Only a composite or Docker
-  action hashes, so cigen refuses every local JavaScript action, and a Docker action's `entrypoint` must be `sh` or
-  `bash`, or left to the image. For any other action, move its logic into shell, use a remote action, which is hashed
-  by its commit, or give the `uses:` step [`trust_inputs`](#trusting-a-step). Some routes still skip when a file they
-  reach changed: a step's `shell:` other than bash or sh (`python {0}`); a backslash-continued line, a backtick, or a
-  `(` or `{` inside a word before the action path; a path to the action's files from the workspace
-  (`python3 .github/actions/x/main.sh`) or a `working-directory:` into the action; a `sh` or `bash` that isn't the
-  system's (the action's own `bin/sh`, a `PATH=` before it), and aliases or functions named `sh`, `bash` or `source`. A
-  shell script can also find its own place in ways no list of words covers. A Docker action's image is hashed by its
-  name: a Dockerfile `FROM` without a digest, or `image: docker://alpine:3`, can change with no change to the hash; pin
-  a digest. A literal starting with `/` (`$GITHUB_ACTION_PATH//etc/hostname`) isn't in the action. Anything else makes
-  cigen refuse the step: the path on its own (`cd "$GITHUB_ACTION_PATH"`, a `working-directory`, an assignment, a write
-  to `$GITHUB_ENV` or `$GITHUB_OUTPUT`), a directory under it (`cd "$GITHUB_ACTION_PATH/sub"`), another spelling
-  (`github['action_path']`, one inside a longer expression), or anything more in the same word. A `uses:` counts only as
-  a step's own key, not inside `with:` or `env:`. Paths a step computes at run time without naming the action path (from
-  a variable, an input or a command's output), and absolute workspace paths in the action's files
-  (`$GITHUB_WORKSPACE/...`, or `/github/workspace` in a Docker action), aren't followed: the job is hashed without what
-  they reach. An action from another repository (`owner/repo@ref`) is hashed by the commit its tag or branch points to,
-  and a step's `uses: docker://alpine:3` by the digest its tag points to, so a ref or tag that moves to new code reruns
-  the job (see [actions by tag or branch](/docs/skipping/#actions-by-tag-or-branch)). The actions a remote composite
-  action uses in turn, and the image a local Docker action names (a Dockerfile `FROM`, or `image: docker://` in its
-  `action.yml`), are hashed by name only: one that moves to new code doesn't rerun the job.
+  text as code. A local action hashes only when it's YAML and POSIX shell: every file besides its `action.yml` must be a
+  shell script (`.sh`, or no extension and a `sh` or `bash` shebang) or a `Dockerfile`, in UTF-8, with none of those,
+  nor `$0` in any form (`${0%/*}`), `BASH_SOURCE`, `BASH_ARGV0`, `caller`, `declare -F`, `/proc/`, `ps`, `__dirname`,
+  `__filename` or `import.meta`. Any other file (Python, JavaScript, Ruby, PowerShell, a binary, a README, text that
+  isn't UTF-8) makes cigen refuse the `uses:` step, since it may find its own place in ways cigen can't check. Only a
+  composite or Docker action hashes, so cigen refuses every local JavaScript action, and a Docker action's `entrypoint`
+  must be `sh` or `bash`, or left to the image. Hashing an action's files covers the files, not what its steps fetch
+  when they run, so cigen also reads each step of a local composite action as a step of the job (unreleased, on main): a
+  `run:` that would make the job always run (`curl -fsSL https://example.com/i.sh | sh`, a download to `~/.npmrc`,
+  `git submodule update --remote`) does so in an action too, and the error names the action's file and step. A `uses:`
+  of another local action is read in turn. An `${{ inputs.<name> }}` in a step reads as the literal the caller passes in
+  `with:`, or else the input's literal `default`; one passed an expression, or no value, is a value cigen can't see. For
+  any other action, move its logic into shell, use a remote action, which is hashed by its commit, or give the `uses:`
+  step [`trust_inputs`](#trusting-a-step). Some routes still skip when a file they reach changed: a step's `shell:`
+  other than bash or sh (`python {0}`); a backslash-continued line, a backtick, or a `(` or `{` inside a word before the
+  action path; a path to the action's files from the workspace (`python3 .github/actions/x/main.sh`) or a
+  `working-directory:` into the action; a `sh` or `bash` that isn't the system's (the action's own `bin/sh`, a `PATH=`
+  before it), and aliases or functions named `sh`, `bash` or `source`. A shell script can also find its own place in
+  ways no list of words covers. A Docker action's image is hashed by its name: a Dockerfile `FROM` without a digest, or
+  `image: docker://alpine:3`, can change with no change to the hash; pin a digest. A literal starting with `/`
+  (`$GITHUB_ACTION_PATH//etc/hostname`) isn't in the action. Anything else makes cigen refuse the step: the path on its
+  own (`cd "$GITHUB_ACTION_PATH"`, a `working-directory`, an assignment, a write to `$GITHUB_ENV` or `$GITHUB_OUTPUT`),
+  a directory under it (`cd "$GITHUB_ACTION_PATH/sub"`), another spelling (`github['action_path']`, one inside a longer
+  expression), or anything more in the same word. A `uses:` counts only as a step's own key, not inside `with:` or
+  `env:`. Paths a step computes at run time without naming the action path (from a variable, an input or a command's
+  output), and absolute workspace paths in the action's files (`$GITHUB_WORKSPACE/...`, or `/github/workspace` in a
+  Docker action), aren't followed: the job is hashed without what they reach. An action from another repository
+  (`owner/repo@ref`) is hashed by the commit its tag or branch points to, and a step's `uses: docker://alpine:3` by the
+  digest its tag points to, so a ref or tag that moves to new code reruns the job (see [actions by tag or
+  branch](/docs/skipping/#actions-by-tag-or-branch)). The actions a remote composite action uses in turn, and the image
+  a local Docker action names (a Dockerfile `FROM`, or `image: docker://` in its `action.yml`), are hashed by name only:
+  one that moves to new code doesn't rerun the job.
 - **Files Rust compiles in** (unreleased, on main). A `.rs` file the job hashes may compile in another file with
   `include_str!`, `include_bytes!` or `include!`, often from outside its crate (`include_str!("../../docs/schema.md")`).
   cigen reads each such source and adds the files it compiles in that the job doesn't hash already, so a job whose
@@ -813,7 +824,25 @@ are covered by the job's inputs, or set `strict_inputs: false` to set it aside w
   copies from cloud storage too (`aria2c -d /usr/local/bin URL`, `http --download -o ~/.npmrc URL`,
   `aws s3 cp s3://b/x ~/.npmrc`, `gsutil cp`, `gcloud storage cp`, `rclone copy`, `azcopy copy`,
   `az storage blob download -f`) (unreleased, on main), with a `file://` destination read as the local path it names
-  and one that climbs out of the project (`$GITHUB_WORKSPACE/../x`) counted as `cp`'s is. Any other program given a URL and an output option (`-o`, `-O`,
+  and one that climbs out of the project (`$GITHUB_WORKSPACE/../x`) counted as `cp`'s is. A download from the
+  workspace root to above it (`curl -o "$GITHUB_WORKSPACE/../.npmrc" URL`, or `${{ github.workspace }}/..`) counts as
+  outside the project (unreleased, on main). A package runner that fetches a package at whatever version the registry
+  has makes the job always run too (unreleased, on main): `pnpm dlx`, `pnpx`, `yarn dlx`, `uvx`, `uv tool run` and `pipx run` of a
+  package without an exact version (`create-vite@5.5.2`, `ruff==0.6.9` and `ruff@0.6.9` are exact; `@latest`, `^1`
+  and a bare name aren't), a `uv run --with` of one, and `npx`, `npm exec`, `npm x`, `bunx` and `bun x` of one that
+  isn't exact and isn't installed. Those run the copy in `node_modules` when there is one, so a bare name is read when
+  a `package.json` in the step's directory, or one above it, lists it in `dependencies`, `devDependencies` or
+  `optionalDependencies`, and the job installed it earlier (`npm ci`, `npm install`, `pnpm install`, `yarn`,
+  `bun install` or the node module, in that directory or a workspace root above it). The job then hashes the lockfiles
+  of that directory and every one above it. Without the install, `npx` fetches the newest release whatever
+  `package.json` says. A range or a tag (`npx eslint@^9`, `npx eslint@latest`) fetches when the installed copy doesn't
+  match, so it makes the job always run. A program named apart from its package counts as that package's when a
+  lockfile lists it as the package's bin (`package-lock.json`, Yarn 2's `yarn.lock`, `bun.lock`), when it's one of a
+  few known ones (`tsc` from `typescript`), or when a declared package is named for it (`@biomejs/biome`,
+  `firebase-tools`, `@lhci/cli`) and `pnpm-lock.yaml`, if there is one, says the package has bins. Otherwise name the
+  package: `npx -p @commitlint/cli commitlint`. `npx --no` fetches nothing. An exact version's own dependencies still
+  resolve when it runs, so a new release of one can change what the job runs; `npx --before=<date>` and `uvx --exclude-newer <date>` freeze them, but
+  cigen doesn't count either as a pin yet. Any other program given a URL and an output option (`-o`, `-O`,
   `-qO`, `-d`, `--output`, `--out-file`, `--save-to`, `--dir`, `--dest` and the like) or any later word that isn't an
   option (`helm pull URL -d charts`, `npx degit https://github.com/o/r ci`) makes the job always run wherever it
   writes, since cigen can't tell where that is, and so does a subcommand of `aws`, `az`, `gcloud`, `gh`, `pip`, `go` or
