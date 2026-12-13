@@ -63,8 +63,8 @@ pub(in crate::inputs) use lex::numbers_replaced;
 pub(in crate::inputs) use refusals::{EarlierStep, after_earlier_step};
 pub(crate) use refusals::{leaves_outside, refusal_hint};
 pub(in crate::inputs) use restored::restored_prefix;
-pub(in crate::inputs) use wording::climbs_out;
 use wording::numbered;
+pub(in crate::inputs) use wording::{climbs_out, download_above};
 pub(in crate::inputs) use writers::Made;
 pub(in crate::inputs) use writers::runners::{
     Node, installs as installs_packages, name as package_name,

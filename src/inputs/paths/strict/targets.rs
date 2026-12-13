@@ -3,6 +3,8 @@
 use super::Parser;
 use super::lex::Word;
 use crate::inputs::paths::ROOT;
+use once_cell::sync::Lazy;
+use regex::Regex;
 
 /// `path`'s parts, with `.` and empty ones dropped and each `..` taking the one before it;
 /// None when a `..` would leave where the path starts.
@@ -36,6 +38,22 @@ fn climbing(path: &str) -> Option<String> {
         }
     }
     Some(parts.join("/")).filter(|path| path.starts_with(".."))
+}
+
+/// A substitution that prints the directory above (`$(realpath ..)`, `$(cd .. && pwd)`) at the
+/// start of `text`, written as the `..` it names (`../x`, #738's review).
+pub(super) fn parent_substituted(text: &str) -> Option<String> {
+    static PARENT: Lazy<Regex> = Lazy::new(|| {
+        Regex::new(
+            r"^(?:\$\((?:realpath|readlink\s+-[fem])\s+(?:--\s+)?\.\.\s*\)|\$\(\s*cd\s+\.\.\s*&&\s*pwd\s*\))(/.*)?$",
+        )
+        .expect("a valid regex")
+    });
+    let rest = PARENT
+        .captures(text)?
+        .get(1)
+        .map_or("", |rest| rest.as_str());
+    climbing(&format!("..{rest}"))
 }
 
 /// Whether `path`, as [`Parser::named`] gives it, climbs above the directory it's read from.
@@ -148,7 +166,7 @@ impl Parser<'_> {
     /// Whether `text` starts at the workspace root (`$GITHUB_WORKSPACE/`, `${{ github.workspace
     /// }}/`) and climbs above it (`$GITHUB_WORKSPACE/../.npmrc`, #731).
     pub(super) fn leaves_root(&self, text: &str) -> bool {
-        (self.rules.rooted(text).strip_prefix(ROOT)).is_some_and(|rest| normalised(rest).is_none())
+        self.rules.above_root(text)
     }
 
     /// Whether a write to `word` (named `path`) outside the project may change what a program

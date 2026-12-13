@@ -4,6 +4,7 @@
 //! `oras pull -o /opt/x`), or the runner image's copy of a file edited in place
 //! (`sed -i … /etc/…`, `xxd -r hex /usr/local/bin/x`), which cigen doesn't hash.
 
+use super::super::carried::Placed;
 use super::super::lex::Word;
 use super::super::why::Why;
 use super::{Parser, cluster, harmless_output, outputs};
@@ -36,6 +37,9 @@ impl Parser<'_> {
             self.mark_fetched(climbs);
         }
         if !found {
+            if why == Why::DownloadOutside {
+                self.note_downloads_here(name, args, &targets, copied);
+            }
             return None;
         }
         for target in targets {
@@ -52,6 +56,27 @@ impl Parser<'_> {
         Some(why)
     }
 
+    /// Notes each of `targets` in or below the directory the download runs in (`curl -o x`), and
+    /// `.` for one that writes there unnamed (`wget URL`, `curl -O URL`): after a `cd` above the
+    /// root, the step walk counts them as outside (#738's review).
+    fn note_downloads_here(&self, name: &str, args: &[Word], targets: &[&str], copied: bool) {
+        let mut here: Vec<String> = (targets.iter())
+            .filter_map(|target| {
+                let word = args.iter().find(|word| word.text.ends_with(target))?;
+                let text = home(target.trim_matches(['"', '\'']));
+                (self.named(word, &text)).filter(|path| {
+                    !path.starts_with(['/', '~', '$']) && !super::super::targets::climbs(path)
+                })
+            })
+            .collect();
+        if targets.is_empty() && !copied && !prints_download(name, args) {
+            here.push(".".to_string());
+        }
+        let at = self.moves.len();
+        (self.climbs.borrow_mut())
+            .extend(here.into_iter().map(|path| (at, Placed::Download(path))));
+    }
+
     /// Whether `target`, one of `args` or the end of one, is a file or folder outside the project
     /// by `cp`'s rule: one cigen can't name counts.
     fn copied_outside(&self, args: &[Word], target: &str) -> bool {
@@ -59,6 +84,9 @@ impl Parser<'_> {
             return true;
         };
         let text = home(target.trim_matches(['"', '\'']));
+        if let Some(up) = super::super::targets::parent_substituted(&text) {
+            return !harmless_output(&up) && self.outside_write(word, Some(&up), None);
+        }
         !harmless_output(&text)
             && self.outside_write(word, self.named(word, &text).as_deref(), None)
     }
@@ -70,6 +98,10 @@ impl Parser<'_> {
             return false;
         };
         let text = home(target.trim_matches(['"', '\'']));
+        // `$(realpath ..)/x` is `../x`, which the step walk places (#738's review).
+        if let Some(up) = super::super::targets::parent_substituted(&text) {
+            return !harmless_output(&up) && self.outside_write(word, Some(&up), None);
+        }
         let path = (self.named(word, &text))
             .or_else(|| text.starts_with(['/', '~']).then(|| text.clone()));
         // A path from the workspace root that climbs above it (`$GITHUB_WORKSPACE/../.npmrc`)

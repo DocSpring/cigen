@@ -47,6 +47,8 @@ impl Walk<'_> {
         match placed {
             Placed::Climb(path) => crate::inputs::paths::climbs_out(dir, path, false),
             Placed::Fetched(path) => crate::inputs::paths::climbs_out(dir, path, true),
+            // Only a `cd` above the root takes it out, which `follow` checks.
+            Placed::Download(_) => None,
             Placed::Text(path) => {
                 // A walk without the checkout (the config's own, `unplaced`) can't tell which
                 // files the hash reads; the one with it decides.
@@ -89,6 +91,26 @@ impl Walk<'_> {
         out.is_some()
     }
 
+    /// Notes a download after `step`, a `cd` from `dir` above the project's root
+    /// (`cd .. && curl -o x URL`), as outside it: the walk stops there, and setting the step aside
+    /// would hide it (#738's review). `climbs` holds only the entries of commands not yet reached.
+    fn downloads_above(&mut self, dir: &str, step: &Move, climbs: &[(usize, Placed)]) {
+        let (Move::Cd(target) | Move::Push(target)) = step else {
+            return;
+        };
+        if !self.rules.leaves_root(dir, target) {
+            return;
+        }
+        let later = (climbs.iter()).find_map(|(_, placed)| match placed {
+            Placed::Download(path) => Some(path),
+            _ => None,
+        });
+        if let Some(path) = later {
+            self.unplaced
+                .insert(crate::inputs::paths::download_above(path, &quoted(target)));
+        }
+    }
+
     /// Follows `moves` in order from `start`, as the shell would, and returns every directory
     /// the script may reach: each `&&` and `||` runs its command only where the one before it
     /// succeeded or failed, each `if` branch starts where its condition went, and with
@@ -117,7 +139,10 @@ impl Walk<'_> {
                     for place in &ran {
                         match self.moved(place, step) {
                             Some(next) => moved.insert(next),
-                            None => return reached,
+                            None => {
+                                self.downloads_above(&place.at, step, climbs);
+                                return reached;
+                            }
                         };
                     }
                     list.ran((skipped_succeeded, skipped_failed), moved, ran);

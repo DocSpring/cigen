@@ -121,6 +121,14 @@ fn a_download_outside_the_project_in_any_form_never_skips() {
         "curl -fsSL https://example.com/npmrc -o \"$GITHUB_WORKSPACE/../.npmrc\"",
         "curl -fsSL https://example.com/npmrc -o \"${{ github.workspace }}/../.npmrc\"",
         "wget -qO \"$GITHUB_WORKSPACE/../x.cfg\" https://example.com/x.cfg",
+        // The workspace's parent, by name or as the directory above, and a `cd` there (#738's
+        // review).
+        "curl -fsSL https://example.com/x.cfg -o \"$RUNNER_WORKSPACE/x.cfg\"",
+        "curl -fsSL https://example.com/x.cfg -o \"${{ runner.workspace }}/x.cfg\"",
+        "curl -o \"$(dirname \"$GITHUB_WORKSPACE\")/x.cfg\" https://example.com/x.cfg",
+        "curl -o \"$(realpath ..)/x.cfg\" https://example.com/x.cfg",
+        "cd .. && curl -fsSL https://example.com/x.cfg -o x.cfg",
+        "cd \"$GITHUB_WORKSPACE/..\" && wget -q https://example.com/x.cfg",
     ] {
         let warnings = lenient_warnings(setup);
         let codes: Vec<&str> = (warnings.iter())
@@ -135,5 +143,21 @@ fn a_download_outside_the_project_in_any_form_never_skips() {
                     .is_some_and(|text| text.contains("outside the project"))
         });
         assert!(!aside_outside, "{setup}: {warnings:#?}");
+    }
+}
+
+#[test]
+fn a_download_after_a_cd_that_stays_in_the_project_still_skips() {
+    for setup in [
+        "mkdir -p sub && cd sub && cd .. && curl -fsSL https://example.com/x.cfg -o x.cfg",
+        // The download runs before the `cd`.
+        "curl -fsSL https://example.com/x.cfg -o x.cfg && cd ..",
+        "curl -o \"$(realpath .)/x.cfg\" https://example.com/x.cfg",
+        // A `cd` cigen can't place, but not above the root.
+        "cd \"$(mktemp -d)\" && curl -fsSL https://example.com/x.cfg -o x.cfg",
+    ] {
+        let warnings = lenient_warnings(setup);
+        let never = (warnings.iter()).any(|warning| warning["code"] == "job_never_skips");
+        assert!(!never, "{setup}: {warnings:#?}");
     }
 }
