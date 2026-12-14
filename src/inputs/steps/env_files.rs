@@ -64,8 +64,16 @@ impl Walk<'_> {
         if self.left_env_file() {
             return;
         }
+        let only_read: BTreeSet<String> = crate::inputs::paths::only_read(script)
+            .iter()
+            .flat_map(|word| {
+                (dirs.iter().map(String::as_str).chain([start]))
+                    .flat_map(|dir| crate::inputs::paths::resolve_each(dir, word))
+                    .collect::<Vec<_>>()
+            })
+            .collect();
         let dirs = dirs.iter().map(String::as_str).chain([start]);
-        let mut scan = Scan::new(root, dirs);
+        let mut scan = Scan::new(root, dirs).only_reading(only_read);
         let found = scan.text(start, script, false);
         if scan.finish(found) {
             self.wrote_env_file();

@@ -42,6 +42,9 @@ pub(super) struct Scan<'r> {
     submodules: Vec<String>,
     /// The directories the files read so far move into (`moves.rs`).
     moved: BTreeSet<String>,
+    /// Files the step's own script only reads (#775): not followed from its text, though one a
+    /// file it runs reaches still is.
+    only_read: BTreeSet<String>,
 }
 
 impl<'r> Scan<'r> {
@@ -63,7 +66,14 @@ impl<'r> Scan<'r> {
                 })
                 .unwrap_or_default(),
             moved: BTreeSet::new(),
+            only_read: BTreeSet::new(),
         }
+    }
+
+    /// The search, leaving out `files` where the step's own script names them (#775).
+    pub fn only_reading(mut self, files: BTreeSet<String>) -> Self {
+        self.only_read = files;
+        self
     }
 
     /// Whether `path` is inside a submodule, as written or through a tracked link
@@ -221,7 +231,10 @@ impl<'r> Scan<'r> {
         }
         self.moved.extend(moves);
         self.until_settled(|scan| {
-            let (next, runners, computed) = scan.links(dir, text, nested);
+            let (mut next, runners, computed) = scan.links(dir, text, nested);
+            if !nested {
+                next.retain(|file| !scan.only_read.contains(file));
+            }
             computed
                 || (next.iter()).any(|file| scan.reached(file, false, false))
                 || (runners.iter()).any(|file| scan.reached(file, false, true))
