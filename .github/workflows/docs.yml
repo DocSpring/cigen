@@ -42,6 +42,12 @@ jobs:
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         persist-credentials: false
+    - name: Check cigen's files
+      run: |
+        (sha256sum -c||shasum -a 256 -c)<<E||{ echo "::error::cigen's files fail their check (above): run cigen generate";exit 1;}
+        96a3b8c61793ccff40b729201e26e53a760ab81677e14cefbd7e21c3ccd1b60e  .github/cigen/act-node.sh
+        E
+      shell: bash
     - name: Prepare Node runtime for actions
       if: ${{ env.ACT == 'true' }}
       run: |
@@ -113,6 +119,12 @@ jobs:
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         persist-credentials: false
+    - name: Check cigen's files
+      run: |
+        (sha256sum -c||shasum -a 256 -c)<<E||{ echo "::error::cigen's files fail their check (above): run cigen generate";exit 1;}
+        96a3b8c61793ccff40b729201e26e53a760ab81677e14cefbd7e21c3ccd1b60e  .github/cigen/act-node.sh
+        E
+      shell: bash
     - name: Prepare Node runtime for actions
       if: ${{ env.ACT == 'true' }}
       run: |
@@ -142,6 +154,12 @@ jobs:
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         persist-credentials: false
+    - name: Check cigen's files
+      run: |
+        (sha256sum -c||shasum -a 256 -c)<<E||{ echo "::error::cigen's files fail their check (above): run cigen generate";exit 1;}
+        96a3b8c61793ccff40b729201e26e53a760ab81677e14cefbd7e21c3ccd1b60e  .github/cigen/act-node.sh
+        E
+      shell: bash
     - name: Prepare Node runtime for actions
       if: ${{ env.ACT == 'true' }}
       run: |

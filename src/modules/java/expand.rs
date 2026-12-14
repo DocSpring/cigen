@@ -23,6 +23,7 @@
 //! code can set the job's environment for the steps after it (`$GITHUB_ENV`), but no step can
 //! change another's outputs. Each save takes its key from its restore (`cache-primary-key`).
 use super::Java;
+use super::action_steps::with_form;
 use super::version::Java as Version;
 use crate::hashing::floating::release_output;
 use crate::modules::Expansion;
@@ -153,6 +154,20 @@ impl Java {
                 ),
             ));
         }
+        // The same steps again as two local actions (`super::actions`), for a job that reads the
+        // shared files; the GitHub provider keeps one form or the other.
+        let form = |steps: Vec<Step>, value: &str| -> Vec<Step> {
+            steps
+                .into_iter()
+                .map(|step| with_form(step, value))
+                .collect()
+        };
+        let shared = crate::generated::shared_form(&super::actions::digest());
+        let mut before = form(before, crate::generated::INLINE_FORM);
+        let mut after = form(after, crate::generated::INLINE_FORM);
+        let id = self.actions_id();
+        before.push(with_form(with_id(self.restore_action(), &id), &shared));
+        after.push(with_form(self.save_action(&id), &shared));
         Expansion {
             before,
             after,
@@ -161,7 +176,7 @@ impl Java {
     }
 
     /// setup-java's inputs.
-    fn setup_java(&self) -> BTreeMap<String, Value> {
+    pub(super) fn setup_java(&self) -> BTreeMap<String, Value> {
         let Version {
             spec, distribution, ..
         } = &self.version;
@@ -198,7 +213,7 @@ impl Java {
     }
 
     /// The files the repository's key covers, quoted for `hashFiles`.
-    fn key_files(&self) -> String {
+    pub(super) fn key_files(&self) -> String {
         super::KEY_FILES
             .iter()
             .map(|file| in_path(&self.path, file))

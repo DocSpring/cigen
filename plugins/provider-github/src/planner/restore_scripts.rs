@@ -39,18 +39,18 @@ pub(super) fn unpack() -> &'static str {
 /// The shared files of [`unpack`] and [`pack`], for a job that reads the shared files
 /// (`crate::scripts::step_scripts`). bash scripts (`set -euo pipefail`), so `.bash`, which the
 /// POSIX checks of the `.sh` scripts leave out. [`clear`], one `rm -f`, is always shorter inline
-/// than the step that would check a file (`crate::scripts::shared_is_smaller`), so it has none.
+/// than the line that would run a file (`crate::scripts::shared_is_smaller`), so it has none.
 pub(crate) const UNPACK_SCRIPT: &str = ".github/cigen/outputs-unpack.bash";
 pub(crate) const PACK_SCRIPT: &str = ".github/cigen/outputs-pack.bash";
 
-/// A step's `run:` for `script` (`inline` its text): the lines that check and run the shared
-/// file ([`crate::scripts::checked_command`]), or the whole script for a job that can't read the
-/// shared files, or where it's shorter than the check.
+/// A step's `run:` for `script` (`inline` its text): the line that runs the shared file, which
+/// the job checks first (`crate::shared_files`), or the whole script for a job that can't read
+/// the shared files, or where it's shorter than that line.
 pub(super) fn run(script: &str, inline: &str, scripts: crate::scripts::StepScripts) -> String {
     if scripts == crate::scripts::StepScripts::Shared {
-        let checked = crate::scripts::checked_command("bash", script, &file(script), "");
-        if crate::scripts::shared_is_smaller(inline, &checked) {
-            return checked;
+        let line = format!("bash \"$GITHUB_WORKSPACE/{script}\"\n");
+        if crate::scripts::shared_is_smaller(inline, script, &line) {
+            return line;
         }
     }
     inline.to_string()

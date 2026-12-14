@@ -17,11 +17,16 @@ jobs:
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         persist-credentials: false
+    - name: Check cigen's files
+      run: |
+        (sha256sum -c||shasum -a 256 -c)<<E||{ echo "::error::cigen's files fail their check (above): run cigen generate";exit 1;}
+        cc86b4ce7b0cecef80a853a739748053090294004e150579fdbc9135ecb27f6b  .github/cigen/skip-start/action.yml
+        E
     - id: cigen
       uses: ./.github/cigen/skip-start
       with:
         job: docs
-        digest: d93ba04fa4379edfb6a212e1b1cba046a70131c844da53a8eb59620137c0210b
+        digest: 6b9355f1437564808c2d4235646d3a3de64c6f6f92db04de0c094c7810472847
         hash-args: --job docs --base-dir . --modules-digest b2ee5229903f1717 --definition-digest 9eda889295fa7b2c --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json"
         cigen-version: 0.4.0
     - name: Set up Node
@@ -50,11 +55,16 @@ jobs:
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         persist-credentials: false
+    - name: Check cigen's files
+      run: |
+        (sha256sum -c||shasum -a 256 -c)<<E||{ echo "::error::cigen's files fail their check (above): run cigen generate";exit 1;}
+        cc86b4ce7b0cecef80a853a739748053090294004e150579fdbc9135ecb27f6b  .github/cigen/skip-start/action.yml
+        E
     - id: cigen
       uses: ./.github/cigen/skip-start
       with:
         job: lint
-        digest: d93ba04fa4379edfb6a212e1b1cba046a70131c844da53a8eb59620137c0210b
+        digest: 6b9355f1437564808c2d4235646d3a3de64c6f6f92db04de0c094c7810472847
         hash-args: --job lint --base-dir . --modules-digest 30e10450129af7a1 --definition-digest d15dfe535102ef12 --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json"
         cigen-version: 0.4.0
     - name: Install pnpm

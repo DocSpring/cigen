@@ -798,13 +798,16 @@ takes its parent's. A groupId or artifactId written with a property is read when
 defines it in `<properties>`. One defined nowhere in the project, or a module path built from a property, is an error,
 since a wrong guess would make a build wrong. `exclude_groups` leaves out whole groups the poms don't name. Every
 SNAPSHOT and Maven's download markers are removed too: Maven checks a SNAPSHOT only once a day, so a restored one would
-stand in for the newer one a fresh runner downloads. The clean-up lists one folder per pom. On GitHub, once the list is
-longer than the few lines it takes to check and run a script (about a dozen modules), both steps run one generated
-script, `.github/cigen/steps/java-clean-<digest>.sh`, named by the digest of what it runs: a new module makes a new
-script, and the job reruns. The script stops at its first failing command, and each step checks the script's SHA-256
-before it runs it, so a script edited by hand fails the step, and so does a runner with neither `sha256sum` nor
-`shasum`. Windows runs it too, in Git Bash. A smaller reactor, or a job whose `checkout:` may leave cigen's files out,
-runs the list inline. The wrapper's Maven (`~/.m2/wrapper/dists`) has a cache of its own, keyed by
+stand in for the newer one a fresh runner downloads. The clean-up lists one folder per pom. On a GitHub runner, outside
+a container, the module's steps run through two local actions that `cigen generate` writes,
+`.github/cigen/java-restore` and `.github/cigen/java-save`, so a job carries two steps rather than eight. The clean-up
+runs from one generated script, `.github/cigen/steps/java-clean-<digest>.sh`, named by the digest of what it runs: a
+new module makes a new script, and the job reruns. The actions' digest is in every job's hash, so a cigen release that
+changes them reruns the jobs that use them. Windows runs them too, in Git Bash. The job checks the SHA-256 of each of
+these files right after its checkout ([Skipping](/docs/skipping/#installing-cigen-on-the-runner)), so one edited by hand
+fails the job before it runs. A container job, whose image may have no bash, carries the steps inline, and runs the
+clean-up from the script once the list is longer than the script's two lines (about a dozen modules). A job whose
+`checkout:` may leave cigen's files out carries everything inline. The wrapper's Maven (`~/.m2/wrapper/dists`) has a cache of its own, keyed by
 `.mvn/wrapper/maven-wrapper.properties`. On GitHub the module's first step says whether the run saves (`save_branch`,
 under a trigger that runs its own ref's code), and every save reads that step's output, so a job carries the condition
 once. Each save takes its key from its restore.

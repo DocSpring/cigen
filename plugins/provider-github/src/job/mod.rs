@@ -117,7 +117,7 @@ pub(crate) fn render_job(
 
     // Check what dependencies are actually needed
     let has_download_step = cigen_from.is_some();
-    let own_steps = crate::step_scripts::place(job);
+    let own_steps = crate::step_scripts::place(job, shell.is_none());
     let user_steps = render_steps(&own_steps, context, &mut Vec::new())
         .with_context(|| format!("job '{}'", job.id))?;
     let running: Vec<Mapping> = flat_steps(&user_steps).cloned().collect();
@@ -158,6 +158,7 @@ pub(crate) fn render_job(
     }
     let checkout_step = build_checkout_step(job);
     steps.push(Value::Mapping(checkout_step));
+    let checked_at = steps.len();
     if let Some(step) = local_clone::verify_step(job, &job_map) {
         steps.push(Value::Mapping(step));
     }
@@ -296,6 +297,26 @@ pub(crate) fn render_job(
         steps.extend(plan.own_record_steps(job).into_iter().map(Value::Mapping));
     }
 
+    // Every shared file the steps name is checked before any step runs one. A planned job that
+    // neither looks its own pass up (a planned matrix's entries do) nor saves its own record
+    // leaves `install.sh` to the plan job's check: the plan job checks it before its cigen
+    // decides any skip, and the gate records nothing when the plan job failed
+    // (`planner::gate_records`), so this job's cigen decides nothing.
+    let candidates =
+        crate::shared_files::candidates(context, crate::step_scripts::files(std::iter::once(job)));
+    let plan_checks_install = planned
+        && !planned_matrix
+        && !planning.is_some_and(|planning| planning.saves_own_record(&job.id));
+    if crate::shared_files::insert_check(
+        &mut steps,
+        checked_at,
+        shell,
+        &candidates,
+        plan_checks_install,
+        false,
+    )? {
+        user_range = user_range.start + 1..user_range.end + 1;
+    }
     if pin {
         for (index, step) in steps.iter_mut().enumerate() {
             if let Value::Mapping(step) = step

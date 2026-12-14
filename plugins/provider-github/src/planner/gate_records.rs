@@ -2,10 +2,21 @@
 //! job for the Actions cache. Neither runs under `act` (`env.ACT != 'true'`): a pass from a local
 //! run would skip the job in CI.
 
-use super::super::{HASH_OUTPUT, PASSED, Planning, UNCHECKED, marker_path, pass_key, shell_quote};
+use super::super::{
+    HASH_OUTPUT, PASSED, PLAN_JOB, Planning, UNCHECKED, marker_path, pass_key, shell_quote,
+};
 use crate::context::{Context, PassStore};
 use cigen::github_events::recording_event;
 use serde_yaml::{Mapping, Value};
+
+/// The plan job succeeded. The gate records no pass otherwise: each job then ran without a plan,
+/// so with no hash to `--expect`, and a planned job leaves `install.sh` to the plan job's check
+/// (`shared_files::insert_check`), so the hash it outputs may come from a cigen nothing checked.
+/// A pass recorded under it could skip a later run. Such a run's jobs all ran, so not recording
+/// them costs a rerun next time, never a false skip.
+fn plan_succeeded() -> String {
+    format!("needs.{PLAN_JOB}.result == 'success'")
+}
 
 /// Whether the gate records job `name`: it passed in this run ([`passed`]), or, on `main`, the
 /// plan skipped it on the merge group's pass of this commit (`queue.rs`).
@@ -45,8 +56,16 @@ pub(super) fn store_steps(store: &PassStore, planning: &Planning, context: &Cont
     // Never from a local `act` run: a pass from someone's machine, its tools and secrets, would
     // skip the job in CI. `cigen record` refuses under `act` too.
     let condition = match &store.s3 {
-        Some(s3) => format!("${{{{ env.ACT != 'true' && {} }}}}", s3.trusted_push()),
-        None => format!("env.ACT != 'true' && {}", recording_event()),
+        Some(s3) => format!(
+            "${{{{ env.ACT != 'true' && {} && {} }}}}",
+            plan_succeeded(),
+            s3.trusted_push()
+        ),
+        None => format!(
+            "env.ACT != 'true' && {} && {}",
+            plan_succeeded(),
+            recording_event()
+        ),
     };
     let mut steps = Vec::new();
     let mut script = format!("cigen record {}", store.args());
@@ -158,7 +177,11 @@ pub(super) fn cache_steps(planning: &Planning, context: &Context) -> Vec<Value> 
     // Never from a local `act` run: a pass from someone's machine would skip the job in CI.
     record.insert(
         "if".into(),
-        Value::String(format!("env.ACT != 'true' && {}", recording_event())),
+        Value::String(format!(
+            "env.ACT != 'true' && {} && {}",
+            plan_succeeded(),
+            recording_event()
+        )),
     );
     record.insert("continue-on-error".into(), Value::Bool(true));
     record.insert("env".into(), Value::Mapping(env));

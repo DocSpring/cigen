@@ -1331,13 +1331,36 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
     `.github/cigen/steps/java-clean-<digest of the command>.sh` (`plugins/provider-github/src/step_scripts.rs`): a new
     module is a new script and a new step line, and the job's hash covers the list through the module's expansion as
     before. The script starts with `set -e`, as the inline step ran under `bash -e`, so an `rm` that fails fails the
-    step before the save (`tests/shared_script_checks.rs`). The job's hash covers the step, not the file, so each step
-    checks the file's SHA-256, baked into the step, with `sha256sum` or `shasum -a 256` before it runs it, and a hand
-    edit fails the step, as does a runner with neither tool, which the error names (`scripts::checked_command`,
-    `scripts_tests.rs`). The check is about 450 bytes per step, so a step runs its script inline unless the inline text,
-    each line's indentation counted, is longer (`scripts::shared_is_smaller`): the `module_java` fixture's two-module
-    reactor stays inline. With a 183-folder reactor, a one-job workflow is about 6 KB with the shared script against
-    about 22 KB inline (`tests/module_java_shared_clean.rs`).
+    step before the save (`tests/shared_script_checks.rs`). On a GitHub runner outside a container, where the job reads
+    the shared files, the module's eight steps run through two local composite actions instead,
+    `.github/cigen/java-restore` and `java-save` (`src/modules/java/actions.rs`): fixed files whose content depends only
+    on cigen's version, with what varies by job as inputs (version, distribution, the `hashFiles` of each key's files,
+    the clean-up script's path, `save-branch`, `required: false` with no `default:` so prettier leaves them alone,
+    `tests/skip_actions_format.rs`). `java-restore` decides once whether the run saves, under the same rule as the
+    inline step, and `java-save` reads its outputs as one JSON input. The module expands to both forms, each step marked
+    `cigen-form` (`generated::FORM_KEY`: `inline`, or `shared <digest of both files>`), and the provider keeps one
+    (`step_scripts::place`). The digest is in the expansion, so in the job's modules digest and hash, the same in
+    `cigen hash`, plan, explain and the planner: an action that does something else reruns the job
+    (`src/modules/java/tests/actions.rs`). A container job, whose image may have no bash for the actions' `shell: bash`
+    steps, carries the inline steps. With a 183-folder reactor, a one-job workflow is about 6 KB with the shared script
+    against about 22 KB inline (`tests/module_java_shared_clean.rs`).
+    The job's hash covers its steps, not the files they run, so each job checks the SHA-256 of the files under
+    `.github/cigen/` its steps name in one step right after its checkout (`plugins/provider-github/src/shared_files.rs`,
+    the plan job's too): `sha256sum -c`, or `shasum -a 256 -c` where there's none, reading the list from stdin, so
+    BusyBox works. A missing or hand-edited file, or a runner with neither tool, fails that step before any shared file
+    runs, and the tool names the file (`tests/shared_script_checks.rs`, `shared_files_tests.rs`). `skip-end` is left
+    out (`COVERED_BY_SKIP_START`): `skip-start`'s hash step compares both actions with the workflow's digest and fails
+    the job before `skip-end` runs. `skip-start` is checked, since it guards itself only from its own text. Its install
+    step checks `install.sh`'s SHA-256 before it runs it (`skip/actions/files.rs`), because the cigen `install.sh`
+    installs computes the hash and decides the skip, so a job that runs `install.sh` only through `skip-start` leaves
+    it out of its own check (`tests/skip_actions_e2e.rs`). A planned job that neither looks up its own pass (a planned
+    matrix's entries do) nor saves its own record leaves `install.sh` to the plan job's check: the plan job checks it
+    before its cigen decides any skip, and the gate records no pass when `cigen_plan` failed (`planner/gate_records.rs`,
+    `tests/planned_install_unchecked.rs`), since each job's hash then came with no plan to `--expect`. The check costs
+    about 300 bytes in a skip job that runs nothing else from `.github/cigen/`: a 200-job workflow grew from 196 KB to
+    about 259 KB (`tests/workflow_size.rs`).
+    A step runs a shared script rather than its text only when the line that runs it, plus its line in the check, is
+    shorter (`scripts::shared_is_smaller`).
     A repository with two configs never deletes a `java-clean-*` script while another config's workflow exists
     (`orphans()`), so old ones build up there until removed by hand. A job that can't read the shared files (a
     `checkout:` that may move them, or a runner cigen can't resolve) runs it inline; Windows reads them
@@ -1524,11 +1547,16 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
       marker and gives the hash as the output `hash_<n>`, and the job's save runs only with that output, so a planned
       job adds a variable, a line and a save to the gate. A Windows job runs the scripts from the checkout too: the
       `.github/cigen/.gitattributes` (`* text eol=lf`) that comes with them holds them LF there whatever
-      `core.autocrlf` says (`tests/module_java_shared_clean.rs`), so the SHA-256 each step checks matches. Probed in cigen-dev/windows-shared-scripts-probe on
+      `core.autocrlf` says (`tests/module_java_shared_clean.rs`), so the SHA-256 the job checks matches. Probed in cigen-dev/windows-shared-scripts-probe on
       `windows-latest`, where `core.autocrlf` is `true` from Git's system config, with a 16-module reactor so the
       clean-up is shared: run 49190835339 ran `install.sh`, `record.sh` and the java clean-up from the checkout, the
       clean-up's check passing with Git Bash's `/usr/bin/sha256sum`; run 49190916630, a README change, skipped the job;
-      and run 49190996348, with the clean-up script edited by hand, failed at its check. It still has the skip
+      and run 49190996348, with the clean-up script edited by hand, failed at its check. With the java actions and
+      one check per job: run 49222819512 ran the job through `java-restore` and `java-save` (the restore hit the key
+      the inline steps saved under), run 49223395252, a README change, skipped it, and run 49223635517, with
+      `java-restore/action.yml` edited by hand, failed at `Check cigen's files` before any other step. A planned
+      workflow of 100 jobs (99 Linux, one Windows) in the same repository passed its gate, whose `format()` takes one
+      argument a job (run 49222819461), and failed it when one job failed (run 49223635501). It still has the skip
       steps inline rather than the skip actions (`skip_actions::uses_actions`). The install step passes its version, and `install.sh` fails on another (`tests/workflow_size.rs`,
       `install.rs`'s tests). `cigen generate` refuses a workflow over GitHub's 512,000-byte limit on a workflow file
       (`workflow_too_large`, pointing at `.cigen/workflows/<name>`, with `cigen generate --format json`, not validate,
@@ -3130,7 +3158,7 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
     those scripts from `.github/cigen/outputs-{unpack,pack}.bash`, written only when a step runs one and starting with
     `set -eo pipefail`, and inline in a job that can't read the shared files (`scripts::step_scripts`): the unpack was
     about 4.3 KB in every job that takes outputs. The clear, one `rm -f`, is always inline, since the check would be
-    longer. Each step checks the file's SHA-256 before it runs it (`scripts::checked_command`), so an edited unpack,
+    longer. The job checks each file's SHA-256 after its checkout (`shared_files::insert_check`), so an edited unpack,
     the check that fails closed, fails the job rather than run unchecked (`tests/shared_script_checks.rs`). Any other
     dependent gets nothing and keeps the producer running; `cigen generate` warns about it and about a producer that
     saves no record of its own (`GITHUB_ARTIFACTS_HANDED_TO_NO_JOB`, `planner/artifact_warnings.rs`). `cigen validate` refuses an artifact's

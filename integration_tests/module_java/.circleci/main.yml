@@ -194,6 +194,155 @@ commands:
           echo "export GIT_COMMIT_SHA=\"$(git rev-parse HEAD)\"" >> $BASH_ENV
           echo "export GIT_BRANCH=\"$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo 'HEAD')\"" >> $BASH_ENV
 jobs:
+  app:
+    docker:
+    - image: cimg/base:2026.11
+    steps:
+    - checkout
+    - run:
+        name: Install cigen 0.4.0
+        command: |
+          set -eu
+          version=0.4.0
+          base="${CIGEN_RELEASE_URL:-https://github.com/DocSpring/cigen/releases/download}"
+          system=$(uname -s)
+          case "$system" in
+            Linux) os=unknown-linux-musl ;;
+            Darwin) os=apple-darwin ;;
+            MINGW32* | CLANG32*) echo "cigen has no release for 32-bit Windows ($system): use 64-bit Git Bash" >&2; exit 1 ;;
+            # Git Bash (MINGW64), and MSYS2's other shells (UCRT64 is its default) and Cygwin.
+            MINGW* | MSYS* | UCRT64* | CLANG64* | CLANGARM64* | CYGWIN*) os=pc-windows-msvc ;;
+            *) echo "cigen has no release for $system" >&2; exit 1 ;;
+          esac
+          if [ "$os" = pc-windows-msvc ]; then
+            # Git Bash runs emulated as x64 on Windows on Arm, so `uname -m` says x86_64 there; only
+            # `uname -s` (MINGW64_NT-10.0-26200-ARM64) names the machine. MSYS2's CLANGARM64 is native Arm.
+            case "$system" in
+              *-ARM64 | CLANGARM64*) arch=aarch64 ;;
+              *) arch=x86_64 ;;
+            esac
+          else
+            case "$(uname -m)" in
+              x86_64 | amd64) arch=x86_64 ;;
+              aarch64 | arm64) arch=aarch64 ;;
+              *) echo "cigen has no release for $(uname -m)" >&2; exit 1 ;;
+            esac
+          fi
+          asset="cigen-$arch-$os.tar.gz"
+          dir="${MOCKCI_TMP:-/tmp}/cigen-install"
+          mkdir -p "$dir/bin"
+          fetch() {
+            if command -v curl >/dev/null 2>&1; then
+              curl -fsSL --retry 3 "$1" -o "$2"
+            else
+              wget -q "$1" -O "$2"
+            fi
+          }
+          fetch "$base/v$version/$asset" "$dir/$asset"
+          fetch "$base/v$version/$asset.sha256" "$dir/$asset.sha256"
+          expected=$(cut -d ' ' -f 1 "$dir/$asset.sha256")
+          # From stdin: given a path with `\` in it (RUNNER_TEMP is D:\a\_temp on Windows), sha256sum
+          # puts a `\` before the hash.
+          if command -v sha256sum >/dev/null 2>&1; then
+            actual=$(sha256sum < "$dir/$asset" | cut -d ' ' -f 1)
+          else
+            actual=$(shasum -a 256 < "$dir/$asset" | cut -d ' ' -f 1)
+          fi
+          # A SHA-256 is 64 hex digits: an empty .sha256 must not match a sha tool that printed nothing.
+          if [ ${#expected} -ne 64 ] || [ "$actual" != "$expected" ]; then
+            echo "cigen $version: $asset doesn't match its checksum (expected ${expected:-nothing}, got ${actual:-nothing})" >&2
+            exit 1
+          fi
+          # From inside $dir: GNU tar (Git Bash's) reads an archive name with a `:` in it (D:\a\_temp\...) as
+          # a remote host.
+          (cd "$dir" && tar -xzf "$asset" -C bin)
+          echo "export PATH=\"$dir/bin:\$PATH\"" >> "$BASH_ENV"
+    - run:
+        name: Hash inputs
+        command: |
+          set -eu
+          mkdir -p "${MOCKCI_TMP:-/tmp}/cigen/hashes"
+          hash=$(cigen hash --job app --modules-digest 2ff87729d4b251ea --definition-digest 1a48ba834e158673 --toolchains "${MOCKCI_TMP:-/tmp}/cigen/toolchains/app.json")
+          printf '%s' "$hash" > "${MOCKCI_TMP:-/tmp}/cigen/hashes/app"
+          echo "Hash: $hash"
+    - run:
+        name: Configure the Maven cache
+        command: |
+          mkdir -p "${MOCKCI_TMP:-/tmp}/cigen/java"
+          find . \( -name pom.xml -o -path '*/.mvn/wrapper/maven-wrapper.properties' -o -path '*/.mvn/extensions.xml' \) -type f -exec cksum {} + | LC_ALL=C sort -k 3 > "${MOCKCI_TMP:-/tmp}/cigen/java/maven-key"
+    - restore_cache:
+        name: Restore Maven's repository
+        keys:
+        - java-maven-v1-{{ arch }}-{{ .Branch }}~{{ checksum "/tmp/cigen/java/maven-key" }}
+        - java-maven-v1-{{ arch }}-main~{{ checksum "/tmp/cigen/java/maven-key" }}
+        - java-maven-v1-{{ arch }}-main~
+    - run:
+        name: Remove the project's artifacts and SNAPSHOTs from Maven's repository
+        command: |
+          cd "$HOME/.m2/repository" 2>/dev/null || exit 0
+          rm -rf \
+            com/example/app \
+            com/example/lib \
+            com/example/parent
+          find . -type d -name '*-SNAPSHOT' -prune -exec rm -rf {} +
+          find . -type f \( -name '*.lastUpdated' -o -name resolver-status.properties \) -exec rm -f {} +
+    - restore_cache:
+        name: Restore the Maven wrapper
+        keys:
+        - java-maven-wrapper-v1-{{ arch }}-{{ checksum ".mvn/wrapper/maven-wrapper.properties" }}-{{ .Branch }}~
+        - java-maven-wrapper-v1-{{ arch }}-{{ checksum ".mvn/wrapper/maven-wrapper.properties" }}-main~
+    - run:
+        command: ./mvnw --batch-mode -pl app verify
+    - run:
+        name: Remove the project's artifacts and SNAPSHOTs before saving
+        command: |
+          cd "$HOME/.m2/repository" 2>/dev/null || exit 0
+          rm -rf \
+            com/example/app \
+            com/example/lib \
+            com/example/parent
+          find . -type d -name '*-SNAPSHOT' -prune -exec rm -rf {} +
+          find . -type f \( -name '*.lastUpdated' -o -name resolver-status.properties \) -exec rm -f {} +
+    - save_cache:
+        name: Save Maven's repository
+        key: java-maven-v1-{{ arch }}-{{ .Branch }}~{{ checksum "/tmp/cigen/java/maven-key" }}
+        paths:
+        - ~/.m2/repository
+    - save_cache:
+        name: Save the Maven wrapper
+        key: java-maven-wrapper-v1-{{ arch }}-{{ checksum ".mvn/wrapper/maven-wrapper.properties" }}-{{ .Branch }}~
+        paths:
+        - ~/.m2/wrapper/dists
+    - run:
+        name: Mark job passed for cigen_gate
+        command: |
+          set -eu
+          mkdir -p "${MOCKCI_TMP:-/tmp}/cigen/gate/app"
+          touch "${MOCKCI_TMP:-/tmp}/cigen/gate/app/${CIRCLE_NODE_INDEX:-0}"
+    - persist_to_workspace:
+        root: /tmp/cigen/gate
+        paths:
+        - app
+    - run:
+        name: Mark pass
+        command: |
+          set -eu
+          if [ -n "${CIRCLE_PR_REPONAME:-}" ] || [ -n "${CIRCLE_PR_USERNAME:-}" ]; then
+            echo "A fork build records no pass."
+            circleci step halt
+            exit 0
+          fi
+          if ! cigen check-toolchains "${MOCKCI_TMP:-/tmp}/cigen/toolchains/app.json" --hash "$(cat "${MOCKCI_TMP:-/tmp}/cigen/hashes/app")"; then
+            circleci step halt
+            exit 0
+          fi
+          mkdir -p "${MOCKCI_TMP:-/tmp}/cigen/passed"
+          cp "${MOCKCI_TMP:-/tmp}/cigen/hashes/app" "${MOCKCI_TMP:-/tmp}/cigen/passed/app"
+    - save_cache:
+        name: Record pass
+        key: 'cigen-pass-v2-app-{{ checksum "/tmp/cigen/hashes/app" }}-branch:{{ .Branch }}:'
+        paths:
+        - /tmp/cigen/passed/app
   lib:
     docker:
     - image: cimg/openjdk:21.0.5
@@ -262,7 +411,7 @@ jobs:
         command: |
           set -eu
           mkdir -p "${MOCKCI_TMP:-/tmp}/cigen/hashes"
-          hash=$(cigen hash --job lib --modules-digest 605d6a2d2f46e382 --definition-digest 3e085de9117b96c4 --toolchains "${MOCKCI_TMP:-/tmp}/cigen/toolchains/lib.json")
+          hash=$(cigen hash --job lib --modules-digest 8b09d8beb28dc44a --definition-digest 3e085de9117b96c4 --toolchains "${MOCKCI_TMP:-/tmp}/cigen/toolchains/lib.json")
           printf '%s' "$hash" > "${MOCKCI_TMP:-/tmp}/cigen/hashes/lib"
           echo "Hash: $hash"
     - run:
@@ -413,7 +562,7 @@ jobs:
         command: |
           set -eu
           mkdir -p "${MOCKCI_TMP:-/tmp}/cigen/hashes"
-          hash=$(cigen hash --job test --modules-digest 106c62569dc28a1f --definition-digest 1794c522d5fa61e5 --toolchains "${MOCKCI_TMP:-/tmp}/cigen/toolchains/test.json")
+          hash=$(cigen hash --job test --modules-digest 0a5f36e909b8b353 --definition-digest 1794c522d5fa61e5 --toolchains "${MOCKCI_TMP:-/tmp}/cigen/toolchains/test.json")
           printf '%s' "$hash" > "${MOCKCI_TMP:-/tmp}/cigen/hashes/test"
           echo "Hash: $hash"
     - run:
@@ -498,7 +647,7 @@ jobs:
     docker:
     - image: cimg/base:2026.11
     environment:
-      CIGEN_GATE_JOBS: lib test
+      CIGEN_GATE_JOBS: app lib test
     steps:
     - attach_workspace:
         at: /tmp/cigen/gate
@@ -525,9 +674,11 @@ jobs:
 workflows:
   ci:
     jobs:
+    - app
     - lib
     - test
     - cigen_gate:
         requires:
+        - app: terminal
         - lib: terminal
         - test: terminal

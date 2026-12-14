@@ -2,6 +2,7 @@
 //! cache and the files it hashes.
 use super::*;
 
+mod actions;
 mod artifacts;
 mod scaling;
 use crate::schema::Step;
@@ -120,6 +121,8 @@ fn github_saves_after_the_job_and_only_on_save_branch() {
             "Restore Maven's repository",
             "Remove the project's artifacts and SNAPSHOTs from Maven's repository",
             "Restore the Maven wrapper",
+            // The same steps through the module's local actions (`tests/actions.rs`).
+            "Set up Java and restore Maven's caches",
         ]
     );
     assert_eq!(
@@ -128,6 +131,7 @@ fn github_saves_after_the_job_and_only_on_save_branch() {
             "Remove the project's artifacts and SNAPSHOTs before saving",
             "Save Maven's repository",
             "Save the Maven wrapper",
+            "Save Maven's caches",
         ]
     );
     let Step::Run(check) = &expansion.before[0] else {

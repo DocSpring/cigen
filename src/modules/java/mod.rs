@@ -10,6 +10,8 @@ use serde::Deserialize;
 use serde_yaml::Mapping;
 use std::path::Path;
 
+mod action_steps;
+pub mod actions;
 mod circleci;
 mod distributions;
 mod expand;

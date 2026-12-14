@@ -71,19 +71,15 @@ pub(crate) fn build_workflow_fragments(
         }
     }
 
-    // The scripts jobs share, each only when a step runs it, so a repository gets no file it
+    // The files jobs share, each only when a step names it, so a repository gets no file it
     // doesn't use.
-    let install = match &context.install {
-        crate::context::Install::Release { version } => {
-            Some(crate::install::install_script_file(version))
-        }
-        crate::context::Install::Job(_) => None,
-    };
-    let shared = crate::scripts::shared_files(
-        fragments.iter().map(|fragment| fragment.content.as_str()),
-        install,
-        crate::step_scripts::files(schema.jobs.iter()),
-    );
+    let candidates =
+        crate::shared_files::candidates(&context, crate::step_scripts::files(schema.jobs.iter()));
+    let texts: Vec<&str> = fragments
+        .iter()
+        .map(|fragment| fragment.content.as_str())
+        .collect();
+    let shared = crate::shared_files::files(&texts, &candidates);
     for (path, content) in shared {
         fragments.push(Fragment {
             path,

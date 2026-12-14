@@ -30,6 +30,13 @@ jobs:
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         persist-credentials: false
+    - name: Check cigen's files
+      run: |
+        cd "$GITHUB_WORKSPACE" || exit 1
+        (sha256sum -c||shasum -a 256 -c)<<E||{ echo "::error::cigen's files fail their check (above): run cigen generate";exit 1;}
+        ba4de7d41b5478068a8d6ae6e76a2b11cd696b713227b1ee251755eb4be585be  .github/cigen/install.sh
+        E
+      shell: bash
     - name: Install cigen 0.4.0
       run: |
         sh "$GITHUB_WORKSPACE/.github/cigen/install.sh" 0.4.0
@@ -115,6 +122,13 @@ jobs:
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         persist-credentials: false
+    - name: Check cigen's files
+      run: |
+        (sha256sum -c||shasum -a 256 -c)<<E||{ echo "::error::cigen's files fail their check (above): run cigen generate";exit 1;}
+        ba4de7d41b5478068a8d6ae6e76a2b11cd696b713227b1ee251755eb4be585be  .github/cigen/install.sh
+        d81b01352aa18f35d30e8a5f3ce976e7125e57faec7776a39b2881ec9679988e  .github/cigen/outputs-pack.bash
+        E
+      shell: bash
     - name: Install cigen 0.4.0
       run: |
         sh "$GITHUB_WORKSPACE/.github/cigen/install.sh" 0.4.0
@@ -140,12 +154,7 @@ jobs:
         CIGEN_JOB: build
         CIGEN_OUTPUTS: dist
       run: |
-        f="$GITHUB_WORKSPACE/.github/cigen/outputs-pack.bash"
-        c=sha256sum; command -v $c >/dev/null || c='shasum -a 256'
-        command -v "${c%% *}" >/dev/null || { echo "::error::cigen: no sha256sum or shasum to check $f"; exit 1; }
-        s=$($c 2>/dev/null < "$f") || :
-        [ "${s%% *}" = d81b01352aa18f35d30e8a5f3ce976e7125e57faec7776a39b2881ec9679988e ] || { echo "::error::cigen: $f is missing or edited: run cigen generate"; exit 1; }
-        bash "$f"
+        bash "$GITHUB_WORKSPACE/.github/cigen/outputs-pack.bash"
       shell: bash
     - name: Upload the job's outputs
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -189,6 +198,12 @@ jobs:
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         persist-credentials: false
+    - name: Check cigen's files
+      run: |
+        (sha256sum -c||shasum -a 256 -c)<<E||{ echo "::error::cigen's files fail their check (above): run cigen generate";exit 1;}
+        439f940b55a8349764e9e3e1822d0704591167f20daa9af4cb012253dac40a67  .github/cigen/outputs-unpack.bash
+        E
+      shell: bash
     - name: Install cigen 0.4.0
       run: |
         sh "$GITHUB_WORKSPACE/.github/cigen/install.sh" 0.4.0
@@ -240,12 +255,7 @@ jobs:
         CIGEN_KEY: ${{ needs.cigen_plan.outputs.matched_build }}
         CIGEN_RESTORED: ${{ steps.cigen_restore_build.outputs.cache-matched-key }}
       run: |
-        f="$GITHUB_WORKSPACE/.github/cigen/outputs-unpack.bash"
-        c=sha256sum; command -v $c >/dev/null || c='shasum -a 256'
-        command -v "${c%% *}" >/dev/null || { echo "::error::cigen: no sha256sum or shasum to check $f"; exit 1; }
-        s=$($c 2>/dev/null < "$f") || :
-        [ "${s%% *}" = 439f940b55a8349764e9e3e1822d0704591167f20daa9af4cb012253dac40a67 ] || { echo "::error::cigen: $f is missing or edited: run cigen generate"; exit 1; }
-        bash "$f"
+        bash "$GITHUB_WORKSPACE/.github/cigen/outputs-unpack.bash"
       shell: bash
     - run: cat dist/app.txt
     - name: Mark the job passed
@@ -338,7 +348,7 @@ jobs:
       shell: bash
     - name: Record the jobs that passed
       id: cigen_record
-      if: env.ACT != 'true' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
+      if: env.ACT != 'true' && needs.cigen_plan.result == 'success' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
       continue-on-error: true
       env:
         CIGEN_HASH_0: ${{ ((needs.test.result == 'success' && needs.test.outputs.cigen_passed == 'true' && needs.test.outputs.cigen_hash != '') || (needs.cigen_plan.outputs.queued_test == 'true' && needs.test.result == 'skipped')) && (needs.test.outputs.cigen_hash || needs.cigen_plan.outputs.hash_test) || '' }}

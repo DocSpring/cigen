@@ -5,8 +5,12 @@
 //! preference (`tests/skip_actions_format.rs`): no input has a quoted `default: ''`, which
 //! prettier rewrites as `""` (or back), and an optional input left unset is empty anyway.
 
-/// The file at `.github/cigen/skip-start/action.yml`.
-pub(crate) fn start_file() -> String {
+/// The file at `.github/cigen/skip-start/action.yml`, for jobs that install cigen `version`
+/// (`None` when cigen is on `PATH` already). Its install step checks `install.sh`'s SHA-256
+/// before it runs it, and fails the job when the script is missing or edited: the cigen it
+/// installs computes the hash and decides the skip, and the job's hash covers the version the
+/// step passes but never the script.
+pub(crate) fn start_file(version: Option<&str>) -> String {
     let header = crate::scripts::header(
         "Starts a job's in-job skip: hashes its inputs, looks its pass up, says whether it runs.",
     );
@@ -50,8 +54,8 @@ runs:
       shell: sh
       env:
         CIGEN_VERSION: ${{{{ inputs.cigen-version }}}}
-      run: sh "$GITHUB_WORKSPACE/{install}" "$CIGEN_VERSION"
-    - name: Compute source hash
+      run: |
+{install_script}    - name: Compute source hash
       id: compute_hash
       shell: sh
       env:
@@ -74,7 +78,7 @@ runs:
         echo 'Job cache hit; skipping remaining steps.'
         echo 'run=false' >> "$GITHUB_OUTPUT"
 "#,
-        install = crate::install::INSTALL_SCRIPT,
+        install_script = indent(&install_script(version), 8),
         hash_script = indent(&hash_script(), 8),
         restore = cigen::actions::CACHE_RESTORE,
         marker = crate::state_paths::marker_dir("${{ inputs.job }}"),
@@ -130,6 +134,27 @@ runs:
         key = key("${{ inputs.hash }}"),
     );
     crate::pin_comments::annotate(&format!("{header}{body}"))
+}
+
+/// The install step's script: the check of `install.sh` against the script cigen writes for
+/// `version`, then the script. With no version, the step never runs (its `if:`), and runs the
+/// script alone.
+fn install_script(version: Option<&str>) -> String {
+    let install = crate::install::INSTALL_SCRIPT;
+    let run = format!("sh \"$GITHUB_WORKSPACE/{install}\" \"$CIGEN_VERSION\"\n");
+    match version {
+        Some(version) => format!(
+            "{}{run}",
+            crate::shared_files::check_command(
+                &[&(
+                    install.to_string(),
+                    crate::install::install_script_file(version),
+                )],
+                true,
+            )
+        ),
+        None => run,
+    }
 }
 
 /// The pass marker's cache key for the hash expression `hash`, as the inline steps write it.
