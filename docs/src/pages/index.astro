@@ -217,13 +217,15 @@ const skipped = run.jobs.filter((job) => job.status === 'skipped').length;
           <li>Excludes in inputs: the whole repository but <code>plugins/</code>, in one input</li>
           <li>Pass records in an S3-compatible bucket, or any HTTP store</li>
           <li>Free hosted pass records on VisualCI, shared across branches</li>
+          <li>Shallow checkouts by default: one commit on GitHub, blobless on CircleCI</li>
+          <li>
+            On self-hosted GitHub runners, a local clone that fetches only the missing commits (unreleased, on main)
+          </li>
         </ul>
       </div>
       <div>
         <p class="label">Coming</p>
         <ul class="ticks ticks--soon">
-          <li>Efficient checkouts by default: the smallest fetch each job needs</li>
-          <li>On self-hosted runners, a local clone that fetches only the missing commits</li>
           <li>A preview that reads past passes, so it says which jobs will skip</li>
         </ul>
       </div>

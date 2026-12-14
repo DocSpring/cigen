@@ -31,13 +31,14 @@ mod step;
 mod step_parse;
 mod template;
 mod triggers;
+mod unsplit;
 mod vendor_labels;
 mod when_skipped;
 mod workflow;
 
 pub use act::ActConfig;
 pub use command::{CommandDefinition, CommandParameter};
-pub use config::{CigenConfig, Unsplit};
+pub use config::CigenConfig;
 pub use document::{ConfigDocument, WorkflowDocument};
 pub use flags::{FlagConfig, FlagEffect};
 pub use github_job::is_reusable_caller;
@@ -66,6 +67,7 @@ pub use step::{
 };
 pub use template::{JobTemplate, Replaced, TemplateOrigin, added_by};
 pub use triggers::{PullRequests, Schedule, Triggers};
+pub use unsplit::Unsplit;
 pub use when_skipped::WhenSkipped;
 pub use workflow::{
     SkipMode, StageDefinition, WorkflowCondition, WorkflowConditionKind, WorkflowConfig,

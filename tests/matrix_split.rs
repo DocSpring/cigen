@@ -188,6 +188,19 @@ fn a_matrix_the_split_would_change_stays_whole() {
             "`report` reads its `needs` context",
             GATE,
         ),
+        // An alls-green check written with spaces, and a read by name with them.
+        (
+            "",
+            "        github:\n          if: always() && !contains(toJSON( needs ), 'failure')\n",
+            "`report` reads its `needs` context",
+            GATE,
+        ),
+        (
+            "",
+            "        github:\n          if: needs . test . result == 'success'\n",
+            "`report` reads its `needs` context",
+            GATE,
+        ),
         // `3.12` and `3_12` would both be generated as `test-3_12-…`.
         (
             "              v: ['3.12', '3_12']\n",
@@ -238,4 +251,27 @@ fn a_sibling_read_or_a_written_name_still_splits() {
         assert!(jobs.get("test").is_none(), "{jobs:?}");
         assert!(jobs.get("test-ubuntu-latest").is_some(), "{jobs:?}");
     }
+}
+
+/// A part with a step the whole matrix never showed cigen leaves it whole: on Windows a `run:`
+/// with no `shell` is a PowerShell script, which strict inputs refuse when it has two commands.
+/// Generating still works, as it did before the split.
+#[test]
+fn a_part_with_a_step_cigen_cant_read_leaves_the_matrix_whole() {
+    let repo = FixtureRepo::new();
+    repo.write(
+        ".cigen/config.yml",
+        "provider: github\nworkflows:\n  ci:\n    skip: planner\n    jobs:\n      \
+         test:\n        image: ${{ matrix.os }}\n        inputs: ['src/**']\n        \
+         github:\n          strategy:\n            matrix:\n              \
+         os: [ubuntu-latest, windows-latest]\n        steps:\n          \
+         - run: \"echo one\\necho two\"\n",
+    )
+    .write("src/data.txt", "one\n");
+    let stderr = generate_stderr(&repo);
+    assert!(
+        stderr.contains("but not this one: a part of it has a step cigen can't read"),
+        "{stderr}"
+    );
+    assert!(workflow(&repo)["jobs"].get("test").is_some());
 }

@@ -20,13 +20,16 @@ use crate::schema::{
 use serde_yaml::Value;
 use std::collections::BTreeMap;
 
-/// Splits every mixed-OS GitHub matrix it can, and notes why it left the others.
-pub fn split(config: &mut CigenConfig) {
+/// Splits every mixed-OS GitHub matrix it can, and notes why it left the others. Returns each
+/// split job as written, for [`keep_whole_where_refused`].
+pub fn split(config: &mut CigenConfig) -> BTreeMap<String, Job> {
     let ids: Vec<String> = config.jobs.keys().cloned().collect();
+    let mut whole = BTreeMap::new();
     for id in ids {
         match split_job(config, &id) {
             None => {}
             Some(Ok(job)) => {
+                whole.insert(id.clone(), config.jobs[&id].clone());
                 config.jobs.insert(id, job);
             }
             Some(Err(unsplit)) => {
@@ -34,6 +37,7 @@ pub fn split(config: &mut CigenConfig) {
             }
         }
     }
+    whole
 }
 
 /// `None` for a job this doesn't apply to; otherwise the split job, or why it can't be split.
@@ -219,28 +223,69 @@ fn needs_reader(config: &CigenConfig, id: &str) -> Option<String> {
         .iter()
         .filter(|(_, job)| job.needs.iter().any(|need| need == id))
         .find(|(_, job)| {
-            let text = serde_yaml::to_string(job)
-                .unwrap_or_default()
-                .to_ascii_lowercase();
-            reads_need(&text, id)
-                || text.contains("needs.*")
-                || text.contains("needs[")
-                || text.contains("tojson(needs")
+            let value = serde_yaml::to_value(job).unwrap_or(Value::Null);
+            expressions(&value, false)
+                .iter()
+                .any(|expression| reads_need(&expression.to_ascii_lowercase(), id))
         })
         .map(|(reader, _)| reader.clone())
 }
 
-/// Whether `text` (lowercased) reads `needs.<id>` itself, not a job whose id starts with it
-/// (`needs.test-mypy` for `test`).
-fn reads_need(text: &str, id: &str) -> bool {
-    let by_name = format!("needs.{}", id.to_ascii_lowercase());
-    text.match_indices(&by_name).any(|(at, _)| {
-        !text[at + by_name.len()..]
+/// Every expression in `value`: each `${{ … }}`, and the whole of an `if:`, which GitHub reads
+/// as an expression without one.
+fn expressions(value: &Value, is_if: bool) -> Vec<String> {
+    match value {
+        Value::String(text) if is_if => vec![text.clone()],
+        Value::String(text) => {
+            let mut found = Vec::new();
+            let mut rest = text.as_str();
+            while let Some(at) = rest.find("${{") {
+                let inner = &rest[at + 3..];
+                let end = inner.find("}}").unwrap_or(inner.len());
+                found.push(inner[..end].to_string());
+                rest = &inner[end..];
+            }
+            found
+        }
+        Value::Sequence(items) => items
+            .iter()
+            .flat_map(|item| expressions(item, false))
+            .collect(),
+        Value::Mapping(map) => map
+            .iter()
+            .flat_map(|(key, item)| expressions(item, key.as_str() == Some("if")))
+            .collect(),
+        Value::Tagged(tagged) => expressions(&tagged.value, is_if),
+        _ => Vec::new(),
+    }
+}
+
+/// Whether `expression` (lowercased) reads the `needs` context of `id`. Any `needs` there is a
+/// read (`toJSON( needs )`, `needs[…]`, `needs.*`, `needs` passed as a value) except
+/// `needs.<another id>`, whitespace allowed around the dot (`needs . test-mypy` isn't `test`).
+fn reads_need(expression: &str, id: &str) -> bool {
+    let id = id.to_ascii_lowercase();
+    let ident = |c: char| c.is_ascii_alphanumeric() || c == '_' || c == '-';
+    expression.match_indices("needs").any(|(at, word)| {
+        let before = expression[..at].chars().next_back();
+        let after = &expression[at + word.len()..];
+        if before.is_some_and(|c| ident(c) || c == '.') || after.starts_with(ident) {
+            return false;
+        }
+        let Some(after_dot) = after.trim_start().strip_prefix('.') else {
+            return true;
+        };
+        let name: String = after_dot
+            .trim_start()
             .chars()
-            .next()
-            .is_some_and(|next| next.is_ascii_alphanumeric() || next == '-' || next == '_')
+            .take_while(|c| ident(*c))
+            .collect();
+        name.is_empty() || name == id
     })
 }
+
+mod refused;
+pub use refused::keep_whole_where_refused;
 
 #[cfg(test)]
 mod tests;
