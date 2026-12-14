@@ -17,7 +17,14 @@ pub(crate) fn run(name: &str, command: &str, input: &Value) -> Result<String> {
         .spawn()
         .with_context(|| format!("running {name}"))?;
     let mut stdin = child.stdin.take().context("the command's stdin")?;
-    stdin.write_all(input.to_string().as_bytes())?;
+    // A command that exits without reading its input (`exit 3`, or a token command that ignores
+    // stdin) closes the pipe: that's its exit status to report, never a broken-pipe error.
+    match stdin.write_all(input.to_string().as_bytes()) {
+        Err(error) if error.kind() != std::io::ErrorKind::BrokenPipe => {
+            return Err(error).with_context(|| format!("writing to {name}"));
+        }
+        _ => {}
+    }
     drop(stdin);
     let output = child.wait_with_output()?;
     ensure!(output.status.success(), "{name} failed ({})", output.status);
@@ -43,5 +50,18 @@ mod tests {
             "{text}"
         );
         assert!(!text.contains("key-123"), "{text}");
+    }
+
+    #[test]
+    fn a_command_that_never_reads_its_input_is_judged_by_its_exit() {
+        // More than a pipe holds, so the write always meets the closed pipe.
+        let input = json!({ "padding": "x".repeat(1 << 20) });
+        let token = run("CIGEN_CONFORMANCE_TOKEN_CMD", "echo token-ok", &input).unwrap();
+        assert_eq!(token, "token-ok");
+        let error = run("CIGEN_CONFORMANCE_TOKEN_CMD", "exit 3", &input).unwrap_err();
+        assert!(
+            format!("{error:#}").contains("CIGEN_CONFORMANCE_TOKEN_CMD failed"),
+            "{error:#}"
+        );
     }
 }
