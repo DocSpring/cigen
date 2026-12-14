@@ -2624,7 +2624,11 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
    `SHELLOPTS` and others), any other mention of `$GITHUB_ENV`, `$GITHUB_PATH` or `$BASH_ENV` (and a file a step names
    that mentions one sets `Carried::env_file`, after which later steps read as after an unseen write,
    `Why::AfterScriptEnv`, #523, `steps/env_files.rs`, `tests/script_env_files.rs`: a text search of the files a step
-   names for the three names, a file that isn't text counting as a match, followed through every name each holds (the
+   names for the three names (leaving out one the step's script names only as an argument of a read-only command,
+   `strict/read_only.rs`, #775: `cat`, `cp`, `grep`, `head`, `tail`, `wc`, `diff`, `cmp` in a pipeline of those alone,
+   every raw occurrence counted and decided by the paths a word resolves to from each directory, links followed, so `cat
+a; sh ./a` runs `a`; one set for both searches, `env_files::only_read_paths`, `tests/read_only_file_scan.rs`), a file
+   that isn't text counting as a match, followed through every name each holds (the
    seen set bounds it), a script's own directory resolved, a nested script by an unseen directory refused, the files of
    a task runner the text runs in each directory it names, and a local action's steps read in order, nested ones
    included (#529, `steps/env_files/scan.rs`, `tests/env_file_reach*.rs`); a local action after such a write, or its own
