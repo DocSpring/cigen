@@ -16,7 +16,7 @@ fn step<'a>(action: &'a Value, name: &str) -> &'a Value {
 #[test]
 fn the_files_are_composite_actions_cigen_owns() {
     for (file, pin) in [
-        (start_file(), cigen::actions::CACHE_RESTORE),
+        (start_file(Some("0.4.0")), cigen::actions::CACHE_RESTORE),
         (end_file(), cigen::actions::CACHE_SAVE),
     ] {
         assert!(file.starts_with(cigen::generated::SCRIPT_MARKER), "{file}");
@@ -36,11 +36,23 @@ fn the_files_are_composite_actions_cigen_owns() {
             );
         }
     }
+    // The start action runs the install script, so a job that uses it names that file too.
+    let candidates = vec![
+        (cigen::skip_actions::file(START), start_file(Some("0.4.0"))),
+        (cigen::skip_actions::file(END), super::end_file()),
+        (
+            crate::install::INSTALL_SCRIPT.to_string(),
+            "install".to_string(),
+        ),
+        (
+            crate::scripts::RECORD_SCRIPT.to_string(),
+            "record".to_string(),
+        ),
+    ];
     assert_eq!(
-        crate::scripts::shared_files(
-            ["      uses: ./.github/cigen/skip-start\n"].into_iter(),
-            Some("install".into()),
-            Vec::new()
+        crate::shared_files::files(
+            &["      uses: ./.github/cigen/skip-start\n      uses: ./.github/cigen/skip-end\n"],
+            &candidates
         )
         .iter()
         .map(|(path, _)| path.as_str())
@@ -58,7 +70,7 @@ fn the_files_are_composite_actions_cigen_owns() {
 /// from inputs.
 #[test]
 fn the_start_action_skips_only_on_a_hit_outside_a_schedule() {
-    let action = parse(&start_file());
+    let action = parse(&start_file(Some("0.4.0")));
     assert_eq!(
         action["outputs"]["run"]["value"].as_str(),
         Some("${{ steps.skip.outputs.run || 'true' }}")
@@ -111,7 +123,7 @@ fn the_hash_step_passes_the_jobs_arguments_as_words() {
     )
     .unwrap();
     std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
-    let action = parse(&start_file());
+    let action = parse(&start_file(Some("0.4.0")));
     let script = step(&action, "Compute source hash")["run"]
         .as_str()
         .unwrap()
@@ -151,7 +163,7 @@ fn the_start_step_sets_the_stated_runners_in_its_env() {
         "CIGEN_MATRIX: ${{ toJSON(matrix) }}\nCIGEN_RUNS_ON_0: ${{ toJSON(fromJSON(vars.RUNNER)) }}\n",
     )
     .unwrap();
-    let step = Value::Mapping(start_step("test", "--job test", &env, None));
+    let step = Value::Mapping(start_step("test", "--job test", &env, None, None));
     assert_eq!(
         step["env"]["CIGEN_RUNS_ON_0"].as_str(),
         Some("${{ toJSON(fromJSON(vars.RUNNER)) }}")

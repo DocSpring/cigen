@@ -161,7 +161,10 @@ fn modules_pin_actions_to_commits() {
         for provider in spec.providers {
             let expansion = module.expand(provider).unwrap();
             for step in expansion.before.iter().chain(&expansion.after) {
-                if let Step::Uses(uses) = step {
+                // A local action is cigen's own file, written beside the workflow.
+                if let Step::Uses(uses) = step
+                    && !uses.uses.starts_with("./.github/cigen/")
+                {
                     let sha = uses.uses.rsplit_once('@').map(|(_, sha)| sha).unwrap_or("");
                     assert!(
                         sha.len() == 40 && sha.chars().all(|c| c.is_ascii_hexdigit()),

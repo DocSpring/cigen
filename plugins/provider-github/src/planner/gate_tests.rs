@@ -198,7 +198,7 @@ fn with_a_pass_store_the_gate_records_through_cigen_and_never_fails_on_it() {
     assert_eq!(
         record["if"].as_str().unwrap(),
         format!(
-            "env.ACT != 'true' && {}",
+            "env.ACT != 'true' && needs.cigen_plan.result == 'success' && {}",
             cigen::github_events::recording_event()
         )
     );
@@ -250,7 +250,10 @@ fn a_buckets_record_step_never_runs_under_act() {
     let record = named(&gate, "Record the jobs that passed");
     assert_eq!(
         record["if"].as_str().unwrap(),
-        format!("${{{{ env.ACT != 'true' && {} }}}}", s3.trusted_push())
+        format!(
+            "${{{{ env.ACT != 'true' && needs.cigen_plan.result == 'success' && {} }}}}",
+            s3.trusted_push()
+        )
     );
 }
 

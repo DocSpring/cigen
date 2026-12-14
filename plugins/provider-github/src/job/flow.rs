@@ -49,7 +49,11 @@ impl Flow<'_> {
             },
         );
         if let Some(version) = self.actions {
-            flow.use_actions(&job.id, version);
+            flow.use_actions(
+                &job.id,
+                version,
+                crate::skip::actions::file_version(self.context),
+            );
         }
         if configured_condition(job)?.is_some_and(|own| decides_itself(&own)) {
             let behind_one = crate::artifacts::needs_of(job, self.jobs)

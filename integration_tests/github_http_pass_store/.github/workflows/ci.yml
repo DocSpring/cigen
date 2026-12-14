@@ -31,6 +31,13 @@ jobs:
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         persist-credentials: false
+    - name: Check cigen's files
+      run: |
+        cd "$GITHUB_WORKSPACE" || exit 1
+        (sha256sum -c||shasum -a 256 -c)<<E||{ echo "::error::cigen's files fail their check (above): run cigen generate";exit 1;}
+        ba4de7d41b5478068a8d6ae6e76a2b11cd696b713227b1ee251755eb4be585be  .github/cigen/install.sh
+        E
+      shell: bash
     - name: Install cigen 0.4.0
       run: |
         sh "$GITHUB_WORKSPACE/.github/cigen/install.sh" 0.4.0
@@ -256,7 +263,7 @@ jobs:
       continue-on-error: true
       shell: bash
     - name: Record the jobs that passed
-      if: env.ACT != 'true' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
+      if: env.ACT != 'true' && needs.cigen_plan.result == 'success' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
       continue-on-error: true
       env:
         CIGEN_HASH_0: ${{ ((needs.build.result == 'success' && needs.build.outputs.cigen_passed == 'true' && needs.build.outputs.cigen_hash != '') || (needs.cigen_plan.outputs.queued_build == 'true' && needs.build.result == 'skipped')) && (needs.build.outputs.cigen_hash || needs.cigen_plan.outputs.hash_build) || '' }}

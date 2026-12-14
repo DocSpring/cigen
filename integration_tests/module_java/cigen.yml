@@ -24,3 +24,10 @@ workflows:
         inputs: ["lib/src/**"]
         steps:
           - run: ./mvnw --batch-mode -pl lib verify
+      # On a GitHub runner, not in a container: the module's steps run through its local actions.
+      app:
+        image: ubuntu-latest
+        modules: [java]
+        inputs: ["app/src/**"]
+        steps:
+          - run: ./mvnw --batch-mode -pl app verify

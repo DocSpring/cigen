@@ -76,6 +76,12 @@ On GitHub Actions:
    still never under `pull_request_target`, `issue_comment` or `workflow_run`. setup-java's own Maven cache saves on
    every ref and saves the project's artifacts too, so the module doesn't use it.
 
+On a GitHub runner, outside a container, steps 1 to 4 run inside one local action, `.github/cigen/java-restore`, and
+step 5 inside another, `.github/cigen/java-save`. `cigen generate` writes both, and the removal's script,
+`.github/cigen/steps/java-clean-<digest>.sh`. The job passes in what differs between jobs, so it carries two steps. The
+job checks each file's SHA-256 right after its checkout, and the actions' digest is in the job's hash. A container job
+carries the steps themselves.
+
 On CircleCI the job's image provides the JDK, and its tag is hashed like any image's. cigen still needs a version (from
 `version:` or a version file) and checks that the files agree, so the same config generates for GitHub too; the CircleCI
 steps don't use it. The module adds a step that writes a checksum of the same key files to `/tmp/cigen/java/maven-key`,

@@ -1436,7 +1436,8 @@ A job that runs GitHub's own matrix on more than one OS shares one pass, so ever
 even the entries whose OS could skip. The jobs it needs then run too. Replayed over the last 100 commits of pydantic's
 port (with `cigen_gate` as its check), the split skips its two mixed-OS matrices in the plan on 36 commits. That avoids
 288 entry starts, plus 1,008 starts of the 28 PGO wheel builds the entries need. Replay knows the durations of 14 of
-those builds, which come to 2,858 runner minutes; the other 792 starts have no duration. Done: the loader splits a literal mixed-OS matrix under the
+those builds, which come to 2,858 runner minutes; the other 792 starts have no duration. The port those numbers came from generates 756,127 bytes, over GitHub's limit,
+so they're from a config GitHub wouldn't run; they'll be replaced once the port fits (#755, #756). Done: the loader splits a literal mixed-OS matrix under the
 planner into a cigen `matrix:`, a job per entry (`config::split_matrix`). Each keeps the check name GitHub gave its
 entry (`schema::named_entries`, probed on GitHub), and the jobs that need it need every part. It leaves whole a job
 with `outputs:`, one a dependent reads through `needs` in an expression, and a matrix from an expression, and

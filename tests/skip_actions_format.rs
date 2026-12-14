@@ -1,6 +1,6 @@
-//! cigen's skip actions (`.github/cigen/skip-start/action.yml` and `skip-end/action.yml`, #628)
-//! are checked against their digest exactly, so a formatter that rewrites them fails every job
-//! that uses them. prettier, which many projects run on every `.yml` in a commit hook (cigen's own
+//! cigen's local actions, the skip actions (`.github/cigen/skip-start/action.yml` and
+//! `skip-end/action.yml`, #628) and the java module's (`java-restore` and `java-save`), are checked
+//! against their digest exactly, so a formatter that rewrites them fails every job that uses them. prettier, which many projects run on every `.yml` in a commit hook (cigen's own
 //! lefthook does), must find nothing to change in them, with double or single quotes preferred.
 
 mod support;
@@ -8,27 +8,33 @@ mod support;
 use std::path::PathBuf;
 use std::process::Command;
 
-/// The skip actions, from the first fixture that has them (every fixture's are the same).
+/// Each of cigen's local actions, from the first fixture that has it (every fixture's are the
+/// same).
 fn actions() -> Vec<(String, String)> {
     let root = support::repo_root().join("integration_tests");
     let mut fixtures: Vec<PathBuf> = std::fs::read_dir(&root)
         .unwrap()
         .map(|entry| entry.unwrap().path())
-        .filter(|path| path.join(".github/cigen/skip-start/action.yml").is_file())
         .collect();
     fixtures.sort();
-    let fixture = fixtures.first().expect("no fixture has the skip actions");
-    ["skip-start", "skip-end"]
+    ["skip-start", "skip-end", "java-restore", "java-save"]
         .iter()
         .map(|name| {
-            let path = fixture.join(".github/cigen").join(name).join("action.yml");
-            (name.to_string(), std::fs::read_to_string(path).unwrap())
+            let file =
+                |fixture: &PathBuf| fixture.join(".github/cigen").join(name).join("action.yml");
+            let fixture = (fixtures.iter())
+                .find(|fixture| file(fixture).is_file())
+                .unwrap_or_else(|| panic!("no fixture has the {name} action"));
+            (
+                name.to_string(),
+                std::fs::read_to_string(file(fixture)).unwrap(),
+            )
         })
         .collect()
 }
 
 #[test]
-fn prettier_leaves_the_skip_actions_as_they_are() {
+fn prettier_leaves_cigens_actions_as_they_are() {
     // The project's prettier (`pnpm install`), or the one `CIGEN_PRETTIER` names, for a copy of
     // the checkout without `node_modules` (`scripts/on-dev` leaves it out).
     let prettier = std::env::var_os("CIGEN_PRETTIER").map_or_else(

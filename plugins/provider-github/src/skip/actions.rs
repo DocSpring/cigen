@@ -2,7 +2,8 @@
 //! files `cigen generate` writes to `.github/cigen/skip-start/` and `skip-end/`, and the two
 //! steps a job carries in place of the six it would inline (`skip.rs`).
 //!
-//! `skip-start` installs cigen when the job installs a release, runs `cigen hash` with the job's
+//! `skip-start` installs cigen when the job installs a release (after checking `install.sh`'s
+//! SHA-256, which the job's hash doesn't cover), runs `cigen hash` with the job's
 //! arguments and `--skip-actions` (which checks both files against the digest the workflow
 //! passes, and adds it to the hash), restores the job's pass marker, and sets `run` to `false`
 //! only on a hit outside a scheduled run: the same rule as the inline steps. `skip-end` records
@@ -34,23 +35,36 @@ pub(crate) fn job_hash() -> String {
     format!("steps.{START_ID}.outputs.job_hash")
 }
 
-/// The digest of the two files, which every job's `skip-start` step passes.
-pub(crate) fn digest() -> String {
-    cigen::skip_actions::digest(&start_file(), &end_file())
+/// The release whose `install.sh` the written `skip-start` checks: the one every job that
+/// installs a release installs, whether or not this job does (one that takes cigen from the
+/// install job's artifact doesn't).
+pub(crate) fn file_version<'a>(context: &'a crate::context::Context<'_>) -> Option<&'a str> {
+    match &context.install {
+        crate::context::Install::Release { version } => Some(version),
+        crate::context::Install::Job(_) => None,
+    }
+}
+
+/// The digest of the two files, which every job's `skip-start` step passes, with `skip-start`
+/// written for `file_version` ([`file_version`]).
+pub(crate) fn digest(file_version: Option<&str>) -> String {
+    cigen::skip_actions::digest(&start_file(file_version), &end_file())
 }
 
 /// A job's `skip-start` step. `hash_args` are its `cigen hash` arguments as shell words, `env`
 /// the hash step's variables (only `CIGEN_MATRIX` and `CIGEN_RUNS_ON_<index>` can be there), and
-/// `version` the release it installs, if it installs one.
+/// `version` the release it installs, if it installs one, and `file_version` the one `skip-start`
+/// is written for ([`file_version`]).
 pub(crate) fn start_step(
     job_id: &str,
     hash_args: &str,
     env: &Mapping,
     version: Option<&str>,
+    file_version: Option<&str>,
 ) -> Mapping {
     let mut with = Mapping::new();
     with.insert("job".into(), Value::String(job_id.into()));
-    with.insert("digest".into(), Value::String(digest()));
+    with.insert("digest".into(), Value::String(digest(file_version)));
     with.insert("hash-args".into(), Value::String(hash_args.into()));
     if let Some(version) = version {
         with.insert("cigen-version".into(), Value::String(version.into()));

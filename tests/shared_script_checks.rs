@@ -1,17 +1,19 @@
-//! The shared scripts under `.github/cigen/` that cigen's steps run (#737): the java module's
-//! clean-up and the restored-needs unpack. Each fails on its first failing command, as the inline
-//! step did under `bash -eo pipefail`, and each step checks the script's sha256 before running
-//! it, so a hand edit (which `cigen generate --check` sees, but nothing at runtime did) fails the
-//! step rather than run an unchecked script. In mockci.
+//! The shared files under `.github/cigen/` that cigen's steps run (#737): the java module's
+//! actions and clean-up, and the restored-needs unpack. Each script fails on its first failing
+//! command, as the inline step did under `bash -eo pipefail`. One step per job, right after the
+//! checkout, checks the SHA-256 of every file the job runs (but `skip-end` and `install.sh`, which
+//! `skip-start` checks), so a hand edit (which `cigen generate --check` sees, but nothing at runtime
+//! did) fails the job before any of them runs. In mockci.
 
 mod support;
 
-use cigen_mockci::Outcome;
+use cigen_mockci::{Outcome, RunReport};
 use support::fixture_repo::FixtureRepo;
 use support::java::{fixture_for, github_simulator, more_modules, with_modules};
 use support::skip::{WORKFLOW, push};
 
-const CLEAN_UP: &str = "Remove the project's artifacts and SNAPSHOTs from Maven's repository";
+const CHECK: &str = "Check cigen's files";
+const RESTORE: &str = "Set up Java and restore Maven's caches";
 const CLEAN_UP_BEFORE_SAVE: &str = "Remove the project's artifacts and SNAPSHOTs before saving";
 
 /// The java project with a reactor large enough that its clean-up runs from a shared script
@@ -61,36 +63,142 @@ fn a_clean_up_that_cant_remove_an_artifact_fails_its_step() {
     assert!(!job.ran("Save Maven's repository"), "{run}");
 }
 
-#[test]
-fn a_hand_edited_clean_up_script_fails_its_step() {
+/// Runs the large project after `edit` changed its generated files, and returns the run.
+fn run_edited(edit: impl FnOnce(&FixtureRepo)) -> RunReport {
     let repo = large();
-    let script = clean_up_script(&repo);
-    let path = repo.path().join(&script);
-    let text = std::fs::read_to_string(&path).unwrap();
-    std::fs::write(&path, format!("{text}echo modified locally\n")).unwrap();
+    edit(&repo);
     let (mut sim, _releases) = github_simulator(&repo);
-    let run = sim.run(WORKFLOW, &push(&repo.commit("edit"))).unwrap();
-    let step = run.job("test").step(CLEAN_UP);
+    sim.run(WORKFLOW, &push(&repo.commit("edit"))).unwrap()
+}
+
+/// The job failed at the check, which named a changed file, and nothing of the module ran.
+fn failed_at_the_check(run: &RunReport) {
+    let job = run.job("test");
+    let step = job.step(CHECK);
     assert_eq!(step.outcome, Outcome::Failure, "{run}");
     assert!(
         step.log
-            .contains("is missing or edited: run cigen generate"),
+            .contains("cigen's files fail their check (above): run cigen generate"),
         "{run}"
     );
-    assert!(!step.log.contains("modified locally"), "{run}");
+    assert!(!job.ran(RESTORE), "{run}");
+    // An edited step may be listed, skipped, but none ran.
+    for step in job
+        .steps
+        .iter()
+        .filter(|step| step.outcome != Outcome::Skipped)
+    {
+        let text = format!("{}\n{}", step.name, step.log);
+        assert!(!text.contains("modified locally"), "{run}");
+    }
 }
 
 #[test]
-fn the_clean_up_step_checks_its_script_with_either_sha256_tool() {
+fn a_hand_edited_clean_up_script_fails_the_job_before_it_runs() {
+    let run = run_edited(|repo| {
+        let path = repo.path().join(clean_up_script(repo));
+        let text = std::fs::read_to_string(&path).unwrap();
+        std::fs::write(&path, format!("{text}echo modified locally\n")).unwrap();
+    });
+    failed_at_the_check(&run);
+}
+
+#[test]
+fn a_hand_edited_java_action_fails_the_job_before_it_runs() {
+    for action in ["java-restore", "java-save"] {
+        let run = run_edited(|repo| {
+            let path = repo
+                .path()
+                .join(format!(".github/cigen/{action}/action.yml"));
+            let text = std::fs::read_to_string(&path).unwrap();
+            std::fs::write(&path, text.replace("Maven's", "Maven's (modified locally)")).unwrap();
+        });
+        failed_at_the_check(&run);
+    }
+}
+
+/// `install.sh` checks only the version it is called with and the release's checksum, both from
+/// its own text, and the cigen it installs computes the hash and decides the skip. The job runs it
+/// only through `skip-start`, whose install step checks it before it runs it, so the job's check
+/// leaves it out, and an edited one fails the job there, before anything of the module runs
+/// (`tests/skip_actions_e2e.rs` has the run that would have skipped).
+#[test]
+fn a_hand_edited_install_script_fails_the_job_before_it_runs() {
+    let run = run_edited(|repo| {
+        let path = repo.path().join(".github/cigen/install.sh");
+        let text = std::fs::read_to_string(&path).unwrap();
+        std::fs::write(&path, format!("echo modified locally\n{text}")).unwrap();
+    });
+    let job = run.job("test");
+    assert_eq!(job.step(CHECK).outcome, Outcome::Success, "{run}");
+    assert!(!job.step(CHECK).log.contains("install.sh"), "{run}");
+    let install = job.step("Install cigen");
+    assert_eq!(install.outcome, Outcome::Failure, "{run}");
+    assert!(
+        install.log.contains(".github/cigen/install.sh: FAILED"),
+        "{run}"
+    );
+    assert!(!install.log.contains("modified locally"), "{run}");
+    assert_eq!(job.result, Outcome::Failure, "{run}");
+    assert!(!job.ran(RESTORE), "{run}");
+}
+
+/// `skip-start` compares both skip actions with the digest the workflow was generated with, but
+/// from its own text: edited by hand to drop that comparison, nothing in it would notice. The
+/// check covers it, and through it `skip-end` (which runs only after `skip-start` succeeded).
+#[test]
+fn a_skip_start_edited_to_drop_its_digest_check_fails_the_job_before_it_runs() {
+    let run = run_edited(|repo| {
+        let path = repo.path().join(".github/cigen/skip-start/action.yml");
+        let text = std::fs::read_to_string(&path).unwrap();
+        let edited = text.replace(r#" --skip-actions \"\$CIGEN_DIGEST\""#, "");
+        assert_ne!(edited, text);
+        std::fs::write(&path, format!("{edited}# modified locally\n")).unwrap();
+    });
+    failed_at_the_check(&run);
+    let check = &run.job("test").step(CHECK).log;
+    assert!(
+        check.contains(".github/cigen/skip-start/action.yml: FAILED"),
+        "{run}"
+    );
+}
+
+#[test]
+fn a_missing_shared_file_fails_the_job_before_it_runs() {
+    let run = run_edited(|repo| {
+        std::fs::remove_file(repo.path().join(clean_up_script(repo))).unwrap();
+    });
+    failed_at_the_check(&run);
+}
+
+#[test]
+fn the_unchanged_files_pass_the_check() {
+    let run = run_edited(|_| {});
+    let job = run.job("test");
+    assert_eq!(job.step(CHECK).outcome, Outcome::Success, "{run}");
+    assert!(job.ran(RESTORE), "{run}");
+    assert_eq!(job.result, Outcome::Success, "{run}");
+}
+
+#[test]
+fn each_job_checks_each_file_it_runs_once_with_either_sha256_tool() {
     let repo = large();
-    let script = clean_up_script(&repo);
-    let bytes = std::fs::read(repo.path().join(&script)).unwrap();
-    let digest = {
-        use sha2::{Digest, Sha256};
-        hex::encode(Sha256::digest(&bytes))
-    };
     let workflow = std::fs::read_to_string(repo.path().join(WORKFLOW)).unwrap();
-    assert_eq!(workflow.matches(&digest).count(), 2, "{workflow}");
+    let digest_of = |path: &str| {
+        use sha2::{Digest, Sha256};
+        hex::encode(Sha256::digest(
+            std::fs::read(repo.path().join(path)).unwrap(),
+        ))
+    };
+    for path in [
+        clean_up_script(&repo),
+        ".github/cigen/java-restore/action.yml".to_string(),
+        ".github/cigen/java-save/action.yml".to_string(),
+    ] {
+        let line = format!("{}  {path}\n", digest_of(&path));
+        assert_eq!(workflow.matches(&line).count(), 1, "{line}\n{workflow}");
+    }
+    assert_eq!(workflow.matches(CHECK).count(), 1, "{workflow}");
     for tool in ["sha256sum", "shasum -a 256"] {
         assert!(workflow.contains(tool), "no {tool}:\n{workflow}");
     }
@@ -98,18 +206,21 @@ fn the_clean_up_step_checks_its_script_with_either_sha256_tool() {
 
 #[test]
 fn a_hand_edited_unpack_script_fails_the_dependent() {
-    use support::artifacts::{started, unpack_error};
+    use support::artifacts::started;
     use support::planner::{change, run};
     let (repo, mut sim) = started();
     let path = repo.path().join(".github/cigen/outputs-unpack.bash");
     let text = std::fs::read_to_string(&path).unwrap();
     std::fs::write(&path, format!("exit 0\n{text}")).unwrap();
     let report = run(&mut sim, &push(&change(&repo, "tests/more.txt", "1\n")));
-    let log = unpack_error(&report);
+    let job = report.job("test");
+    assert_eq!(job.result, Outcome::Failure, "{report}");
+    let check = &job.step(CHECK).log;
     assert!(
-        log.contains("is missing or edited: run cigen generate"),
-        "{log}"
+        check.contains("cigen's files fail their check (above): run cigen generate"),
+        "{report}"
     );
+    assert!(!job.ran("Unpack build's outputs"), "{report}");
 }
 
 /// A checkout with `github-server-url`, or an option cigen doesn't know, may hold another tree

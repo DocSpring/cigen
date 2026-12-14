@@ -1,10 +1,12 @@
 //! The `java` module's clean-up (the project's own artifacts and every SNAPSHOT, removed after the
 //! restore and before the save) lists one folder per reactor pom. Keycloak's 183 poms made the
 //! list about 10 KB, written twice into every java job, and took its workflow past GitHub's limit
-//! on a workflow file's size. On a runner that can read cigen's shared files, both steps run one
-//! generated script under `.github/cigen/steps/`, named by the digest of what it runs, so a change
-//! to the list (a reactor pom added) is a new script, and the job's hash moves with it. Windows
-//! jobs run it too; a job whose checkout may move cigen's files runs the list inline.
+//! on a workflow file's size. On a runner that can read cigen's shared files, the module's local
+//! actions run one generated script under `.github/cigen/steps/`, named by the digest of what it
+//! runs, so a change to the list (a reactor pom added) is a new script, and the job's hash moves
+//! with it. Windows jobs run it too. A container job carries the steps inline and runs the script
+//! once the list is longer than the line that runs it; a job whose checkout may move cigen's files
+//! runs the list inline.
 
 mod support;
 
@@ -28,7 +30,7 @@ fn runs(repo: &FixtureRepo, job: &str, name: &str) -> Vec<String> {
         .collect()
 }
 
-/// The two clean-up steps' `run:` in `job`, which must be the same.
+/// The two inline clean-up steps' `run:` in `job`, which must be the same.
 fn clean_up(repo: &FixtureRepo, job: &str) -> String {
     let runs = runs(repo, job, "Remove the project's artifacts and SNAPSHOTs");
     assert_eq!(runs.len(), 2, "{runs:?}");
@@ -36,15 +38,30 @@ fn clean_up(repo: &FixtureRepo, job: &str) -> String {
     runs[0].clone()
 }
 
-/// The script the clean-up steps check and run, by its path from the repository's root.
+/// The script an inline clean-up step runs, by its path from the repository's root.
 fn script(run: &str) -> String {
-    run.strip_prefix("f=\"$GITHUB_WORKSPACE/")
-        .and_then(|rest| rest.split_once("\"\n"))
-        .filter(|_| run.ends_with("sh \"$f\"\n"))
+    run.strip_prefix("sh \"$GITHUB_WORKSPACE/")
+        .and_then(|rest| rest.strip_suffix("\"\n"))
         .unwrap_or_else(|| panic!("the clean-up doesn't run a shared script: {run}"))
-        .0
         .to_string()
 }
+
+/// The script `job`'s `java-restore` step hands the actions.
+fn action_script(repo: &FixtureRepo, job: &str) -> String {
+    let workflow = std::fs::read_to_string(repo.path().join(".github/workflows/ci.yml")).unwrap();
+    let parsed: serde_yaml::Value = serde_yaml::from_str(&workflow).unwrap();
+    parsed["jobs"][job]["steps"]
+        .as_sequence()
+        .unwrap()
+        .iter()
+        .find(|step| step["uses"].as_str() == Some("./.github/cigen/java-restore"))
+        .and_then(|step| step["with"]["clean"].as_str())
+        .unwrap_or_else(|| panic!("no java-restore step:\n{workflow}"))
+        .to_string()
+}
+
+/// An image the job runs in as a container, where the module's steps are inline.
+const CONTAINER: &str = "eclipse-temurin:21";
 
 fn hash(repo: &FixtureRepo) -> String {
     let output = support::cigen()
@@ -82,13 +99,17 @@ fn workflow_bytes(repo: &FixtureRepo) -> usize {
 }
 
 #[test]
-fn a_small_reactors_clean_up_stays_inline() {
-    // Two modules: the list is shorter than the step that checks and runs a shared script.
-    let repo = fixture_for("github", "ubuntu-latest", "");
-    let run = clean_up(&repo, "test");
-    assert!(run.contains("com/example/lib"), "{run}");
-    assert!(!run.contains(".github/cigen/steps/"), "{run}");
-    assert!(!repo.path().join(".github/cigen/steps").exists());
+fn a_container_job_carries_the_steps_and_runs_the_shared_script() {
+    // Even two modules' list is longer than the line that runs the script and its line in the
+    // job's check.
+    let repo = fixture_for("github", CONTAINER, "");
+    let path = script(&clean_up(&repo, "test"));
+    let text = std::fs::read_to_string(repo.path().join(&path)).unwrap();
+    assert!(text.contains("com/example/lib"), "{text}");
+    let workflow = std::fs::read_to_string(repo.path().join(".github/workflows/ci.yml")).unwrap();
+    assert!(!workflow.contains("java-restore"), "{workflow}");
+    let line = format!("{}  {path}\n", cigen::generated::sha256_hex(&text));
+    assert!(workflow.contains(&line), "{workflow}");
 }
 
 #[test]
@@ -96,7 +117,7 @@ fn the_clean_up_runs_a_shared_script_and_a_new_reactor_pom_makes_a_new_one() {
     let repo = fixture_for("github", "ubuntu-latest", "");
     let mut modules = more_modules(12);
     with_modules(&repo, &modules);
-    let first = script(&clean_up(&repo, "test"));
+    let first = action_script(&repo, "test");
     assert!(
         first.starts_with(".github/cigen/steps/java-clean-"),
         "{first}"
@@ -114,7 +135,7 @@ fn the_clean_up_runs_a_shared_script_and_a_new_reactor_pom_makes_a_new_one() {
     // Another reactor module: the list, and so the script, changes.
     modules.push("extra".to_string());
     with_modules(&repo, &modules);
-    let second = script(&clean_up(&repo, "test"));
+    let second = action_script(&repo, "test");
     assert_ne!(first, second);
     let text = std::fs::read_to_string(repo.path().join(&second)).unwrap();
     assert!(text.contains("com/example/extra"), "{text}");
@@ -142,7 +163,7 @@ fn a_keycloak_sized_reactor_shares_its_clean_up() {
     let inline = fixture_for("github", "ubuntu-latest", "");
     move_checkout(&inline, "ubuntu-latest");
     with_modules(&inline, &modules);
-    let script = script(&clean_up(&shared, "test"));
+    let script = action_script(&shared, "test");
     let script_bytes = std::fs::read(shared.path().join(&script)).unwrap().len();
     let (shared, inline) = (workflow_bytes(&shared), workflow_bytes(&inline));
     eprintln!(
@@ -155,20 +176,28 @@ fn a_keycloak_sized_reactor_shares_its_clean_up() {
 fn a_windows_job_runs_the_shared_script_which_stays_lf() {
     let repo = fixture_for("github", "windows-latest", "");
     with_modules(&repo, &more_modules(12));
-    let run = clean_up(&repo, "test");
-    let path = script(&run);
+    let path = action_script(&repo, "test");
     assert!(
         path.starts_with(".github/cigen/steps/java-clean-"),
         "{path}"
     );
-    // The step checks the LF file it was generated with, with Git Bash's `sha256sum`.
-    let written = std::fs::read_to_string(repo.path().join(&path)).unwrap();
-    assert!(!written.contains('\r'), "{written}");
-    assert!(run.contains("c=sha256sum;"), "{run}");
+    // The job checks the LF file it was generated with, with Git Bash's `sha256sum`, as it does
+    // the actions.
+    let workflow = std::fs::read_to_string(repo.path().join(".github/workflows/ci.yml")).unwrap();
     assert!(
-        run.contains(&format!(" = {} ]", cigen::generated::sha256_hex(&written))),
-        "{run}"
+        workflow.contains("(sha256sum -c||shasum -a 256 -c)"),
+        "{workflow}"
     );
+    for file in [
+        path.as_str(),
+        ".github/cigen/java-restore/action.yml",
+        ".github/cigen/java-save/action.yml",
+    ] {
+        let written = std::fs::read_to_string(repo.path().join(file)).unwrap();
+        assert!(!written.contains('\r'), "{written}");
+        let line = format!("{}  {file}\n", cigen::generated::sha256_hex(&written));
+        assert!(workflow.contains(&line), "{line}\n{workflow}");
+    }
     // Git for Windows checks text out with CRLF under `core.autocrlf`, which `sh` refuses: the
     // folder's own attributes keep its files LF in every checkout.
     let attributes =

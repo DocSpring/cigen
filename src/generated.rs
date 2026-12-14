@@ -33,6 +33,21 @@ pub const SCRIPTS_DIR: &str = ".github/cigen";
 /// command inline in a job that can't read the shared files.
 pub const SHARED_STEP_KEY: &str = "cigen-shared-script";
 
+/// The key a module sets on each step of a group the GitHub provider runs one of two ways: with
+/// [`INLINE_FORM`] on the steps a job that can't read the shared files runs, and `shared <digest>`
+/// on the steps that use local actions under [`SCRIPTS_DIR`] instead (the digest of the actions'
+/// files, so the job's modules digest, and its hash, change when they do). The provider keeps
+/// one form, by whether the job reads the shared files, and removes the key.
+pub const FORM_KEY: &str = "cigen-form";
+
+/// The [`FORM_KEY`] value of the steps a job that can't read the shared files runs.
+pub const INLINE_FORM: &str = "inline";
+
+/// The [`FORM_KEY`] value of the steps that use the shared files' actions, `digest` theirs.
+pub fn shared_form(digest: &str) -> String {
+    format!("shared {digest}")
+}
+
 /// Where the scripts of [`SHARED_STEP_KEY`] steps go, each named `<name>-<digest>.sh` by the
 /// digest of its command ([`step_script_path`]), so a changed command is a new file, and the step
 /// that runs it, and so the job's definition, changes with it.

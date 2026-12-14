@@ -16,6 +16,7 @@ mod runs_on;
 mod scripts;
 mod services;
 mod setup;
+mod shared_files;
 mod skip;
 mod stand_in;
 mod state_paths;

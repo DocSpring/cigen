@@ -39,6 +39,9 @@ pub(super) fn render(planning: &Planning, context: &Context) -> Result<Mapping> 
     }
     steps.extend(super::queue::plan_steps(context));
     steps.push(Value::Mapping(decide_step(planning, context)));
+    // The shared files its steps name, checked right after the checkout.
+    let candidates = crate::shared_files::candidates(context, Vec::new());
+    crate::shared_files::insert_check(&mut steps, 1, None, &candidates, false, true)?;
 
     let outputs = super::plan_outputs::outputs(planning, context);
 

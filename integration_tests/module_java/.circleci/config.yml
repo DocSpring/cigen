@@ -269,9 +269,15 @@ jobs:
           set -eu
           dir="${MOCKCI_TMP:-/tmp}/cigen/hashes"
           mkdir -p "$dir"
-          cigen plan --hash-dir "$dir" --job lib=605d6a2d2f46e382@3e085de9117b96c4 --job test=106c62569dc28a1f@1794c522d5fa61e5 || echo "cigen plan failed, so every job runs"
+          cigen plan --hash-dir "$dir" --job app=2ff87729d4b251ea@1a48ba834e158673 --job lib=8b09d8beb28dc44a@3e085de9117b96c4 --job test=0a5f36e909b8b353@1794c522d5fa61e5 || echo "cigen plan failed, so every job runs"
+          [ -s "$dir/app" ] || echo "unplanned-$CIRCLE_BUILD_NUM" > "$dir/app"
           [ -s "$dir/lib" ] || echo "unplanned-$CIRCLE_BUILD_NUM" > "$dir/lib"
           [ -s "$dir/test" ] || echo "unplanned-$CIRCLE_BUILD_NUM" > "$dir/test"
+    - restore_cache:
+        name: 'Look up pass: app'
+        keys:
+        - 'cigen-pass-v2-app-{{ checksum "/tmp/cigen/hashes/app" }}-branch:{{ .Branch }}:'
+        - 'cigen-pass-v2-app-{{ checksum "/tmp/cigen/hashes/app" }}-branch:main:'
     - restore_cache:
         name: 'Look up pass: lib'
         keys:

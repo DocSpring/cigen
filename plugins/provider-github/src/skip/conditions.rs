@@ -11,15 +11,27 @@ const NEEDS_SUCCEEDED: &str = "!contains(needs.*.result, 'failure') && !contains
 impl SkipFlow {
     /// Runs the flow with cigen's skip actions: one `skip-start` step (which installs `version`,
     /// when given, first) and one `skip-end` step, under the record step's condition. Call it
-    /// before any condition below is added, which then goes on `skip-end` too.
-    pub(crate) fn use_actions(&mut self, job_id: &str, version: Option<&str>) {
+    /// before any condition below is added, which then goes on `skip-end` too. `file_version`:
+    /// the release whose `install.sh` the written `skip-start` checks (`actions::file_version`).
+    pub(crate) fn use_actions(
+        &mut self,
+        job_id: &str,
+        version: Option<&str>,
+        file_version: Option<&str>,
+    ) {
         let runs = actions::runs();
         self.condition = runs.clone();
         self.skipped = actions::skipped();
         // `skip-end` records only under a trigger that runs its own ref's code.
         let condition = format!("success() && {runs}");
         self.actions = Some(ActionSteps {
-            start: actions::start_step(job_id, &self.hash_args, &self.hash_env, version),
+            start: actions::start_step(
+                job_id,
+                &self.hash_args,
+                &self.hash_env,
+                version,
+                file_version,
+            ),
             end: actions::end_step(job_id, condition, self.checked),
         });
     }

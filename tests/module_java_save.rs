@@ -51,7 +51,8 @@ fn another_save_branch_saves_only_there() {
 
 #[test]
 fn the_save_condition_is_written_once_per_job() {
-    let repo = fixture("");
+    // In a container the steps are inline: one step works the condition out.
+    let repo = fixture_for("github", "eclipse-temurin:21", "");
     let workflow = std::fs::read_to_string(repo.path().join(WORKFLOW)).unwrap();
     assert_eq!(
         workflow
@@ -79,6 +80,33 @@ fn the_save_condition_is_written_once_per_job() {
     assert_eq!(
         save_step["with"]["key"].as_str(),
         Some("${{ steps.maven_cache.outputs.cache-primary-key }}"),
+        "{workflow}"
+    );
+}
+
+#[test]
+fn on_a_runner_the_restore_action_works_the_condition_out_once() {
+    let repo = fixture("");
+    let workflow = std::fs::read_to_string(repo.path().join(WORKFLOW)).unwrap();
+    assert!(
+        !workflow.contains("github.event.repository.default_branch"),
+        "{workflow}"
+    );
+    let restore =
+        std::fs::read_to_string(repo.path().join(".github/cigen/java-restore/action.yml")).unwrap();
+    assert_eq!(
+        restore
+            .matches("github.event.repository.default_branch")
+            .count(),
+        1,
+        "{restore}"
+    );
+    // The save action reads what the restore action found, never the condition again.
+    let save =
+        std::fs::read_to_string(repo.path().join(".github/cigen/java-save/action.yml")).unwrap();
+    assert!(!save.contains("github.event_name"), "{save}");
+    assert!(
+        workflow.contains("restore: ${{ toJSON(steps.cigen_java.outputs) }}"),
         "{workflow}"
     );
 }

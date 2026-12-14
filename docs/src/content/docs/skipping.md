@@ -136,6 +136,16 @@ Git checks text out with CRLF by default (`core.autocrlf`) and `sh` would refuse
 the version it was generated for, and the script fails it when it installs another, so a file left from another
 `cigen generate` stops the job rather than install the wrong cigen.
 
+A job's hash covers its steps, not the files they run, so each job that runs a file from `.github/cigen/` checks them
+first. One step, right after the checkout, lists the SHA-256 of each file the job runs and compares it with the file
+in the checkout. A file that is missing or was edited by hand fails that step, which names the file, before any of them
+runs, and so does a runner with neither `sha256sum` nor `shasum`. `skip-end` isn't listed: `skip-start`, which is,
+compares both skip actions with the digest the workflow was generated with, and fails the job on a mismatch before
+`skip-end` runs. `skip-start` also checks `install.sh` before it runs it, so a job that installs cigen only through
+`skip-start` doesn't list `install.sh` either. Under the planner, the plan job checks `install.sh` before it decides
+anything. A planned job that doesn't look up its own pass leaves the script to the plan job, and when the plan job
+fails, the gate records no pass for that run.
+
 The skip actions are files `cigen generate` writes there too, `.github/cigen/skip-start/action.yml` and
 `.github/cigen/skip-end/action.yml`, under the same rules, and a job refers to them from the workspace's root
 (`./.github/cigen/skip-start`). Each job's hash covers a digest of both files, and a job fails if the files in its
@@ -150,8 +160,8 @@ the skip steps inline rather than the skip actions: a job on a runner cigen can'
 `ref`, `repository`, `path`, `github-server-url`, `sparse-checkout`, `filter` or an option cigen doesn't know, and the
 planner's gate job, which checks nothing out. A job on Windows runs the scripts from the checkout like any other (in Git
 Bash, whose `sha256sum` checks each one), and has the skip steps inline. If the files are missing anyway (`.github/cigen/`
-deleted or not committed, or a later step that checks out a ref without them over the workspace), the step that runs one
-fails, and so does the job, which records no pass: it never skips on a missing script.
+deleted or not committed), the check after the checkout fails the job. A later step that checks out a ref without them
+over the workspace fails the step that runs one. Either way the job records no pass: it never skips on a missing script.
 
 GitHub refuses a workflow file over 512,000 bytes (500 KiB) as a "workflow file issue", and the workflow never runs.
 GitHub documents the limit as 500 KB; measured on 5 Dec 2026, a one-job workflow padded with comment lines to exactly
@@ -1005,7 +1015,8 @@ download, and the modules' `setup-node`, `pnpm/action-setup`, `setup-ruby`, `rus
 - uses: actions/checkout@<commit> # v7.0.1
 ```
 
-A `uses:` you write in your own steps stays as you wrote it. Each cigen release carries the pins it was tested with,
+The same pins are in the local actions cigen writes under `.github/cigen/` (the skip actions, and the `java` module's
+`java-restore` and `java-save`). A `uses:` you write in your own steps stays as you wrote it. Each cigen release carries the pins it was tested with,
 so upgrading cigen updates them. A job's hash covers the pins its generated steps use (the checkout, and its modules'
 actions). Every hash covers cigen's version too, so upgrading to a release reruns every job once, whichever pins it
 moved. Between two builds of the same version (cigen built from source), a moved pin reruns only the jobs that use
@@ -1285,9 +1296,9 @@ later than that needs "Re-run all jobs".
 - **Every trigger hands them on.** The artifact is uploaded on every trigger, so a run that may not write the cache
   (`issue_comment`, `workflow_run`, ...) still hands its outputs on; it records no pass, as always.
 - **Workflow size.** The unpack and pack steps run scripts `cigen generate` writes beside the workflows
-  (`.github/cigen/outputs-unpack.bash`, `outputs-pack.bash`), so each is a few lines in the workflow. Each step checks
-  the script's SHA-256 first, and a script that is missing or was edited by hand fails the step, as does a runner with
-  neither `sha256sum` nor `shasum`. The clear step is one line, so it stays inline. A job whose checkout may move
+  (`.github/cigen/outputs-unpack.bash`, `outputs-pack.bash`), so each is one line in the workflow. The job checks the
+  scripts' SHA-256 after its checkout, with cigen's other files (above), and a script that is missing or was edited by
+  hand fails the job there. The clear step is one line, so it stays inline. A job whose checkout may move
   cigen's files (above) runs them inline.
 - **Size.** The tar counts against the repository's Actions cache limit (10 GB unless raised; past it GitHub evicts the
   least recently used entries) and its artifact storage. The artifact is kept for one day, which is enough within a
