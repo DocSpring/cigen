@@ -183,6 +183,23 @@ pub(crate) fn step_origin(owner: &Owner, index: usize, step: &Value) -> Origin {
         ),
     };
     at.extend(["steps".to_string(), index.to_string()]);
+    origin_of(at, format!("step {index} {}{of}", label(step)), step)
+}
+
+/// The origin of step `index` inside the CircleCI `branch` (`when` or `unless`) of the step whose
+/// origin is `outer` (#768): its own, so its `trust_inputs` covers it alone.
+pub(crate) fn branch_origin(outer: &Origin, branch: &str, index: usize, step: &Value) -> Origin {
+    let mut at = outer.at.clone();
+    at.extend([branch.to_string(), "steps".to_string(), index.to_string()]);
+    let label = format!(
+        "step {index} {} inside the `{branch}:` of {}",
+        label(step),
+        outer.label
+    );
+    origin_of(at, label, step)
+}
+
+fn origin_of(at: Vec<String>, label: String, step: &Value) -> Origin {
     let map = step.as_object();
     let holds = map.is_some_and(|map| map.contains_key("run") || map.contains_key("uses"));
     let trusted = map
@@ -193,10 +210,21 @@ pub(crate) fn step_origin(owner: &Owner, index: usize, step: &Value) -> Origin {
         .map(str::to_string);
     Origin {
         at,
-        label: format!("step {index} {}{of}", label(step)),
+        label,
         fix: if holds { Fix::Step } else { Fix::Nothing },
         trusted,
     }
+}
+
+/// A CircleCI `when:` or `unless:` step's branch and the steps it holds: `- when: { condition,
+/// steps: [...] }`, the step's only key.
+pub(crate) fn branch(step: &Value) -> Option<(&str, &Vec<Value>)> {
+    let map = step.as_object().filter(|map| map.len() == 1)?;
+    let (name, body) = map.iter().next()?;
+    if !matches!(name.as_str(), "when" | "unless") {
+        return None;
+    }
+    Some((name.as_str(), body.get("steps")?.as_array()?))
 }
 
 /// A step's label: its `name` (on the step or inside `run:`), else its `uses:` or its script's

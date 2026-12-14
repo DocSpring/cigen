@@ -62,13 +62,44 @@ pub fn step_to_proto(step: &schema::Step) -> Step {
         }
         schema::Step::Custom(value) => {
             let kind = step_kind(value);
+            let mut value = value.clone();
+            without_branch_trust(&mut value);
             Step {
                 step_type: Some(protocol::step::StepType::Custom(CustomStep {
                     kind,
-                    yaml: serialize_value(value),
+                    yaml: serialize_value(&value),
                 })),
             }
         }
+    }
+}
+
+/// Takes `trust_inputs` off each `run:` or `uses:` step inside a CircleCI `when:` or `unless:`
+/// (#768): it's cigen's own key, as on a step at the top, and never reaches the provider. The
+/// config check refuses it anywhere else in the step.
+fn without_branch_trust(step: &mut Value) {
+    let Value::Mapping(map) = step else {
+        return;
+    };
+    if map.len() != 1 {
+        return;
+    }
+    let Some((name, body)) = map.iter_mut().next() else {
+        return;
+    };
+    if !matches!(name.as_str(), Some("when" | "unless")) {
+        return;
+    }
+    let Some(Value::Sequence(steps)) = body.get_mut("steps") else {
+        return;
+    };
+    for inner in steps {
+        if let Value::Mapping(inner_map) = inner
+            && (inner_map.contains_key("run") || inner_map.contains_key("uses"))
+        {
+            inner_map.remove("trust_inputs");
+        }
+        without_branch_trust(inner);
     }
 }
 

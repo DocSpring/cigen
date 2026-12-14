@@ -150,6 +150,9 @@ fn nested_error(
     if matches!(step, Step::Run(_) | Step::Uses(_)) {
         map.remove(KEY);
     }
+    if let Some(error) = branch_error(config, map, label, at) {
+        return error;
+    }
     let inside = map
         .iter()
         .find_map(|(key, item)| Some((key.as_str()?, holds(item)?)))?;
@@ -161,6 +164,51 @@ fn nested_error(
         .at(at)
         .suggest("Remove it: only `trust_inputs` beside a `run:` or `uses:` step's own keys counts, as in `- run: make` then `trust_inputs: \"<why>\"`."),
     )
+}
+
+/// For a CircleCI `when:` or `unless:` step (#768), what's wrong with the steps inside it, each
+/// checked as a step of its own, so one beside a `run:` or `uses:` there counts. Its `steps` are
+/// taken out of `map`, so the caller checks the rest of the branch (its `condition`) as before.
+/// `None` for any other step; `Some(None)` for a branch whose steps are all right.
+fn branch_error(
+    config: &CigenConfig,
+    map: &mut serde_yaml::Mapping,
+    label: &str,
+    at: &[&str],
+) -> Option<Option<ConfigError>> {
+    if map.len() != 1 {
+        return None;
+    }
+    let (name, body) = map.iter_mut().next()?;
+    let name = (name.as_str())
+        .filter(|name| matches!(*name, "when" | "unless"))?
+        .to_string();
+    let Value::Sequence(steps) = body.as_mapping_mut()?.remove("steps")? else {
+        return None;
+    };
+    for (index, inner) in steps.into_iter().enumerate() {
+        let index = index.to_string();
+        let mut inner_at = at.to_vec();
+        inner_at.extend([name.as_str(), "steps", index.as_str()]);
+        let inner_label = format!("the `{name}:` in {label}");
+        let error = match serde_yaml::from_value::<Step>(inner) {
+            Ok(step) => step_error(config, &step, &inner_label, &index, &inner_at),
+            // The step's own problem, which parsing the job reports.
+            Err(_) => None,
+        };
+        if error.is_some() {
+            return Some(error);
+        }
+    }
+    let (_, body) = map.iter().next()?;
+    Some(holds(body).map(|inside| {
+        ConfigError::new(
+            ErrorCode::InvalidValue,
+            format!("{label} has `{inside}` inside `{name}`, where it doesn't count and would reach the provider"),
+        )
+        .at(at)
+        .suggest("Remove it: only `trust_inputs` beside a `run:` or `uses:` step's own keys counts, as in `- run: make` then `trust_inputs: \"<why>\"`, here or in the `steps:` of a `when:` or `unless:`.")
+    }))
 }
 
 /// The `trust_inputs` key a mapping inside `value` holds, at any depth, or a `vouch` key where a

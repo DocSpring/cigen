@@ -2963,7 +2963,11 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
    policy (`trust::Policy`) decides what it does (`trust::Handling`). Under `strict_inputs` (a boolean at the top
    level, per workflow beside `skip`, and per job; the most specific wins; default `true`), a refusal with no
    `trust_inputs` is an error in `generate` and `validate` (`refused_step`, `inputs/trust/report.rs`), located at the
-   step's key path (`commands.<name>.steps.<i>` for a command's step, named "of command `x` (in job `y`)"), whose help
+   step's key path (`commands.<name>.steps.<i>` for a command's step, named "of command `x` (in job `y`)"; a step inside
+   a CircleCI `when:` or `unless:` has its own origin, `….steps.<i>.when.steps.<j>` (`trust::branch_origin`, read by
+   `steps/ordered.rs` `branch`, #768), so a `trust_inputs` beside its `run:` or `uses:` covers it alone; the config
+   check takes it there (`config/trust_inputs.rs` `branch_error`) and `orchestrator/convert/steps.rs` takes it off
+   before the provider, `tests/trust_inputs_when.rs`), whose help
    gives the line to paste, `strict_inputs: false`, the advice that a step fetching code or data at its latest version
    has no honest reason and its job should be `always_run: true`, and the grammar's hint for each reason
    (`orchestrator/convert/always_runs.rs`, `trust::report::advice`); the job always runs
