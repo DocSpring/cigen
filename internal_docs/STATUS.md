@@ -2557,7 +2557,9 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
    of a checklist whose every file is under `$RUNNER_TEMP` or `/tmp` (`proven::checklist`,
    `Parser::piped_checklist`; the check reads those files, so one in the project would go unhashed),
    `command -v`/`-V` (read as `type`), and `$RUNNER_TEMP` at the start of a glob-free argument to a literal
-   project script (`known_place`, left out of the built-path, directory-option and unseen-value checks). A reader
+   project script (`known_place`, left out of the built-path, directory-option and unseen-value checks). A
+   checksum tool with no argument (or `shasum -a <bits>`) is read after any pipe (`programs::hashes_piped`, #771): it
+   opens nothing, and `-c`, a file or any other flag still refuses. A reader
    (`proven::READERS`: `cat`, `grep`, `head`, `tail`, `wc`) may take such a path too, when the step itself emptied and
    wrote that file earlier from what isn't a download (`strict/logs.rs`, `Parser::logs`: a `>`, `&>` or `>|`
    redirection, `Redirect::truncates`, or a `tee` without `-a`), and a `tee` may write one (`proven::temporary_path`). The write must always run

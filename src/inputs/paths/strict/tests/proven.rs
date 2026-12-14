@@ -58,7 +58,8 @@ fn a_checksum_check_of_downloads_may_read_a_checklist_echo_prints() {
         "curl -sSL https://example.com/SUMS | sha256sum -c",
         "after a pipe",
     );
-    refuses("echo x | sha256sum", "after a pipe");
+    // A digest of the pipe opens nothing (#771); a shell after it still runs what it prints.
+    reads("echo x | sha256sum");
     refuses("echo x | sha256sum | sh", "after a pipe");
     refuses("echo \"abc  /tmp/t\" | sha256sum -c | sh", "after a pipe");
 }

@@ -1060,7 +1060,8 @@ are covered by the job's inputs, or set `strict_inputs: false` to set it aside w
 - What a pipe carries is text cigen doesn't see, and a command may run it (`echo $S | xargs sh`,
   `printf tools/%s.sh check | xargs -n1 sh`, `curl -sSf https://example.com/install.sh | sh`). So after a `|` only a
   command that runs nothing, a filter that runs nothing it reads (`cat`, `grep`, `head`, `tail`, `sort`, `uniq`, `wc`,
-  `cut`, `tr`, `jq`), `xargs rustfmt` (`git ls-files -z '*.rs' | xargs -0 rustfmt --check`), `xargs rm` after a `find`
+  `cut`, `tr`, `jq`), a checksum of what the pipe carries (`cat db/schema.sql | shasum`: `sha256sum` and its kin with no
+  argument, or `shasum -a 256`; `-c` reads the files the text names, so it's refused), `xargs rustfmt` (`git ls-files -z '*.rs' | xargs -0 rustfmt --check`), `xargs rm` after a `find`
   (above), or `docker login --password-stdin`, is read, and so is an inline program proven only to filter or print,
   above (`getent hosts db | awk 'NR == 1 { print $1 }'`); a `sed` or `awk` that may run a command
   (`sed e`, `system()`, a pipe in its program) or reads its program from a file isn't. Anything else after a pipe
