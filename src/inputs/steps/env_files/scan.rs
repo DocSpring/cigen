@@ -15,6 +15,18 @@ use std::sync::Arc;
 /// from the same file read strictly. No path starts with a NUL.
 const RUNNER_KEY: &str = "\0runner:";
 
+/// What a Markdown file another file only mentions is held under: searched by its own text,
+/// apart from the same file run (#780).
+const DOC_KEY: &str = "\0doc:";
+
+/// Whether `relative` is a Markdown file, by its extension alone (#780).
+fn markdown(relative: &str) -> bool {
+    let name = relative.rsplit('/').next().unwrap_or(relative);
+    name.rsplit_once('.').is_some_and(|(_, ext)| {
+        ext.eq_ignore_ascii_case("md") || ext.eq_ignore_ascii_case("markdown")
+    })
+}
+
 /// Extensions of scripts a shell or an interpreter runs.
 const SCRIPTS: &[&str] = &[
     ".sh", ".bash", ".zsh", ".ksh", ".pl", ".py", ".rb", ".js", ".mjs", ".cjs", ".ts", ".mk",
@@ -110,7 +122,7 @@ impl<'r> Scan<'r> {
     /// Whether the project file `relative` writes an environment file (`writes`), isn't text,
     /// or reaches one that does.
     pub fn file(&mut self, relative: &str) -> bool {
-        self.until_settled(|scan| scan.reached(relative, true, false))
+        self.until_settled(|scan| scan.reached(relative, true, false, false))
     }
 
     /// [`Scan::file`] for a file the step names (`named`) or one reached through another. A
@@ -123,10 +135,22 @@ impl<'r> Scan<'r> {
     /// script there run by a computed path (`sh ${dir}x.sh`) is most often one task among many
     /// the step doesn't run, and taken as a write it made every `rake` step refused in a Rails
     /// project. Its answer is cached apart from a strict one.
-    fn reached(&mut self, relative: &str, named: bool, through_runner: bool) -> bool {
-        let key = match through_runner {
-            true => format!("{RUNNER_KEY}{relative}"),
-            false => relative.to_string(),
+    ///
+    /// A Markdown file another file's text only `mentioned` (not run) is searched for the names
+    /// itself, but what it names isn't followed: a doc isn't run, so what it links to isn't
+    /// either (#780). Its answer is held apart from one the text runs.
+    fn reached(
+        &mut self,
+        relative: &str,
+        named: bool,
+        through_runner: bool,
+        mentioned: bool,
+    ) -> bool {
+        let doc = mentioned && markdown(relative);
+        let key = match (through_runner, doc) {
+            (_, true) => format!("{DOC_KEY}{relative}"),
+            (true, false) => format!("{RUNNER_KEY}{relative}"),
+            (false, false) => relative.to_string(),
         };
         if !self.seen.insert(key.clone()) {
             return false;
@@ -136,13 +160,19 @@ impl<'r> Scan<'r> {
         if named && facts.not_utf8 {
             return true;
         }
+        if doc {
+            return facts.writes;
+        }
         if let Some(found) = cache::known(self.root, &self.context, &key) {
             return found;
         }
         let found = facts.writes
             || (facts.computed && !through_runner)
-            || (facts.next.iter()).any(|file| self.reached(file, false, through_runner))
-            || (facts.runner_next.iter()).any(|file| self.reached(file, false, true));
+            || (facts.next.iter()).any(|file| {
+                let mentioned = !facts.run.contains(file);
+                self.reached(file, false, through_runner, mentioned)
+            })
+            || (facts.runner_next.iter()).any(|file| self.reached(file, false, true, false));
         if found {
             cache::remember(self.root, &self.context, [&key], true);
         }
@@ -185,16 +215,21 @@ impl<'r> Scan<'r> {
             if views.iter().any(|text| writes(text)) {
                 return refused;
             }
-            let (mut next, mut runner_next, mut dirs) =
-                (BTreeSet::new(), BTreeSet::new(), BTreeSet::new());
+            let (mut next, mut run, mut runner_next, mut dirs) = (
+                BTreeSet::new(),
+                BTreeSet::new(),
+                BTreeSet::new(),
+                BTreeSet::new(),
+            );
             let mut computed = false;
             for text in &views {
                 // Each reading is put in its own directory's terms once, for both searches.
                 let text = &own_dirs_replaced(dir, text);
                 // A script by a computed path, or a move to a computed directory: where it leads
                 // isn't known. What the text names literally is followed all the same.
-                let (files, runners, computed_link) = self.links(dir, text, true);
+                let (files, runs, runners, computed_link) = self.links(dir, text, true);
                 next.extend(files);
+                run.extend(runs);
                 runner_next.extend(runners);
                 let (moved, computed_move) = self.moves(dir, text, npm, binary);
                 dirs.extend(moved);
@@ -205,6 +240,7 @@ impl<'r> Scan<'r> {
                 writes: false,
                 computed,
                 next: next.into_iter().collect(),
+                run: run.into_iter().collect(),
                 runner_next: runner_next.into_iter().collect(),
                 dirs: dirs.into_iter().collect(),
             }
@@ -231,13 +267,16 @@ impl<'r> Scan<'r> {
         }
         self.moved.extend(moves);
         self.until_settled(|scan| {
-            let (mut next, runners, computed) = scan.links(dir, text, nested);
+            let (mut next, run, runners, computed) = scan.links(dir, text, nested);
             if !nested {
                 next.retain(|file| !scan.only_read.contains(file));
             }
             computed
-                || (next.iter()).any(|file| scan.reached(file, false, false))
-                || (runners.iter()).any(|file| scan.reached(file, false, true))
+                || (next.iter()).any(|file| {
+                    let mentioned = !run.contains(file);
+                    scan.reached(file, false, false, mentioned)
+                })
+                || (runners.iter()).any(|file| scan.reached(file, false, true, false))
         })
     }
 }

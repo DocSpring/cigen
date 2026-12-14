@@ -706,7 +706,10 @@ are covered by the job's inputs, or set `strict_inputs: false` to set it aside w
   its comment is dropped, being more often bytes that look like one, while one on a clean line (a self-extracting
   installer's shell header) counts, and literal moves count. A documentation file a script reaches (a `CHANGELOG.md` it
   reads) is read whole, prose included, like any other file: prose that names `$GITHUB_PATH` counts as a write.
-  To let such a job skip, give the step [`trust_inputs`](#trusting-a-step). A file inside a
+  But a Markdown file (`.md` or `.markdown`) that another file's text only mentions isn't followed onward: its own text
+  is searched, and the files it names aren't, since a doc isn't run. One the text runs (`sh docs/x.md`, `. docs/x.md`)
+  or the step names is followed like any other file (unreleased, on main). To let such a job skip, give the step
+  [`trust_inputs`](#trusting-a-step). A file inside a
   submodule, named directly or through a tracked link to one, counts as one that writes: cigen doesn't read inside one.
   Every file is read as UTF-8 (or byte for byte as Latin-1) and, when it holds a NUL, also as UTF-16 of either byte
   order at either alignment, so a script with a NUL, a compiled helper or a `.pyc` is searched and its names followed in

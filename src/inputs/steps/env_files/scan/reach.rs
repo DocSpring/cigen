@@ -44,7 +44,7 @@ impl Scan<'_> {
         dir: &str,
         text: &str,
         nested: bool,
-    ) -> (Vec<String>, Vec<String>, bool) {
+    ) -> (Vec<String>, Vec<String>, Vec<String>, bool) {
         let words: HashSet<&str> = (text.split(|c: char| {
             c.is_whitespace() || "\"'`;&|<>(),[]{}\0\u{feff}\u{fffd}".contains(c)
         }))
@@ -107,8 +107,15 @@ impl Scan<'_> {
             })
             .cloned()
             .collect();
+        let runs: BTreeSet<String> = (run_words(text).into_iter())
+            .flat_map(|word| forms.iter().filter_map(move |from| resolve(from, word)))
+            .collect();
+        let run: Vec<String> = (next.iter())
+            .filter(|path| runs.contains(*path))
+            .cloned()
+            .collect();
         if runners.is_empty() {
-            return (next, Vec::new(), computed);
+            return (next, run, Vec::new(), computed);
         }
         let mut dirs: BTreeSet<String> = forms.iter().map(|from| from.to_string()).collect();
         dirs.extend(
@@ -122,6 +129,41 @@ impl Scan<'_> {
                 runner_next.extend(self.runner_files(dir, runner));
             }
         }
-        (next, runner_next, computed)
+        (next, run, runner_next, computed)
     }
+}
+
+/// Programs that run the file they're given as a script.
+const SHELLS: &[&str] = &["sh", "bash", "zsh", "dash", "ksh", "source", "."];
+
+/// Words that only start a command, before the one that names the program.
+const PREFIXES: &[&str] = &[
+    "!", "if", "then", "else", "elif", "while", "until", "do", "exec", "command", "sudo", "env",
+    "nohup", "time",
+];
+
+/// The words `text` may run as a script (#780): one where a command stands (`docs/x.md`,
+/// `./docs/x.md`), and the first word after a shell or `source` that isn't an option
+/// (`sh -e docs/x.md`, `. docs/x.md`). Read loosely, so a word it can't place counts as run:
+/// a Markdown file it runs is followed.
+fn run_words(text: &str) -> HashSet<&str> {
+    let mut run = HashSet::new();
+    for command in text.split(|c: char| "\n;&|(){}`".contains(c)) {
+        let mut words = (command.split_whitespace())
+            .map(|word| word.trim_matches(|c: char| "\"'".contains(c)))
+            .filter(|word| !word.is_empty())
+            .skip_while(|word| {
+                PREFIXES.contains(word) || word.contains('=') && !word.starts_with('-')
+            });
+        let Some(program) = words.next() else {
+            continue;
+        };
+        run.insert(program);
+        if SHELLS.contains(&program.rsplit('/').next().unwrap_or(program))
+            && let Some(script) = words.find(|word| !word.starts_with('-'))
+        {
+            run.insert(script);
+        }
+    }
+    run
 }
