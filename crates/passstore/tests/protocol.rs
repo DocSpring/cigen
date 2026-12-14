@@ -4,7 +4,9 @@
 mod common;
 
 use cigen_passstore::{RECORDING_EVENTS, Repository, Scope};
-use common::{KEY, claims, lookup, record, send, send_anonymous, send_authorization, store, token};
+use common::{
+    HASH, KEY, claims, lookup, record, send, send_anonymous, send_authorization, store, token,
+};
 use serde_json::json;
 
 fn scopes(store: &cigen_passstore::PassStore) -> Vec<Scope> {
@@ -68,7 +70,10 @@ fn only_events_that_run_their_own_refs_code_may_record() {
     // A nightly run on `main` records into main's ref scope; a comment can't plant one there.
     for (n, event) in RECORDING_EVENTS.iter().enumerate() {
         let run = token(&store, &claims(1, event, "refs/heads/main"), "cigen");
-        assert_eq!(record(&store, &run, &format!("cigen/1/0/job/{n}")), 201);
+        assert_eq!(
+            record(&store, &run, &format!("cigen/1/0/job{n}/{HASH}")),
+            201
+        );
     }
     assert_eq!(
         scopes(&store)
@@ -107,9 +112,15 @@ fn repositories_are_kept_apart_and_trust_must_be_configured() {
 
     // A push to a branch that isn't trusted gets its own scope; listing it trusts it.
     let release = token(&store, &claims(1, "push", "refs/heads/release"), "cigen");
-    assert_eq!(record(&store, &release, "cigen/1/0/build/1"), 201);
+    assert_eq!(
+        record(&store, &release, &format!("cigen/1/0/build1/{HASH}")),
+        201
+    );
     store.trust_ref(1, "refs/heads/release");
-    assert_eq!(record(&store, &release, "cigen/1/0/build/2"), 201);
+    assert_eq!(
+        record(&store, &release, &format!("cigen/1/0/build2/{HASH}")),
+        201
+    );
     let scopes = scopes(&store);
     assert!(scopes.contains(&Scope::Ref("refs/heads/release".into())));
     assert_eq!(scopes.iter().filter(|s| **s == Scope::Trusted).count(), 2);
@@ -151,13 +162,16 @@ fn requests_without_a_valid_token_or_body_are_refused() {
         send(store.url(), "POST", "/v1/lookup", &main, "not json").0,
         400
     );
-    let too_many: Vec<String> = (0..257).map(|n| format!("cigen/1/0/t/{n}")).collect();
+    let too_many: Vec<String> = (0..257).map(|n| format!("cigen/1/0/t{n}/{HASH}")).collect();
     let body = json!({ "keys": too_many }).to_string();
     assert_eq!(send(store.url(), "POST", "/v1/lookup", &main, &body).0, 400);
     let body = json!({ "keys": ["cigen/1/0/test"] }).to_string();
     assert_eq!(send(store.url(), "POST", "/v1/lookup", &main, &body).0, 400);
     assert_eq!(record(&store, &main, "not-a-cigen-key"), 400);
-    assert_eq!(record(&store, &main, "cigen/one/0/test/9f2c"), 400);
+    assert_eq!(
+        record(&store, &main, &format!("cigen/one/0/test/{HASH}")),
+        400
+    );
 }
 
 /// A fork pull request has no token: naming a public repository, its lookup gets that
@@ -168,7 +182,7 @@ fn a_tokenless_lookup_reads_a_public_repositorys_trusted_passes_only() {
     let store = store();
     let main = token(&store, &claims(1, "push", "refs/heads/main"), "cigen");
     assert_eq!(record(&store, &main, KEY), 201);
-    let other = "cigen/1/0/lint/9f2c";
+    let other = &format!("cigen/1/0/lint/{HASH}");
     let pr = token(
         &store,
         &claims(1, "pull_request", "refs/pull/1/merge"),

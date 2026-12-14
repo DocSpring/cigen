@@ -12,9 +12,12 @@
 //! store.set_mode(Mode::Down);
 //! ```
 //!
-//! Test-only: tokens are opaque random strings the store remembers, not signed JWTs.
+//! Test-only: tokens are opaque random strings the store remembers, not signed JWTs, unless
+//! `accept_signed_tokens` gives it a test key (`signed.rs`).
 
+mod admin;
 mod http;
+pub mod signed;
 mod store;
 mod tokens;
 
@@ -164,6 +167,12 @@ impl PassStore {
     /// come from it. Until it's set, the project has no trusted scope.
     pub fn set_circleci_default_branch(&self, project_id: &str, branch: &str) {
         self.state().set_circleci_default_branch(project_id, branch);
+    }
+
+    /// Accepts tokens signed with `key` (`signed::sign`) besides its own, and opens
+    /// `POST /_admin/repository` to callers holding `key`, as `cigen-store-conformance` needs.
+    pub fn accept_signed_tokens(&self, key: &str) {
+        self.state().tokens.signing_key = Some(key.to_string());
     }
 
     /// Every pass recorded, ordered by repository, scope and key.

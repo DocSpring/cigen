@@ -1,0 +1,20 @@
+[package]
+name = "cigen-passstore-conformance"
+version = "0.1.0"
+edition = "2024"
+description = "Black-box conformance tests for a store speaking cigen's pass-record protocol"
+license = "MIT"
+publish = false
+
+[[bin]]
+name = "cigen-store-conformance"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+cigen-passstore = { version = "0.1.0", path = "../passstore" }
+serde_json.workspace = true
+ureq = "3.5.2"
+
+[dev-dependencies]
+cigen-passstore = { path = "../passstore" }

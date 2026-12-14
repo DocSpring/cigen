@@ -6,6 +6,7 @@ members = [
     "plugins/provider-github",
     "plugins/provider-circleci",
     "crates/passstore",
+    "crates/passstore-conformance",
     "crates/s3fake",
 ]
 exclude = ["crates/cigen-starlark"]

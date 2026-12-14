@@ -41,6 +41,8 @@ pub struct Tokens {
     grants: BTreeMap<String, Grant>,
     /// By ID token
     minted: BTreeMap<String, Minted>,
+    /// The key of tokens signed outside the store (`crate::signed`), when it accepts them.
+    pub signing_key: Option<String>,
 }
 
 impl Tokens {
@@ -115,6 +117,14 @@ impl Tokens {
 
     /// The claims of the request's bearer token, if it's live and minted for `audience`.
     pub fn claims(&self, request: &Request, audience: &str) -> Result<Claims, Response> {
+        let signed = (self.signing_key.as_deref())
+            .and_then(|key| crate::signed::verify(request.bearer()?, key));
+        if let Some((claims, minted_for)) = signed {
+            if minted_for != audience {
+                return Err(Response::error(401, "token signed for another audience"));
+            }
+            return Ok(Claims::Github(claims));
+        }
         let Some(minted) = request.bearer().and_then(|token| self.minted.get(token)) else {
             return Err(Response::error(401, "no valid token"));
         };

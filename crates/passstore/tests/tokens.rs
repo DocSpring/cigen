@@ -40,7 +40,7 @@ fn a_jobs_grant_and_its_tokens_end_with_the_job() {
     oidc.revoke(&grant);
     assert_eq!(mint(&store, &grant, "cigen").0, 404, "the grant has ended");
     assert_eq!(
-        record(&store, &token, "cigen/1/0/test/aa"),
+        record(&store, &token, &KEY.replace("test", "build")),
         401,
         "so has the token"
     );
