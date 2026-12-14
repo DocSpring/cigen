@@ -32,7 +32,8 @@ pub fn bad_tokens(store: &Store) -> Result<()> {
         owner_id: id,
         git_ref: "refs/heads/main".into(),
         event: "push".into(),
-        sha: "abc".into(),
+        // A well-formed sha, so only the audience is wrong.
+        sha: crate::client::commit_sha("push refs/heads/main"),
         audience: "sts.amazonaws.com".into(),
     })?;
     let (status, _) = store.lookup(Some(&wrong), &[&key], None)?;

@@ -27,6 +27,21 @@ pub struct Claims {
     pub audience: String,
 }
 
+/// A commit sha for `text`, shaped like a GitHub Actions ID token's `sha` claim (40 lowercase hex
+/// characters), since a store may refuse any other: the same text always gives the same sha.
+pub fn commit_sha(text: &str) -> String {
+    // FNV-1a, run with five seeds: a stable, dependency-free spread of the text over 40 hex digits.
+    (0..5u64)
+        .map(|seed| {
+            let hash = text.bytes().fold(
+                0xcbf2_9ce4_8422_2325_u64 ^ seed.wrapping_mul(0x9e37_79b9_7f4a_7c15),
+                |hash, byte| (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3),
+            );
+            format!("{:08x}", hash >> 32)
+        })
+        .collect()
+}
+
 /// A repository the store knows, as the setup command is told it.
 #[derive(Debug, Clone, Default)]
 pub struct Repository {
@@ -236,6 +251,19 @@ impl Store {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_tokens_sha_is_forty_hex_digits_like_githubs() {
+        let sha = commit_sha("push refs/heads/main");
+        assert_eq!(sha.len(), 40, "{sha}");
+        assert!(
+            sha.bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)),
+            "{sha}"
+        );
+        assert_eq!(sha, commit_sha("push refs/heads/main"));
+        assert_ne!(sha, commit_sha("pull_request refs/pull/1/merge"));
+    }
 
     #[test]
     fn minted_tokens_are_redacted() {
