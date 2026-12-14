@@ -36,10 +36,8 @@ what to write instead.
 - `cigen plan`, from 0.2.1: what the GitHub planner would do with each job, on your machine, with the key it looks up
   or why the job runs.
 - Deterministic output: generating twice gives the same bytes.
-
-## Not built yet
-
-- **Hosted pass records on VisualCI**, visible across branches and never evicted.
+- Free hosted pass records on VisualCI for GitHub Actions: [an HTTP pass store](/docs/skipping/#an-http-pass-store)
+  with no account to create.
 
 The [roadmap](/docs/roadmap/) has the order of work.
 

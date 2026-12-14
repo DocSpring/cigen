@@ -473,8 +473,26 @@ The URL must be HTTPS, with no user info. Jobs' hashes don't change.
 
 Every way the store can fail runs the job: no token, the store down or slower than 2 seconds a request (10 for the whole
 lookup), any answer but the protocol's. A record that fails, or a store over its quota, is a warning: the gate still
-judges the jobs alone. There's no hosted store yet: VisualCI's is planned, and you can run your own, or use [a
-bucket](#an-s3-or-r2-bucket).
+judges the jobs alone. You can run your own store, use [a bucket](#an-s3-or-r2-bucket), or use VisualCI's.
+
+VisualCI runs a free store for GitHub Actions, with no account or token to create:
+
+```yaml
+# fragment
+pass_store:
+  url: https://api.visualci.com/cigen
+```
+
+- A pass holds the key cigen computed, the job's name, and the commit and ref from the run's token. It also holds a
+  link to the run, the run's attempt number, cigen's version, and when the pass was recorded and last found. It holds
+  nothing from the job itself: no logs, artifacts or source code.
+- A private repository needs VisualCI's GitHub App. Without the App, every pass stays in its own branch's scope, so
+  nothing skips on the default branch and pull requests can't use the default branch's passes.
+- Each repository owner can hold 50,000 passes, record 5,000 an hour and look up 600 times a minute. Over a limit, a
+  record isn't held and a lookup is answered 429, so the job runs. A limit never fails a build.
+- A pass is deleted 30 days after it was recorded or last found.
+
+VisualCI's [cigen reference](https://visualci.com/docs/reference/cigen/) has the details.
 
 ### An S3 or R2 bucket
 
@@ -1570,6 +1588,6 @@ workflows:
 
 ## Where it's going
 
-Pass records will be pluggable: the GitHub Actions cache by default, self-hosted stores such as Redis or S3, and a free
-hosted store on VisualCI that is visible across branches and never evicted. If a store can't be reached, every job runs:
-skipping must never fail or block a build. See the [roadmap](/docs/roadmap/).
+Pass records already live in the GitHub Actions cache, an HTTP store (VisualCI's free one or your own) or an
+S3-compatible bucket. Next: self-hosted stores such as Redis. If a store can't be reached, every job runs: skipping
+must never fail or block a build. See the [roadmap](/docs/roadmap/).
