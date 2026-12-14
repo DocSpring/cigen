@@ -27,11 +27,8 @@ fn main_skips_the_jobs_its_merge_group_passed_and_records_them() {
     // `docs` wasn't in the merge group's file (it skipped there on main's pass), and skips on
     // main's own lookup, as before.
     let gate = main.job("cigen_gate");
-    assert!(
-        gate.ran("Record build") && gate.ran("Record test"),
-        "{main}"
-    );
-    assert!(!gate.ran("Record docs"), "{main}");
+    assert!(gate.ran("Save build") && gate.ran("Save test"), "{main}");
+    assert!(!gate.ran("Save docs"), "{main}");
     assert!(!gate.ran("Hand the passes to the default branch"), "{main}");
 
     // main recorded them: the next merge group of that tree skips on main's pass.

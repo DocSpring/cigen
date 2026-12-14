@@ -21,6 +21,7 @@ jobs:
     outputs:
       queued_build: ${{ steps.decide.outputs.queued_build }}
       queued_test: ${{ steps.decide.outputs.queued_test }}
+      plans: ${{ steps.decide.outputs.plans }}
       plan_build: ${{ steps.decide.outputs.plan_build }}
       hash_build: ${{ steps.hashes.outputs.hash_build }}
       plan_test: ${{ steps.decide.outputs.plan_test }}
@@ -289,10 +290,8 @@ jobs:
       env:
         CIGEN_GATE_INSTALLED: ${{ steps.cigen_gate_install_0.outcome == 'success' }}
         CIGEN_GATE_PLANNER: ${{ needs.cigen_plan.result }}
-        CIGEN_GATE_RESULT_0: ${{ needs.build.result }}
-        CIGEN_GATE_PLAN_0: ${{ needs.cigen_plan.outputs.plan_build }}
-        CIGEN_GATE_RESULT_1: ${{ needs.test.result }}
-        CIGEN_GATE_PLAN_1: ${{ needs.cigen_plan.outputs.plan_test }}
+        CIGEN_GATE_PLANS: ${{ needs.cigen_plan.outputs.plans }}
+        CIGEN_GATE_RESULTS: ${{ format('{0},{1}', needs.build.result, needs.test.result) }}
       run: |
         if [ "$CIGEN_GATE_INSTALLED" != true ]; then
           echo "::error title=cigen gate::cigen couldn't be installed on this runner, so the gate can't check the jobs' results: see the install step above"

@@ -233,7 +233,7 @@ fn a_planned_workflow_with_a_default_working_directory() {
     let first = repo.commit("initial");
     let run = sim.run(WORKFLOW, &push(&first)).unwrap();
     assert!(ran(&run), "{run}");
-    assert!(run.job("cigen_gate").ran("Record test"), "{run}");
+    assert!(run.job("cigen_gate").ran("Save test"), "{run}");
     let run = sim.run(WORKFLOW, &push(&first)).unwrap();
     assert!(!ran(&run), "{run}");
     repo.write(SCRIPT, "echo checking harder\n");

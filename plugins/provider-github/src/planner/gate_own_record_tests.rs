@@ -19,11 +19,15 @@ fn the_gate_leaves_out_a_job_that_saves_its_own_record() {
         .iter()
         .filter_map(|step| step["name"].as_str())
         .collect();
-    assert!(names.contains(&"Record test"), "{names:?}");
+    assert!(names.contains(&"Save test"), "{names:?}");
     assert!(
         !names.iter().any(|name| name.ends_with(" build")),
         "{names:?}"
     );
+    let record = named(&gate, "Record the jobs that passed");
+    let script = record["run"].as_str().unwrap();
+    assert!(script.contains(" record test "), "{script}");
+    assert!(!script.contains(" record build "), "{script}");
 }
 
 /// The planner looks a job that saves its own record up by its entries' prefix, with the tar's

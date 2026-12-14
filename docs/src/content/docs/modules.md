@@ -803,9 +803,11 @@ longer than the few lines it takes to check and run a script (about a dozen modu
 script, `.github/cigen/steps/java-clean-<digest>.sh`, named by the digest of what it runs: a new module makes a new
 script, and the job reruns. The script stops at its first failing command, and each step checks the script's SHA-256
 before it runs it, so a script edited by hand fails the step, and so does a runner with neither `sha256sum` nor
-`shasum`. A smaller reactor, a job on Windows, or one whose `checkout:` may leave cigen's files out runs the list
-inline. The wrapper's Maven (`~/.m2/wrapper/dists`) has a cache
-of its own, keyed by `.mvn/wrapper/maven-wrapper.properties`.
+`shasum`. Windows runs it too, in Git Bash. A smaller reactor, or a job whose `checkout:` may leave cigen's files out,
+runs the list inline. The wrapper's Maven (`~/.m2/wrapper/dists`) has a cache of its own, keyed by
+`.mvn/wrapper/maven-wrapper.properties`. On GitHub the module's first step says whether the run saves (`save_branch`,
+under a trigger that runs its own ref's code), and every save reads that step's output, so a job carries the condition
+once. Each save takes its key from its restore.
 
 Every `pom.xml` under `path`, the parent poms above it, `.mvn/**` in `path` and each folder above it, a settings file
 `.mvn/maven.config` names, `mvnw`, `mvnw.cmd` and the version files are inputs, so a changed pom reruns the job. Its

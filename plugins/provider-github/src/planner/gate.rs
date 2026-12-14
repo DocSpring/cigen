@@ -15,8 +15,9 @@
 //! The gate needs `cigen_plan` too, to read each planned job's plan: a job that skipped without a
 //! `skip` plan fails it. The planner's own result never does: a planner that fails or times out
 //! runs every job, and the gate judges them. GitHub's `needs` context holds only a job's own
-//! needs, so the gate reads each job's result and plan through one environment variable each,
-//! fixed words only (`success`, `skip`), never a job's outputs.
+//! needs, so the gate reads the jobs' results through one environment variable, a list in
+//! `--job` order, and their plans through another, the planner's `plans` output: fixed words
+//! only (`success`, `skip`), never a job's outputs.
 //!
 //! The check needs cigen on the runner: from the `cigen_install` job's artifact, or the release.
 //! If it can't be installed, the check fails, saying so: the gate fails closed, even when the
@@ -138,8 +139,8 @@ fn unplanned_step() -> Mapping {
 /// The ids of the gate's install steps start with this, and a number.
 const INSTALL_STEP: &str = "cigen_gate_install";
 
-/// `cigen gate-check` over every job, with the skips each may have. Each job's result, and a
-/// planned job's plan, reach it through the environment: fixed words, never a job's outputs.
+/// `cigen gate-check` over every job, with the skips each may have. The jobs' results, and the
+/// planned jobs' plans, reach it through the environment: fixed words, never a job's outputs.
 ///
 /// It runs only when each of the `installs` steps succeeded, and fails otherwise: a cigen already
 /// on the runner's `PATH` (a self-hosted runner's, perhaps an old one) never stands in for one
@@ -166,23 +167,24 @@ fn check_step(planning: &Planning, installs: &[String]) -> Result<Mapping> {
         "CIGEN_GATE_PLANNER".into(),
         Value::String(format!("${{{{ needs.{PLAN_JOB}.result }}}}")),
     );
+    // Every plan, from the planner's one output that holds them all.
+    env.insert(
+        "CIGEN_GATE_PLANS".into(),
+        Value::String(format!(
+            "${{{{ needs.{PLAN_JOB}.outputs.{} }}}}",
+            super::plan_outputs::PLANS
+        )),
+    );
     let mut script = String::from(
         "if [ \"$CIGEN_GATE_INSTALLED\" != true ]; then\n  \
          echo \"::error title=cigen gate::cigen couldn't be installed on this runner, so the gate can't \
          check the jobs' results: see the install step above\"\n  exit 1\nfi\ncigen gate-check",
     );
-    for (index, job) in planning.jobs.iter().enumerate() {
+    // Each job's result, in `--job` order, in one variable.
+    let mut results = Vec::new();
+    for job in planning.jobs {
         let name = &job.id;
-        env.insert(
-            Value::String(format!("CIGEN_GATE_RESULT_{index}")),
-            Value::String(format!("${{{{ needs.{name}.result }}}}")),
-        );
-        if planning.is_planned(name) {
-            env.insert(
-                Value::String(format!("CIGEN_GATE_PLAN_{index}")),
-                Value::String(format!("${{{{ needs.{PLAN_JOB}.outputs.plan_{name} }}}}")),
-            );
-        }
+        results.push(format!("needs.{name}.result"));
         script.push_str(&format!(
             " \\\n  --job {}",
             shell_quote(&format!("{name}={}", rules[name.as_str()]))
@@ -194,29 +196,31 @@ fn check_step(planning: &Planning, installs: &[String]) -> Result<Mapping> {
         }
     }
     // Each stand-in (`when_skipped:`) runs exactly when its job's plan is `skip`, so it may skip
-    // only when the plan ran the job, or made no plan; and it fails the gate when it fails.
-    for (offset, job) in planning.stand_ins().enumerate() {
-        let index = planning.jobs.len() + offset;
+    // only when the plan ran the job, or made no plan; and it fails the gate when it fails. It
+    // reads its job's plan.
+    for job in planning.stand_ins() {
         let stand_in = crate::stand_in::name(&job.id);
-        env.insert(
-            Value::String(format!("CIGEN_GATE_RESULT_{index}")),
-            Value::String(format!("${{{{ needs.{stand_in}.result }}}}")),
-        );
-        env.insert(
-            Value::String(format!("CIGEN_GATE_PLAN_{index}")),
-            Value::String(format!(
-                "${{{{ needs.{PLAN_JOB}.outputs.plan_{} }}}}",
-                job.id
-            )),
-        );
+        results.push(format!("needs.{stand_in}.result"));
         script.push_str(&format!(
-            " \\\n  --job {}",
+            " \\\n  --job {} --plan-of {}",
             shell_quote(&format!(
                 "{stand_in}={}",
                 stand_in_rule(rules[job.id.as_str()].rule)
-            ))
+            )),
+            shell_quote(&format!("{stand_in}={}", job.id))
         ));
     }
+    let slots: Vec<String> = (0..results.len())
+        .map(|index| format!("{{{index}}}"))
+        .collect();
+    env.insert(
+        "CIGEN_GATE_RESULTS".into(),
+        Value::String(format!(
+            "${{{{ format('{}', {}) }}}}",
+            slots.join(","),
+            results.join(", ")
+        )),
+    );
     script.push('\n');
     let mut check = Mapping::new();
     check.insert("name".into(), "Check the jobs' results".into());

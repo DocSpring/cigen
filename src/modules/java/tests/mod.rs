@@ -115,6 +115,7 @@ fn github_saves_after_the_job_and_only_on_save_branch() {
     assert_eq!(
         names(&expansion.before),
         [
+            "Check whether this run saves Java's caches",
             "Set up Java",
             "Restore Maven's repository",
             "Remove the project's artifacts and SNAPSHOTs from Maven's repository",
@@ -129,20 +130,32 @@ fn github_saves_after_the_job_and_only_on_save_branch() {
             "Save the Maven wrapper",
         ]
     );
-    let Step::Uses(save) = &expansion.after[1] else {
-        panic!("not a uses step");
+    let Step::Run(check) = &expansion.before[0] else {
+        panic!("not a run step");
     };
-    let condition = save.condition.clone().unwrap();
+    let condition = check.condition.clone().unwrap();
     assert!(
         condition.contains("github.event.repository.default_branch"),
         "{condition}"
     );
-    assert!(
-        condition.ends_with("steps.maven_cache.outputs.cache-hit != 'true'"),
-        "{condition}"
+    let Step::Uses(save) = &expansion.after[1] else {
+        panic!("not a uses step");
+    };
+    assert_eq!(
+        save.condition.as_deref(),
+        Some(
+            "steps.java_save.outputs.save == 'true' && steps.maven_cache.outputs.cache-hit != 'true'"
+        )
     );
     assert_eq!(
         save.with["key"].as_str().unwrap(),
+        "${{ steps.maven_cache.outputs.cache-primary-key }}"
+    );
+    let Step::Uses(restore) = &expansion.before[2] else {
+        panic!("not a uses step");
+    };
+    assert_eq!(
+        restore.with["key"].as_str().unwrap(),
         "java-maven-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('**/pom.xml', '**/.mvn/wrapper/maven-wrapper.properties', '**/.mvn/extensions.xml') }}"
     );
 }

@@ -94,18 +94,31 @@ fn the_gate_needs_every_job_and_the_planner_and_checks_them_with_cigen() {
     assert_eq!(install["if"], Value::from("${{ !cancelled() }}"));
     assert_eq!(install["continue-on-error"], Value::Bool(true));
 
-    let record = named(&gate, "Record build");
+    // One record step: each job's condition and hash reach it as a variable, and each save
+    // reads the hash the step gave.
+    let record = named(&gate, "Record the jobs that passed");
     assert_eq!(
-        record["if"]
+        record["env"]["CIGEN_HASH_0"]
             .as_str()
             .unwrap()
             .split(" && ")
             .take(2)
             .collect::<Vec<_>>(),
         [
-            "needs.build.result == 'success'",
+            "${{ needs.build.result == 'success'",
             "needs.build.outputs.cigen_passed == 'true'"
         ]
+    );
+    let save = named(&gate, "Save build");
+    assert_eq!(
+        save["if"],
+        Value::from("steps.cigen_record.outputs.hash_0 != ''")
+    );
+    assert!(
+        steps(&gate)
+            .iter()
+            .all(|step| step["name"].as_str() != Some("Record build")),
+        "a record step per job"
     );
 
     let check = steps(&gate).last().unwrap();
@@ -113,20 +126,14 @@ fn the_gate_needs_every_job_and_the_planner_and_checks_them_with_cigen() {
     assert_eq!(check["if"], Value::from("${{ !cancelled() }}"));
     let env = check["env"].as_mapping().unwrap();
     assert_eq!(
-        env["CIGEN_GATE_RESULT_0"],
-        Value::from("${{ needs.build.result }}")
+        env["CIGEN_GATE_RESULTS"],
+        Value::from(
+            "${{ format('{0},{1},{2}', needs.build.result, needs.test.result, needs.images.result) }}"
+        )
     );
     assert_eq!(
-        env["CIGEN_GATE_PLAN_0"],
-        Value::from("${{ needs.cigen_plan.outputs.plan_build }}")
-    );
-    assert_eq!(
-        env["CIGEN_GATE_RESULT_2"],
-        Value::from("${{ needs.images.result }}")
-    );
-    assert!(
-        !env.contains_key("CIGEN_GATE_PLAN_2"),
-        "a left-out job has no plan"
+        env["CIGEN_GATE_PLANS"],
+        Value::from("${{ needs.cigen_plan.outputs.plans }}")
     );
     assert_eq!(
         env["CIGEN_GATE_PLANNER"],
@@ -270,7 +277,7 @@ fn a_modules_job_key_is_read_without_its_branch_test() {
         let mut queue = context(None);
         queue.merge_queue = true;
         let gate = planning.gate_job(&queue).unwrap();
-        named(&gate, "Record build")["if"]
+        named(&gate, "Record the jobs that passed")["env"]["CIGEN_HASH_0"]
             .as_str()
             .unwrap()
             .contains("queued_build")

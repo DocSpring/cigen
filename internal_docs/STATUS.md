@@ -169,8 +169,12 @@ What the code does today, checked against the code in December 2026. Where cigen
   unexplained skip beside it. The planner's own result (`CIGEN_GATE_PLANNER`) is never judged, but when it failed it
   explains the skip of a `*` or `!` job with a planned job up its chain (or planned itself), as GitHub's `failure()`
   and `success()` read it (`tests/gate_planner_crash.rs`). The planned jobs are named in the command (`--planned`),
-  never read from the environment, which a workflow's own `env:` can add to. Each job's result and plan reach it
-  through `CIGEN_GATE_RESULT_<n>`/`CIGEN_GATE_PLAN_<n>`. The gate installs cigen for it in both recording modes
+  never read from the environment, which a workflow's own `env:` can add to. The jobs' results reach it through one
+  variable, `CIGEN_GATE_RESULTS` (`${{ format('{0},{1},…', needs.<job>.result, …) }}`, in `--job` order; a list of
+  another length fails the check rather than pin one job's result on another), and the plans through another,
+  `CIGEN_GATE_PLANS`, the planner's `plans` output (every plan as one JSON object, written by `--github-decide`): only
+  a `--planned` job reads its plan, and a stand-in reads its job's through `--plan-of`. Plans that aren't a JSON object
+  fail the check; none at all (a planner that made no plan) mean no plan. The gate installs cigen for it in both recording modes
   (`if: !cancelled()`, `continue-on-error`, an `id` each), and the check fails, saying so, unless every install step's
   `outcome` was `success`: a cigen already on the runner's `PATH` never stands in for one that failed to install
   (`tests/gate_unexplained_skip.rs`). It records and saves the pass of each planned job
@@ -1326,11 +1330,12 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
     edit fails the step, as does a runner with neither tool, which the error names (`scripts::checked_command`,
     `scripts_tests.rs`). The check is about 450 bytes per step, so a step runs its script inline unless the inline text,
     each line's indentation counted, is longer (`scripts::shared_is_smaller`): the `module_java` fixture's two-module
-    reactor stays inline (its `ci.yml` is 10,276 bytes, as on main). With a 183-folder reactor, a one-job workflow is
-    6,079 bytes on Linux (shared) against 21,917 on Windows (inline) (`tests/module_java_shared_clean.rs`).
+    reactor stays inline. With a 183-folder reactor, a one-job workflow is about 6 KB with the shared script against
+    about 22 KB inline (`tests/module_java_shared_clean.rs`).
     A repository with two configs never deletes a `java-clean-*` script while another config's workflow exists
-    (`orphans()`), so old ones build up there until removed by hand. A job that can't read the shared files (Windows,
-    or a `checkout:` that may move them) runs it inline; the key on a job's own step is refused as no GitHub step key
+    (`orphans()`), so old ones build up there until removed by hand. A job that can't read the shared files (a
+    `checkout:` that may move them, or a runner cigen can't resolve) runs it inline; Windows reads them
+    (`.github/cigen/.gitattributes` holds them LF). The key on a job's own step is refused as no GitHub step key
     (`tests/module_java_shared_clean.rs`). A groupId or artifactId from a property the pom or a parent pom in the
     project (by `<relativePath>`) defines
     literally is read in (`properties.rs`); one defined nowhere in the project, a module path from a property, a
@@ -1339,7 +1344,11 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
     every job that lists the module (`src/modules/java/tests/scaling.rs` counts the parses). Keycloak (185
     poms, 183 in its module tree) reads cleanly and removes 183 artifact folders: its `${ee.maven.groupId}` entries are
     dependencies, which never count. The saves are `after` steps (Maven downloads during the job's steps) under
-    `save_branch`'s condition when the restore missed. CircleCI: the image provides the JDK, and the version is still
+    `save_branch`'s condition when the restore missed. That condition is written once per job, on the module's first
+    step (`java_save`, `echo save=true >> "$GITHUB_OUTPUT"`), and setup-java's `cache-read-only`, the clean-up before
+    saving and both saves read its output: a step output, since a step's code can rewrite the job's environment
+    (`$GITHUB_ENV`) but never another step's outputs. Each save's key is its restore's `cache-primary-key`
+    (`tests/module_java_save.rs`). CircleCI: the image provides the JDK, and the version is still
     required so the config generates for GitHub too; a step writes the key files' `cksum` list to
     `/tmp/cigen/java[/<path>]/maven-key`, and each branch saves under its own name and restores its own or
     `save_branch`'s, as the ruby module does. Inputs: every `pom.xml` under `path` and each module pom by name, each
@@ -1369,8 +1378,8 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
   pays for it; the first step then carries the rest (none, when the rest is turned off). No step for a `container:` job or one whose labels are all macOS or Windows. The
   setting is in no job's hash (`job_json::hashed_json` drops it, the workflow's is blanked in `hasher.rs`), so it never
   reruns a job. mockci's `runner.environment` is `self-hosted`, so it never runs the step. About 160 bytes a job, plus the
-  script once (about 1 KB): `tests/workflow_size.rs` and `workflow_size_queue.rs` hold the new limits (194 plain jobs,
-  142 planned with a merge queue; 207 and 149 without the step). Measured in cigen-dev/runner-speedups-probe run
+  script once (about 1 KB): `tests/workflow_size.rs` and `workflow_size_queue.rs` hold the limits (194 plain jobs; 207
+  without the step. Planned jobs, since the gate records them in one step: 159 with a merge queue, 172 without). Measured in cigen-dev/runner-speedups-probe run
   48871060637; the generated step checked on GitHub's runners in run 48877493696 (branch `real-step`: settings applied,
   metacopy and the RAM disk in Docker jobs, a job's `services:` left running). Tested by `tests/runner_speedups.rs` (the step's place, each level
   turning it off, no hash change, the refusals, a job that still skips in mockci), `tests/runner_speedups_docker.rs`
@@ -1500,14 +1509,21 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
       marker directory: a skip depends only on the cache key hitting, never on the directory's contents, and the record
       step empties the directory before it writes, so a marker left behind can't skip a job; two runs of one job at once
       can lose a record (a rerun, never a false skip). The record step fails soft: a home it can't write warns, records
-      nothing and leaves the job green. Nothing is added to `info/exclude`. A job on Windows (or a
-      runner cigen can't resolve), a job (or the planner, under the options its jobs share) whose `checkout:` sets
+      nothing and leaves the job green. Nothing is added to `info/exclude`. A job on a runner cigen
+      can't resolve, a job (or the planner, under the options its jobs share) whose `checkout:` sets
       `ref`, `repository`, `path`, `github-server-url`, `sparse-checkout`, `filter` or an option cigen doesn't know
       (`skip_actions::checkout_holds_root`), and the planner's gate job get the scripts inline,
-      except that the gate, which has no checkout, writes `record.sh` once to `$RUNNER_TEMP/cigen/record.sh` and each
-      job's record step runs it in one line (`gate_records.rs`), so a wide workflow stays under the size limit. A
-      `.github/cigen/.gitattributes` (`* text eol=lf`) comes with them; whether a Windows job could then use them is
-      untested. The install step passes its version, and `install.sh` fails on another (`tests/workflow_size.rs`,
+      except that the gate, which has no checkout, records every planned job in one step (`gate_records.rs`): each
+      job's condition and hash reach it as `CIGEN_HASH_<n>`, empty unless the job passed, a shell function writes the
+      marker and gives the hash as the output `hash_<n>`, and the job's save runs only with that output, so a planned
+      job adds a variable, a line and a save to the gate. A Windows job runs the scripts from the checkout too: the
+      `.github/cigen/.gitattributes` (`* text eol=lf`) that comes with them holds them LF there whatever
+      `core.autocrlf` says (`tests/module_java_shared_clean.rs`), so the SHA-256 each step checks matches. Probed in cigen-dev/windows-shared-scripts-probe on
+      `windows-latest`, where `core.autocrlf` is `true` from Git's system config, with a 16-module reactor so the
+      clean-up is shared: run 49190835339 ran `install.sh`, `record.sh` and the java clean-up from the checkout, the
+      clean-up's check passing with Git Bash's `/usr/bin/sha256sum`; run 49190916630, a README change, skipped the job;
+      and run 49190996348, with the clean-up script edited by hand, failed at its check. It still has the skip
+      steps inline rather than the skip actions (`skip_actions::uses_actions`). The install step passes its version, and `install.sh` fails on another (`tests/workflow_size.rs`,
       `install.rs`'s tests). `cigen generate` refuses a workflow over GitHub's 512,000-byte limit on a workflow file
       (`workflow_too_large`, pointing at `.cigen/workflows/<name>`, with `cigen generate --format json`, not validate,
       as the way to get it as data; measured on 5 Dec 2026: a one-job workflow padded with comment lines ran at 512,000
@@ -3146,7 +3162,7 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
     three times: on the pull request, in the merge group (whose `gh-readonly-queue/...` branch can't read the pull
     request's cache scope), and on `main` after the merge (which can't read the merge group's). The merge group's gate
     now uploads `cigen-passes-<attempt>`, a `<job> <hash>` line for each job it records (written by the job's record
-    step with the Actions cache, so a planned job costs about 3,240 bytes, no more than without a queue: #490; by a list
+    step with the Actions cache, so a planned job costs about 3,130 bytes, about 215 more than without a queue: #490; by a list
     step from the record hashes with a pass store), and `main`'s planner finds that
     run through the Actions API (`cigen plan --github-queue-run`), skips each job whose line holds exactly its planned
     hash, and records it. Every doubt fails open, and only a job that reads nothing of the `github` context or the
@@ -3179,7 +3195,8 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
     the default `image` (a GitHub runner label), as a Docker image that doesn't exist. It now runs in the setup job's
     pinned `cimg/base`.
 31. A floating Rust channel is resolved by fetching `static.rust-lang.org` when the job is hashed. Under the planner
-    only the plan fetches: it hands each job the manifest checksums it hashed (`rust_channels_<job>` on GitHub,
+    only the plan fetches: it hands each job the manifest checksums it hashed (`rust_channels_<job>` on GitHub, only
+    for a job whose modules float a Rust channel or that needs one, `JobDefinition.rust_channels`,
     `CIGEN_RUST_CHANNELS` in the job's `environment` in CircleCI's `planned.yml`), and the job hashes those. Without the
     planner (`skip: in_job`, or an unplanned CircleCI pipeline), a runner that can't reach the dist server runs every
     job using one (with a warning), unless `CIGEN_RUST_DIST_URL` names a mirror it can reach. Before recording, a module

@@ -26,6 +26,7 @@ jobs:
       queued_test-1: ${{ steps.decide.outputs.queued_test-1 }}
       queued_test-2: ${{ steps.decide.outputs.queued_test-2 }}
       queued_test-3: ${{ steps.decide.outputs.queued_test-3 }}
+      plans: ${{ steps.decide.outputs.plans }}
       plan_clippy: ${{ steps.decide.outputs.plan_clippy }}
       hash_clippy: ${{ steps.hashes.outputs.hash_clippy }}
       plan_lint: ${{ steps.decide.outputs.plan_lint }}
@@ -39,7 +40,6 @@ jobs:
       node_releases_clippy: ${{ steps.hashes.outputs.node_releases_clippy }}
       rust_channels_clippy: ${{ steps.hashes.outputs.rust_channels_clippy }}
       node_releases_lint: ${{ steps.hashes.outputs.node_releases_lint }}
-      rust_channels_lint: ${{ steps.hashes.outputs.rust_channels_lint }}
       node_releases_test-1: ${{ steps.hashes.outputs.node_releases_test-1 }}
       rust_channels_test-1: ${{ steps.hashes.outputs.rust_channels_test-1 }}
       node_releases_test-2: ${{ steps.hashes.outputs.node_releases_test-2 }}
@@ -411,7 +411,6 @@ jobs:
       env:
         CIGEN_EXPECT: ${{ needs.cigen_plan.outputs.hash_lint }}
         CIGEN_NODE_RELEASES: ${{ needs.cigen_plan.outputs.node_releases_lint }}
-        CIGEN_RUST_CHANNELS: ${{ needs.cigen_plan.outputs.rust_channels_lint }}
       shell: bash
     - name: Prepare Node runtime for actions
       if: ${{ env.ACT == 'true' }}
@@ -936,103 +935,71 @@ jobs:
       if: ${{ !cancelled() }}
       continue-on-error: true
       shell: bash
-    - name: Write the record script
-      if: (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
+    - name: Record the jobs that passed
+      id: cigen_record
+      if: env.ACT != 'true' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
+      continue-on-error: true
+      env:
+        CIGEN_HASH_0: ${{ ((needs.clippy.result == 'success' && needs.clippy.outputs.cigen_passed == 'true' && needs.clippy.outputs.cigen_hash != '') || (needs.cigen_plan.outputs.queued_clippy == 'true' && needs.clippy.result == 'skipped')) && (needs.clippy.outputs.cigen_hash || needs.cigen_plan.outputs.hash_clippy) || '' }}
+        CIGEN_HASH_1: ${{ ((needs.lint.result == 'success' && needs.lint.outputs.cigen_passed == 'true' && needs.lint.outputs.cigen_hash != '') || (needs.cigen_plan.outputs.queued_lint == 'true' && needs.lint.result == 'skipped')) && (needs.lint.outputs.cigen_hash || needs.cigen_plan.outputs.hash_lint) || '' }}
+        CIGEN_HASH_2: ${{ ((needs.test-1.result == 'success' && needs.test-1.outputs.cigen_passed == 'true' && needs.test-1.outputs.cigen_hash != '') || (needs.cigen_plan.outputs.queued_test-1 == 'true' && needs.test-1.result == 'skipped')) && (needs.test-1.outputs.cigen_hash || needs.cigen_plan.outputs.hash_test-1) || '' }}
+        CIGEN_HASH_3: ${{ ((needs.test-2.result == 'success' && needs.test-2.outputs.cigen_passed == 'true' && needs.test-2.outputs.cigen_hash != '') || (needs.cigen_plan.outputs.queued_test-2 == 'true' && needs.test-2.result == 'skipped')) && (needs.test-2.outputs.cigen_hash || needs.cigen_plan.outputs.hash_test-2) || '' }}
+        CIGEN_HASH_4: ${{ ((needs.test-3.result == 'success' && needs.test-3.outputs.cigen_passed == 'true' && needs.test-3.outputs.cigen_hash != '') || (needs.cigen_plan.outputs.queued_test-3 == 'true' && needs.test-3.result == 'skipped')) && (needs.test-3.outputs.cigen_hash || needs.cigen_plan.outputs.hash_test-3) || '' }}
       run: |
         mkdir -p "${RUNNER_TEMP}/cigen-passes"
         : > "${RUNNER_TEMP}/cigen-passes/passes"
-        mkdir -p "${RUNNER_TEMP:-/tmp}/cigen"
-        cat > "${RUNNER_TEMP:-/tmp}/cigen/record.sh" <<'CIGEN_RECORD'
-        set -e
-        if [ -z "${JOB_HASH:-}" ]; then
-          echo 'JOB_HASH missing' >&2
-          exit 1
-        fi
-        rm -rf "$HOME/.cache/cigen/skip-cache/$1" 2>/dev/null || true
-        if ! { mkdir -p "$HOME/.cache/cigen/skip-cache/$1" && { date; printf '%s\n' "${GITHUB_SHA:-}"; } > "$HOME/.cache/cigen/skip-cache/$1"/"$JOB_HASH"; } 2>/dev/null; then
-          echo "::warning::cigen couldn't write its pass marker under $HOME, so this pass isn't recorded and the job runs next time"
-        fi
-        echo "hash=$JOB_HASH" >> "$GITHUB_OUTPUT"
-        if [ "${2:-}" = queue ] && [ "${GITHUB_EVENT_NAME:-}" = merge_group ]; then
-          printf '%s %s\n' "$1" "$JOB_HASH" >> "${RUNNER_TEMP}/cigen-passes/passes"
-        fi
-        CIGEN_RECORD
-      shell: bash
-    - name: Record clippy
-      id: record_0
-      if: ((needs.clippy.result == 'success' && needs.clippy.outputs.cigen_passed == 'true' && needs.clippy.outputs.cigen_hash != '') || (needs.cigen_plan.outputs.queued_clippy == 'true' && needs.clippy.result == 'skipped')) && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
-      env:
-        JOB_HASH: ${{ needs.clippy.outputs.cigen_hash || needs.cigen_plan.outputs.hash_clippy }}
-      run: |
-        sh "${RUNNER_TEMP:-/tmp}/cigen/record.sh" clippy queue
+        record() {
+          JOB_HASH=$2
+          rm -rf "$HOME/.cache/cigen/skip-cache/$1" 2>/dev/null || true
+          if ! { mkdir -p "$HOME/.cache/cigen/skip-cache/$1" && { date; printf '%s\n' "${GITHUB_SHA:-}"; } > "$HOME/.cache/cigen/skip-cache/$1"/"$JOB_HASH"; } 2>/dev/null; then
+            echo "::warning::cigen couldn't write its pass marker under $HOME, so this pass isn't recorded and the job runs next time"
+          fi
+          echo "hash_$3=$JOB_HASH" >> "$GITHUB_OUTPUT"
+          if [ "${4:-}" = queue ] && [ "${GITHUB_EVENT_NAME:-}" = merge_group ]; then
+            printf '%s %s\n' "$1" "$JOB_HASH" >> "${RUNNER_TEMP}/cigen-passes/passes"
+          fi
+        }
+        [ -z "$CIGEN_HASH_0" ] || record clippy "$CIGEN_HASH_0" 0 queue
+        [ -z "$CIGEN_HASH_1" ] || record lint "$CIGEN_HASH_1" 1 queue
+        [ -z "$CIGEN_HASH_2" ] || record test-1 "$CIGEN_HASH_2" 2 queue
+        [ -z "$CIGEN_HASH_3" ] || record test-2 "$CIGEN_HASH_3" 3 queue
+        [ -z "$CIGEN_HASH_4" ] || record test-3 "$CIGEN_HASH_4" 4 queue
       shell: bash
     - name: Save clippy
-      if: env.ACT != 'true' && steps.record_0.outcome == 'success'
+      if: steps.cigen_record.outputs.hash_0 != ''
       continue-on-error: true
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/.cache/cigen/skip-cache/clippy
-        key: cigen/1/0/clippy/${{ steps.record_0.outputs.hash }}
-    - name: Record lint
-      id: record_1
-      if: ((needs.lint.result == 'success' && needs.lint.outputs.cigen_passed == 'true' && needs.lint.outputs.cigen_hash != '') || (needs.cigen_plan.outputs.queued_lint == 'true' && needs.lint.result == 'skipped')) && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
-      env:
-        JOB_HASH: ${{ needs.lint.outputs.cigen_hash || needs.cigen_plan.outputs.hash_lint }}
-      run: |
-        sh "${RUNNER_TEMP:-/tmp}/cigen/record.sh" lint queue
-      shell: bash
+        key: cigen/1/0/clippy/${{ steps.cigen_record.outputs.hash_0 }}
     - name: Save lint
-      if: env.ACT != 'true' && steps.record_1.outcome == 'success'
+      if: steps.cigen_record.outputs.hash_1 != ''
       continue-on-error: true
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/.cache/cigen/skip-cache/lint
-        key: cigen/1/0/lint/${{ steps.record_1.outputs.hash }}
-    - name: Record test-1
-      id: record_2
-      if: ((needs.test-1.result == 'success' && needs.test-1.outputs.cigen_passed == 'true' && needs.test-1.outputs.cigen_hash != '') || (needs.cigen_plan.outputs.queued_test-1 == 'true' && needs.test-1.result == 'skipped')) && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
-      env:
-        JOB_HASH: ${{ needs.test-1.outputs.cigen_hash || needs.cigen_plan.outputs.hash_test-1 }}
-      run: |
-        sh "${RUNNER_TEMP:-/tmp}/cigen/record.sh" test-1 queue
-      shell: bash
+        key: cigen/1/0/lint/${{ steps.cigen_record.outputs.hash_1 }}
     - name: Save test-1
-      if: env.ACT != 'true' && steps.record_2.outcome == 'success'
+      if: steps.cigen_record.outputs.hash_2 != ''
       continue-on-error: true
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/.cache/cigen/skip-cache/test-1
-        key: cigen/1/0/test-1/${{ steps.record_2.outputs.hash }}
-    - name: Record test-2
-      id: record_3
-      if: ((needs.test-2.result == 'success' && needs.test-2.outputs.cigen_passed == 'true' && needs.test-2.outputs.cigen_hash != '') || (needs.cigen_plan.outputs.queued_test-2 == 'true' && needs.test-2.result == 'skipped')) && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
-      env:
-        JOB_HASH: ${{ needs.test-2.outputs.cigen_hash || needs.cigen_plan.outputs.hash_test-2 }}
-      run: |
-        sh "${RUNNER_TEMP:-/tmp}/cigen/record.sh" test-2 queue
-      shell: bash
+        key: cigen/1/0/test-1/${{ steps.cigen_record.outputs.hash_2 }}
     - name: Save test-2
-      if: env.ACT != 'true' && steps.record_3.outcome == 'success'
+      if: steps.cigen_record.outputs.hash_3 != ''
       continue-on-error: true
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/.cache/cigen/skip-cache/test-2
-        key: cigen/1/0/test-2/${{ steps.record_3.outputs.hash }}
-    - name: Record test-3
-      id: record_4
-      if: ((needs.test-3.result == 'success' && needs.test-3.outputs.cigen_passed == 'true' && needs.test-3.outputs.cigen_hash != '') || (needs.cigen_plan.outputs.queued_test-3 == 'true' && needs.test-3.result == 'skipped')) && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
-      env:
-        JOB_HASH: ${{ needs.test-3.outputs.cigen_hash || needs.cigen_plan.outputs.hash_test-3 }}
-      run: |
-        sh "${RUNNER_TEMP:-/tmp}/cigen/record.sh" test-3 queue
-      shell: bash
+        key: cigen/1/0/test-2/${{ steps.cigen_record.outputs.hash_3 }}
     - name: Save test-3
-      if: env.ACT != 'true' && steps.record_4.outcome == 'success'
+      if: steps.cigen_record.outputs.hash_4 != ''
       continue-on-error: true
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/.cache/cigen/skip-cache/test-3
-        key: cigen/1/0/test-3/${{ steps.record_4.outputs.hash }}
+        key: cigen/1/0/test-3/${{ steps.cigen_record.outputs.hash_4 }}
     - name: Hand the passes to the default branch
       if: ${{ env.ACT != 'true' && github.event_name == 'merge_group' }}
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -1046,20 +1013,8 @@ jobs:
       env:
         CIGEN_GATE_INSTALLED: ${{ steps.cigen_gate_install_0.outcome == 'success' && steps.cigen_gate_install_1.outcome == 'success' }}
         CIGEN_GATE_PLANNER: ${{ needs.cigen_plan.result }}
-        CIGEN_GATE_RESULT_0: ${{ needs.build_cigen.result }}
-        CIGEN_GATE_RESULT_1: ${{ needs.changelog.result }}
-        CIGEN_GATE_RESULT_2: ${{ needs.clippy.result }}
-        CIGEN_GATE_PLAN_2: ${{ needs.cigen_plan.outputs.plan_clippy }}
-        CIGEN_GATE_RESULT_3: ${{ needs.lint.result }}
-        CIGEN_GATE_PLAN_3: ${{ needs.cigen_plan.outputs.plan_lint }}
-        CIGEN_GATE_RESULT_4: ${{ needs.self_check.result }}
-        CIGEN_GATE_RESULT_5: ${{ needs.test-1.result }}
-        CIGEN_GATE_PLAN_5: ${{ needs.cigen_plan.outputs.plan_test-1 }}
-        CIGEN_GATE_RESULT_6: ${{ needs.test-2.result }}
-        CIGEN_GATE_PLAN_6: ${{ needs.cigen_plan.outputs.plan_test-2 }}
-        CIGEN_GATE_RESULT_7: ${{ needs.test-3.result }}
-        CIGEN_GATE_PLAN_7: ${{ needs.cigen_plan.outputs.plan_test-3 }}
-        CIGEN_GATE_RESULT_8: ${{ needs.windows.result }}
+        CIGEN_GATE_PLANS: ${{ needs.cigen_plan.outputs.plans }}
+        CIGEN_GATE_RESULTS: ${{ format('{0},{1},{2},{3},{4},{5},{6},{7},{8}', needs.build_cigen.result, needs.changelog.result, needs.clippy.result, needs.lint.result, needs.self_check.result, needs.test-1.result, needs.test-2.result, needs.test-3.result, needs.windows.result) }}
       run: |
         if [ "$CIGEN_GATE_INSTALLED" != true ]; then
           echo "::error title=cigen gate::cigen couldn't be installed on this runner, so the gate can't check the jobs' results: see the install step above"

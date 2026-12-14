@@ -26,7 +26,7 @@ pub(super) fn planned_hash_step(
     // A job whose hash meets a module may resolve a Rust channel, and one whose hash meets an
     // action's tag or branch resolves its commit: its plan hands it both.
     let rust_channels = planning
-        .is_some_and(|planning| planning.hashes_modules(job))
+        .is_some_and(|planning| planning.hashes_rust_channels(job))
         .then(|| output("rust_channels"));
     let action_refs = planning
         .is_some_and(|planning| planning.resolves_action_refs(job))

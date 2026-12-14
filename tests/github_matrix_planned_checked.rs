@@ -79,7 +79,7 @@ fn an_entry_that_fails_its_check_records_no_unit_pass() {
             "{what}\n{first}"
         );
         assert!(
-            !first.job("cigen_gate").ran("Record test"),
+            !first.job("cigen_gate").ran("Save test"),
             "{what}: the gate recorded a matrix with an unchecked entry\n{first}"
         );
 
@@ -116,7 +116,7 @@ fn a_matrix_whose_entries_all_pass_their_checks_records_the_unit() {
         None,
         "{first}"
     );
-    assert!(first.job("cigen_gate").ran("Record test"), "{first}");
+    assert!(first.job("cigen_gate").ran("Save test"), "{first}");
     let next = sim.run(WORKFLOW, &push(&sha)).unwrap();
     assert_eq!(next.job("test").result, Outcome::Skipped, "{next}");
 }

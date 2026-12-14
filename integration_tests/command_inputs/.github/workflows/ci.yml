@@ -13,6 +13,7 @@ jobs:
   cigen_plan:
     runs-on: ubuntu-latest
     outputs:
+      plans: ${{ steps.decide.outputs.plans }}
       plan_cli: ${{ steps.decide.outputs.plan_cli }}
       hash_cli: ${{ steps.hashes.outputs.hash_cli }}
       plan_image: ${{ steps.decide.outputs.plan_image }}
@@ -277,60 +278,46 @@ jobs:
       if: ${{ !cancelled() }}
       continue-on-error: true
       shell: bash
-    - name: Write the record script
-      if: (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
-      run: |
-        mkdir -p "${RUNNER_TEMP:-/tmp}/cigen"
-        cat > "${RUNNER_TEMP:-/tmp}/cigen/record.sh" <<'CIGEN_RECORD'
-        set -e
-        if [ -z "${JOB_HASH:-}" ]; then
-          echo 'JOB_HASH missing' >&2
-          exit 1
-        fi
-        rm -rf "$HOME/.cache/cigen/skip-cache/$1" 2>/dev/null || true
-        if ! { mkdir -p "$HOME/.cache/cigen/skip-cache/$1" && { date; printf '%s\n' "${GITHUB_SHA:-}"; } > "$HOME/.cache/cigen/skip-cache/$1"/"$JOB_HASH"; } 2>/dev/null; then
-          echo "::warning::cigen couldn't write its pass marker under $HOME, so this pass isn't recorded and the job runs next time"
-        fi
-        CIGEN_RECORD
-      shell: bash
-    - name: Record cli
-      if: needs.cli.result == 'success' && needs.cli.outputs.cigen_passed == 'true' && needs.cli.outputs.cigen_hash != '' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
+    - name: Record the jobs that passed
+      id: cigen_record
+      if: env.ACT != 'true' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
+      continue-on-error: true
       env:
-        JOB_HASH: ${{ needs.cli.outputs.cigen_hash }}
+        CIGEN_HASH_0: ${{ needs.cli.result == 'success' && needs.cli.outputs.cigen_passed == 'true' && needs.cli.outputs.cigen_hash != '' && needs.cli.outputs.cigen_hash || '' }}
+        CIGEN_HASH_1: ${{ needs.image.result == 'success' && needs.image.outputs.cigen_passed == 'true' && needs.image.outputs.cigen_hash != '' && needs.image.outputs.cigen_hash || '' }}
       run: |
-        sh "${RUNNER_TEMP:-/tmp}/cigen/record.sh" cli
+        record() {
+          JOB_HASH=$2
+          rm -rf "$HOME/.cache/cigen/skip-cache/$1" 2>/dev/null || true
+          if ! { mkdir -p "$HOME/.cache/cigen/skip-cache/$1" && { date; printf '%s\n' "${GITHUB_SHA:-}"; } > "$HOME/.cache/cigen/skip-cache/$1"/"$JOB_HASH"; } 2>/dev/null; then
+            echo "::warning::cigen couldn't write its pass marker under $HOME, so this pass isn't recorded and the job runs next time"
+          fi
+          echo "hash_$3=$JOB_HASH" >> "$GITHUB_OUTPUT"
+        }
+        [ -z "$CIGEN_HASH_0" ] || record cli "$CIGEN_HASH_0" 0
+        [ -z "$CIGEN_HASH_1" ] || record image "$CIGEN_HASH_1" 1
       shell: bash
     - name: Save cli
-      if: env.ACT != 'true' && needs.cli.result == 'success' && needs.cli.outputs.cigen_passed == 'true' && needs.cli.outputs.cigen_hash != '' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
+      if: steps.cigen_record.outputs.hash_0 != ''
       continue-on-error: true
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/.cache/cigen/skip-cache/cli
-        key: cigen/1/0/cli/${{ needs.cli.outputs.cigen_hash }}
-    - name: Record image
-      if: needs.image.result == 'success' && needs.image.outputs.cigen_passed == 'true' && needs.image.outputs.cigen_hash != '' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
-      env:
-        JOB_HASH: ${{ needs.image.outputs.cigen_hash }}
-      run: |
-        sh "${RUNNER_TEMP:-/tmp}/cigen/record.sh" image
-      shell: bash
+        key: cigen/1/0/cli/${{ steps.cigen_record.outputs.hash_0 }}
     - name: Save image
-      if: env.ACT != 'true' && needs.image.result == 'success' && needs.image.outputs.cigen_passed == 'true' && needs.image.outputs.cigen_hash != '' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
+      if: steps.cigen_record.outputs.hash_1 != ''
       continue-on-error: true
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/.cache/cigen/skip-cache/image
-        key: cigen/1/0/image/${{ needs.image.outputs.cigen_hash }}
+        key: cigen/1/0/image/${{ steps.cigen_record.outputs.hash_1 }}
     - name: Check the jobs' results
       if: ${{ !cancelled() }}
       env:
         CIGEN_GATE_INSTALLED: ${{ steps.cigen_gate_install_0.outcome == 'success' }}
         CIGEN_GATE_PLANNER: ${{ needs.cigen_plan.result }}
-        CIGEN_GATE_RESULT_0: ${{ needs.cli.result }}
-        CIGEN_GATE_PLAN_0: ${{ needs.cigen_plan.outputs.plan_cli }}
-        CIGEN_GATE_RESULT_1: ${{ needs.image.result }}
-        CIGEN_GATE_PLAN_1: ${{ needs.cigen_plan.outputs.plan_image }}
-        CIGEN_GATE_RESULT_2: ${{ needs.lint.result }}
+        CIGEN_GATE_PLANS: ${{ needs.cigen_plan.outputs.plans }}
+        CIGEN_GATE_RESULTS: ${{ format('{0},{1},{2}', needs.cli.result, needs.image.result, needs.lint.result) }}
       run: |
         if [ "$CIGEN_GATE_INSTALLED" != true ]; then
           echo "::error title=cigen gate::cigen couldn't be installed on this runner, so the gate can't check the jobs' results: see the install step above"

@@ -121,7 +121,9 @@ pub fn expand_jobs(config: &mut CigenConfig, provider: &str, project_root: &Path
         .map(|(id, _)| id.clone())
         .collect();
     for id in ids {
-        let digest = for_job(config, &id, project_root)?.digest;
+        let modules = for_job(config, &id, project_root)?;
+        let digest = modules.digest;
+        let floats_rust = modules.floating.iter().any(|pin| pin.toolchain == "rust");
         // The steps each placement adds: `None` is before the job's own steps, `Some(index)`
         // at the `- modules:` step with that index.
         let mut placed: BTreeMap<Option<usize>, Vec<Step>> = BTreeMap::new();
@@ -164,6 +166,7 @@ pub fn expand_jobs(config: &mut CigenConfig, provider: &str, project_root: &Path
         job.module_steps = module_steps;
         job.steps = steps;
         job.modules_digest = Some(digest);
+        job.floats_rust = floats_rust;
         for (name, added, github_job) in services {
             let job = config.jobs.get_mut(&id).expect("listed above");
             add_github_keys(job, github_job).with_context(|| context(&id, &name))?;

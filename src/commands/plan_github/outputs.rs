@@ -108,7 +108,8 @@ fn json<K: serde::Serialize, V: serde::Serialize>(map: &BTreeMap<K, V>) -> Optio
     (!map.is_empty()).then(|| serde_json::to_string(map).expect("a map of strings serializes"))
 }
 
-/// What `--github-decide` writes: `plan_<job>=run|skip` for each planned job, `queued_<job>` for
+/// What `--github-decide` writes: `plan_<job>=run|skip` for each planned job, `plans`, every
+/// plan as one JSON object (`{"<job>":"run"}`, which the gate reads), `queued_<job>` for
 /// each that skips on the merge group's pass alone (the gate records `main`'s pass for it), and
 /// `passed_sha_<job>` for each skipped job with a stand-in whose passing commit is known
 /// (`passed.rs`).
@@ -124,6 +125,14 @@ pub(super) fn decided(
             (format!("plan_{job}"), value.to_string())
         })
         .collect();
+    let plans: BTreeMap<&String, &str> = plan
+        .iter()
+        .map(|(job, decision)| (job, if decision.skip { "skip" } else { "run" }))
+        .collect();
+    outputs.push((
+        "plans".to_string(),
+        serde_json::to_string(&plans).expect("a map of strings serializes"),
+    ));
     outputs.extend(
         plan.iter()
             .filter(|(job, decision)| {

@@ -110,10 +110,10 @@ fn a_plain_download_behind_a_github_matrix_producer_records() {
         let record = steps
             .iter()
             .find(|step| {
-                step["name"]
-                    .as_str()
-                    .is_some_and(|name| name.starts_with("Record") && name.contains("report"))
-                    || (!planner && step["uses"].as_str() == Some("./.github/cigen/skip-end"))
+                step["name"].as_str().is_some_and(|name| {
+                    (name.starts_with("Record") || name.starts_with("Save"))
+                        && name.contains("report")
+                }) || (!planner && step["uses"].as_str() == Some("./.github/cigen/skip-end"))
             })
             .unwrap_or_else(|| panic!("no record step for report: {steps:?}"));
         assert_ne!(record["if"].as_str(), Some("false"), "{record:?}");

@@ -83,10 +83,18 @@ fn git_calls(repo: &FixtureRepo, args: &[&str]) -> Vec<String> {
             .chain(std::env::split_paths(&std::env::var_os("PATH").unwrap())),
     )
     .unwrap();
+    // The project's `.java-version` floats on 21: a local release list resolves it, where
+    // Adoptium's API would take a minute and the network.
+    let releases = tempfile::tempdir().unwrap();
+    support::java::publish_temurin(releases.path(), 21, &["21.0.13+9.0.LTS"]);
     support::cigen()
         .args(args)
         .current_dir(repo.path())
         .env("PATH", path)
+        .env(
+            "CIGEN_TEMURIN_RELEASES_URL",
+            format!("file://{}", releases.path().display()),
+        )
         .assert()
         .success();
     let repo_path = repo.path().display().to_string();
