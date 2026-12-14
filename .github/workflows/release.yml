@@ -97,11 +97,7 @@ jobs:
     - name: Prepare Node runtime for actions
       if: ${{ env.ACT == 'true' }}
       run: |
-        set -e
-        if ! command -v node >/dev/null 2>&1; then
-          apt-get update
-          apt-get install -y nodejs
-        fi
+        sh "$GITHUB_WORKSPACE/.github/cigen/act-node.sh"
       shell: bash
     - name: Wait for required checks
       uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b

@@ -81,7 +81,7 @@ fn a_tag_that_moves_after_the_plan_records_no_entry_pass() {
     let first = run();
     support::planner::green(&first);
     assert_eq!(entries_ran(&first), [true, true], "{first}");
-    assert!(!first.job("cigen_gate").ran("Record test"), "{first}");
+    assert!(!first.job("cigen_gate").ran("Save test"), "{first}");
     point(&job, Some(A));
     let second = run();
     support::planner::green(&second);

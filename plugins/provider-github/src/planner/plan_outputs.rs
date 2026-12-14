@@ -5,11 +5,19 @@ use super::Planning;
 use crate::context::Context;
 use serde_yaml::{Mapping, Value};
 
+/// The output that holds every planned job's plan, as a JSON object.
+pub(super) const PLANS: &str = "plans";
+
 pub(super) fn outputs(planning: &Planning, context: &Context) -> Mapping {
     let mut outputs = Mapping::new();
     for (name, value) in super::queue::plan_outputs(planning, context) {
         outputs.insert(Value::String(name), Value::String(value));
     }
+    // Every plan in one output, which the gate reads (`gate.rs`).
+    outputs.insert(
+        Value::String(PLANS.into()),
+        Value::String(format!("${{{{ steps.decide.outputs.{PLANS} }}}}")),
+    );
     for name in planning.planned.keys() {
         outputs.insert(
             Value::String(format!("plan_{name}")),
@@ -37,7 +45,7 @@ pub(super) fn outputs(planning: &Planning, context: &Context) -> Mapping {
         if !job.modules_digest.is_empty() {
             names.push(format!("node_releases_{name}"));
         }
-        if planning.hashes_modules(job) {
+        if planning.hashes_rust_channels(job) {
             names.push(format!("rust_channels_{name}"));
         }
         if planning.resolves_action_refs(job) {

@@ -84,8 +84,8 @@ fn a_failure_hidden_by_continue_on_error_is_never_recorded() {
     // The job asked for its failure not to fail the workflow, so the gate passes...
     green(&first);
     // ...but records no pass for it, and the same commit runs it again.
-    assert!(!first.job("cigen_gate").ran("Record test"), "{first}");
-    assert!(first.job("cigen_gate").ran("Record build"), "{first}");
+    assert!(!first.job("cigen_gate").ran("Save test"), "{first}");
+    assert!(first.job("cigen_gate").ran("Save build"), "{first}");
     let again = run(&mut sim, &push(&sha));
     assert_eq!(ran(&again), ["build", "test"], "{again}");
     assert_eq!(
@@ -153,10 +153,7 @@ fn a_cancelled_job_fails_the_gate_and_runs_again() {
         Outcome::Cancelled,
         "{cancelled}"
     );
-    assert!(
-        !cancelled.job("cigen_gate").ran("Record test"),
-        "{cancelled}"
-    );
+    assert!(!cancelled.job("cigen_gate").ran("Save test"), "{cancelled}");
 
     // The cancel was for that run only. `docs` passed before the cancel and skips now.
     let again = run(&mut sim, &push(&sha));
@@ -279,10 +276,7 @@ fn a_planned_job_that_times_out_fails_the_gate_and_runs_again() {
         Outcome::Failure,
         "{timed_out}"
     );
-    assert!(
-        !timed_out.job("cigen_gate").ran("Record test"),
-        "{timed_out}"
-    );
+    assert!(!timed_out.job("cigen_gate").ran("Save test"), "{timed_out}");
 
     let again = run(&mut sim, &push(&sha));
     green(&again);
@@ -314,9 +308,9 @@ fn a_needed_job_that_times_out_skips_its_dependents() {
     );
     let gate = timed_out.job("cigen_gate");
     assert_eq!(gate.result, Outcome::Failure, "{timed_out}");
-    assert!(!gate.ran("Record build"), "{timed_out}");
-    assert!(!gate.ran("Record test"), "{timed_out}");
-    assert!(gate.ran("Record docs"), "{timed_out}");
+    assert!(!gate.ran("Save build"), "{timed_out}");
+    assert!(!gate.ran("Save test"), "{timed_out}");
+    assert!(gate.ran("Save docs"), "{timed_out}");
 
     let again = run(&mut sim, &push(&sha));
     green(&again);
@@ -345,14 +339,8 @@ fn a_timeout_hidden_by_continue_on_error_is_never_recorded() {
         "{timed_out}"
     );
     green(&timed_out);
-    assert!(
-        !timed_out.job("cigen_gate").ran("Record test"),
-        "{timed_out}"
-    );
-    assert!(
-        timed_out.job("cigen_gate").ran("Record build"),
-        "{timed_out}"
-    );
+    assert!(!timed_out.job("cigen_gate").ran("Save test"), "{timed_out}");
+    assert!(timed_out.job("cigen_gate").ran("Save build"), "{timed_out}");
 
     let again = run(&mut sim, &push(&sha));
     green(&again);

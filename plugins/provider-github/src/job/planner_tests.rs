@@ -60,8 +60,8 @@ fn a_self_hosted_windows_job_is_planned_like_an_in_job_one() {
     assert!(!text.contains("Record winjob_x"), "{text}");
 
     // Apart from its name, the Windows job is the in-job one on Windows, whose install, act
-    // Node and record steps run their scripts inline (the checkout gives the shared files CRLF
-    // line endings there).
+    // Node and record steps run the shared scripts (`.github/cigen/.gitattributes` keeps them
+    // LF there).
     const SCRIPT_STEPS: [&str; 3] = [
         "Install cigen 9.9.9",
         "Prepare Node runtime for actions",
@@ -91,17 +91,13 @@ fn a_self_hosted_windows_job_is_planned_like_an_in_job_one() {
     let (own, own_runs) = rendered("ownjob_x");
     assert_eq!(windows, own);
     assert_eq!(windows_runs, own_runs);
-    assert!(
-        windows_runs[0].contains("version=9.9.9\n"),
-        "{windows_runs:?}"
-    );
-    assert!(
-        windows_runs[1].contains("apt-get install"),
-        "{windows_runs:?}"
-    );
-    assert!(
-        windows_runs[2].contains("\"$HOME/.cache/cigen/skip-cache/JOB\""),
-        "{windows_runs:?}"
+    assert_eq!(
+        windows_runs,
+        [
+            "sh \"$GITHUB_WORKSPACE/.github/cigen/install.sh\" 9.9.9\n",
+            "sh \"$GITHUB_WORKSPACE/.github/cigen/act-node.sh\"\n",
+            "sh \"$GITHUB_WORKSPACE/.github/cigen/record.sh\" JOB\n",
+        ]
     );
     // On Linux the in-job job checks its pass with cigen's skip actions, which install the
     // release themselves.

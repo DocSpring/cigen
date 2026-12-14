@@ -28,10 +28,10 @@ impl<'a> Planning<'a> {
         false
     }
 
-    /// Whether hashing `job` meets a module: its own, or one of a job it needs (whose hash
-    /// it covers), so it may resolve a Rust channel its plan can hand it.
-    pub(crate) fn hashes_modules(&self, job: &JobDefinition) -> bool {
-        self.hashing_meets(job, |job| !job.modules_digest.is_empty())
+    /// Whether hashing `job` may resolve a floating Rust channel, whose manifest its plan can
+    /// hand it: its own modules float one, or those of a job it needs (whose hash it covers).
+    pub(crate) fn hashes_rust_channels(&self, job: &JobDefinition) -> bool {
+        self.hashing_meets(job, |job| job.rust_channels)
     }
 
     /// Whether hashing `job` resolves an action's tag or branch: its own, or one of a job it

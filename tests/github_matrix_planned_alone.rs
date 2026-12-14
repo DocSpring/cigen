@@ -90,7 +90,7 @@ fn a_failed_entry_records_no_unit_pass_without_a_dependant() {
             "{what}\n{failed}"
         );
         assert!(
-            !failed.job("cigen_gate").ran("Record tests"),
+            !failed.job("cigen_gate").ran("Save tests"),
             "{what}: the gate recorded a failed matrix\n{failed}"
         );
         assert_eq!(failed.job("cigen_gate").result, Failure, "{what}\n{failed}");
@@ -113,7 +113,7 @@ fn every_entry_passing_records_the_unit() {
     let sha = repo.commit("initial");
     let mut sim = simulator(&repo);
     let first = run(with(&mut sim, ""), &push(&sha));
-    assert!(first.job("cigen_gate").ran("Record tests"), "{first}");
+    assert!(first.job("cigen_gate").ran("Save tests"), "{first}");
     let next = run(&mut sim, &push(&sha));
     assert_eq!(next.job("tests").result, Outcome::Skipped, "{next}");
 }

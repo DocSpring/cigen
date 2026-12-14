@@ -203,7 +203,7 @@ fn rerun_failed_runs_the_failed_job_and_records_its_pass() {
     let rerun = sim.rerun_failed(&failed).unwrap();
     green(&rerun);
     assert!(rerun.job("test").ran("Run tests"), "{rerun}");
-    assert!(rerun.job("cigen_gate").ran("Record test"), "{rerun}");
+    assert!(rerun.job("cigen_gate").ran("Save test"), "{rerun}");
 
     // Every job has a pass now.
     let next = run(&mut sim, &push(&sha));
@@ -234,7 +234,7 @@ fn untrusted_triggers_record_nothing() {
     assert_eq!(ran(&comment), PLANNED, "{comment}");
     for job in PLANNED {
         assert!(
-            !comment.job("cigen_gate").ran(&format!("Record {job}")),
+            !comment.job("cigen_gate").ran(&format!("Save {job}")),
             "{comment}"
         );
     }
@@ -266,7 +266,7 @@ fn a_jobs_own_if_still_applies() {
     let pr = run(&mut sim, &pull_request);
     green(&pr);
     assert_eq!(ran(&pr), ["build", "docs"], "{pr}");
-    assert!(!pr.job("cigen_gate").ran("Record test"), "{pr}");
+    assert!(!pr.job("cigen_gate").ran("Save test"), "{pr}");
 
     let main = run(&mut sim, &push(&sha));
     green(&main);
@@ -299,7 +299,7 @@ fn a_scheduled_run_does_every_job_and_records_it() {
     green(&scheduled);
     assert_eq!(ran(&scheduled), PLANNED, "{scheduled}");
     assert!(
-        scheduled.job("cigen_gate").ran("Record test"),
+        scheduled.job("cigen_gate").ran("Save test"),
         "a schedule records its passes\n{scheduled}"
     );
 }
@@ -354,8 +354,8 @@ fn each_instance_of_a_cigen_matrix_job_is_planned_on_its_own() {
     );
     // The gate records each instance on its own: the one that ran, not the one that skipped.
     let gate = swapped.job("cigen_gate");
-    assert!(gate.ran("Record lint-mild"), "{swapped}");
-    assert!(!gate.ran("Record lint-plain"), "{swapped}");
+    assert!(gate.ran("Save lint-mild"), "{swapped}");
+    assert!(!gate.ran("Save lint-plain"), "{swapped}");
     let again = run(&mut sim, &push(&sha));
     green(&again);
     for job in ["lint-plain", "lint-mild"] {

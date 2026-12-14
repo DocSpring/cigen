@@ -84,102 +84,93 @@ pub(super) fn store_steps(store: &PassStore, planning: &Planning, context: &Cont
     steps
 }
 
-/// Where the gate writes the record script, once, for every job's record step: each step is
-/// one line, so a wide workflow stays under GitHub's size limit (#281).
-const GATE_RECORD_SH: &str = "\"${RUNNER_TEMP:-/tmp}/cigen/record.sh\"";
+/// The id of the gate's record step, whose `hash_<n>` outputs its saves read.
+const RECORD_STEP: &str = "cigen_record";
 
-/// The step that writes [`GATE_RECORD_SH`]: the same script as `.github/cigen/record.sh`, which
-/// the gate can't run, as it has no checkout.
-fn write_record_script(queue: bool) -> Value {
-    use super::super::queue::{RECORD_PASSES, RECORD_PASSES_INIT};
-    let (init, passes) = if queue {
-        (RECORD_PASSES_INIT, RECORD_PASSES)
-    } else {
-        ("", "")
-    };
-    let mut step = Mapping::new();
-    step.insert("name".into(), "Write the record script".into());
-    step.insert("if".into(), Value::String(recording_event()));
-    step.insert(
-        "run".into(),
-        Value::String(format!(
-            "{init}mkdir -p {}\ncat > {GATE_RECORD_SH} <<'CIGEN_RECORD'\n{}{passes}CIGEN_RECORD\n",
-            crate::state_paths::STATE_DIR_SH,
-            crate::scripts::record_script("$1"),
-        )),
-    );
-    Value::Mapping(step)
-}
-
-/// A marker and a cache save per planned job that passed, after the step that writes the
-/// record script.
+/// One step that records every planned job that passed, then a cache save per job. Each job's
+/// condition and hash reach the step as one variable, `CIGEN_HASH_<n>`, which is empty unless
+/// the job passed: the step writes that job's marker and gives the hash as its output
+/// `hash_<n>`, and the job's save runs only with that output. One step, so a planned job adds
+/// a variable, a line and a save to the gate, rather than a record step of its own (#490).
+/// Only under a trigger that runs its own ref's code, and never under `act`.
 pub(super) fn cache_steps(planning: &Planning, context: &Context) -> Vec<Value> {
-    let mut steps = Vec::new();
-    // Under a merge queue, each save reads its record step's outcome and hash rather than
-    // repeating them, which keeps a planned job's bytes down (#490).
+    use super::super::queue::RECORD_PASSES_INIT;
     let queue = context.merge_queue;
-    // A job the gate can never record (`Planning::records`) gets no steps, nor does one that
+    // A job the gate can never record (`Planning::records`) gets no line, nor does one that
     // saves its own record with its outputs (`restore.rs`).
-    let recorded = (planning.planned.keys())
-        .filter(|name| planning.records(name) && !planning.saves_own_record(name));
-    for (index, name) in recorded.enumerate() {
-        let hash = super::super::queue::record_hash(context, name);
-        let id = format!("record_{index}");
+    let recorded: Vec<&str> = (planning.planned.keys().copied())
+        .filter(|name| planning.records(name) && !planning.saves_own_record(name))
+        .collect();
+    if recorded.is_empty() {
+        return Vec::new();
+    }
+    let init = if queue { RECORD_PASSES_INIT } else { "" };
+    // In a merge group, a job handed on to the default branch adds its line to the passes file.
+    let passes = if queue {
+        "  if [ \"${4:-}\" = queue ] && [ \"${GITHUB_EVENT_NAME:-}\" = merge_group ]; then\n    \
+         printf '%s %s\\n' \"$1\" \"$JOB_HASH\" >> \"${RUNNER_TEMP}/cigen-passes/passes\"\n  fi\n"
+    } else {
+        ""
+    };
+    let mut script = format!(
+        "{init}record() {{\n  JOB_HASH=$2\n{}  echo \"hash_$3=$JOB_HASH\" >> \"$GITHUB_OUTPUT\"\n{passes}}}\n",
+        indent(&crate::state_paths::record_lines("$1"))
+    );
+    let mut env = Mapping::new();
+    let mut saves = Vec::new();
+    for (index, name) in recorded.into_iter().enumerate() {
+        let variable = format!("CIGEN_HASH_{index}");
         // Only a job that passed (every step succeeded, so not a failure hidden by job-level
-        // `continue-on-error`), and only under a trigger that runs its own ref's code.
-        let records = format!(
-            "{} && {}",
-            records(planning, context, name),
-            recording_event()
-        );
-
-        let mut env = Mapping::new();
+        // `continue-on-error`).
         env.insert(
-            "JOB_HASH".into(),
-            Value::String(format!("${{{{ {hash} }}}}")),
+            Value::String(variable.clone()),
+            Value::String(format!(
+                "${{{{ {} && {} || '' }}}}",
+                records(planning, context, name),
+                grouped(super::super::queue::record_hash(context, name), context)
+            )),
         );
-        let handed = super::super::queue::hands_on(planning, context, name);
-        let mut record = Mapping::new();
-        record.insert("name".into(), Value::String(format!("Record {name}")));
-        if queue {
-            record.insert("id".into(), Value::String(id.clone()));
-        }
-        record.insert("if".into(), Value::String(records.clone()));
-        record.insert("env".into(), Value::Mapping(env));
-        let queued = if handed { " queue" } else { "" };
-        record.insert(
-            "run".into(),
-            Value::String(format!("sh {GATE_RECORD_SH} {name}{queued}\n")),
-        );
-        steps.push(Value::Mapping(record));
-
-        let (saves, key) = if queue {
-            (
-                format!("steps.{id}.outcome == 'success'"),
-                format!("steps.{id}.outputs.hash"),
-            )
+        let queued = if super::super::queue::hands_on(planning, context, name) {
+            " queue"
         } else {
-            (records, hash)
+            ""
         };
+        script.push_str(&format!(
+            "[ -z \"${variable}\" ] || record {} \"${variable}\" {index}{queued}\n",
+            shell_quote(name)
+        ));
+        let hash = format!("steps.{RECORD_STEP}.outputs.hash_{index}");
         let mut with = Mapping::new();
         with.insert("path".into(), Value::String(marker_path(name)));
-        with.insert("key".into(), Value::String(pass_key(name, &key)));
+        with.insert("key".into(), Value::String(pass_key(name, &hash)));
         let mut save = Mapping::new();
         save.insert("name".into(), Value::String(format!("Save {name}")));
-        save.insert(
-            "if".into(),
-            Value::String(format!("env.ACT != 'true' && {saves}")),
-        );
+        save.insert("if".into(), Value::String(format!("{hash} != ''")));
         // A record that can't be saved costs a rerun later, never the check.
         save.insert("continue-on-error".into(), Value::Bool(true));
         save.insert("uses".into(), cigen::actions::CACHE_SAVE.into());
         save.insert("with".into(), Value::Mapping(with));
-        steps.push(Value::Mapping(save));
+        saves.push(Value::Mapping(save));
     }
-    if !steps.is_empty() {
-        steps.insert(0, write_record_script(queue));
-    }
+    let mut record = Mapping::new();
+    record.insert("name".into(), "Record the jobs that passed".into());
+    record.insert("id".into(), RECORD_STEP.into());
+    // Never from a local `act` run: a pass from someone's machine would skip the job in CI.
+    record.insert(
+        "if".into(),
+        Value::String(format!("env.ACT != 'true' && {}", recording_event())),
+    );
+    record.insert("continue-on-error".into(), Value::Bool(true));
+    record.insert("env".into(), Value::Mapping(env));
+    record.insert("run".into(), Value::String(script));
+    let mut steps = vec![Value::Mapping(record)];
+    steps.extend(saves);
     steps
+}
+
+/// `text`'s lines, each indented by two spaces.
+fn indent(text: &str) -> String {
+    text.lines().map(|line| format!("  {line}\n")).collect()
 }
 
 /// `hash` as one operand of `&&`: a merge queue's `a || b` fallback needs parentheses there, and a

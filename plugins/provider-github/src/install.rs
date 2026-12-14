@@ -216,8 +216,9 @@ mod tests {
             ],
         );
         assert_eq!(install_from(&keeps), SharedScript);
-        // CRLF on Windows, and a runner cigen can't resolve might be Windows.
-        assert_eq!(install_from(&job("windows-latest", &[])), Inline);
+        // Windows reads them too: `.github/cigen/.gitattributes` keeps them LF there. A runner
+        // cigen can't resolve gets them inline.
+        assert_eq!(install_from(&job("windows-latest", &[])), SharedScript);
         assert_eq!(install_from(&job("${{ matrix.os }}", &[])), Inline);
         // Another commit (a pull request's head), another repository, another directory, or a
         // checkout that may leave the file out.

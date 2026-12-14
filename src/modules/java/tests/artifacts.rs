@@ -157,7 +157,7 @@ fn parent_poms_and_maven_settings_above_path_are_inputs_and_in_the_key() {
     for input in ["/pom.xml", ".mvn/**", "service/.mvn/**", "ci/settings.xml"] {
         assert!(inputs.iter().any(|i| i == input), "{input} in {inputs:?}");
     }
-    let Step::Uses(restore) = &java.expand("github").unwrap().before[1] else {
+    let Step::Uses(restore) = &java.expand("github").unwrap().before[2] else {
         panic!("not a uses step");
     };
     let key = restore.with["key"].as_str().unwrap();

@@ -49,25 +49,35 @@ fn leaves_root(key: &str) -> bool {
 }
 
 /// Whether `job`'s steps can run the files under `.github/cigen/` from its checkout: it runs on
-/// a known platform other than Windows (where the checkout gives text CRLF line endings that `sh`
-/// refuses), and its checkout options leave this generation's files at the workspace's root.
+/// a platform cigen knows, and its checkout options leave this generation's files at the
+/// workspace's root. Windows counts: `.github/cigen/.gitattributes` (`* text eol=lf`) gives those
+/// files LF line endings in every checkout, whatever `core.autocrlf` says, and the steps run them
+/// with Git for Windows' `sh` and `bash`.
 pub fn shared_files(job: &JobDefinition) -> bool {
-    let not_windows = crate::planning::runner_platforms(job)
+    let known = crate::planning::runner_platforms(job)
+        .iter()
+        .all(Option::is_some);
+    known && checkout_holds_root(job.checkout.keys())
+}
+
+/// Whether every run of `job` is on a known platform other than Windows.
+fn off_windows(job: &JobDefinition) -> bool {
+    crate::planning::runner_platforms(job)
         .iter()
         .all(|platform| {
             platform
                 .as_ref()
                 .is_some_and(|platform| platform.os != crate::schema::RunnerOs::Windows)
-        });
-    not_windows && checkout_holds_root(job.checkout.keys())
+        })
 }
 
 /// Whether `job` checks its own pass with the skip actions: it has a skip flow, the planner
 /// doesn't plan it (`planned`; a planned GitHub matrix's entries hash with the plan's values, in
-/// steps of their own), and its checkout holds the actions ([`shared_files`]). Any other job
-/// with a skip flow carries the steps inline.
+/// steps of their own), its checkout holds the actions ([`shared_files`]), and it doesn't run on
+/// Windows, where the actions' `shell: sh` steps are untested. Any other job with a skip flow
+/// carries the steps inline.
 pub fn uses_actions(job: &JobDefinition, planned: bool) -> bool {
-    job.skip_flow && !planned && shared_files(job)
+    job.skip_flow && !planned && shared_files(job) && off_windows(job)
 }
 
 /// The digest of the two action files' contents, as the workflow passes it and

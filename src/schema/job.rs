@@ -212,6 +212,11 @@ pub struct Job {
     #[serde(skip)]
     pub modules_digest: Option<String>,
 
+    /// Whether the job's modules float a Rust channel (set when modules are expanded for
+    /// generation): only then can a plan hand it the manifests it resolved.
+    #[serde(skip)]
+    pub floats_rust: bool,
+
     /// The job's definition digest (`hashing::definition`), set by `generate` before it
     /// changes the config, and passed to `cigen hash` so it can tell a stale workflow (#671)
     #[serde(skip)]

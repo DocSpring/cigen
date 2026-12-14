@@ -3,8 +3,8 @@
 //! list about 10 KB, written twice into every java job, and took its workflow past GitHub's limit
 //! on a workflow file's size. On a runner that can read cigen's shared files, both steps run one
 //! generated script under `.github/cigen/steps/`, named by the digest of what it runs, so a change
-//! to the list (a reactor pom added) is a new script, and the job's hash moves with it. A job on
-//! Windows still runs the list inline.
+//! to the list (a reactor pom added) is a new script, and the job's hash moves with it. Windows
+//! jobs run it too; a job whose checkout may move cigen's files runs the list inline.
 
 mod support;
 
@@ -59,6 +59,19 @@ fn hash(repo: &FixtureRepo) -> String {
         .find_map(|line| line.strip_prefix("Hash: "))
         .unwrap_or_else(|| panic!("no hash in:\n{stdout}"))
         .to_string()
+}
+
+/// Checks the `test` job (on `image`) out under `src`, where cigen's files may not be.
+fn move_checkout(repo: &FixtureRepo, image: &str) {
+    let job = ".cigen/workflows/ci/jobs/test.yml";
+    let text = std::fs::read_to_string(repo.path().join(job)).unwrap();
+    repo.write(
+        job,
+        &text.replace(
+            &format!("image: {image}\n"),
+            &format!("image: {image}\ncheckout:\n  path: src\n"),
+        ),
+    );
 }
 
 /// The size of the generated workflow, in bytes.
@@ -118,14 +131,16 @@ fn the_clean_up_runs_a_shared_script_and_a_new_reactor_pom_makes_a_new_one() {
 }
 
 /// A reactor the size of Keycloak's (183 artifact folders): the shared script makes the job's
-/// workflow much smaller than the Windows job's, which runs the list inline. The sizes print with
+/// workflow much smaller than a job whose checkout runs the list inline. The sizes print with
 /// `--nocapture`.
 #[test]
 fn a_keycloak_sized_reactor_shares_its_clean_up() {
     let modules = more_modules(181);
     let shared = fixture_for("github", "ubuntu-latest", "");
     with_modules(&shared, &modules);
-    let inline = fixture_for("github", "windows-latest", "");
+    // A checkout that may move cigen's files runs the list inline.
+    let inline = fixture_for("github", "ubuntu-latest", "");
+    move_checkout(&inline, "ubuntu-latest");
     with_modules(&inline, &modules);
     let script = script(&clean_up(&shared, "test"));
     let script_bytes = std::fs::read(shared.path().join(&script)).unwrap().len();
@@ -137,8 +152,48 @@ fn a_keycloak_sized_reactor_shares_its_clean_up() {
 }
 
 #[test]
-fn a_windows_job_runs_the_clean_up_inline() {
+fn a_windows_job_runs_the_shared_script_which_stays_lf() {
     let repo = fixture_for("github", "windows-latest", "");
+    with_modules(&repo, &more_modules(12));
+    let run = clean_up(&repo, "test");
+    let path = script(&run);
+    assert!(
+        path.starts_with(".github/cigen/steps/java-clean-"),
+        "{path}"
+    );
+    // The step checks the LF file it was generated with, with Git Bash's `sha256sum`.
+    let written = std::fs::read_to_string(repo.path().join(&path)).unwrap();
+    assert!(!written.contains('\r'), "{written}");
+    assert!(run.contains("c=sha256sum;"), "{run}");
+    assert!(
+        run.contains(&format!(" = {} ]", cigen::generated::sha256_hex(&written))),
+        "{run}"
+    );
+    // Git for Windows checks text out with CRLF under `core.autocrlf`, which `sh` refuses: the
+    // folder's own attributes keep its files LF in every checkout.
+    let attributes =
+        std::fs::read_to_string(repo.path().join(".github/cigen/.gitattributes")).unwrap();
+    assert!(attributes.ends_with("* text eol=lf\n"), "{attributes}");
+    // cigen owns it like its scripts: an edit is drift, and a config with no shared files
+    // removes it.
+    let path = repo.path().join(".github/cigen/.gitattributes");
+    std::fs::write(&path, attributes.replace("eol=lf", "eol=crlf")).unwrap();
+    let check = support::cigen()
+        .args(["generate", "--config", ".cigen", "--check"])
+        .current_dir(repo.path())
+        .output()
+        .unwrap();
+    assert!(!check.status.success(), "{check:?}");
+    move_checkout(&repo, "windows-latest");
+    repo.generate();
+    assert!(!path.exists(), "a config with no shared files left it");
+}
+
+#[test]
+fn a_job_whose_checkout_may_move_the_files_runs_the_clean_up_inline() {
+    let repo = fixture_for("github", "ubuntu-latest", "");
+    move_checkout(&repo, "ubuntu-latest");
+    repo.generate();
     let run = clean_up(&repo, "test");
     assert!(run.contains("com/example/lib"), "{run}");
     assert!(!run.contains(".github/cigen/steps/"), "{run}");

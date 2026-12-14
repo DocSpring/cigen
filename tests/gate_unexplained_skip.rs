@@ -190,22 +190,20 @@ fn a_planner_that_times_out_never_fails_the_gate() {
 #[test]
 fn the_gate_fails_closed_when_cigen_cant_be_installed() {
     let (repo, mut sim) = started();
-    // The end of the gate's install step: the only one followed by the step that writes the
-    // gate's record script.
-    let install_end =
-        "      continue-on-error: true\n      shell: bash\n    - name: Write the record script\n";
+    // The end of the gate's install step: the only one followed by the gate's record step.
+    let install_end = "      continue-on-error: true\n      shell: bash\n    - name: Record the jobs that passed\n";
     let sha = break_planner(
         &repo,
         install_end,
         &install_end.replace(
-            "    - name: Write the record script",
+            "    - name: Record the jobs that passed",
             "      env:\n        CIGEN_RELEASE_URL: file:///nonexistent\n    \
              - name: An old cigen on the runner\n      \
              run: |\n        mkdir -p \"$PWD/.old-cigen\"\n        \
              printf '#!/bin/sh\\nexit 0\\n' > \"$PWD/.old-cigen/cigen\"\n        \
              chmod +x \"$PWD/.old-cigen/cigen\"\n        \
              echo \"$PWD/.old-cigen\" >> \"$GITHUB_PATH\"\n    \
-             - name: Write the record script",
+             - name: Record the jobs that passed",
         ),
     );
     let report = run(&mut sim, &push(&sha));

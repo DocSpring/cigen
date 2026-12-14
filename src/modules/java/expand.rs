@@ -16,6 +16,12 @@
 //! since Maven downloads while they run, and only on `save_branch` under a trigger that runs its
 //! own ref's code (`modules::save_branch`). The wrapper's Maven (`~/.m2/wrapper/dists`) has a cache
 //! of its own, keyed by the wrapper's settings alone, as setup-java's is.
+//!
+//! The save condition is written once per job: the first step the module adds (`java_save`)
+//! outputs `save=true` where the job saves, and every save step and setup-java's
+//! `cache-read-only` read that output. A step output, never an environment variable: a step's
+//! code can set the job's environment for the steps after it (`$GITHUB_ENV`), but no step can
+//! change another's outputs. Each save takes its key from its restore (`cache-primary-key`).
 use super::Java;
 use super::version::Java as Version;
 use crate::hashing::floating::release_output;
@@ -46,9 +52,40 @@ fn shared(mut step: Step) -> Step {
     step
 }
 
+/// The step that outputs `save=true` where the job saves the module's caches.
+fn save_step(id: &str, condition: &str) -> Step {
+    with_id(
+        with_condition(
+            run(
+                "Check whether this run saves Java's caches",
+                "echo save=true >> \"$GITHUB_OUTPUT\"\n",
+            ),
+            condition,
+        ),
+        id,
+    )
+}
+
 impl Java {
+    /// The id of the step that says whether the job saves.
+    fn save_id(&self) -> String {
+        step_id("java_save", &self.path)
+    }
+
+    /// True where the job saves, as an operand of `&&`.
+    fn saves(&self) -> String {
+        format!("steps.{}.outputs.save == 'true'", self.save_id())
+    }
+
     pub(super) fn github(&self) -> Expansion {
-        let mut before = vec![uses("Set up Java", SETUP_JAVA, self.setup_java())];
+        let mut before = Vec::new();
+        if self.cache {
+            before.push(save_step(
+                &self.save_id(),
+                &self.save_branch.github_condition(),
+            ));
+        }
+        before.push(uses("Set up Java", SETUP_JAVA, self.setup_java()));
         let mut after = Vec::new();
         if !self.cache {
             return Expansion {
@@ -63,7 +100,7 @@ impl Java {
             uses(
                 "Restore Maven's repository",
                 CACHE_RESTORE,
-                cache_with(REPOSITORY, key.clone(), Some(prefix)),
+                cache_with(REPOSITORY, key, Some(prefix)),
             ),
             &restore,
         ));
@@ -73,7 +110,7 @@ impl Java {
         )));
         let save = format!(
             "{} && steps.{restore}.outputs.cache-hit != 'true'",
-            self.save_branch.github_condition()
+            self.saves()
         );
         after.push(with_condition(
             shared(run(
@@ -86,7 +123,7 @@ impl Java {
             uses(
                 "Save Maven's repository",
                 CACHE_SAVE,
-                cache_with(REPOSITORY, key, None),
+                cache_with(REPOSITORY, primary_key(&restore), None),
             ),
             &save,
         ));
@@ -100,7 +137,7 @@ impl Java {
                 uses(
                     "Restore the Maven wrapper",
                     CACHE_RESTORE,
-                    cache_with(DISTS, key.clone(), None),
+                    cache_with(DISTS, key, None),
                 ),
                 &wrapper,
             ));
@@ -108,11 +145,11 @@ impl Java {
                 uses(
                     "Save the Maven wrapper",
                     CACHE_SAVE,
-                    cache_with(DISTS, key, None),
+                    cache_with(DISTS, primary_key(&wrapper), None),
                 ),
                 &format!(
                     "{} && steps.{wrapper}.outputs.cache-hit != 'true'",
-                    self.save_branch.github_condition()
+                    self.saves()
                 ),
             ));
         }
@@ -152,8 +189,8 @@ impl Java {
             with.insert(
                 "cache-read-only".to_string(),
                 Value::from(format!(
-                    "${{{{ !({}) }}}}",
-                    self.save_branch.github_condition()
+                    "${{{{ steps.{}.outputs.save != 'true' }}}}",
+                    self.save_id()
                 )),
             );
         }
@@ -170,4 +207,9 @@ impl Java {
             .collect::<Vec<_>>()
             .join(", ")
     }
+}
+
+/// The key the restore step `id` looked up first, which its save saves under.
+fn primary_key(id: &str) -> String {
+    format!("${{{{ steps.{id}.outputs.cache-primary-key }}}}")
 }

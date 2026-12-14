@@ -20,10 +20,10 @@ pub(crate) fn checkout_keeps_root<'a>(options: impl Iterator<Item = &'a String>)
     cigen::skip_actions::checkout_holds_root(options)
 }
 
-/// Where `job` finds the scripts: the shared files, unless it runs on Windows (or a runner cigen
-/// can't resolve), where the checkout gives text CRLF line endings that `sh` refuses, or its
-/// checkout options may leave the files out or put another commit's in
-/// (`cigen::skip_actions::shared_files`, which decides the skip actions too).
+/// Where `job` finds the scripts: the shared files, unless it runs on a runner cigen can't
+/// resolve, or its checkout options may leave the files out or put another commit's in
+/// (`cigen::skip_actions::shared_files`). Windows reads them: `.github/cigen/.gitattributes`
+/// keeps them LF in its checkout.
 pub(crate) fn step_scripts(job: &JobDefinition) -> StepScripts {
     if cigen::skip_actions::shared_files(job) {
         StepScripts::Shared
@@ -53,8 +53,8 @@ pub(crate) fn shared_command(path: &str, args: &str) -> String {
 /// and `args`, after checking that the file's SHA-256 is `content`'s, the text this generation
 /// wrote. A hand edit, or a file from another `cigen generate`, fails the step: the job's hash
 /// covers the step, not the file it runs, so an edited script would otherwise run unchecked.
-/// `sha256sum` on Linux, `shasum -a 256` on macOS, each reading stdin; a runner with neither
-/// fails the step and says so.
+/// `sha256sum` on Linux and in Git Bash on Windows, `shasum -a 256` on macOS, each reading stdin;
+/// a runner with neither fails the step and says so.
 pub(crate) fn checked_command(interpreter: &str, path: &str, content: &str, args: &str) -> String {
     let digest = cigen::generated::sha256_hex(content);
     let args = if args.is_empty() {
@@ -192,8 +192,9 @@ pub(crate) fn shared_files<'a>(
         }
     }
     if !files.is_empty() {
-        // A Windows runner's checkout gives text files CRLF line endings by default, which `sh`
-        // refuses: these keep LF everywhere.
+        // Git for Windows checks text out with CRLF (`core.autocrlf`), which `sh` refuses: these
+        // attributes, in the folder itself, keep its files LF in every checkout, so Windows jobs
+        // run them too.
         files.push((
             GITATTRIBUTES.to_string(),
             format!(
