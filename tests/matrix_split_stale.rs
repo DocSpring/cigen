@@ -2,6 +2,8 @@
 //! refuses, not regenerated: the config now loads the matrix whole, so the parts the workflow's
 //! planner hashes are no longer jobs of the config. Their hashes must never match the passes the
 //! parts recorded. (Both parts' hashes change even with the definition digest's check turned off.)
+//! A commit that changes only a local action's script, to a form strict inputs refuse, changes
+//! both parts' hashes too: the action's file is an input of every part.
 
 mod support;
 
@@ -11,12 +13,19 @@ use support::skip::WORKFLOW;
 /// `test` runs two commands with no shell on Ubuntu and Windows: PowerShell on Windows, which
 /// strict inputs refuse in a part. `strict_inputs: false` sets it aside, so the matrix splits.
 fn config(top: &str) -> String {
+    with_step(
+        top,
+        "- run: { name: Run tests, command: \"echo one\\necho two\" }",
+    )
+}
+
+/// `test` on Ubuntu and Windows with the one step `step`.
+fn with_step(top: &str, step: &str) -> String {
     format!(
         "provider: github\n{top}workflows:\n  ci:\n    skip: planner\n    jobs:\n      \
          test:\n        image: ${{{{ matrix.os }}}}\n        inputs: ['src/**']\n        \
          github:\n          strategy:\n            matrix:\n              \
-         os: [ubuntu-latest, windows-latest]\n        steps:\n          \
-         - run: {{ name: Run tests, command: \"echo one\\necho two\" }}\n"
+         os: [ubuntu-latest, windows-latest]\n        steps:\n          {step}\n"
     )
 }
 
@@ -75,4 +84,45 @@ fn a_part_refused_without_regenerating_never_hashes_as_it_did() {
     repo.write(".cigen/config.yml", &config(""));
     let after = hashes(&repo, &args);
     assert_ne!(after.as_deref(), Some(before.as_str()), "{after:?}");
+}
+
+/// A composite action with the one step `shell`, running `run`.
+fn action(shell: &str, run: &str) -> String {
+    format!(
+        "name: x\nruns:\n  using: composite\n  steps:\n    - name: the step\n      \
+         shell: {shell}\n      run: {run}\n"
+    )
+}
+
+/// The lines of `output` that name the part `part`.
+fn part_lines<'a>(output: &'a str, part: &str) -> Vec<&'a str> {
+    output.lines().filter(|line| line.contains(part)).collect()
+}
+
+#[test]
+fn a_commit_to_only_a_refused_parts_script_changes_each_parts_hash() {
+    let repo = FixtureRepo::new();
+    repo.write(
+        ".cigen/config.yml",
+        &with_step("", "- uses: ./.github/actions/x"),
+    )
+    .write(".github/actions/x/action.yml", &action("bash", "echo one"))
+    .write("src/data.txt", "one\n")
+    .generate();
+    let args = planner_hash_args(&repo);
+    let before = hashes(&repo, &args).expect("the split config hashes its parts");
+
+    // Only the action changes: two commands in PowerShell, which strict inputs refuse in a part.
+    repo.write(
+        ".github/actions/x/action.yml",
+        &action("pwsh", "|\n        echo one\n        echo two"),
+    );
+    let Some(after) = hashes(&repo, &args) else {
+        return;
+    };
+    for part in ["test-ubuntu-latest", "test-windows-latest"] {
+        let was = part_lines(&before, part);
+        assert!(!was.is_empty(), "{part}: {before}");
+        assert_ne!(was, part_lines(&after, part), "{part}\n{before}\n{after}");
+    }
 }
