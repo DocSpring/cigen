@@ -1,3 +1,4 @@
+use super::reads::{expressions, reads_need};
 use super::*;
 
 /// The names GitHub gave each entry on 13 December 2026: a name with an expression as written,
@@ -138,5 +139,18 @@ fn expressions_are_the_ones_github_evaluates() {
     assert_eq!(
         expressions(&value, false),
         vec!["needs.test.result", " toJSON( needs ) ", "always()"]
+    );
+}
+
+/// A `}}` inside a string literal doesn't close the expression, so the `needs` after it is read.
+#[test]
+fn a_close_inside_a_literal_is_part_of_the_expression() {
+    let value: Value = serde_yaml::from_str(
+        "env:\n  R: \"${{ format('{0}}}', needs.test.result) }} ${{ 'it''s' }}\"\n",
+    )
+    .unwrap();
+    assert_eq!(
+        expressions(&value, false),
+        vec![" format('{0}}}', needs.test.result) ", " 'it''s' "]
     );
 }

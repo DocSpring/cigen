@@ -201,6 +201,13 @@ fn a_matrix_the_split_would_change_stays_whole() {
             "`report` reads its `needs` context",
             GATE,
         ),
+        // A `}}` inside a string literal doesn't end the expression.
+        (
+            "",
+            "        env:\n          R: \"${{ format('{0}}}', needs.test.result) }}\"\n",
+            "`report` reads its `needs` context",
+            GATE,
+        ),
         // `3.12` and `3_12` would both be generated as `test-3_12-…`.
         (
             "              v: ['3.12', '3_12']\n",
@@ -270,7 +277,9 @@ fn a_part_with_a_step_cigen_cant_read_leaves_the_matrix_whole() {
     .write("src/data.txt", "one\n");
     let stderr = generate_stderr(&repo);
     assert!(
-        stderr.contains("but not this one: a part of it has a step cigen can't read"),
+        stderr.contains("but not this one: a part of it has a step cigen can't read")
+            && stderr.contains("`shell: bash`")
+            && !stderr.contains("Write it as a cigen `matrix:`"),
         "{stderr}"
     );
     assert!(workflow(&repo)["jobs"].get("test").is_some());
