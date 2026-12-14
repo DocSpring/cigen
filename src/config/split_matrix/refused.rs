@@ -31,7 +31,9 @@ pub fn keep_whole_where_refused(
                 id,
                 Unsplit {
                     reason: format!("a part of it has a step cigen can't read ({why})"),
-                    fix: None,
+                    fix: Some(
+                        "Make the step one cigen can read (on Windows, `shell: bash` for a script of more than one command), or give it `trust_inputs` if what it reads needn't skip the job; then cigen splits the matrix.".to_string(),
+                    ),
                 },
             );
         }
