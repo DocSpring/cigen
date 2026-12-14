@@ -91,25 +91,33 @@ hook runs cargo here as before.
   the copy: cigen refuses a step that writes through a link out of the project, so tests that load cigen's own
   `.cigen` from the copy would fail. The worker (the slot) is `CIGEN_ON_DEV_SLOT`, or this machine and the herdr tab's
   label (`cigen tools`, which outlives a resume), or this machine and the repository's main checkout without a tab.
-  It's in lower case, with other characters as `-`. A copy's own `target/` from before is deleted on its next run.
+  It's in lower case, with other characters as `-`, and a slot that's empty or starts with `.` is refused. A copy's
+  own `target/` from before is deleted on its next run.
 - Cargo never deletes a build it no longer uses: each change to `Cargo.lock`, the flags or the features leaves a whole
   set of test binaries behind (one per file in `tests/`). So before and after each run, a target holding more than
   `CIGEN_ON_DEV_TARGET_MB` (default 40960, 40 GB: a whole test run's build takes about 33) is deleted, with a note,
   and the next run builds from cold. Runs use no compiler cache: with the boxes' kache as `RUSTC_WRAPPER`, a doctest
   failed with E0460 ("found possibly newer version of crate"), since a crate's cached `.rmeta` and `.rlib` came from
-  different compiles, and it hit 0.4 to 2.4% of crates in a worker's own target. `scripts/on-dev clean` deletes this checkout's copy, never the
-  worker's target. Each copy's `.on-dev-owner` names the machine and the worktree it came from, and
+  different compiles, and it hit 0.4 to 2.4% of crates in a worker's own target. A run empties `RUSTC_WRAPPER` and
+  `CARGO_BUILD_RUSTC_WRAPPER`, so a box that sets either still builds without one. `scripts/on-dev clean` deletes this
+  checkout's copy, never the worker's target. Each copy's `.on-dev-owner` names the machine and the worktree it came from, and
   `scripts/on-dev clean --merged` deletes, on every box, this machine's copies of worktrees that are gone (no checkout
   at that path any more) or done: no uncommitted changes, merged into their repository's `origin/main` but not at its
   tip (a worktree just branched keeps its warm copy), and never a main checkout. A copy a lease names, or whose
   worktree a run holds the lock of, stays. So does a copy with no owner (made before owners): it's listed with its
-  size, to delete by hand. It also deletes this machine's workers' targets that no run has used for
-  `CIGEN_ON_DEV_IDLE_DAYS` (default 14), unless a run holds that worker's lock.
+  size, to delete by hand. It also deletes this machine's workers' targets (each target's `.on-dev-owner` names its
+  machine) that no run has used for `CIGEN_ON_DEV_IDLE_DAYS` (default 14), unless a run holds that worker's lock here
+  or on the box.
 - Stopping a run (Ctrl-C, or `kill` with INT or TERM) withdraws its lease if it's still waiting, or releases it.
-- A worker's runs on the same box take turns, from the copy to the end of the command (a lock per box and worker in
-  the repository's git directory), so one run's copy never rewrites the files another is building and a target over
-  the cap is never deleted under a build. The commit hook's clippy and test wait on each other there, and so do runs
-  from two of a worker's worktrees.
+- A worker's runs on the same box take turns, from the copy to the end of the command, so one run's copy never
+  rewrites the files another is building. The lock is a folder per box and worker in this machine's
+  `~/.local/state/cigen-on-dev/locks` (or `$XDG_STATE_HOME`'s), shared by every clone, since two clones can have the
+  same slot. The commit hook's clippy and test wait on each other there, and so do runs from two of a worker's
+  worktrees. A lock whose process is gone is taken over by the one waiter that moves its `pid` file away first.
+- A run also locks its worker's target on the box (`flock` on `<root>/locks/<slot>`), from the cap's check before the
+  command to its check after it. Runs with the same slot from another machine (one `CIGEN_ON_DEV_SLOT` on two) then
+  wait too, so a target over the cap is never deleted under another run's build. A Mac's `local` box has no `flock`,
+  and there this machine's lock covers it.
 - An agent that commits in the background (`setsid nohup git commit … > log`) should run the commit under a terminal,
   `script -qfec 'git commit -F msg' /dev/null`: with no terminal and its output in a file, lefthook was twice left
   waiting on its pseudo-terminal after clippy finished, with no command running, and the commit never ended.

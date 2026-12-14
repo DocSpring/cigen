@@ -29,19 +29,28 @@ prune_merged() {
   done
 }
 
-# This machine's workers' targets on the box `host` that no run has used for CIGEN_ON_DEV_IDLE_DAYS (default 14), unless
-# a run holds that worker's lock: a worker that's gone leaves its target behind.
+# This machine's workers' targets on the box `host` (their `.on-dev-owner` names it) that no run has used for
+# CIGEN_ON_DEV_IDLE_DAYS (default 14), unless a run holds that worker's lock: here, or on the box, which any clone or
+# machine with that slot takes (`remote_run` in scripts/on-dev-box). A worker that's gone leaves its target behind.
 prune_targets() {
   idle=${CIGEN_ON_DEV_IDLE_DAYS:-14}
-  locks=$(git -C "$dir" rev-parse --path-format=absolute --git-common-dir)/on-dev-locks
-  on "for t in '$root/targets/$(slug "$machine")'-*; do
-    [ -d \"\$t\" ] || continue
+  locks=$(lock_dir)
+  on "for t in '$root/targets'/*; do
+    [ -d \"\$t\" ] && [ \"\$(cat \"\$t/.on-dev-owner\" 2> /dev/null)\" = $(quote "$machine") ] || continue
     if [ ! -e \"\$t/.on-dev-used\" ] || [ -n \"\$(find \"\$t/.on-dev-used\" -mtime +$idle)\" ]; then echo \"\${t##*/}\"; fi
   done" < /dev/null | while read -r idle_slot; do
     pid=$(cat "$locks/$host-$idle_slot/pid" 2> /dev/null || true)
     [ -n "$pid" ] && kill -0 "$pid" 2> /dev/null && continue
-    echo "scripts/on-dev: removing the target of $idle_slot on $host: no run has used it for $idle days"
-    on "rm -rf '$root/targets/$idle_slot'" < /dev/null
+    gone=$(on "t='$root/targets/$idle_slot'
+      if command -v flock > /dev/null; then
+        mkdir -p '$root/locks'
+        flock -n '$root/locks/$idle_slot' rm -rf \"\$t\" || exit 0
+      else
+        rm -rf \"\$t\"
+      fi
+      echo gone" < /dev/null)
+    [ "$gone" = gone ] || continue
+    echo "scripts/on-dev: removed the target of $idle_slot on $host: no run has used it for $idle days"
   done
 }
 
@@ -58,9 +67,9 @@ finished() {
     ! locked "$1"
 }
 
-# Whether a live process holds a lock for a run from the checkout `$1` (`lock` in scripts/on-dev).
+# Whether a live process holds a lock for a run from the checkout `$1` (`lock` in scripts/on-dev-box).
 locked() {
-  locks=$(git -C "$1" rev-parse --path-format=absolute --git-common-dir)/on-dev-locks
+  locks=$(lock_dir)
   for held in "$locks"/*; do
     [ -f "$held/pid" ] && [ "$(cat "$held/dir" 2> /dev/null)" = "$1" ] &&
       kill -0 "$(cat "$held/pid")" 2> /dev/null && return 0

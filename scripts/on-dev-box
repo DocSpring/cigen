@@ -50,6 +50,18 @@ remote_run() {
       rm -rf target
     fi
     built='$root/targets/$slot'
+    # The worker's target is locked on the box itself, from the cap's check before the run to its check after it: a
+    # worker with the same slot from another clone or another machine (CIGEN_ON_DEV_SLOT) waits rather than have its
+    # build deleted. Boxes run Linux, with flock; a Mac's \`local\` box has none, and there this machine's lock (\`lock\`)
+    # covers it, since all its runs start here.
+    if command -v flock > /dev/null; then
+      mkdir -p '$root/locks'
+      exec 9> '$root/locks/$slot'
+      if ! flock -n 9; then
+        echo \"scripts/on-dev: waiting for another run of $slot on $host to finish (from another clone or machine)\" >&2
+        flock 9
+      fi
+    fi
     over() {
       [ -d \"\$built\" ] && [ \"\$(du -sk \"\$built/\" | cut -f1)\" -gt $((target_mb * 1024)) ] || return 1
       echo \"scripts/on-dev: the target of $slot on $host is over $target_mb MB (CIGEN_ON_DEV_TARGET_MB) \$1; deleting it\" >&2
@@ -58,32 +70,44 @@ remote_run() {
     over 'before this run, so it builds from cold' || true
     mkdir -p \"\$built\"
     touch \"\$built/.on-dev-used\"
+    # Whose worker it is, for \`clean --merged\`: this machine.
+    printf '%s\\n' $(quote "$machine") > \"\$built/.on-dev-owner\"
     # Not a link from the copy: cigen refuses a step that writes through a link out of the project, so with one its
     # own config, which tests load from the copy, would fail.
     export CARGO_TARGET_DIR=\"\$built\"
+    # No compiler cache, even where the box's environment names one (internal_docs/REMOTE_BUILDS.md says why).
+    export RUSTC_WRAPPER= CARGO_BUILD_RUSTC_WRAPPER=
     set --
     if command -v systemd-run > /dev/null; then set -- $scope -q -p MemoryMax=$mem -p MemorySwapMax=0; fi
     status=0
-    \"\$@\" nice -n 10 sh -c $(quote "$1") || status=\$?
+    # Without the lock's descriptor: a process the command leaves behind would hold the target's lock.
+    \"\$@\" nice -n 10 sh -c $(quote "$1") 9>&- || status=\$?
     over 'after this run' || true
     exit \$status"
 }
 
 # A worker's runs share its target on a box, and a checkout's runs its copy: one at a time there, from the copy to the
-# end of the command, or one run's rsync rewrites the files another is building, or a target over the cap is deleted
-# under a build. All of a worker's runs start on this machine, so the lock is here, in the repository's git directory:
-# a directory per box and worker holding the owner's process ID (taken over when that process is gone) and its
-# checkout (`dir`, which `clean --merged` reads).
+# end of the command, or one run's rsync rewrites the files another is building. The lock is on this machine, for every
+# clone of the repository (two clones can share a slot): a directory per box and worker holding the owner's process ID
+# and its checkout (\`dir\`, which \`clean --merged\` reads). A waiter takes over a lock whose owner is gone by moving its
+# \`pid\` file away first, which only one waiter can do: it then checks that the file it moved is the dead owner's.
+lock_dir() {
+  printf '%s\n' "${XDG_STATE_HOME:-$HOME/.local/state}/cigen-on-dev/locks"
+}
+
 lock() {
-  locks=$(git -C "$dir" rev-parse --path-format=absolute --git-common-dir)/on-dev-locks
+  locks=$(lock_dir)
   held=$locks/$host-$slot
   mkdir -p "$locks"
   waited=
   until mkdir "$held" 2> /dev/null; do
     owner=$(cat "$held/pid" 2> /dev/null || true)
-    if [ -n "$owner" ] && ! kill -0 "$owner" 2> /dev/null; then
-      rm -rf "$held"
-      continue
+    if [ -n "$owner" ] && ! kill -0 "$owner" 2> /dev/null && mv "$held/pid" "$held/pid.$$" 2> /dev/null; then
+      if [ "$(cat "$held/pid.$$")" = "$owner" ]; then
+        rm -rf "$held"
+        continue
+      fi
+      mv "$held/pid.$$" "$held/pid"
     fi
     if [ -z "$waited" ]; then
       echo "scripts/on-dev: waiting for another run of $slot on $host to finish (process ${owner:-starting})" >&2

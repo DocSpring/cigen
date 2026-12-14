@@ -89,12 +89,8 @@ fn clean_merged_removes_only_this_machines_finished_and_gone_copies() {
     fs::write(dirty.join("a"), "changed\n").unwrap();
     let leased = worktree(&repo, "leased");
     let locked = worktree(&repo, "locked");
-    // A worker's lock, in the repository's git directory, naming the checkout its run is from.
-    let common = git(
-        &locked,
-        &["rev-parse", "--path-format=absolute", "--git-common-dir"],
-    );
-    let locks = Path::new(&common).join("on-dev-locks/local-worker");
+    // A worker's lock, on this machine for every clone, naming the checkout its run is from.
+    let locks = home.join(".local/state/cigen-on-dev/locks/local-worker");
     fs::create_dir_all(&locks).unwrap();
     fs::write(locks.join("pid"), std::process::id().to_string()).unwrap();
     let top = git(&locked, &["rev-parse", "--show-toplevel"]);
@@ -171,20 +167,48 @@ fn clean_merged_removes_only_this_machines_finished_and_gone_copies() {
         &format!("#!/bin/sh\necho \"held #1 x: cigen on-dev: 'true' ({machine}-leased)\"\n"),
     )
     .unwrap();
-    // Workers' targets: this machine's idle one goes, unless a run holds its lock; a recent one
-    // and another machine's stay.
+    // Workers' targets: this machine's idle one goes, unless a run holds its lock here or on the
+    // box. A recent one stays, and so does another machine's, even one whose name starts with
+    // this machine's: the target's `.on-dev-owner` says whose it is.
     let targets = home.join(".cache/cigen-on-dev/targets");
     let slug = machine.to_lowercase();
-    let common = git(
-        &repo,
-        &["rev-parse", "--path-format=absolute", "--git-common-dir"],
-    );
-    let held = Path::new(&common).join(format!("on-dev-locks/local-{slug}-held"));
+    let held = home.join(format!(".local/state/cigen-on-dev/locks/local-{slug}-held"));
     fs::create_dir_all(&held).unwrap();
     fs::write(held.join("pid"), std::process::id().to_string()).unwrap();
-    for (slot, idle) in [("idle", true), ("used", false), ("held", true)] {
-        let target = targets.join(format!("{slug}-{slot}"));
+    // A run from another clone or machine holds the box's lock of `boxheld`, where there's flock.
+    let box_locks = home.join(".cache/cigen-on-dev/locks");
+    fs::create_dir_all(&box_locks).unwrap();
+    let flock = isolated(&mut Command::new("flock"))
+        .arg(box_locks.join(format!("{slug}-boxheld")))
+        .args(["sleep", "60"])
+        .spawn()
+        .ok();
+    if flock.is_some() {
+        let lock = box_locks.join(format!("{slug}-boxheld"));
+        // flock creates the file before it locks it: wait until another flock can't take it.
+        while isolated(&mut Command::new("flock"))
+            .args(["-n", lock.to_str().unwrap(), "true"])
+            .status()
+            .unwrap()
+            .success()
+        {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+    }
+    let prefixed = format!("{machine}-box-2");
+    let mut slots = vec![
+        (format!("{slug}-idle"), &machine, true),
+        (format!("{slug}-used"), &machine, false),
+        (format!("{slug}-held"), &machine, true),
+        (format!("{slug}-box-2-idle"), &prefixed, true),
+    ];
+    if flock.is_some() {
+        slots.push((format!("{slug}-boxheld"), &machine, true));
+    }
+    for (slot, owner, idle) in slots {
+        let target = targets.join(slot);
         fs::create_dir_all(&target).unwrap();
+        fs::write(target.join(".on-dev-owner"), format!("{owner}\n")).unwrap();
         let stamp = target.join(".on-dev-used");
         fs::write(&stamp, "").unwrap();
         if idle {
@@ -197,6 +221,10 @@ fn clean_merged_removes_only_this_machines_finished_and_gone_copies() {
     }
     fs::create_dir_all(targets.join("elsewhere-idle")).unwrap();
     let said = on_dev(&repo, &home, &bin, &["clean", "--merged"]);
+    if let Some(mut flock) = flock {
+        flock.kill().unwrap();
+        flock.wait().unwrap();
+    }
     let mut kept: Vec<String> = fs::read_dir(&targets)
         .unwrap()
         .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
@@ -205,8 +233,12 @@ fn clean_merged_removes_only_this_machines_finished_and_gone_copies() {
     let mut expected = vec![
         format!("{slug}-held"),
         format!("{slug}-used"),
+        format!("{slug}-box-2-idle"),
         "elsewhere-idle".into(),
     ];
+    if box_locks.join(format!("{slug}-boxheld")).exists() {
+        expected.push(format!("{slug}-boxheld"));
+    }
     expected.sort();
     assert_eq!(kept, expected, "{said}");
     let unowned = format!("keeping {machine}-unowned on local");

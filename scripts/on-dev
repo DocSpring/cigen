@@ -41,7 +41,8 @@ machine=$(hostname -s 2> /dev/null || hostname)
 name="$machine-$(basename "$dir")"
 . "$(dirname "$0")/on-dev-box"
 slot=$(slot_name)
-[ -n "$slot" ] || die "CIGEN_ON_DEV_SLOT names no build folder"
+# The slot is a folder's name on the box: never empty, `.` or `..`, which would be the targets folder or the box's root.
+case $slot in '' | .*) die "the worker's slot, '$slot', names no build folder (from CIGEN_ON_DEV_SLOT or the tab)" ;; esac
 config=${CIGEN_DEV_HOST:-$(grep -v '^[[:space:]]*\(#\|$\)' "$dir/.dev-host" 2> /dev/null || true)}
 [ -n "$config" ] || die "no build box: write .dev-host at the checkout's root (internal_docs/REMOTE_BUILDS.md), or run \`$*\` on this machine"
 pool=$(printf '%s\n' "$config" | awk '$1 == "pool" {print $2; exit}')
