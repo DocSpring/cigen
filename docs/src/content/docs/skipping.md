@@ -478,6 +478,7 @@ judges the jobs alone. You can run your own store, use [a bucket](#an-s3-or-r2-b
 VisualCI runs a free store for GitHub Actions, with no account or token to create:
 
 ```yaml
+# fragment
 pass_store:
   url: https://api.visualci.com/cigen
 ```
