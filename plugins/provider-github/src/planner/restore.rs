@@ -82,16 +82,57 @@ impl<'a> Planning<'a> {
 
     /// A job's steps after its checkout, for each producer whose outputs it takes: the run's
     /// artifact when the producer ran, the exact entry the plan matched when it skipped, then
-    /// the unpacking and check of every output.
-    pub(crate) fn restore_steps(&self, job: &JobDefinition) -> Vec<Mapping> {
+    /// the unpacking and check of every output. A job that reads the shared files, outside a
+    /// container (`in_container`), runs them as one `outputs-get` step for each producer
+    /// (`outputs_action.rs`), as the java module runs its actions.
+    pub(crate) fn restore_steps(&self, job: &JobDefinition, in_container: bool) -> Vec<Mapping> {
         let restored = self.restored(job);
         let scripts = crate::scripts::step_scripts(job);
         let mut steps = Vec::new();
         for producer in self.receives(job) {
             let name = &producer.id;
             let ran = format!("needs.{name}.result == 'success'");
-            let skipped = format!("needs.{PLAN_JOB}.outputs.plan_{name} == 'skip'");
+            let skipped = format!(
+                "needs.{PLAN_JOB}.outputs.{} == 'skip'",
+                self.output("plan", name)
+            );
+            let matched = format!(
+                "${{{{ needs.{PLAN_JOB}.outputs.{} }}}}",
+                self.output("matched", name)
+            );
             let restores = restored.iter().any(|restored| restored.id == *name);
+            let hash = format!(
+                "${{{{ needs.{PLAN_JOB}.outputs.{} }}}}",
+                self.output("hash", name)
+            );
+            // One step that runs the steps below under the same conditions.
+            if scripts == crate::scripts::StepScripts::Shared && !in_container {
+                let mut with = Mapping::new();
+                for (input, value) in [
+                    ("job", job.id.clone()),
+                    ("producer", name.clone()),
+                    ("outputs", producer.artifacts.join("\n")),
+                    ("ran", format!("${{{{ {ran} }}}}")),
+                    ("skipped", format!("${{{{ {skipped} }}}}")),
+                    ("restores", restores.to_string()),
+                    ("hash", hash.clone()),
+                    ("key", matched.clone()),
+                ] {
+                    with.insert(input.into(), Value::String(value));
+                }
+                let mut get = Mapping::new();
+                get.insert(
+                    "name".into(),
+                    Value::String(format!("Get {name}'s outputs")),
+                );
+                get.insert(
+                    "uses".into(),
+                    Value::String(format!("./{}", super::outputs_action::DIR)),
+                );
+                get.insert("with".into(), Value::Mapping(with));
+                steps.push(get);
+                continue;
+            }
             // A self-hosted runner keeps its home: no tar from an earlier job may count.
             let mut env = Mapping::new();
             env.insert("CIGEN_PRODUCER".into(), Value::String(name.clone()));
@@ -124,12 +165,7 @@ impl<'a> Planning<'a> {
             if restores {
                 let mut with = Mapping::new();
                 with.insert("path".into(), Value::String(entry_path(name)));
-                with.insert(
-                    "key".into(),
-                    Value::String(format!(
-                        "${{{{ needs.{PLAN_JOB}.outputs.matched_{name} }}}}"
-                    )),
-                );
+                with.insert("key".into(), Value::String(matched.clone()));
                 let mut restore = Mapping::new();
                 restore.insert(
                     "name".into(),
@@ -149,14 +185,8 @@ impl<'a> Planning<'a> {
                 ("CIGEN_PRODUCER", name.clone()),
                 ("CIGEN_OUTPUTS", producer.artifacts.join("\n")),
                 ("CIGEN_SKIPPED", condition(&skipped)),
-                (
-                    "CIGEN_HASH",
-                    format!("${{{{ needs.{PLAN_JOB}.outputs.hash_{name} }}}}"),
-                ),
-                (
-                    "CIGEN_KEY",
-                    format!("${{{{ needs.{PLAN_JOB}.outputs.matched_{name} }}}}"),
-                ),
+                ("CIGEN_HASH", hash.clone()),
+                ("CIGEN_KEY", matched.clone()),
                 // The key the restore found: a miss only warns, so the unpack checks it.
                 (
                     "CIGEN_RESTORED",

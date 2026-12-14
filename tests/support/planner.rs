@@ -125,11 +125,32 @@ pub fn change(repo: &FixtureRepo, path: &str, contents: &str) -> String {
 }
 
 /// Rewrites the generated workflow (and commits it), to break the planner the way a crash, a
-/// bug or GitHub would.
+/// bug or GitHub would. A plan output in `from` or `to` may name its job
+/// (`needs.cigen_plan.outputs.plan_lint`): it's read under the job's key (`plan_0`), as the
+/// workflow names it.
 pub fn break_planner(repo: &FixtureRepo, from: &str, to: &str) -> String {
     let path = repo.path().join(WORKFLOW);
     let workflow = std::fs::read_to_string(&path).unwrap();
-    assert_eq!(workflow.matches(from).count(), 1, "{from}");
-    std::fs::write(&path, workflow.replace(from, to)).unwrap();
+    let (from, to) = (keyed(&workflow, from), keyed(&workflow, to));
+    assert_eq!(workflow.matches(&from).count(), 1, "{from}");
+    std::fs::write(&path, workflow.replace(&from, &to)).unwrap();
     repo.commit("break the planner")
+}
+
+/// `text` with each plan output named after a planned job of `workflow` under the job's key.
+fn keyed(workflow: &str, text: &str) -> String {
+    let keys = super::planner_steps::plan_keys(workflow);
+    regex::Regex::new(r"outputs\.([A-Za-z0-9_-]+)")
+        .unwrap()
+        .replace_all(text, |captures: &regex::Captures| {
+            let name = &captures[1];
+            // `<prefix>_<job>`, where the prefix may hold a `_` too (`passed_sha`).
+            let keyed = (name.match_indices('_')).find_map(|(at, _)| {
+                let job = &name[at + 1..];
+                let (key, _) = keys.iter().find(|(_, planned)| *planned == job)?;
+                Some(format!("outputs.{}_{key}", &name[..at]))
+            });
+            keyed.unwrap_or_else(|| captures[0].to_string())
+        })
+        .into_owned()
 }

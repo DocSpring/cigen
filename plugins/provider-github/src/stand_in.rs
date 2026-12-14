@@ -12,7 +12,7 @@
 //!
 //! A checkout comes first only with `checkout: true`: most stand-ins only post a status.
 use crate::context::Context;
-use crate::planner::PLAN_JOB;
+use crate::planner::{PLAN_JOB, Planning};
 use crate::setup::build_checkout_step;
 use crate::user_steps::render_steps;
 use anyhow::{Context as _, Result};
@@ -43,6 +43,7 @@ pub(crate) fn planned_job(
     job: &JobDefinition,
     rendered: &Mapping,
     context: &Context,
+    planning: &Planning,
 ) -> Result<Mapping> {
     let mut stand_in = Mapping::new();
     if let Some(Value::String(own)) = rendered.get("name") {
@@ -54,7 +55,10 @@ pub(crate) fn planned_job(
     );
     // The job's own `if` holds for its stand-in too: a deploy that runs only on a push has a
     // stand-in that runs only on a push, never on a pull request with the job's secrets.
-    let skipped = format!("needs.{PLAN_JOB}.outputs.plan_{} == 'skip'", job.id);
+    let skipped = format!(
+        "needs.{PLAN_JOB}.outputs.{} == 'skip'",
+        planning.output("plan", &job.id)
+    );
     let condition = match configured_condition(job)? {
         Some(own) => format!("{skipped} && ({own})"),
         None => skipped,
@@ -69,8 +73,8 @@ pub(crate) fn planned_job(
         }
     }
     let plan = format!("needs.{PLAN_JOB}.outputs");
-    let hash = format!("{plan}.hash_{}", job.id);
-    let passed_sha = format!("{plan}.passed_sha_{}", job.id);
+    let hash = format!("{plan}.{}", planning.output("hash", &job.id));
+    let passed_sha = format!("{plan}.{}", planning.output("passed_sha", &job.id));
     let mut steps = steps(job, context, true)?;
     // A job `env:` that is one expression can't take them: each step gets them instead.
     if !add_env(&mut stand_in, &hash, &passed_sha) {

@@ -50,13 +50,14 @@ mod planned_tests {
         ];
         assert_eq!(
             rendered_if(&jobs, "integ"),
-            "${{ !cancelled() && needs.cigen_plan.outputs.plan_integ != 'skip' && \
-             (((needs.build.result == 'success' || needs.cigen_plan.outputs.plan_build == 'skip')) \
+            // `build` is the plan's job 0 and `integ` job 1 (`Planning::output`).
+            "${{ !cancelled() && needs.cigen_plan.outputs.plan_1 != 'skip' && \
+             (((needs.build.result == 'success' || needs.cigen_plan.outputs.plan_0 == 'skip')) \
              && github.event_name == 'push') }}"
         );
         assert_eq!(
             rendered_if(&jobs, "build"),
-            "${{ !cancelled() && needs.cigen_plan.outputs.plan_build != 'skip' }}"
+            "${{ !cancelled() && needs.cigen_plan.outputs.plan_0 != 'skip' }}"
         );
     }
 }

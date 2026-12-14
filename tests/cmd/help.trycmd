@@ -225,8 +225,8 @@ Options:
           With `--github-decide` on a push: the merge group's passes file (`<job> <hash>` lines). A job whose line holds the hash given with `--hash` skips; a missing file is no passes
       --queue-run <QUEUE_RUN>
           The run the passes file came from, for the plan's reasons [default: ]
-      --github-job <NAME[:ID][=DIGEST][@DEFINITION]>
-          A planned job: `<generated name>:<config id>`, then `=<modules digest>` if its hash step passes one, then `@<definition digest>` (#671). `--github-decide` needs only the name
+      --github-job <NAME[#KEY][:ID][=DIGEST][@DEFINITION]>
+          A planned job: `<generated name>`, then `#<key>` to write its outputs under the key in place of the name, then `:<config id>`, `=<modules digest>` if its hash step passes one, and `@<definition digest>` (#671). `--github-decide` needs only the name and key
       --github-windows-job <NAME>
           A planned job that runs on a GitHub-hosted Windows runner, by its generated name: it hashes with that runner's checkout settings (`cigen::hashing::HOSTED_WINDOWS_CHECKOUT`)
       --github-matrix <NAME=JSON>

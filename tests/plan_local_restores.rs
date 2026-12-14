@@ -37,10 +37,7 @@ fn generated_plan(repo: &FixtureRepo) -> BTreeMap<String, String> {
     let text = std::fs::read_to_string(repo.path().join(".github/workflows/ci.yml")).unwrap();
     let workflow: serde_yaml::Value = serde_yaml::from_str(&text).unwrap();
     let hashes = run_step(repo.path(), step_script(&workflow, "cigen_plan", "hashes"));
-    let planned: BTreeMap<String, String> = hashes
-        .iter()
-        .filter_map(|(output, hash)| Some((output.strip_prefix("hash_")?.into(), hash.clone())))
-        .collect();
+    let planned = support::planner_steps::planned_hashes(&text, &hashes);
     let (script, mut env) = decide_with_every_hit(&workflow, &planned);
     let decide = workflow["jobs"]["cigen_plan"]["steps"]
         .as_sequence()
@@ -52,7 +49,13 @@ fn generated_plan(repo: &FixtureRepo) -> BTreeMap<String, String> {
         .as_mapping()
         .unwrap()
         .iter()
-        .find(|(_, value)| value.as_str() == Some("${{ steps.lookup_test.outputs.cache-hit }}"))
+        .find(|(_, value)| {
+            value.as_str()
+                == Some(&format!(
+                    "${{{{ steps.{}.outputs.cache-hit }}}}",
+                    support::planner_steps::plan_output(&text, "lookup", "test")
+                ))
+        })
         .map(|(name, _)| name.as_str().unwrap().to_string())
         .expect("a lookup for `test`");
     for (name, value) in &mut env {
@@ -63,7 +66,10 @@ fn generated_plan(repo: &FixtureRepo) -> BTreeMap<String, String> {
     let decided = run_step(repo.path(), (&script, env));
     ["build", "test"]
         .into_iter()
-        .map(|id| (id.to_string(), decided[&format!("plan_{id}")].clone()))
+        .map(|id| {
+            let plan = support::planner_steps::plan_output(&text, "plan", id);
+            (id.to_string(), decided[&plan].clone())
+        })
         .collect()
 }
 

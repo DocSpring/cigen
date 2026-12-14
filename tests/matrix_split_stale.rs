@@ -74,11 +74,12 @@ fn a_part_refused_without_regenerating_never_hashes_as_it_did() {
     let args = planner_hash_args(&repo);
     assert!(
         args.iter()
-            .any(|arg| arg.starts_with("test-windows-latest:")),
+            .any(|arg| arg.starts_with("test-windows-latest#")),
         "{args:?}"
     );
     let before = hashes(&repo, &args).expect("the split config hashes its parts");
-    assert!(before.contains("test-windows-latest"), "{before}");
+    let windows = hash_output(&repo, "test-windows-latest");
+    assert!(before.contains(&format!("{windows}=")), "{before}");
 
     // The step as it was; only the setting that let the part through is gone.
     repo.write(".cigen/config.yml", &config(""));
@@ -94,9 +95,19 @@ fn action(shell: &str, run: &str) -> String {
     )
 }
 
-/// The lines of `output` that name the part `part`.
-fn part_lines<'a>(output: &'a str, part: &str) -> Vec<&'a str> {
-    output.lines().filter(|line| line.contains(part)).collect()
+/// The output that holds part `part`'s hash in the plan job, `hash_<key>`.
+fn hash_output(repo: &FixtureRepo, part: &str) -> String {
+    let text = std::fs::read_to_string(repo.path().join(WORKFLOW)).unwrap();
+    support::planner_steps::plan_output(&text, "hash", part)
+}
+
+/// The lines of `output` that give the hash in `hash_output`.
+fn part_lines<'a>(output: &'a str, hash_output: &str) -> Vec<&'a str> {
+    let prefix = format!("{hash_output}=");
+    output
+        .lines()
+        .filter(|line| line.starts_with(&prefix))
+        .collect()
 }
 
 #[test]
@@ -121,8 +132,13 @@ fn a_commit_to_only_a_refused_parts_script_changes_each_parts_hash() {
         return;
     };
     for part in ["test-ubuntu-latest", "test-windows-latest"] {
-        let was = part_lines(&before, part);
+        let output = hash_output(&repo, part);
+        let was = part_lines(&before, &output);
         assert!(!was.is_empty(), "{part}: {before}");
-        assert_ne!(was, part_lines(&after, part), "{part}\n{before}\n{after}");
+        assert_ne!(
+            was,
+            part_lines(&after, &output),
+            "{part}\n{before}\n{after}"
+        );
     }
 }

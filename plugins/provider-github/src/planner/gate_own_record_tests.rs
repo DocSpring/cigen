@@ -46,7 +46,8 @@ fn the_planner_looks_an_own_record_job_up_by_prefix_and_hands_on_the_match() {
         .unwrap();
     let plan = planning.plan_job(&context(None)).unwrap();
     let lookup = named(&plan, "Look up build");
-    let prefix = "cigen/1/0/build/${{ steps.hashes.outputs.hash_build }}/";
+    // Under its id, read by its key (`build` is the plan's job 0).
+    let prefix = "cigen/1/0/build/${{ steps.hashes.outputs.hash_0 }}/";
     assert_eq!(lookup["with"]["key"], Value::from(prefix));
     assert_eq!(lookup["with"]["restore-keys"], Value::from(prefix));
     assert_eq!(
@@ -58,13 +59,13 @@ fn the_planner_looks_an_own_record_job_up_by_prefix_and_hands_on_the_match() {
     let other = named(&plan, "Look up test");
     assert_eq!(
         other["with"]["key"],
-        Value::from("cigen/1/0/test/${{ steps.hashes.outputs.hash_test }}")
+        Value::from("cigen/1/0/test/${{ steps.hashes.outputs.hash_1 }}")
     );
     assert_eq!(
-        plan["outputs"]["matched_build"],
-        Value::from("${{ steps.lookup_build.outputs.cache-matched-key }}")
+        plan["outputs"]["matched_0"],
+        Value::from("${{ steps.lookup_0.outputs.cache-matched-key }}")
     );
-    assert!(plan["outputs"].get("matched_test").is_none());
+    assert!(plan["outputs"].get("matched_1").is_none());
     let decide_step = named(&plan, "Plan the jobs");
     let decide = decide_step["run"].as_str().unwrap();
     // `build` is the first planned job: its lookup reaches the script through `env` (#584).
@@ -74,7 +75,7 @@ fn the_planner_looks_an_own_record_job_up_by_prefix_and_hands_on_the_match() {
     );
     assert_eq!(
         decide_step["env"]["CIGEN_PLANNED_0"],
-        Value::from("${{ steps.lookup_build.outputs.cache-matched-key != '' }}")
+        Value::from("${{ steps.lookup_0.outputs.cache-matched-key != '' }}")
     );
     assert!(decide.contains("--restores test=build"), "{decide}");
 }

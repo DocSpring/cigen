@@ -134,7 +134,7 @@ What the code does today, checked against the code in December 2026. Where cigen
   edges the provider leaves out of `--needs`), with reasons in
   the step summary; "re-run all jobs", `cigen_force` and a `schedule` run plan every job to run; the provider
   declares the boolean `cigen_force` input on a planned workflow's `workflow_dispatch` trigger,
-  `planner/force_input.rs`). The GitHub provider generates the planner for a workflow with `skip: planner`
+  `planner/force_input.rs`). The plan's outputs for a job are named by its index in the planned jobs' order (`hash_<n>`, `plan_<n>`, `queued_<n>` and the rest, #755): `--github-job NAME#KEY` gives it, `plan_github/keys.rs` renames the job-named outputs to it and refuses two jobs under one key, and the provider's `Planning::output` is the one numbering the plan job, the jobs and the gate use. Errors and warnings still name the job, and cache keys and the merge group's passes file still use its id. `tests/plan_indexes.rs` checks every planner golden, and `docs_examples.rs` every docs example that has a plan, for a job that reads another job's index (`support/plan_indexes.rs`) The GitHub provider generates the planner for a workflow with `skip: planner`
   (`plugins/provider-github/src/planner/`): a `cigen_plan` job (on `ubuntu-latest` unless `planner: { runs_on }` says
   otherwise; its run steps and the gate's say `shell: bash`, so a workflow's `defaults.run.shell` can't change them;
   with `planner: { checkout: sparse }` its checkout is sparse and blobless, `planner/sparse.rs`: the config's folder,
@@ -407,7 +407,7 @@ What the code does today, checked against the code in December 2026. Where cigen
 - **Stand-ins** (`when_skipped:`, `src/schema/when_skipped.rs`, #545, GitHub only): steps that run in a job's place
   when it skips, with `checkout: true` to check out first (off by default). Under the planner the provider adds
   `cigen_skipped_<job>` (`plugins/provider-github/src/stand_in.rs`) beside each planned job that has one: it needs only
-  `cigen_plan`, runs when `plan_<job> == 'skip'` and the job's own `if` holds, and copies the rendered job's keys in
+  `cigen_plan`, runs when the job's `plan_<n> == 'skip'` and the job's own `if` holds, and copies the rendered job's keys in
   `cigen::planning::STAND_IN_JOB_KEYS` (`strategy`, `runs-on`, `container`, `env`, `environment`, `permissions`,
   `defaults`, `timeout-minutes`, `continue-on-error`), not its services, outputs or concurrency. The gate needs it and
   judges it under the rule `stand_in` (`src/gate.rs`): a skip is explained only when its job's plan isn't `skip`, so a
@@ -424,7 +424,7 @@ in_job`, or any job the planner leaves out) runs the steps itself, after its own
   and in a config that generates for CircleCI, which has none yet (#573). The step checks (`always_run` on a step,
   reserved artifact names, a misplaced `trust_inputs`) cover its steps too, and any `trust_inputs` in them is an error:
   cigen never reads a stand-in's steps for inputs (`config/trust_inputs.rs`). The stand-in's steps get
-  `CIGEN_SKIPPED_HASH` and `CIGEN_SKIPPED_PASSED_SHA` (#642; `stand_in::add_env`, on the stand-in job's `env` from `cigen_plan`'s `hash_<job>`
+  `CIGEN_SKIPPED_HASH` and `CIGEN_SKIPPED_PASSED_SHA` (#642; `stand_in::add_env`, on the stand-in job's `env` from `cigen_plan`'s `hash_<n>`
   and `passed_sha_<job>`, on each stand-in step when the job's `env` is one expression, generation refusing a step
   whose own `env` is one, or on each in-job stand-in step from the hash step and a `cigen_skipped` step that reads the
   restored marker's second line). Pass markers hold the date and then `$GITHUB_SHA` (`state_paths::record_lines`).
@@ -1420,7 +1420,7 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
   setting is in no job's hash (`job_json::hashed_json` drops it, the workflow's is blanked in `hasher.rs`), so it never
   reruns a job. mockci's `runner.environment` is `self-hosted`, so it never runs the step. About 160 bytes a job, plus the
   script once (about 1 KB): `tests/workflow_size.rs` and `workflow_size_queue.rs` hold the limits (194 plain jobs; 207
-  without the step. Planned jobs, since the gate records them in one step: 159 with a merge queue, 172 without). Measured in cigen-dev/runner-speedups-probe run
+  without the step. Planned jobs, since the gate records them in one step: 163 with a merge queue, 174 without). Measured in cigen-dev/runner-speedups-probe run
   48871060637; the generated step checked on GitHub's runners in run 48877493696 (branch `real-step`: settings applied,
   metacopy and the RAM disk in Docker jobs, a job's `services:` left running). Tested by `tests/runner_speedups.rs` (the step's place, each level
   turning it off, no hash change, the refusals, a job that still skips in mockci), `tests/runner_speedups_docker.rs`
@@ -3194,7 +3194,16 @@ a; sh ./a` runs `a`; one set for both searches, `env_files::only_read_paths`, `t
     `planner/restore_scripts.rs` and tested in bash by `restore_scripts_tests.rs`). The unpack and pack steps run
     those scripts from `.github/cigen/outputs-{unpack,pack}.bash`, written only when a step runs one and starting with
     `set -eo pipefail`, and inline in a job that can't read the shared files (`scripts::step_scripts`): the unpack was
-    about 4.3 KB in every job that takes outputs. The clear, one `rm -f`, is always inline, since the check would be
+    about 4.3 KB in every job that takes outputs. A job that reads the shared files and isn't in a container gets each
+    producer's outputs with one step, `Get <producer>'s outputs`, through the local composite action
+    `.github/cigen/outputs-get` (`planner/outputs_action.rs`, #755). The action clears, downloads, restores and unpacks.
+    Its inputs are strings, so every condition compares a flag with `'true'`; the caller passes `'true'` or `'false'`
+    and the job's id (`job`, for the errors, since `github.job` inside a composite is the caller's), and every run step
+    names `shell: bash` (`outputs_action_tests.rs`, `tests/outputs_get_flags.rs`). mockci runs a composite step's
+    `continue-on-error`. Probed in cigen-dev/windows-shared-scripts-probe's OUTPUTS workflow: run 49343764213
+    downloaded a producer that ran, run 49344023428 restored one the plan skipped (the download skipped on `ran: 'false'`),
+    and run 49344234113, with the producer failing, ran neither consumer. A job in a container carries the four steps
+    inline. The clear, one `rm -f`, is inline in those jobs, since the check would be
     longer. The job checks each file's SHA-256 after its checkout (`shared_files::insert_check`), so an edited unpack,
     the check that fails closed, fails the job rather than run unchecked (`tests/shared_script_checks.rs`). Any other
     dependent gets nothing and keeps the producer running; `cigen generate` warns about it and about a producer that

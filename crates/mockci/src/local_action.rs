@@ -2,7 +2,7 @@
 //! and `uses: $/path`, the workflow's own repository at the run's commit (no checkout needed).
 //!
 //! mockci runs a composite action as GitHub's runner does: its `inputs` (each `with:` value, else
-//! the input's `default`, else empty), its steps' `if:`, `id`, `env`, `with` and `${{ }}`
+//! the input's `default`, else empty), its steps' `if:`, `id`, `env`, `with`, `continue-on-error` and `${{ }}`
 //! expressions, with the `inputs` context and a `steps` context of the action's own steps, its
 //! `run` steps (each with its `shell:`, as GitHub requires), the actions mockci simulates
 //! (`actions/cache/restore` and the rest), local actions it uses in turn, and its `outputs`,
@@ -93,6 +93,7 @@ pub fn skipped_steps(uses: &str, ctx: &JobContext, name: &str) -> Vec<StepReport
                 step,
                 display_name(step),
                 Outcome::Skipped,
+                Outcome::Skipped,
                 String::new(),
                 name,
             )
@@ -147,7 +148,19 @@ impl Run<'_> {
                 .with_context(|| format!("`uses: {uses}`: a step isn't a mapping"))?;
             for key in step.keys() {
                 let key = key.as_str().unwrap_or_default();
-                if !["run", "shell", "name", "env", "id", "if", "uses", "with"].contains(&key) {
+                if ![
+                    "run",
+                    "shell",
+                    "name",
+                    "env",
+                    "id",
+                    "if",
+                    "uses",
+                    "with",
+                    "continue-on-error",
+                ]
+                .contains(&key)
+                {
                     bail!("`uses: {uses}`: mockci doesn't simulate `{key}` in a composite step");
                 }
             }
@@ -158,7 +171,7 @@ impl Run<'_> {
                 self.record(
                     step,
                     &name,
-                    Outcome::Skipped,
+                    (Outcome::Skipped, Outcome::Skipped),
                     String::new(),
                     &mut own_steps,
                     None,
@@ -180,14 +193,30 @@ impl Run<'_> {
                 } else {
                     self.shell(uses, step, &scope, &step_env, &action_path)?
                 };
-            let outcome = if success {
-                Outcome::Success
-            } else {
-                failed = true;
-                Outcome::Failure
+            // A failed step with `continue-on-error` concludes `success`, and the action goes on
+            // as if it passed, as on GitHub; its `outcome` stays `failure`.
+            let continues = match step.get("continue-on-error") {
+                Some(Yaml::Bool(flag)) => *flag,
+                Some(other) => expr::interpolate(&yaml_string(other), &scope)? == "true",
+                None => false,
+            };
+            let (outcome, conclusion) = match (success, continues) {
+                (true, _) => (Outcome::Success, Outcome::Success),
+                (false, true) => (Outcome::Failure, Outcome::Success),
+                (false, false) => {
+                    failed = true;
+                    (Outcome::Failure, Outcome::Failure)
+                }
             };
             self.log.push_str(&log);
-            self.record(step, &name, outcome, log, &mut own_steps, Some(outputs));
+            self.record(
+                step,
+                &name,
+                (outcome, conclusion),
+                log,
+                &mut own_steps,
+                Some(outputs),
+            );
         }
         if failed {
             return Ok(None);

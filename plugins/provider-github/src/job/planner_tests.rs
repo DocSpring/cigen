@@ -121,7 +121,10 @@ fn a_self_hosted_windows_job_is_planned_like_an_in_job_one() {
     );
     assert!(plan.contains("--needs winjob_x=lint"), "{plan}");
     assert!(plan.contains("--needs ownjob_x=lint"), "{plan}");
-    assert!(plan.contains("--github-job hosted_x:hosted_x"), "{plan}");
+    assert!(
+        plan.contains("--github-job 'hosted_x#0:hosted_x'"),
+        "{plan}"
+    );
     assert!(plan.contains("--github-windows-job hosted_x"), "{plan}");
     assert!(!plan.contains("--github-windows-job lint"), "{plan}");
 }

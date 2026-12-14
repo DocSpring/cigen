@@ -43,7 +43,7 @@ impl Run<'_> {
         &mut self,
         step: &Mapping,
         name: &str,
-        outcome: Outcome,
+        (outcome, conclusion): (Outcome, Outcome),
         log: String,
         own_steps: &mut BTreeMap<String, Value>,
         outputs: Option<BTreeMap<String, String>>,
@@ -58,7 +58,7 @@ impl Run<'_> {
                 Value::object([
                     ("outputs", Value::object(outputs)),
                     ("outcome", Value::string(outcome.as_str())),
-                    ("conclusion", Value::string(outcome.as_str())),
+                    ("conclusion", Value::string(conclusion.as_str())),
                 ]),
             );
         }
@@ -66,6 +66,7 @@ impl Run<'_> {
             &Yaml::Mapping(step.clone()),
             name.to_string(),
             outcome,
+            conclusion,
             log,
             self.caller.name,
         ));

@@ -220,7 +220,7 @@ fn a_hand_edited_unpack_script_fails_the_dependent() {
         check.contains("cigen's files fail their check (above): run cigen generate"),
         "{report}"
     );
-    assert!(!job.ran("Unpack build's outputs"), "{report}");
+    assert!(!job.ran("Get build's outputs"), "{report}");
 }
 
 /// A checkout with `github-server-url`, or an option cigen doesn't know, may hold another tree

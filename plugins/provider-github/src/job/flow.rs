@@ -122,9 +122,9 @@ fn no_downloader_runs(
     let clauses: Vec<String> = (downloaders.iter())
         .map(|other| {
             format!(
-                "needs.{}.outputs.plan_{} == 'skip'",
+                "needs.{}.outputs.{} == 'skip'",
                 crate::planner::PLAN_JOB,
-                other.id
+                planning.output("plan", &other.id)
             )
         })
         .collect();

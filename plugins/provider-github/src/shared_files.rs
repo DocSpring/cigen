@@ -77,6 +77,7 @@ pub(crate) fn candidates(context: &Context, steps: Vec<(String, String)>) -> Vec
     for (path, content) in crate::planner::restore_scripts::files() {
         files.push((path.to_string(), content));
     }
+    files.push(crate::planner::outputs_action::files());
     files.extend(steps);
     files
 }

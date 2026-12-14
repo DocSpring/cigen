@@ -6,7 +6,9 @@
 mod support;
 
 use serde_yaml::Value;
-use support::planner_steps::{planned_fixture_workflows, repository, run_step, step_script};
+use support::planner_steps::{
+    plan_keys, planned_fixture_workflows, repository, run_step, step_script,
+};
 
 #[test]
 fn every_planned_jobs_hash_matches_the_planners() {
@@ -18,17 +20,20 @@ fn every_planned_jobs_hash_matches_the_planners() {
 
         let planned = run_step(repo.path(), step_script(&workflow, "cigen_plan", "hashes"));
         assert!(!planned.is_empty(), "{}", path.display());
+        // Each planned job's outputs are under its key (`hash_<key>`).
+        let keys = plan_keys(&text);
         for (output, plan_hash) in &planned {
-            let Some(job) = output.strip_prefix("hash_") else {
+            let Some(key) = output.strip_prefix("hash_") else {
                 continue;
             };
+            let job = keys[key].as_str();
             // The Node releases the plan hashed, as the job's `needs.cigen_plan.outputs` give them.
             let (script, mut env) = step_script(&workflow, job, "compute_hash");
-            if let Some(releases) = planned.get(&format!("node_releases_{job}")) {
+            if let Some(releases) = planned.get(&format!("node_releases_{key}")) {
                 env.push(("CIGEN_NODE_RELEASES".to_string(), releases.clone()));
             }
             // What the plan's command inputs printed, as `needs.cigen_plan.outputs` give it.
-            if let Some(outputs) = planned.get(&format!("command_outputs_{job}")) {
+            if let Some(outputs) = planned.get(&format!("command_outputs_{key}")) {
                 env.push(("CIGEN_COMMAND_OUTPUTS".to_string(), outputs.clone()));
             }
             // A GitHub matrix is planned under its unit hash, which any entry's step writes.

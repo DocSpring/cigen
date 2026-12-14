@@ -18,13 +18,13 @@ jobs:
       contents: read
       actions: read
     outputs:
-      queued_test: ${{ steps.decide.outputs.queued_test }}
+      queued_1: ${{ steps.decide.outputs.queued_1 }}
       plans: ${{ steps.decide.outputs.plans }}
-      plan_build: ${{ steps.decide.outputs.plan_build }}
-      hash_build: ${{ steps.hashes.outputs.hash_build }}
-      matched_build: ${{ steps.lookup_build.outputs.cache-matched-key }}
-      plan_test: ${{ steps.decide.outputs.plan_test }}
-      hash_test: ${{ steps.hashes.outputs.hash_test }}
+      plan_0: ${{ steps.decide.outputs.plan_0 }}
+      hash_0: ${{ steps.hashes.outputs.hash_0 }}
+      matched_0: ${{ steps.lookup_0.outputs.cache-matched-key }}
+      plan_1: ${{ steps.decide.outputs.plan_1 }}
+      hash_1: ${{ steps.hashes.outputs.hash_1 }}
     steps:
     - name: Checkout repository
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -46,27 +46,27 @@ jobs:
       run: |
         set -euo pipefail
         cigen plan --github-hashes \
-          --github-job 'build:build@3faef62788fcb01e' \
-          --github-job 'test:test@583cdd80f4cd8254'
+          --github-job 'build#0:build@3faef62788fcb01e' \
+          --github-job 'test#1:test@583cdd80f4cd8254'
       shell: bash
     - name: Look up build
-      id: lookup_build
+      id: lookup_0
       if: ${{ env.ACT != 'true' }}
       continue-on-error: true
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/.cache/cigen/outputs/build.tar
-        key: cigen/1/0/build/${{ steps.hashes.outputs.hash_build }}/
-        restore-keys: cigen/1/0/build/${{ steps.hashes.outputs.hash_build }}/
+        key: cigen/1/0/build/${{ steps.hashes.outputs.hash_0 }}/
+        restore-keys: cigen/1/0/build/${{ steps.hashes.outputs.hash_0 }}/
         lookup-only: true
     - name: Look up test
-      id: lookup_test
+      id: lookup_1
       if: ${{ env.ACT != 'true' }}
       continue-on-error: true
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/.cache/cigen/skip-cache/test
-        key: cigen/1/0/test/${{ steps.hashes.outputs.hash_test }}
+        key: cigen/1/0/test/${{ steps.hashes.outputs.hash_1 }}
         lookup-only: true
     - name: Find the merge group that tested this commit
       id: cigen_queue
@@ -90,8 +90,8 @@ jobs:
       id: decide
       env:
         CIGEN_QUEUE_RUN: ${{ steps.cigen_queue.outputs.run_id }}
-        CIGEN_PLANNED_0: ${{ steps.lookup_build.outputs.cache-matched-key != '' }}
-        CIGEN_PLANNED_1: ${{ steps.lookup_test.outputs.cache-hit }}
+        CIGEN_PLANNED_0: ${{ steps.lookup_0.outputs.cache-matched-key != '' }}
+        CIGEN_PLANNED_1: ${{ steps.lookup_1.outputs.cache-hit }}
         CIGEN_RUN_ATTEMPT: ${{ github.run_attempt }}
         CIGEN_FORCE: ${{ github.event.inputs.cigen_force }}
         CIGEN_EVENT: ${{ github.event_name }}
@@ -103,9 +103,9 @@ jobs:
           --event "$CIGEN_EVENT" \
           --queue-passes "$RUNNER_TEMP/cigen-queue/passes" \
           --queue-run "$CIGEN_QUEUE_RUN" \
-          --github-job build \
+          --github-job build#0 \
           --hit "build=$CIGEN_PLANNED_0" \
-          --github-job test \
+          --github-job test#1 \
           --hit "test=$CIGEN_PLANNED_1" \
           --needs test=build \
           --restores test=build
@@ -146,7 +146,7 @@ jobs:
           --output job_hash \
           --cache "${RUNNER_TEMP:-/tmp}/cigen/file-hashes.json"
       env:
-        CIGEN_EXPECT: ${{ needs.cigen_plan.outputs.hash_build }}
+        CIGEN_EXPECT: ${{ needs.cigen_plan.outputs.hash_0 }}
       shell: bash
     - run: mkdir -p dist && cp src/app.txt dist/
     - name: Pack the job's outputs
@@ -176,13 +176,13 @@ jobs:
       with:
         path: ~/.cache/cigen/outputs/build.tar
         key: cigen/1/0/build/${{ steps.compute_hash.outputs.job_hash }}/${{ github.run_id }}-${{ github.run_attempt }}
-    if: ${{ !cancelled() && needs.cigen_plan.outputs.plan_build != 'skip' }}
+    if: ${{ !cancelled() && needs.cigen_plan.outputs.plan_0 != 'skip' }}
     needs:
     - cigen_plan
     outputs:
       cigen_hash: ${{ steps.compute_hash.outputs.job_hash }}
       cigen_passed: ${{ steps.cigen_passed.outputs.cigen_passed }}
-      cigen_unplanned: ${{ needs.cigen_plan.outputs.plan_build == '' && 'true' || '' }}
+      cigen_unplanned: ${{ needs.cigen_plan.outputs.plan_0 == '' && 'true' || '' }}
   test:
     runs-on: ubuntu-latest
     needs:
@@ -202,6 +202,7 @@ jobs:
       run: |
         (sha256sum -c||shasum -a 256 -c)<<E||{ echo "::error::cigen's files fail their check (above): run cigen generate";exit 1;}
         439f940b55a8349764e9e3e1822d0704591167f20daa9af4cb012253dac40a67  .github/cigen/outputs-unpack.bash
+        8076c78b2d7f517b3b6eab18e16be9dd75fbe1c3c400326a5f725a954e4f187c  .github/cigen/outputs-get/action.yml
         E
       shell: bash
     - name: Install cigen 0.4.0
@@ -221,42 +222,19 @@ jobs:
           --output job_hash \
           --cache "${RUNNER_TEMP:-/tmp}/cigen/file-hashes.json"
       env:
-        CIGEN_EXPECT: ${{ needs.cigen_plan.outputs.hash_test }}
+        CIGEN_EXPECT: ${{ needs.cigen_plan.outputs.hash_1 }}
       shell: bash
-    - name: Clear build's outputs
-      env:
-        CIGEN_PRODUCER: build
-      run: |
-        cigen_error() { echo "::error title=$1::$2"; }
-        rm -f "$HOME/.cache/cigen/outputs/$CIGEN_PRODUCER.tar" "${RUNNER_TEMP:-/tmp}/cigen-outputs/$CIGEN_PRODUCER.tar"
-      shell: bash
-    - name: Download build's outputs
-      if: needs.build.result == 'success'
-      continue-on-error: true
-      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+    - name: Get build's outputs
+      uses: ./.github/cigen/outputs-get
       with:
-        name: cigen-outputs-build
-        path: ${{ runner.temp }}/cigen-outputs
-    - name: Restore build's outputs
-      id: cigen_restore_build
-      if: needs.cigen_plan.outputs.plan_build == 'skip'
-      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-      with:
-        path: ~/.cache/cigen/outputs/build.tar
-        key: ${{ needs.cigen_plan.outputs.matched_build }}
-    - name: Unpack build's outputs
-      if: needs.build.result == 'success' || needs.cigen_plan.outputs.plan_build == 'skip'
-      env:
-        CIGEN_JOB: test
-        CIGEN_PRODUCER: build
-        CIGEN_OUTPUTS: dist
-        CIGEN_SKIPPED: ${{ needs.cigen_plan.outputs.plan_build == 'skip' && 'true' || '' }}
-        CIGEN_HASH: ${{ needs.cigen_plan.outputs.hash_build }}
-        CIGEN_KEY: ${{ needs.cigen_plan.outputs.matched_build }}
-        CIGEN_RESTORED: ${{ steps.cigen_restore_build.outputs.cache-matched-key }}
-      run: |
-        bash "$GITHUB_WORKSPACE/.github/cigen/outputs-unpack.bash"
-      shell: bash
+        job: test
+        producer: build
+        outputs: dist
+        ran: ${{ needs.build.result == 'success' }}
+        skipped: ${{ needs.cigen_plan.outputs.plan_0 == 'skip' }}
+        restores: 'true'
+        hash: ${{ needs.cigen_plan.outputs.hash_0 }}
+        key: ${{ needs.cigen_plan.outputs.matched_0 }}
     - run: cat dist/app.txt
     - name: Mark the job passed
       id: cigen_passed
@@ -264,11 +242,11 @@ jobs:
       run: |
         echo "cigen_passed=true" >> "$GITHUB_OUTPUT"
       shell: bash
-    if: ${{ !cancelled() && needs.cigen_plan.outputs.plan_test != 'skip' && (needs.build.result == 'success' || needs.cigen_plan.outputs.plan_build == 'skip') }}
+    if: ${{ !cancelled() && needs.cigen_plan.outputs.plan_1 != 'skip' && (needs.build.result == 'success' || needs.cigen_plan.outputs.plan_0 == 'skip') }}
     outputs:
       cigen_hash: ${{ steps.compute_hash.outputs.job_hash }}
       cigen_passed: ${{ steps.cigen_passed.outputs.cigen_passed }}
-      cigen_unplanned: ${{ needs.cigen_plan.outputs.plan_test == '' && 'true' || '' }}
+      cigen_unplanned: ${{ needs.cigen_plan.outputs.plan_1 == '' && 'true' || '' }}
   cigen_gate:
     needs:
     - build
@@ -351,7 +329,7 @@ jobs:
       if: env.ACT != 'true' && needs.cigen_plan.result == 'success' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
       continue-on-error: true
       env:
-        CIGEN_HASH_0: ${{ ((needs.test.result == 'success' && needs.test.outputs.cigen_passed == 'true' && needs.test.outputs.cigen_hash != '') || (needs.cigen_plan.outputs.queued_test == 'true' && needs.test.result == 'skipped')) && (needs.test.outputs.cigen_hash || needs.cigen_plan.outputs.hash_test) || '' }}
+        CIGEN_HASH_0: ${{ ((needs.test.result == 'success' && needs.test.outputs.cigen_passed == 'true' && needs.test.outputs.cigen_hash != '') || (needs.cigen_plan.outputs.queued_1 == 'true' && needs.test.result == 'skipped')) && (needs.test.outputs.cigen_hash || needs.cigen_plan.outputs.hash_1) || '' }}
       run: |
         mkdir -p "${RUNNER_TEMP}/cigen-passes"
         : > "${RUNNER_TEMP}/cigen-passes/passes"

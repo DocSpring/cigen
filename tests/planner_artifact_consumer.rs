@@ -100,9 +100,14 @@ fn run(sim: &mut Simulator, event: &Event) -> RunReport {
 fn a_cancelled_aware_downloader_is_planned_and_keeps_its_own_if() {
     let repo = repo_with(&config("", "'!cancelled()'", INPUTS));
     let generated = workflow(&repo);
+    let text = serde_yaml::to_string(&generated).unwrap();
+    let plan = support::planner_steps::plan_output(&text, "plan", "report");
     assert_eq!(
         generated["jobs"]["report"]["if"].as_str(),
-        Some("${{ (!cancelled()) && needs.cigen_plan.outputs.plan_report != 'skip' }}")
+        Some(
+            format!("${{{{ (!cancelled()) && needs.cigen_plan.outputs.{plan} != 'skip' }}}}")
+                .as_str()
+        )
     );
     let needs = generated["jobs"]["report"]["needs"].as_sequence().unwrap();
     assert!(needs.contains(&Value::from("cigen_plan")), "{needs:?}");

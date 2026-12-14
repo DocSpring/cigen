@@ -44,32 +44,33 @@ fn per_job(on: &str) -> usize {
     size(3) - size(2)
 }
 
-/// About 3,134 bytes a planned job with a queue and 2,919 without one, where the gate's record
-/// step a job once cost 3,513 and 3,567, and `main` after the queue first cost 4,049. The queue
+/// About 3,040 bytes a planned job with a queue and 2,853 without one (3,134 and 2,919 before the
+/// plan named its outputs by each job's key), where the gate's record step a job once cost 3,513
+/// and 3,567, and `main` after the queue first cost 4,049. The queue
 /// adds the plan's hash and the merge group's record to each job's line in the gate. `runner_speedups`
 /// adds about 160 of them.
 #[test]
 fn a_planned_job_costs_little_more_under_a_merge_queue() {
     let with_queue = per_job("");
     let without = per_job(WITHOUT_QUEUE);
-    assert!(with_queue <= 3_150, "{with_queue} bytes a job with a queue");
-    assert!(without <= 2_950, "{without} bytes a job without a queue");
+    assert!(with_queue <= 3_060, "{with_queue} bytes a job with a queue");
+    assert!(without <= 2_870, "{without} bytes a job without a queue");
     assert!(
         with_queue <= without + 250,
         "{with_queue} bytes a job with a queue, {without} without"
     );
 }
 
-/// 171 planned jobs fit without a queue and 159 with one; one more is refused and nothing is
+/// 174 planned jobs fit without a queue and 163 with one; one more is refused and nothing is
 /// written.
 #[test]
 fn a_planner_workflow_over_the_limit_is_refused_and_not_written() {
-    for (jobs, on) in [(171, WITHOUT_QUEUE), (159, "")] {
+    for (jobs, on) in [(174, WITHOUT_QUEUE), (163, "")] {
         let (output, written) = generate(jobs, on);
         assert!(output.status.success(), "{jobs}: {output:?}");
         assert!(written.is_some_and(|bytes| bytes <= cigen::workflow_size::LIMIT));
     }
-    for (jobs, on) in [(172, WITHOUT_QUEUE), (160, "")] {
+    for (jobs, on) in [(175, WITHOUT_QUEUE), (164, "")] {
         let (output, written) = generate(jobs, on);
         assert!(!output.status.success(), "{output:?}");
         assert_eq!(written, None, "nothing written");

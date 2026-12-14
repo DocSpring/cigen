@@ -34,10 +34,11 @@ fn fixture() -> FixtureRepo {
 fn the_stand_in_holds_to_the_jobs_own_if() {
     let repo = fixture();
     let workflow = std::fs::read_to_string(repo.path().join(support::skip::WORKFLOW)).unwrap();
+    let plan = support::planner_steps::plan_output(&workflow, "plan", "deploy");
     assert!(
-        workflow.contains(
-            "if: ${{ needs.cigen_plan.outputs.plan_deploy == 'skip' && (github.event_name == 'push') }}"
-        ),
+        workflow.contains(&format!(
+            "if: ${{{{ needs.cigen_plan.outputs.{plan} == 'skip' && (github.event_name == 'push') }}}}"
+        )),
         "{workflow}"
     );
     let mut sim = simulator(&repo);

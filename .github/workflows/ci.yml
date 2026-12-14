@@ -21,31 +21,31 @@ jobs:
     needs:
     - build_cigen
     outputs:
-      queued_clippy: ${{ steps.decide.outputs.queued_clippy }}
-      queued_lint: ${{ steps.decide.outputs.queued_lint }}
-      queued_test-1: ${{ steps.decide.outputs.queued_test-1 }}
-      queued_test-2: ${{ steps.decide.outputs.queued_test-2 }}
-      queued_test-3: ${{ steps.decide.outputs.queued_test-3 }}
+      queued_0: ${{ steps.decide.outputs.queued_0 }}
+      queued_1: ${{ steps.decide.outputs.queued_1 }}
+      queued_2: ${{ steps.decide.outputs.queued_2 }}
+      queued_3: ${{ steps.decide.outputs.queued_3 }}
+      queued_4: ${{ steps.decide.outputs.queued_4 }}
       plans: ${{ steps.decide.outputs.plans }}
-      plan_clippy: ${{ steps.decide.outputs.plan_clippy }}
-      hash_clippy: ${{ steps.hashes.outputs.hash_clippy }}
-      plan_lint: ${{ steps.decide.outputs.plan_lint }}
-      hash_lint: ${{ steps.hashes.outputs.hash_lint }}
-      plan_test-1: ${{ steps.decide.outputs.plan_test-1 }}
-      hash_test-1: ${{ steps.hashes.outputs.hash_test-1 }}
-      plan_test-2: ${{ steps.decide.outputs.plan_test-2 }}
-      hash_test-2: ${{ steps.hashes.outputs.hash_test-2 }}
-      plan_test-3: ${{ steps.decide.outputs.plan_test-3 }}
-      hash_test-3: ${{ steps.hashes.outputs.hash_test-3 }}
-      node_releases_clippy: ${{ steps.hashes.outputs.node_releases_clippy }}
-      rust_channels_clippy: ${{ steps.hashes.outputs.rust_channels_clippy }}
-      node_releases_lint: ${{ steps.hashes.outputs.node_releases_lint }}
-      node_releases_test-1: ${{ steps.hashes.outputs.node_releases_test-1 }}
-      rust_channels_test-1: ${{ steps.hashes.outputs.rust_channels_test-1 }}
-      node_releases_test-2: ${{ steps.hashes.outputs.node_releases_test-2 }}
-      rust_channels_test-2: ${{ steps.hashes.outputs.rust_channels_test-2 }}
-      node_releases_test-3: ${{ steps.hashes.outputs.node_releases_test-3 }}
-      rust_channels_test-3: ${{ steps.hashes.outputs.rust_channels_test-3 }}
+      plan_0: ${{ steps.decide.outputs.plan_0 }}
+      hash_0: ${{ steps.hashes.outputs.hash_0 }}
+      plan_1: ${{ steps.decide.outputs.plan_1 }}
+      hash_1: ${{ steps.hashes.outputs.hash_1 }}
+      plan_2: ${{ steps.decide.outputs.plan_2 }}
+      hash_2: ${{ steps.hashes.outputs.hash_2 }}
+      plan_3: ${{ steps.decide.outputs.plan_3 }}
+      hash_3: ${{ steps.hashes.outputs.hash_3 }}
+      plan_4: ${{ steps.decide.outputs.plan_4 }}
+      hash_4: ${{ steps.hashes.outputs.hash_4 }}
+      node_releases_0: ${{ steps.hashes.outputs.node_releases_0 }}
+      rust_channels_0: ${{ steps.hashes.outputs.rust_channels_0 }}
+      node_releases_1: ${{ steps.hashes.outputs.node_releases_1 }}
+      node_releases_2: ${{ steps.hashes.outputs.node_releases_2 }}
+      rust_channels_2: ${{ steps.hashes.outputs.rust_channels_2 }}
+      node_releases_3: ${{ steps.hashes.outputs.node_releases_3 }}
+      rust_channels_3: ${{ steps.hashes.outputs.rust_channels_3 }}
+      node_releases_4: ${{ steps.hashes.outputs.node_releases_4 }}
+      rust_channels_4: ${{ steps.hashes.outputs.rust_channels_4 }}
     steps:
     - name: Checkout repository
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -72,59 +72,59 @@ jobs:
       run: |
         set -euo pipefail
         cigen plan --github-hashes \
-          --github-job 'clippy:clippy=2a399793a7cdb1e4@8bb4b466d36b551f' \
-          --github-job 'lint:lint=c863aa3223e6989c@6099d556fd7cb5da' \
-          --github-job 'test-1:test=2a399793a7cdb1e4@af43298376d1afb8' \
+          --github-job 'clippy#0:clippy=2a399793a7cdb1e4@8bb4b466d36b551f' \
+          --github-job 'lint#1:lint=c863aa3223e6989c@6099d556fd7cb5da' \
+          --github-job 'test-1#2:test=2a399793a7cdb1e4@af43298376d1afb8' \
           --github-matrix 'test-1={"shard":"1"}' \
-          --github-job 'test-2:test=2a399793a7cdb1e4@af43298376d1afb8' \
+          --github-job 'test-2#3:test=2a399793a7cdb1e4@af43298376d1afb8' \
           --github-matrix 'test-2={"shard":"2"}' \
-          --github-job 'test-3:test=2a399793a7cdb1e4@af43298376d1afb8' \
+          --github-job 'test-3#4:test=2a399793a7cdb1e4@af43298376d1afb8' \
           --github-matrix 'test-3={"shard":"3"}'
       shell: bash
     - name: Look up clippy
-      id: lookup_clippy
+      id: lookup_0
       if: ${{ env.ACT != 'true' }}
       continue-on-error: true
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/.cache/cigen/skip-cache/clippy
-        key: cigen/1/0/clippy/${{ steps.hashes.outputs.hash_clippy }}
+        key: cigen/1/0/clippy/${{ steps.hashes.outputs.hash_0 }}
         lookup-only: true
     - name: Look up lint
-      id: lookup_lint
+      id: lookup_1
       if: ${{ env.ACT != 'true' }}
       continue-on-error: true
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/.cache/cigen/skip-cache/lint
-        key: cigen/1/0/lint/${{ steps.hashes.outputs.hash_lint }}
+        key: cigen/1/0/lint/${{ steps.hashes.outputs.hash_1 }}
         lookup-only: true
     - name: Look up test-1
-      id: lookup_test-1
+      id: lookup_2
       if: ${{ env.ACT != 'true' }}
       continue-on-error: true
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/.cache/cigen/skip-cache/test-1
-        key: cigen/1/0/test-1/${{ steps.hashes.outputs.hash_test-1 }}
+        key: cigen/1/0/test-1/${{ steps.hashes.outputs.hash_2 }}
         lookup-only: true
     - name: Look up test-2
-      id: lookup_test-2
+      id: lookup_3
       if: ${{ env.ACT != 'true' }}
       continue-on-error: true
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/.cache/cigen/skip-cache/test-2
-        key: cigen/1/0/test-2/${{ steps.hashes.outputs.hash_test-2 }}
+        key: cigen/1/0/test-2/${{ steps.hashes.outputs.hash_3 }}
         lookup-only: true
     - name: Look up test-3
-      id: lookup_test-3
+      id: lookup_4
       if: ${{ env.ACT != 'true' }}
       continue-on-error: true
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/.cache/cigen/skip-cache/test-3
-        key: cigen/1/0/test-3/${{ steps.hashes.outputs.hash_test-3 }}
+        key: cigen/1/0/test-3/${{ steps.hashes.outputs.hash_4 }}
         lookup-only: true
     - name: Find the merge group that tested this commit
       id: cigen_queue
@@ -148,11 +148,11 @@ jobs:
       id: decide
       env:
         CIGEN_QUEUE_RUN: ${{ steps.cigen_queue.outputs.run_id }}
-        CIGEN_PLANNED_0: ${{ steps.lookup_clippy.outputs.cache-hit }}
-        CIGEN_PLANNED_1: ${{ steps.lookup_lint.outputs.cache-hit }}
-        CIGEN_PLANNED_2: ${{ steps.lookup_test-1.outputs.cache-hit }}
-        CIGEN_PLANNED_3: ${{ steps.lookup_test-2.outputs.cache-hit }}
-        CIGEN_PLANNED_4: ${{ steps.lookup_test-3.outputs.cache-hit }}
+        CIGEN_PLANNED_0: ${{ steps.lookup_0.outputs.cache-hit }}
+        CIGEN_PLANNED_1: ${{ steps.lookup_1.outputs.cache-hit }}
+        CIGEN_PLANNED_2: ${{ steps.lookup_2.outputs.cache-hit }}
+        CIGEN_PLANNED_3: ${{ steps.lookup_3.outputs.cache-hit }}
+        CIGEN_PLANNED_4: ${{ steps.lookup_4.outputs.cache-hit }}
         CIGEN_RUN_ATTEMPT: ${{ github.run_attempt }}
         CIGEN_FORCE: ${{ github.event.inputs.cigen_force }}
         CIGEN_EVENT: ${{ github.event_name }}
@@ -164,15 +164,15 @@ jobs:
           --event "$CIGEN_EVENT" \
           --queue-passes "$RUNNER_TEMP/cigen-queue/passes" \
           --queue-run "$CIGEN_QUEUE_RUN" \
-          --github-job clippy \
+          --github-job clippy#0 \
           --hit "clippy=$CIGEN_PLANNED_0" \
-          --github-job lint \
+          --github-job lint#1 \
           --hit "lint=$CIGEN_PLANNED_1" \
-          --github-job test-1 \
+          --github-job test-1#2 \
           --hit "test-1=$CIGEN_PLANNED_2" \
-          --github-job test-2 \
+          --github-job test-2#3 \
           --hit "test-2=$CIGEN_PLANNED_3" \
-          --github-job test-3 \
+          --github-job test-3#4 \
           --hit "test-3=$CIGEN_PLANNED_4" \
           --always 'build_cigen=it builds the cigen the planner runs' \
           --always "changelog=it sets \`always_run\`" \
@@ -332,9 +332,9 @@ jobs:
           --output job_hash \
           --cache "${RUNNER_TEMP:-/tmp}/cigen/file-hashes.json"
       env:
-        CIGEN_EXPECT: ${{ needs.cigen_plan.outputs.hash_clippy }}
-        CIGEN_NODE_RELEASES: ${{ needs.cigen_plan.outputs.node_releases_clippy }}
-        CIGEN_RUST_CHANNELS: ${{ needs.cigen_plan.outputs.rust_channels_clippy }}
+        CIGEN_EXPECT: ${{ needs.cigen_plan.outputs.hash_0 }}
+        CIGEN_NODE_RELEASES: ${{ needs.cigen_plan.outputs.node_releases_0 }}
+        CIGEN_RUST_CHANNELS: ${{ needs.cigen_plan.outputs.rust_channels_0 }}
     - name: Prepare Node runtime for actions
       if: ${{ env.ACT == 'true' }}
       run: |
@@ -389,11 +389,11 @@ jobs:
         fi
       env:
         JOB_HASH: ${{ steps.compute_hash.outputs.job_hash }}
-    if: ${{ !cancelled() && needs.cigen_plan.outputs.plan_clippy != 'skip' && needs.build_cigen.result == 'success' }}
+    if: ${{ !cancelled() && needs.cigen_plan.outputs.plan_0 != 'skip' && needs.build_cigen.result == 'success' }}
     outputs:
       cigen_hash: ${{ steps.compute_hash.outputs.job_hash }}
       cigen_passed: ${{ steps.cigen_passed.outputs.cigen_passed }}
-      cigen_unplanned: ${{ needs.cigen_plan.outputs.plan_clippy == '' && 'true' || '' }}
+      cigen_unplanned: ${{ needs.cigen_plan.outputs.plan_0 == '' && 'true' || '' }}
   lint:
     runs-on: ubuntu-latest
     needs:
@@ -441,8 +441,8 @@ jobs:
           --output job_hash \
           --cache "${RUNNER_TEMP:-/tmp}/cigen/file-hashes.json"
       env:
-        CIGEN_EXPECT: ${{ needs.cigen_plan.outputs.hash_lint }}
-        CIGEN_NODE_RELEASES: ${{ needs.cigen_plan.outputs.node_releases_lint }}
+        CIGEN_EXPECT: ${{ needs.cigen_plan.outputs.hash_1 }}
+        CIGEN_NODE_RELEASES: ${{ needs.cigen_plan.outputs.node_releases_1 }}
       shell: bash
     - name: Prepare Node runtime for actions
       if: ${{ env.ACT == 'true' }}
@@ -506,11 +506,11 @@ jobs:
       env:
         JOB_HASH: ${{ steps.compute_hash.outputs.job_hash }}
       shell: bash
-    if: ${{ !cancelled() && needs.cigen_plan.outputs.plan_lint != 'skip' && needs.build_cigen.result == 'success' }}
+    if: ${{ !cancelled() && needs.cigen_plan.outputs.plan_1 != 'skip' && needs.build_cigen.result == 'success' }}
     outputs:
       cigen_hash: ${{ steps.compute_hash.outputs.job_hash }}
       cigen_passed: ${{ steps.cigen_passed.outputs.cigen_passed }}
-      cigen_unplanned: ${{ needs.cigen_plan.outputs.plan_lint == '' && 'true' || '' }}
+      cigen_unplanned: ${{ needs.cigen_plan.outputs.plan_1 == '' && 'true' || '' }}
   self_check:
     runs-on: ubuntu-latest
     container:
@@ -598,9 +598,9 @@ jobs:
           --cache "${RUNNER_TEMP:-/tmp}/cigen/file-hashes.json"
       env:
         CIGEN_MATRIX: '{"shard":"1"}'
-        CIGEN_EXPECT: ${{ needs.cigen_plan.outputs.hash_test-1 }}
-        CIGEN_NODE_RELEASES: ${{ needs.cigen_plan.outputs.node_releases_test-1 }}
-        CIGEN_RUST_CHANNELS: ${{ needs.cigen_plan.outputs.rust_channels_test-1 }}
+        CIGEN_EXPECT: ${{ needs.cigen_plan.outputs.hash_2 }}
+        CIGEN_NODE_RELEASES: ${{ needs.cigen_plan.outputs.node_releases_2 }}
+        CIGEN_RUST_CHANNELS: ${{ needs.cigen_plan.outputs.rust_channels_2 }}
     - name: Prepare Node runtime for actions
       if: ${{ env.ACT == 'true' }}
       run: |
@@ -665,11 +665,11 @@ jobs:
         fi
       env:
         JOB_HASH: ${{ steps.compute_hash.outputs.job_hash }}
-    if: ${{ !cancelled() && needs.cigen_plan.outputs.plan_test-1 != 'skip' && needs.build_cigen.result == 'success' }}
+    if: ${{ !cancelled() && needs.cigen_plan.outputs.plan_2 != 'skip' && needs.build_cigen.result == 'success' }}
     outputs:
       cigen_hash: ${{ steps.compute_hash.outputs.job_hash }}
       cigen_passed: ${{ steps.cigen_passed.outputs.cigen_passed }}
-      cigen_unplanned: ${{ needs.cigen_plan.outputs.plan_test-1 == '' && 'true' || '' }}
+      cigen_unplanned: ${{ needs.cigen_plan.outputs.plan_2 == '' && 'true' || '' }}
   test-2:
     runs-on: ubuntu-latest
     container:
@@ -714,9 +714,9 @@ jobs:
           --cache "${RUNNER_TEMP:-/tmp}/cigen/file-hashes.json"
       env:
         CIGEN_MATRIX: '{"shard":"2"}'
-        CIGEN_EXPECT: ${{ needs.cigen_plan.outputs.hash_test-2 }}
-        CIGEN_NODE_RELEASES: ${{ needs.cigen_plan.outputs.node_releases_test-2 }}
-        CIGEN_RUST_CHANNELS: ${{ needs.cigen_plan.outputs.rust_channels_test-2 }}
+        CIGEN_EXPECT: ${{ needs.cigen_plan.outputs.hash_3 }}
+        CIGEN_NODE_RELEASES: ${{ needs.cigen_plan.outputs.node_releases_3 }}
+        CIGEN_RUST_CHANNELS: ${{ needs.cigen_plan.outputs.rust_channels_3 }}
     - name: Prepare Node runtime for actions
       if: ${{ env.ACT == 'true' }}
       run: |
@@ -781,11 +781,11 @@ jobs:
         fi
       env:
         JOB_HASH: ${{ steps.compute_hash.outputs.job_hash }}
-    if: ${{ !cancelled() && needs.cigen_plan.outputs.plan_test-2 != 'skip' && needs.build_cigen.result == 'success' }}
+    if: ${{ !cancelled() && needs.cigen_plan.outputs.plan_3 != 'skip' && needs.build_cigen.result == 'success' }}
     outputs:
       cigen_hash: ${{ steps.compute_hash.outputs.job_hash }}
       cigen_passed: ${{ steps.cigen_passed.outputs.cigen_passed }}
-      cigen_unplanned: ${{ needs.cigen_plan.outputs.plan_test-2 == '' && 'true' || '' }}
+      cigen_unplanned: ${{ needs.cigen_plan.outputs.plan_3 == '' && 'true' || '' }}
   test-3:
     runs-on: ubuntu-latest
     container:
@@ -830,9 +830,9 @@ jobs:
           --cache "${RUNNER_TEMP:-/tmp}/cigen/file-hashes.json"
       env:
         CIGEN_MATRIX: '{"shard":"3"}'
-        CIGEN_EXPECT: ${{ needs.cigen_plan.outputs.hash_test-3 }}
-        CIGEN_NODE_RELEASES: ${{ needs.cigen_plan.outputs.node_releases_test-3 }}
-        CIGEN_RUST_CHANNELS: ${{ needs.cigen_plan.outputs.rust_channels_test-3 }}
+        CIGEN_EXPECT: ${{ needs.cigen_plan.outputs.hash_4 }}
+        CIGEN_NODE_RELEASES: ${{ needs.cigen_plan.outputs.node_releases_4 }}
+        CIGEN_RUST_CHANNELS: ${{ needs.cigen_plan.outputs.rust_channels_4 }}
     - name: Prepare Node runtime for actions
       if: ${{ env.ACT == 'true' }}
       run: |
@@ -897,11 +897,11 @@ jobs:
         fi
       env:
         JOB_HASH: ${{ steps.compute_hash.outputs.job_hash }}
-    if: ${{ !cancelled() && needs.cigen_plan.outputs.plan_test-3 != 'skip' && needs.build_cigen.result == 'success' }}
+    if: ${{ !cancelled() && needs.cigen_plan.outputs.plan_4 != 'skip' && needs.build_cigen.result == 'success' }}
     outputs:
       cigen_hash: ${{ steps.compute_hash.outputs.job_hash }}
       cigen_passed: ${{ steps.cigen_passed.outputs.cigen_passed }}
-      cigen_unplanned: ${{ needs.cigen_plan.outputs.plan_test-3 == '' && 'true' || '' }}
+      cigen_unplanned: ${{ needs.cigen_plan.outputs.plan_4 == '' && 'true' || '' }}
   windows:
     runs-on: windows-latest
     steps:
@@ -996,11 +996,11 @@ jobs:
       if: env.ACT != 'true' && needs.cigen_plan.result == 'success' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
       continue-on-error: true
       env:
-        CIGEN_HASH_0: ${{ ((needs.clippy.result == 'success' && needs.clippy.outputs.cigen_passed == 'true' && needs.clippy.outputs.cigen_hash != '') || (needs.cigen_plan.outputs.queued_clippy == 'true' && needs.clippy.result == 'skipped')) && (needs.clippy.outputs.cigen_hash || needs.cigen_plan.outputs.hash_clippy) || '' }}
-        CIGEN_HASH_1: ${{ ((needs.lint.result == 'success' && needs.lint.outputs.cigen_passed == 'true' && needs.lint.outputs.cigen_hash != '') || (needs.cigen_plan.outputs.queued_lint == 'true' && needs.lint.result == 'skipped')) && (needs.lint.outputs.cigen_hash || needs.cigen_plan.outputs.hash_lint) || '' }}
-        CIGEN_HASH_2: ${{ ((needs.test-1.result == 'success' && needs.test-1.outputs.cigen_passed == 'true' && needs.test-1.outputs.cigen_hash != '') || (needs.cigen_plan.outputs.queued_test-1 == 'true' && needs.test-1.result == 'skipped')) && (needs.test-1.outputs.cigen_hash || needs.cigen_plan.outputs.hash_test-1) || '' }}
-        CIGEN_HASH_3: ${{ ((needs.test-2.result == 'success' && needs.test-2.outputs.cigen_passed == 'true' && needs.test-2.outputs.cigen_hash != '') || (needs.cigen_plan.outputs.queued_test-2 == 'true' && needs.test-2.result == 'skipped')) && (needs.test-2.outputs.cigen_hash || needs.cigen_plan.outputs.hash_test-2) || '' }}
-        CIGEN_HASH_4: ${{ ((needs.test-3.result == 'success' && needs.test-3.outputs.cigen_passed == 'true' && needs.test-3.outputs.cigen_hash != '') || (needs.cigen_plan.outputs.queued_test-3 == 'true' && needs.test-3.result == 'skipped')) && (needs.test-3.outputs.cigen_hash || needs.cigen_plan.outputs.hash_test-3) || '' }}
+        CIGEN_HASH_0: ${{ ((needs.clippy.result == 'success' && needs.clippy.outputs.cigen_passed == 'true' && needs.clippy.outputs.cigen_hash != '') || (needs.cigen_plan.outputs.queued_0 == 'true' && needs.clippy.result == 'skipped')) && (needs.clippy.outputs.cigen_hash || needs.cigen_plan.outputs.hash_0) || '' }}
+        CIGEN_HASH_1: ${{ ((needs.lint.result == 'success' && needs.lint.outputs.cigen_passed == 'true' && needs.lint.outputs.cigen_hash != '') || (needs.cigen_plan.outputs.queued_1 == 'true' && needs.lint.result == 'skipped')) && (needs.lint.outputs.cigen_hash || needs.cigen_plan.outputs.hash_1) || '' }}
+        CIGEN_HASH_2: ${{ ((needs.test-1.result == 'success' && needs.test-1.outputs.cigen_passed == 'true' && needs.test-1.outputs.cigen_hash != '') || (needs.cigen_plan.outputs.queued_2 == 'true' && needs.test-1.result == 'skipped')) && (needs.test-1.outputs.cigen_hash || needs.cigen_plan.outputs.hash_2) || '' }}
+        CIGEN_HASH_3: ${{ ((needs.test-2.result == 'success' && needs.test-2.outputs.cigen_passed == 'true' && needs.test-2.outputs.cigen_hash != '') || (needs.cigen_plan.outputs.queued_3 == 'true' && needs.test-2.result == 'skipped')) && (needs.test-2.outputs.cigen_hash || needs.cigen_plan.outputs.hash_3) || '' }}
+        CIGEN_HASH_4: ${{ ((needs.test-3.result == 'success' && needs.test-3.outputs.cigen_passed == 'true' && needs.test-3.outputs.cigen_hash != '') || (needs.cigen_plan.outputs.queued_4 == 'true' && needs.test-3.result == 'skipped')) && (needs.test-3.outputs.cigen_hash || needs.cigen_plan.outputs.hash_4) || '' }}
       run: |
         mkdir -p "${RUNNER_TEMP}/cigen-passes"
         : > "${RUNNER_TEMP}/cigen-passes/passes"

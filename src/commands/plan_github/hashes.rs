@@ -12,8 +12,8 @@ use std::path::Path;
 /// A `--github-job`: its name, config id, modules digest and definition digest.
 type GithubJob = (String, String, Option<String>, Option<String>);
 
-/// A [`GithubJob`] from `<name>:<id>[=<modules digest>][@<definition digest>]`. Names and ids
-/// never hold `=` or `@`, and digests are hex.
+/// A [`GithubJob`] from `<name>[#<key>]:<id>[=<modules digest>][@<definition digest>]` (the key
+/// is [`super::keys`]'s). Names and ids never hold `#`, `=` or `@`, and digests are hex.
 pub(super) fn parse_job(job: &str) -> Result<GithubJob> {
     let (rest, definition) = match job.rsplit_once('@') {
         Some((rest, definition)) => (rest, Some(definition.to_string())),
@@ -23,7 +23,11 @@ pub(super) fn parse_job(job: &str) -> Result<GithubJob> {
         Some((named, digest)) => (named, Some(digest.to_string())),
         None => (rest, None),
     };
-    let (name, id) = named.split_once(':').unwrap_or((named, named));
+    let (named, id) = match named.split_once(':') {
+        Some((named, id)) => (named, id),
+        None => (named, super::keys::split(named)?.0),
+    };
+    let (name, _) = super::keys::split(named)?;
     if name.is_empty() || id.is_empty() {
         bail!(
             "`--github-job {job}` should be `<name>:<config id>[=<modules digest>][@<definition \

@@ -177,10 +177,11 @@ pub fn decide_with_every_hit(
         } else if value == "${{ steps.cigen_queue.outputs.run_id }}" {
             Some(String::new())
         } else {
-            planned
-                .iter()
-                .find(|(id, _)| value == format!("${{{{ steps.hashes.outputs.hash_{id} }}}}"))
-                .map(|(_, hash)| hash.clone())
+            // A job's hash by its key (`--github-job <job>#<key>`).
+            plan_keys(script)
+                .into_iter()
+                .find(|(key, _)| value == format!("${{{{ steps.hashes.outputs.hash_{key} }}}}"))
+                .and_then(|(_, id)| planned.get(&id).cloned())
         };
         if let Some(filled) = filled {
             env.push((name.to_string(), filled));
@@ -208,14 +209,58 @@ pub fn lookup_key(workflow: &Value, id: &str, hash: &str) -> Option<String> {
     let lookup = workflow["jobs"]["cigen_plan"]["steps"]
         .as_sequence()?
         .iter()
-        .find(|step| step["id"].as_str() == Some(&format!("lookup_{id}")))?;
-    let key = lookup["with"]["key"]
-        .as_str()?
-        .replace(&format!("${{{{ steps.hashes.outputs.hash_{id} }}}}"), hash);
+        .find(|step| step["name"].as_str() == Some(&format!("Look up {id}")))?;
+    // The job's hash, under its key (`plan_keys`).
+    let key = regex::Regex::new(r"\$\{\{ steps\.hashes\.outputs\.hash_[0-9]+ \}\}")
+        .unwrap()
+        .replace(lookup["with"]["key"].as_str()?, hash)
+        .into_owned();
     if lookup["with"]["restore-keys"].is_string() {
         let prefix = key.strip_suffix('/');
         assert!(prefix.is_some(), "`{id}`'s prefix lookup {key} has no `/`");
         return prefix.map(str::to_string);
     }
     Some(key)
+}
+
+/// Each planned job's key in `workflow`'s plan job, which its outputs go under (`hash_<key>`,
+/// `plan_<key>`): the plan's `--github-job <job>#<key>` arguments, as key and job.
+pub fn plan_keys(workflow: &str) -> BTreeMap<String, String> {
+    workflow
+        .split("--github-job ")
+        .skip(1)
+        .filter_map(|rest| {
+            let spec = rest.trim_start_matches('\'');
+            let spec = &spec[..spec
+                .find([':', ' ', '\'', '\n', '\\'])
+                .unwrap_or(spec.len())];
+            let (job, key) = spec.split_once('#')?;
+            Some((key.to_string(), job.to_string()))
+        })
+        .collect()
+}
+
+/// Planned job `job`'s output `prefix` (`hash`, `plan`...) in `workflow`'s plan job:
+/// `<prefix>_<key>`.
+pub fn plan_output(workflow: &str, prefix: &str, job: &str) -> String {
+    let key = plan_keys(workflow)
+        .into_iter()
+        .find_map(|(key, planned)| (planned == job).then_some(key))
+        .unwrap_or_else(|| panic!("`{job}` isn't planned in:\n{workflow}"));
+    format!("{prefix}_{key}")
+}
+
+/// The planned jobs' hashes from the hashes step's outputs (`hash_<key>`), by job.
+pub fn planned_hashes(
+    workflow: &str,
+    outputs: &BTreeMap<String, String>,
+) -> BTreeMap<String, String> {
+    let keys = plan_keys(workflow);
+    outputs
+        .iter()
+        .filter_map(|(output, hash)| {
+            let job = keys.get(output.strip_prefix("hash_")?)?;
+            Some((job.clone(), hash.clone()))
+        })
+        .collect()
 }

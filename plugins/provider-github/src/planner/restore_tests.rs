@@ -98,7 +98,7 @@ fn a_producer_packs_uploads_and_saves_one_entry_under_a_fresh_key() {
 fn a_dependent_downloads_or_restores_the_exact_matched_key_then_checks_every_output() {
     let jobs = build_and_test();
     let planning = planning(&jobs);
-    let steps = planning.restore_steps(&jobs[1]);
+    let steps = planning.restore_steps(&jobs[1], true);
     let names: Vec<&str> = steps.iter().map(|step| text(step, "name")).collect();
     assert_eq!(
         names,
@@ -117,13 +117,14 @@ fn a_dependent_downloads_or_restores_the_exact_matched_key_then_checks_every_out
     );
     assert_eq!(steps[0]["env"]["CIGEN_PRODUCER"], Value::from("build"));
     let ran = "needs.build.result == 'success'";
-    let skipped = "needs.cigen_plan.outputs.plan_build == 'skip'";
+    // `build` is the plan's job 0 (`Planning::output`).
+    let skipped = "needs.cigen_plan.outputs.plan_0 == 'skip'";
     assert_eq!(text(download, "if"), ran);
     assert_eq!(with(download, "name"), "cigen-outputs-build");
     assert_eq!(text(restore, "if"), skipped);
     assert_eq!(
         with(restore, "key"),
-        "${{ needs.cigen_plan.outputs.matched_build }}"
+        "${{ needs.cigen_plan.outputs.matched_0 }}"
     );
     assert!(restore["with"].get("restore-keys").is_none(), "{restore:?}");
     assert_eq!(with(restore, "path"), "~/.cache/cigen/outputs/build.tar");
@@ -142,7 +143,7 @@ fn a_dependent_downloads_or_restores_the_exact_matched_key_then_checks_every_out
         unpack["env"]["CIGEN_RESTORED"],
         Value::from("${{ steps.cigen_restore_build.outputs.cache-matched-key }}")
     );
-    assert!(planning.restore_steps(&jobs[0]).is_empty());
+    assert!(planning.restore_steps(&jobs[0], true).is_empty());
 
     // A job that takes something else from `build` (no `restores`) still gets the outputs
     // when it ran, but no restore: the plan never skips `build` while it runs.
@@ -152,7 +153,7 @@ fn a_dependent_downloads_or_restores_the_exact_matched_key_then_checks_every_out
         .unwrap()
         .unwrap();
     let names: Vec<String> = planning
-        .restore_steps(&jobs[1])
+        .restore_steps(&jobs[1], true)
         .iter()
         .map(|step| text(step, "name").to_string())
         .collect();
@@ -201,7 +202,7 @@ fn a_job_whose_checkout_may_lack_the_shared_files_runs_the_scripts_inline() {
         let mut jobs = build_and_test();
         jobs[1].checkout.insert(option.into(), "\"src\"".into());
         let planning = planning(&jobs);
-        let steps = planning.restore_steps(&jobs[1]);
+        let steps = planning.restore_steps(&jobs[1], true);
         let clear = text(&steps[0], "run");
         let unpack = text(&steps[3], "run");
         assert_eq!(clear, super::super::restore_scripts::clear(), "{option}");
@@ -211,4 +212,41 @@ fn a_job_whose_checkout_may_lack_the_shared_files_runs_the_scripts_inline() {
             "{option}: {unpack}"
         );
     }
+}
+
+/// A job that reads the shared files outside a container gets a producer's outputs with one
+/// `outputs-get` step, whose flags are each `true` or `false` (an input is a string, and the
+/// action compares each with `'true'`).
+#[test]
+fn a_runner_job_gets_each_producers_outputs_with_one_step() {
+    let jobs = build_and_test();
+    let planning = planning(&jobs);
+    let steps = planning.restore_steps(&jobs[1], false);
+    assert_eq!(steps.len(), 1, "{steps:?}");
+    let get = &steps[0];
+    assert_eq!(text(get, "name"), "Get build's outputs");
+    assert_eq!(text(get, "uses"), "./.github/cigen/outputs-get");
+    assert_eq!(with(get, "job"), "test");
+    assert_eq!(with(get, "producer"), "build");
+    assert_eq!(with(get, "outputs"), "dist\nout");
+    assert_eq!(with(get, "ran"), "${{ needs.build.result == 'success' }}");
+    assert_eq!(
+        with(get, "skipped"),
+        "${{ needs.cigen_plan.outputs.plan_0 == 'skip' }}"
+    );
+    assert_eq!(with(get, "restores"), "true");
+    assert_eq!(with(get, "hash"), "${{ needs.cigen_plan.outputs.hash_0 }}");
+    assert_eq!(
+        with(get, "key"),
+        "${{ needs.cigen_plan.outputs.matched_0 }}"
+    );
+
+    // No `restores`: the flag is `false`, so the action never restores.
+    let mut jobs = build_and_test();
+    jobs[1].restores.clear();
+    let planning = super::super::Planning::new(&jobs, None, "cigen_gate".into())
+        .unwrap()
+        .unwrap();
+    let steps = planning.restore_steps(&jobs[1], false);
+    assert_eq!(with(&steps[0], "restores"), "false");
 }

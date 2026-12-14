@@ -142,6 +142,21 @@ fn a_marker_split_across_lines_still_counts() {
 }
 
 /// Generates one example in a scratch project; returns a problem, if there is one.
+/// The generated workflows under `out` that have a plan job.
+fn planned_workflows(out: &std::path::Path) -> Vec<(String, String)> {
+    walkdir::WalkDir::new(out)
+        .sort_by_file_name()
+        .into_iter()
+        .filter_map(Result::ok)
+        .filter(|entry| entry.path().extension().is_some_and(|ext| ext == "yml"))
+        .filter_map(|entry| {
+            let text = std::fs::read_to_string(entry.path()).ok()?;
+            text.contains("cigen plan --github-hashes")
+                .then(|| (entry.path().display().to_string(), text))
+        })
+        .collect()
+}
+
 fn check(example: &Example) -> Option<String> {
     let project = tempfile::tempdir().expect("temp dir");
     for (path, text) in &example.files {
@@ -165,7 +180,11 @@ fn check(example: &Example) -> Option<String> {
         .expect("run cigen");
     let stderr = String::from_utf8_lossy(&output.stderr);
     match (&example.expect_error, output.status.success()) {
-        (None, true) => None,
+        (None, true) => planned_workflows(&project.path().join("out"))
+            .into_iter()
+            .find_map(|(path, text)| {
+                support::plan_indexes::check(&format!("{}: {path}", example.origin), &text).err()
+            }),
         (None, false) => Some(format!("{}: failed to generate:\n{stderr}", example.origin)),
         (Some(text), true) => Some(format!(
             "{}: should fail with `{text}`, but generated",

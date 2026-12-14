@@ -10,6 +10,7 @@ pub(super) fn report(
     step: &Yaml,
     name: String,
     outcome: Outcome,
+    conclusion: Outcome,
     log: String,
     action: &str,
 ) -> StepReport {
@@ -17,7 +18,7 @@ pub(super) fn report(
         name,
         id: step.get("id").and_then(Yaml::as_str).map(str::to_string),
         outcome,
-        conclusion: outcome,
+        conclusion,
         log,
         action: Some(action.to_string()),
     }

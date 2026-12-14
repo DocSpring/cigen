@@ -16,10 +16,10 @@ jobs:
       contents: read
       actions: read
     outputs:
-      queued_build: ${{ steps.decide.outputs.queued_build }}
+      queued_0: ${{ steps.decide.outputs.queued_0 }}
       plans: ${{ steps.decide.outputs.plans }}
-      plan_build: ${{ steps.decide.outputs.plan_build }}
-      hash_build: ${{ steps.hashes.outputs.hash_build }}
+      plan_0: ${{ steps.decide.outputs.plan_0 }}
+      hash_0: ${{ steps.hashes.outputs.hash_0 }}
     steps:
     - name: Checkout repository
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -41,16 +41,16 @@ jobs:
       run: |
         set -euo pipefail
         cigen plan --github-hashes \
-          --github-job 'build:build@46b57a8c665dcdf7'
+          --github-job 'build#0:build@46b57a8c665dcdf7'
       shell: bash
     - name: Look up build
-      id: lookup_build
+      id: lookup_0
       if: ${{ env.ACT != 'true' }}
       continue-on-error: true
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/.cache/cigen/skip-cache/build
-        key: cigen/1/0/build/${{ steps.hashes.outputs.hash_build }}
+        key: cigen/1/0/build/${{ steps.hashes.outputs.hash_0 }}
         lookup-only: true
     - name: Find the merge group that tested this commit
       id: cigen_queue
@@ -74,7 +74,7 @@ jobs:
       id: decide
       env:
         CIGEN_QUEUE_RUN: ${{ steps.cigen_queue.outputs.run_id }}
-        CIGEN_PLANNED_0: ${{ steps.lookup_build.outputs.cache-hit }}
+        CIGEN_PLANNED_0: ${{ steps.lookup_0.outputs.cache-hit }}
         CIGEN_RUN_ATTEMPT: ${{ github.run_attempt }}
         CIGEN_FORCE: ${{ github.event.inputs.cigen_force }}
         CIGEN_EVENT: ${{ github.event_name }}
@@ -86,7 +86,7 @@ jobs:
           --event "$CIGEN_EVENT" \
           --queue-passes "$RUNNER_TEMP/cigen-queue/passes" \
           --queue-run "$CIGEN_QUEUE_RUN" \
-          --github-job build \
+          --github-job build#0 \
           --hit "build=$CIGEN_PLANNED_0"
       shell: bash
   build:
@@ -114,20 +114,20 @@ jobs:
           --output job_hash \
           --cache "${RUNNER_TEMP:-/tmp}/cigen/file-hashes.json"
       env:
-        CIGEN_EXPECT: ${{ needs.cigen_plan.outputs.hash_build }}
+        CIGEN_EXPECT: ${{ needs.cigen_plan.outputs.hash_0 }}
     - run: cargo build
     - name: Mark the job passed
       id: cigen_passed
       if: ${{ success() }}
       run: |
         echo "cigen_passed=true" >> "$GITHUB_OUTPUT"
-    if: ${{ !cancelled() && needs.cigen_plan.outputs.plan_build != 'skip' }}
+    if: ${{ !cancelled() && needs.cigen_plan.outputs.plan_0 != 'skip' }}
     needs:
     - cigen_plan
     outputs:
       cigen_hash: ${{ steps.compute_hash.outputs.job_hash }}
       cigen_passed: ${{ steps.cigen_passed.outputs.cigen_passed }}
-      cigen_unplanned: ${{ needs.cigen_plan.outputs.plan_build == '' && 'true' || '' }}
+      cigen_unplanned: ${{ needs.cigen_plan.outputs.plan_0 == '' && 'true' || '' }}
   cigen_gate_ci:
     needs:
     - build
@@ -209,7 +209,7 @@ jobs:
       if: env.ACT != 'true' && needs.cigen_plan.result == 'success' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
       continue-on-error: true
       env:
-        CIGEN_HASH_0: ${{ ((needs.build.result == 'success' && needs.build.outputs.cigen_passed == 'true' && needs.build.outputs.cigen_hash != '') || (needs.cigen_plan.outputs.queued_build == 'true' && needs.build.result == 'skipped')) && (needs.build.outputs.cigen_hash || needs.cigen_plan.outputs.hash_build) || '' }}
+        CIGEN_HASH_0: ${{ ((needs.build.result == 'success' && needs.build.outputs.cigen_passed == 'true' && needs.build.outputs.cigen_hash != '') || (needs.cigen_plan.outputs.queued_0 == 'true' && needs.build.result == 'skipped')) && (needs.build.outputs.cigen_hash || needs.cigen_plan.outputs.hash_0) || '' }}
       run: |
         mkdir -p "${RUNNER_TEMP}/cigen-passes"
         : > "${RUNNER_TEMP}/cigen-passes/passes"
