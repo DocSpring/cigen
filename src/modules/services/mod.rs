@@ -1,6 +1,7 @@
 //! The `services` module: Postgres, Redis and MySQL as service containers with health checks,
 //! and the variables a job connects to them with.
 mod credentials;
+pub(crate) use credentials::{check as check_credentials, parse as parse_credentials};
 pub use credentials::{check_top_level, hashed_job};
 mod database_url;
 mod durability;

@@ -18,7 +18,7 @@ use crate::schema::{CigenConfig, Job};
 mod generated;
 mod tag;
 pub use generated::{OTHER_ARCH, use_generated_names, warnings};
-use serde_yaml::Value;
+use serde_yaml::{Mapping, Value};
 use std::collections::BTreeSet;
 use tag::{arch, placeholders};
 
@@ -44,22 +44,74 @@ pub const IMAGE_VAR: &str = "CIGEN_IMAGE";
 /// where to look.
 pub const UNRESOLVED_TAG: &str = "cigen-tag-not-filled-in-see-the-setup-job";
 
-/// Takes `built_by` out of a job's `image: { built_by: <job> }`, leaving a string the job parses
-/// with, before the job is parsed. `None` when `image` is anything else.
-pub(super) fn take(value: &mut Value) -> Option<Result<String, String>> {
+/// What a job's `image` mapping holds besides the image's name: the job that builds the image
+/// (`built_by`), and the registry login (`credentials`).
+pub(super) struct TakenImage {
+    pub built_by: Option<String>,
+    pub credentials: Option<crate::modules::Credentials>,
+}
+
+/// Takes a job's `image` mapping (`{ name: <image> }` or `{ built_by: <job> }`, either with
+/// `credentials`) apart before the job is parsed, leaving a string the job parses with: the name,
+/// or a placeholder the build's reference replaces. `None` when `image` isn't a mapping.
+pub(super) fn take(value: &mut Value) -> Option<Result<TakenImage, String>> {
     let job = value.as_mapping_mut()?;
-    let Some(Value::Mapping(image)) = job.get("image") else {
+    let Some(Value::Mapping(image)) = job.get("image").cloned() else {
         return None;
     };
-    let built_by = match (image.len(), image.get("built_by")) {
-        (1, Some(Value::String(name))) if !name.trim().is_empty() => Ok(name.trim().to_string()),
-        _ => Err(
-            "`image` as a mapping takes one key, `built_by`, naming the job that builds the image"
-                .to_string(),
-        ),
+    let taken = read_image(&image);
+    let name = match &taken {
+        Ok(TakenImage { built_by: None, .. }) => image
+            .get("name")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .unwrap_or_default()
+            .to_string(),
+        _ => UNRESOLVED_TAG.to_string(),
     };
-    job.insert("image".into(), Value::String(UNRESOLVED_TAG.into()));
-    Some(built_by)
+    job.insert("image".into(), Value::String(name));
+    Some(taken)
+}
+
+fn read_image(image: &Mapping) -> Result<TakenImage, String> {
+    if let Some(key) = image
+        .keys()
+        .find(|key| !matches!(key.as_str(), Some("name" | "built_by" | "credentials")))
+    {
+        let key = key
+            .as_str()
+            .map_or_else(|| format!("{key:?}"), str::to_string);
+        return Err(format!(
+            "`image` as a mapping takes `name` or `built_by`, and `credentials`, not `{key}`"
+        ));
+    }
+    let text = |key: &str| match image.get(key) {
+        Some(Value::String(text)) if !text.trim().is_empty() => Ok(Some(text.trim().to_string())),
+        None => Ok(None),
+        Some(_) => Err(format!("`image`'s `{key}` must be a non-empty string")),
+    };
+    let built_by = match (text("name")?, text("built_by")?) {
+        (Some(_), Some(_)) => {
+            return Err("`image` takes `name` or `built_by`, not both".to_string());
+        }
+        (None, None) => {
+            return Err(
+                "`image` as a mapping needs `name` (the image) or `built_by` (the job that builds it)"
+                    .to_string(),
+            );
+        }
+        (Some(_), None) => None,
+        (None, built_by) => built_by,
+    };
+    let credentials = image
+        .get("credentials")
+        .map(crate::modules::services::parse_credentials)
+        .transpose()
+        .map_err(|error| format!("`image`'s {error}"))?;
+    Ok(TakenImage {
+        built_by,
+        credentials,
+    })
 }
 
 /// Checks each `image_output` and `built_by`, makes each build job a need of the jobs that run
@@ -207,7 +259,7 @@ pub(super) fn resolve(
                 errors.push(error(
                     path,
                     format!("job `{id}`: {why}"),
-                    "Write `image: { built_by: <job> }`, or an image name.",
+                    "Write an image name, or `image: { name: <image> }` or `image: { built_by: <job> }`, either with `credentials: { username, password }`.",
                 ));
                 continue;
             }
@@ -257,6 +309,52 @@ pub(super) fn resolve(
         // `after` job is waited for and hashed like a need, so a new tag still reruns the job.
         if !job.needs.contains(&build_id) && !job.after.contains(&build_id) {
             job.after.push(build_id);
+        }
+    }
+    errors
+}
+
+/// Checks each job's image `credentials` for every provider the config generates for: the
+/// password names a secret the way the provider reads one, and on GitHub the job runs in a
+/// container, whose `credentials` they become (a runner label has no registry to sign in to).
+pub(super) fn check_credentials(config: &CigenConfig) -> Vec<ConfigError> {
+    let mut errors = Vec::new();
+    for (id, job) in &config.jobs {
+        let Some(credentials) = &job.image_credentials else {
+            continue;
+        };
+        let workflow = job.workflow.clone().unwrap_or_default();
+        let config_id = job.config_id.clone().unwrap_or_else(|| id.clone());
+        let path = [
+            "workflows",
+            &workflow,
+            "jobs",
+            &config_id,
+            "image",
+            "credentials",
+        ];
+        for provider in config.get_providers() {
+            let problem = crate::modules::services::check_credentials(credentials, provider)
+                .err()
+                .map(|error| error.to_string())
+                .or_else(|| {
+                    (provider == "github" && !crate::schema::is_container_image(&job.image)).then(
+                        || format!("`{}` is a runner, not a container image, so there's no registry to sign in to", job.image),
+                    )
+                });
+            if let Some(problem) = problem {
+                errors.push(
+                    ConfigError::new(
+                        ErrorCode::InvalidValue,
+                        format!("job `{id}`'s image `credentials`: {problem}"),
+                    )
+                    .at(&path)
+                    .suggest(
+                        "Give `credentials: { username, password }` with a password that names a secret, on a container image."
+                            .to_string(),
+                    ),
+                );
+            }
         }
     }
     errors

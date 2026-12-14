@@ -200,7 +200,14 @@ message JobDefinition {
   string refused = 38;                  // A job with no skip flow because of a step cigen refuses (one that runs every time anyway, `always_run`): that step, where it is and why (`cigen::inputs::trust::first_refused`); empty otherwise
   string definition_digest = 39;        // The job's definition digest when generated (#671), passed to `cigen hash --definition-digest`
   bool rust_channels = 42;              // Whether the job's modules float a Rust channel, whose manifest a plan hands it (`CIGEN_RUST_CHANNELS`)
+  ImageCredentials image_credentials = 43; // The registry login for `image` (`image: { name, credentials }`); unset for none
   reserved 4, 14;                      // packages, package_specs: replaced by modules
+}
+
+// A registry login, as the config gives it: the password names a secret in the provider's syntax.
+message ImageCredentials {
+  string username = 1;
+  string password = 2;
 }
 
 // `runner_speedups:` as resolved for one job: the top level, its workflow, then the job.

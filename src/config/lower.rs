@@ -158,8 +158,16 @@ pub fn lower(document: &Document) -> Result<CigenConfig, ConfigErrors> {
                 .as_mapping()
                 .is_some_and(|job| job.contains_key("image"));
             let mut value = value;
-            if let Some(built_by) = super::built_images::take(&mut value) {
-                built_by_taken.push((id.clone(), built_by));
+            let mut image_credentials = None;
+            match super::built_images::take(&mut value) {
+                Some(Ok(taken)) => {
+                    if let Some(built_by) = taken.built_by {
+                        built_by_taken.push((id.clone(), Ok(built_by)));
+                    }
+                    image_credentials = taken.credentials;
+                }
+                Some(Err(why)) => built_by_taken.push((id.clone(), Err(why))),
+                None => {}
             }
             match parse::<Job>(value, document, &at) {
                 Ok(mut job) => {
@@ -167,6 +175,7 @@ pub fn lower(document: &Document) -> Result<CigenConfig, ConfigErrors> {
                     job.template_origins = origins;
                     job.workflow = Some(name.clone());
                     job.image_written = image_written;
+                    job.image_credentials = image_credentials;
                     job.stage = Some(match id.split_once('/') {
                         Some((stage, _)) => stage.to_string(),
                         None => "default".to_string(),
@@ -189,6 +198,7 @@ pub fn lower(document: &Document) -> Result<CigenConfig, ConfigErrors> {
     // Before `after_all`, which then sees each build job as a need of the jobs that run in its
     // image.
     errors.extend(super::built_images::resolve(&mut config, &built_by_taken));
+    errors.extend(super::built_images::check_credentials(&config));
     // Before the checks, which then see the jobs it adds as if written in `after`.
     super::after_all::resolve(&mut config.jobs);
     errors.extend(check_input_groups(&config));

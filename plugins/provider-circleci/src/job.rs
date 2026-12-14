@@ -74,6 +74,9 @@ pub(crate) fn job_settings(job: &JobDefinition, context: &CircleciContext) -> Re
     if let Some(image) = crate::job_keys::docker_image(job) {
         let mut image_map = Mapping::new();
         image_map.insert(Value::String("image".into()), Value::String(image.into()));
+        if let Some(credentials) = &job.image_credentials {
+            image_map.insert(Value::String("auth".into()), login(credentials));
+        }
         docker_entries.push(Value::Mapping(image_map));
     }
 
@@ -207,4 +210,12 @@ pub(crate) fn build_checkout_invocation(config: &CheckoutConfig) -> Value {
         Value::Mapping(params),
     );
     Value::Mapping(wrapper)
+}
+
+/// A registry login as CircleCI's `auth` on a Docker image.
+fn login(credentials: &cigen::plugin::protocol::ImageCredentials) -> Value {
+    let mut auth = Mapping::new();
+    auth.insert("username".into(), credentials.username.clone().into());
+    auth.insert("password".into(), credentials.password.clone().into());
+    Value::Mapping(auth)
 }
