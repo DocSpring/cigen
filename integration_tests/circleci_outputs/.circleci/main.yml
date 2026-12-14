@@ -351,7 +351,22 @@ jobs:
           # Nested outputs (`a` and `a/b`) list the same files twice.
           sort -z -u -o "$list" "$list"
           mkdir -p "${MOCKCI_TMP:-/tmp}/cigen/outputs" "${MOCKCI_TMP:-/tmp}/cigen/workspace"
-          if ! tar --null -T "$list" -cf "${MOCKCI_TMP:-/tmp}/cigen/outputs/$CIGEN_JOB.tar"; then
+          tar_file="${MOCKCI_TMP:-/tmp}/cigen/outputs/$CIGEN_JOB.tar"
+          # The last member lists every other one and their count, so the unpack can tell a tar cut short
+          # at a member boundary, which tar itself unpacks without an error.
+          pack() {
+            tar --null -T "$list" -cf "$tar_file" || return 1
+            local listing manifest_dir appended
+            # In the C locale, so the names read the same in a consumer with another locale.
+            listing=$(LC_ALL=C tar -tf "$tar_file") || return 1
+            manifest_dir=$(mktemp -d) || return 1
+            { printf '%s\n' "$listing"; printf '%s\n' "$listing" | awk 'END { print "members " NR }'; } > "$manifest_dir/.cigen-outputs-manifest" \
+              && tar -rf "$tar_file" -C "$manifest_dir" .cigen-outputs-manifest
+            appended=$?
+            rm -rf "$manifest_dir"
+            return $appended
+          }
+          if ! pack; then
             cigen_error "cigen: ${CIGEN_JOB}'s outputs couldn't be packed" "tar failed on $CIGEN_JOB's outputs (it says why above: a file it couldn't read, or one a step was still writing), so its pass isn't recorded. Make every output readable, and wait for every background step that writes one before the job ends."
             exit 1
           fi
@@ -464,6 +479,17 @@ jobs:
           }
           [ -f "$tar_file" ] || fail "$source is gone"
           listed=$(tar -tf "$tar_file") || fail "$source couldn't be read"
+          # The pack's last member lists every other member (`Dialect::pack`): a tar cut at a member
+          # boundary loses it, and one with a member added or missing doesn't match it.
+          [ "$(printf '%s\n' "$listed" | tail -n 1)" = .cigen-outputs-manifest ] \
+            || fail "$source is incomplete: its last member, the list of what the producer packed, is missing"
+          listed=$(printf '%s\n' "$listed" | sed '$d')
+          manifest=$(tar -xOf "$tar_file" .cigen-outputs-manifest) || fail "$source's list of what the producer packed couldn't be read"
+          # Listed in the C locale, as the pack wrote the manifest (`listed` stays in this job's locale,
+          # to match the outputs' names).
+          members=$(LC_ALL=C tar -tf "$tar_file" | sed '$d') || fail "$source couldn't be read"
+          expected=$(printf '%s\n' "$members"; printf '%s\n' "$members" | awk 'END { print "members " NR }')
+          [ "$manifest" = "$expected" ] || fail "$source doesn't hold what the producer packed: it was cut short or changed"
           missing=()
           while IFS= read -r output; do
             [ -n "$output" ] || continue
@@ -494,7 +520,7 @@ jobs:
               exit 1
             fi
           done \<<< "$CIGEN_OUTPUTS"
-          tar --skip-old-files -xf "$tar_file" || fail "$source couldn't be unpacked"
+          tar --skip-old-files --anchored --exclude=.cigen-outputs-manifest -xf "$tar_file" || fail "$source couldn't be unpacked"
     - run:
         name: Install cigen 0.4.0
         command: |

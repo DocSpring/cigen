@@ -89,7 +89,7 @@ fn an_entry_evicted_after_the_plan_fails_the_dependent_with_the_cause_and_the_fi
 }
 
 /// An entry whose tar lacks an output (or holds it only as an empty directory) fails the
-/// dependent the same way.
+/// dependent the same way, even with the manifest a pack writes.
 #[test]
 fn an_entry_without_an_output_fails_the_dependent() {
     for (made, lacks) in [
@@ -102,7 +102,9 @@ fn an_entry_without_an_output_fails_the_dependent() {
         let scratch = tempfile::tempdir().unwrap();
         let status = std::process::Command::new("sh")
             .arg("-c")
-            .arg(format!("{made} && tar -cf \"$0\" $(ls)"))
+            .arg(format!(
+                "{made} && tar -cf \"$0\" $(ls) && {{ tar -tf \"$0\"; tar -tf \"$0\" | awk 'END {{ print \"members \" NR }}'; }} > .cigen-outputs-manifest && tar -rf \"$0\" .cigen-outputs-manifest"
+            ))
             .arg(&stored)
             .current_dir(scratch.path())
             .status()

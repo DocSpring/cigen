@@ -35,6 +35,17 @@ fail() {
 if [ -n "$CIGEN_SKIPPED" ] && [ "$CIGEN_RESTORED" != "$CIGEN_KEY" ]; then fail "$source is gone"; fi
 [ -f "$tar_file" ] || fail "$source is gone"
 listed=$(tar -tf "$tar_file") || fail "$source couldn't be read"
+# The pack's last member lists every other member (`Dialect::pack`): a tar cut at a member
+# boundary loses it, and one with a member added or missing doesn't match it.
+[ "$(printf '%s\n' "$listed" | tail -n 1)" = .cigen-outputs-manifest ] \
+  || fail "$source is incomplete: its last member, the list of what the producer packed, is missing"
+listed=$(printf '%s\n' "$listed" | sed '$d')
+manifest=$(tar -xOf "$tar_file" .cigen-outputs-manifest) || fail "$source's list of what the producer packed couldn't be read"
+# Listed in the C locale, as the pack wrote the manifest (`listed` stays in this job's locale,
+# to match the outputs' names).
+members=$(LC_ALL=C tar -tf "$tar_file" | sed '$d') || fail "$source couldn't be read"
+expected=$(printf '%s\n' "$members"; printf '%s\n' "$members" | awk 'END { print "members " NR }')
+[ "$manifest" = "$expected" ] || fail "$source doesn't hold what the producer packed: it was cut short or changed"
 missing=()
 while IFS= read -r output; do
   [ -n "$output" ] || continue
@@ -65,4 +76,4 @@ while IFS= read -r output; do
     exit 1
   fi
 done <<< "$CIGEN_OUTPUTS"
-tar --skip-old-files -xf "$tar_file" || fail "$source couldn't be unpacked"
+tar --skip-old-files --anchored --exclude=.cigen-outputs-manifest -xf "$tar_file" || fail "$source couldn't be unpacked"

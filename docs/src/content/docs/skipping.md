@@ -1261,7 +1261,8 @@ later than that needs "Re-run all jobs".
   output in it is missing. The plan looks the entry up when the run starts and `test` restores it later, so an entry
   GitHub evicted in between (unused for 7 days, or past the repository's cache limit) is the expected cause, not a bug:
   "Re-run all jobs" runs `build` again and saves a fresh entry, as does a manual run with `cigen_force`. An artifact
-  that's gone (deleted, or past its one day) fails the same way.
+  that's gone (deleted, or past its one day) fails the same way. So does a tar cut short (unreleased, on main): the
+  tar ends with a list of what `build` packed, and `test` checks it before unpacking anything.
 - **Only files git doesn't track are handed on.** A file the commit tracks under `dist` comes from each job's own
   checkout, never from the tar: it can change without changing `build`'s hash, so an earlier commit's copy would be
   stale. `test` never overwrites a file its checkout has. Before unpacking, it deletes the files git doesn't track
@@ -1311,7 +1312,8 @@ pass, so a pass is never saved without its outputs. A fork build or a tag pipeli
 `test` attaches the workspace after its checkout, then unpacks and checks the outputs before its own steps. When the
 plan skips `build` on its pass, `test` restores the entry `build` saved with that pass, from this branch or the default
 branch. If the entry has expired, `test` fails and says how to rerun `build`: set the pipeline parameter `skip_cache`
-to `true`, or push a commit with a commit flag whose effect is `rerun`. Both jobs must run in a Docker
+to `true`, or push a commit with a commit flag whose effect is `rerun`. A tar cut short fails `test` the same way. Both
+jobs must run in a Docker
 image on CircleCI's cloud, with bash and GNU tar in it. A step checks for both and names the fix when one is missing. A
 job on a self-hosted runner, or on a machine, macOS or Windows executor, neither hands on nor receives outputs. Nor does
 a producer with `parallelism`, or a job that reaches the producer through an approval job. `cigen generate` warns about

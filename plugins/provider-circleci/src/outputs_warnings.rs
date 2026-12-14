@@ -37,6 +37,11 @@ pub(crate) fn warnings(context: &CircleciContext) -> Result<Vec<Diagnostic>> {
             };
             if crate::main_config::is_approval(producer) {
                 for (approval, producer) in through_approvals(context, producer)? {
+                    // A job that also needs the producer itself takes its outputs directly;
+                    // an `after:` edge to it hands nothing on.
+                    if job.needs.contains(&producer.id) && !job.after.contains(&producer.id) {
+                        continue;
+                    }
                     warnings.push(warning(
                         &job.id,
                         format!(

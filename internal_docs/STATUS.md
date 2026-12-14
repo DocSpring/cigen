@@ -3121,7 +3121,7 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
     its checkout: the artifact when it ran, the exact matched entry when the plan skipped it (only over a restored edge,
     `after_checks::restored_needs`, sent as `JobDefinition.restores` and `--restores`), and fails closed when one is
     missing. It first deletes any tar a self-hosted runner kept, compares the restore's `cache-matched-key` with the
-    planned key (a miss only warns), checks the tar holds every output, deletes what git doesn't track under each
+    planned key (a miss only warns), checks the tar's last member, a manifest of every other member and their count written by the pack, against what it holds (#741: tar unpacks a tar cut at a member boundary without an error; corruption inside a member is left to the cache's compression checksums, zstd on GitHub and gzip on CircleCI), checks the tar holds every output, deletes what git doesn't track under each
     output (`git clean -ffdxq`, so a kept workspace's copy from an earlier job can't win), and unpacks with
     `--skip-old-files`, so its checkout's files win. The pack lists paths literally (`GIT_LITERAL_PATHSPECS`), each
     file once, and refuses a git repository or a submodule in, at or above an output; the unpack refuses an output at
