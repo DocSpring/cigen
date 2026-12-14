@@ -228,9 +228,12 @@ What the code does today, checked against the code in December 2026. Where cigen
   the check name GitHub gave its entry (`schema::named_entries`: a combination shows its dimensions' values, an
   `include`-added entry its own keys, in order; a `name:` with an expression as written, otherwise `<name or
   generated id> (<values>)`, probed on GitHub), `strategy` goes (and `fail-fast` with it), and `needs` on the job
-  reaches every part. It leaves the matrix whole when the job has `outputs`, a job that needs it reads `needs.<job>`,
-  `needs.*`, `needs[…]` or `toJSON(needs)` (`needs.<job>` matched as a whole id, so `needs.test-mypy` isn't a read
-  of `test`; the warning then points at `cigen_gate` or `after`, `Unsplit::fix`), the job reads `strategy.`, its
+  reaches every part. It leaves the matrix whole when the job has `outputs`, a job that needs it reads its `needs`
+  context (in an expression: each `${{ … }}` and every `if:`; any `needs` there is a read, spaces allowed, but
+  `needs.<another id>`, matched as a whole id, so `needs.test-mypy` isn't a read of `test`; the warning then points
+  at `cigen_gate` or `after`, `Unsplit::fix`), a part has a step or key strict inputs refuse (a multi-command `run:`
+  with no `shell` on a Windows part is PowerShell; `split_matrix::keep_whole_where_refused`, on every load, so
+  `generate` and each job's hash see the same jobs), the job reads `strategy.`, its
   `strategy` sets anything but `matrix` and `fail-fast`, its entries show different keys in their check names
   (unless its `name:` has an expression, which GitHub uses as written), a value isn't text, a whole number or a
   boolean, a key is one a cigen matrix reads (`stage`, `job_name`, `job_name_suffix`), two entries would get the

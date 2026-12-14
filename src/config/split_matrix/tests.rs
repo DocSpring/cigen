@@ -96,3 +96,47 @@ fn instance_ids_are_compared_as_generated() {
     assert_eq!(instance_suffix(&row("3.12")), instance_suffix(&row("3_12")));
     assert_ne!(instance_suffix(&row("3.12")), instance_suffix(&row("3.13")));
 }
+
+/// Whitespace inside an expression doesn't hide a read, and any bare `needs` is one.
+#[test]
+fn a_needs_read_with_whitespace_is_still_a_read() {
+    for expression in [
+        " toJSON( needs ) ",
+        "tojson(needs)",
+        " needs . test . result == 'success' ",
+        "needs .*.result",
+        "needs.* ",
+        "contains(needs[ 'test' ].result, 'x')",
+        "fromJSON(needs)",
+        "needs",
+        "format('{0}', needs)",
+    ] {
+        assert!(
+            reads_need(&expression.to_ascii_lowercase(), "test"),
+            "{expression}"
+        );
+    }
+    for expression in [
+        "needs . test-mypy . result",
+        "github.event.needs",
+        "steps.needs_check.outputs.x",
+        "inputs.needsy",
+    ] {
+        assert!(!reads_need(expression, "test"), "{expression}");
+    }
+}
+
+/// Expressions come from each `${{ … }}` and from every `if:`, and nowhere else: a `needs:` key
+/// or the word in a script isn't one.
+#[test]
+fn expressions_are_the_ones_github_evaluates() {
+    let value: Value = serde_yaml::from_str(
+        "needs: [test]\nif: needs.test.result\nsteps:\n  - run: echo this needs ${{ toJSON( needs ) }} done\n    \
+         if: always()\n",
+    )
+    .unwrap();
+    assert_eq!(
+        expressions(&value, false),
+        vec!["needs.test.result", " toJSON( needs ) ", "always()"]
+    );
+}

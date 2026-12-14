@@ -41,15 +41,16 @@ scripts from it.
 
 - **Less config for complex CI.** Modules replace the setup you paste into every job, and the generated files are
   plain, deterministic provider config: the same config always gives the same bytes.
-- **Fast by default.** Modules cache toolchains and dependencies under the right keys. Planned: the smallest checkout
-  each job needs, and on self-hosted runners, a local clone that fetches only the missing commits.
+- **Fast by default.** Modules cache toolchains and dependencies under the right keys, and each checkout fetches one
+  commit (blobless on CircleCI). On self-hosted GitHub runners, a local clone fetches only the missing commits
+  (unreleased, on main).
 - **Skips work that already passed.** cigen hashes everything a job depends on, and a job whose hash already passed
   skips. With the planner on GitHub Actions, it never starts a runner.
 - **Built for agents.** A strict schema, errors that say what to write instead, and local answers in a second:
   `cigen plan`, `explain` and `expand`.
-- **Planned: a best-practices linter for CI.** `cigen analyze` will read any repository's CI, with cigen or without, and
-  list the optimisations it's missing as JSON a coding agent applies itself. A scheduled job can rerun it and report new
-  suggestions as the rules grow. Its rules will be files in this repository, so anyone can add one.
+- **A best-practices linter for CI.** `cigen analyze` reads any repository's CI, with cigen or without, and lists the
+  optimisations it's missing as JSON a coding agent applies itself. A scheduled job can rerun it and report new
+  suggestions as the rules grow. Its rules are files in this repository, so anyone can add one.
 
 ## Modules
 
@@ -124,14 +125,11 @@ source. Then follow the [quick start](https://cigen.dev/docs/quick-start/).
 
 cigen is early, and being rebuilt in the open. Today it loads one config in two layouts (a `cigen.yml`, or a `.cigen/`
 directory with a file per job), generates the same GitHub Actions and CircleCI config on every run, and
-has `cigen validate`, `explain`, `expand`, `plan`, `replay` and `hash`, and the `rust`, `node`, `playwright`,
-`services`, `ruby` and `kache` modules.
+has `cigen validate`, `explain`, `expand`, `plan`, `replay`, `hash` and `analyze`, and the `rust`, `node`,
+`playwright`, `services`, `ruby`, `kache`, `python` and `go` modules.
 
 Skipping on GitHub Actions is tested end to end in a simulator of GitHub's runner. The generated workflows download the
 cigen release that generated them; v0.2.0 is the first with those archives. Skipping on CircleCI works from 0.2.1.
-
-Planned, and not built yet: `cigen analyze`, a best-practices linter for CI, efficient checkouts by default, and a local clone for self-hosted runners
-that fetches only the missing commits.
 
 [internal_docs/STATUS.md](internal_docs/STATUS.md) lists what works and every known problem.
 [internal_docs/DIRECTION.md](internal_docs/DIRECTION.md) says where cigen is going, and in what order.

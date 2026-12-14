@@ -19,10 +19,10 @@ planned, in order. What's released is on the other pages.
    share compiles through an S3-compatible remote. [`python`](/docs/modules/#the-python-module) and
    [`go`](/docs/modules/#the-go-module) are in 0.4.0.
    Next: Docker builds and release matrices.
-3. **Fast defaults.** Every generated job gets an efficient checkout: the smallest fetch it needs (shallow, partial or
-   sparse where its inputs allow). On self-hosted runners, a module and a guide set up a local clone that a job fetches
-   only the missing commits into, in place of a full checkout. The modules' caches get reviewed against current best
-   practice.
+3. **Fast defaults.** Done: every checkout fetches one commit on GitHub and is blobless on CircleCI. A sparse checkout
+   isn't a default, since a job's `inputs` say what its hash covers, not every file its steps read. On self-hosted
+   GitHub runners, a [local clone](/docs/local-clone/) fetches only the missing commits (unreleased, on main). The
+   modules' caches were reviewed against each tool's docs.
 4. **`cigen analyze`**, a best-practices linter for CI. It will read any repository's CI, with cigen or without, and
    list the optimisations it's missing as JSON a coding agent applies itself, from a community rule set kept as files in
    this repository, with a contribution guide. A project can also
