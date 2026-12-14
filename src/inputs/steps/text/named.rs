@@ -27,6 +27,13 @@ impl Walk<'_> {
         if let Some(here) = unread {
             self.unread_directories(root, &named, dirs, here);
         }
+        // A file the script only reads (`cp .env.test .env.development`) isn't run, so what
+        // its text names isn't searched for an environment file write (#775).
+        let read = if script {
+            super::super::env_files::only_read_paths(root, text, dirs.iter().map(String::as_str))
+        } else {
+            Default::default()
+        };
         for word in named {
             for relative in dirs.iter().flat_map(|dir| resolve_each(dir, word)) {
                 // A symbolic link out of the project (`tools/x.log -> /etc/apt/apt.conf.d/x`)
@@ -49,7 +56,9 @@ impl Walk<'_> {
                 }
                 // An ignored file isn't one: CI's checkout never has it. One cigen can't read
                 // (a sparse checkout left it out) makes the job run.
-                self.notes_env_file(script, root, &relative, dirs);
+                if !read.contains(&relative) {
+                    self.notes_env_file(script, root, &relative, dirs);
+                }
                 match crate::tree::is_file(root, Path::new(&relative)) {
                     Ok(true) => {
                         self.files.insert(relative);

@@ -667,8 +667,10 @@ are covered by the job's inputs, or set `strict_inputs: false` to set it aside w
   to allow them on its own (its own environment) isn't seen. cigen doesn't read a script a step runs, so it searches the
   text of each file a step names for `GITHUB_PATH`, `GITHUB_ENV` and `BASH_ENV`: one that holds any of them (a script
   that writes one, `sh tools/setup_path.sh`), or that isn't text, makes cigen refuse the step that names it if a
-  later step runs a command. Write such lines in the step instead. The search follows every name a file holds,
-  however deep, including a
+  later step runs a command. Write such lines in the step instead. A file the step only reads isn't searched: one
+  named only as an argument of `cat`, `cp`, `grep`, `head`, `tail`, `wc`, `diff` or `cmp`, in a pipeline of those
+  alone (`cp .env.test .env.development`). Any other use, a comment included, searches it. The search follows every
+  name a file holds, however deep, including a
   script by its own directory in these spellings only: `$(dirname "$0")`, `$(dirname $0)`,
   `$(dirname "${BASH_SOURCE[0]}")`, `$(dirname "$BASH_SOURCE")`, `${BASH_SOURCE%/*}`, `${0%/*}`,
   `$(cd "$(dirname "$0")" && pwd)` (or with `${BASH_SOURCE[0]}`), a variable set to one of them, and an action's
@@ -1060,7 +1062,8 @@ are covered by the job's inputs, or set `strict_inputs: false` to set it aside w
 - What a pipe carries is text cigen doesn't see, and a command may run it (`echo $S | xargs sh`,
   `printf tools/%s.sh check | xargs -n1 sh`, `curl -sSf https://example.com/install.sh | sh`). So after a `|` only a
   command that runs nothing, a filter that runs nothing it reads (`cat`, `grep`, `head`, `tail`, `sort`, `uniq`, `wc`,
-  `cut`, `tr`, `jq`), `xargs rustfmt` (`git ls-files -z '*.rs' | xargs -0 rustfmt --check`), `xargs rm` after a `find`
+  `cut`, `tr`, `jq`), a checksum of what the pipe carries (`cat db/schema.sql | shasum`: `sha256sum` and its kin with no
+  argument, or `shasum -a 256`; `-c` reads the files the text names, so it's refused), `xargs rustfmt` (`git ls-files -z '*.rs' | xargs -0 rustfmt --check`), `xargs rm` after a `find`
   (above), or `docker login --password-stdin`, is read, and so is an inline program proven only to filter or print,
   above (`getent hosts db | awk 'NR == 1 { print $1 }'`); a `sed` or `awk` that may run a command
   (`sed e`, `system()`, a pipe in its program) or reads its program from a file isn't. Anything else after a pipe

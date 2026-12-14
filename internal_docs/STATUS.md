@@ -1066,7 +1066,7 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
   `unknown_command` error naming the command, the job or command whose step calls it, and the file
   (`config/command_calls.rs`, #763, `tests/unknown_command.rs`). A call is `- name` or `- name: {…}`; CircleCI's own
   steps, GitHub's step groups, the CircleCI provider's `cigen_shallow_checkout`, an orb's `orb/command` and a name with
-  `<<` or `${{` in it aren't looked up. YAML files carry no line numbers, so the error gives the key path. Where
+  `<<` or `${{` in it aren't looked up. A call to a command that failed to parse counts as defined (#767): its own error is the one to fix. YAML files carry no line numbers, so the error gives the key path. Where
   the markers are goes into the job's hash (its steps) and the modules digest; a job with
   none digests as before. Loading the config checks every job's modules
   against the registry and the project, so an unknown module or parameter, a module's own complaint (no `Cargo.toml`
@@ -2557,7 +2557,9 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
    of a checklist whose every file is under `$RUNNER_TEMP` or `/tmp` (`proven::checklist`,
    `Parser::piped_checklist`; the check reads those files, so one in the project would go unhashed),
    `command -v`/`-V` (read as `type`), and `$RUNNER_TEMP` at the start of a glob-free argument to a literal
-   project script (`known_place`, left out of the built-path, directory-option and unseen-value checks). A reader
+   project script (`known_place`, left out of the built-path, directory-option and unseen-value checks). A
+   checksum tool with no argument (or `shasum -a <bits>`) is read after any pipe (`programs::hashes_piped`, #771): it
+   opens nothing, and `-c`, a file or any other flag still refuses. A reader
    (`proven::READERS`: `cat`, `grep`, `head`, `tail`, `wc`) may take such a path too, when the step itself emptied and
    wrote that file earlier from what isn't a download (`strict/logs.rs`, `Parser::logs`: a `>`, `&>` or `>|`
    redirection, `Redirect::truncates`, or a `tee` without `-a`), and a `tee` may write one (`proven::temporary_path`). The write must always run
@@ -2622,7 +2624,11 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
    `SHELLOPTS` and others), any other mention of `$GITHUB_ENV`, `$GITHUB_PATH` or `$BASH_ENV` (and a file a step names
    that mentions one sets `Carried::env_file`, after which later steps read as after an unseen write,
    `Why::AfterScriptEnv`, #523, `steps/env_files.rs`, `tests/script_env_files.rs`: a text search of the files a step
-   names for the three names, a file that isn't text counting as a match, followed through every name each holds (the
+   names for the three names (leaving out one the step's script names only as an argument of a read-only command,
+   `strict/read_only.rs`, #775: `cat`, `cp`, `grep`, `head`, `tail`, `wc`, `diff`, `cmp` in a pipeline of those alone,
+   every raw occurrence counted and decided by the paths a word resolves to from each directory, links followed, so `cat
+a; sh ./a` runs `a`; one set for both searches, `env_files::only_read_paths`, `tests/read_only_file_scan.rs`), a file
+   that isn't text counting as a match, followed through every name each holds (the
    seen set bounds it), a script's own directory resolved, a nested script by an unseen directory refused, the files of
    a task runner the text runs in each directory it names, and a local action's steps read in order, nested ones
    included (#529, `steps/env_files/scan.rs`, `tests/env_file_reach*.rs`); a local action after such a write, or its own

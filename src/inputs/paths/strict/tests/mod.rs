@@ -180,6 +180,7 @@ mod grammar;
 mod hints;
 mod image_references;
 mod negation;
+mod piped_checksums;
 mod plain_braces;
 mod pnpm_exec;
 mod positional;

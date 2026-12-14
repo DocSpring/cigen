@@ -108,7 +108,7 @@ jobs:
     - name: Wait for required checks
       uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b
       with:
-        script: |-
+        script: |
           const script = require('./.github/wait-for-checks.js');
           await script({ github, context, core, checks: ["cigen_gate"] });
     - name: Install Rust
@@ -296,7 +296,7 @@ jobs:
       uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65
       with:
         body_path: notes.md
-        files: |-
+        files: |
           dist/*.tar.gz
           dist/*.sha256
         name: cigen ${{ env.RELEASE_VERSION }}

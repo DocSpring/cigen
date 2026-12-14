@@ -288,10 +288,48 @@ pub(super) fn takes_unseen(name: &str, args: &[Word], unseen: &dyn Fn(&Word) -> 
 pub(super) fn reads_piped(name: &str, args: &[Word]) -> bool {
     let texts: Vec<&str> = args.iter().map(|word| word.text.as_str()).collect();
     expansions::reads_without_running(name)
+        || hashes_piped(name, args)
         || name == "xargs"
         || (name == "docker"
             && texts.first() == Some(&"login")
             && texts.contains(&"--password-stdin"))
+}
+
+/// Checksum tools that print a digest of what they read and run none of it (#771).
+const CHECKSUMS: &[&str] = &[
+    "sha1sum",
+    "sha224sum",
+    "sha256sum",
+    "sha384sum",
+    "sha512sum",
+    "md5sum",
+    "b2sum",
+    "cksum",
+    "shasum",
+];
+
+/// `shasum -a`'s algorithms.
+const SHASUM_BITS: &[&str] = &["1", "224", "256", "384", "512", "512224", "512256"];
+
+/// Whether `name` with `args` hashes what a pipe hands it and opens nothing else: a checksum tool
+/// with no argument, or `shasum -a <bits>` (#771). With `-c`/`--check` it reads file names from
+/// the pipe and opens those files, which may not be in the job's hash, so it's refused (as is a
+/// file argument, or any flag not named here, which may do the same); `checksums::check` says why.
+fn hashes_piped(name: &str, args: &[Word]) -> bool {
+    if !CHECKSUMS.contains(&name) {
+        return false;
+    }
+    let plain = |word: &Word| word.expansions.is_empty() && !word.glob && !word.braced;
+    match args {
+        [] => true,
+        [flag, bits] if name == "shasum" => {
+            plain(flag)
+                && plain(bits)
+                && flag.text == "-a"
+                && SHASUM_BITS.contains(&bits.text.as_str())
+        }
+        _ => false,
+    }
 }
 
 /// Whether a function named `name` would stand in for a command cigen trusts: one that runs

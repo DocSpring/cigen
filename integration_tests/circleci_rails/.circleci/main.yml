@@ -283,7 +283,7 @@ jobs:
     - image: cimg/redis:{{ redis_version }}
     - image: minio/minio:{{ minio_version }}
       entrypoint: bash
-      command: |-
+      command: |
         -c 'mkdir -p /minio/app-test /minio/app-dev \
         && minio server /minio --console-address :9001'
     environment:

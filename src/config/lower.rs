@@ -55,6 +55,8 @@ pub fn lower(document: &Document) -> Result<CigenConfig, ConfigErrors> {
         ..CigenConfig::default()
     };
 
+    // Commands that failed to parse: a step may still call them, and their own error says why.
+    let mut broken_commands = BTreeSet::new();
     for (name, value) in &top.commands {
         let Some(name) = name_of(name, document, &["commands"], &mut errors) else {
             continue;
@@ -63,7 +65,10 @@ pub fn lower(document: &Document) -> Result<CigenConfig, ConfigErrors> {
             Ok(command) => {
                 config.commands.insert(name, command);
             }
-            Err(found) => errors.extend(found),
+            Err(found) => {
+                errors.extend(found);
+                broken_commands.insert(name);
+            }
         }
     }
 
@@ -193,7 +198,7 @@ pub fn lower(document: &Document) -> Result<CigenConfig, ConfigErrors> {
     // Before commands are inlined: a call to one can't hold a `trust_inputs`.
     errors.extend(super::trust_inputs::check(&config));
     // Before commands are inlined, so the steps are as written and every command is still there.
-    errors.extend(super::command_calls::check(&config));
+    errors.extend(super::command_calls::check(&config, &broken_commands));
     // Before the jobs are checked, so their modules are placed with the command's steps in.
     errors.extend(super::inline_commands::inline(&mut config));
     resolve_sibling_needs(&mut config.jobs, &broken);

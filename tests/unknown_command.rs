@@ -120,3 +120,30 @@ fn circleci_steps_orb_commands_and_templates_are_not_commands_to_find() {
     assert!(errors.is_empty(), "{errors:?}");
     assert!(valid);
 }
+
+/// #767: a command that fails to parse is reported once, by its parse error; a call to it isn't
+/// also an `unknown_command`.
+#[test]
+fn a_call_to_a_command_that_fails_to_parse_adds_no_error() {
+    let repo = project("steps: not-a-list\n", BUILD);
+    let output = support::cigen()
+        .current_dir(repo.path())
+        .args(["validate", "--format", "json"])
+        .output()
+        .unwrap();
+    let report: Json = serde_json::from_slice(&output.stdout).unwrap();
+    let errors = report["errors"].as_array().unwrap();
+    assert_eq!(report["valid"], false);
+    assert!(
+        errors
+            .iter()
+            .any(|error| text(error, "file").ends_with(".cigen/commands/setup.yml")),
+        "{errors:?}"
+    );
+    assert!(
+        errors
+            .iter()
+            .all(|error| error["code"] != "unknown_command"),
+        "{errors:?}"
+    );
+}
