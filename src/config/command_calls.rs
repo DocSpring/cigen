@@ -11,6 +11,7 @@ use super::code::ErrorCode;
 use super::error::ConfigError;
 use crate::schema::{CigenConfig, Step};
 use serde_yaml::Value;
+use std::collections::BTreeSet;
 
 /// Steps a provider runs itself: CircleCI's own steps, and GitHub's step groups
 /// (`provider-github`'s `STEP_GROUP_KEYS`). Their names are never commands to look up.
@@ -40,14 +41,19 @@ const PROVIDER_STEPS: &[&str] = &[
 const CIRCLECI_PROVIDER_COMMAND: &str = "cigen_shallow_checkout";
 
 /// Every step, in a job's steps, its `when_skipped:` steps or a command's steps, that calls a
-/// command no one defines. Run before commands are inlined, so the key paths are the steps as
-/// written.
-pub fn check(config: &CigenConfig) -> Vec<ConfigError> {
+/// command no one defines. A command in `broken` failed to parse: a call to it counts as defined,
+/// since the command's own error is the one to fix (#767). Run before commands are inlined, so
+/// the key paths are the steps as written.
+pub fn check(config: &CigenConfig, broken: &BTreeSet<String>) -> Vec<ConfigError> {
     let circleci = config
         .providers
         .iter()
         .any(|provider| provider == "circleci");
-    let checker = Checker { config, circleci };
+    let checker = Checker {
+        config,
+        circleci,
+        broken,
+    };
     let mut errors = Vec::new();
     for (id, job) in &config.jobs {
         let workflow = job.workflow.as_deref().unwrap_or_default();
@@ -78,6 +84,8 @@ pub fn check(config: &CigenConfig) -> Vec<ConfigError> {
 struct Checker<'a> {
     config: &'a CigenConfig,
     circleci: bool,
+    /// Commands that failed to parse (#767): their own error is the one to fix.
+    broken: &'a BTreeSet<String>,
 }
 
 impl Checker<'_> {
@@ -119,6 +127,7 @@ impl Checker<'_> {
     /// Whether `name` is a command the config defines, or a step the provider runs itself.
     fn defined(&self, name: &str) -> bool {
         self.config.commands.contains_key(name)
+            || self.broken.contains(name)
             || PROVIDER_STEPS.contains(&name)
             || (self.circleci && name == CIRCLECI_PROVIDER_COMMAND)
             // An orb's command, which the orb defines.
