@@ -81,3 +81,23 @@ fn uses_steps_keep_their_name() {
     assert_eq!(uses.name, "Setup Node.js");
     assert_eq!(uses.extra.get("id").map(String::as_str), Some("node"));
 }
+
+/// #772: a block scalar at the end of a step's YAML keeps its own final newline, and a value
+/// without one still loses the document's.
+#[test]
+fn a_steps_text_parses_back_to_exactly_what_the_config_says() {
+    for yaml in [
+        "commit_files:\n  pathspecs: |\n    [\"a\", \"b\"]\n",
+        "run:\n  command: |\n    cat <<EOF\n    body\n    EOF\n",
+        "when:\n  condition: true\n  steps:\n    - run: |\n        make\n",
+        "plain",
+        "run: make",
+        "key: \"ends with a newline\\n\"",
+    ] {
+        let value: serde_yaml::Value = serde_yaml::from_str(yaml).unwrap();
+        let text = steps::serialize_value(&value);
+        let back: serde_yaml::Value = serde_yaml::from_str(&text).unwrap();
+        assert_eq!(back, value, "{yaml:?} came back as {text:?}");
+    }
+    assert_eq!(steps::serialize_value(&"plain".into()), "plain");
+}

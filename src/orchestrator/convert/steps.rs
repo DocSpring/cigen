@@ -121,18 +121,21 @@ fn step_kind(value: &Value) -> String {
     }
 }
 
+/// `value` as YAML text, without the document's final newline, unless that newline belongs to the
+/// value (#772): a block scalar (`|`) at the end of the text keeps its own newline, so the text
+/// parses back to exactly `value`.
 pub(super) fn serialize_value(value: &Value) -> String {
-    match serde_yaml::to_string(value) {
-        Ok(mut s) => {
-            if s.ends_with('\n') {
-                s.pop();
-                if s.ends_with('\r') {
-                    s.pop();
-                }
-            }
-            s
+    let Ok(text) = serde_yaml::to_string(value) else {
+        return String::new();
+    };
+    let trimmed = text
+        .strip_suffix('\n')
+        .map(|rest| rest.strip_suffix('\r').unwrap_or(rest));
+    match trimmed {
+        Some(trimmed) if serde_yaml::from_str::<Value>(trimmed).ok().as_ref() == Some(value) => {
+            trimmed.to_string()
         }
-        Err(_) => String::new(),
+        _ => text,
     }
 }
 
