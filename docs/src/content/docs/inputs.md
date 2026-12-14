@@ -1374,10 +1374,11 @@ What holds for a trusted step:
   need nothing more for it. A trust on a step cigen refuses only for what it leaves (the error says "cigen can't follow
   what it leaves for later steps") is needed as long as a later step would be refused for it.
 - It works on any `run:` or `uses:` step cigen refuses, in the job or in a [command](/docs/steps-and-commands/) (put it
-  on the command's own step). A step that calls a command, a cache step and a `- modules:` step can't hold it, and
-  neither can `run:`'s own mapping or anything inside a step (`with:`, `env:`): each is an error (`invalid_value`), as
-  is a misspelt key such as `trust_input:` and a reason that's empty or isn't text. The key never reaches the
-  generated workflow.
+  on the command's own step). A `run:` or `uses:` step inside a CircleCI `when:` or `unless:` holds it too (unreleased,
+  on main), and the trust covers that step alone, not the rest of the `when:`'s steps. A step that calls a command, a
+  cache step and a `- modules:` step can't hold it, and neither can `run:`'s own mapping, the `when:` itself or
+  anything inside a step (`with:`, `env:`): each is an error (`invalid_value`), as is a misspelt key such as
+  `trust_input:` and a reason that's empty or isn't text. The key never reaches the generated workflow.
 - On a step cigen reads in full, `trust_inputs` gets a warning (code `trust_inputs_unneeded`): remove it.
 
 ### `trust_inputs` on a job

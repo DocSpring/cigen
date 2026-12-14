@@ -95,6 +95,9 @@ impl Walk<'_> {
         calls: &[Value],
         starts: &Starts,
     ) -> Result<()> {
+        if crate::inputs::trust::branch(step).is_some() {
+            return self.branch(step, &origin, starts);
+        }
         self.as_origin(origin, |walk| walk.value(step, starts))?;
         match called_command(config, step) {
             Some(name) if !self.reading.iter().any(|reading| reading == name) => {
@@ -102,6 +105,31 @@ impl Walk<'_> {
             }
             _ => Ok(()),
         }
+    }
+
+    /// A CircleCI `when:` or `unless:` step (#768): its condition read as the step's, and each
+    /// step inside read as one of its own, so a `trust_inputs` beside a `run:` there covers that
+    /// step alone. A command called inside is read with those named elsewhere
+    /// ([`Self::steps_in_order`]), not here.
+    fn branch(
+        &mut self,
+        step: &Value,
+        origin: &crate::inputs::trust::Origin,
+        starts: &Starts,
+    ) -> Result<()> {
+        let Some((name, steps)) = crate::inputs::trust::branch(step) else {
+            return self.as_origin(origin.clone(), |walk| walk.value(step, starts));
+        };
+        let mut rest = step.clone();
+        if let Some(body) = rest.get_mut(name).and_then(Value::as_object_mut) {
+            body.remove("steps");
+        }
+        self.as_origin(origin.clone(), |walk| walk.value(&rest, starts))?;
+        for (index, inner) in steps.iter().enumerate() {
+            let inner_origin = crate::inputs::trust::branch_origin(origin, name, index, inner);
+            self.branch(inner, &inner_origin, starts)?;
+        }
+        Ok(())
     }
 
     /// The steps of the command `name`, with the values its parameters may take.
