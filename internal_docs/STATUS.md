@@ -2698,7 +2698,9 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
    A path above the workspace root is outside (`paths/above.rs`): from the root climbing above it, or from the
    workspace's parent (`$RUNNER_WORKSPACE`, `${{ runner.workspace }}`, `$(dirname "$GITHUB_WORKSPACE")`).
    `$(realpath ..)` at a target's start is read as `..`. A download into the command's directory is noted as
-   `Placed::Download`, which the step walk counts as outside after a `cd` above the root (`follow::downloads_above`).
+   `Placed::Download` (a redirect's or `tee`'s target too, `fetched_climbs`), which the step walk counts as outside
+   after a `cd` that leaves the project (`follow/placed.rs`, by `Rules::leaves_project`: above the root, the home
+   directory or an absolute path that isn't a temporary one) and in a `working-directory` there (`Starts::outside`).
    A program that changes files and runs none (`rm`, `mkdir`, `touch`, `chmod`, `chown` and the like,
    `unmodelled::CHANGES_FILES`) is refused when a path it names holds a value cigen can't see or is a glob outside the
    project (`UnseenTarget`). So is an assignment before a program whose name holds a path part

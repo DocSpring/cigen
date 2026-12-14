@@ -187,6 +187,9 @@ impl Walk<'_> {
             .collect();
         let errexit = starts.shell.is_some_and(|shell| shell.errexit);
         let before = self.unplaced.clone();
+        if let Some(dir) = &starts.outside {
+            self.downloads_outside(&climbs, &format!("in the `working-directory` {dir}"));
+        }
         let followed = self.follow(&moves, &starts.start, errexit, &mut climbs);
         self.name_lines(&before, text);
         // A climb `follow` didn't reach a command for, from anywhere the step may be.

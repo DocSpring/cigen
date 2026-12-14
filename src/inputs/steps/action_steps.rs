@@ -64,6 +64,7 @@ impl Walk<'_> {
             start: String::new(),
             dirs: BTreeSet::from([String::new()]),
             shell: Some(BASH_WITHOUT_ERREXIT),
+            outside: None,
         };
         self.reading.push(key);
         let depth = std::mem::replace(&mut self.depth, 0);

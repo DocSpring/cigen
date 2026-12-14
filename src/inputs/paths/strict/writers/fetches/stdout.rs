@@ -39,9 +39,15 @@ impl Parser<'_> {
         name: Option<&str>,
         args: &[Word],
         from: usize,
+        named: impl Iterator<Item = String>,
     ) {
         if self.writes_download(name, args) {
             self.mark_fetched(from);
+            // One in or below the command's directory (`curl URL > x`) is outside after a `cd`
+            // that leaves the project, which the step walk sees (#746).
+            let here = self.moves.len();
+            let inside = named.filter(|path| !path.starts_with(['/', '~', '$']));
+            (self.climbs.get_mut()).extend(inside.map(|path| (here, Placed::Download(path))));
         }
     }
 

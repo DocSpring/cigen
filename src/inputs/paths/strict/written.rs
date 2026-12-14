@@ -132,7 +132,8 @@ impl Parser<'_> {
             }
             return Err((self.outside_why(name, args, &targets), at));
         }
-        self.fetched_climbs(name, args, climbs);
+        let named = targets.iter().filter_map(|(_, path, _)| path.clone());
+        self.fetched_climbs(name, args, climbs, named);
         // A write into a directory that configures a program (`> .git/hooks/pre-commit`) changes
         // what a later command runs, as a copy there does (#499).
         if (targets.iter()).any(|(word, ..)| in_config_directory(&self.rules.rooted(&word.text))) {
