@@ -100,7 +100,9 @@ fn rebuilt(prune: Option<&str>, path: &str) -> String {
         command
             .args(["-eo", "pipefail", "-c", script])
             .current_dir(dir.path())
-            .env("PATH", path);
+            .env("PATH", path)
+            // As in `cargo` above: the prune reads the target there (`scripts/on-dev` sets one).
+            .env_remove("CARGO_TARGET_DIR");
         let output = bounded(command);
         assert!(
             output.status.success(),

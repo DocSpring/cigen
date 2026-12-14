@@ -1,0 +1,122 @@
+# Sourced by scripts/on-dev: what a run does on a box. Uses its variables (`dir`, `machine`, `host`, `root`, `copy`,
+# `name`, `slot`, `mem`, `target_mb`) and functions (`place`, `on`, `quote`).
+# shellcheck shell=sh
+
+# The build folder a run uses on a box is one per worker, not one per worktree: a worker's next worktree reuses a warm
+# build, and a box holds one target per worker rather than one per branch (33 GB each, which filled a box's disk). The
+# worker is $CIGEN_ON_DEV_SLOT, or this machine and the herdr tab's label (`cigen tools`), which outlives a resume, or
+# this machine and the repository's main checkout when there's no tab. Its target is
+# <root>/targets/<slot>, which runs get as CARGO_TARGET_DIR (and `fetch target/…` reads from).
+slot_name() {
+  slot=${CIGEN_ON_DEV_SLOT:-}
+  if [ -z "$slot" ]; then
+    label=
+    if [ -n "${HERDR_TAB_ID:-}" ] && command -v herdr > /dev/null 2>&1; then
+      label=$(herdr tab get "$HERDR_TAB_ID" 2> /dev/null < /dev/null | sed -n 's/.*"label":"\([^"]*\)".*/\1/p')
+    fi
+    if [ -z "$label" ]; then
+      label=$(basename "$(dirname "$(git -C "$dir" rev-parse --path-format=absolute --git-common-dir)")")
+    fi
+    slot=$machine-$label
+  fi
+  slug "$slot"
+}
+
+# `$1` in lower case, with each run of other characters than letters, digits, `.` and `_` a `-`.
+slug() {
+  printf '%s' "$1" | tr 'A-Z' 'a-z' | tr -c 'a-z0-9._-' '-' | sed 's/--*/-/g; s/^-//; s/-$//'
+}
+
+# Runs the quoted command line $1 in the copy, with the toolchain, protoc and a temporary directory of its own, in a
+# memory scope where systemd has one (the user's own manager on this machine; none on macOS). A target/ over the cap is
+# deleted first, so that run builds from cold. RUNNER_TEMP is inside that directory: the generated hash step keeps its
+# file-hash cache in ${RUNNER_TEMP:-/tmp}/cigen, and without it every checkout on the box shared /tmp/cigen, so one
+# branch's cache format could fail another's tests.
+remote_run() {
+  place
+  scope="systemd-run --scope"
+  [ "$host" = local ] && scope="systemd-run --user --scope"
+  on "set -e
+    export PATH=\$HOME/.cargo/bin:$root/tools/bin:\$PATH CARGO_BUILD_JOBS=8
+    if ! command -v protoc > /dev/null; then sh '$copy/scripts/on-dev-protoc' '$root/tools'; fi
+    export TMPDIR='$root/tmp/$name' RUNNER_TEMP='$root/tmp/$name/runner-temp'
+    mkdir -p \"\$RUNNER_TEMP\"
+    cd '$copy'
+    # A target/ of the copy's own, from before targets were shared, goes.
+    if [ -L target ]; then
+      rm -f target
+    elif [ -d target ]; then
+      echo \"scripts/on-dev: deleting this copy's own target/ on $host (\$(du -sh target | cut -f1)): builds now go to the worker's, $slot\" >&2
+      rm -rf target
+    fi
+    built='$root/targets/$slot'
+    # The worker's target is locked on the box itself, from the cap's check before the run to its check after it: a
+    # worker with the same slot from another clone or another machine (CIGEN_ON_DEV_SLOT) waits rather than have its
+    # build deleted. Boxes run Linux, with flock; a Mac's \`local\` box has none, and there this machine's lock (\`lock\`)
+    # covers it, since all its runs start here.
+    if command -v flock > /dev/null; then
+      mkdir -p '$root/locks'
+      exec 9> '$root/locks/$slot'
+      if ! flock -n 9; then
+        echo \"scripts/on-dev: waiting for another run of $slot on $host to finish (from another clone or machine)\" >&2
+        flock 9
+      fi
+    fi
+    over() {
+      [ -d \"\$built\" ] && [ \"\$(du -sk \"\$built/\" | cut -f1)\" -gt $((target_mb * 1024)) ] || return 1
+      echo \"scripts/on-dev: the target of $slot on $host is over $target_mb MB (CIGEN_ON_DEV_TARGET_MB) \$1; deleting it\" >&2
+      rm -rf \"\$built\"
+    }
+    over 'before this run, so it builds from cold' || true
+    mkdir -p \"\$built\"
+    touch \"\$built/.on-dev-used\"
+    # Whose worker it is, for \`clean --merged\`: this machine.
+    printf '%s\\n' $(quote "$machine") > \"\$built/.on-dev-owner\"
+    # Not a link from the copy: cigen refuses a step that writes through a link out of the project, so with one its
+    # own config, which tests load from the copy, would fail.
+    export CARGO_TARGET_DIR=\"\$built\"
+    # No compiler cache, even where the box's environment names one (internal_docs/REMOTE_BUILDS.md says why).
+    export RUSTC_WRAPPER= CARGO_BUILD_RUSTC_WRAPPER=
+    set --
+    if command -v systemd-run > /dev/null; then set -- $scope -q -p MemoryMax=$mem -p MemorySwapMax=0; fi
+    status=0
+    # Without the lock's descriptor: a process the command leaves behind would hold the target's lock.
+    \"\$@\" nice -n 10 sh -c $(quote "$1") 9>&- || status=\$?
+    over 'after this run' || true
+    exit \$status"
+}
+
+# A worker's runs share its target on a box, and a checkout's runs its copy: one at a time there, from the copy to the
+# end of the command, or one run's rsync rewrites the files another is building. The lock is on this machine, for every
+# clone of the repository (two clones can share a slot): a directory per box and worker holding the owner's process ID
+# and its checkout (\`dir\`, which \`clean --merged\` reads). A waiter takes over a lock whose owner is gone by moving its
+# \`pid\` file away first, which only one waiter can do: it then checks that the file it moved is the dead owner's.
+lock_dir() {
+  printf '%s\n' "${XDG_STATE_HOME:-$HOME/.local/state}/cigen-on-dev/locks"
+}
+
+lock() {
+  locks=$(lock_dir)
+  held=$locks/$host-$slot
+  mkdir -p "$locks"
+  waited=
+  until mkdir "$held" 2> /dev/null; do
+    owner=$(cat "$held/pid" 2> /dev/null || true)
+    if [ -n "$owner" ] && ! kill -0 "$owner" 2> /dev/null && mv "$held/pid" "$held/pid.$$" 2> /dev/null; then
+      if [ "$(cat "$held/pid.$$")" = "$owner" ]; then
+        rm -rf "$held"
+        continue
+      fi
+      mv "$held/pid.$$" "$held/pid"
+    fi
+    if [ -z "$waited" ]; then
+      echo "scripts/on-dev: waiting for another run of $slot on $host to finish (process ${owner:-starting})" >&2
+      waited=1
+    fi
+    sleep 2
+  done
+  echo $$ > "$held/pid"
+  printf '%s\n' "$dir" > "$held/dir"
+  trap 'rm -rf "$held"' EXIT
+  trap 'exit 130' INT TERM
+}

@@ -18,7 +18,7 @@ workflows:
     let config = cigen::config::from_str(yaml).expect("Failed to parse config");
 
     // Create orchestrator pointing to the built plugin
-    let plugin_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target/debug");
+    let plugin_dir = built_dir();
 
     // Check if the plugin binary exists
     let plugin_path = plugin_dir.join(cigen::plugin::provider_binary("github"));
@@ -78,7 +78,7 @@ workflows:
 
     let config = cigen::config::from_str(yaml).expect("Failed to parse config");
 
-    let plugin_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target/debug");
+    let plugin_dir = built_dir();
     let plugin_path = plugin_dir.join(cigen::plugin::provider_binary("github"));
 
     if !plugin_path.exists() {
@@ -100,4 +100,14 @@ workflows:
     assert!(workflow.contains("jobs:"), "Expected jobs section");
 
     println!("Generated workflow with matrix:\n{workflow}");
+}
+
+/// Where cargo built cigen, and the providers beside it: `target/debug`, or under
+/// `CARGO_TARGET_DIR` when that's set (as `scripts/on-dev` sets it).
+fn built_dir() -> PathBuf {
+    let cigen = PathBuf::from(env!("CARGO_BIN_EXE_cigen"));
+    cigen
+        .parent()
+        .expect("cigen is in a directory")
+        .to_path_buf()
 }

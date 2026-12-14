@@ -7,8 +7,9 @@ use std::path::PathBuf;
 
 /// Get the path to the GitHub provider plugin binary
 fn get_plugin_binary_path() -> PathBuf {
-    let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    let target_dir = manifest_dir.join("target/debug");
+    // Beside cigen, under `CARGO_TARGET_DIR` when that's set (as `scripts/on-dev` sets it).
+    let cigen = PathBuf::from(env!("CARGO_BIN_EXE_cigen"));
+    let target_dir = cigen.parent().expect("cigen is in a directory");
     target_dir.join(cigen::plugin::provider_binary("github"))
 }
 
