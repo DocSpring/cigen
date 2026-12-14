@@ -12,7 +12,7 @@ use support::fixture_repo::FixtureRepo;
 
 const ORG: &str = "6f1c0a3e-0000-4000-8000-000000000001";
 const PROJECT: &str = "6f1c0a3e-0000-4000-8000-0000000000aa";
-const KEY: &str = "cigen/1/0/test/9f2c";
+const KEY: &str = "cigen/1/0/test/9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c";
 
 /// One job that gets a token, prints it (CircleCI's CLI doesn't mask it), looks `KEY` up, and
 /// records it with a body that claims `main`.
@@ -27,11 +27,11 @@ jobs:
             token=$(circleci run oidc get --v3 --claims '{"aud": "cigen"}')
             echo "token=$token"
             curl -sS -H "Authorization: Bearer $token" -H 'Content-Type: application/json' \
-              -d '{"keys":["cigen/1/0/test/9f2c"]}' "$STORE/v1/lookup"
+              -d '{"keys":["cigen/1/0/test/9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c"]}' "$STORE/v1/lookup"
             echo
             curl -sS -o /dev/null -w 'record=%{http_code}\n' -H "Authorization: Bearer $token" \
               -H 'Content-Type: application/json' \
-              -d '{"key":"cigen/1/0/test/9f2c","job":"test","sha":"forged","ref":"refs/heads/main"}' \
+              -d '{"key":"cigen/1/0/test/9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c","job":"test","sha":"forged","ref":"refs/heads/main"}' \
               "$STORE/v1/record"
 workflows:
   ci:

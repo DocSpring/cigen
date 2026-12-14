@@ -202,6 +202,38 @@ workflows:
           - run: go test ./...
 ```
 
+### A private registry
+
+An image in a private registry needs a login to pull. Write `image` as a mapping with the image's `name` and its
+`credentials` (unreleased, on main):
+
+```yaml
+# cigen.yml
+provider: circleci
+workflows:
+  ci:
+    jobs:
+      test:
+        image:
+          name: ghcr.io/example/ci:1
+          credentials: { username: example-bot, password: $REGISTRY_PASSWORD }
+        steps:
+          - run: make test
+```
+
+- **CircleCI:** the login becomes the image's `auth`.
+- **GitHub Actions:** it becomes the container's `credentials`, so the image must be a container image, not a runner
+  label. Giving `credentials` in the job's `github: { container }` as well is an error.
+
+The password names a secret, never holds one: `$NAME` or `${NAME}` on CircleCI (set in a context or the project's
+settings), one whole `${{ }}` expression on GitHub Actions (`${{ secrets.REGISTRY_PASSWORD }}`). The config is
+committed, and so is what cigen generates from it. `credentials` take only `username` and `password`, as a
+[service's](#services) do. A login doesn't change what the job runs, so it stays out of the job's hash: adding or
+rotating one reruns nothing. The image's digest is still looked up without it (see above).
+
+An image [built in the workflow](#images-built-in-the-workflow) takes a login the same way:
+`image: { built_by: build_ci, credentials: { ... } }`.
+
 ### A workflow's runner
 
 On GitHub Actions, a workflow's `runs_on` (one runner label, or a list a self-hosted runner must all have) is the runner
@@ -336,7 +368,8 @@ A build job must be one cigen can hash, since its tag needs the hash step: `cige
 runs (`always_run`, or a line cigen can't read with strict reading off) and names why. `docker buildx build --push`
 and `docker build` followed by `docker push "$CIGEN_IMAGE"` are both read (unreleased, on main).
 
-`built_by` must name another job of the same workflow that has `image_output`. A build job can't be a `matrix` job,
+`built_by` must name another job of the same workflow that has `image_output`. To pull from a private registry, add
+`credentials` beside it (see [a private registry](#a-private-registry)). A build job can't be a `matrix` job,
 since every instance would push the same tag.
 
 ## `needs`

@@ -15,10 +15,44 @@ pub(super) fn place_runner(job: &JobDefinition, job_map: &mut Mapping) -> anyhow
         job_map.insert(runs_on_key, runs_on_value);
     }
     if let Some(container_value) = container {
+        let container_value = with_credentials(job, container_value, job_map.get("container"))?;
         let merged = merge_container(job, container_value, job_map.get("container"))?;
         job_map.insert(Value::String("container".into()), merged);
     }
     Ok(())
+}
+
+/// The generated container with the image's `credentials` (`image: { name, credentials }`), as
+/// GitHub's container `credentials`. A job that gives them in `github: { container }` as well
+/// must keep one.
+fn with_credentials(
+    job: &JobDefinition,
+    generated: Value,
+    given: Option<&Value>,
+) -> anyhow::Result<Value> {
+    let Some(credentials) = &job.image_credentials else {
+        return Ok(generated);
+    };
+    if given
+        .and_then(Value::as_mapping)
+        .is_some_and(|given| given.contains_key("credentials"))
+    {
+        anyhow::bail!(
+            "job `{}` has `credentials` in `image` and in `github: {{ container }}`: keep one",
+            job.id
+        );
+    }
+    let Value::Mapping(mut container) = generated else {
+        anyhow::bail!(
+            "the generated container for job `{}` isn't a mapping",
+            job.id
+        );
+    };
+    let mut login = Mapping::new();
+    login.insert("username".into(), credentials.username.clone().into());
+    login.insert("password".into(), credentials.password.clone().into());
+    container.insert("credentials".into(), Value::Mapping(login));
+    Ok(Value::Mapping(container))
 }
 
 /// The container a job runs in when its `image:` is a container image: that image, with the

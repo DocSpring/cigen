@@ -100,8 +100,9 @@ pub struct Job {
     #[serde(default, skip_serializing_if = "InputList::is_empty")]
     pub inputs: InputList,
 
-    /// Docker image or runner label (e.g. "rust:latest", "ubuntu-latest"), or `{ built_by: <job> }`
-    /// for the image another job of the workflow builds
+    /// Docker image or runner label (e.g. "rust:latest", "ubuntu-latest"), `{ built_by: <job> }`
+    /// for the image another job of the workflow builds, or `{ name: <image> }`; either mapping
+    /// may add `credentials: { username, password }` for a private registry
     #[serde(default = "default_image")]
     #[schemars(with = "super::image_output::ImageValue")]
     pub image: String,
@@ -115,6 +116,12 @@ pub struct Job {
     /// then holds that image's name with a placeholder tag, which the plan fills in.
     #[serde(skip)]
     pub image_built_by: Option<String>,
+
+    /// The registry login for `image`, from `image: { name: <image>, credentials }` (or
+    /// `built_by`). Out of the job's hash, as it's skipped in serialization: a login doesn't
+    /// change what the job runs, so rotating one reruns nothing.
+    #[serde(skip)]
+    pub image_credentials: Option<crate::modules::Credentials>,
 
     /// GitHub only: the platform a job runs on when cigen can't resolve its `runs-on`, which is an
     /// expression (`${{ fromJSON(vars.RUNNER || '"ubuntu-latest"') }}`): `linux`, `macos` or

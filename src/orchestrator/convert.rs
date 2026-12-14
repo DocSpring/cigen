@@ -190,6 +190,12 @@ fn job_to_proto(
         stage: job.stage.clone().unwrap_or_default(),
         modules_digest: job.modules_digest.clone().unwrap_or_default(),
         rust_channels: job.floats_rust,
+        image_credentials: job.image_credentials.as_ref().map(|credentials| {
+            crate::plugin::protocol::ImageCredentials {
+                username: credentials.username.clone(),
+                password: credentials.password.clone(),
+            }
+        }),
         definition_digest: job.definition_digest.clone().unwrap_or_default(),
         skip_flow: skip_flow(config, skip_flows, id, provider),
         refused: match skip_flows.of(id, provider) {

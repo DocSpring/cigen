@@ -199,7 +199,7 @@ server), then S3/R2 and Redis.
 
 Key: `cigen/<scheme>/<generation>/<job id>/<hash>`, case-sensitive ASCII. `scheme` and `generation` are decimal numbers
 that fit in 32 bits, with no leading zero; the job id is the job's generated name (ASCII letters, digits, `-` and `_`);
-the hash is the 64-character lowercase hex SHA-256 `cigen hash` prints. A server may refuse any other key with a 400.
+the hash is the 64-character lowercase hex SHA-256 `cigen hash` prints. A server refuses any other key with a 400.
 
 - `scheme` changes only when the hashing changes, so a cigen upgrade that hashes the same way keeps old passes.
 - `generation` comes from the config (`skip.generation`, default 0). Bumping it purges every pass.
@@ -221,7 +221,8 @@ POST <base>/v1/record  {"key", "job", "sha", "ref", "run_url", "run_attempt", "c
 
 Being listed in `passed` is the pass: there's no per-pass flag, and a key that has no pass is left out. Each key
 appears at most once, and only keys the request asked about. `key`, `scope`, `sha` and `ref` are required strings;
-`run_url`, `recorded_at` (when the store recorded it, as the store writes it) and `cigen_version` are optional. Lookup
+`run_url`, `recorded_at` (when the store recorded it, as the store writes it) and `cigen_version` are optional, each a
+string or a number (read as its text; the reference store's `recorded_at` is a counter). Lookup
 passes don't name the job: the key does. `scope` is `"trusted"` or `"ref"`, so "why did this skip?" can say where the
 pass came from. The client follows no redirects and sends a token only over HTTPS, or plain HTTP to `localhost`, `127.0.0.1` or `[::1]`
 (then bypassing any proxy in the environment), and never to a URL with user info (`http://localhost@evil.com` is a
@@ -250,7 +251,7 @@ reads `main`'s passes, but `main` never reads a pull request's, and pull request
   another's passes. The one exception is the tokenless fork read below.
 - A record holds hashes, job names and who wrote it (ref, commit, run link), never code.
 - **Errors fail open.** A timeout (2 seconds per call, 10 for a whole lookup, no retries), a redirect, any non-2xx
-  response or a body that breaks the rules above counts as no passes, and the run still goes green.
+  response, a body that breaks the rules above or one over 4 MiB counts as no passes, and the run still goes green.
 - **Quotas.** The hosted store has per-owner quotas and rate limits. A record over quota comes back as a 429, or as a
   2xx with `"recorded": false`. The client treats both as "not recorded", and the job still succeeds.
 - **Expiry and purging.** A pass expires 30 days after its last hit. The store keeps history ("why did this run?")
@@ -587,7 +588,8 @@ job's own step can check the registry and push only when the tag is missing.
    its lookup. Keys move to the new format, so the first run after upgrading runs every job. Once cigen's own CI has
    run green on it for a while, `planner` becomes the default and `in_job` the opt-out.
 4. The HTTP protocol backend, with a reference server in the repository that the mockci scenarios use. VisualCI
-   implements the same protocol. The reference server is built (`crates/passstore`), and so is the client behind the
+   implements the same protocol, checked by `cigen-store-conformance` (`crates/passstore-conformance`). The reference
+   server is built (`crates/passstore`), and so is the client behind the
    trait (`src/store/`), with `cigen plan --github-decide --store-url` (one batched lookup under an overall deadline)
    and `cigen record`, and opt-in config (`pass_store:`) generates both (the GitHub Actions cache stays the default,
    with byte-identical output). Its mockci scenarios, for every failure mode and for fork pull requests, are built

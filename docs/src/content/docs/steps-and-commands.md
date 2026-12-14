@@ -201,6 +201,11 @@ steps:
 On GitHub these are errors: a parameter with no value and no default, a value for a parameter the command doesn't
 declare, a parameter of type `steps`, a command that uses itself, and `<< pipeline.x >>`.
 
+`cigen validate` (and `generate`) refuses a step that calls a command no one defines, in a job's steps or a command's,
+inside a CircleCI `when:` or `unless:` too (`unknown_command`) (unreleased, on main). The error names the command, the
+job or command whose step calls it, and the file. CircleCI's own steps (`checkout`, `setup_remote_docker` and the
+rest), an orb's command (`node/install`) and a name a parameter fills in (`- << parameters.then >>`) aren't looked up.
+
 cigen has no templating language: a `{{ name }}` placeholder in a step or a command (not a GitHub `${{ ... }}`
 expression) passes through to the generated config as written. So does one in a job's `image:` (`ruby:{{ v }}`), and
 since that isn't an image reference cigen can read, the image's digest can't be looked up and the job runs every time

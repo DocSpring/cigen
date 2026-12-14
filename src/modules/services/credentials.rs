@@ -6,8 +6,8 @@ use crate::modules::Credentials;
 use anyhow::{Result, bail};
 use serde_yaml::Value;
 
-/// Reads `credentials` as a service's settings hold it.
-pub(super) fn parse(value: &Value) -> Result<Credentials> {
+/// Reads `credentials` as a service's settings hold it, or a job's `image` mapping.
+pub(crate) fn parse(value: &Value) -> Result<Credentials> {
     let Value::Mapping(settings) = value else {
         bail!("`credentials` must be `{{ username, password }}`");
     };
@@ -30,7 +30,7 @@ pub(super) fn parse(value: &Value) -> Result<Credentials> {
 
 /// Checks that the password names a secret the way `provider` reads one: one whole `${{ }}`
 /// expression on GitHub, an environment variable (`$NAME` or `${NAME}`) on CircleCI.
-pub(super) fn check(credentials: &Credentials, provider: &str) -> Result<()> {
+pub(crate) fn check(credentials: &Credentials, provider: &str) -> Result<()> {
     let password = credentials.password.as_str();
     match provider {
         "github" if !whole_expression(password) => bail!(

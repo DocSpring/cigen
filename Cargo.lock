@@ -543,7 +543,19 @@ dependencies = [
  "anyhow",
  "base64 0.22.1",
  "cigen-mockci",
+ "hmac",
  "serde_json",
+ "sha2 0.11.3",
+]
+
+[[package]]
+name = "cigen-passstore-conformance"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "cigen-passstore",
+ "serde_json",
+ "ureq",
 ]
 
 [[package]]

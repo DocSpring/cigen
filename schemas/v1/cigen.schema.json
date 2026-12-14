@@ -397,6 +397,25 @@
         }
       ]
     },
+    "ImageCredentials": {
+      "description": "A registry login. The password names a secret: `${{ secrets.NAME }}` on GitHub Actions, `$NAME`\non CircleCI.",
+      "type": "object",
+      "properties": {
+        "password": {
+          "description": "The password or token, as a reference to a secret",
+          "type": "string"
+        },
+        "username": {
+          "description": "The registry user",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "username",
+        "password"
+      ]
+    },
     "ImageOutput": {
       "description": "The image a job builds and pushes. Its tag comes from the job, so a job that runs in the image\n(`image: { built_by: <job> }`) runs in the one this commit's build made.",
       "type": "object",
@@ -417,11 +436,35 @@
       ]
     },
     "ImageValue": {
-      "description": "Where a job runs: an image or runner label, or the image another job of the workflow builds.",
+      "description": "Where a job runs: an image or runner label, an image with its registry login, or the image\nanother job of the workflow builds.",
       "anyOf": [
         {
           "description": "A Docker image or runner label (`rust:latest`, `ubuntu-latest`)",
           "type": "string"
+        },
+        {
+          "description": "An image in a private registry, with the login to pull it",
+          "type": "object",
+          "properties": {
+            "credentials": {
+              "description": "The registry login",
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ImageCredentials"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "name": {
+              "description": "The image (`ghcr.io/example/ci:1`)",
+              "type": "string"
+            }
+          },
+          "required": [
+            "name"
+          ]
         },
         {
           "description": "The image another job of the workflow builds (`image_output`). CircleCI only.",
@@ -430,6 +473,17 @@
             "built_by": {
               "description": "The job that builds it",
               "type": "string"
+            },
+            "credentials": {
+              "description": "The registry login, to pull the image the build pushed",
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ImageCredentials"
+                },
+                {
+                  "type": "null"
+                }
+              ]
             }
           },
           "required": [
@@ -591,7 +645,7 @@
           }
         },
         "image": {
-          "description": "Docker image or runner label (e.g. \"rust:latest\", \"ubuntu-latest\"), or `{ built_by: <job> }`\nfor the image another job of the workflow builds",
+          "description": "Docker image or runner label (e.g. \"rust:latest\", \"ubuntu-latest\"), `{ built_by: <job> }`\nfor the image another job of the workflow builds, or `{ name: <image> }`; either mapping\nmay add `credentials: { username, password }` for a private registry",
           "$ref": "#/$defs/ImageValue",
           "default": "ubuntu-latest"
         },

@@ -9,7 +9,10 @@ use std::io::{Read, Write};
 use std::net::TcpStream;
 use std::time::Duration;
 
-pub const KEY: &str = "cigen/1/0/test/9f2c";
+/// A key's hash part: 64 lowercase hex characters, as `cigen hash` prints.
+pub const HASH: &str = "9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c";
+pub const KEY: &str =
+    "cigen/1/0/test/9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c";
 
 /// Sends one request and returns the status (0 if the connection closed with no answer) and
 /// the body.

@@ -9,18 +9,19 @@
 #   scripts/on-dev <any command>      run it in the checkout's copy there
 #   scripts/on-dev fetch <path>...    copy paths back from the copy there (after a golden refresh, say)
 #   scripts/on-dev sync               only copy the checkout there
-#   scripts/on-dev clean              delete this checkout's copy and its target/ there
+#   scripts/on-dev clean              delete this checkout's copy there (not the worker's target)
 #   scripts/on-dev clean --merged     delete the copies of every worktree merged into origin/main, and of gone ones
 #
 # Each command copies the checkout (the one the current directory is in: the main one or a worktree) to
-# /opt/code/cigen/checkouts/<machine>-<name> on the box, with its own target/ that stays warm between runs, takes a
-# build slot with `fleetlayer lease run` (released when the command ends, however it ends), and runs the command
-# there under nice, inside a memory scope. A target/ over CIGEN_ON_DEV_TARGET_MB (default 20 GB) is deleted before a
-# run.
+# /opt/code/cigen/checkouts/<machine>-<name> on the box, which builds into the worker's target there (CARGO_TARGET_DIR),
+# warm between runs and across the worker's worktrees (scripts/on-dev-box), takes a build slot with
+# `fleetlayer lease run` (released when the command ends, however it ends), and runs the command there under nice,
+# inside a memory scope, with no compiler cache (internal_docs/REMOTE_BUILDS.md says why). A target over
+# CIGEN_ON_DEV_TARGET_MB (default 40 GB) is deleted before and after a run.
 #
 # The boxes come from .dev-host at the checkout's root, which is gitignored (or from $CIGEN_DEV_HOST): one line per box,
 # `<ssh host> <lease kind> [heavy memory] [light memory]` (default 24G and 8G), where the host `local` means this
-# machine (a copy under ~/.cache/cigen-on-dev, so the worktree's own target/ isn't shared), and optionally a line
+# machine (a copy under ~/.cache/cigen-on-dev, so the worktree's own target/ isn't used), and optionally a line
 # `pool <name>` to take the slot from that lease pool, which picks a free box by its tiers: the `local` lines' kinds
 # come first, then any other line's box that isn't in the pool (a named box), then the pool (`--or <pool>`, the pool's
 # own members left out of the request); a box the pool gives with no line here is left out and the pool asked again.
@@ -38,6 +39,10 @@ usage() { sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 dir=$(git rev-parse --show-toplevel)
 machine=$(hostname -s 2> /dev/null || hostname)
 name="$machine-$(basename "$dir")"
+. "$(dirname "$0")/on-dev-box"
+slot=$(slot_name)
+# The slot is a folder's name on the box: never empty, `.` or `..`, which would be the targets folder or the box's root.
+case $slot in '' | .*) die "the worker's slot, '$slot', names no build folder (from CIGEN_ON_DEV_SLOT or the tab)" ;; esac
 config=${CIGEN_DEV_HOST:-$(grep -v '^[[:space:]]*\(#\|$\)' "$dir/.dev-host" 2> /dev/null || true)}
 [ -n "$config" ] || die "no build box: write .dev-host at the checkout's root (internal_docs/REMOTE_BUILDS.md), or run \`$*\` on this machine"
 pool=$(printf '%s\n' "$config" | awk '$1 == "pool" {print $2; exit}')
@@ -90,36 +95,13 @@ sync() {
   on "printf '%s\\n' $(quote "$machine" "$dir") > '$copy/.on-dev-owner'"
 }
 
-# The most a copy's target/ may hold before a run deletes it, in MB. Cargo never deletes a build it no longer uses, so
-# each change to Cargo.lock or the flags leaves a whole set of test binaries behind.
-target_mb=${CIGEN_ON_DEV_TARGET_MB:-20480}
+# The most a worker's target may hold before or after a run, in MB, past which it's deleted. Cargo never deletes a
+# build it no longer uses, so each change to Cargo.lock or the flags leaves a whole set of test binaries behind. A
+# whole test run's build takes about 33 GB: a cap under that would delete every target after its run.
+target_mb=${CIGEN_ON_DEV_TARGET_MB:-40960}
 case $target_mb in
   '' | *[!0-9]*) die "CIGEN_ON_DEV_TARGET_MB must be a whole number of MB, not '$target_mb'" ;;
 esac
-
-# Runs the quoted command line $1 in the copy, with the toolchain, protoc and a temporary directory of its own, in a
-# memory scope where systemd has one (the user's own manager on this machine; none on macOS). A target/ over the cap is
-# deleted first, so that run builds from cold. RUNNER_TEMP is inside that directory: the generated hash step keeps its
-# file-hash cache in ${RUNNER_TEMP:-/tmp}/cigen, and without it every checkout on the box shared /tmp/cigen, so one
-# branch's cache format could fail another's tests.
-remote_run() {
-  place
-  scope="systemd-run --scope"
-  [ "$host" = local ] && scope="systemd-run --user --scope"
-  on "set -e
-    export PATH=\$HOME/.cargo/bin:$root/tools/bin:\$PATH CARGO_BUILD_JOBS=8
-    if ! command -v protoc > /dev/null; then sh '$copy/scripts/on-dev-protoc' '$root/tools'; fi
-    export TMPDIR='$root/tmp/$name' RUNNER_TEMP='$root/tmp/$name/runner-temp'
-    mkdir -p \"\$RUNNER_TEMP\"
-    cd '$copy'
-    if [ -d target ] && [ \"\$(du -sk target | cut -f1)\" -gt $((target_mb * 1024)) ]; then
-      echo \"scripts/on-dev: target/ on $host is over $target_mb MB (CIGEN_ON_DEV_TARGET_MB); deleting it, so this run builds from cold\" >&2
-      rm -rf target
-    fi
-    set --
-    if command -v systemd-run > /dev/null; then set -- $scope -q -p MemoryMax=$mem -p MemorySwapMax=0; fi
-    \"\$@\" nice -n 10 sh -c $(quote "$1")"
-}
 
 # Inside the slot: pick the box, copy the checkout, run.
 inside() {
@@ -137,32 +119,6 @@ inside() {
   printf '%s\n' "$host" > "$dir/.dev-host-last"
   lock
   sync
-}
-
-# Runs from one checkout share its copy on a box: one at a time there, from the copy to the end of the command, or one
-# run's rsync rewrites the files another is building. All of a checkout's runs start on this machine, so the lock is
-# here, in the checkout's own git directory: a directory holding the owner's process ID, taken over when that process
-# is gone.
-lock() {
-  locks=$(git -C "$dir" rev-parse --absolute-git-dir)/on-dev-locks
-  held=$locks/$host
-  mkdir -p "$locks"
-  waited=
-  until mkdir "$held" 2> /dev/null; do
-    owner=$(cat "$held/pid" 2> /dev/null || true)
-    if [ -n "$owner" ] && ! kill -0 "$owner" 2> /dev/null; then
-      rm -rf "$held"
-      continue
-    fi
-    if [ -z "$waited" ]; then
-      echo "scripts/on-dev: waiting for another run from this checkout on $host to finish (process ${owner:-starting})" >&2
-      waited=1
-    fi
-    sleep 2
-  done
-  echo $$ > "$held/pid"
-  trap 'rm -rf "$held"' EXIT
-  trap 'exit 130' INT TERM
 }
 
 if [ -n "${CIGEN_ON_DEV_INSIDE:-}" ]; then
@@ -201,7 +157,10 @@ case $1 in
       while [ "${path%/}" != "$path" ]; do path=${path%/}; done
       [ -n "$path" ] || die "fetch copies paths inside the checkout, not /"
       mkdir -p "$dir/$(dirname "$path")"
-      rsync -rlpt --exclude=.git "$at$copy/$path" "$dir/$(dirname "$path")/"
+      # What a run builds is in the worker's target, not the copy.
+      from=$copy/$path
+      case $path in target | target/*) from=$root/targets/$slot${path#target} ;; esac
+      rsync -rlpt --exclude=.git "$at$from" "$dir/$(dirname "$path")/"
     done
     exit ;;
 esac
@@ -337,7 +296,7 @@ if [ -n "$pool" ]; then
 fi
 missing=$(mktemp)
 trap 'rm -f "$missing"' EXIT
-export CIGEN_ON_DEV_INSIDE=$mode CIGEN_ON_DEV_COMMAND=$command CIGEN_ON_DEV_MISSING=$missing \
+export CIGEN_ON_DEV_INSIDE=$mode CIGEN_ON_DEV_COMMAND=$command CIGEN_ON_DEV_MISSING=$missing CIGEN_ON_DEV_SLOT=$slot \
   CIGEN_ON_DEV_CLASS=$class
 excludes=
 status=0

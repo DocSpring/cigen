@@ -10,4 +10,6 @@ publish = false
 anyhow.workspace = true
 base64 = "0.22.1"
 cigen-mockci = { version = "0.1.0", path = "../mockci" }
+hmac = "0.13.0"
 serde_json.workspace = true
+sha2 = "0.11"

@@ -22,8 +22,10 @@ use crate::http::{Request, Response};
 use crate::tokens::Tokens;
 use caller::Caller;
 pub use caller::{CircleciProject, Repository};
+pub use keys::valid_key;
 
 mod caller;
+mod keys;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -134,6 +136,7 @@ impl State {
             }
             ("POST", "/v1/lookup") => self.authorized(request, Self::lookup),
             ("POST", "/v1/record") => self.authorized(request, Self::record),
+            ("POST", "/_admin/repository") => self.admin_repository(request),
             _ => Response::error(404, "no such endpoint"),
         }
     }
@@ -245,50 +248,5 @@ impl State {
         };
         self.passes.insert(id, pass);
         Response::json(201, &json!({ "recorded": true }))
-    }
-}
-
-/// `cigen/<scheme>/<generation>/<job id>/<hash>`: scheme and generation are numbers, the job id
-/// is a GitHub job id (letters, digits, `-` and `_`), and the hash is lowercase hex.
-pub fn valid_key(key: &str) -> bool {
-    let number = |part: &str| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit());
-    let job_id = |part: &str| {
-        !part.is_empty()
-            && part
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
-    };
-    let hash = |part: &str| {
-        !part.is_empty()
-            && part
-                .bytes()
-                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
-    };
-    matches!(
-        key.split('/').collect::<Vec<_>>().as_slice(),
-        ["cigen", scheme, generation, job, digest]
-            if number(scheme) && number(generation) && job_id(job) && hash(digest)
-    )
-}
-
-#[cfg(test)]
-mod tests {
-    use super::valid_key;
-
-    #[test]
-    fn keys_must_have_cigens_shape() {
-        assert!(valid_key("cigen/1/0/test/9f2c"));
-        assert!(valid_key("cigen/12/3/build_linux-arm/00ff"));
-        for bad in [
-            "cigen/1/0/test",
-            "cigen/1/0/test/9f2c/extra",
-            "cigen/x/0/test/9f2c",
-            "cigen/1/0//9f2c",
-            "cigen/1/0/te st/9f2c",
-            "cigen/1/0/test/9F2C",
-            "other/1/0/test/9f2c",
-        ] {
-            assert!(!valid_key(bad), "{bad}");
-        }
     }
 }

@@ -497,6 +497,13 @@ in_job`, or any job the planner leaves out) runs the steps itself, after its own
   (`images/base` runs as `base`, `tests/circleci_built_images_layout.rs`). `tests/circleci_built_images.rs` runs it in mockci (whose job reports now carry
   the CircleCI image): a parent image's change reruns both builds and the consumer in the new image, an unrelated
   change skips all three, and a failed tag command fails the setup job.
+- **A job's image login** (`image: { name | built_by, credentials }`, unreleased): `built_images::take` reads the
+  mapping (`name` or `built_by`, and `credentials`, parsed by the services module's parser) and leaves the job its
+  image as a string; `Job::image_credentials` is skipped in serialization, so the hash never reads it.
+  `check_credentials` checks the password per provider (a secret's name) and, on GitHub, that the image is a container.
+  The proto's `ImageCredentials` carries it: CircleCI's `auth` on the job's first image (which the plan's tag fill
+  leaves in place), GitHub's container `credentials` (an error beside `github: { container: { credentials } }`).
+  `tests/image_credentials.rs`.
 - **Restored needs** (`src/orchestrator/after_checks/restores.rs`): `restored_needs` gives the needs
   (not `after`) with `artifacts:` that a job could restore in place of running them: neither it nor any job downstream
   of it takes anything else from them (a `needs` read, a download, a cache a need or a job upstream of it saves, a
@@ -1054,7 +1061,12 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
   `commands` (`config/inline_commands.rs`, #436, `tests/command_modules.rs`, `tests/command_modules_refusals.rs`), so
   it's never a CircleCI command; a job using it with no modules, another command using it, or a call inlining can't
   put in (nested in a `when:`, or `- name: <scalar>`, `inline_commands/nested.rs`) is a `module_placement` error, and
-  a placement error about a marker it put in names it, at the job's step that calls it, as every other step is shown at the step the job wrote (`Job.step_sources`). Where
+  a placement error about a marker it put in names it, at the job's step that calls it, as every other step is shown at the step the job wrote (`Job.step_sources`). Before any of that, a step that calls a command no one defines, in a job's
+  steps, its `when_skipped:` steps or a command's steps (and inside a CircleCI `when:` or `unless:`), is an
+  `unknown_command` error naming the command, the job or command whose step calls it, and the file
+  (`config/command_calls.rs`, #763, `tests/unknown_command.rs`). A call is `- name` or `- name: {…}`; CircleCI's own
+  steps, GitHub's step groups, the CircleCI provider's `cigen_shallow_checkout`, an orb's `orb/command` and a name with
+  `<<` or `${{` in it aren't looked up. YAML files carry no line numbers, so the error gives the key path. Where
   the markers are goes into the job's hash (its steps) and the modules digest; a job with
   none digests as before. Loading the config checks every job's modules
   against the registry and the project, so an unknown module or parameter, a module's own complaint (no `Cargo.toml`
@@ -1872,6 +1884,21 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
   runs every job, a GitHub-matrix job shows no hash, edited or deleted tracked files and a directory outside git are
   warned about, and flags only a CI planner reads are refused locally. Unit tests in `src/planning/local/tests.rs`
   cover each verdict.
+- `crates/passstore-conformance` (`cigen-store-conformance`): the protocol's cases as a black box, so another store
+  (VisualCI's) is held to the reference store's behaviour. It reaches the store only over HTTP, with a command that mints
+  tokens for claims (`CIGEN_CONFORMANCE_TOKEN_CMD`) and one that makes the store know a repository
+  (`CIGEN_CONFORMANCE_SETUP_CMD`). Each case uses fresh repository ids, and every answer is checked against the
+  protocol as it's read. Besides the scopes, refused requests and tokenless lookups, it checks that a pass answers only
+  its exact key (not one that differs in hash, generation, scheme or the job's case), that a record's body picks no
+  repository or scope, that pull requests' ref scopes stay in their repository, and that a token with a changed
+  signature is refused. An answer slower than cigen's 2-second call timeout fails. Like cigen's client, it sends a
+  token only over HTTPS or plain HTTP to this machine, and that plain HTTP skips any proxy. Failures it prints have
+  every minted token replaced by `<token>`, and a failing command is named by its variable, never its text. The
+  reference store passes it (`tests/reference.rs`) when it accepts tokens signed with a test key
+  (`PassStore::accept_signed_tokens`, `/_admin/repository`). A store in any of the reference store's broken modes
+  fails it. So do nine broken copies of the reference store made in review. Promotion on merge and quotas aren't covered: the first needs a GitHub App event, the second a full store.
+  The reference store refuses a key that isn't DIRECTION's shape (32-bit numbers with no leading zero, a 64-character
+  lowercase hex hash), as cigen's client does.
 - `tests/pass_store_scenarios.rs` and `crates/passstore/tests/`: the reference pass store (`crates/passstore`,
   test-only) speaking DIRECTION's HTTP protocol, with OIDC tokens mockci hands to jobs with `id-token: write`. A pull
   request records into its own scope even when its body claims `main`, so `main` can't read its pass; pull requests read
