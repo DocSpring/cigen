@@ -125,6 +125,9 @@ struct Starts {
     start: String,
     dirs: BTreeSet<String>,
     shell: Option<Shell>,
+    /// A `working-directory` outside the project the step runs in, quoted, which a download
+    /// there lands outside of too (#746).
+    outside: Option<String>,
 }
 
 impl<'a> Walk<'a> {
@@ -265,8 +268,10 @@ impl<'a> Walk<'a> {
             start: String::new(),
             dirs: BTreeSet::from([String::new()]),
             shell,
+            outside: None,
         };
         let mut most_specific = None;
+        let mut outside = None;
         for (block, at) in blocks.iter().zip(&block_at) {
             let Some(value) =
                 block.and_then(|block| block.get("defaults")?.get("run")?.get("working-directory"))
@@ -289,6 +294,14 @@ impl<'a> Walk<'a> {
                     walk.unplaced
                         .insert("`defaults.run.working-directory`".to_string());
                 }
+                // A download there lands outside the project too (#746).
+                if let Some(text) = value.as_str()
+                    && place == Some(Place::Unknown)
+                    && most_specific.is_none()
+                    && walk.rules.leaves_project("", text)
+                {
+                    outside = Some("`defaults.run.working-directory`".to_string());
+                }
                 Ok(place)
             })?;
             let Some(place) = place else { continue };
@@ -297,8 +310,11 @@ impl<'a> Walk<'a> {
             }
             most_specific.get_or_insert(place);
         }
-        if let Some(Place::Inside(dir)) = most_specific {
-            starts.start = dir;
+        // Only the most specific one is where steps run.
+        match most_specific {
+            Some(Place::Inside(dir)) => starts.start = dir,
+            Some(Place::Unknown) => starts.outside = outside,
+            None => {}
         }
         self.steps_in_order(config, job, commands, &starts, &environments)
     }

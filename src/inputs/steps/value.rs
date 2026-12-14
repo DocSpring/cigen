@@ -63,6 +63,7 @@ impl Walk<'_> {
                 continue;
             };
             let mut placed = Vec::new();
+            let mut outside = None;
             for own in self.with_parameters(own) {
                 match self.written_directory(&own, each[0].shell) {
                     None => {}
@@ -76,7 +77,15 @@ impl Walk<'_> {
                             _ => self.rules.rooted(&read),
                         };
                         self.unplaced.insert(quoted(&shown));
+                        if self.rules.leaves_project("", &read) {
+                            outside = Some(quoted(&shown));
+                        }
                     }
+                }
+            }
+            if let Some(outside) = outside {
+                for from in &mut each {
+                    from.outside = Some(outside.clone());
                 }
             }
             if placed.is_empty() {
@@ -88,6 +97,7 @@ impl Walk<'_> {
                         let mut from = from.clone();
                         from.dirs.insert(dir.clone());
                         from.start = dir.clone();
+                        from.outside = None;
                         from
                     })
                 })

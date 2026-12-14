@@ -828,7 +828,10 @@ are covered by the job's inputs, or set `strict_inputs: false` to set it aside w
   A download above the workspace root counts as outside the project (unreleased, on main):
   `curl -o "$GITHUB_WORKSPACE/../.npmrc" URL`, the same from `${{ github.workspace }}`, a path in the workspace's
   parent (`$RUNNER_WORKSPACE/x`, `${{ runner.workspace }}/x` or `$(dirname "$GITHUB_WORKSPACE")/x`), `$(realpath ..)`
-  at the root, and a download into the step's directory after a `cd` above the root (`cd .. && curl -o x URL`). A
+  at the root, and a download into the step's directory after a `cd` above the root (`cd .. && curl -o x URL`). So
+  does a download into the step's directory, with `-o`, `>` or `tee`, after a `cd` to the home directory (`cd ~`,
+  `cd $HOME` or a bare `cd`) or to an absolute path that isn't a temporary directory (`cd /etc`), or in a
+  `working-directory` or `defaults.run.working-directory` outside the project (`..`, `${{ runner.workspace }}`). A
   package runner that fetches a package at whatever version the registry has makes the job always run too
   (unreleased, on main): `pnpm dlx`, `pnpx`, `yarn dlx`, `uvx`, `uv tool run` and `pipx run` of a package without
   an exact version (`create-vite@5.5.2`, `ruff==0.6.9` and `ruff@0.6.9` are exact; `@latest`, `^1` and a bare name

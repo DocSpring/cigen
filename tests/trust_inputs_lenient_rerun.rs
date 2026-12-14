@@ -87,13 +87,19 @@ fn a_download_that_climbs_out_of_the_project_runs_again() {
 
 /// `cigen validate`'s warnings for a set-aside job whose one step runs `setup`.
 fn lenient_warnings(setup: &str) -> Vec<serde_json::Value> {
+    lenient_step("", "", &format!("name: Set up, command: '{setup}'"))
+}
+
+/// `cigen validate`'s warnings for a set-aside job with `job` among its keys and `workflow`
+/// among its workflow's (`github: …`), whose first step is the flow mapping `fields`.
+fn lenient_step(workflow: &str, job: &str, fields: &str) -> Vec<serde_json::Value> {
     let repo = FixtureRepo::new();
     repo.write(
         ".cigen/config.yml",
         &format!(
-            "provider: github\nstrict_inputs: false\nworkflows:\n  ci:\n    jobs:\n      test:\n        \
-             image: rust:latest\n        inputs: ['src/**']\n        steps:\n          \
-             - run: {{ name: Set up, command: '{setup}' }}\n          - run: sh src/test.sh\n"
+            "provider: github\nstrict_inputs: false\nworkflows:\n  ci:\n{workflow}    jobs:\n      test:\n        \
+             image: rust:latest\n        inputs: ['src/**']\n{job}        steps:\n          \
+             - run: {{ {fields} }}\n          - run: sh src/test.sh\n"
         ),
     )
     .write("src/test.sh", "echo testing\n");
@@ -104,7 +110,7 @@ fn lenient_warnings(setup: &str) -> Vec<serde_json::Value> {
         .output()
         .unwrap();
     let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
-    assert_eq!(report["valid"], true, "{setup}: {report}");
+    assert_eq!(report["valid"], true, "{fields}: {report}");
     report["warnings"].as_array().unwrap().clone()
 }
 
@@ -129,21 +135,60 @@ fn a_download_outside_the_project_in_any_form_never_skips() {
         "curl -o \"$(realpath ..)/x.cfg\" https://example.com/x.cfg",
         "cd .. && curl -fsSL https://example.com/x.cfg -o x.cfg",
         "cd \"$GITHUB_WORKSPACE/..\" && wget -q https://example.com/x.cfg",
+        // Redirected there, or after a `cd` out of the project elsewhere (#746).
+        "cd .. && curl -fsSL https://example.com/x.cfg > x.cfg",
+        "cd .. && curl -fsSL https://example.com/x.cfg | tee x.cfg",
+        "cd ~ && curl -fsSL https://example.com/x.cfg -o x.cfg",
+        "cd $HOME && wget -q https://example.com/x.cfg",
+        "cd && curl -fsSL https://example.com/x.cfg -o x.cfg",
+        "cd / && curl -fsSL https://example.com/x.cfg -o x.cfg",
+        "cd /etc && curl -fsSL https://example.com/x.cfg > x.cfg",
     ] {
-        let warnings = lenient_warnings(setup);
-        let codes: Vec<&str> = (warnings.iter())
-            .filter_map(|warning| warning["code"].as_str())
-            .collect();
-        assert!(codes.contains(&"job_never_skips"), "{setup}: {warnings:#?}");
-        // A later step may still be set aside for a write cigen can't name, never this one for
-        // the write outside the project.
-        let aside_outside = warnings.iter().any(|warning| {
-            warning["code"] == "step_set_aside"
-                && (warning["message"].as_str())
-                    .is_some_and(|text| text.contains("outside the project"))
-        });
-        assert!(!aside_outside, "{setup}: {warnings:#?}");
+        never_skips(&lenient_warnings(setup), setup);
     }
+}
+
+#[test]
+fn a_download_in_a_working_directory_outside_the_project_never_skips() {
+    for dir in [
+        "..",
+        "${{ github.workspace }}/..",
+        "${{ runner.workspace }}",
+        "~",
+        "/etc",
+    ] {
+        for command in [
+            "curl -fsSL https://example.com/x.cfg -o x.cfg",
+            "wget -q https://example.com/x.cfg",
+            "curl -fsSL https://example.com/x.cfg > x.cfg",
+        ] {
+            let fields = format!("command: '{command}', working-directory: '{dir}'");
+            never_skips(&lenient_step("", "", &fields), &fields);
+            let job = format!(
+                "        github: {{ defaults: {{ run: {{ working-directory: '{dir}' }} }} }}\n"
+            );
+            never_skips(
+                &lenient_step("", &job, &format!("command: '{command}'")),
+                &job,
+            );
+        }
+    }
+}
+
+/// Asserts the job never skips, and isn't set aside for a write outside the project.
+fn never_skips(warnings: &[serde_json::Value], setup: &str) {
+    let codes: Vec<&str> = (warnings.iter())
+        .filter_map(|warning| warning["code"].as_str())
+        .collect();
+    assert!(codes.contains(&"job_never_skips"), "{setup}: {warnings:#?}");
+    // A later step may still be set aside for a write cigen can't name, never this one for
+    // the write outside the project.
+    let aside_outside = warnings.iter().any(|warning| {
+        warning["code"] == "step_set_aside"
+            && (warning["message"].as_str())
+                .is_some_and(|text| text.contains("outside the project"))
+    });
+    assert!(!aside_outside, "{setup}: {warnings:#?}");
 }
 
 #[test]
@@ -155,9 +200,32 @@ fn a_download_after_a_cd_that_stays_in_the_project_still_skips() {
         "curl -o \"$(realpath .)/x.cfg\" https://example.com/x.cfg",
         // A `cd` cigen can't place, but not above the root.
         "cd \"$(mktemp -d)\" && curl -fsSL https://example.com/x.cfg -o x.cfg",
+        "cd /tmp && curl -fsSL https://example.com/x.cfg -o x.cfg",
+        "mkdir -p sub && cd sub && curl -fsSL https://example.com/x.cfg > x.cfg",
     ] {
         let warnings = lenient_warnings(setup);
         let never = (warnings.iter()).any(|warning| warning["code"] == "job_never_skips");
         assert!(!never, "{setup}: {warnings:#?}");
+    }
+}
+
+#[test]
+fn a_download_where_a_more_specific_working_directory_is_still_skips() {
+    let download = "command: 'curl -fsSL https://example.com/x.cfg -o x.cfg'";
+    let defaults = |dir: &str| {
+        format!("github: {{ defaults: {{ run: {{ working-directory: '{dir}' }} }} }}\n")
+    };
+    // The step's own directory, in the project, over the job's outside it.
+    let job = format!("        {}", defaults(".."));
+    let fields = format!("{download}, working-directory: sub");
+    // The job's, which cigen can't place but isn't outside, over the workflow's outside.
+    let workflow = format!("    {}", defaults(".."));
+    let inner = format!("        {}", defaults("$DIR"));
+    for warnings in [
+        lenient_step("", &job, &fields),
+        lenient_step(&workflow, &inner, download),
+    ] {
+        let never = (warnings.iter()).any(|warning| warning["code"] == "job_never_skips");
+        assert!(!never, "{warnings:#?}");
     }
 }
