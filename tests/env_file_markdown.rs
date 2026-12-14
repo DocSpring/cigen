@@ -79,6 +79,17 @@ fn a_doc_a_script_runs_is_followed() {
         ". docs/x.md",
         "bash -e docs/x.md",
         "echo go && sh docs/x.md",
+        // Forms a loose reading takes for a mention: any line naming the doc with a run token
+        // follows it.
+        "bash < docs/x.md",
+        "cat docs/x.md | sh",
+        "sh -c \"$(cat docs/x.md)\"",
+        "system(\"bash\", \"docs/x.md\")",
+        "load \"docs/x.md\"",
+        "eval File.read(\"docs/x.md\")",
+        "xargs sh < docs/x.md",
+        "ruby docs/x.md",
+        "X=`cat docs/x.md`",
     ] {
         let script = format!("{run}\n");
         refused(

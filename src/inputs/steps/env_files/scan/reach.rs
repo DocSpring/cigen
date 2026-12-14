@@ -45,16 +45,7 @@ impl Scan<'_> {
         text: &str,
         nested: bool,
     ) -> (Vec<String>, Vec<String>, Vec<String>, bool) {
-        let words: HashSet<&str> = (text.split(|c: char| {
-            c.is_whitespace() || "\"'`;&|<>(),[]{}\0\u{feff}\u{fffd}".contains(c)
-        }))
-        .flat_map(|word| {
-            word.split_once('=')
-                .map_or(word, |(_, value)| value)
-                .split(':')
-        })
-        .filter(|word| !word.is_empty() && !word.starts_with('-'))
-        .collect();
+        let words: HashSet<&str> = words_of(text).collect();
         let computed = nested
             && (words.iter())
                 .any(|word| word.contains('$') && SCRIPTS.iter().any(|ext| word.ends_with(ext)));
@@ -107,13 +98,24 @@ impl Scan<'_> {
             })
             .cloned()
             .collect();
-        let runs: BTreeSet<String> = (run_words(text).into_iter())
-            .flat_map(|word| forms.iter().filter_map(move |from| resolve(from, word)))
-            .collect();
-        let run: Vec<String> = (next.iter())
-            .filter(|path| runs.contains(*path))
-            .cloned()
-            .collect();
+        // Fail closed: every name on a line that may run something counts as run (#780). Only a
+        // Markdown file's mention is told apart, so a text that names none skips the work.
+        let run: Vec<String> = if next.iter().any(|path| super::markdown(path)) {
+            let on_run_lines: HashSet<&str> = (text.lines())
+                .filter(|line| may_run(line))
+                .flat_map(words_of)
+                .filter(|word| words.contains(word))
+                .collect();
+            let runs: BTreeSet<String> = (on_run_lines.into_iter())
+                .flat_map(|word| forms.iter().filter_map(move |from| resolve(from, word)))
+                .collect();
+            (next.iter())
+                .filter(|path| runs.contains(*path))
+                .cloned()
+                .collect()
+        } else {
+            Vec::new()
+        };
         if runners.is_empty() {
             return (next, run, Vec::new(), computed);
         }
@@ -133,37 +135,71 @@ impl Scan<'_> {
     }
 }
 
-/// Programs that run the file they're given as a script.
-const SHELLS: &[&str] = &["sh", "bash", "zsh", "dash", "ksh", "source", "."];
+/// The words of `text` that may name a file: split on blanks and shell punctuation, a value
+/// after `=` and each part between `:`s.
+fn words_of(text: &str) -> impl Iterator<Item = &str> {
+    (text.split(|c: char| c.is_whitespace() || "\"'`;&|<>(),[]{}\0\u{feff}\u{fffd}".contains(c)))
+        .flat_map(|word| {
+            word.split_once('=')
+                .map_or(word, |(_, value)| value)
+                .split(':')
+        })
+        .filter(|word| !word.is_empty() && !word.starts_with('-'))
+}
 
-/// Words that only start a command, before the one that names the program.
-const PREFIXES: &[&str] = &[
-    "!", "if", "then", "else", "elif", "while", "until", "do", "exec", "command", "sudo", "env",
-    "nohup", "time",
+/// Words that run a file, or run what they read, in a shell or another language.
+const RUNS: &[&str] = &[
+    "sh", "bash", "zsh", "dash", "ksh", "fish", "source", "eval", "exec", "xargs", "load",
+    "require", "system", "spawn", "popen", "ruby", "python", "python3", "perl", "node", "deno",
+    "bun",
 ];
 
-/// The words `text` may run as a script (#780): one where a command stands (`docs/x.md`,
-/// `./docs/x.md`), and the first word after a shell or `source` that isn't an option
-/// (`sh -e docs/x.md`, `. docs/x.md`). Read loosely, so a word it can't place counts as run:
-/// a Markdown file it runs is followed.
-fn run_words(text: &str) -> HashSet<&str> {
-    let mut run = HashSet::new();
-    for command in text.split(|c: char| "\n;&|(){}`".contains(c)) {
-        let mut words = (command.split_whitespace())
-            .map(|word| word.trim_matches(|c: char| "\"'".contains(c)))
-            .filter(|word| !word.is_empty())
-            .skip_while(|word| {
-                PREFIXES.contains(word) || word.contains('=') && !word.starts_with('-')
-            });
-        let Some(program) = words.next() else {
-            continue;
-        };
-        run.insert(program);
-        if SHELLS.contains(&program.rsplit('/').next().unwrap_or(program))
-            && let Some(script) = words.find(|word| !word.starts_with('-'))
-        {
-            run.insert(script);
+/// Whether `line`, read as raw text, may run a file it names (#780): it holds a word from
+/// [`RUNS`], a lone `.`, a `-c` option, a `<` redirect, a `$(` or a backquote. Failing closed:
+/// a doc named on such a line is followed. A `|` alone doesn't count, so a Markdown table row
+/// is a mention; `cat x.md | sh` counts through `sh`.
+fn may_run(line: &str) -> bool {
+    if line.contains('<') || line.contains("$(") || line.contains('`') {
+        return true;
+    }
+    let bounded = |c: char| !(c.is_ascii_alphanumeric() || c == '_');
+    if line.split(bounded).any(|word| RUNS.contains(&word)) {
+        return true;
+    }
+    line.split_whitespace()
+        .any(|word| word == "." || word == "-c")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::may_run;
+
+    #[test]
+    fn a_line_that_may_run_what_it_names_counts() {
+        for line in [
+            "bash < docs/x.md",
+            "cat docs/x.md | sh",
+            "sh -c \"$(cat docs/x.md)\"",
+            "system(\"bash\", \"docs/x.md\")",
+            "load \"docs/x.md\"",
+            "eval File.read(\"docs/x.md\")",
+            ". docs/x.md",
+            "X=`cat docs/x.md`",
+            "python3 docs/x.md",
+        ] {
+            assert!(may_run(line), "{line}");
         }
     }
-    run
+
+    #[test]
+    fn a_mention_does_not() {
+        for line in [
+            "# Each task runs on its own (docs/jobs.md).",
+            "The deploy steps are in [the notes](ci/notes.md).",
+            "| docs/x.md | the setup notes |",
+            "See docs/shell.md and docs/bashful.md.",
+        ] {
+            assert!(!may_run(line), "{line}");
+        }
+    }
 }

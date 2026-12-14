@@ -2636,8 +2636,9 @@ a; sh ./a` runs `a`; one set for both searches, `env_files::only_read_paths`, `t
    alignments (`env_files/bytes.rs`), each reading searched and followed, a word looked up only when its last part is a
    part of a listed path (`cache::names`), and a non-UTF-8 file counts when named (`tests/env_file_bytes.rs`,
    `tests/env_file_views.rs`); a Markdown file (`.md`, `.markdown`, by extension) that another file's text only
-   mentions is searched by its own text and not followed (`scan::markdown`, `DOC_KEY`, #780), while one that text runs
-   (`reach::run_words`: where a command stands, or after `sh`, `bash`, `zsh`, `dash`, `ksh`, `source` or `.`) is
+   mentions is searched by its own text and not followed (`scan::markdown`, `DOC_KEY`, #780), failing closed: one
+   named on a line that holds a run token (`reach::may_run`: `sh`, `bash`, `source`, `eval`, `xargs`, `load`, `system`,
+   `ruby` and the like, a lone `.`, `-c`, `<`, `$(` or a backquote, on the raw text) is
    followed (`tests/env_file_markdown.rs`); a nested script's names and runners resolve from its own directory, the
    root and each
    directory the step runs in, which key the facts held per snapshot (`env_files/cache.rs`), and a directory a file it

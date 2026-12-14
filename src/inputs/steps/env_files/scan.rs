@@ -20,7 +20,7 @@ const RUNNER_KEY: &str = "\0runner:";
 const DOC_KEY: &str = "\0doc:";
 
 /// Whether `relative` is a Markdown file, by its extension alone (#780).
-fn markdown(relative: &str) -> bool {
+pub(super) fn markdown(relative: &str) -> bool {
     let name = relative.rsplit('/').next().unwrap_or(relative);
     name.rsplit_once('.').is_some_and(|(_, ext)| {
         ext.eq_ignore_ascii_case("md") || ext.eq_ignore_ascii_case("markdown")
