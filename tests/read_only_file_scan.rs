@@ -68,6 +68,11 @@ fn a_step_that_may_run_the_file_is_still_refused() {
         "my-tool .env.test",
         // A read-only command beside one that runs the file.
         "cat .env.test; sh .env.test",
+        // The same file by another spelling: what counts is the path.
+        "cat .env.test; sh ./.env.test",
+        "cat ./.env.test; . .env.test",
+        "cat tools/../.env.test; source .env.test",
+        "mkdir -p sub && cd sub && cat ../.env.test && cd .. && sh .env.test",
     ] {
         let output = validate(first);
         let stderr = String::from_utf8_lossy(&output.stderr);

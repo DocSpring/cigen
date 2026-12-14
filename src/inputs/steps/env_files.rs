@@ -16,6 +16,25 @@ use scan::Scan;
 use std::collections::BTreeSet;
 use std::path::Path;
 
+/// The project files `script` names only for reading (#775), as paths from each of `dirs`, and
+/// as the files they lead to through links inside the project: the same set for the search
+/// of each file the step names (`text/named.rs`) and of the step's own text.
+pub(super) fn only_read_paths<'d>(
+    root: &Path,
+    script: &str,
+    dirs: impl Iterator<Item = &'d str> + Clone,
+) -> BTreeSet<String> {
+    crate::inputs::paths::only_read(script, |word| {
+        let paths: Vec<String> = (dirs.clone())
+            .flat_map(|dir| crate::inputs::paths::resolve_each(dir, word))
+            .collect();
+        let real: Vec<String> = (paths.iter())
+            .filter_map(|path| crate::inputs::real_path(root, path))
+            .collect();
+        paths.into_iter().chain(real).collect::<Vec<_>>()
+    })
+}
+
 impl Walk<'_> {
     /// Whether the step being read already names a file that may write an environment file:
     /// searching again finds nothing new. What earlier steps left doesn't stop the search, so
@@ -64,14 +83,8 @@ impl Walk<'_> {
         if self.left_env_file() {
             return;
         }
-        let only_read: BTreeSet<String> = crate::inputs::paths::only_read(script)
-            .iter()
-            .flat_map(|word| {
-                (dirs.iter().map(String::as_str).chain([start]))
-                    .flat_map(|dir| crate::inputs::paths::resolve_each(dir, word))
-                    .collect::<Vec<_>>()
-            })
-            .collect();
+        let only_read =
+            only_read_paths(root, script, dirs.iter().map(String::as_str).chain([start]));
         let dirs = dirs.iter().map(String::as_str).chain([start]);
         let mut scan = Scan::new(root, dirs).only_reading(only_read);
         let found = scan.text(start, script, false);

@@ -2,7 +2,7 @@
 //! is a tracked file (through links inside the project; a submodule's by its pin).
 
 use super::super::Walk;
-use crate::inputs::paths::{only_read, resolve_each, words};
+use crate::inputs::paths::{resolve_each, words};
 use std::collections::BTreeSet;
 use std::path::Path;
 
@@ -30,7 +30,7 @@ impl Walk<'_> {
         // A file the script only reads (`cp .env.test .env.development`) isn't run, so what
         // its text names isn't searched for an environment file write (#775).
         let read = if script {
-            only_read(text)
+            super::super::env_files::only_read_paths(root, text, dirs.iter().map(String::as_str))
         } else {
             Default::default()
         };
@@ -56,7 +56,7 @@ impl Walk<'_> {
                 }
                 // An ignored file isn't one: CI's checkout never has it. One cigen can't read
                 // (a sparse checkout left it out) makes the job run.
-                if !read.contains(word) {
+                if !read.contains(&relative) {
                     self.notes_env_file(script, root, &relative, dirs);
                 }
                 match crate::tree::is_file(root, Path::new(&relative)) {

@@ -17,10 +17,16 @@ const READ_ONLY: &[&str] = &[
 /// word followed.
 const SEPARATORS: &[&str] = &[";", "&&", "||", "&", "|"];
 
-/// The words of `text` (as `paths::words` splits it) that every time they appear are an
-/// argument of a command in [`READ_ONLY`], in a pipeline of such commands only. A comment, a
-/// quote holding a script, a `$(…)` or any command not listed that names one leaves it out.
-pub(in crate::inputs) fn only_read(text: &str) -> BTreeSet<String> {
+/// The paths `text` names only for reading: those a word resolves to (`resolve` gives every
+/// path a word may name, from each directory the step may be in) when every time that word
+/// appears (as `paths::words` splits the text) it's an argument of a command in [`READ_ONLY`],
+/// in a pipeline of such commands only, and that no other word resolves to. A path counts, not
+/// a spelling: `cat .env.test; sh ./.env.test` runs it. A comment, a quote holding a script, a
+/// `$(…)` or any command not listed that names a word leaves its paths out.
+pub(in crate::inputs) fn only_read<I>(text: &str, resolve: impl Fn(&str) -> I) -> BTreeSet<String>
+where
+    I: IntoIterator<Item = String>,
+{
     let Ok(tokens) = tokens(text, false) else {
         return BTreeSet::new();
     };
@@ -46,10 +52,17 @@ pub(in crate::inputs) fn only_read(text: &str) -> BTreeSet<String> {
     for word in super::super::words(text) {
         *named.entry(word).or_default() += 1;
     }
-    read.into_iter()
-        .filter(|(word, count)| named.get(word) == Some(count))
-        .map(|(word, _)| word.to_string())
-        .collect()
+    let mut only = BTreeSet::new();
+    let mut other = BTreeSet::new();
+    for (word, count) in named {
+        if read.get(word) == Some(&count) {
+            only.extend(resolve(word));
+        } else {
+            other.extend(resolve(word));
+        }
+    }
+    only.retain(|path| !other.contains(path));
+    only
 }
 
 /// The script's pipelines, each a list of commands; None for one this doesn't read.
@@ -121,8 +134,12 @@ fn copied_from<'t>(arguments: &[&'t Word]) -> Option<Vec<&'t Word>> {
 mod tests {
     use super::only_read;
 
+    fn paths(text: &str) -> std::collections::BTreeSet<String> {
+        only_read(text, crate::inputs::paths::project_path)
+    }
+
     fn read(text: &str) -> Vec<String> {
-        only_read(text).into_iter().collect()
+        paths(text).into_iter().collect()
     }
 
     #[test]
@@ -151,8 +168,12 @@ mod tests {
             "X=1 cat .env.test",
             "xargs -a .env.test sh",
             "sed e .env.test",
+            // The same path by another spelling.
+            "cat .env.test; sh ./.env.test",
+            "cat ./.env.test; . .env.test",
+            "cat tools/../.env.test; source .env.test",
         ] {
-            assert!(!only_read(text).contains(".env.test"), "{text}");
+            assert!(!paths(text).contains(".env.test"), "{text}");
         }
     }
 }
