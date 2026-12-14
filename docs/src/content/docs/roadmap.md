@@ -37,18 +37,15 @@ planned, in order. What's released is on the other pages.
 - **Pluggable pass-record stores.** The GitHub Actions cache by default, and from 0.2.1 any store that speaks cigen's
   HTTP pass-record protocol, for a GitHub workflow with `skip: planner`
   ([an HTTP pass store](/docs/skipping/#an-http-pass-store)). Also built: an
-  [S3-compatible bucket](/docs/skipping/#an-s3-or-r2-bucket) (AWS S3, Cloudflare R2, MinIO), and the HTTP store for
-  CircleCI pipelines. Next: self-hosted stores such as Redis. If a store can't be reached,
-  everything runs.
+  [S3-compatible bucket](/docs/skipping/#an-s3-or-r2-bucket) (AWS S3, Cloudflare R2, MinIO), the HTTP store for
+  CircleCI pipelines, and VisualCI's free hosted store for GitHub Actions. Next: self-hosted stores such as Redis. If
+  a store can't be reached, everything runs.
 - **Agent tools.** [`cigen plan`](/docs/cli/#locally), run locally, previews what the GitHub planner does with each job,
   and why; it's in 0.2.1. Next: the same preview reading a pass store you can reach from your machine, so it can say
   which jobs passed before. (The [JSON schemas](/docs/configuration/#json-schemas),
   [`cigen validate`](/docs/cli/#cigen-validate) with errors as JSON, [`cigen explain`](/docs/cli/#cigen-explain), which
   shows what a job's hash covers, and [`cigen expand`](/docs/cli/#cigen-expand), which prints the whole config as one
   file, are already built.)
-- **Hosted pass records on VisualCI.** A free account, signed in with GitHub, with records visible across branches, no
-  7-day eviction, batch lookup, and a history of why each job ran. Records hold hashes, job names and who wrote them,
-  never code.
 - **CircleCI parity**: modules and the other features GitHub Actions has. Skipping in the setup workflow is in 0.2.1.
   A workflow's `triggers:` (schedules included), the `playwright` module and the HTTP pass store work on CircleCI.
 - **Replay against real CI history.** [`cigen replay`](/docs/replay/) assumes every run passed today; reading which runs
