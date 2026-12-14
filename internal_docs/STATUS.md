@@ -1066,7 +1066,7 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
   `unknown_command` error naming the command, the job or command whose step calls it, and the file
   (`config/command_calls.rs`, #763, `tests/unknown_command.rs`). A call is `- name` or `- name: {…}`; CircleCI's own
   steps, GitHub's step groups, the CircleCI provider's `cigen_shallow_checkout`, an orb's `orb/command` and a name with
-  `<<` or `${{` in it aren't looked up. YAML files carry no line numbers, so the error gives the key path. Where
+  `<<` or `${{` in it aren't looked up. A call to a command that failed to parse counts as defined (#767): its own error is the one to fix. YAML files carry no line numbers, so the error gives the key path. Where
   the markers are goes into the job's hash (its steps) and the modules digest; a job with
   none digests as before. Loading the config checks every job's modules
   against the registry and the project, so an unknown module or parameter, a module's own complaint (no `Cargo.toml`
