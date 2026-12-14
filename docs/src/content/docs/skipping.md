@@ -174,9 +174,10 @@ takes about 970 bytes in all, its own steps included, since its skip steps are i
 at 473 such jobs and fails at 525. The error's figure for each job is smaller: it counts only the skip machinery (the
 two `uses:` steps and the condition on each of the job's own steps), not the rest of the job. A job that carries the six
 steps inline also carries the scripts they run (one whose `checkout:` sets `path`, say), and takes about 5,500 bytes in all. A simple
-`skip: planner` job takes about 2,920 bytes: a warning at about 156 such jobs and a failure at 173. Under a merge queue,
-which the default `on:` includes, it takes about 3,130 bytes, with [`main` after the queue](#main-after-the-queue): a
-warning at about 145 such jobs and a failure at 160. About 160 bytes of each Linux job are its [runner
+`skip: planner` job takes about 2,850 bytes: a warning at about 161 such jobs and a failure at 175. Under a merge queue,
+which the default `on:` includes, it takes about 3,040 bytes, with [`main` after the queue](#main-after-the-queue): a
+warning at about 151 such jobs and a failure at 164. The plan's outputs for a job are named by the job's place in the
+plan (`plan_3`, `hash_3`), so a long job id costs no more there than a short one. About 160 bytes of each Linux job are its [runner
 speedups](/docs/runner-speedups/) step, which `runner_speedups: false` leaves out.
 
 A repository that builds cigen itself, as cigen's own does to test the commit under review, names the job that builds
@@ -1296,10 +1297,12 @@ later than that needs "Re-run all jobs".
 - **Every trigger hands them on.** The artifact is uploaded on every trigger, so a run that may not write the cache
   (`issue_comment`, `workflow_run`, ...) still hands its outputs on; it records no pass, as always.
 - **Workflow size.** The unpack and pack steps run scripts `cigen generate` writes beside the workflows
-  (`.github/cigen/outputs-unpack.bash`, `outputs-pack.bash`), so each is one line in the workflow. The job checks the
-  scripts' SHA-256 after its checkout, with cigen's other files (above), and a script that is missing or was edited by
-  hand fails the job there. The clear step is one line, so it stays inline. A job whose checkout may move
-  cigen's files (above) runs them inline.
+  (`.github/cigen/outputs-unpack.bash`, `outputs-pack.bash`), so each is one line in the workflow. On a GitHub runner,
+  a job gets each producer's outputs with one step, `Get build's outputs`. That step uses a local action
+  `cigen generate` writes, `.github/cigen/outputs-get`, which clears, downloads, restores and unpacks. The job checks
+  these files' SHA-256 after its checkout, with cigen's other files (above), and a file that is missing or was edited
+  by hand fails the job there. A job in a container, or one whose checkout may move cigen's files (above), carries the
+  steps inline.
 - **Size.** The tar counts against the repository's Actions cache limit (10 GB unless raised; past it GitHub evicts the
   least recently used entries) and its artifact storage. The artifact is kept for one day, which is enough within a
   run.

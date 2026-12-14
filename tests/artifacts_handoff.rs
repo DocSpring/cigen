@@ -133,9 +133,8 @@ fn the_outputs_follow_the_checkout_and_the_check_precedes_the_jobs_steps() {
     };
     let order = [
         "checkout",
-        "Download build's outputs",
-        "Restore build's outputs",
-        "Unpack build's outputs",
+        // The `outputs-get` action: download, restore, unpack and check (`outputs_get_flags.rs`).
+        "Get build's outputs",
         "Run tests",
     ]
     .map(position);

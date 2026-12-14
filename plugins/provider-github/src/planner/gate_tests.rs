@@ -283,7 +283,7 @@ fn a_modules_job_key_is_read_without_its_branch_test() {
         named(&gate, "Record the jobs that passed")["env"]["CIGEN_HASH_0"]
             .as_str()
             .unwrap()
-            .contains("queued_build")
+            .contains("queued_0")
     };
     assert!(handed_on(true));
     assert!(!handed_on(false));

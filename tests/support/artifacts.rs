@@ -80,5 +80,17 @@ pub fn unpack_error(run: &RunReport) -> String {
         !job.ran("Run tests"),
         "the tests ran without the outputs\n{run}"
     );
-    job.step("Unpack build's outputs").log.clone()
+    unpack(job).log.clone()
+}
+
+/// `test`'s unpacking of `build`'s outputs: the `outputs-get` action's step, under the step that
+/// called it.
+pub fn unpack(job: &cigen_mockci::JobReport) -> &cigen_mockci::StepReport {
+    job.steps
+        .iter()
+        .find(|step| {
+            step.name == "Unpack the producer's outputs"
+                && step.action.as_deref() == Some("Get build's outputs")
+        })
+        .unwrap_or_else(|| panic!("`{}` has no unpacking of build's outputs\n{job}", job.id))
 }

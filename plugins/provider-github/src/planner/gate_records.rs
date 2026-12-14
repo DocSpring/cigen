@@ -87,7 +87,10 @@ pub(super) fn store_steps(store: &PassStore, planning: &Planning, context: &Cont
             Value::String(format!(
                 "${{{{ {} && {} || '' }}}}",
                 records(planning, context, name),
-                grouped(super::super::queue::record_hash(context, name), context)
+                grouped(
+                    super::super::queue::record_hash(planning, context, name),
+                    context
+                )
             )),
         );
         script.push_str(&format!(" \\\n  --job \"{name}=${variable}\""));
@@ -146,7 +149,10 @@ pub(super) fn cache_steps(planning: &Planning, context: &Context) -> Vec<Value> 
             Value::String(format!(
                 "${{{{ {} && {} || '' }}}}",
                 records(planning, context, name),
-                grouped(super::super::queue::record_hash(context, name), context)
+                grouped(
+                    super::super::queue::record_hash(planning, context, name),
+                    context
+                )
             )),
         );
         let queued = if super::super::queue::hands_on(planning, context, name) {

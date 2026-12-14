@@ -32,8 +32,9 @@ fn a_java_job_gets_no_rust_channels() {
     .write("lib/src/Greeting.txt", "hello\n")
     .generate();
     let workflow = workflow(&repo);
-    assert!(workflow.contains("node_releases_test"), "{workflow}");
-    assert!(!workflow.contains("rust_channels_test"), "{workflow}");
+    let output = |prefix| support::planner_steps::plan_output(&workflow, prefix, "test");
+    assert!(workflow.contains(&output("node_releases")), "{workflow}");
+    assert!(!workflow.contains(&output("rust_channels")), "{workflow}");
     assert!(!workflow.contains("CIGEN_RUST_CHANNELS"), "{workflow}");
 }
 
@@ -41,10 +42,12 @@ fn a_java_job_gets_no_rust_channels() {
 fn a_rust_job_gets_its_rust_channels() {
     let repo = project("github", PLANNER, "");
     let workflow = workflow(&repo);
-    assert!(workflow.contains("rust_channels_test"), "{workflow}");
+    let channels = support::planner_steps::plan_output(&workflow, "rust_channels", "test");
+    assert!(workflow.contains(&channels), "{workflow}");
     assert!(
-        workflow
-            .contains("CIGEN_RUST_CHANNELS: ${{ needs.cigen_plan.outputs.rust_channels_test }}"),
+        workflow.contains(&format!(
+            "CIGEN_RUST_CHANNELS: ${{{{ needs.cigen_plan.outputs.{channels} }}}}"
+        )),
         "{workflow}"
     );
 }

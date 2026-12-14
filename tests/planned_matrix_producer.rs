@@ -142,11 +142,16 @@ fn the_entries_skip_when_no_downloader_runs() {
 /// The entries' lookup waits on the downloaders' plans only for a matrix that may upload.
 #[test]
 fn a_matrix_that_uploads_nothing_looks_up_as_before() {
-    let condition = "outputs.plan_test == 'skip'";
     let workflow = |repo: &FixtureRepo| {
         std::fs::read_to_string(repo.path().join(".github/workflows/ci.yml")).unwrap()
     };
-    assert!(workflow(&fixture(CONFIG)).contains(condition));
+    let planned = workflow(&fixture(CONFIG));
+    let condition = format!(
+        "outputs.{} == 'skip'",
+        support::planner_steps::plan_output(&planned, "plan", "test")
+    );
+    let condition = condition.as_str();
+    assert!(planned.contains(condition));
     // With no upload, `test`'s download is a write cigen can't list (#579): set aside here, as
     // the producer's lookup is what's checked.
     let silent = CONFIG

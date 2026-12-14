@@ -17,6 +17,7 @@
 
 mod decide;
 mod hashes;
+mod keys;
 mod linux_only;
 mod lookups;
 mod outputs;
@@ -67,9 +68,13 @@ pub struct GithubPlanArgs {
     #[arg(long = "queue-run", default_value = "", requires = "queue_passes")]
     pub queue_run: String,
 
-    /// A planned job: `<generated name>:<config id>`, then `=<modules digest>` if its hash step
-    /// passes one, then `@<definition digest>` (#671). `--github-decide` needs only the name.
-    #[arg(long = "github-job", value_name = "NAME[:ID][=DIGEST][@DEFINITION]")]
+    /// A planned job: `<generated name>`, then `#<key>` to write its outputs under the key in place
+    /// of the name, then `:<config id>`, `=<modules digest>` if its hash step passes one, and
+    /// `@<definition digest>` (#671). `--github-decide` needs only the name and key.
+    #[arg(
+        long = "github-job",
+        value_name = "NAME[#KEY][:ID][=DIGEST][@DEFINITION]"
+    )]
     pub github_jobs: Vec<String>,
 
     /// A planned job that runs on a GitHub-hosted Windows runner, by its generated name: it
@@ -180,17 +185,19 @@ pub fn run(
     base_dir: &Path,
     config: Option<&Path>,
 ) -> Result<()> {
+    let keys = keys::Keys::of(&args.github_jobs)?;
     if args.github_hashes {
         let outputs = hashes(args, runs_on, base_dir, config)?;
         summarize_commands(&cigen::hashing::command::command_summary());
+        // By name: the merge group's passes are matched by job name (`queue.rs`).
         queue::write_hashes(&outputs);
-        write_outputs(&outputs)
+        write_outputs(&keys.apply(outputs))
     } else if args.github_queue_run {
         write_outputs(&queue::outputs())
     } else {
         let lookups = lookups(args)?;
         let plan = decide(&lookups);
         summarize(&plan, &args.stand_ins);
-        write_outputs(&outputs::decided(&plan, &lookups, &args.stand_ins))
+        write_outputs(&keys.apply(outputs::decided(&plan, &lookups, &args.stand_ins)))
     }
 }

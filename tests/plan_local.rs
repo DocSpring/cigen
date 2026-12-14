@@ -17,7 +17,8 @@ use std::path::Path;
 use support::fixture_repo::FixtureRepo;
 use support::planner::fixture_with_jobs;
 use support::planner_steps::{
-    decide_with_every_hit, lookup_key, planned_fixture_workflows, repository, run_step, step_script,
+    decide_with_every_hit, lookup_key, plan_output, planned_fixture_workflows, planned_hashes,
+    repository, run_step, step_script,
 };
 
 /// `cigen plan --format json --workflow <workflow>`'s jobs, by id.
@@ -53,13 +54,8 @@ fn agrees_with_the_planner(repo: &FixtureRepo, workflow_path: &Path) -> BTreeMap
     let at = workflow_path.display();
 
     let hashes = run_step(repo.path(), step_script(&workflow, "cigen_plan", "hashes"));
-    // The planner also outputs what some hashes took in (`node_releases_<job>`).
-    let planned: BTreeMap<String, String> = hashes
-        .iter()
-        .filter_map(|(output, hash)| {
-            Some((output.strip_prefix("hash_")?.to_string(), hash.clone()))
-        })
-        .collect();
+    // The planner also outputs what some hashes took in (`node_releases_<key>`).
+    let planned = planned_hashes(&text, &hashes);
     let locally_planned = ids(local.iter().filter(|(_, job)| job["planned"] == true));
     assert_eq!(
         locally_planned,
@@ -83,7 +79,7 @@ fn agrees_with_the_planner(repo: &FixtureRepo, workflow_path: &Path) -> BTreeMap
 
     let decided = run_step(repo.path(), (&every_hit, env));
     for id in planned.keys() {
-        let ci = decided[&format!("plan_{id}")].as_str();
+        let ci = decided[&plan_output(&text, "plan", id)].as_str();
         let looks_up = local[id]["verdict"] == "looks_up";
         assert_eq!(
             ci == "skip",

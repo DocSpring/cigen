@@ -20,10 +20,10 @@ jobs:
     needs:
     - build_cigen
     outputs:
-      queued_lint: ${{ steps.decide.outputs.queued_lint }}
+      queued_0: ${{ steps.decide.outputs.queued_0 }}
       plans: ${{ steps.decide.outputs.plans }}
-      plan_lint: ${{ steps.decide.outputs.plan_lint }}
-      hash_lint: ${{ steps.hashes.outputs.hash_lint }}
+      plan_0: ${{ steps.decide.outputs.plan_0 }}
+      hash_0: ${{ steps.hashes.outputs.hash_0 }}
     steps:
     - name: Checkout repository
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -50,16 +50,16 @@ jobs:
       run: |
         set -euo pipefail
         cigen plan --github-hashes \
-          --github-job 'lint:lint@5b4545c11ab557d5'
+          --github-job 'lint#0:lint@5b4545c11ab557d5'
       shell: bash
     - name: Look up lint
-      id: lookup_lint
+      id: lookup_0
       if: ${{ env.ACT != 'true' }}
       continue-on-error: true
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/.cache/cigen/skip-cache/lint
-        key: cigen/1/0/lint/${{ steps.hashes.outputs.hash_lint }}
+        key: cigen/1/0/lint/${{ steps.hashes.outputs.hash_0 }}
         lookup-only: true
     - name: Find the merge group that tested this commit
       id: cigen_queue
@@ -83,7 +83,7 @@ jobs:
       id: decide
       env:
         CIGEN_QUEUE_RUN: ${{ steps.cigen_queue.outputs.run_id }}
-        CIGEN_PLANNED_0: ${{ steps.lookup_lint.outputs.cache-hit }}
+        CIGEN_PLANNED_0: ${{ steps.lookup_0.outputs.cache-hit }}
         CIGEN_RUN_ATTEMPT: ${{ github.run_attempt }}
         CIGEN_FORCE: ${{ github.event.inputs.cigen_force }}
         CIGEN_EVENT: ${{ github.event_name }}
@@ -95,7 +95,7 @@ jobs:
           --event "$CIGEN_EVENT" \
           --queue-passes "$RUNNER_TEMP/cigen-queue/passes" \
           --queue-run "$CIGEN_QUEUE_RUN" \
-          --github-job lint \
+          --github-job lint#0 \
           --hit "lint=$CIGEN_PLANNED_0" \
           --always 'build_cigen=it builds the cigen the planner runs' \
           --always 'fuzz=it calls a reusable workflow, whose own jobs check nothing cigen hashes' \
@@ -126,7 +126,7 @@ jobs:
     needs:
     - lint
     - cigen_plan
-    if: ${{ !cancelled() && (needs.lint.result == 'success' || needs.cigen_plan.outputs.plan_lint == 'skip') }}
+    if: ${{ !cancelled() && (needs.lint.result == 'success' || needs.cigen_plan.outputs.plan_0 == 'skip') }}
   images:
     runs-on: ubuntu-latest
     needs:
@@ -159,7 +159,7 @@ jobs:
         sh "$GITHUB_WORKSPACE/.github/cigen/prepare.sh"
       shell: bash
     - run: echo images
-    if: ${{ !cancelled() && (needs.lint.result == 'success' || needs.cigen_plan.outputs.plan_lint == 'skip') && needs.build_cigen.result == 'success' }}
+    if: ${{ !cancelled() && (needs.lint.result == 'success' || needs.cigen_plan.outputs.plan_0 == 'skip') && needs.build_cigen.result == 'success' }}
   lint:
     runs-on: ubuntu-latest
     container:
@@ -198,18 +198,18 @@ jobs:
           --output job_hash \
           --cache "${RUNNER_TEMP:-/tmp}/cigen/file-hashes.json"
       env:
-        CIGEN_EXPECT: ${{ needs.cigen_plan.outputs.hash_lint }}
+        CIGEN_EXPECT: ${{ needs.cigen_plan.outputs.hash_0 }}
     - run: cargo clippy
     - name: Mark the job passed
       id: cigen_passed
       if: ${{ success() }}
       run: |
         echo "cigen_passed=true" >> "$GITHUB_OUTPUT"
-    if: ${{ !cancelled() && needs.cigen_plan.outputs.plan_lint != 'skip' && needs.build_cigen.result == 'success' }}
+    if: ${{ !cancelled() && needs.cigen_plan.outputs.plan_0 != 'skip' && needs.build_cigen.result == 'success' }}
     outputs:
       cigen_hash: ${{ steps.compute_hash.outputs.job_hash }}
       cigen_passed: ${{ steps.cigen_passed.outputs.cigen_passed }}
-      cigen_unplanned: ${{ needs.cigen_plan.outputs.plan_lint == '' && 'true' || '' }}
+      cigen_unplanned: ${{ needs.cigen_plan.outputs.plan_0 == '' && 'true' || '' }}
   cigen_gate:
     needs:
     - build_cigen
@@ -250,7 +250,7 @@ jobs:
       if: env.ACT != 'true' && needs.cigen_plan.result == 'success' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
       continue-on-error: true
       env:
-        CIGEN_HASH_0: ${{ ((needs.lint.result == 'success' && needs.lint.outputs.cigen_passed == 'true' && needs.lint.outputs.cigen_hash != '') || (needs.cigen_plan.outputs.queued_lint == 'true' && needs.lint.result == 'skipped')) && (needs.lint.outputs.cigen_hash || needs.cigen_plan.outputs.hash_lint) || '' }}
+        CIGEN_HASH_0: ${{ ((needs.lint.result == 'success' && needs.lint.outputs.cigen_passed == 'true' && needs.lint.outputs.cigen_hash != '') || (needs.cigen_plan.outputs.queued_0 == 'true' && needs.lint.result == 'skipped')) && (needs.lint.outputs.cigen_hash || needs.cigen_plan.outputs.hash_0) || '' }}
       run: |
         mkdir -p "${RUNNER_TEMP}/cigen-passes"
         : > "${RUNNER_TEMP}/cigen-passes/passes"

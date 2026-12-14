@@ -62,9 +62,10 @@ pub(super) fn plan_outputs(planning: &Planning, context: &Context) -> Vec<(Strin
     handed_on(planning, context)
         .into_iter()
         .map(|name| {
+            let queued = planning.output("queued", name);
             (
-                format!("queued_{name}"),
-                format!("${{{{ steps.decide.outputs.queued_{name} }}}}"),
+                queued.clone(),
+                format!("${{{{ steps.decide.outputs.{queued} }}}}"),
             )
         })
         .collect()
@@ -103,7 +104,8 @@ pub(super) fn queued_record(planning: &Planning, context: &Context, name: &str) 
             .any(|handed| handed == name))
     .then(|| {
         format!(
-            "(needs.{PLAN_JOB}.outputs.queued_{name} == 'true' && needs.{name}.result == 'skipped')"
+            "(needs.{PLAN_JOB}.outputs.{} == 'true' && needs.{name}.result == 'skipped')",
+            planning.output("queued", name)
         )
     })
 }
@@ -120,9 +122,12 @@ pub(super) const RECORD_PASSES_INIT: &str =
 
 /// The hash the gate records for job `name`: its own, or the plan's when it skipped on the
 /// merge group's pass.
-pub(super) fn record_hash(context: &Context, name: &str) -> String {
+pub(super) fn record_hash(planning: &Planning, context: &Context, name: &str) -> String {
     if context.merge_queue {
-        format!("needs.{name}.outputs.{HASH_OUTPUT} || needs.{PLAN_JOB}.outputs.hash_{name}")
+        format!(
+            "needs.{name}.outputs.{HASH_OUTPUT} || needs.{PLAN_JOB}.outputs.{}",
+            planning.output("hash", name)
+        )
     } else {
         format!("needs.{name}.outputs.{HASH_OUTPUT}")
     }

@@ -9,7 +9,7 @@ pub(super) fn lookup_steps(planning: &Planning, name: &str) -> Vec<Mapping> {
     let mut steps = vec![lookup_step(planning, name)];
     let stand_in = planning.stand_ins().any(|job| job.id == name);
     if stand_in && !planning.saves_own_record(name) {
-        steps.push(read_marker_step(name));
+        steps.push(read_marker_step(planning, name));
     }
     steps
 }
@@ -19,8 +19,8 @@ pub(super) fn lookup_steps(planning: &Planning, name: &str) -> Vec<Mapping> {
 /// lookup-only and decides alone: this restore failing (`continue-on-error`) or finding a marker
 /// from before #642 leaves the commit unknown and changes no plan. A job that saves its own
 /// record has no marker (its entry is its outputs), so it gets none.
-fn read_marker_step(name: &str) -> Mapping {
-    let hash = format!("steps.hashes.outputs.hash_{name}");
+fn read_marker_step(planning: &Planning, name: &str) -> Mapping {
+    let hash = format!("steps.hashes.outputs.{}", planning.output("hash", name));
     let mut with = Mapping::new();
     with.insert("path".into(), Value::String(marker_path(name)));
     with.insert("key".into(), Value::String(pass_key(name, &hash)));
@@ -29,7 +29,8 @@ fn read_marker_step(name: &str) -> Mapping {
     step.insert(
         "if".into(),
         Value::String(format!(
-            "${{{{ env.ACT != 'true' && steps.lookup_{name}.outputs.cache-hit == 'true' }}}}"
+            "${{{{ env.ACT != 'true' && steps.{}.outputs.cache-hit == 'true' }}}}",
+            planning.output("lookup", name)
         )),
     );
     step.insert("continue-on-error".into(), Value::Bool(true));
@@ -41,7 +42,7 @@ fn read_marker_step(name: &str) -> Mapping {
 /// A lookup that errors leaves `cache-hit` unset (`continue-on-error`), and the job runs. A job
 /// that saves its own record (`restore.rs`) is looked up by its entries' prefix, newest first.
 fn lookup_step(planning: &Planning, name: &str) -> Mapping {
-    let hash = format!("steps.hashes.outputs.hash_{name}");
+    let hash = format!("steps.hashes.outputs.{}", planning.output("hash", name));
     let mut with = Mapping::new();
     if planning.saves_own_record(name) {
         let prefix = super::restore::entry_prefix(name, &hash);
@@ -58,7 +59,7 @@ fn lookup_step(planning: &Planning, name: &str) -> Mapping {
     with.insert("lookup-only".into(), Value::Bool(true));
     let mut step = Mapping::new();
     step.insert("name".into(), Value::String(format!("Look up {name}")));
-    step.insert("id".into(), Value::String(format!("lookup_{name}")));
+    step.insert("id".into(), Value::String(planning.output("lookup", name)));
     step.insert("if".into(), "${{ env.ACT != 'true' }}".into());
     step.insert("continue-on-error".into(), Value::Bool(true));
     step.insert("uses".into(), cigen::actions::CACHE_RESTORE.into());

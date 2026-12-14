@@ -24,28 +24,28 @@ jobs:
       contents: read
       actions: read
     outputs:
-      queued_build: ${{ steps.decide.outputs.queued_build }}
-      queued_platforms: ${{ steps.decide.outputs.queued_platforms }}
-      queued_toolchains-beta: ${{ steps.decide.outputs.queued_toolchains-beta }}
-      queued_toolchains-stable: ${{ steps.decide.outputs.queued_toolchains-stable }}
-      queued_web: ${{ steps.decide.outputs.queued_web }}
+      queued_0: ${{ steps.decide.outputs.queued_0 }}
+      queued_2: ${{ steps.decide.outputs.queued_2 }}
+      queued_4: ${{ steps.decide.outputs.queued_4 }}
+      queued_5: ${{ steps.decide.outputs.queued_5 }}
+      queued_6: ${{ steps.decide.outputs.queued_6 }}
       plans: ${{ steps.decide.outputs.plans }}
-      plan_build: ${{ steps.decide.outputs.plan_build }}
-      hash_build: ${{ steps.hashes.outputs.hash_build }}
-      plan_package: ${{ steps.decide.outputs.plan_package }}
-      hash_package: ${{ steps.hashes.outputs.hash_package }}
-      plan_platforms: ${{ steps.decide.outputs.plan_platforms }}
-      hash_platforms: ${{ steps.hashes.outputs.hash_platforms }}
-      plan_test: ${{ steps.decide.outputs.plan_test }}
-      hash_test: ${{ steps.hashes.outputs.hash_test }}
-      plan_toolchains-beta: ${{ steps.decide.outputs.plan_toolchains-beta }}
-      hash_toolchains-beta: ${{ steps.hashes.outputs.hash_toolchains-beta }}
-      plan_toolchains-stable: ${{ steps.decide.outputs.plan_toolchains-stable }}
-      hash_toolchains-stable: ${{ steps.hashes.outputs.hash_toolchains-stable }}
-      plan_web: ${{ steps.decide.outputs.plan_web }}
-      hash_web: ${{ steps.hashes.outputs.hash_web }}
-      node_releases_web: ${{ steps.hashes.outputs.node_releases_web }}
-      passed_sha_test: ${{ steps.decide.outputs.passed_sha_test }}
+      plan_0: ${{ steps.decide.outputs.plan_0 }}
+      hash_0: ${{ steps.hashes.outputs.hash_0 }}
+      plan_1: ${{ steps.decide.outputs.plan_1 }}
+      hash_1: ${{ steps.hashes.outputs.hash_1 }}
+      plan_2: ${{ steps.decide.outputs.plan_2 }}
+      hash_2: ${{ steps.hashes.outputs.hash_2 }}
+      plan_3: ${{ steps.decide.outputs.plan_3 }}
+      hash_3: ${{ steps.hashes.outputs.hash_3 }}
+      plan_4: ${{ steps.decide.outputs.plan_4 }}
+      hash_4: ${{ steps.hashes.outputs.hash_4 }}
+      plan_5: ${{ steps.decide.outputs.plan_5 }}
+      hash_5: ${{ steps.hashes.outputs.hash_5 }}
+      plan_6: ${{ steps.decide.outputs.plan_6 }}
+      hash_6: ${{ steps.hashes.outputs.hash_6 }}
+      node_releases_6: ${{ steps.hashes.outputs.node_releases_6 }}
+      passed_sha_3: ${{ steps.decide.outputs.passed_sha_3 }}
     steps:
     - name: Checkout repository
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -67,85 +67,85 @@ jobs:
       run: |
         set -euo pipefail
         cigen plan --github-hashes \
-          --github-job 'build:build@50844500fd44e5db' \
-          --github-job 'package:package@2fc19f8171466217' \
-          --github-job 'platforms:platforms@20fbeb74b870e234' \
-          --github-job 'test:test@930dcaa32a4a04fd' \
-          --github-job 'toolchains-beta:toolchains@64fbc66b57bf20ec' \
+          --github-job 'build#0:build@50844500fd44e5db' \
+          --github-job 'package#1:package@2fc19f8171466217' \
+          --github-job 'platforms#2:platforms@20fbeb74b870e234' \
+          --github-job 'test#3:test@930dcaa32a4a04fd' \
+          --github-job 'toolchains-beta#4:toolchains@64fbc66b57bf20ec' \
           --github-matrix 'toolchains-beta={"toolchain":"beta"}' \
-          --github-job 'toolchains-stable:toolchains@64fbc66b57bf20ec' \
+          --github-job 'toolchains-stable#5:toolchains@64fbc66b57bf20ec' \
           --github-matrix 'toolchains-stable={"toolchain":"stable"}' \
-          --github-job 'web:web=843100b47a9f9abb@9f93056f043091f2'
+          --github-job 'web#6:web=843100b47a9f9abb@9f93056f043091f2'
       shell: bash
     - name: Look up build
-      id: lookup_build
+      id: lookup_0
       if: ${{ env.ACT != 'true' }}
       continue-on-error: true
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/.cache/cigen/skip-cache/build
-        key: cigen/1/0/build/${{ steps.hashes.outputs.hash_build }}
+        key: cigen/1/0/build/${{ steps.hashes.outputs.hash_0 }}
         lookup-only: true
     - name: Look up package
-      id: lookup_package
+      id: lookup_1
       if: ${{ env.ACT != 'true' }}
       continue-on-error: true
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/.cache/cigen/skip-cache/package
-        key: cigen/1/0/package/${{ steps.hashes.outputs.hash_package }}
+        key: cigen/1/0/package/${{ steps.hashes.outputs.hash_1 }}
         lookup-only: true
     - name: Look up platforms
-      id: lookup_platforms
+      id: lookup_2
       if: ${{ env.ACT != 'true' }}
       continue-on-error: true
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/.cache/cigen/skip-cache/platforms
-        key: cigen/1/0/platforms/${{ steps.hashes.outputs.hash_platforms }}
+        key: cigen/1/0/platforms/${{ steps.hashes.outputs.hash_2 }}
         lookup-only: true
     - name: Look up test
-      id: lookup_test
+      id: lookup_3
       if: ${{ env.ACT != 'true' }}
       continue-on-error: true
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/.cache/cigen/skip-cache/test
-        key: cigen/1/0/test/${{ steps.hashes.outputs.hash_test }}
+        key: cigen/1/0/test/${{ steps.hashes.outputs.hash_3 }}
         lookup-only: true
     - name: Read test's pass
-      if: ${{ env.ACT != 'true' && steps.lookup_test.outputs.cache-hit == 'true' }}
+      if: ${{ env.ACT != 'true' && steps.lookup_3.outputs.cache-hit == 'true' }}
       continue-on-error: true
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/.cache/cigen/skip-cache/test
-        key: cigen/1/0/test/${{ steps.hashes.outputs.hash_test }}
+        key: cigen/1/0/test/${{ steps.hashes.outputs.hash_3 }}
     - name: Look up toolchains-beta
-      id: lookup_toolchains-beta
+      id: lookup_4
       if: ${{ env.ACT != 'true' }}
       continue-on-error: true
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/.cache/cigen/skip-cache/toolchains-beta
-        key: cigen/1/0/toolchains-beta/${{ steps.hashes.outputs.hash_toolchains-beta }}
+        key: cigen/1/0/toolchains-beta/${{ steps.hashes.outputs.hash_4 }}
         lookup-only: true
     - name: Look up toolchains-stable
-      id: lookup_toolchains-stable
+      id: lookup_5
       if: ${{ env.ACT != 'true' }}
       continue-on-error: true
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/.cache/cigen/skip-cache/toolchains-stable
-        key: cigen/1/0/toolchains-stable/${{ steps.hashes.outputs.hash_toolchains-stable }}
+        key: cigen/1/0/toolchains-stable/${{ steps.hashes.outputs.hash_5 }}
         lookup-only: true
     - name: Look up web
-      id: lookup_web
+      id: lookup_6
       if: ${{ env.ACT != 'true' }}
       continue-on-error: true
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/.cache/cigen/skip-cache/web
-        key: cigen/1/0/web/${{ steps.hashes.outputs.hash_web }}
+        key: cigen/1/0/web/${{ steps.hashes.outputs.hash_6 }}
         lookup-only: true
     - name: Find the merge group that tested this commit
       id: cigen_queue
@@ -169,13 +169,13 @@ jobs:
       id: decide
       env:
         CIGEN_QUEUE_RUN: ${{ steps.cigen_queue.outputs.run_id }}
-        CIGEN_PLANNED_0: ${{ steps.lookup_build.outputs.cache-hit }}
-        CIGEN_PLANNED_1: ${{ steps.lookup_package.outputs.cache-hit }}
-        CIGEN_PLANNED_2: ${{ steps.lookup_platforms.outputs.cache-hit }}
-        CIGEN_PLANNED_3: ${{ steps.lookup_test.outputs.cache-hit }}
-        CIGEN_PLANNED_4: ${{ steps.lookup_toolchains-beta.outputs.cache-hit }}
-        CIGEN_PLANNED_5: ${{ steps.lookup_toolchains-stable.outputs.cache-hit }}
-        CIGEN_PLANNED_6: ${{ steps.lookup_web.outputs.cache-hit }}
+        CIGEN_PLANNED_0: ${{ steps.lookup_0.outputs.cache-hit }}
+        CIGEN_PLANNED_1: ${{ steps.lookup_1.outputs.cache-hit }}
+        CIGEN_PLANNED_2: ${{ steps.lookup_2.outputs.cache-hit }}
+        CIGEN_PLANNED_3: ${{ steps.lookup_3.outputs.cache-hit }}
+        CIGEN_PLANNED_4: ${{ steps.lookup_4.outputs.cache-hit }}
+        CIGEN_PLANNED_5: ${{ steps.lookup_5.outputs.cache-hit }}
+        CIGEN_PLANNED_6: ${{ steps.lookup_6.outputs.cache-hit }}
         CIGEN_RUN_ATTEMPT: ${{ github.run_attempt }}
         CIGEN_FORCE: ${{ github.event.inputs.cigen_force }}
         CIGEN_EVENT: ${{ github.event_name }}
@@ -187,19 +187,19 @@ jobs:
           --event "$CIGEN_EVENT" \
           --queue-passes "$RUNNER_TEMP/cigen-queue/passes" \
           --queue-run "$CIGEN_QUEUE_RUN" \
-          --github-job build \
+          --github-job build#0 \
           --hit "build=$CIGEN_PLANNED_0" \
-          --github-job package \
+          --github-job package#1 \
           --hit "package=$CIGEN_PLANNED_1" \
-          --github-job platforms \
+          --github-job platforms#2 \
           --hit "platforms=$CIGEN_PLANNED_2" \
-          --github-job test \
+          --github-job test#3 \
           --hit "test=$CIGEN_PLANNED_3" \
-          --github-job toolchains-beta \
+          --github-job toolchains-beta#4 \
           --hit "toolchains-beta=$CIGEN_PLANNED_4" \
-          --github-job toolchains-stable \
+          --github-job toolchains-stable#5 \
           --hit "toolchains-stable=$CIGEN_PLANNED_5" \
-          --github-job web \
+          --github-job web#6 \
           --hit "web=$CIGEN_PLANNED_6" \
           --always "lint=\`skip: in_job\`" \
           --always 'notify=it has no inputs to check' \
@@ -238,20 +238,20 @@ jobs:
           --output job_hash \
           --cache "${RUNNER_TEMP:-/tmp}/cigen/file-hashes.json"
       env:
-        CIGEN_EXPECT: ${{ needs.cigen_plan.outputs.hash_build }}
+        CIGEN_EXPECT: ${{ needs.cigen_plan.outputs.hash_0 }}
     - run: cargo build
     - name: Mark the job passed
       id: cigen_passed
       if: ${{ success() }}
       run: |
         echo "cigen_passed=true" >> "$GITHUB_OUTPUT"
-    if: ${{ !cancelled() && needs.cigen_plan.outputs.plan_build != 'skip' }}
+    if: ${{ !cancelled() && needs.cigen_plan.outputs.plan_0 != 'skip' }}
     needs:
     - cigen_plan
     outputs:
       cigen_hash: ${{ steps.compute_hash.outputs.job_hash }}
       cigen_passed: ${{ steps.cigen_passed.outputs.cigen_passed }}
-      cigen_unplanned: ${{ needs.cigen_plan.outputs.plan_build == '' && 'true' || '' }}
+      cigen_unplanned: ${{ needs.cigen_plan.outputs.plan_0 == '' && 'true' || '' }}
   lint:
     runs-on: ubuntu-latest
     container:
@@ -326,7 +326,7 @@ jobs:
       with:
         persist-credentials: false
     - run: echo notified
-    if: ${{ !cancelled() && (needs.test.result == 'success' || needs.cigen_plan.outputs.plan_test == 'skip') }}
+    if: ${{ !cancelled() && (needs.test.result == 'success' || needs.cigen_plan.outputs.plan_3 == 'skip') }}
   package:
     runs-on: ubuntu-latest
     container:
@@ -356,18 +356,18 @@ jobs:
           --output job_hash \
           --cache "${RUNNER_TEMP:-/tmp}/cigen/file-hashes.json"
       env:
-        CIGEN_EXPECT: ${{ needs.cigen_plan.outputs.hash_package }}
+        CIGEN_EXPECT: ${{ needs.cigen_plan.outputs.hash_1 }}
     - run: cargo package
     - name: Mark the job passed
       id: cigen_passed
       if: ${{ success() }}
       run: |
         echo "cigen_passed=true" >> "$GITHUB_OUTPUT"
-    if: ${{ !cancelled() && needs.cigen_plan.outputs.plan_package != 'skip' && (needs.build.result == 'success' || needs.cigen_plan.outputs.plan_build == 'skip') && (needs.test.result == 'success' || needs.cigen_plan.outputs.plan_test == 'skip') }}
+    if: ${{ !cancelled() && needs.cigen_plan.outputs.plan_1 != 'skip' && (needs.build.result == 'success' || needs.cigen_plan.outputs.plan_0 == 'skip') && (needs.test.result == 'success' || needs.cigen_plan.outputs.plan_3 == 'skip') }}
     outputs:
       cigen_hash: ${{ steps.compute_hash.outputs.job_hash }}
       cigen_passed: ${{ steps.cigen_passed.outputs.cigen_passed }}
-      cigen_unplanned: ${{ needs.cigen_plan.outputs.plan_package == '' && 'true' || '' }}
+      cigen_unplanned: ${{ needs.cigen_plan.outputs.plan_1 == '' && 'true' || '' }}
   platforms:
     strategy:
       matrix:
@@ -418,7 +418,7 @@ jobs:
           --cache "${RUNNER_TEMP:-/tmp}/cigen/file-hashes.json"
       env:
         CIGEN_MATRIX: ${{ toJSON(matrix) }}
-        CIGEN_EXPECT: ${{ needs.cigen_plan.outputs.hash_platforms }}
+        CIGEN_EXPECT: ${{ needs.cigen_plan.outputs.hash_2 }}
       shell: bash
     - name: Restore skip cache
       id: job_skip_cache
@@ -457,12 +457,12 @@ jobs:
       run: |
         echo "cigen_passed=true" >> "$GITHUB_OUTPUT"
       shell: bash
-    if: ${{ !cancelled() && needs.cigen_plan.outputs.plan_platforms != 'skip' && (needs.build.result == 'success' || needs.cigen_plan.outputs.plan_build == 'skip') }}
+    if: ${{ !cancelled() && needs.cigen_plan.outputs.plan_2 != 'skip' && (needs.build.result == 'success' || needs.cigen_plan.outputs.plan_0 == 'skip') }}
     outputs:
       cigen_unchecked: ${{ steps.cigen_passed.outputs.cigen_unchecked }}
       cigen_hash: ${{ steps.compute_hash.outputs.unit_hash }}
       cigen_passed: ${{ steps.cigen_passed.outputs.cigen_passed }}
-      cigen_unplanned: ${{ needs.cigen_plan.outputs.plan_platforms == '' && 'true' || '' }}
+      cigen_unplanned: ${{ needs.cigen_plan.outputs.plan_2 == '' && 'true' || '' }}
   release:
     runs-on: ubuntu-latest
     needs:
@@ -479,7 +479,7 @@ jobs:
       with:
         persist-credentials: false
     - run: echo release
-    if: ${{ !cancelled() && (needs.build.result == 'success' || needs.cigen_plan.outputs.plan_build == 'skip') }}
+    if: ${{ !cancelled() && (needs.build.result == 'success' || needs.cigen_plan.outputs.plan_0 == 'skip') }}
   test:
     steps:
     - name: Checkout repository
@@ -502,7 +502,7 @@ jobs:
           --output job_hash \
           --cache "${RUNNER_TEMP:-/tmp}/cigen/file-hashes.json"
       env:
-        CIGEN_EXPECT: ${{ needs.cigen_plan.outputs.hash_test }}
+        CIGEN_EXPECT: ${{ needs.cigen_plan.outputs.hash_3 }}
     - run: cargo test
     - name: Mark the job passed
       id: cigen_passed
@@ -515,21 +515,21 @@ jobs:
     needs:
     - build
     - cigen_plan
-    if: ${{ !cancelled() && needs.cigen_plan.outputs.plan_test != 'skip' && (needs.build.result == 'success' || needs.cigen_plan.outputs.plan_build == 'skip') && (github.actor != 'dependabot[bot]') }}
+    if: ${{ !cancelled() && needs.cigen_plan.outputs.plan_3 != 'skip' && (needs.build.result == 'success' || needs.cigen_plan.outputs.plan_0 == 'skip') && (github.actor != 'dependabot[bot]') }}
     outputs:
       cigen_hash: ${{ steps.compute_hash.outputs.job_hash }}
       cigen_passed: ${{ steps.cigen_passed.outputs.cigen_passed }}
-      cigen_unplanned: ${{ needs.cigen_plan.outputs.plan_test == '' && 'true' || '' }}
+      cigen_unplanned: ${{ needs.cigen_plan.outputs.plan_3 == '' && 'true' || '' }}
   cigen_skipped_test:
     needs:
     - cigen_plan
-    if: ${{ needs.cigen_plan.outputs.plan_test == 'skip' && (github.actor != 'dependabot[bot]') }}
+    if: ${{ needs.cigen_plan.outputs.plan_3 == 'skip' && (github.actor != 'dependabot[bot]') }}
     runs-on: ubuntu-latest
     container:
       image: rust:latest
     env:
-      CIGEN_SKIPPED_HASH: ${{ needs.cigen_plan.outputs.hash_test }}
-      CIGEN_SKIPPED_PASSED_SHA: ${{ needs.cigen_plan.outputs.passed_sha_test }}
+      CIGEN_SKIPPED_HASH: ${{ needs.cigen_plan.outputs.hash_3 }}
+      CIGEN_SKIPPED_PASSED_SHA: ${{ needs.cigen_plan.outputs.passed_sha_3 }}
     steps:
     - run: echo "skipped at $CIGEN_SKIPPED_HASH, passed at $CIGEN_SKIPPED_PASSED_SHA"
   toolchains-beta:
@@ -559,20 +559,20 @@ jobs:
           --cache "${RUNNER_TEMP:-/tmp}/cigen/file-hashes.json"
       env:
         CIGEN_MATRIX: '{"toolchain":"beta"}'
-        CIGEN_EXPECT: ${{ needs.cigen_plan.outputs.hash_toolchains-beta }}
+        CIGEN_EXPECT: ${{ needs.cigen_plan.outputs.hash_4 }}
     - run: cargo +beta test
     - name: Mark the job passed
       id: cigen_passed
       if: ${{ success() }}
       run: |
         echo "cigen_passed=true" >> "$GITHUB_OUTPUT"
-    if: ${{ !cancelled() && needs.cigen_plan.outputs.plan_toolchains-beta != 'skip' }}
+    if: ${{ !cancelled() && needs.cigen_plan.outputs.plan_4 != 'skip' }}
     needs:
     - cigen_plan
     outputs:
       cigen_hash: ${{ steps.compute_hash.outputs.job_hash }}
       cigen_passed: ${{ steps.cigen_passed.outputs.cigen_passed }}
-      cigen_unplanned: ${{ needs.cigen_plan.outputs.plan_toolchains-beta == '' && 'true' || '' }}
+      cigen_unplanned: ${{ needs.cigen_plan.outputs.plan_4 == '' && 'true' || '' }}
   toolchains-stable:
     runs-on: ubuntu-latest
     container:
@@ -600,20 +600,20 @@ jobs:
           --cache "${RUNNER_TEMP:-/tmp}/cigen/file-hashes.json"
       env:
         CIGEN_MATRIX: '{"toolchain":"stable"}'
-        CIGEN_EXPECT: ${{ needs.cigen_plan.outputs.hash_toolchains-stable }}
+        CIGEN_EXPECT: ${{ needs.cigen_plan.outputs.hash_5 }}
     - run: cargo +stable test
     - name: Mark the job passed
       id: cigen_passed
       if: ${{ success() }}
       run: |
         echo "cigen_passed=true" >> "$GITHUB_OUTPUT"
-    if: ${{ !cancelled() && needs.cigen_plan.outputs.plan_toolchains-stable != 'skip' }}
+    if: ${{ !cancelled() && needs.cigen_plan.outputs.plan_5 != 'skip' }}
     needs:
     - cigen_plan
     outputs:
       cigen_hash: ${{ steps.compute_hash.outputs.job_hash }}
       cigen_passed: ${{ steps.cigen_passed.outputs.cigen_passed }}
-      cigen_unplanned: ${{ needs.cigen_plan.outputs.plan_toolchains-stable == '' && 'true' || '' }}
+      cigen_unplanned: ${{ needs.cigen_plan.outputs.plan_5 == '' && 'true' || '' }}
   web:
     runs-on: ubuntu-latest
     steps:
@@ -652,8 +652,8 @@ jobs:
           --output job_hash \
           --cache "${RUNNER_TEMP:-/tmp}/cigen/file-hashes.json"
       env:
-        CIGEN_EXPECT: ${{ needs.cigen_plan.outputs.hash_web }}
-        CIGEN_NODE_RELEASES: ${{ needs.cigen_plan.outputs.node_releases_web }}
+        CIGEN_EXPECT: ${{ needs.cigen_plan.outputs.hash_6 }}
+        CIGEN_NODE_RELEASES: ${{ needs.cigen_plan.outputs.node_releases_6 }}
       shell: bash
     - name: Prepare Node runtime for actions
       if: ${{ env.ACT == 'true' }}
@@ -677,13 +677,13 @@ jobs:
       env:
         JOB_HASH: ${{ steps.compute_hash.outputs.job_hash }}
       shell: bash
-    if: ${{ !cancelled() && needs.cigen_plan.outputs.plan_web != 'skip' }}
+    if: ${{ !cancelled() && needs.cigen_plan.outputs.plan_6 != 'skip' }}
     needs:
     - cigen_plan
     outputs:
       cigen_hash: ${{ steps.compute_hash.outputs.job_hash }}
       cigen_passed: ${{ steps.cigen_passed.outputs.cigen_passed }}
-      cigen_unplanned: ${{ needs.cigen_plan.outputs.plan_web == '' && 'true' || '' }}
+      cigen_unplanned: ${{ needs.cigen_plan.outputs.plan_6 == '' && 'true' || '' }}
   cigen_gate:
     needs:
     - build
@@ -775,13 +775,13 @@ jobs:
       if: env.ACT != 'true' && needs.cigen_plan.result == 'success' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
       continue-on-error: true
       env:
-        CIGEN_HASH_0: ${{ ((needs.build.result == 'success' && needs.build.outputs.cigen_passed == 'true' && needs.build.outputs.cigen_hash != '') || (needs.cigen_plan.outputs.queued_build == 'true' && needs.build.result == 'skipped')) && (needs.build.outputs.cigen_hash || needs.cigen_plan.outputs.hash_build) || '' }}
-        CIGEN_HASH_1: ${{ needs.package.result == 'success' && needs.package.outputs.cigen_passed == 'true' && needs.package.outputs.cigen_hash != '' && (needs.package.outputs.cigen_hash || needs.cigen_plan.outputs.hash_package) || '' }}
-        CIGEN_HASH_2: ${{ ((needs.platforms.result == 'success' && needs.platforms.outputs.cigen_passed == 'true' && needs.platforms.outputs.cigen_hash != '' && needs.platforms.outputs.cigen_unchecked != 'true') || (needs.cigen_plan.outputs.queued_platforms == 'true' && needs.platforms.result == 'skipped')) && (needs.platforms.outputs.cigen_hash || needs.cigen_plan.outputs.hash_platforms) || '' }}
-        CIGEN_HASH_3: ${{ needs.test.result == 'success' && needs.test.outputs.cigen_passed == 'true' && needs.test.outputs.cigen_hash != '' && (needs.test.outputs.cigen_hash || needs.cigen_plan.outputs.hash_test) || '' }}
-        CIGEN_HASH_4: ${{ ((needs.toolchains-beta.result == 'success' && needs.toolchains-beta.outputs.cigen_passed == 'true' && needs.toolchains-beta.outputs.cigen_hash != '') || (needs.cigen_plan.outputs.queued_toolchains-beta == 'true' && needs.toolchains-beta.result == 'skipped')) && (needs.toolchains-beta.outputs.cigen_hash || needs.cigen_plan.outputs.hash_toolchains-beta) || '' }}
-        CIGEN_HASH_5: ${{ ((needs.toolchains-stable.result == 'success' && needs.toolchains-stable.outputs.cigen_passed == 'true' && needs.toolchains-stable.outputs.cigen_hash != '') || (needs.cigen_plan.outputs.queued_toolchains-stable == 'true' && needs.toolchains-stable.result == 'skipped')) && (needs.toolchains-stable.outputs.cigen_hash || needs.cigen_plan.outputs.hash_toolchains-stable) || '' }}
-        CIGEN_HASH_6: ${{ ((needs.web.result == 'success' && needs.web.outputs.cigen_passed == 'true' && needs.web.outputs.cigen_hash != '') || (needs.cigen_plan.outputs.queued_web == 'true' && needs.web.result == 'skipped')) && (needs.web.outputs.cigen_hash || needs.cigen_plan.outputs.hash_web) || '' }}
+        CIGEN_HASH_0: ${{ ((needs.build.result == 'success' && needs.build.outputs.cigen_passed == 'true' && needs.build.outputs.cigen_hash != '') || (needs.cigen_plan.outputs.queued_0 == 'true' && needs.build.result == 'skipped')) && (needs.build.outputs.cigen_hash || needs.cigen_plan.outputs.hash_0) || '' }}
+        CIGEN_HASH_1: ${{ needs.package.result == 'success' && needs.package.outputs.cigen_passed == 'true' && needs.package.outputs.cigen_hash != '' && (needs.package.outputs.cigen_hash || needs.cigen_plan.outputs.hash_1) || '' }}
+        CIGEN_HASH_2: ${{ ((needs.platforms.result == 'success' && needs.platforms.outputs.cigen_passed == 'true' && needs.platforms.outputs.cigen_hash != '' && needs.platforms.outputs.cigen_unchecked != 'true') || (needs.cigen_plan.outputs.queued_2 == 'true' && needs.platforms.result == 'skipped')) && (needs.platforms.outputs.cigen_hash || needs.cigen_plan.outputs.hash_2) || '' }}
+        CIGEN_HASH_3: ${{ needs.test.result == 'success' && needs.test.outputs.cigen_passed == 'true' && needs.test.outputs.cigen_hash != '' && (needs.test.outputs.cigen_hash || needs.cigen_plan.outputs.hash_3) || '' }}
+        CIGEN_HASH_4: ${{ ((needs.toolchains-beta.result == 'success' && needs.toolchains-beta.outputs.cigen_passed == 'true' && needs.toolchains-beta.outputs.cigen_hash != '') || (needs.cigen_plan.outputs.queued_4 == 'true' && needs.toolchains-beta.result == 'skipped')) && (needs.toolchains-beta.outputs.cigen_hash || needs.cigen_plan.outputs.hash_4) || '' }}
+        CIGEN_HASH_5: ${{ ((needs.toolchains-stable.result == 'success' && needs.toolchains-stable.outputs.cigen_passed == 'true' && needs.toolchains-stable.outputs.cigen_hash != '') || (needs.cigen_plan.outputs.queued_5 == 'true' && needs.toolchains-stable.result == 'skipped')) && (needs.toolchains-stable.outputs.cigen_hash || needs.cigen_plan.outputs.hash_5) || '' }}
+        CIGEN_HASH_6: ${{ ((needs.web.result == 'success' && needs.web.outputs.cigen_passed == 'true' && needs.web.outputs.cigen_hash != '') || (needs.cigen_plan.outputs.queued_6 == 'true' && needs.web.result == 'skipped')) && (needs.web.outputs.cigen_hash || needs.cigen_plan.outputs.hash_6) || '' }}
       run: |
         mkdir -p "${RUNNER_TEMP}/cigen-passes"
         : > "${RUNNER_TEMP}/cigen-passes/passes"

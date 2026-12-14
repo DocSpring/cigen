@@ -35,16 +35,20 @@ fn a_job_env_expression_puts_the_variables_on_each_step() {
         })
         .collect();
     assert_eq!(runs.len(), 2, "{text}");
+    let output = |prefix| {
+        let output = support::planner_steps::plan_output(&text, prefix, "lint");
+        format!("${{{{ needs.cigen_plan.outputs.{output} }}}}")
+    };
     for step in runs {
         let env = &step["env"];
         assert_eq!(
             env["CIGEN_SKIPPED_HASH"].as_str(),
-            Some("${{ needs.cigen_plan.outputs.hash_lint }}"),
+            Some(output("hash").as_str()),
             "{text}"
         );
         assert_eq!(
             env["CIGEN_SKIPPED_PASSED_SHA"].as_str(),
-            Some("${{ needs.cigen_plan.outputs.passed_sha_lint }}"),
+            Some(output("passed_sha").as_str()),
             "{text}"
         );
     }

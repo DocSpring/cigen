@@ -8,7 +8,10 @@ impl<'a> Planning<'a> {
     /// `skip`, and outputs the hash it computed for the gate to record, whether it passed, and
     /// whether it ran without a plan.
     pub(crate) fn plan(&self, job: &'a JobDefinition, job_map: &mut Mapping) -> Result<()> {
-        let plan = format!("needs.{PLAN_JOB}.outputs.plan_{} != 'skip'", job.id);
+        let plan = format!(
+            "needs.{PLAN_JOB}.outputs.{} != 'skip'",
+            self.output("plan", &job.id)
+        );
         self.set_condition(job, job_map, Some(plan))?;
         need_planner(job_map);
 
@@ -52,8 +55,8 @@ impl<'a> Planning<'a> {
         outputs.insert(
             UNPLANNED.into(),
             Value::String(format!(
-                "${{{{ needs.{PLAN_JOB}.outputs.plan_{} == '' && 'true' || '' }}}}",
-                job.id
+                "${{{{ needs.{PLAN_JOB}.outputs.{} == '' && 'true' || '' }}}}",
+                self.output("plan", &job.id)
             )),
         );
         Ok(())
@@ -113,7 +116,8 @@ impl<'a> Planning<'a> {
             passed.push(if self.is_planned(need) {
                 reads_plan = true;
                 format!(
-                    "(needs.{need}.result == 'success' || needs.{PLAN_JOB}.outputs.plan_{need} == 'skip')"
+                    "(needs.{need}.result == 'success' || needs.{PLAN_JOB}.outputs.{} == 'skip')",
+                    self.output("plan", need)
                 )
             } else {
                 format!("needs.{need}.result == 'success'")

@@ -19,13 +19,13 @@ jobs:
       id-token: write
       actions: read
     outputs:
-      queued_build: ${{ steps.decide.outputs.queued_build }}
-      queued_test: ${{ steps.decide.outputs.queued_test }}
+      queued_0: ${{ steps.decide.outputs.queued_0 }}
+      queued_1: ${{ steps.decide.outputs.queued_1 }}
       plans: ${{ steps.decide.outputs.plans }}
-      plan_build: ${{ steps.decide.outputs.plan_build }}
-      hash_build: ${{ steps.hashes.outputs.hash_build }}
-      plan_test: ${{ steps.decide.outputs.plan_test }}
-      hash_test: ${{ steps.hashes.outputs.hash_test }}
+      plan_0: ${{ steps.decide.outputs.plan_0 }}
+      hash_0: ${{ steps.hashes.outputs.hash_0 }}
+      plan_1: ${{ steps.decide.outputs.plan_1 }}
+      hash_1: ${{ steps.hashes.outputs.hash_1 }}
     steps:
     - name: Checkout repository
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -47,8 +47,8 @@ jobs:
       run: |
         set -euo pipefail
         cigen plan --github-hashes \
-          --github-job 'build:build@51e6363223f6453d' \
-          --github-job 'test:test@6c977047effa1d43'
+          --github-job 'build#0:build@51e6363223f6453d' \
+          --github-job 'test#1:test@6c977047effa1d43'
       shell: bash
     - name: Find the merge group that tested this commit
       id: cigen_queue
@@ -72,8 +72,8 @@ jobs:
       id: decide
       env:
         CIGEN_QUEUE_RUN: ${{ steps.cigen_queue.outputs.run_id }}
-        CIGEN_PLANNED_0: ${{ steps.hashes.outputs.hash_build }}
-        CIGEN_PLANNED_1: ${{ steps.hashes.outputs.hash_test }}
+        CIGEN_PLANNED_0: ${{ steps.hashes.outputs.hash_0 }}
+        CIGEN_PLANNED_1: ${{ steps.hashes.outputs.hash_1 }}
         CIGEN_RUN_ATTEMPT: ${{ github.run_attempt }}
         CIGEN_FORCE: ${{ github.event.inputs.cigen_force }}
         CIGEN_EVENT: ${{ github.event_name }}
@@ -86,9 +86,9 @@ jobs:
           --store-url https://store.example.com/cigen --generation 2 \
           --queue-passes "$RUNNER_TEMP/cigen-queue/passes" \
           --queue-run "$CIGEN_QUEUE_RUN" \
-          --github-job build \
+          --github-job build#0 \
           --hash "build=$CIGEN_PLANNED_0" \
-          --github-job test \
+          --github-job test#1 \
           --hash "test=$CIGEN_PLANNED_1" \
           --needs test=build
       shell: bash
@@ -121,7 +121,7 @@ jobs:
           --output job_hash \
           --cache "${RUNNER_TEMP:-/tmp}/cigen/file-hashes.json"
       env:
-        CIGEN_EXPECT: ${{ needs.cigen_plan.outputs.hash_build }}
+        CIGEN_EXPECT: ${{ needs.cigen_plan.outputs.hash_0 }}
       shell: bash
     - run: cargo build
     - name: Mark the job passed
@@ -130,13 +130,13 @@ jobs:
       run: |
         echo "cigen_passed=true" >> "$GITHUB_OUTPUT"
       shell: bash
-    if: ${{ !cancelled() && needs.cigen_plan.outputs.plan_build != 'skip' }}
+    if: ${{ !cancelled() && needs.cigen_plan.outputs.plan_0 != 'skip' }}
     needs:
     - cigen_plan
     outputs:
       cigen_hash: ${{ steps.compute_hash.outputs.job_hash }}
       cigen_passed: ${{ steps.cigen_passed.outputs.cigen_passed }}
-      cigen_unplanned: ${{ needs.cigen_plan.outputs.plan_build == '' && 'true' || '' }}
+      cigen_unplanned: ${{ needs.cigen_plan.outputs.plan_0 == '' && 'true' || '' }}
   test:
     runs-on: ubuntu-latest
     needs:
@@ -169,7 +169,7 @@ jobs:
           --output job_hash \
           --cache "${RUNNER_TEMP:-/tmp}/cigen/file-hashes.json"
       env:
-        CIGEN_EXPECT: ${{ needs.cigen_plan.outputs.hash_test }}
+        CIGEN_EXPECT: ${{ needs.cigen_plan.outputs.hash_1 }}
       shell: bash
     - run: cargo test
     - name: Mark the job passed
@@ -178,11 +178,11 @@ jobs:
       run: |
         echo "cigen_passed=true" >> "$GITHUB_OUTPUT"
       shell: bash
-    if: ${{ !cancelled() && needs.cigen_plan.outputs.plan_test != 'skip' && (needs.build.result == 'success' || needs.cigen_plan.outputs.plan_build == 'skip') }}
+    if: ${{ !cancelled() && needs.cigen_plan.outputs.plan_1 != 'skip' && (needs.build.result == 'success' || needs.cigen_plan.outputs.plan_0 == 'skip') }}
     outputs:
       cigen_hash: ${{ steps.compute_hash.outputs.job_hash }}
       cigen_passed: ${{ steps.cigen_passed.outputs.cigen_passed }}
-      cigen_unplanned: ${{ needs.cigen_plan.outputs.plan_test == '' && 'true' || '' }}
+      cigen_unplanned: ${{ needs.cigen_plan.outputs.plan_1 == '' && 'true' || '' }}
   cigen_gate:
     needs:
     - build
@@ -266,8 +266,8 @@ jobs:
       if: env.ACT != 'true' && needs.cigen_plan.result == 'success' && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
       continue-on-error: true
       env:
-        CIGEN_HASH_0: ${{ ((needs.build.result == 'success' && needs.build.outputs.cigen_passed == 'true' && needs.build.outputs.cigen_hash != '') || (needs.cigen_plan.outputs.queued_build == 'true' && needs.build.result == 'skipped')) && (needs.build.outputs.cigen_hash || needs.cigen_plan.outputs.hash_build) || '' }}
-        CIGEN_HASH_1: ${{ ((needs.test.result == 'success' && needs.test.outputs.cigen_passed == 'true' && needs.test.outputs.cigen_hash != '') || (needs.cigen_plan.outputs.queued_test == 'true' && needs.test.result == 'skipped')) && (needs.test.outputs.cigen_hash || needs.cigen_plan.outputs.hash_test) || '' }}
+        CIGEN_HASH_0: ${{ ((needs.build.result == 'success' && needs.build.outputs.cigen_passed == 'true' && needs.build.outputs.cigen_hash != '') || (needs.cigen_plan.outputs.queued_0 == 'true' && needs.build.result == 'skipped')) && (needs.build.outputs.cigen_hash || needs.cigen_plan.outputs.hash_0) || '' }}
+        CIGEN_HASH_1: ${{ ((needs.test.result == 'success' && needs.test.outputs.cigen_passed == 'true' && needs.test.outputs.cigen_hash != '') || (needs.cigen_plan.outputs.queued_1 == 'true' && needs.test.result == 'skipped')) && (needs.test.outputs.cigen_hash || needs.cigen_plan.outputs.hash_1) || '' }}
       run: |
         cigen record --store-url https://store.example.com/cigen --generation 2 \
           --job "build=$CIGEN_HASH_0" \

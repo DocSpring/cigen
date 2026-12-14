@@ -235,7 +235,7 @@ pub(crate) fn render_job(
     // The outputs of each producer the plan skipped, restored after the checkout (whose clean
     // would delete them) and checked before any step can read them.
     for mut step in planning
-        .map(|planning| planning.restore_steps(job))
+        .map(|planning| planning.restore_steps(job, shell.is_none()))
         .unwrap_or_default()
     {
         if let Some(condition) = skip_condition {

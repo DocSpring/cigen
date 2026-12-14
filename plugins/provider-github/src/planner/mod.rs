@@ -17,6 +17,7 @@ mod gate;
 mod graph;
 mod jobs;
 mod lookup;
+pub(crate) mod outputs_action;
 mod plan_job;
 mod plan_outputs;
 mod queue;
@@ -126,6 +127,10 @@ pub(crate) fn shell_quote(value: &str) -> String {
 pub(crate) struct Planning<'a> {
     jobs: &'a [JobDefinition],
     planned: BTreeMap<&'a str, &'a JobDefinition>,
+    /// Each planned job's key: its place in `planned`. The plan job writes a job's outputs under
+    /// it (`hash_<key>`, `plan_<key>`; [`Planning::output`]), since a split matrix's job ids run
+    /// to 70 characters and the workflow names each output several times a job.
+    keys: BTreeMap<&'a str, usize>,
     /// The jobs the planner doesn't plan, which always run, with the reason. Every job one of
     /// them needs runs too.
     always: BTreeMap<&'a str, &'static str>,
@@ -170,15 +175,36 @@ impl<'a> Planning<'a> {
                 job.id
             );
         }
+        let keys = planned
+            .keys()
+            .enumerate()
+            .map(|(key, name)| (*name, key))
+            .collect();
         Ok(Some(Self {
             jobs,
             planned,
+            keys,
             always,
             install_job,
             gate,
             checkout: planning.checkout,
             checked: RefCell::default(),
         }))
+    }
+
+    /// Planned job `job`'s key ([`Planning::keys`]), or `None` for a job the planner doesn't plan.
+    pub(crate) fn key(&self, job: &str) -> Option<usize> {
+        self.keys.get(job).copied()
+    }
+
+    /// The name of job `job`'s `prefix` output of the plan job (`hash`, `plan`, `matched`...):
+    /// `<prefix>_<key>`. A job the planner doesn't plan has no outputs, and its id finds none:
+    /// GitHub job ids start with a letter or `_`, so one is never a key.
+    pub(crate) fn output(&self, prefix: &str, job: &str) -> String {
+        match self.key(job) {
+            Some(key) => format!("{prefix}_{key}"),
+            None => format!("{prefix}_{job}"),
+        }
     }
 
     pub(crate) fn gate_name(&self) -> &str {

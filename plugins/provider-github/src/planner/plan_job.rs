@@ -121,7 +121,9 @@ fn script(command: &str, args: &[String]) -> String {
 fn hashes_step(planning: &Planning, context: &Context) -> Mapping {
     let mut args: Vec<String> = Vec::new();
     for job in planning.planned.values() {
-        let mut spec = format!("{}:{}", job.id, job.config_id);
+        // Its key, which `cigen plan` writes its outputs under (`Planning::output`).
+        let key = planning.key(&job.id).expect("a planned job has a key");
+        let mut spec = format!("{}#{key}:{}", job.id, job.config_id);
         if !job.modules_digest.is_empty() {
             spec.push('=');
             spec.push_str(&job.modules_digest);
@@ -182,18 +184,23 @@ fn decide_step(planning: &Planning, context: &Context) -> Mapping {
         args.push(store.args());
     }
     args.extend(super::queue::decide_args(context, &mut env));
-    for (index, name) in planning.planned.keys().enumerate() {
-        args.push(format!("--github-job {name}"));
+    for name in planning.planned.keys() {
+        let index = planning.key(name).expect("a planned job has a key");
+        args.push(format!("--github-job {name}#{index}"));
+        let lookup = planning.output("lookup", name);
         let (flag, value) = if context.pass_store.is_some() {
-            ("hash", format!("steps.hashes.outputs.hash_{name}"))
+            (
+                "hash",
+                format!("steps.hashes.outputs.{}", planning.output("hash", name)),
+            )
         } else if planning.saves_own_record(name) {
             // Its key always has a suffix, so a hit is any entry its prefix matched.
             (
                 "hit",
-                format!("steps.lookup_{name}.outputs.cache-matched-key != ''"),
+                format!("steps.{lookup}.outputs.cache-matched-key != ''"),
             )
         } else {
-            ("hit", format!("steps.lookup_{name}.outputs.cache-hit"))
+            ("hit", format!("steps.{lookup}.outputs.cache-hit"))
         };
         let variable = format!("CIGEN_PLANNED_{index}");
         env.insert(

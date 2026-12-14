@@ -14,12 +14,12 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       plans: ${{ steps.decide.outputs.plans }}
-      plan_cli: ${{ steps.decide.outputs.plan_cli }}
-      hash_cli: ${{ steps.hashes.outputs.hash_cli }}
-      plan_image: ${{ steps.decide.outputs.plan_image }}
-      hash_image: ${{ steps.hashes.outputs.hash_image }}
-      command_outputs_cli: ${{ steps.hashes.outputs.command_outputs_cli }}
-      command_outputs_image: ${{ steps.hashes.outputs.command_outputs_image }}
+      plan_0: ${{ steps.decide.outputs.plan_0 }}
+      hash_0: ${{ steps.hashes.outputs.hash_0 }}
+      plan_1: ${{ steps.decide.outputs.plan_1 }}
+      hash_1: ${{ steps.hashes.outputs.hash_1 }}
+      command_outputs_0: ${{ steps.hashes.outputs.command_outputs_0 }}
+      command_outputs_1: ${{ steps.hashes.outputs.command_outputs_1 }}
     steps:
     - name: Checkout repository
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -41,32 +41,32 @@ jobs:
       run: |
         set -euo pipefail
         cigen plan --github-hashes \
-          --github-job 'cli:cli@07edf2509de9f79d' \
-          --github-job 'image:image@54781d4ce4193c50'
+          --github-job 'cli#0:cli@07edf2509de9f79d' \
+          --github-job 'image#1:image@54781d4ce4193c50'
       shell: bash
     - name: Look up cli
-      id: lookup_cli
+      id: lookup_0
       if: ${{ env.ACT != 'true' }}
       continue-on-error: true
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/.cache/cigen/skip-cache/cli
-        key: cigen/1/0/cli/${{ steps.hashes.outputs.hash_cli }}
+        key: cigen/1/0/cli/${{ steps.hashes.outputs.hash_0 }}
         lookup-only: true
     - name: Look up image
-      id: lookup_image
+      id: lookup_1
       if: ${{ env.ACT != 'true' }}
       continue-on-error: true
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/.cache/cigen/skip-cache/image
-        key: cigen/1/0/image/${{ steps.hashes.outputs.hash_image }}
+        key: cigen/1/0/image/${{ steps.hashes.outputs.hash_1 }}
         lookup-only: true
     - name: Plan the jobs
       id: decide
       env:
-        CIGEN_PLANNED_0: ${{ steps.lookup_cli.outputs.cache-hit }}
-        CIGEN_PLANNED_1: ${{ steps.lookup_image.outputs.cache-hit }}
+        CIGEN_PLANNED_0: ${{ steps.lookup_0.outputs.cache-hit }}
+        CIGEN_PLANNED_1: ${{ steps.lookup_1.outputs.cache-hit }}
         CIGEN_RUN_ATTEMPT: ${{ github.run_attempt }}
         CIGEN_FORCE: ${{ github.event.inputs.cigen_force }}
         CIGEN_EVENT: ${{ github.event_name }}
@@ -76,9 +76,9 @@ jobs:
           --run-attempt "$CIGEN_RUN_ATTEMPT" \
           --force "$CIGEN_FORCE" \
           --event "$CIGEN_EVENT" \
-          --github-job cli \
+          --github-job cli#0 \
           --hit "cli=$CIGEN_PLANNED_0" \
-          --github-job image \
+          --github-job image#1 \
           --hit "image=$CIGEN_PLANNED_1" \
           --always "lint=\`skip: in_job\`" \
           --needs cli=image
@@ -116,8 +116,8 @@ jobs:
           --output job_hash \
           --cache "${RUNNER_TEMP:-/tmp}/cigen/file-hashes.json"
       env:
-        CIGEN_EXPECT: ${{ needs.cigen_plan.outputs.hash_cli }}
-        CIGEN_COMMAND_OUTPUTS: ${{ needs.cigen_plan.outputs.command_outputs_cli }}
+        CIGEN_EXPECT: ${{ needs.cigen_plan.outputs.hash_0 }}
+        CIGEN_COMMAND_OUTPUTS: ${{ needs.cigen_plan.outputs.command_outputs_0 }}
       shell: bash
     - run: ./src/check.sh
     - name: Mark the job passed
@@ -126,11 +126,11 @@ jobs:
       run: |
         echo "cigen_passed=true" >> "$GITHUB_OUTPUT"
       shell: bash
-    if: ${{ !cancelled() && needs.cigen_plan.outputs.plan_cli != 'skip' && (needs.image.result == 'success' || needs.cigen_plan.outputs.plan_image == 'skip') }}
+    if: ${{ !cancelled() && needs.cigen_plan.outputs.plan_0 != 'skip' && (needs.image.result == 'success' || needs.cigen_plan.outputs.plan_1 == 'skip') }}
     outputs:
       cigen_hash: ${{ steps.compute_hash.outputs.job_hash }}
       cigen_passed: ${{ steps.cigen_passed.outputs.cigen_passed }}
-      cigen_unplanned: ${{ needs.cigen_plan.outputs.plan_cli == '' && 'true' || '' }}
+      cigen_unplanned: ${{ needs.cigen_plan.outputs.plan_0 == '' && 'true' || '' }}
   image:
     runs-on: ubuntu-latest
     steps:
@@ -163,8 +163,8 @@ jobs:
           --output job_hash \
           --cache "${RUNNER_TEMP:-/tmp}/cigen/file-hashes.json"
       env:
-        CIGEN_EXPECT: ${{ needs.cigen_plan.outputs.hash_image }}
-        CIGEN_COMMAND_OUTPUTS: ${{ needs.cigen_plan.outputs.command_outputs_image }}
+        CIGEN_EXPECT: ${{ needs.cigen_plan.outputs.hash_1 }}
+        CIGEN_COMMAND_OUTPUTS: ${{ needs.cigen_plan.outputs.command_outputs_1 }}
       shell: bash
     - run: docker build --build-arg "UPDATES=$SECURITY_UPDATES_DATE" docker
     - name: Mark the job passed
@@ -173,13 +173,13 @@ jobs:
       run: |
         echo "cigen_passed=true" >> "$GITHUB_OUTPUT"
       shell: bash
-    if: ${{ !cancelled() && needs.cigen_plan.outputs.plan_image != 'skip' }}
+    if: ${{ !cancelled() && needs.cigen_plan.outputs.plan_1 != 'skip' }}
     needs:
     - cigen_plan
     outputs:
       cigen_hash: ${{ steps.compute_hash.outputs.job_hash }}
       cigen_passed: ${{ steps.cigen_passed.outputs.cigen_passed }}
-      cigen_unplanned: ${{ needs.cigen_plan.outputs.plan_image == '' && 'true' || '' }}
+      cigen_unplanned: ${{ needs.cigen_plan.outputs.plan_1 == '' && 'true' || '' }}
   lint:
     runs-on: ubuntu-latest
     steps:

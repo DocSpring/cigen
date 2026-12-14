@@ -19,7 +19,14 @@ pub(super) fn planned_hash_step(
     runs_on: &RunsOn,
     unit: bool,
 ) -> Mapping {
-    let output = |name: &str| format!("${{{{ needs.{PLAN_JOB}.outputs.{name}_{} }}}}", job.id);
+    // By the job's key (`Planning::output`); a job only has a planned hash step with a plan.
+    let output = |name: &str| {
+        let output = planning.map_or_else(
+            || format!("{name}_{}", job.id),
+            |planning| planning.output(name, &job.id),
+        );
+        format!("${{{{ needs.{PLAN_JOB}.outputs.{output} }}}}")
+    };
     let expect = output("hash");
     // Only a job with modules can have a loose Node version.
     let node_releases = (!job.modules_digest.is_empty()).then(|| output("node_releases"));

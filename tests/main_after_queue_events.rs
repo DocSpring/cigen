@@ -173,12 +173,18 @@ fn a_modules_cache_save_condition_doesnt_leave_its_job_out() {
             "{job}: its module tests the branch"
         );
         assert!(
-            workflow.contains(&format!("queued_{job}:")),
+            workflow.contains(&format!(
+                "{}:",
+                support::planner_steps::plan_output(&workflow, "queued", job)
+            )),
             "{job}\n{workflow}"
         );
-        assert!(!workflow.contains("queued_deploy:"), "{job}");
-        // Only a module's own cache save is read without its branch test, never the user's.
-        assert!(!workflow.contains("queued_saver:"), "{job}");
+        // `deploy` and `saver` are planned too, but never handed on: only a module's own cache
+        // save is read without its branch test, never the user's.
+        for user in ["deploy", "saver"] {
+            let queued = support::planner_steps::plan_output(&workflow, "queued", user);
+            assert!(!workflow.contains(&format!("{queued}:")), "{job}: {user}");
+        }
     }
 }
 
