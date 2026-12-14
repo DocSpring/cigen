@@ -1061,7 +1061,12 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
   `commands` (`config/inline_commands.rs`, #436, `tests/command_modules.rs`, `tests/command_modules_refusals.rs`), so
   it's never a CircleCI command; a job using it with no modules, another command using it, or a call inlining can't
   put in (nested in a `when:`, or `- name: <scalar>`, `inline_commands/nested.rs`) is a `module_placement` error, and
-  a placement error about a marker it put in names it, at the job's step that calls it, as every other step is shown at the step the job wrote (`Job.step_sources`). Where
+  a placement error about a marker it put in names it, at the job's step that calls it, as every other step is shown at the step the job wrote (`Job.step_sources`). Before any of that, a step that calls a command no one defines, in a job's
+  steps, its `when_skipped:` steps or a command's steps (and inside a CircleCI `when:` or `unless:`), is an
+  `unknown_command` error naming the command, the job or command whose step calls it, and the file
+  (`config/command_calls.rs`, #763, `tests/unknown_command.rs`). A call is `- name` or `- name: {…}`; CircleCI's own
+  steps, GitHub's step groups, the CircleCI provider's `cigen_shallow_checkout`, an orb's `orb/command` and a name with
+  `<<` or `${{` in it aren't looked up. YAML files carry no line numbers, so the error gives the key path. Where
   the markers are goes into the job's hash (its steps) and the modules digest; a job with
   none digests as before. Loading the config checks every job's modules
   against the registry and the project, so an unknown module or parameter, a module's own complaint (no `Cargo.toml`

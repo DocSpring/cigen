@@ -156,6 +156,9 @@ error_codes! {
     /// job that never skips, with no steps, reading `needs` or downloading artifacts, or in a
     /// config that generates for CircleCI
     InvalidWhenSkipped,
+    /// A step that calls a command no one defines: not under `commands:`, not one of CircleCI's
+    /// own steps, and not an orb's (`orb/command`)
+    UnknownCommand,
     /// A provider plugin's own error, with its code in `provider_code`
     ProviderError,
     /// Any other failure (the file system, the network)
@@ -236,6 +239,7 @@ mod tests {
         "invalid_artifacts",
         "refused_step",
         "invalid_when_skipped",
+        "unknown_command",
         "provider_error",
         "error",
     ];

@@ -7,6 +7,7 @@ mod artifacts;
 mod artifacts_overlap;
 pub mod built_images;
 mod code;
+mod command_calls;
 pub mod command_inputs;
 pub mod docker_restart;
 mod error;

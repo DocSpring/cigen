@@ -192,6 +192,8 @@ pub fn lower(document: &Document) -> Result<CigenConfig, ConfigErrors> {
 
     // Before commands are inlined: a call to one can't hold a `trust_inputs`.
     errors.extend(super::trust_inputs::check(&config));
+    // Before commands are inlined, so the steps are as written and every command is still there.
+    errors.extend(super::command_calls::check(&config));
     // Before the jobs are checked, so their modules are placed with the command's steps in.
     errors.extend(super::inline_commands::inline(&mut config));
     resolve_sibling_needs(&mut config.jobs, &broken);
