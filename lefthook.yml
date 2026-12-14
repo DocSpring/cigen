@@ -67,20 +67,21 @@ pre-commit:
     clippy:
       glob: "*.rs"
       run: |
-        starlark="cargo clippy --manifest-path crates/cigen-starlark/Cargo.toml --target-dir target --all-targets -- -D warnings"
+        # The workspace's target (on a box, the worker's: scripts/on-dev sets CARGO_TARGET_DIR).
+        starlark='cargo clippy --manifest-path crates/cigen-starlark/Cargo.toml --target-dir "${CARGO_TARGET_DIR:-target}" --all-targets -- -D warnings'
         if [ -f .dev-host ]; then
           sh scripts/on-dev sh -c "cargo clippy --workspace --all-targets --all-features -- -D warnings && $starlark"
         else
-          cargo clippy --workspace --all-targets --all-features -- -D warnings && $starlark
+          sh -c "cargo clippy --workspace --all-targets --all-features -- -D warnings && $starlark"
         fi
     test:
       glob: "*.rs"
       run: |
-        starlark="cargo test --manifest-path crates/cigen-starlark/Cargo.toml --target-dir target"
+        starlark='cargo test --manifest-path crates/cigen-starlark/Cargo.toml --target-dir "${CARGO_TARGET_DIR:-target}"'
         if [ -f .dev-host ]; then
           sh scripts/on-dev sh -c "cargo test --workspace && $starlark"
         else
-          cargo test --workspace && $starlark
+          sh -c "cargo test --workspace && $starlark"
         fi
     # Through scripts/tool, which fetches the pinned version CI runs.
     actionlint:

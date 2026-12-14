@@ -89,10 +89,16 @@ fn clean_merged_removes_only_this_machines_finished_and_gone_copies() {
     fs::write(dirty.join("a"), "changed\n").unwrap();
     let leased = worktree(&repo, "leased");
     let locked = worktree(&repo, "locked");
-    let locks =
-        Path::new(&git(&locked, &["rev-parse", "--absolute-git-dir"])).join("on-dev-locks/local");
+    // A worker's lock, in the repository's git directory, naming the checkout its run is from.
+    let common = git(
+        &locked,
+        &["rev-parse", "--path-format=absolute", "--git-common-dir"],
+    );
+    let locks = Path::new(&common).join("on-dev-locks/local-worker");
     fs::create_dir_all(&locks).unwrap();
     fs::write(locks.join("pid"), std::process::id().to_string()).unwrap();
+    let top = git(&locked, &["rev-parse", "--show-toplevel"]);
+    fs::write(locks.join("dir"), format!("{top}\n")).unwrap();
     // origin/main moves on, so the worktrees above are merged but not at its tip, as after a merge.
     commit(&repo, "c");
     // And on again, past the main checkout too, which is kept as the main checkout alone. A worktree
@@ -165,7 +171,44 @@ fn clean_merged_removes_only_this_machines_finished_and_gone_copies() {
         &format!("#!/bin/sh\necho \"held #1 x: cigen on-dev: 'true' ({machine}-leased)\"\n"),
     )
     .unwrap();
+    // Workers' targets: this machine's idle one goes, unless a run holds its lock; a recent one
+    // and another machine's stay.
+    let targets = home.join(".cache/cigen-on-dev/targets");
+    let slug = machine.to_lowercase();
+    let common = git(
+        &repo,
+        &["rev-parse", "--path-format=absolute", "--git-common-dir"],
+    );
+    let held = Path::new(&common).join(format!("on-dev-locks/local-{slug}-held"));
+    fs::create_dir_all(&held).unwrap();
+    fs::write(held.join("pid"), std::process::id().to_string()).unwrap();
+    for (slot, idle) in [("idle", true), ("used", false), ("held", true)] {
+        let target = targets.join(format!("{slug}-{slot}"));
+        fs::create_dir_all(&target).unwrap();
+        let stamp = target.join(".on-dev-used");
+        fs::write(&stamp, "").unwrap();
+        if idle {
+            let old = isolated(&mut Command::new("touch"))
+                .args(["-t", "202001010000"])
+                .arg(&stamp)
+                .status();
+            assert!(old.unwrap().success());
+        }
+    }
+    fs::create_dir_all(targets.join("elsewhere-idle")).unwrap();
     let said = on_dev(&repo, &home, &bin, &["clean", "--merged"]);
+    let mut kept: Vec<String> = fs::read_dir(&targets)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    kept.sort();
+    let mut expected = vec![
+        format!("{slug}-held"),
+        format!("{slug}-used"),
+        "elsewhere-idle".into(),
+    ];
+    expected.sort();
+    assert_eq!(kept, expected, "{said}");
     let unowned = format!("keeping {machine}-unowned on local");
     assert!(said.contains(&unowned), "{said}");
 
