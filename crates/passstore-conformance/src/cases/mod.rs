@@ -62,7 +62,7 @@ fn token(store: &Store, id: u64, event: &str, git_ref: &str) -> Result<String> {
         owner_id: id,
         git_ref: git_ref.into(),
         event: event.into(),
-        sha: format!("sha-of-{event}-{}", git_ref.replace('/', "-")),
+        sha: crate::client::commit_sha(&format!("{event} {git_ref}")),
         audience: "cigen".into(),
     })
 }
