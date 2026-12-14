@@ -1828,9 +1828,15 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
   (VisualCI's) is held to the reference store's behaviour. It reaches the store only over HTTP, with a command that mints
   tokens for claims (`CIGEN_CONFORMANCE_TOKEN_CMD`) and one that makes the store know a repository
   (`CIGEN_CONFORMANCE_SETUP_CMD`). Each case uses fresh repository ids, and every answer is checked against the
-  protocol as it's read. The reference store passes it (`tests/reference.rs`) when it accepts tokens signed with a test
-  key (`PassStore::accept_signed_tokens`, `/_admin/repository`). A store in any of the reference store's broken modes
-  fails it. Promotion on merge and quotas aren't covered: the first needs a GitHub App event, the second a full store.
+  protocol as it's read. Besides the scopes, refused requests and tokenless lookups, it checks that a pass answers only
+  its exact key (not one that differs in hash, generation, scheme or the job's case), that a record's body picks no
+  repository or scope, that pull requests' ref scopes stay in their repository, and that a token with a changed
+  signature is refused. An answer slower than cigen's 2-second call timeout fails. Like cigen's client, it sends a
+  token only over HTTPS or plain HTTP to this machine, and that plain HTTP skips any proxy. Failures it prints have
+  every minted token replaced by `<token>`, and a failing command is named by its variable, never its text. The
+  reference store passes it (`tests/reference.rs`) when it accepts tokens signed with a test key
+  (`PassStore::accept_signed_tokens`, `/_admin/repository`). A store in any of the reference store's broken modes
+  fails it. So do nine broken copies of the reference store made in review. Promotion on merge and quotas aren't covered: the first needs a GitHub App event, the second a full store.
   The reference store refuses a key that isn't DIRECTION's shape (32-bit numbers with no leading zero, a 64-character
   lowercase hex hash), as cigen's client does.
 - `tests/pass_store_scenarios.rs` and `crates/passstore/tests/`: the reference pass store (`crates/passstore`,

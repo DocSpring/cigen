@@ -1,6 +1,9 @@
 //! `cigen-store-conformance`: runs the protocol's cases against the store at
 //! `CIGEN_CONFORMANCE_URL`, one line per case, and exits non-zero if any fails.
 //!
+//! The URL must be HTTPS, or plain HTTP to this machine (localhost, 127.0.0.1 or [::1]), as for
+//! cigen's client. A call slower than 2 seconds fails, since cigen's client gives up then.
+//!
 //! - `CIGEN_CONFORMANCE_TOKEN_CMD` reads a token's claims as JSON on stdin (`repository_id`,
 //!   `repository_owner_id`, `ref`, `event_name`, `sha`, `run_id`, `run_attempt`, `aud`) and
 //!   prints a token the store accepts for them.
@@ -34,13 +37,13 @@ fn main() -> Result<()> {
                 &env("CIGEN_CONFORMANCE_URL")?,
                 &env("CIGEN_CONFORMANCE_TOKEN_CMD")?,
                 &env("CIGEN_CONFORMANCE_SETUP_CMD")?,
-            );
+            )?;
             let mut failed = 0;
             let passed = cigen_passstore_conformance::run(&store, |name, error| match error {
                 None => println!("ok    {name}"),
                 Some(error) => {
                     failed += 1;
-                    println!("FAIL  {name}: {error:#}");
+                    println!("FAIL  {name}: {error}");
                 }
             });
             let total = cigen_passstore_conformance::cases::CASES.len();
@@ -59,7 +62,7 @@ fn main() -> Result<()> {
         Some("reference-setup") => {
             let key = env("CIGEN_CONFORMANCE_TEST_KEY")?;
             let store =
-                cigen_passstore_conformance::Store::new(&env("CIGEN_CONFORMANCE_URL")?, "", "");
+                cigen_passstore_conformance::Store::new(&env("CIGEN_CONFORMANCE_URL")?, "", "")?;
             let bearer = format!("Bearer {key}");
             let (status, body) = store.post(
                 "_admin/repository",

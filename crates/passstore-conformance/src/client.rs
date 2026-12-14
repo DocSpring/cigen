@@ -2,14 +2,19 @@
 //! claims, and a command that makes it know a repository. Every answer is checked against the
 //! protocol (DIRECTION.md, "The protocol") as it's read.
 
-use anyhow::{Context, Result, bail, ensure};
-use serde_json::{Value, json};
-use std::collections::BTreeSet;
+use crate::answers::{passes, recorded};
+use crate::command::run;
+use crate::url::may_carry_token;
+use anyhow::{Context, Result, ensure};
+use serde_json::json;
 use std::hash::{BuildHasher, RandomState};
-use std::io::Write;
-use std::process::{Command, Stdio};
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::Duration;
+use std::time::{Duration, Instant};
+
+/// The longest cigen's client waits for one call (`CALL_TIMEOUT` in src/store/http.rs): a store that answers slower
+/// is no use to it, since every lookup then fails open and runs its jobs.
+pub const CALL_TIMEOUT: Duration = Duration::from_secs(2);
 
 /// A token's claims, as the token command reads them.
 #[derive(Debug, Clone)]
@@ -47,23 +52,47 @@ pub struct Store {
     next_id: AtomicU64,
     /// 64 hex characters, new for each run: the hash part of every key.
     hash: String,
+    /// Every token minted this run, taken out of any text the harness prints (`redact`).
+    minted: Mutex<Vec<String>>,
 }
 
 impl Store {
-    pub fn new(base: &str, token_cmd: &str, setup_cmd: &str) -> Self {
+    /// The store at `base`, which must be able to carry a token as cigen's client sends one: HTTPS, or plain HTTP to
+    /// this machine, with no user info.
+    pub fn new(base: &str, token_cmd: &str, setup_cmd: &str) -> Result<Self> {
+        ensure!(
+            may_carry_token(base),
+            "CIGEN_CONFORMANCE_URL `{base}` can't carry a token: it must be HTTPS, or plain HTTP to localhost, \
+             127.0.0.1 or [::1], with no user info"
+        );
         let random = RandomState::new();
         // Below 2^53, so a store that reads ids as JavaScript numbers reads them exactly.
         let start = 1_000_000_000_000 + (random.hash_one(0u8) % (1 << 50));
         let hash = (0u8..4)
             .map(|n| format!("{:016x}", random.hash_one(n + 1)))
             .collect();
-        Self {
+        Ok(Self {
             base: base.trim_end_matches('/').to_string(),
             token_cmd: token_cmd.to_string(),
             setup_cmd: setup_cmd.to_string(),
             next_id: AtomicU64::new(start),
             hash,
-        }
+            minted: Mutex::new(Vec::new()),
+        })
+    }
+
+    /// `text` with every token minted this run replaced by `<token>`: a store's answer can quote one back.
+    pub fn redact(&self, text: &str) -> String {
+        let minted = self
+            .minted
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        minted
+            .iter()
+            .filter(|token| !token.is_empty())
+            .fold(text.to_string(), |text, token| {
+                text.replace(token.as_str(), "<token>")
+            })
     }
 
     /// A key for `job`: `cigen/1/0/<job>/<this run's hash>`.
@@ -83,7 +112,7 @@ impl Store {
         if !repository.trusted_refs.is_empty() {
             setup["trusted_refs"] = json!(repository.trusted_refs);
         }
-        run(&self.setup_cmd, &setup).context("CIGEN_CONFORMANCE_SETUP_CMD")?;
+        run("CIGEN_CONFORMANCE_SETUP_CMD", &self.setup_cmd, &setup)?;
         Ok(id)
     }
 
@@ -96,7 +125,7 @@ impl Store {
             "public": repository.public,
             "trusted_refs": repository.trusted_refs,
         });
-        run(&self.setup_cmd, &setup).context("CIGEN_CONFORMANCE_SETUP_CMD")?;
+        run("CIGEN_CONFORMANCE_SETUP_CMD", &self.setup_cmd, &setup)?;
         Ok(())
     }
 
@@ -112,7 +141,11 @@ impl Store {
             "run_attempt": 1,
             "aud": claims.audience,
         });
-        let token = run(&self.token_cmd, &input).context("CIGEN_CONFORMANCE_TOKEN_CMD")?;
+        let token = run("CIGEN_CONFORMANCE_TOKEN_CMD", &self.token_cmd, &input)?;
+        self.minted
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .push(token.clone());
         ensure!(
             !token.is_empty(),
             "CIGEN_CONFORMANCE_TOKEN_CMD printed no token"
@@ -121,7 +154,8 @@ impl Store {
     }
 
     /// POSTs `body` to `<base>/<path>` with this `Authorization` value, or none: the status and
-    /// the body's text. Follows no redirects.
+    /// the body's text. Follows no redirects, and plain HTTP (to this machine) skips any proxy, as
+    /// cigen's client does. An answer slower than `CALL_TIMEOUT` fails.
     pub fn post(
         &self,
         path: &str,
@@ -129,19 +163,29 @@ impl Store {
         body: &str,
     ) -> Result<(u16, String)> {
         let url = format!("{}/{path}", self.base);
-        let agent: ureq::Agent = ureq::Agent::config_builder()
+        let mut config = ureq::Agent::config_builder()
             .timeout_global(Some(Duration::from_secs(10)))
             .max_redirects(0)
-            .http_status_as_error(false)
-            .build()
-            .into();
+            .http_status_as_error(false);
+        if url.starts_with("http://") {
+            config = config.proxy(None);
+        }
+        let agent: ureq::Agent = config.build().into();
         let mut request = agent.post(&url).header("Content-Type", "application/json");
         if let Some(value) = authorization {
             request = request.header("Authorization", value);
         }
+        let started = Instant::now();
         let mut response = request.send(body).with_context(|| format!("POST {url}"))?;
         let status = response.status().as_u16();
         let text = response.body_mut().read_to_string().unwrap_or_default();
+        let took = started.elapsed();
+        ensure!(
+            took <= CALL_TIMEOUT,
+            "POST {url} took {:.1} s: cigen's client gives up after {} s, so its lookups would run every job",
+            took.as_secs_f64(),
+            CALL_TIMEOUT.as_secs()
+        );
         Ok((status, text))
     }
 
@@ -172,13 +216,13 @@ impl Store {
         Ok(passes.into_iter().map(|pass| pass.scope).collect())
     }
 
-    /// Records `key` with a body that lies about its ref and commit, as a run could: the status.
+    /// Records `key` with a body that lies about its ref, commit, event and scope, as a run could: the status.
     /// A 2xx's answer must follow the protocol, and say it was recorded.
     pub fn record(&self, token: &str, key: &str) -> Result<u16> {
         let job = key.split('/').nth(3).unwrap_or("job");
         let body = json!({
             "key": key, "job": job, "sha": "forged", "ref": "refs/heads/main",
-            "run_url": "https://example.com/run/1", "run_attempt": 1, "cigen_version": "conformance",
+            "scope": "trusted", "event_name": "push", "run_url": "https://example.com/run/1", "run_attempt": 1, "cigen_version": "conformance",
         });
         let bearer = format!("Bearer {token}");
         let (status, text) = self.post("v1/record", Some(&bearer), &body.to_string())?;
@@ -189,123 +233,25 @@ impl Store {
     }
 }
 
-/// The passes of a lookup's answer, checked: an object whose `passed` lists objects with string
-/// `key`, `scope` (`trusted` or `ref`), `sha` and `ref`, and optional `run_url`, `recorded_at`
-/// and `cigen_version`, each a string or a number; each key at most once, and only keys that
-/// were asked.
-fn passes(text: &str, asked: &[&str]) -> Result<Vec<Pass>> {
-    let value: Value = serde_json::from_str(text)
-        .with_context(|| format!("a lookup's 200 isn't JSON: {text:.200}"))?;
-    let Some(passed) = value["passed"].as_array() else {
-        bail!("a lookup's answer has no `passed` list: {text:.200}");
-    };
-    let mut seen = BTreeSet::new();
-    let mut passes = Vec::new();
-    for pass in passed {
-        let field = |name: &str| {
-            pass[name]
-                .as_str()
-                .map(String::from)
-                .with_context(|| format!("a pass's `{name}` must be a string: {pass}"))
-        };
-        let key = field("key")?;
-        ensure!(
-            asked.contains(&key.as_str()),
-            "the answer has a key nobody asked about: {key}"
-        );
-        ensure!(seen.insert(key.clone()), "the answer lists {key} twice");
-        let scope = field("scope")?;
-        ensure!(
-            scope == "trusted" || scope == "ref",
-            "a pass's scope is {scope:?}"
-        );
-        // cigen reads a number as its text (the reference store's `recorded_at` is a counter).
-        for optional in ["run_url", "recorded_at", "cigen_version"] {
-            let value = &pass[optional];
-            let fine = value.is_null() || value.is_string() || value.is_number();
-            ensure!(
-                fine,
-                "a pass's `{optional}` is {value}, not a string or a number"
-            );
-        }
-        passes.push(Pass {
-            key,
-            scope,
-            sha: field("sha")?,
-            git_ref: field("ref")?,
-        });
-    }
-    Ok(passes)
-}
-
-/// Checks a record's 2xx answer: no body, an object without `recorded`, or `recorded: true`.
-/// `recorded: false` (a store over quota) is a conforming answer, but the cases need the pass.
-fn recorded(text: &str) -> Result<()> {
-    if text.trim().is_empty() {
-        return Ok(());
-    }
-    let value: Value = serde_json::from_str(text)
-        .with_context(|| format!("a record's answer isn't JSON: {text:.200}"))?;
-    ensure!(
-        value.is_object(),
-        "a record's answer isn't an object: {text:.200}"
-    );
-    match &value["recorded"] {
-        Value::Null | Value::Bool(true) => Ok(()),
-        Value::Bool(false) => {
-            bail!("the store didn't keep a record (`recorded: false`): over quota?")
-        }
-        other => bail!("a record's `recorded` is {other}, not a boolean"),
-    }
-}
-
-/// Runs `command` through `sh -c` with `input` on stdin: its trimmed output.
-fn run(command: &str, input: &Value) -> Result<String> {
-    ensure!(!command.trim().is_empty(), "the command isn't set");
-    let mut child = Command::new("sh")
-        .args(["-c", command])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::inherit())
-        .spawn()
-        .with_context(|| format!("running `{command}`"))?;
-    let mut stdin = child.stdin.take().context("the command's stdin")?;
-    stdin.write_all(input.to_string().as_bytes())?;
-    drop(stdin);
-    let output = child.wait_with_output()?;
-    ensure!(
-        output.status.success(),
-        "`{command}` failed ({})",
-        output.status
-    );
-    Ok(String::from_utf8(output.stdout)?.trim().to_string())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn an_answer_that_breaks_the_protocol_is_caught() {
-        let good = r#"{"passed":[{"key":"a","scope":"trusted","sha":"s","ref":"r"}]}"#;
-        assert_eq!(passes(good, &["a"]).unwrap().len(), 1);
-        for bad in [
-            "not json",
-            "{}",
-            r#"{"passed":[{"key":"b","scope":"trusted","sha":"s","ref":"r"}]}"#,
-            r#"{"passed":[{"key":"a","scope":"main","sha":"s","ref":"r"}]}"#,
-            r#"{"passed":[{"key":"a","scope":"ref","ref":"r"}]}"#,
-            r#"{"passed":[{"key":"a","scope":"ref","sha":"s","ref":"r","run_url":true}]}"#,
-            r#"{"passed":[{"key":"a","scope":"ref","sha":"s","ref":"r"},
-                          {"key":"a","scope":"trusted","sha":"s","ref":"r"}]}"#,
-        ] {
-            assert!(passes(bad, &["a"]).is_err(), "{bad}");
-        }
-        for fine in ["", "{}", r#"{"recorded":true}"#] {
-            assert!(recorded(fine).is_ok(), "{fine}");
-        }
-        for bad in ["[]", "x", r#"{"recorded":"yes"}"#, r#"{"recorded":false}"#] {
-            assert!(recorded(bad).is_err(), "{bad}");
-        }
+    fn minted_tokens_are_redacted() {
+        let store = Store::new("http://localhost:1", "echo SEKRET-1", "true").unwrap();
+        let claims = Claims {
+            repository_id: 1,
+            owner_id: 1,
+            git_ref: "refs/heads/main".into(),
+            event: "push".into(),
+            sha: "s".into(),
+            audience: "cigen".into(),
+        };
+        assert_eq!(store.token(&claims).unwrap(), "SEKRET-1");
+        assert_eq!(
+            store.redact("Bearer SEKRET-1 and SEKRET-1"),
+            "Bearer <token> and <token>"
+        );
     }
 }

@@ -1,6 +1,7 @@
 //! The protocol's cases, ported from `crates/passstore`'s tests to need nothing but HTTP: each
 //! makes fresh repositories, and asserts only on statuses, bodies and lookups.
 
+mod keys;
 mod refusals;
 mod scopes;
 mod tokenless;
@@ -29,6 +30,11 @@ pub const CASES: &[Case] = &[
         scopes::trusted_refs,
     ),
     ("repositories are kept apart", scopes::apart),
+    ("a pass answers only its exact key", keys::exact),
+    (
+        "a record's body picks no repository or scope",
+        keys::body_picks_nothing,
+    ),
     (
         "a ref claim that isn't a ref is refused",
         refusals::not_a_ref,

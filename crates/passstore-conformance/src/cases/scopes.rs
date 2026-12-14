@@ -178,5 +178,18 @@ pub fn apart(store: &Store) -> Result<()> {
         store.scopes(&other, &key)?.is_empty(),
         "another repository read the pass"
     );
+    // A pull request's ref scope is its repository's own: another repository's pull request with
+    // the same number reads nothing.
+    let key = store.key("apart-ref");
+    let theirs = token(store, one, "pull_request", PR)?;
+    check!(
+        store.record(&theirs, &key)? == 201,
+        "a pull request couldn't record"
+    );
+    let ours = token(store, two, "pull_request", PR)?;
+    check!(
+        store.scopes(&ours, &key)?.is_empty(),
+        "another repository's pull request read the pass"
+    );
     Ok(())
 }

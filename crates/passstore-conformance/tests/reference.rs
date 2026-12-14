@@ -20,9 +20,21 @@ fn conformance(store: &PassStore) -> Output {
             format!("'{binary}' reference-setup"),
         )
         .env("CIGEN_CONFORMANCE_TEST_KEY", KEY)
+        // Plain HTTP to this machine skips the proxy, as cigen's client does: with these, a request
+        // that went through one would fail.
+        .envs(DEAD_PROXIES.map(|name| (name, "http://127.0.0.1:9")))
         .output()
         .unwrap()
 }
+
+const DEAD_PROXIES: [&str; 6] = [
+    "HTTP_PROXY",
+    "http_proxy",
+    "HTTPS_PROXY",
+    "https_proxy",
+    "ALL_PROXY",
+    "all_proxy",
+];
 
 fn reference() -> PassStore {
     let store = PassStore::start().unwrap();

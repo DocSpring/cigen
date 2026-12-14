@@ -44,7 +44,34 @@ pub fn bad_tokens(store: &Store) -> Result<()> {
         store.record(&wrong, &key)? == 401,
         "a record with another audience's token wasn't 401"
     );
+    // A real token with one character of its signature changed: the middle of its last
+    // `.`-separated part (a JWT's signature), or of its last third when it has no `.`.
+    let main = token(store, id, "push", "refs/heads/main")?;
+    let tampered = tamper(&main);
+    let (status, _) = store.lookup(Some(&tampered), &[&key], None)?;
+    check!(
+        status == 401,
+        "a token with its signature changed answered {status}, not 401"
+    );
+    check!(
+        store.record(&tampered, &key)? == 401,
+        "a record with a token whose signature changed wasn't 401"
+    );
     Ok(())
+}
+
+/// `token` with one character in the middle of its signature changed.
+fn tamper(token: &str) -> String {
+    let start = token.rfind('.').map_or(token.len() * 2 / 3, |dot| dot + 1);
+    let at = start + (token.len() - start) / 2;
+    token
+        .char_indices()
+        .map(|(n, c)| match (n == at, c) {
+            (false, c) => c,
+            (true, 'A') => 'B',
+            (true, _) => 'A',
+        })
+        .collect()
 }
 
 pub fn bad_bodies(store: &Store) -> Result<()> {
