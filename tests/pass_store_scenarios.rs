@@ -13,7 +13,7 @@ use std::time::Duration;
 use support::fixture_repo::FixtureRepo;
 
 const WORKFLOW: &str = ".github/workflows/ci.yml";
-const KEY: &str = "cigen/1/0/test/9f2c";
+const KEY: &str = "cigen/1/0/test/9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c";
 const REPOSITORY_ID: u64 = 42;
 
 /// A client that fails open: `curl -f` turns any non-2xx answer into a miss, and only a pass for

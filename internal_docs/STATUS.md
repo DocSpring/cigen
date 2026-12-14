@@ -1824,6 +1824,15 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
   runs every job, a GitHub-matrix job shows no hash, edited or deleted tracked files and a directory outside git are
   warned about, and flags only a CI planner reads are refused locally. Unit tests in `src/planning/local/tests.rs`
   cover each verdict.
+- `crates/passstore-conformance` (`cigen-store-conformance`): the protocol's cases as a black box, so another store
+  (VisualCI's) is held to the reference store's behaviour. It reaches the store only over HTTP, with a command that mints
+  tokens for claims (`CIGEN_CONFORMANCE_TOKEN_CMD`) and one that makes the store know a repository
+  (`CIGEN_CONFORMANCE_SETUP_CMD`). Each case uses fresh repository ids, and every answer is checked against the
+  protocol as it's read. The reference store passes it (`tests/reference.rs`) when it accepts tokens signed with a test
+  key (`PassStore::accept_signed_tokens`, `/_admin/repository`). A store in any of the reference store's broken modes
+  fails it. Promotion on merge and quotas aren't covered: the first needs a GitHub App event, the second a full store.
+  The reference store refuses a key that isn't DIRECTION's shape (32-bit numbers with no leading zero, a 64-character
+  lowercase hex hash), as cigen's client does.
 - `tests/pass_store_scenarios.rs` and `crates/passstore/tests/`: the reference pass store (`crates/passstore`,
   test-only) speaking DIRECTION's HTTP protocol, with OIDC tokens mockci hands to jobs with `id-token: write`. A pull
   request records into its own scope even when its body claims `main`, so `main` can't read its pass; pull requests read

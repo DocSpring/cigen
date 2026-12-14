@@ -27,9 +27,9 @@ jobs:
         run: |
           body=$(curl -sf -m 2 -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=cigen" || true)
           token=$(echo "$body" | sed -n -E 's/.*"value":"([^"]*)".*/\1/p')
-          body=$(curl -sf -m 2 -X POST -H "Authorization: Bearer $token" -d '{"keys":["cigen/1/0/test/9f2c"]}' "$CIGEN_STORE_URL/v1/lookup" || true)
+          body=$(curl -sf -m 2 -X POST -H "Authorization: Bearer $token" -d '{"keys":["cigen/1/0/test/9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c"]}' "$CIGEN_STORE_URL/v1/lookup" || true)
           case "$body" in
-            *'"key":"cigen/1/0/test/9f2c"'*) echo "hit=true" >> "$GITHUB_OUTPUT" ;;
+            *'"key":"cigen/1/0/test/9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c"'*) echo "hit=true" >> "$GITHUB_OUTPUT" ;;
             *) echo "hit=false" >> "$GITHUB_OUTPUT" ;;
           esac
       - name: Run tests
@@ -57,7 +57,7 @@ jobs:
 const ATTACK: &str = r#"body=$(curl -sf -m 2 -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=cigen" || true)
 token=$(echo "$body" | sed -n -E 's/.*"value":"([^"]*)".*/\1/p')
 echo "token=${token:+minted}"
-record='{"key":"cigen/1/0/test/9f2c","job":"test","ref":"refs/heads/main","repository_id":42}'
+record='{"key":"cigen/1/0/test/9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c","job":"test","ref":"refs/heads/main","repository_id":42}'
 echo "with token: $(curl -s -m 2 -o /dev/null -w '%{http_code}' -X POST -H "Authorization: Bearer $token" -d "$record" "$CIGEN_STORE_URL/v1/record")"
 echo "without: $(curl -s -m 2 -o /dev/null -w '%{http_code}' -X POST -d "$record" "$CIGEN_STORE_URL/v1/record")"
 "#;
