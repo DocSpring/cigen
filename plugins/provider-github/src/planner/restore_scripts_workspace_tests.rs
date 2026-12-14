@@ -132,6 +132,7 @@ fn unpacking_through_a_symlink_is_refused() {
             .status()
             .unwrap();
         assert!(status.success());
+        super::seal(&tar);
         let result = scratch.bash(
             super::super::unpack(),
             &[

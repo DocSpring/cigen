@@ -1238,7 +1238,8 @@ later than that needs "Re-run all jobs".
   output in it is missing. The plan looks the entry up when the run starts and `test` restores it later, so an entry
   GitHub evicted in between (unused for 7 days, or past the repository's cache limit) is the expected cause, not a bug:
   "Re-run all jobs" runs `build` again and saves a fresh entry, as does a manual run with `cigen_force`. An artifact
-  that's gone (deleted, or past its one day) fails the same way.
+  that's gone (deleted, or past its one day) fails the same way. So does a tar cut short (unreleased, on main): the
+  tar ends with a list of what `build` packed, and `test` checks it before unpacking anything.
 - **Only files git doesn't track are handed on.** A file the commit tracks under `dist` comes from each job's own
   checkout, never from the tar: it can change without changing `build`'s hash, so an earlier commit's copy would be
   stale. `test` never overwrites a file its checkout has. Before unpacking, it deletes the files git doesn't track

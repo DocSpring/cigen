@@ -10,7 +10,8 @@
 //! changed it without changing the producer's hash. The dependent first deletes what git
 //! doesn't track under each output (a runner that keeps its workspace may hold an earlier job's
 //! copies), then unpacks with `--skip-old-files`, so a file its checkout has always wins. It
-//! checks the tar holds a file (not only directories) under every output. Validation leaves only
+//! checks the tar against the manifest the pack wrote as its last member, so a tar cut short at a
+//! member boundary fails (#741), and checks it holds a file (not only directories) under every output. Validation leaves only
 //! plain paths inside the checkout, never `.git` (`src/config/artifacts.rs`).
 
 pub mod circleci;
@@ -169,7 +170,18 @@ fi
 # Nested outputs (`a` and `a/b`) list the same files twice.
 sort -z -u -o "$list" "$list"
 mkdir -p "@CACHE@"@RUN_MKDIR@
-if ! tar --null -T "$list" -cf "@CACHE@/$CIGEN_JOB.tar"; then
+tar_file="@CACHE@/$CIGEN_JOB.tar"
+# The last member lists every other one and their count, so the unpack can tell a tar cut short
+# at a member boundary, which tar itself unpacks without an error.
+pack() {
+  tar --null -T "$list" -cf "$tar_file" || return 1
+  local listing manifest_dir
+  listing=$(tar -tf "$tar_file") || return 1
+  manifest_dir=$(mktemp -d)
+  { printf '%s\n' "$listing"; printf '%s\n' "$listing" | awk 'END { print "members " NR }'; } > "$manifest_dir/.cigen-outputs-manifest"
+  tar -rf "$tar_file" -C "$manifest_dir" .cigen-outputs-manifest
+}
+if ! pack; then
   cigen_error "cigen: ${CIGEN_JOB}'s outputs couldn't be packed" "tar failed on $CIGEN_JOB's outputs (it says why above: a file it couldn't read, or one a step was still writing), so its pass isn't recorded. Make every output readable, and wait for every background step that writes one before the job ends."
   exit 1
 fi
@@ -208,6 +220,14 @@ fail() {
 }
 @MATCHED_KEY@[ -f "$tar_file" ] || fail "$source is gone"
 listed=$(tar -tf "$tar_file") || fail "$source couldn't be read"
+# The pack's last member lists every other member (`Dialect::pack`): a tar cut at a member
+# boundary loses it, and one with a member added or missing doesn't match it.
+[ "$(printf '%s\n' "$listed" | tail -n 1)" = .cigen-outputs-manifest ] \
+  || fail "$source is incomplete: its last member, the list of what the producer packed, is missing"
+listed=$(printf '%s\n' "$listed" | sed '$d')
+manifest=$(tar -xOf "$tar_file" .cigen-outputs-manifest) || fail "$source's list of what the producer packed couldn't be read"
+expected=$(printf '%s\n' "$listed"; printf '%s\n' "$listed" | awk 'END { print "members " NR }')
+[ "$manifest" = "$expected" ] || fail "$source doesn't hold what the producer packed: it was cut short or changed"
 missing=()
 while IFS= read -r output; do
   [ -n "$output" ] || continue
@@ -238,7 +258,7 @@ while IFS= read -r output; do
     exit 1
   fi
 done <<< "$CIGEN_OUTPUTS"
-tar --skip-old-files -xf "$tar_file" || fail "$source couldn't be unpacked"
+tar --skip-old-files --anchored --exclude=.cigen-outputs-manifest -xf "$tar_file" || fail "$source couldn't be unpacked"
 "#;
 
 #[cfg(test)]

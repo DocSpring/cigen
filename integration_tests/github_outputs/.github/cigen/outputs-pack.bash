@@ -66,7 +66,18 @@ fi
 # Nested outputs (`a` and `a/b`) list the same files twice.
 sort -z -u -o "$list" "$list"
 mkdir -p "$HOME/.cache/cigen/outputs" "${RUNNER_TEMP:-/tmp}/cigen-outputs"
-if ! tar --null -T "$list" -cf "$HOME/.cache/cigen/outputs/$CIGEN_JOB.tar"; then
+tar_file="$HOME/.cache/cigen/outputs/$CIGEN_JOB.tar"
+# The last member lists every other one and their count, so the unpack can tell a tar cut short
+# at a member boundary, which tar itself unpacks without an error.
+pack() {
+  tar --null -T "$list" -cf "$tar_file" || return 1
+  local listing manifest_dir
+  listing=$(tar -tf "$tar_file") || return 1
+  manifest_dir=$(mktemp -d)
+  { printf '%s\n' "$listing"; printf '%s\n' "$listing" | awk 'END { print "members " NR }'; } > "$manifest_dir/.cigen-outputs-manifest"
+  tar -rf "$tar_file" -C "$manifest_dir" .cigen-outputs-manifest
+}
+if ! pack; then
   cigen_error "cigen: ${CIGEN_JOB}'s outputs couldn't be packed" "tar failed on $CIGEN_JOB's outputs (it says why above: a file it couldn't read, or one a step was still writing), so its pass isn't recorded. Make every output readable, and wait for every background step that writes one before the job ends."
   exit 1
 fi

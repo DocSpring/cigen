@@ -143,7 +143,7 @@ jobs:
         c=sha256sum; command -v $c >/dev/null || c='shasum -a 256'
         command -v "${c%% *}" >/dev/null || { echo "::error::cigen: no sha256sum or shasum to check $f"; exit 1; }
         s=$($c 2>/dev/null < "$f") || :
-        [ "${s%% *}" = b804be8c094e62f4d50c8744104b33343904cd62d25e22d4013758841faf4beb ] || { echo "::error::cigen: $f is missing or edited: run cigen generate"; exit 1; }
+        [ "${s%% *}" = 1294bbcf5c13dc218353e24e36ff34e1a6d5063d39d499e12d074fc392f6a846 ] || { echo "::error::cigen: $f is missing or edited: run cigen generate"; exit 1; }
         bash "$f"
       shell: bash
     - name: Upload the job's outputs
@@ -243,7 +243,7 @@ jobs:
         c=sha256sum; command -v $c >/dev/null || c='shasum -a 256'
         command -v "${c%% *}" >/dev/null || { echo "::error::cigen: no sha256sum or shasum to check $f"; exit 1; }
         s=$($c 2>/dev/null < "$f") || :
-        [ "${s%% *}" = 2fcc0ecea446ac1064143f2271a01adf00ee355e63a3027e6206dd73de3fe799 ] || { echo "::error::cigen: $f is missing or edited: run cigen generate"; exit 1; }
+        [ "${s%% *}" = 1a1ebc2e611c29b884594ef94d5d700acaeaaab35505da98c141cb61574e8158 ] || { echo "::error::cigen: $f is missing or edited: run cigen generate"; exit 1; }
         bash "$f"
       shell: bash
     - run: cat dist/app.txt

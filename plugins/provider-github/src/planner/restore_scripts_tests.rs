@@ -1,5 +1,6 @@
 //! The pack, clear and unpack scripts run in bash in a scratch repository: which files the tar
 //! holds, and every way a dependent could get the wrong files, failing closed instead.
+use manifest::{MANIFEST, members, seal};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -87,11 +88,11 @@ fn says(output: &Output, text: &str) {
     assert!(all.contains(text), "lacks {text:?}:\n{all}");
 }
 
+/// The tar's members but its manifest, sorted.
 fn listing(tar: &Path) -> Vec<String> {
-    let output = Command::new("tar").arg("-tf").arg(tar).output().unwrap();
-    let mut names: Vec<String> = String::from_utf8_lossy(&output.stdout)
-        .lines()
-        .map(String::from)
+    let mut names: Vec<String> = members(tar)
+        .into_iter()
+        .filter(|name| name != MANIFEST)
         .collect();
     names.sort();
     names
@@ -200,6 +201,7 @@ fn old_tar(scratch: &Scratch, at: &str) {
         .status()
         .unwrap();
     assert!(status.success());
+    seal(&tar);
 }
 
 /// The new commit's tracked file wins over the tar's copy.
@@ -251,14 +253,17 @@ fn a_tar_without_an_output_fails() {
     let scratch = Scratch::new();
     std::fs::create_dir_all(scratch.path("old/dist/sub")).unwrap();
     old_tar(&scratch, "temp/cigen-outputs/build.tar");
+    // Rebuilt with `dist` and sealed again, as a pack of both would be.
     let status = Command::new("tar")
-        .arg("-rf")
+        .arg("-cf")
         .arg(scratch.path("temp/cigen-outputs/build.tar"))
+        .arg("public")
         .arg("dist")
         .current_dir(scratch.path("old"))
         .status()
         .unwrap();
     assert!(status.success());
+    seal(&scratch.path("temp/cigen-outputs/build.tar"));
     assert!(
         listing(&scratch.path("temp/cigen-outputs/build.tar")).contains(&"dist/sub/".to_string())
     );
@@ -285,3 +290,6 @@ fn a_tar_without_an_output_fails() {
 
 #[path = "restore_scripts_workspace_tests.rs"]
 mod workspace;
+
+#[path = "restore_scripts_manifest_tests.rs"]
+mod manifest;
