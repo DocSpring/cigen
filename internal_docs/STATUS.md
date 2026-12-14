@@ -497,6 +497,13 @@ in_job`, or any job the planner leaves out) runs the steps itself, after its own
   (`images/base` runs as `base`, `tests/circleci_built_images_layout.rs`). `tests/circleci_built_images.rs` runs it in mockci (whose job reports now carry
   the CircleCI image): a parent image's change reruns both builds and the consumer in the new image, an unrelated
   change skips all three, and a failed tag command fails the setup job.
+- **A job's image login** (`image: { name | built_by, credentials }`, unreleased): `built_images::take` reads the
+  mapping (`name` or `built_by`, and `credentials`, parsed by the services module's parser) and leaves the job its
+  image as a string; `Job::image_credentials` is skipped in serialization, so the hash never reads it.
+  `check_credentials` checks the password per provider (a secret's name) and, on GitHub, that the image is a container.
+  The proto's `ImageCredentials` carries it: CircleCI's `auth` on the job's first image (which the plan's tag fill
+  leaves in place), GitHub's container `credentials` (an error beside `github: { container: { credentials } }`).
+  `tests/image_credentials.rs`.
 - **Restored needs** (`src/orchestrator/after_checks/restores.rs`): `restored_needs` gives the needs
   (not `after`) with `artifacts:` that a job could restore in place of running them: neither it nor any job downstream
   of it takes anything else from them (a `needs` read, a download, a cache a need or a job upstream of it saves, a

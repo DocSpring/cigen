@@ -23,8 +23,11 @@ pre-commit:
               - text
             stage_fixed: true
           - run: pnpm exec ultracite fix {staged_files}
-            # Generated: they must stay exactly what their tests write.
-            exclude: "^(schemas/v1|tests/golden)/"
+            # Generated: they must stay exactly what their tests write. Globs: lefthook 2 reads `exclude` as globs,
+            # so a regex here excluded nothing, and biome's own `includes` doesn't stop a file named on its command line.
+            exclude:
+              - "schemas/v1/**"
+              - "tests/golden/**"
             glob:
               - "*.js"
               - "*.jsx"
