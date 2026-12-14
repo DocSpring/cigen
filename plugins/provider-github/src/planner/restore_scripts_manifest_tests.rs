@@ -207,3 +207,65 @@ fn a_tar_with_an_extra_member_fails() {
     says(&output, "doesn't hold what the producer packed");
     assert!(!before.repo().join("public/a.js").exists());
 }
+
+/// tar lists a non-ASCII name differently by locale, so a producer and a dependent in different
+/// locales (CircleCI images differ in whether they set `LANG`) still agree on the manifest.
+#[test]
+fn a_non_ascii_name_unpacks_across_locales() {
+    for (packed_in, unpacked_in) in [("C.UTF-8", "C"), ("C", "C.UTF-8")] {
+        let scratch = Scratch::new();
+        scratch.write("public/café.txt", "crème\n");
+        let output = scratch.bash(
+            super::super::pack(),
+            &[
+                ("CIGEN_JOB", "build"),
+                ("CIGEN_OUTPUTS", "public\n"),
+                ("LC_ALL", packed_in),
+            ],
+        );
+        assert!(output.status.success(), "{packed_in}: {output:?}");
+        std::fs::remove_file(scratch.repo().join("public/café.txt")).unwrap();
+        let output = scratch.bash(
+            super::super::unpack(),
+            &[
+                ("CIGEN_JOB", "test"),
+                ("CIGEN_PRODUCER", "build"),
+                ("CIGEN_OUTPUTS", "public\n"),
+                ("CIGEN_SKIPPED", ""),
+                ("CIGEN_HASH", "h1"),
+                ("CIGEN_KEY", ""),
+                ("CIGEN_RESTORED", ""),
+                ("LC_ALL", unpacked_in),
+            ],
+        );
+        assert!(
+            output.status.success(),
+            "{packed_in} to {unpacked_in}: {output:?}"
+        );
+        assert_eq!(scratch.read("public/café.txt"), "crème\n");
+    }
+}
+
+/// The pack leaves no directory of its own behind in the temp folder.
+#[test]
+fn the_pack_leaves_no_temp_directory() {
+    let scratch = Scratch::new();
+    scratch.write("public/app.js", "app\n");
+    let temp = scratch.path("tmp");
+    std::fs::create_dir_all(&temp).unwrap();
+    let output = scratch.bash(
+        super::super::pack(),
+        &[
+            ("CIGEN_JOB", "build"),
+            ("CIGEN_OUTPUTS", "public\n"),
+            ("TMPDIR", temp.to_str().unwrap()),
+        ],
+    );
+    assert!(output.status.success(), "{output:?}");
+    let left: Vec<_> = std::fs::read_dir(&temp)
+        .unwrap()
+        .filter_map(|entry| entry.ok())
+        .filter(|entry| entry.path().is_dir())
+        .collect();
+    assert!(left.is_empty(), "{left:?}");
+}

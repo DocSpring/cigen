@@ -175,11 +175,15 @@ tar_file="@CACHE@/$CIGEN_JOB.tar"
 # at a member boundary, which tar itself unpacks without an error.
 pack() {
   tar --null -T "$list" -cf "$tar_file" || return 1
-  local listing manifest_dir
-  listing=$(tar -tf "$tar_file") || return 1
-  manifest_dir=$(mktemp -d)
-  { printf '%s\n' "$listing"; printf '%s\n' "$listing" | awk 'END { print "members " NR }'; } > "$manifest_dir/.cigen-outputs-manifest"
-  tar -rf "$tar_file" -C "$manifest_dir" .cigen-outputs-manifest
+  local listing manifest_dir appended
+  # In the C locale, so the names read the same in a consumer with another locale.
+  listing=$(LC_ALL=C tar -tf "$tar_file") || return 1
+  manifest_dir=$(mktemp -d) || return 1
+  { printf '%s\n' "$listing"; printf '%s\n' "$listing" | awk 'END { print "members " NR }'; } > "$manifest_dir/.cigen-outputs-manifest" \
+    && tar -rf "$tar_file" -C "$manifest_dir" .cigen-outputs-manifest
+  appended=$?
+  rm -rf "$manifest_dir"
+  return $appended
 }
 if ! pack; then
   cigen_error "cigen: ${CIGEN_JOB}'s outputs couldn't be packed" "tar failed on $CIGEN_JOB's outputs (it says why above: a file it couldn't read, or one a step was still writing), so its pass isn't recorded. Make every output readable, and wait for every background step that writes one before the job ends."
@@ -226,7 +230,10 @@ listed=$(tar -tf "$tar_file") || fail "$source couldn't be read"
   || fail "$source is incomplete: its last member, the list of what the producer packed, is missing"
 listed=$(printf '%s\n' "$listed" | sed '$d')
 manifest=$(tar -xOf "$tar_file" .cigen-outputs-manifest) || fail "$source's list of what the producer packed couldn't be read"
-expected=$(printf '%s\n' "$listed"; printf '%s\n' "$listed" | awk 'END { print "members " NR }')
+# Listed in the C locale, as the pack wrote the manifest (`listed` stays in this job's locale,
+# to match the outputs' names).
+members=$(LC_ALL=C tar -tf "$tar_file" | sed '$d') || fail "$source couldn't be read"
+expected=$(printf '%s\n' "$members"; printf '%s\n' "$members" | awk 'END { print "members " NR }')
 [ "$manifest" = "$expected" ] || fail "$source doesn't hold what the producer packed: it was cut short or changed"
 missing=()
 while IFS= read -r output; do

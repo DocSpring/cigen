@@ -41,7 +41,10 @@ listed=$(tar -tf "$tar_file") || fail "$source couldn't be read"
   || fail "$source is incomplete: its last member, the list of what the producer packed, is missing"
 listed=$(printf '%s\n' "$listed" | sed '$d')
 manifest=$(tar -xOf "$tar_file" .cigen-outputs-manifest) || fail "$source's list of what the producer packed couldn't be read"
-expected=$(printf '%s\n' "$listed"; printf '%s\n' "$listed" | awk 'END { print "members " NR }')
+# Listed in the C locale, as the pack wrote the manifest (`listed` stays in this job's locale,
+# to match the outputs' names).
+members=$(LC_ALL=C tar -tf "$tar_file" | sed '$d') || fail "$source couldn't be read"
+expected=$(printf '%s\n' "$members"; printf '%s\n' "$members" | awk 'END { print "members " NR }')
 [ "$manifest" = "$expected" ] || fail "$source doesn't hold what the producer packed: it was cut short or changed"
 missing=()
 while IFS= read -r output; do

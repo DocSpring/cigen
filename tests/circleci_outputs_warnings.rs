@@ -103,3 +103,15 @@ fn a_consumer_that_needs_the_producer_beside_an_approval_job_is_not_warned() {
     );
     assert!(!text.contains("job `test` reaches `build`"), "{text}");
 }
+
+/// An `after:` edge to the producer hands nothing on, so the job beside an approval job is
+/// still warned.
+#[test]
+fn a_consumer_only_after_the_producer_beside_an_approval_job_is_warned() {
+    let text = generated(
+        "",
+        "        image: cimg/base:current\n        needs: [hold]\n        after: [build]\n",
+        "      hold:\n        circleci: { type: approval }\n        needs: [build]\n",
+    );
+    assert!(text.contains("job `test` reaches `build`"), "{text}");
+}

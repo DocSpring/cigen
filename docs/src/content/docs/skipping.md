@@ -1289,7 +1289,8 @@ pass, so a pass is never saved without its outputs. A fork build or a tag pipeli
 `test` attaches the workspace after its checkout, then unpacks and checks the outputs before its own steps. When the
 plan skips `build` on its pass, `test` restores the entry `build` saved with that pass, from this branch or the default
 branch. If the entry has expired, `test` fails and says how to rerun `build`: set the pipeline parameter `skip_cache`
-to `true`, or push a commit with a commit flag whose effect is `rerun`. Both jobs must run in a Docker
+to `true`, or push a commit with a commit flag whose effect is `rerun`. A tar cut short fails `test` the same way. Both
+jobs must run in a Docker
 image on CircleCI's cloud, with bash and GNU tar in it. A step checks for both and names the fix when one is missing. A
 job on a self-hosted runner, or on a machine, macOS or Windows executor, neither hands on nor receives outputs. Nor does
 a producer with `parallelism`, or a job that reaches the producer through an approval job. `cigen generate` warns about
