@@ -57,6 +57,47 @@ mod through_links;
 mod trusted;
 mod value;
 pub(in crate::inputs) use actions::RUNS_WRITTEN_ACTION;
+
+/// The step `step` of the command `name` with each string that holds CircleCI section tags
+/// (#812) replaced by its texts under each value `job`'s calls give, one per line, so what a
+/// section the job turns off names isn't read as the job's. Other text stays as written.
+pub(in crate::inputs) fn command_step_sections(
+    config: &crate::schema::CigenConfig,
+    job: &crate::schema::Job,
+    commands: &std::collections::BTreeSet<String>,
+    name: &str,
+    step: &mut serde_json::Value,
+) -> anyhow::Result<()> {
+    fn walk(
+        value: &mut serde_json::Value,
+        values: &std::collections::BTreeMap<String, std::collections::BTreeSet<String>>,
+    ) {
+        match value {
+            serde_json::Value::String(text) => {
+                if let Some(texts) = parameters::sections_rendered(text, values) {
+                    *text = texts.join("\n");
+                }
+            }
+            serde_json::Value::Array(items) => items.iter_mut().for_each(|item| walk(item, values)),
+            serde_json::Value::Object(map) => map.values_mut().for_each(|item| walk(item, values)),
+            _ => {}
+        }
+    }
+    if !config
+        .providers
+        .iter()
+        .any(|provider| provider == "circleci")
+    {
+        return Ok(());
+    }
+    let mut calls = vec![serde_json::to_value(&job.steps)?];
+    for command in commands {
+        calls.push(serde_json::to_value(&config.commands[command].steps)?);
+    }
+    let values = parameters::values(name, &config.commands[name], &calls);
+    walk(step, &values);
+    Ok(())
+}
 pub use artifacts::{UNLISTED_RELEASE_CODE, needed_uploads, unlisted_releases};
 pub(crate) use matrix::values as github_matrix_values;
 use shells::runner_shell;

@@ -17,6 +17,11 @@ pub(crate) fn check(config: &Value, file: &str) -> Result<()> {
 fn walk(value: &Value, path: &mut Vec<String>, file: &str) -> Result<()> {
     match value {
         Value::String(text) => {
+            // A section tag (`<<# parameters.x >>`) cigen reads, refused by name when it can't
+            // (#812); the config's own check found these first, so this is a backstop.
+            if let Err(why) = cigen::templates::sections::check(text) {
+                bail!("`{}` in {file}: {why}", path.join("."));
+            }
             if let Some(at) = untagged(text) {
                 let place = format!("`{}` in {file}", path.join("."));
                 let start = text[..at].rfind('\n').map_or(0, |newline| newline + 1);

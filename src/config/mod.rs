@@ -9,6 +9,7 @@ pub mod built_images;
 mod code;
 mod command_calls;
 pub mod command_inputs;
+mod command_sections;
 pub mod docker_restart;
 mod error;
 pub mod flag_needs;

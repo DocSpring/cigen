@@ -5,6 +5,8 @@
 //! text that runs. The CircleCI provider checks what CircleCI will read as a tag with the same
 //! scanner ([`untagged`]).
 
+pub mod sections;
+
 /// Whose rules fill the text.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Rules {
@@ -61,6 +63,12 @@ enum Found<'a> {
     Escape,
     /// A template, with its inner text and the bytes after the `<<` it takes.
     Template(&'a str, usize),
+    /// CircleCI's section tag (`<<# parameters.x >>`), with the parameter's name and the bytes
+    /// after the `<<` it takes ([`sections`]).
+    Section(sections::Kind, &'a str, usize),
+    /// A `<<#`, `<<^` or `<</` that isn't a section tag around a parameter: refused by name by
+    /// [`sections::check`], never as a stray `<<`.
+    BadSection,
     /// Text: a here-doc, a herestring, or a `<<` CircleCI refuses.
     Text,
 }
@@ -73,9 +81,23 @@ fn each(text: &str, rules: Rules) -> Vec<(usize, Found<'_>)> {
     while let Some(found) = text[from..].find("<<") {
         let start = from + found;
         let after = &text[start + 2..];
+        let section = (rules == Rules::CircleCi)
+            .then(|| sections::tag(after))
+            .flatten();
         if rules == Rules::CircleCi && text[..start].ends_with('\\') {
             out.push((start, Found::Escape));
             from = start + 2;
+        } else if let Some(section) = section {
+            match section {
+                Ok((kind, name, length)) => {
+                    out.push((start, Found::Section(kind, name, length)));
+                    from = start + 2 + length;
+                }
+                Err(()) => {
+                    out.push((start, Found::BadSection));
+                    from = start + 3;
+                }
+            }
         } else if let Some((inner, length)) = template(after, rules) {
             out.push((start, Found::Template(inner, length)));
             from = start + 2 + length;
@@ -107,11 +129,23 @@ pub fn fill<E>(
                 out.push_str(&value(inner)?);
                 done = start + 2 + length;
             }
-            Found::Text => {}
+            // Rendered first, by `sections::render`, where the values are known.
+            Found::Text | Found::Section(..) | Found::BadSection => {}
         }
     }
     out.push_str(&text[done..]);
     Ok(out)
+}
+
+/// The parameters CircleCI's section tags in `text` name, in order, each once per tag.
+pub fn section_names(text: &str) -> Vec<&str> {
+    each(text, Rules::CircleCi)
+        .into_iter()
+        .filter_map(|(_, found)| match found {
+            Found::Section(_, name, _) => Some(name),
+            _ => None,
+        })
+        .collect()
 }
 
 /// The inner text of each template in `text`, in order, as [`fill`] finds them.

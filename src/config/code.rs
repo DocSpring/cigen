@@ -161,6 +161,11 @@ error_codes! {
     /// A step that calls a command no one defines: not under `commands:`, not one of CircleCI's
     /// own steps, and not an orb's (`orb/command`)
     UnknownCommand,
+    /// A CircleCI section tag (`<<# parameters.x >>`) cigen can't read: one that isn't closed,
+    /// is nested, holds a `<<` that isn't a tag, is around a parameter that isn't a boolean of
+    /// the command, sits in a job's own steps, or reads a parameter with no default that a call
+    /// doesn't pass
+    InvalidSectionTag,
     /// A provider plugin's own error, with its code in `provider_code`
     ProviderError,
     /// Any other failure (the file system, the network)
@@ -243,6 +248,7 @@ mod tests {
         "refused_step",
         "invalid_when_skipped",
         "unknown_command",
+        "invalid_section_tag",
         "provider_error",
         "error",
     ];
