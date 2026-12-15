@@ -40,6 +40,16 @@ fn compose_file_from_env_is_read_or_refused() {
         "docker compose up",
     ]);
     unhashable(&written, &files);
+    // An `unset` sourced before later steps (#801) takes the job's value away: compose then
+    // reads `compose.yaml`, so cigen can't take `b.yml` from the job's `env:`.
+    let unset = format!(
+        "        env:\n          COMPOSE_FILE: b.yml\n{}",
+        steps(&[
+            "echo 'unset COMPOSE_FILE' >> \"$BASH_ENV\"",
+            "docker compose up"
+        ])
+    );
+    unhashable(&unset, &files);
 }
 
 #[test]

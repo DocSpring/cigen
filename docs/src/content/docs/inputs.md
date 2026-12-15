@@ -657,9 +657,11 @@ are covered by the job's inputs, or set `strict_inputs: false` to set it aside w
   glob, any other variable, and `docker run -v "$PWD/…"`, whose container may run project scripts cigen doesn't hash.
   A write to
   `$GITHUB_ENV` or `$BASH_ENV` is read only as
-  `echo NAME=value >> "$GITHUB_ENV"` (on `$BASH_ENV`, `export NAME=value` too), where the value's only expansions are
+  `echo NAME=value >> "$GITHUB_ENV"` (on `$BASH_ENV`, `export NAME=value` and a fixed `unset NAME...` of plain names
+  too), where the value's only expansions are
   `$PWD`, `$GITHUB_WORKSPACE`, `$HOME` and `$RUNNER_TEMP`, and NAME isn't one that changes how a later script starts or
-  where it goes (`BASH_ENV`, `ENV`, `PROMPT_COMMAND`, `SHELLOPTS`, `CDPATH`, `HOME` and the like). `PATH` may gain only
+  where it goes (`BASH_ENV`, `ENV`, `PROMPT_COMMAND`, `SHELLOPTS`, `CDPATH`, `HOME` and the like). An `unset` of one
+  of those, of `PATH` or of an `LD_` variable is refused too, as are `unset -f` and a name with an expansion. `PATH` may gain only
   runner directories (`$HOME`, `$RUNNER_TEMP`, `$RUNNER_TOOL_CACHE`, or an absolute path under a system or home
   directory), whether the step sets it, writes it to `$GITHUB_ENV` or `$BASH_ENV`, or adds a line to `$GITHUB_PATH`
   (`echo "$HOME/.local/bin" >> "$GITHUB_PATH"`): a project directory there (`PATH="$PWD/tools:$PATH"`, `printf -v PATH`)
