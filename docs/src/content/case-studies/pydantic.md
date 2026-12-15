@@ -13,11 +13,11 @@ draft: true
 <!--
 Not for publishing as it stands. A case study must show cigen's broader benefits, not job skipping alone (CLAUDE.md,
 "Docs and website"), and this port is longer than the YAML it replaces. pydantic fails the fit check in CLAUDE.md: its
-CI is mostly unique jobs and explicit matrices, with few repeated blocks for modules to replace. Kept as a draft for its
+CI is mostly unique jobs and explicit matrices, with few repeated blocks for modules to replace. Held as a draft for its
 figures and for the module gaps it found (#783 to #786).
 
-The port is ~/Notes/Agents/cigen/pydantic-port/pyd-three.yml (written by hand for `cigen replay`, not public). The
-replays ran with binaries built from main at 83422af1, one of them with `config::split_matrix` turned off.
+The full port, written by hand for `cigen replay`, isn't in this repository. The replays ran with binaries built from
+main at 83422af1, one of them with `config::split_matrix` turned off.
 -->
 
 pydantic is a data validation library for Python. Its core, pydantic-core, is written in Rust and lives in the same

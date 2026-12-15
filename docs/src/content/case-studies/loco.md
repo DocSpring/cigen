@@ -14,8 +14,8 @@ draft: true
 Not for publishing as it stands: the config is half the size, but the skipping costs more runner minutes than Loco's
 own path filters (CLAUDE.md, "Docs and website": never publish a study whose result is bad or neutral for cigen).
 
-The port is ~/Notes/Agents/cigen/loco-port/cigen.yml, and cigen-replay.yml is the same config with each job's original
-workflow file added as an input (not public). The replays ran with a binary built from main at 6354d5b9, plus the fix
+The full port and the replay config (the same config, with each job's original workflow file added as an input)
+aren't in this repository. The replays ran with a binary built from main at 6354d5b9, plus the fix
 for `toolchain: msrv` on a root package that inherits its own workspace's `rust-version`. Durations are medians of
 6 successful master runs of each job.
 -->
