@@ -89,17 +89,25 @@ remote_run() {
 # A worker's runs share its target on a box, and a checkout's runs its copy: one at a time there, from the copy to the
 # end of the command, or one run's rsync rewrites the files another is building. The lock is on this machine, for every
 # clone of the repository (two clones can share a slot): a directory per box and worker holding the owner's process ID
-# and its checkout (\`dir\`, which \`clean --merged\` reads). A waiter takes over a lock whose owner is gone by moving its
-# \`pid\` file away first, which only one waiter can do: it then checks that the file it moved is the dead owner's.
+# and its checkout (\`dir\`, which \`clean --merged\` reads). A run takes over a lock whose owner is gone by moving its
+# \`pid\` file away first, which only one run can do: it then checks that the file it moved is the dead owner's.
 lock_dir() {
   printf '%s\n' "${XDG_STATE_HOME:-$HOME/.local/state}/cigen-on-dev/locks"
 }
 
+# Whether the lock at $1 is held: its folder is there, and its owner is alive or hasn't written its ID yet.
+lock_held() {
+  [ -d "$1" ] || return 1
+  owner=$(cat "$1/pid" 2> /dev/null || true)
+  [ -z "$owner" ] || kill -0 "$owner" 2> /dev/null
+}
+
+# Takes the lock of this box and worker (\`held\`), or fails at once when a live run holds it: the run is inside its
+# build slot, which it gives back rather than hold while it waits (#798).
 lock() {
   locks=$(lock_dir)
   held=$locks/$host-$slot
   mkdir -p "$locks"
-  waited=
   until mkdir "$held" 2> /dev/null; do
     owner=$(cat "$held/pid" 2> /dev/null || true)
     if [ -n "$owner" ] && ! kill -0 "$owner" 2> /dev/null && mv "$held/pid" "$held/pid.$$" 2> /dev/null; then
@@ -109,14 +117,22 @@ lock() {
       fi
       mv "$held/pid.$$" "$held/pid"
     fi
-    if [ -z "$waited" ]; then
-      echo "scripts/on-dev: waiting for another run of $slot on $host to finish (process ${owner:-starting})" >&2
-      waited=1
-    fi
-    sleep 2
+    lock_held "$held" && return 1
   done
   echo $$ > "$held/pid"
   printf '%s\n' "$dir" > "$held/dir"
   trap 'rm -rf "$held"' EXIT
   trap 'exit 130' INT TERM
+}
+
+# Outside any slot: waits until the lock at $1 (box $2) is free, or its owner is gone.
+wait_for_lock() {
+  waited=
+  while lock_held "$1"; do
+    if [ -z "$waited" ]; then
+      echo "scripts/on-dev: waiting for another run of $slot on $2 to finish (process ${owner:-starting}), without a build slot" >&2
+      waited=1
+    fi
+    sleep 2
+  done
 }

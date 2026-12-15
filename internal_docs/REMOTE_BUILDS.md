@@ -113,7 +113,10 @@ hook runs cargo here as before.
   rewrites the files another is building. The lock is a folder per box and worker in this machine's
   `~/.local/state/cigen-on-dev/locks` (or `$XDG_STATE_HOME`'s), shared by every clone, since two clones can have the
   same slot. The commit hook's clippy and test wait on each other there, and so do runs from two of a worker's
-  worktrees. A lock whose process is gone is taken over by the one waiter that moves its `pid` file away first.
+  worktrees. The box is known only once a slot is granted, so a run tries the lock inside its slot. When a live run
+  holds it, the run gives the slot back, waits for that lock with no slot, then asks for a slot again (#798): a run
+  that waited inside its slot once held it 53 minutes while the box sat idle. A lock whose process is gone is taken
+  over at once by the one run that moves its `pid` file away first.
 - A run also locks its worker's target on the box (`flock` on `<root>/locks/<slot>`), from the cap's check before the
   command to its check after it. Runs with the same slot from another machine (one `CIGEN_ON_DEV_SLOT` on two) then
   wait too, so a target over the cap is never deleted under another run's build. A Mac's `local` box has no `flock`,
