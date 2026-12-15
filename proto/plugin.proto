@@ -201,6 +201,7 @@ message JobDefinition {
   string definition_digest = 39;        // The job's definition digest when generated (#671), passed to `cigen hash --definition-digest`
   bool rust_channels = 42;              // Whether the job's modules float a Rust channel, whose manifest a plan hands it (`CIGEN_RUST_CHANNELS`)
   ImageCredentials image_credentials = 43; // The registry login for `image` (`image: { name, credentials }`); unset for none
+  bool limited = 44;                    // The job has `triggers:`: it runs only in the pipelines of its workflow they name, and the setup job leaves it out of the rest
   reserved 4, 14;                      // packages, package_specs: replaced by modules
 }
 

@@ -206,7 +206,7 @@ fn is_empty(triggers: &Triggers) -> bool {
         && !triggers.manual
 }
 
-fn check_patterns(
+pub(super) fn check_patterns(
     patterns: &[String],
     error: impl Fn(String, &str) -> ConfigError,
 ) -> Option<ConfigError> {

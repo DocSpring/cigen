@@ -763,6 +763,17 @@
           },
           "minItems": 1
         },
+        "triggers": {
+          "description": "CircleCI only: the pipelines of its workflow the job runs in, in the workflow's\n`triggers:` terms (`pushes: ['**', '!main']`, `schedules: [nightly]`). It's left out of\nevery other pipeline: not skipped, and the gate doesn't wait for it",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/JobTriggers"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "trust_inputs": {
           "description": "Why each of the job's own keys that cigen refuses (a variable an `env:` sets, such as\n`env.HOME`, or `defaults.run.working-directory`) is covered by the job's inputs: the key's\nname, then the reason. It covers only that key, never a step",
           "type": "object",
@@ -962,6 +973,55 @@
       },
       "additionalProperties": false,
       "minProperties": 1
+    },
+    "JobTriggers": {
+      "description": "A job's `triggers:`: the pipelines of its workflow it runs in, in the workflow's own terms\n(#827). A kind of pipeline it doesn't name (pushes, tags, pull requests, schedules, manual\nruns) leaves the job out of every pipeline of that kind; one it names runs it where both the\nworkflow's triggers and these take the pipeline. A left-out job isn't skipped: it isn't in\nthe pipeline at all, records no pass and has no stand-in, and the gate doesn't wait for it.",
+      "type": "object",
+      "properties": {
+        "manual": {
+          "description": "Whether the job runs when the workflow is started by hand",
+          "type": "boolean"
+        },
+        "pull_requests": {
+          "description": "Pull requests: `true` for any the workflow runs on, or base-branch patterns",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PullRequests"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "pushes": {
+          "description": "Pushes to branches these patterns select, in order, as the workflow's `pushes` reads them:\n`['**', '!main']`",
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          }
+        },
+        "schedules": {
+          "description": "The workflow's schedules the job runs in, by name: `[nightly]`",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "tags": {
+          "description": "Pushes of tags these patterns select, in order: `['v*']`",
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false
     },
     "LocalClone": {
       "description": "Each key a level changes. A key left out comes from the level above.",

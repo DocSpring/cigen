@@ -224,6 +224,7 @@ pub fn lower(document: &Document) -> Result<CigenConfig, ConfigErrors> {
     errors.extend(super::runner_speedups::check(&config));
     errors.extend(super::local_clone::check(&config));
     errors.extend(super::triggers::check(&config));
+    errors.extend(super::job_triggers::check(&config));
     errors.extend(super::github_keys::check(&config));
     errors.extend(super::flags::check(&config));
     errors.extend(config.validate(&broken));

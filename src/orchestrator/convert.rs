@@ -78,7 +78,9 @@ pub fn config_to_proto(
         // The orchestrator sets it for the output directory; `.` is the project itself.
         base_dir: String::new(),
         act_node: config.act.as_ref().is_some_and(|act| act.node),
-        commit_flags: !config.flags.is_empty(),
+        // A job with `triggers:` is left out the way a flag-gated one is, by `cigen flags`.
+        commit_flags: !config.flags.is_empty()
+            || config.jobs.values().any(|job| job.triggers.is_some()),
         planner_reads: crate::config::command_inputs::planner_reads(config),
         flag_parameters: config
             .flags
@@ -216,6 +218,7 @@ fn job_to_proto(
             .flat_map(|stand_in| stand_in.steps.iter().map(step_to_proto))
             .collect(),
         run_if_flag: job.run_if_flag.clone(),
+        limited: job.triggers.is_some(),
         artifacts: job
             .artifacts
             .iter()
