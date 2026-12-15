@@ -193,7 +193,7 @@ Installs the Rust toolchain your project pins, adds components and targets, and 
 
 | Parameter     | Default                                                             | Meaning                                                                                                                                                                                              |
 | ------------- | ------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `toolchain`   | what `rust-toolchain.toml` or `rust-toolchain` names, else `stable` | a channel or version; with a toolchain file, this job uses it instead (`RUSTUP_TOOLCHAIN`)                                                                                                           |
+| `toolchain`   | what `rust-toolchain.toml` or `rust-toolchain` names, else `stable` | a channel or version, or `msrv` for `rust-version` in `Cargo.toml` (GitHub); with a toolchain file, this job uses it instead (`RUSTUP_TOOLCHAIN`)                                                    |
 | `components`  | `[]`                                                                | components to add, such as `[clippy, rustfmt]`                                                                                                                                                       |
 | `targets`     | `[]`                                                                | targets to add, such as `[x86_64-unknown-linux-musl]`                                                                                                                                                |
 | `cache`       | `true`                                                              | cache the cargo registry, git dependencies and `target/`                                                                                                                                             |
@@ -208,6 +208,11 @@ It installs with `rustup`, which GitHub's runners and the Rust images ship. On G
 `Swatinem/rust-cache`, pinned to a commit, whose `save-if` is true only on `save_branch`'s own runs; on CircleCI with
 `restore_cache` and `save_cache`, keyed by the
 architecture, the toolchain and `Cargo.lock`.
+
+`toolchain: msrv` (unreleased, on main) installs the crate's minimum supported Rust version, from `rust-version` in
+`Cargo.toml` (the workspace's `[workspace.package]` when the crate inherits it), on GitHub Actions only. cigen reads it
+each time it hashes the job and hands it to the install step, so a bump to `rust-version` reruns the job and installs
+the new version without a regenerate. A `Cargo.toml` with no `rust-version` is an error that names the file.
 
 `tools:` (unreleased, on main) installs cargo tools with `taiki-e/install-action`, pinned to a commit, on GitHub
 Actions only. A tool with an exact version (`cargo-nextest@0.9.100`) is installed as written. Any other tool

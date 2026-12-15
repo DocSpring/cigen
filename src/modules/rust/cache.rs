@@ -81,6 +81,7 @@ impl Rust {
         let toolchain = match &self.toolchain {
             Toolchain::File(file) => format!("{{{{ checksum \"{file}\" }}}}"),
             Toolchain::Channel(channel) => channel.clone(),
+            Toolchain::Msrv(msrv) => msrv.version.clone(),
         };
         // v2: the pruned cache. A key is written once, so v1's would never be replaced.
         let prefix = format!("cargo-v2-{{{{ arch }}}}-{toolchain}-");

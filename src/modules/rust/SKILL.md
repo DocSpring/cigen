@@ -26,6 +26,9 @@ jobs:
 - `cache: false` leaves out the cargo cache, for jobs that don't build (a `cargo fmt --check` job).
 - For one job on another toolchain than `rust-toolchain.toml` pins (a nightly `cargo fmt` job), set `toolchain:` on
   that job's module: it sets `RUSTUP_TOOLCHAIN`, which wins over the file. Don't add a plain setup step for it.
+- For an MSRV job, write `toolchain: msrv` rather than reading `rust-version` with `grep` and `sed` in a step: the
+  module installs `rust-version` from `Cargo.toml` (the workspace's when the crate inherits it), and a bump to it
+  reruns the job. GitHub only.
 - Don't add `Cargo.lock`, `Cargo.toml` or the toolchain file to `inputs`: the module adds them. Declare the job's
   sources (`src/**`, `tests/**`).
 - Don't add a retry around the install: the install step already checks that `rustc`, `cargo` and the components'

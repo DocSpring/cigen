@@ -16,7 +16,7 @@ jobs:
 
 | Parameter     | Default                                                             | Meaning                                                                                                                                                                                              |
 | ------------- | ------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `toolchain`   | what `rust-toolchain.toml` or `rust-toolchain` names, else `stable` | a channel or version; with a toolchain file, this job uses it instead (`RUSTUP_TOOLCHAIN`)                                                                                                           |
+| `toolchain`   | what `rust-toolchain.toml` or `rust-toolchain` names, else `stable` | a channel or version, or `msrv` for `rust-version` in `Cargo.toml` (GitHub); with a toolchain file, this job uses it instead (`RUSTUP_TOOLCHAIN`)                                                    |
 | `components`  | `[]`                                                                | components to add, such as `[clippy, rustfmt]`                                                                                                                                                       |
 | `targets`     | `[]`                                                                | targets to add, such as `[x86_64-unknown-linux-musl]`                                                                                                                                                |
 | `cache`       | `true`                                                              | cache the cargo registry, git dependencies and `target/`                                                                                                                                             |
@@ -33,6 +33,21 @@ The file must name a `channel`: without one, rustup uses whatever default toolch
 hash, so a file with only `components` (or a custom `path` toolchain) is an error. `rustup toolchain install` keeps a
 channel the runner already has, so the step updates it too: after a stable release the job builds with the release
 its hash covers (for an exact version the update does nothing).
+
+`toolchain: msrv` installs the crate's minimum supported Rust version: `rust-version` from `[package]` in `path`'s
+`Cargo.toml`, or from the workspace's `[workspace.package]` when the crate inherits it (`rust-version.workspace = true`)
+or `path` holds a virtual manifest. cigen reads it again each time it hashes the job, from the commit being hashed, and
+the hash step hands it to the install step through an environment variable. A bump to `rust-version` reruns the job,
+which installs the new version, without a regenerate. A `rust-version` without its patch (`1.75`) floats on that
+line's patch releases, as `toolchain: 1.75` does. A `Cargo.toml` with no `rust-version` is an error that names the
+file and says what to add, and so is a value that isn't a plain version. GitHub Actions only: CircleCI has no hash step
+to hand the version on, so it refuses `msrv` (name the version there, as in `toolchain: 1.75`).
+
+```yaml
+# fragment
+modules:
+  - rust: { toolchain: msrv }
+```
 
 In a [`matrix:` job](/docs/jobs/#matrix), `toolchain: '${{ matrix.rust }}'` gives each instance its own toolchain.
 Each value is checked like a literal one, and each instance's hash covers its own, so changing one entry reruns only
