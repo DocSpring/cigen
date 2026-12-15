@@ -98,7 +98,7 @@ fn refuses_what_it_doesnt_read() {
         ("cd a;\u{a0}cd b", "whitespace other than"),
         ("cd a; echo x\u{b}cd b", "whitespace other than"),
         (
-            "cd a; D=tools; sh ./$D/build.sh",
+            "cd a; D=$X; sh ./$D/build.sh",
             "a path built from a variable",
         ),
         ("cd a; sh \"$D\"/build.sh", "a path built from a variable"),
@@ -179,6 +179,7 @@ mod expansions;
 mod grammar;
 mod hints;
 mod image_references;
+mod literals;
 mod negation;
 mod piped_checksums;
 mod plain_braces;

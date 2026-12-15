@@ -83,7 +83,7 @@ fn assignment(word: &Word) -> bool {
 
 /// How often `name` stands in `text` as a word of its own rather than after `$` or `${`, or at
 /// the end of an option (`read -aT`, `printf -vT`).
-fn bare_mentions(text: &str, name: &str) -> usize {
+pub(super) fn bare_mentions(text: &str, name: &str) -> usize {
     let ident = |c: char| c.is_ascii_alphanumeric() || c == '_';
     let option = text.starts_with('-');
     text.match_indices(name)

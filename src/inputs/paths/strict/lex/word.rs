@@ -41,6 +41,7 @@ impl Lexer<'_> {
         let mut literal = true;
         let mut expands = false;
         let mut expansions = Vec::new();
+        let mut quoted = Vec::new();
         let mut split = false;
         let mut glob = false;
         // Where the brace group's alternatives go in `text`, and the alternatives
@@ -137,6 +138,7 @@ impl Lexer<'_> {
                                 if self.expansion(&mut text)? {
                                     expands = true;
                                     expansions.push(start..text.len());
+                                    quoted.push(true);
                                 }
                             }
                             Some(c) => {
@@ -154,6 +156,7 @@ impl Lexer<'_> {
                         expands = true;
                         split = true;
                         expansions.push(start..text.len());
+                        quoted.push(false);
                     }
                 }
                 c if c.is_whitespace() || ";&|()<>".contains(c) => break,
@@ -194,6 +197,7 @@ impl Lexer<'_> {
                     glob,
                     braced: false,
                     expansions,
+                    quoted,
                 }),
                 at,
             });
@@ -213,6 +217,7 @@ impl Lexer<'_> {
                 glob: glob || alternative.glob,
                 braced: true,
                 expansions: Vec::new(),
+                quoted: Vec::new(),
             }),
             at,
         });
