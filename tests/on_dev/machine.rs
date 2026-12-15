@@ -8,12 +8,18 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
+/// With `FLEETLAYER_LOG` set, each lease's grant and release go in that file as lines.
 const FLEETLAYER: &str = r#"#!/bin/sh
 [ "$1 $2" = "lease run" ] || exit 0
 export FLEETLAYER_LEASE_KIND=$3
 while [ "$1" != -- ]; do shift; done
 shift
-exec "$@"
+[ -n "${FLEETLAYER_LOG:-}" ] || exec "$@"
+echo "granted $$" >> "$FLEETLAYER_LOG"
+status=0
+"$@" || status=$?
+echo "released $$" >> "$FLEETLAYER_LOG"
+exit "$status"
 "#;
 
 const SYSTEMD_RUN: &str = r#"#!/bin/sh
@@ -73,6 +79,11 @@ impl Machine {
         // As in the repository, where a real rsync would otherwise delete target/ itself.
         fs::write(checkout.join(".gitignore"), "/target\n").unwrap();
         checkout
+    }
+
+    /// The machine's HOME.
+    pub fn home(&self) -> PathBuf {
+        self.dir.path().join("home")
     }
 
     pub fn cache(&self) -> PathBuf {

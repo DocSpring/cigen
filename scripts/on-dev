@@ -117,7 +117,11 @@ inside() {
   mem=${3:-24G}
   [ "$class" = light ] && mem=${4:-8G}
   printf '%s\n' "$host" > "$dir/.dev-host-last"
-  lock
+  if ! lock; then
+    # Another run of this worker is on the box: give the slot back and wait for it outside the lease.
+    printf '%s\n%s\n' "$held" "$host" > "$CIGEN_ON_DEV_BUSY"
+    exit 75
+  fi
   sync
 }
 
@@ -295,12 +299,14 @@ if [ -n "$pool" ]; then
   if [ $# -eq 0 ]; then set -- "$pool$suffix"; else set -- "$@" --or "$pool$suffix"; fi
 fi
 missing=$(mktemp)
-trap 'rm -f "$missing"' EXIT
+busy=$(mktemp)
+trap 'rm -f "$missing" "$busy"' EXIT
 export CIGEN_ON_DEV_INSIDE=$mode CIGEN_ON_DEV_COMMAND=$command CIGEN_ON_DEV_MISSING=$missing CIGEN_ON_DEV_SLOT=$slot \
-  CIGEN_ON_DEV_CLASS=$class
+  CIGEN_ON_DEV_CLASS=$class CIGEN_ON_DEV_BUSY=$busy
 excludes=
 status=0
-for _ in 1 2 3 4; do
+tries=0
+while :; do
   status=0
   # shellcheck disable=SC2086
   fleetlayer lease run "$@" $excludes --reason "cigen on-dev: $(printf '%s' "$command" | tr -s '\n\t' '  ' | cut -c1-60) ($name)" \
@@ -308,7 +314,14 @@ for _ in 1 2 3 4; do
   child=$!
   wait "$child" || status=$?
   child=
-  [ "$status" -eq 75 ] && [ -s "$missing" ] || break
+  # The slot's box had this worker's lock held: wait for it with no slot, then ask again.
+  if [ "$status" -eq 75 ] && [ -s "$busy" ]; then
+    wait_for_lock "$(sed -n 1p "$busy")" "$(sed -n 2p "$busy")"
+    : > "$busy"
+    continue
+  fi
+  tries=$((tries + 1))
+  [ "$status" -eq 75 ] && [ -s "$missing" ] && [ "$tries" -lt 4 ] || break
   excludes=$(sort -u "$missing" | sed 's/^/--exclude /' | tr '\n' ' ')
 done
 exit "$status"
