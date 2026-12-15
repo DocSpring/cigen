@@ -37,6 +37,13 @@ pub fn release_output(prefix: &str, path: &str) -> String {
     format!("{prefix}_{}", &digest[..12])
 }
 
+/// The hash step's output that holds the release the cargo tool `spec` of the `rust` module in
+/// `path` resolved to (`cargo_tool_release_<digest>`), by the tool's name, not its version.
+pub fn cargo_tool_output(path: &str, spec: &str) -> String {
+    let name = spec.split_once('@').map_or(spec, |(name, _)| name);
+    release_output("cargo_tool_release", &format!("{path}\n{name}"))
+}
+
 pub(super) fn planned_node_release(spec: &str) -> Option<String> {
     PLANNED.with(|current| current.borrow().get(spec).cloned())
 }

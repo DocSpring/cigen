@@ -34,9 +34,13 @@ jobs:
   broken.
 - Don't write `uses: Swatinem/rust-cache` or `dtolnay/rust-toolchain` steps beside the module; it adds the cache
   itself.
+- For cargo tools (`cargo-hack`, `cargo-deny`, `cargo-nextest`), list them in `tools:` instead of writing a
+  `uses: taiki-e/install-action` or `cargo install` step: `tools: [cargo-hack, cargo-deny@0.18]`. Leave the version off
+  to follow new releases (each one reruns the job), or write an exact one (`cargo-deny@0.18.3`) to hold it. GitHub
+  only.
 - Leave `save_branch` unset to save from the repository's default branch, or set it to the branch your pushes merge
   into. On GitHub only it saves the cache, so pull requests restore its entries and never evict them from the
   repository's 10 GB cache. `save_branch: "*"` lets every branch save, as before (GitHub only).
 
-Parameters: `toolchain`, `components`, `targets`, `cache`, `path`, `save_branch`. An unknown parameter is an error that
+Parameters: `toolchain`, `components`, `targets`, `cache`, `path`, `save_branch`, `tools`. An unknown parameter is an error that
 names the closest one.
