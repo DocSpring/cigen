@@ -448,6 +448,9 @@ Each release's section is its GitHub release notes.
   commit being tested (`gh api … > dl/x.sh`, `git show origin/main:x.sh > …`, `git show HEAD~1:x > …`, but not
   `git rev-parse HEAD > sha.txt`), of a command whose words hold a variable or an expression (`echo "$SCRIPT" > …`),
   or of a pipe from one.
+- A variable a step set to plain text earlier is read as that text where the step uses it later. After `FLAGS=""` on
+  its own line, `rspec $FLAGS spec/models` is no longer refused as a value cigen can't see. The assignment must stand
+  alone at the top level, outside any `if`, loop, group or function, and nothing else in the step may change it.
 
 ### Commands
 
@@ -719,6 +722,10 @@ Each release's section is its GitHub release notes.
 - A stand-in whose job's `env:` is one expression (`${{ fromJSON(...) }}`) now gets `CIGEN_SKIPPED_HASH` and
   `CIGEN_SKIPPED_PASSED_SHA` on each of its steps, where both were left out. `cigen generate` refuses a stand-in step
   whose own `env:` is one expression, saying to write it as a mapping.
+- The `rust` module installs cargo tools on GitHub Actions with `tools:` (`tools: [cargo-hack, cargo-deny@0.18]`),
+  through `taiki-e/install-action` pinned to a commit (#804). A tool with an exact version installs that version. A
+  tool with no version, or a line such as `0.18`, installs the newest stable release it takes in. Each tool's
+  release is in the job's hash, so a new release or a changed pin reruns the job.
 
 ### CircleCI
 

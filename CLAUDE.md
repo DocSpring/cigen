@@ -182,7 +182,8 @@ Cite public GitHub issues, never Shortcut story ids.
    (`grep -rn "(unreleased, on main)" docs/src README.md`),
    rewording the sentence around it, and drop any note on what the previous release does instead.
    `tests/docs_examples.rs` fails while a marker remains and `changelog.d/` is empty. Commit the version bump and
-   release notes.
+   release notes. A pull request that merges to main while the release PR waits ships in the release too: merge main into
+   the release branch, assemble its fragment into the same section and remove its markers before the release merges.
 4. Tag with `git tag vX.Y.Z` and push the tag, or run `.github/workflows/release.yml` manually. The workflow builds
    macOS, Linux and Windows archives, publishes a GitHub release, and pushes `docspringcom/cigen:<version>` and `:latest`. Its
    `release_build` jobs wait for a green `cigen_gate` on the tagged commit, so tag only a commit that has one. A patch

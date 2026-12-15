@@ -214,7 +214,7 @@ architecture, the toolchain and `Cargo.lock`.
 each time it hashes the job and hands it to the install step, so a bump to `rust-version` reruns the job and installs
 the new version without a regenerate. A `Cargo.toml` with no `rust-version` is an error that names the file.
 
-`tools:` (unreleased, on main) installs cargo tools with `taiki-e/install-action`, pinned to a commit, on GitHub
+`tools:` installs cargo tools with `taiki-e/install-action`, pinned to a commit, on GitHub
 Actions only. A tool with an exact version (`cargo-nextest@0.9.100`) is installed as written. Any other tool
 (`cargo-hack`, or the line `cargo-deny@0.18`) is resolved when the job is hashed, to the newest stable release it takes
 in, from install-action's manifest of the tool or, for a tool it installs with cargo-binstall, the crates.io index. The
