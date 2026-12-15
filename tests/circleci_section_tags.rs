@@ -240,3 +240,37 @@ fn a_job_s_own_step_holds_no_section() {
         found[0].1
     );
 }
+
+#[test]
+fn a_call_that_leaves_the_parameter_out_reads_its_default() {
+    let config = config("true", "false")
+        .replace(
+            "wait: { type: boolean }",
+            "wait: { type: boolean, default: true }",
+        )
+        .replace(
+            "          - release: { wait: false }\n",
+            "          - release\n",
+        );
+    assert!(
+        config.contains("default: true") && config.contains("- release\n"),
+        "{config}"
+    );
+    let repo = FixtureRepo::new();
+    repo.write("cigen.yml", &config)
+        .write("src/a.txt", "a\n")
+        .write("ci/wait.sh", "echo wait\n")
+        .write("ci/no-wait.sh", "echo no wait\n");
+    repo.commit("initial");
+    let off = hash(&repo, "off");
+    repo.write("ci/wait.sh", "echo wait longer\n");
+    repo.commit("change the wait script");
+    let after = hash(&repo, "off");
+    assert_ne!(
+        off, after,
+        "the default is true, so the job runs ci/wait.sh"
+    );
+    repo.write("ci/no-wait.sh", "echo no wait at all\n");
+    repo.commit("change the no-wait script");
+    assert_eq!(after, hash(&repo, "off"), "and never ci/no-wait.sh");
+}
