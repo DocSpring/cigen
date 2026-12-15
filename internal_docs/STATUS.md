@@ -1796,7 +1796,11 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
     (`cigen::yaml11::quote_for_yaml11`), and `tests/circleci_yaml11.rs` checks every generated CircleCI fixture.
     The shallow checkout (`shallow_checkout.yml`, with `checkout: { shallow: true }`) checks out `$CIRCLE_SHA1` or
     fails; it never falls back to the branch's tip, and a tag that moved since the pipeline started fails too. A fork
-    pull request fetches `refs/pull/<number>/head` (`tests/circleci_shallow_checkout.rs`).
+    pull request fetches `refs/pull/<number>/head` (`tests/circleci_shallow_checkout.rs`). A job's
+    `checkout: { fetch-depth }` sets its own depth (`job::job_checkout`, #790): `0` is CircleCI's `checkout`, a
+    positive number is the shallow command at that depth, and anything else is an error. The setup job and the
+    recorders check out the project's way, since they only hash. The depth is in the job's settings, so it changes
+    the job's hash.
     A job's `circleci:` block goes into the job (`job_keys.rs`): `environment` merges with `env:` (a clash is an
     error), `context` and `serial-group` go on the workflow entry, an executor key with an `image` or `services` is
     an error, and `steps`, `requires`, `name`, `matrix`, `filters`, `pre-steps`, `post-steps`, `override-with` and a
