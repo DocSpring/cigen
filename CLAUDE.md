@@ -124,6 +124,13 @@ or `scripts/on-dev cargo test --test golden_fixtures`, and the commit hook build
   project's CI with much less boilerplate, complex workflows built from simple YAML files and modules, and job skipping
   where it works well. Skipping alone is one feature a project can build without cigen. Never publish a study whose
   result is bad or neutral for cigen: keep it `draft: true` (its configs still run in `tests/docs_examples.rs`).
+- **Check a project's fit before porting it for a case study.** Count the lines of its workflows that are repeated
+  blocks a module or a shared fragment would replace (toolchain and dependency setup, caching, the same steps in each
+  job), against the lines that are unique to one job (explicit matrices, per-job commands, names and permissions).
+  Measure only the jobs you'd port. When the repeated blocks are well under half the lines, a port can't be much
+  smaller than the original. Note which modules are missing, file them as issues, and pick another project. pydantic
+  failed this check (15 December 2026): its 23 portable jobs are about 1,081 lines, and modules would save about 215
+  of them (#783 to #786).
 
 ## Rust code style
 
