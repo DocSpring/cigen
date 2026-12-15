@@ -398,3 +398,16 @@ fn a_path_from_a_steps_working_directory_counts() {
     let full = PartialClone::new(&origin, &["/*"], false);
     assert_ne!(before, cigen(&full.path(), &["hash", "--job", "build"]));
 }
+
+/// #789: a regex in a script that matches `require_relative` calls isn't one, so the job's hash
+/// is the same each time.
+#[test]
+fn a_regex_that_matches_require_relative_lets_the_job_skip() {
+    let origin = origin(
+        "REQUIRE_RELATIVE = /^\\s*require_relative\\s+['\"]([^'\"]+)['\"]/\nputs 1\n",
+        "echo hi\n",
+    );
+    let full = PartialClone::new(&origin, &["/*"], false);
+    let first = cigen(&full.path(), &["hash", "--job", "build"]);
+    assert_eq!(first, cigen(&full.path(), &["hash", "--job", "build"]));
+}

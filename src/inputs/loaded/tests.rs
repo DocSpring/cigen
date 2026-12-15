@@ -263,3 +263,45 @@ fn a_sourced_files_dollar_zero_is_also_the_entry_script() {
     );
     assert_eq!(found.paths, ["lib/shared/env.sh", "scripts/ci/env.sh"]);
 }
+
+/// #789: a backslash right after the name isn't a call (a regex that matches load calls), unless
+/// it ends the line, which continues the call onto the next.
+#[test]
+fn a_regex_that_matches_load_calls_isnt_one() {
+    for text in [
+        "REQUIRE_RELATIVE = /^\\s*require_relative\\s+['\"]([^'\"]+)['\"]/\n",
+        "LOAD = /\\bload\\b/\n",
+        "x = text.scan(/require_relative\\(/)\n",
+    ] {
+        let found = loads("tools/loads.rb", text, Language::Ruby, None);
+        assert!(
+            found.paths.is_empty() && found.unresolved.is_empty(),
+            "{text}: {found:?}"
+        );
+    }
+}
+
+#[test]
+fn a_call_with_its_argument_right_after_the_name_still_loads() {
+    for text in [
+        "require_relative\"lib/x\"\n",
+        "require_relative'lib/x'\n",
+        "require_relative (\"lib/x\")\n",
+    ] {
+        assert_eq!(ruby("a/b.rb", text), ["a/lib/x", "a/lib/x.rb"], "{text}");
+    }
+}
+
+/// A call cigen can't read stays unresolved, so the job runs: never dropped (a false skip).
+#[test]
+fn a_continued_or_percent_quoted_call_stays_unresolved() {
+    for text in [
+        "require_relative\\\n  \"lib/x\"\n",
+        "require_relative\\\r\n  \"lib/x\"\r\n",
+        "require_relative %q(lib/x)\n",
+        "require_relative<<~P\nlib/x\nP\n",
+    ] {
+        let found = loads("a/b.rb", text, Language::Ruby, None);
+        assert_eq!(found.unresolved.len(), 1, "{text:?}: {found:?}");
+    }
+}

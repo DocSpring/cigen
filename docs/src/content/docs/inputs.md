@@ -536,6 +536,8 @@ On top of the job's `inputs`, a job's hash covers:
 
   A `require_relative` whose path cigen can't work out (`require_relative "#{name}/x"`, `require_relative path`) can
   only name a project file, so it makes the job's hash a value used once: the job runs, with a warning.
+  A name followed by anything but `(`, a blank, a quote, a heredoc's `<<` or the line's end (a backslash in a regex
+  such as `/require_relative\s+/`) isn't a call (unreleased, on main).
 
   In shell, it reads `.` and `source` where a command starts, with a literal path (from the working directory) or one
   that starts with the script's directory: `$(dirname "$0")`, `${0%/*}`, the `BASH_SOURCE` forms of those,
