@@ -28,9 +28,10 @@ pub(super) struct Facts {
     pub computed: bool,
     /// The project files it names, to follow.
     pub next: Vec<String>,
-    /// The files in `next` its text runs (`sh x.md`, `. x.md`, `x.md` where a command
-    /// stands): a Markdown file it only mentions is searched without following its names (#780).
-    pub run: Vec<String>,
+    /// The files in `next` it only mentions (`scan/mentions.rs`): a Markdown file it doesn't
+    /// run (#780), or a file a `package.json` names only as data (#793). Each is searched by its
+    /// own text, without following its names.
+    pub mentioned: Vec<String>,
     /// The files of the task runners it runs (`runners.rs`), to follow as a task runner's.
     pub runner_next: Vec<String>,
     /// The project directories it moves into (`moves.rs`), which the search then resolves from.

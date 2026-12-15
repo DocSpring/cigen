@@ -44,6 +44,7 @@ impl Scan<'_> {
         dir: &str,
         text: &str,
         nested: bool,
+        code: bool,
     ) -> (Vec<String>, Vec<String>, Vec<String>, bool) {
         let words: HashSet<&str> = words_of(text).collect();
         let computed = nested
@@ -98,11 +99,15 @@ impl Scan<'_> {
             })
             .cloned()
             .collect();
-        // Fail closed: every name on a line that isn't a comment counts as run (#780). Only a
+        // Fail closed: every name on a line that isn't a comment counts as run (#780). In `code`
+        // (`mentions.rs`), only one on a line that holds a word that may run it (#793). Only a
         // Markdown file's mention is told apart, so a text that names none skips the work.
         let run: Vec<String> = if next.iter().any(|path| super::markdown(path)) {
             let on_run_lines: HashSet<&str> = (text.lines())
-                .filter(|line| !comment(line))
+                .filter(|line| match code {
+                    true => super::mentions::runs_on_line(line),
+                    false => !comment(line),
+                })
                 .flat_map(words_of)
                 .filter(|word| words.contains(word))
                 .collect();
