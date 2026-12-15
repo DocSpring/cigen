@@ -44,17 +44,8 @@ impl Scan<'_> {
         dir: &str,
         text: &str,
         nested: bool,
-    ) -> (Vec<String>, Vec<String>, bool) {
-        let words: HashSet<&str> = (text.split(|c: char| {
-            c.is_whitespace() || "\"'`;&|<>(),[]{}\0\u{feff}\u{fffd}".contains(c)
-        }))
-        .flat_map(|word| {
-            word.split_once('=')
-                .map_or(word, |(_, value)| value)
-                .split(':')
-        })
-        .filter(|word| !word.is_empty() && !word.starts_with('-'))
-        .collect();
+    ) -> (Vec<String>, Vec<String>, Vec<String>, bool) {
+        let words: HashSet<&str> = words_of(text).collect();
         let computed = nested
             && (words.iter())
                 .any(|word| word.contains('$') && SCRIPTS.iter().any(|ext| word.ends_with(ext)));
@@ -107,8 +98,26 @@ impl Scan<'_> {
             })
             .cloned()
             .collect();
+        // Fail closed: every name on a line that isn't a comment counts as run (#780). Only a
+        // Markdown file's mention is told apart, so a text that names none skips the work.
+        let run: Vec<String> = if next.iter().any(|path| super::markdown(path)) {
+            let on_run_lines: HashSet<&str> = (text.lines())
+                .filter(|line| !comment(line))
+                .flat_map(words_of)
+                .filter(|word| words.contains(word))
+                .collect();
+            let runs: BTreeSet<String> = (on_run_lines.into_iter())
+                .flat_map(|word| forms.iter().filter_map(move |from| resolve(from, word)))
+                .collect();
+            (next.iter())
+                .filter(|path| runs.contains(*path))
+                .cloned()
+                .collect()
+        } else {
+            Vec::new()
+        };
         if runners.is_empty() {
-            return (next, Vec::new(), computed);
+            return (next, run, Vec::new(), computed);
         }
         let mut dirs: BTreeSet<String> = forms.iter().map(|from| from.to_string()).collect();
         dirs.extend(
@@ -122,6 +131,54 @@ impl Scan<'_> {
                 runner_next.extend(self.runner_files(dir, runner));
             }
         }
-        (next, runner_next, computed)
+        (next, run, runner_next, computed)
+    }
+}
+
+/// The words of `text` that may name a file: split on blanks and shell punctuation, a value
+/// after `=` and each part between `:`s.
+fn words_of(text: &str) -> impl Iterator<Item = &str> {
+    (text.split(|c: char| c.is_whitespace() || "\"'`;&|<>(),[]{}\0\u{feff}\u{fffd}".contains(c)))
+        .flat_map(|word| {
+            word.split_once('=')
+                .map_or(word, |(_, value)| value)
+                .split(':')
+        })
+        .filter(|word| !word.is_empty() && !word.starts_with('-'))
+}
+
+/// Whether `line` is a comment line: after leading blanks, it starts with `#` or `//` (#780).
+/// It runs nothing in a shell, Ruby, Python, Perl or JavaScript, so a Markdown file it names is
+/// only mentioned. A file named on any other line may be run there (`./docs/x.md`, a `\`
+/// continuation, `eval` of a value read on another line), so it's followed: failing closed.
+fn comment(line: &str) -> bool {
+    let line = line.trim_start();
+    line.starts_with('#') || line.starts_with("//")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::comment;
+
+    #[test]
+    fn only_a_comment_line_is_one() {
+        for line in [
+            "# See docs/x.md",
+            "   # (docs/jobs.md)",
+            "// docs/x.md",
+            "#!/bin/sh",
+        ] {
+            assert!(comment(line), "{line}");
+        }
+        for line in [
+            "./docs/x.md",
+            "See docs/x.md",
+            "echo '# docs/x.md'",
+            "    docs/x.md",
+            "| docs/x.md | notes |",
+            "/ docs/x.md",
+        ] {
+            assert!(!comment(line), "{line}");
+        }
     }
 }

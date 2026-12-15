@@ -2640,7 +2640,11 @@ a; sh ./a` runs `a`; one set for both searches, `env_files::only_read_paths`, `t
    step after one, is unhashable; every file is read as UTF-8 or Latin-1 and, with a NUL, as UTF-16 LE and BE at both
    alignments (`env_files/bytes.rs`), each reading searched and followed, a word looked up only when its last part is a
    part of a listed path (`cache::names`), and a non-UTF-8 file counts when named (`tests/env_file_bytes.rs`,
-   `tests/env_file_views.rs`); a nested script's names and runners resolve from its own directory, the root and each
+   `tests/env_file_views.rs`); a Markdown file (`.md`, `.markdown`, by extension) that another file's text only
+   mentions is searched by its own text and not followed (`scan::markdown`, `DOC_KEY`, #780) when every line naming
+   it is a comment line (`reach::comment`: `#` or `//` after leading blanks); one named on any other line is
+   followed (`tests/env_file_markdown.rs`); a nested script's names and runners resolve from its own directory, the
+   root and each
    directory the step runs in, which key the facts held per snapshot (`env_files/cache.rs`), and a directory a file it
    reads moves into (`cd`, `pushd`, `-C`, `--directory`, `--prefix`, `--cwd`, `--dir`, `--chdir`, `--cd`, sudo's `-D`:
    `env_files/moves.rs`) joins them, the search starting again until none is new (any `$`, backquote or leading `~` in a
