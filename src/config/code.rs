@@ -133,6 +133,8 @@ error_codes! {
     /// A key in a job's `github:` block that GitHub doesn't allow on a job with steps, which
     /// would make GitHub refuse the whole workflow file
     UnknownGithubJobKey,
+    /// A boolean key (`true:`) in a `github:` block, as a YAML 1.1 tool writes GitHub's `on:`
+    BooleanGithubKey,
     /// A generated GitHub workflow file over the 512,000 bytes GitHub runs
     WorkflowTooLarge,
     /// `always_run` on a step, or on a job with no `inputs`, where it can't change anything
@@ -232,6 +234,7 @@ mod tests {
         "module_placement",
         "reusable_caller",
         "unknown_github_job_key",
+        "boolean_github_key",
         "workflow_too_large",
         "misplaced_always_run",
         "invalid_flag",
