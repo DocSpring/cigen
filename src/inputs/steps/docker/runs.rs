@@ -1,0 +1,262 @@
+//! The images a job's steps start containers from (#807): `docker run` and `docker create` (and
+//! `container run|create`, or `podman` and `nerdctl`). A tag a registry can move (`ci:latest`,
+//! `ci:3.4`) is hashed as the job's own image is, by the digest its registry gives now
+//! (`crate::hashing::floating`), so the job reruns when the tag moves. `docker run` pulls a tag
+//! it doesn't have, so a pull before it changes nothing.
+//!
+//! The image is the first word after the run's options, so each option must be one cigen knows:
+//! one it doesn't may or may not take the next word as its value, and hashing the wrong word
+//! would leave the image out. A run cigen can't read this way, and a reference with a value
+//! cigen can't see (`ci:$TAG`), make the job always run, and strict reading refuses them.
+//!
+//! Not read yet: the `FROM` of a Dockerfile a step builds, a compose file's `image:` entries, and
+//! an image a script the step runs starts (STATUS.md).
+
+use super::super::Walk;
+use super::parse::without_redirections;
+use crate::inputs::paths::{SEPARATORS, UNREADABLE};
+
+/// One container a script starts.
+#[derive(Debug, PartialEq, Eq)]
+pub(in crate::inputs::steps) enum RunImage {
+    /// The image's reference as written.
+    Reference(String),
+    /// A run cigen can't find the image of, and why.
+    Unreadable(String),
+}
+
+/// A run's options that take no value (`--sig-proxy` takes one only as `--sig-proxy=false`).
+const RUN_FLAGS: &[&str] = &[
+    "--rm",
+    "--detach",
+    "--interactive",
+    "--tty",
+    "--privileged",
+    "--init",
+    "--read-only",
+    "--publish-all",
+    "--no-healthcheck",
+    "--oom-kill-disable",
+    "--quiet",
+    "--help",
+    "--disable-content-trust",
+    "--sig-proxy",
+    "--use-api-socket",
+];
+
+/// The short options that take no value, alone or together (`-dit`).
+const SHORT_FLAGS: &str = "ditPq";
+
+/// A run's options that take the next word as their value (`docker run --help`).
+const RUN_VALUES: &[&str] = &[
+    "--add-host",
+    "--annotation",
+    "--attach",
+    "--blkio-weight",
+    "--blkio-weight-device",
+    "--cap-add",
+    "--cap-drop",
+    "--cgroup-parent",
+    "--cgroupns",
+    "--cidfile",
+    "--cpu-period",
+    "--cpu-quota",
+    "--cpu-rt-period",
+    "--cpu-rt-runtime",
+    "--cpu-shares",
+    "--cpus",
+    "--cpuset-cpus",
+    "--cpuset-mems",
+    "--detach-keys",
+    "--device",
+    "--device-cgroup-rule",
+    "--device-read-bps",
+    "--device-read-iops",
+    "--device-write-bps",
+    "--device-write-iops",
+    "--dns",
+    "--dns-option",
+    "--dns-search",
+    "--domainname",
+    "--entrypoint",
+    "--env",
+    "--env-file",
+    "--expose",
+    "--gpus",
+    "--group-add",
+    "--health-cmd",
+    "--health-interval",
+    "--health-retries",
+    "--health-start-interval",
+    "--health-start-period",
+    "--health-timeout",
+    "--hostname",
+    "--ip",
+    "--ip6",
+    "--ipc",
+    "--isolation",
+    "--kernel-memory",
+    "--label",
+    "--label-file",
+    "--link",
+    "--link-local-ip",
+    "--log-driver",
+    "--log-opt",
+    "--mac-address",
+    "--memory",
+    "--memory-reservation",
+    "--memory-swap",
+    "--memory-swappiness",
+    "--mount",
+    "--name",
+    "--net",
+    "--net-alias",
+    "--network",
+    "--network-alias",
+    "--oom-score-adj",
+    "--pid",
+    "--pids-limit",
+    "--platform",
+    "--publish",
+    "--pull",
+    "--restart",
+    "--runtime",
+    "--security-opt",
+    "--shm-size",
+    "--stop-signal",
+    "--stop-timeout",
+    "--storage-opt",
+    "--sysctl",
+    "--tmpfs",
+    "--ulimit",
+    "--user",
+    "--userns",
+    "--uts",
+    "--volume",
+    "--volume-driver",
+    "--volumes-from",
+    "--workdir",
+];
+
+/// The short options that take a value: the rest of the word (`-eA=1`) or the next word.
+const SHORT_VALUES: &str = "acehlmpuvw";
+
+/// The image of every container `tokens` start, in order.
+pub(in crate::inputs::steps) fn run_images(tokens: &[String]) -> Vec<RunImage> {
+    tokens
+        .split(|token| SEPARATORS.contains(&token.as_str()))
+        .filter_map(|command| image_in(&without_redirections(command)))
+        .collect()
+}
+
+/// Whether cigen sees all of `reference`: no expansion, command substitution or word it
+/// couldn't read.
+pub(in crate::inputs::steps) fn is_literal(reference: &str) -> bool {
+    !reference.is_empty() && !reference.contains(['$', '`', UNREADABLE, '*', '?', '[', ' '])
+}
+
+/// The image of the container a command starts, wherever `docker`, `podman` or `nerdctl` stands
+/// in it (after `sudo`, `env`, `timeout 9` and the like).
+fn image_in(words: &[&str]) -> Option<RunImage> {
+    for (index, word) in words.iter().enumerate() {
+        let program = word.rsplit('/').next().unwrap_or(word);
+        if !super::globals::is_tool(program) {
+            continue;
+        }
+        let rest = &words[index + 1..];
+        let args = match super::globals::after_globals(program, rest) {
+            Ok(args) => args,
+            // An option cigen doesn't know may hide the subcommand behind its value.
+            Err(why) => {
+                return rest
+                    .iter()
+                    .any(|word| matches!(*word, "run" | "create"))
+                    .then(|| RunImage::Unreadable(format!("{why}, which may start a container")));
+            }
+        };
+        if let ["run" | "create", tail @ ..] | ["container", "run" | "create", tail @ ..] = args {
+            return Some(image(program, tail));
+        }
+    }
+    None
+}
+
+/// The first word after a run's options.
+fn image(program: &str, args: &[&str]) -> RunImage {
+    let mut index = 0;
+    while let Some(arg) = args.get(index).copied() {
+        index += 1;
+        if arg == "--" {
+            break;
+        }
+        if !arg.starts_with('-') || arg == "-" {
+            return RunImage::Reference(arg.to_string());
+        }
+        let known = if let Some((name, _)) = arg.split_once('=').filter(|_| arg.starts_with("--")) {
+            RUN_FLAGS.contains(&name) || RUN_VALUES.contains(&name)
+        } else if arg.starts_with("--") {
+            if RUN_VALUES.contains(&arg) {
+                index += 1;
+                true
+            } else {
+                RUN_FLAGS.contains(&arg)
+            }
+        } else {
+            short(&arg[1..], &mut index)
+        };
+        if !known {
+            return RunImage::Unreadable(format!(
+                "`{program} run {arg}`, an option cigen doesn't know, so it can't tell which word is the image"
+            ));
+        }
+    }
+    match args.get(index) {
+        Some(image) => RunImage::Reference(image.to_string()),
+        None => RunImage::Unreadable(format!("`{program} run` with no image")),
+    }
+}
+
+/// Short options, alone or together (`-it`, `-e A=1`, `-eA=1`, `-ite A=1`): whether cigen knows
+/// them all, moving past the next word when the last one takes it as its value.
+fn short(letters: &str, index: &mut usize) -> bool {
+    for (at, letter) in letters.char_indices() {
+        if SHORT_FLAGS.contains(letter) {
+            continue;
+        }
+        if SHORT_VALUES.contains(letter) {
+            if at + letter.len_utf8() == letters.len() {
+                *index += 1;
+            }
+            return true;
+        }
+        return false;
+    }
+    !letters.is_empty()
+}
+
+impl Walk<'_> {
+    /// The image of each container the script's words start: a whole reference goes in `images`
+    /// for the hash; one cigen can't see, or a run it can't read, makes the job always run.
+    pub(in crate::inputs::steps) fn docker_runs(&mut self, tokens: &[String]) {
+        let tokens = self.with_substitutions(tokens);
+        for found in run_images(&tokens) {
+            match found {
+                RunImage::Reference(reference) if is_literal(&reference) => {
+                    self.images.insert(reference);
+                }
+                RunImage::Reference(reference) => {
+                    self.unplaced.insert(format!(
+                        "`{}`, an image a container runs from by a reference cigen can't see",
+                        reference.replace(UNREADABLE, "…")
+                    ));
+                }
+                RunImage::Unreadable(why) => {
+                    self.unplaced.insert(why);
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

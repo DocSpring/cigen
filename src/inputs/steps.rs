@@ -84,6 +84,9 @@ pub(super) struct Walk<'a> {
     pub unplaced: BTreeSet<String>,
     /// Every refusal, where it came from and what became of it (`crate::inputs::trust`).
     pub refusals: Vec<Refusal>,
+    /// The images the steps start containers from, each a reference cigen sees whole: the job's
+    /// hash resolves each to the digest its registry gives now (`docker::runs`, #807).
+    pub images: BTreeSet<String>,
     /// Every trusted step or key the walk read, refused or not.
     pub trusted: BTreeSet<Origin>,
     /// The job's `strict_inputs` and the keys it trusts.
@@ -143,6 +146,7 @@ impl<'a> Walk<'a> {
             dirs: BTreeSet::new(),
             unplaced: BTreeSet::new(),
             refusals: Vec::new(),
+            images: BTreeSet::new(),
             trusted: BTreeSet::new(),
             policy: Policy::default(),
             origin: None,

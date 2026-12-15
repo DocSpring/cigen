@@ -873,7 +873,17 @@ An image named by a tag (`rust:latest`, `postgres:17`, `cimg/base:current`) can 
 stays the same. So when cigen hashes a job, it asks each of the job's images' registries which digest the tag points
 to now, and hashes the digest: a new image under the tag reruns the job. That covers the job's `image:`, a `github:`
 block's `container` and `services`, a `circleci:` block's `docker` images, and the images of the
-[`services` module](/docs/modules/).
+[`services` module](/docs/modules/). It also covers the image of each container a step starts with `docker run` or
+`docker create` (`container run|create`, and `podman` or `nerdctl`), in its script, a `$( )` or a shell's `-c` text
+(unreleased, on main). `docker run` pulls a tag it doesn't have, so the hash covers the image whether or not a
+`docker pull` comes first. Pulling, tagging and pushing alone start no container, so their tags aren't looked up.
+
+- A step's image must be a whole reference cigen can see, and each of the run's options one it knows: an option it
+  doesn't know may take the next word as its value or not, so cigen can't tell which word is the image. A variable in
+  the reference (`ci:$TAG`) or an option it doesn't know is refused under `strict_inputs`, and runs the job every time
+  without it.
+- Not read yet: the `FROM` of a Dockerfile a step builds, a compose file's `image:` entries, and an image that a script
+  the step runs starts. Pin those by digest.
 
 - The lookup is a manifest `HEAD` request with an anonymous token, as the OCI distribution spec describes. Docker Hub,
   GitHub's container registry and other registries that follow the spec answer it for a public image, and Docker Hub

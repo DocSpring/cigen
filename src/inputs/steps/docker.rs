@@ -21,6 +21,7 @@ mod globals;
 mod mounts;
 mod parse;
 mod routes;
+mod runs;
 mod substitutions;
 pub(super) use compose::ComposeEnv;
 pub(super) use parse::{Build, builds};
