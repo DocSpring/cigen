@@ -329,8 +329,9 @@ jobs:
               exit 1
             fi
             cp .circleci/ungated.yml .circleci/planned.yml
-            # Lost only if the flags it planned with switched gated jobs on (a missing list counts).
-            if [ ! -e "${MOCKCI_TMP:-/tmp}/cigen/flags/unread" ] && ! cmp -s "$used/off" "${MOCKCI_TMP:-/tmp}/cigen/flags/none/off"; then
+            # Lost if the flags it planned with switched a gated job on, by the commit's subject or a
+            # pipeline parameter (`wanted`), or if their list is missing.
+            if [ ! -e "${MOCKCI_TMP:-/tmp}/cigen/flags/unread" ] && { [ -e "$used/wanted" ] || [ ! -f "$used/off" ]; }; then
               touch "${MOCKCI_TMP:-/tmp}/cigen/flags/lost"
             fi
           }
@@ -374,7 +375,7 @@ jobs:
             exit 1
           fi
           if [ -e "${MOCKCI_TMP:-/tmp}/cigen/flags/lost" ]; then
-            echo "cigen plan failed, so the jobs waiting for the flags this commit set didn't run. The jobs without a flag ran. Rerun this pipeline to run the flagged jobs."
+            echo "cigen plan failed, so the jobs waiting for the flags this pipeline set didn't run. The jobs without a flag ran. Rerun this pipeline to run the flagged jobs."
             exit 1
           fi
           echo "The commit's flags were honoured."

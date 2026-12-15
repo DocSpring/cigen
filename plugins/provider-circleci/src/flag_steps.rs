@@ -56,8 +56,9 @@ fi
 /// with `effect: rerun` plan with no passes; anything else looks them up. A plan that refused
 /// generated files older than `.cigen/` (a `stale` marker) fails the setup job before continuing,
 /// since `fallback` may be just as old. Any other plan that fails continues with `fallback`, and
-/// marks the pipeline `lost` when the commit had switched gated jobs on (`off` differs from
-/// `none/off`), so the check step fails the setup job.
+/// marks the pipeline `lost` when the flags it planned with switched a gated job on (the `wanted`
+/// marker `cigen flags` leaves, for a flag the subject or a pipeline parameter set), so the check
+/// step fails the setup job.
 pub(crate) fn flagged_plan_step(
     scheduled: ScheduledSignal,
     after: &str,
@@ -106,8 +107,9 @@ cannot_plan() {{
     exit 1
   fi
   cp {fallback} .circleci/planned.yml
-  # Lost only if the flags it planned with switched gated jobs on (a missing list counts).
-  if [ ! -e "{FLAGS_DIR}/unread" ] && ! cmp -s "$used/off" "{FLAGS_DIR}/none/off"; then
+  # Lost if the flags it planned with switched a gated job on, by the commit's subject or a
+  # pipeline parameter (`wanted`), or if their list is missing.
+  if [ ! -e "{FLAGS_DIR}/unread" ] && {{ [ -e "$used/wanted" ] || [ ! -f "$used/off" ]; }}; then
     touch "{FLAGS_DIR}/lost"
   fi
 }}
@@ -140,7 +142,7 @@ if [ ! -f "{FLAGS_DIR}/off" ] || [ ! -f "{FLAGS_DIR}/gated" ]; then
   exit 1
 fi
 if [ -e "{FLAGS_DIR}/lost" ]; then
-  echo "cigen plan failed, so the jobs waiting for the flags this commit set didn't run. The jobs without a flag ran. Rerun this pipeline to run the flagged jobs."
+  echo "cigen plan failed, so the jobs waiting for the flags this pipeline set didn't run. The jobs without a flag ran. Rerun this pipeline to run the flagged jobs."
   exit 1
 fi
 echo "The commit's flags were honoured."
