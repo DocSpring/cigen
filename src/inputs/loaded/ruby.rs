@@ -103,11 +103,12 @@ fn argument(rest: &str) -> Argument {
 }
 
 /// Whether the text right after a load method's name starts its call (#789): a `(`, a blank, a
-/// quote (`'`, `"` or `%`), a backslash that ends the line (the call goes on to the next), or the
-/// line's end. Anything else, such as a backslash in a regex (`/require_relative\s+/`), isn't one.
+/// quote (`'`, `"` or `%`), a heredoc's `<<`, a backslash that ends the line (the call goes on to
+/// the next), or the line's end. Anything else, such as a backslash in a regex
+/// (`/require_relative\s+/`), isn't one.
 fn opens_a_call(after: &str) -> bool {
     match after.chars().next() {
-        None | Some('(' | ' ' | '\t' | '\'' | '"' | '%') => true,
+        None | Some('(' | ' ' | '\t' | '\'' | '"' | '%' | '<') => true,
         Some('\\') => matches!(&after[1..], "" | "\r"),
         Some(_) => false,
     }

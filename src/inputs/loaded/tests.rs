@@ -299,6 +299,7 @@ fn a_continued_or_percent_quoted_call_stays_unresolved() {
         "require_relative\\\n  \"lib/x\"\n",
         "require_relative\\\r\n  \"lib/x\"\r\n",
         "require_relative %q(lib/x)\n",
+        "require_relative<<~P\nlib/x\nP\n",
     ] {
         let found = loads("a/b.rb", text, Language::Ruby, None);
         assert_eq!(found.unresolved.len(), 1, "{text:?}: {found:?}");
