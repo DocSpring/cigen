@@ -21,7 +21,7 @@ planned, in order. What's released is on the other pages.
    Next: Docker builds and release matrices.
 3. **Fast defaults.** Done: every checkout fetches one commit on GitHub and is blobless on CircleCI. A sparse checkout
    isn't a default, since a job's `inputs` say what its hash covers, not every file its steps read. On self-hosted
-   GitHub runners, a [local clone](/docs/local-clone/) fetches only the missing commits (unreleased, on main). The
+   GitHub runners, a [local clone](/docs/local-clone/) fetches only the missing commits. The
    modules' caches were reviewed against each tool's docs.
 4. **`cigen analyze`**, a best-practices linter for CI. It will read any repository's CI, with cigen or without, and
    list the optimisations it's missing as JSON a coding agent applies itself, from a community rule set kept as files in

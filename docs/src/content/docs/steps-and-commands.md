@@ -69,7 +69,7 @@ workflows:
 
 A step retains every key you give it. Keys cigen doesn't model, such as `id`, `shell`, `continue-on-error` or
 CircleCI's `when`, go to the provider unchanged and are part of the job's hash, so changing one makes the job run.
-`trust_inputs:` (unreleased, on main) is cigen's own and never reaches the provider: it goes beside a `run:` or `uses:`
+`trust_inputs:` is cigen's own and never reaches the provider: it goes beside a `run:` or `uses:`
 step's own keys, on a step cigen can't read all of, in the job or in a command. See
 [trusting a step](/docs/inputs/#trusting-a-step). A key can sit beside `run:` or inside it:
 
@@ -202,7 +202,7 @@ On GitHub these are errors: a parameter with no value and no default, a value fo
 declare, a parameter of type `steps`, a command that uses itself, and `<< pipeline.x >>`.
 
 `cigen validate` (and `generate`) refuses a step that calls a command no one defines, in a job's steps or a command's,
-inside a CircleCI `when:` or `unless:` too (`unknown_command`) (unreleased, on main). The error names the command, the
+inside a CircleCI `when:` or `unless:` too (`unknown_command`). The error names the command, the
 job or command whose step calls it, and the file. CircleCI's own steps (`checkout`, `setup_remote_docker` and the
 rest), an orb's command (`node/install`) and a name a parameter fills in (`- << parameters.then >>`) aren't looked up.
 

@@ -5,7 +5,7 @@ description: Loops, helpers and your own modules in Starlark files beside the YA
 
 YAML stays data: it has no conditions, loops or substitution, and never will. When a config needs code (a job per
 shard, a helper that fills in defaults, jobs built from a file in the repository), it goes in a `.star` file in
-`.cigen/` (unreleased, on main). Code lives only in `.star` files.
+`.cigen/`. Code lives only in `.star` files.
 
 [Starlark](https://github.com/bazelbuild/starlark/blob/master/spec.md) is a small dialect of Python built for
 generating build graphs (Bazel and Buck2 use it). It's deterministic and hermetic: it has no clock, environment,
@@ -101,7 +101,7 @@ A job's hash reads its resolved definition, however it was built. A change to a 
 that changes a job reruns that job and no other; one that changes nothing a job runs reruns nothing. The generated
 workflow is committed, and a plain data file outside `.cigen/` that a `.star` file reads can change it. A commit that
 changes such a file without regenerating runs the old commands. That job then runs every time and records no pass
-until the workflow is regenerated, with a warning to regenerate (unreleased, on main). See
+until the workflow is regenerated, with a warning to regenerate. See
 [a workflow older than its config](/docs/skipping/#a-workflow-older-than-its-config). `cigen generate --check` in CI
 or a pre-commit hook catches it before the commit lands. `cigen hash` evaluates the `.star` files from the commit
 being tested in every job, sparse checkouts included, so the hash follows the job the generator would build from that

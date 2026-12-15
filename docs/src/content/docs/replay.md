@@ -41,7 +41,7 @@ cigen replay --last 100 --format json   # the same, as data
    every job a running job needs, since a skipped job leaves no outputs or artifacts behind. A job in a running job's
    [`after`](/docs/jobs/#after) can still skip. So can a producer whose
    [`artifacts:`](/docs/skipping/#handing-outputs-on-with-artifacts) every running job that needs it restores, taking
-   nothing else from it (unreleased, on main): those are the same edges the generated planner gets. The jobs table
+   nothing else from it: those are the same edges the generated planner gets. The jobs table
    notes each: "ran after passing when `build` ran", "skipped while `build` ran: it's in their `after`" and "skipped
    while `build` ran: they restore its `artifacts:` from its pass" (`ran_for`, `skipped_while` and `restored_while` in
    JSON). Under `skip: in_job` each job checks its own
@@ -202,8 +202,7 @@ Everything the estimate assumes, and which way each assumption moves the number:
   [actions by tag](/docs/skipping/#actions-by-tag-or-branch)), and no server keeps where a ref pointed in the past, so
   by default the job runs on every commit, and `--assume-fixed-images` treats the ref as never changing. An action
   pinned to a full commit SHA skips as usual.
-- **A job with a [command input](/docs/inputs/#command-inputs) counts as running on every commit** (unreleased, on
-  main). Replay never runs a command, and can't know what one printed at a past commit. `--assume-fixed-commands`
+- **A job with a [command input](/docs/inputs/#command-inputs) counts as running on every commit**. Replay never runs a command, and can't know what one printed at a past commit. `--assume-fixed-commands`
   treats the output as never changing instead, for the upper bound, as does `--no-resolve`.
 - **The first commit runs everything**: there are no passes yet, as when a project starts using cigen.
 - **The hash comes from the cigen you run.** Its version is part of every hash, so it's the same for the whole replay.
@@ -266,7 +265,7 @@ A commit whose config has no GitHub provider is listed with `no_github` and left
 | `--no-expiry`             | Never expire a pass.                                                                                                |
 | `--no-resolve`            | Don't resolve floating Rust channels or Node versions: treat `stable` or `22` as never changing (overstates skips). |
 | `--assume-fixed-images`   | Treat image tags (`rust:latest`) and action refs (`@v4`) as never changing, for the upper bound (overstates skips). |
-| `--assume-fixed-commands` | Treat command inputs' output as never changing, for the upper bound (unreleased, on main).                          |
+| `--assume-fixed-commands` | Treat command inputs' output as never changing, for the upper bound.                                                |
 | `--durations <file>`      | Average minutes per run, by job (`{"test": 12, "docs": 3}`), to estimate CI minutes saved.                          |
 | `--records <file>`        | Write each commit's result to the file as a JSON line as soon as it's replayed.                                     |
 | `--commits`               | List every commit with the jobs it ran and skipped (text output).                                                   |
@@ -336,7 +335,7 @@ with `--config`. `resolve_channels` is `false` with `--no-resolve`, `assume_fixe
 the floating channels the replay met, as `<toolchain> <channel>` (left out when there are none). When a job counted has
 [trusted or set-aside steps](/docs/inputs/#trusting-a-step), `trusted` lists them by job (as config key paths),
 `totals` gives `trusted_steps` and `trusted_jobs`, and the text summary says how many skips rest on the config's word
-that each step's effects are covered by the job's inputs (unreleased, on main). A commit can also carry
+that each step's effects are covered by the job's inputs. A commit can also carry
 `no_config: true`, a `config_error`, a `module_error` (counted, every job as ran), `no_github: true` or `hash_errors`
 (each with its `job` and `error`), and `hashes` maps each run replay hashed to its hash at that commit. That's the hash
 `cigen hash` prints for it there (`--matrix` with its entry for a matrix instance) unless the run has an image by tag
