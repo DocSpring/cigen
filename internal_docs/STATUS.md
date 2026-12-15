@@ -704,7 +704,8 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
   and `readlink -f` of `$0`, `cd … && pwd`, `realpath`, or a variable assigned one of those), then followed
   recursively with `$0` held as the entry script's directory. Working-directory paths count from the root and every
   directory down to the script's. A `../` path is hashed when it stays inside the repository; absolute and `$VAR`
-  paths add nothing; a `require_relative` cigen can't read makes the hash a value used once. Link loops are bounded
+  paths add nothing; a `require_relative` cigen can't read makes the hash a value used once, and a name is a call
+  only when `ruby::opens_a_call` holds for what follows it (#789: a regex's `\s` isn't). Link loops are bounded
   (`tree::is_file` and `tree::read` stop at `MAX_LINKS`) (`tests/script_loads.rs`, `tests/script_loads_skip.rs`).
   A job with `toolchains: [..]` hashes only the root pins and lockfiles of its toolchain families
   (`src/inputs/families.rs`, `src/inputs/narrow.rs`): the listed ones, its modules', and every family whose command

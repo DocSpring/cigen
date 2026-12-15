@@ -102,11 +102,28 @@ fn argument(rest: &str) -> Argument {
     Argument::Other
 }
 
+/// Whether the text right after a load method's name starts its call (#789): a `(`, a blank, a
+/// quote (`'`, `"` or `%`), a backslash that ends the line (the call goes on to the next), or the
+/// line's end. Anything else, such as a backslash in a regex (`/require_relative\s+/`), isn't one.
+fn opens_a_call(after: &str) -> bool {
+    match after.chars().next() {
+        None | Some('(' | ' ' | '\t' | '\'' | '"' | '%') => true,
+        Some('\\') => matches!(&after[1..], "" | "\r"),
+        Some(_) => false,
+    }
+}
+
 pub(super) fn loads(source: &str, dir: &str, text: &str) -> Loads {
     let code = without_comments(text);
     let mut found = Loads::default();
     for line in code.lines() {
         for caps in CALL.captures_iter(line) {
+            if caps
+                .get(1)
+                .is_some_and(|name| !opens_a_call(&line[name.end()..]))
+            {
+                continue;
+            }
             let method = caps.get(1).map_or("require", |m| m.as_str());
             let rest = &line[caps.get(0).expect("a match").end()..];
             let mut cwd = None;
