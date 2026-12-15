@@ -1232,6 +1232,39 @@ workflows:
           - run: bin/rails assets:precompile
 ```
 
+### From a template or the workflow
+
+A [template](/docs/jobs/#templates) or a workflow can set `toolchains` for the jobs that don't set their own (unreleased,
+on main). A job's own list replaces its templates' list, and a template's replaces the workflow's.
+`cigen explain <job>` says where each toolchain came from.
+
+```yaml
+# cigen.yml
+provider: github
+
+workflows:
+  ci:
+    toolchains: [rust]
+    jobs:
+      clippy:
+        image: ubuntu-latest
+        inputs: ['src/**']
+        steps:
+          - run: cargo clippy -- -D warnings
+      site:
+        image: ubuntu-latest
+        inputs: ['website/**']
+        toolchains: [node] # its own list replaces the workflow's
+        steps:
+          - run: cd website && pnpm install && pnpm build
+```
+
+Nobody wrote an inherited list while looking at the job's steps, so `cigen validate` checks it against them
+(`unlisted_toolchain`). When a step of the job, or of a command it calls, runs one of a toolchain's commands or setup
+actions by name, and the list leaves that toolchain out, `validate` refuses the job and names the step. Add the
+toolchain to the template or the workflow, or give the job its own `toolchains:`. The check reads each step as
+written, so a command in a comment counts. A job's own list isn't checked.
+
 A job with a `toolchains` list hashes the root lockfiles and pins of:
 
 - the toolchains in the list: `go`, `java`, `node`, `php`, `python`, `ruby`, `rust` or `terraform`;

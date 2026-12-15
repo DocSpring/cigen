@@ -8,13 +8,14 @@
 //!
 //! - **Maps** (`env`, `github`, `circleci`, `checkout`) merge by key; a later value replaces an
 //!   earlier one whole.
-//! - **Plain values** (`image`, `runner_platform`, `always_run`, `skip`) are replaced.
+//! - **Plain values** (`toolchains`, `image`, `runner_platform`, `always_run`, `skip`) are replaced.
 //! - **Lists that only add** (`inputs`, `services`, `after`) are joined, never replaced:
 //!   dropping a template's input would let a job skip when a file it depends on changed.
 //! - **Lists whose order or entries matter** (`modules`, `artifacts`) may be set in one place
 //!   only: there's no merge that's right for both.
 //!
 //! `needs`, `matrix` and `steps` stay in each job, and a template naming them is an error.
+//! `toolchains` from a template is checked against the job's steps (`config::narrow`).
 
 use super::code::ErrorCode;
 use super::error::ConfigError;
@@ -29,6 +30,7 @@ mod merge;
 
 pub const MAP_KEYS: &[&str] = &["env", "github", "circleci", "checkout"];
 pub const SCALAR_KEYS: &[&str] = &[
+    "toolchains",
     "image",
     "runner_platform",
     "always_run",
@@ -43,7 +45,6 @@ pub const JOB_ONLY_KEYS: &[&str] = &[
     "needs",
     "matrix",
     "steps",
-    "toolchains",
     "run_if_flag",
     "extends",
     "image_output",

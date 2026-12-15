@@ -717,7 +717,11 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
   only when `ruby::opens_a_call` holds for what follows it (#789: a regex's `\s` isn't). Link loops are bounded
   (`tree::is_file` and `tree::read` stop at `MAX_LINKS`) (`tests/script_loads.rs`, `tests/script_loads_skip.rs`).
   A job with `toolchains: [..]` hashes only the root pins and lockfiles of its toolchain families
-  (`src/inputs/families.rs`, `src/inputs/narrow.rs`): the listed ones, its modules', and every family whose command
+  (`src/inputs/families.rs`, `src/inputs/narrow.rs`). A template's `toolchains` is replaced like `image`, and a
+  workflow's goes to each job with none after its templates (`config::lower`, `Job.toolchains_from`, #821); `explain`
+  names where it came from, and `cigen validate` refuses an inherited list that leaves out a family `narrow::scan`
+  finds in the YAML of one of the job's steps or a step of a command it calls (`unlisted_toolchain`,
+  `config/narrow.rs`, `tests/toolchains_inherited.rs`). The hashed families are the listed ones, its modules', and every family whose command
   stands as a word in its steps, the scripts and local actions they name and the root `package.json` scripts it runs
   (a word match that only adds); `.tool-versions` and mise files count in every job, a narrowed one hashing each
   as a derived config entry without the pins of other families' core toolchains (#555, `src/inputs/shared_pins.rs`:

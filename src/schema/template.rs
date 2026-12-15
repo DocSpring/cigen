@@ -51,6 +51,10 @@ pub struct JobTemplate {
     artifacts: Option<Vec<Artifact>>,
     /// The steps that run when the job skips: set in one place only (the template or the job)
     when_skipped: Option<super::WhenSkipped>,
+    /// The toolchains whose root lockfiles and pins the job hashes, which the job's own
+    /// replaces. `cigen validate` refuses a job whose steps run a toolchain the list leaves out
+    #[schemars(length(min = 1))]
+    toolchains: Option<Vec<String>>,
     /// Run on every push
     #[serde(default)]
     #[schemars(transform = no_default)]

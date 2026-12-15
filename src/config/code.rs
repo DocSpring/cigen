@@ -166,6 +166,9 @@ error_codes! {
     /// the command, sits in a job's own steps, or reads a parameter with no default that a call
     /// doesn't pass
     InvalidSectionTag,
+    /// A job whose `toolchains` came from a template or its workflow, and whose steps run a
+    /// toolchain the list leaves out
+    UnlistedToolchain,
     /// A provider plugin's own error, with its code in `provider_code`
     ProviderError,
     /// Any other failure (the file system, the network)
@@ -249,6 +252,7 @@ mod tests {
         "invalid_when_skipped",
         "unknown_command",
         "invalid_section_tag",
+        "unlisted_toolchain",
         "provider_error",
         "error",
     ];

@@ -118,6 +118,17 @@
         "null"
       ]
     },
+    "toolchains": {
+      "description": "The toolchains each job that names none of its own (or through a template) hashes the\nroot lockfiles and pins of, as the job's `toolchains` does",
+      "type": [
+        "array",
+        "null"
+      ],
+      "items": {
+        "type": "string"
+      },
+      "minItems": 1
+    },
     "triggers": {
       "description": "What starts the workflow, on every provider: `pushes`, `tags`, `pull_requests`,\n`schedules` and `manual`. Can't be set with an `on` in the workflow's `github:` block",
       "anyOf": [

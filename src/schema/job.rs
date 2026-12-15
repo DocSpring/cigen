@@ -196,6 +196,12 @@ pub struct Job {
     #[serde(skip)]
     pub template_origins: Vec<super::template::TemplateOrigin>,
 
+    /// Where `toolchains` came from when the job didn't write it (set by the loader): `template
+    /// rust` or `workflow ci`. A list nobody wrote looking at the job's steps is checked against
+    /// them (`config::narrow`)
+    #[serde(skip)]
+    pub toolchains_from: Option<String>,
+
     /// For each of `steps`, the index of the step the job wrote, and the command that put it in
     /// (set by the loader when a command with `- modules:` was put in, #436; empty otherwise),
     /// so an error names the step as written
