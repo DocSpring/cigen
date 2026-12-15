@@ -34,11 +34,24 @@ pub struct FlagsArgs {
 /// CircleCI sets these only for a pull request from a fork.
 const FORK_VARS: &[&str] = &["CIRCLE_PR_REPONAME", "CIRCLE_PR_USERNAME"];
 
-/// Writes `off` and `gated` into `dir`.
+/// Writes `off` and `gated` into `dir`, and the `wanted` marker when a gated job should run: a
+/// plan that fails then continues without it, so the pipeline must fail rather than pass as if
+/// it had run, whether a commit's subject or a pipeline parameter set its flag.
 fn write_lists(dir: &std::path::Path, decision: &cigen::commit_flags::Decision) -> Result<()> {
     lists::write(dir, "off", &decision.off)?;
-    lists::write(dir, "gated", &decision.gated)
+    lists::write(dir, "gated", &decision.gated)?;
+    let wanted = dir.join(WANTED);
+    if decision.gated.difference(&decision.off).next().is_some() {
+        std::fs::write(&wanted, "").with_context(|| format!("writing {}", wanted.display()))
+    } else if wanted.exists() {
+        std::fs::remove_file(&wanted).with_context(|| format!("removing {}", wanted.display()))
+    } else {
+        Ok(())
+    }
 }
+
+/// The marker [`write_lists`] leaves when a gated job should run.
+const WANTED: &str = "wanted";
 
 pub fn flags_command(args: FlagsArgs) -> Result<()> {
     let config_path = match &args.config {
