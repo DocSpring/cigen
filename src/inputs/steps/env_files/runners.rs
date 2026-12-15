@@ -33,7 +33,10 @@ impl Scan<'_> {
             let manifests = resolve(dir, "package.json")
                 .into_iter()
                 .chain(npm::members(self.root, dir));
-            files.extend(manifests.map(|path| npm::with_selection(path, selection)));
+            for manifest in manifests {
+                files.extend(self.implicit(&manifest, selection));
+                files.push(npm::with_selection(manifest, selection));
+            }
             return files;
         }
         let names: &[&str] = match runner {
@@ -59,6 +62,36 @@ impl Scan<'_> {
                     crate::tree::files_under(self.root, Path::new(&tasks)).unwrap_or_default();
                 files.extend(under.iter().map(|path| crate::pathspec::slash(path)));
             }
+        }
+        files
+    }
+
+    /// The files npm runs for a script `manifest` doesn't have, when `selection` may run it:
+    /// `server.js` for `start` (`node server.js`), and `binding.gyp` for `install` with neither
+    /// an `install` nor a `preinstall` script (`node-gyp rebuild`, which reads it and runs its
+    /// `<!(…)` commands). A manifest cigen can't read may have neither.
+    fn implicit(&self, manifest: &str, selection: &Selection) -> Vec<String> {
+        let dir = manifest.rsplit_once('/').map_or("", |(dir, _)| dir);
+        let scripts = crate::tree::read_to_string(self.root, Path::new(manifest))
+            .ok()
+            .flatten()
+            .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
+            .and_then(|json| {
+                json.get("scripts")
+                    .and_then(|value| value.as_object())
+                    .cloned()
+            })
+            .unwrap_or_default();
+        let runs = |name: &str| selection.as_ref().is_none_or(|names| names.contains(name));
+        let mut files = Vec::new();
+        if runs("start") && !scripts.contains_key("start") {
+            files.extend(resolve(dir, "server.js"));
+        }
+        if runs("install")
+            && !scripts.contains_key("install")
+            && !scripts.contains_key("preinstall")
+        {
+            files.extend(resolve(dir, "binding.gyp"));
         }
         files
     }

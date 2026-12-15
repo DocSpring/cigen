@@ -35,30 +35,80 @@ pub(super) const CONFIG: &[&str] = &[
     "pnpm-workspace.yaml",
 ];
 
-/// Options that run the command in other packages or another directory: every script, then.
-const WHOLE_OPTIONS: &[&str] = &[
-    "-r",
-    "--recursive",
-    "--filter",
-    "-F",
-    "--filter-prod",
-    "--workspace",
-    "-w",
-    "--workspaces",
-    "-ws",
-    "--include-workspace-root",
-    "-C",
-    "--dir",
-    "--prefix",
-    "--cwd",
-    "--global",
-    "-g",
-    "--workspace-root",
-    "--top-level",
+/// Options known to change nothing about which package's scripts run. Any other reads every script.
+const PLAIN_FLAGS: &[&str] = &[
+    "--silent",
+    "-s",
+    "--quiet",
+    "-q",
+    "--verbose",
+    "--if-present",
+    "--frozen-lockfile",
+    "--prefer-frozen-lockfile",
+    "--immutable",
+    "--prefer-offline",
+    "--offline",
+    "--prod",
+    "--production",
+    "-P",
+    "--dev",
+    "-D",
+    "--ignore-scripts",
+    "--force",
+    "--save-dev",
+    "--save-exact",
+    "-E",
+    "--strict-peer-dependencies",
+    "--check-files",
 ];
+
+/// Of the options known to change nothing about which package runs, the ones whose value is
+/// the next word unless it's given with `=` (`--reporter silent`).
+const PLAIN_VALUED: &[&str] = &[
+    "--reporter",
+    "--loglevel",
+    "--network-concurrency",
+    "--child-concurrency",
+];
+
+/// The index of `words`' first word that isn't an option or an option's value, `None` when an
+/// option may change which package's scripts run. Only an option named exactly in
+/// [`PLAIN_FLAGS`] or [`PLAIN_VALUED`], or a `--no-` one, passes: any other, an abbreviation
+/// npm expands (`--pref` for `--prefix`) and a `--` among them read every script. With `all`,
+/// every option up to a `--` is checked, past the positional words too.
+fn past_options(words: &[&str], all: bool) -> Option<usize> {
+    let mut first = None;
+    let mut at = 0;
+    while let Some(word) = words.get(at) {
+        if *word == "--" {
+            // A `--` before any positional word ends the options too early to place the command.
+            first?;
+            break;
+        }
+        if !word.starts_with('-') || *word == "-" {
+            first.get_or_insert(at);
+            if !all {
+                break;
+            }
+            at += 1;
+            continue;
+        }
+        let (name, inline) = word
+            .split_once('=')
+            .map_or((*word, false), |(name, _)| (name, true));
+        at += match name {
+            name if PLAIN_VALUED.contains(&name) && !inline => 2,
+            name if PLAIN_VALUED.contains(&name) => 1,
+            name if !inline && (PLAIN_FLAGS.contains(&name) || name.starts_with("--no-")) => 1,
+            _ => return None,
+        };
+    }
+    Some(first.unwrap_or(words.len()))
+}
 
 /// The scripts each lifecycle subcommand runs.
 const INSTALL: &[&str] = &[
+    "pnpm:devPreinstall",
     "preinstall",
     "install",
     "postinstall",
@@ -291,29 +341,27 @@ fn script_reference(word: &str) -> Option<Option<&str>> {
 
 /// The scripts one invocation runs, `None` for every one. `words` follow the manager.
 fn invocation(manager: &str, words: &[&str]) -> Selection {
-    let mut rest = words
-        .iter()
-        .copied()
-        .skip_while(|word| word.starts_with('-'));
-    let options: Vec<&str> = words
-        .iter()
-        .copied()
-        .filter(|word| word.starts_with('-'))
-        .collect();
-    if options.iter().any(|option| {
-        let name = option.split_once('=').map_or(*option, |(name, _)| name);
-        WHOLE_OPTIONS.contains(&name)
-    }) {
-        return None;
-    }
-    let subcommand = rest.next()?;
+    // npm reads its own options anywhere before a `--`, so every one is checked there.
+    let npm = manager == "npm";
+    let start = past_options(words, npm)?;
+    let subcommand = *words.get(start)?;
+    let after = &words[start + 1..];
     let mut scripts = BTreeSet::new();
     match subcommand {
-        "exec" | "x" | "dlx" => {}
+        // The words after the program are its own (`pnpm exec tsc --noEmit`).
+        "exec" | "x" | "dlx" => {
+            past_options(after, false)?;
+        }
+        // And those after the script's name are the script's, but for npm.
         "run" | "run-script" | "rum" | "urn" => {
-            let name = rest.find(|word| !word.starts_with('-'))?;
+            let name = *after.get(past_options(after, false)?)?;
             scripts.extend(with_hooks(plain(name)?));
         }
+        _ if !npm && past_options(after, true).is_none() => return None,
+        _ => {}
+    }
+    match subcommand {
+        "exec" | "x" | "dlx" | "run" | "run-script" | "rum" | "urn" => {}
         "test" | "t" | "tst" | "start" | "stop" if manager != "bun" => {
             let name = match subcommand {
                 "t" | "tst" => "test",
@@ -534,7 +582,20 @@ mod tests {
     fn each_command_runs_its_scripts() {
         for (text, scripts) in [
             ("pnpm exec eslint .", vec![]),
+            ("pnpm exec tsc --noEmit -p client", vec![]),
             ("npx tsc -p client", vec![]),
+            (
+                "pnpm --reporter silent run setup",
+                vec!["setup", "presetup", "postsetup"],
+            ),
+            (
+                "pnpm --reporter=silent run setup",
+                vec!["setup", "presetup", "postsetup"],
+            ),
+            (
+                "pnpm run setup --pref x",
+                vec!["setup", "presetup", "postsetup"],
+            ),
             ("pnpm dlx cowsay hi && yarn exec jest", vec![]),
             ("pnpm run lint", vec!["lint", "prelint", "postlint"]),
             (
@@ -564,6 +625,11 @@ mod tests {
             assert_eq!(select(text), Some(names(&scripts)), "{text}");
         }
         assert!(select("pnpm install").unwrap().contains("postinstall"));
+        assert!(
+            select("pnpm install")
+                .unwrap()
+                .contains("pnpm:devPreinstall")
+        );
         assert!(select("npm publish").unwrap().contains("prepack"));
     }
 
@@ -672,6 +738,15 @@ mod tests {
             "bun test",
             "pnpm frobnicate",
             "x=1 # then pnpm frobnicate",
+            // An option cigen doesn't know may pick the package: an abbreviation npm expands
+            // (`--pref`, `--works`), a new one, or npm's own after the script's name.
+            "npm --pref tools run setup",
+            "npm --works run setup",
+            "npm run setup --pref tools",
+            "pnpm --frobnicate run setup",
+            "pnpm install --pref tools",
+            "npm ci --prefix tools",
+            "pnpm --reporter",
         ] {
             assert_eq!(select(text), None, "{text}");
         }

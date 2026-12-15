@@ -93,6 +93,8 @@ fn what_cigen_cant_place_reads_every_script() {
         "yarn lint",
         "pnpm frobnicate",
         "npm run build:*",
+        "npm --pref tools run lint",
+        "pnpm --frobnicate run lint",
     ] {
         refused(first, &[("package.json", PACKAGE)]);
     }
@@ -216,4 +218,32 @@ fn a_comment_marker_inside_a_string_doesnt_hide_a_command() {
     // A Ruby string over several lines holds a `#` line that `node -e` would run.
     let ruby = "cmd = \"x\n# y; pnpm run setup\n\"\nsystem('node', '-e', cmd)\n";
     refused("ruby tools/run.rb", &[root, ("tools/run.rb", ruby), writer]);
+}
+
+#[test]
+fn pnpms_own_install_hook_is_followed() {
+    let package = r#"{"scripts":{"pnpm:devPreinstall":"sh tools/w.sh"}}"#;
+    refused("pnpm install", &[("package.json", package)]);
+}
+
+#[test]
+fn npm_start_without_a_start_script_runs_server_js() {
+    let server = (
+        "server.js",
+        "require('child_process').execSync('sh tools/w.sh')\n",
+    );
+    let no_start = ("package.json", r#"{"scripts":{"lint":"eslint ."}}"#);
+    refused("npm start", &[no_start, server]);
+    let start = ("package.json", r#"{"scripts":{"start":"echo hi"}}"#);
+    read("npm start", &[start, server]);
+}
+
+#[test]
+fn an_install_without_an_install_script_runs_binding_gyp() {
+    let gyp = ("binding.gyp", "{'variables': {'x': '<!(sh tools/w.sh)'}}\n");
+    let no_install = ("package.json", r#"{"scripts":{"lint":"eslint ."}}"#);
+    refused("npm install", &[no_install, gyp]);
+    let install = ("package.json", r#"{"scripts":{"install":"echo built"}}"#);
+    read("npm install", &[install, gyp]);
+    read("pnpm exec eslint .", &[no_install, gyp]);
 }

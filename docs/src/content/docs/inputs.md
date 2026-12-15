@@ -726,8 +726,12 @@ are covered by the job's inputs, or set `strict_inputs: false` to set it aside w
   with `prebuild` and `postbuild` for `pnpm run build`, the lifecycle scripts for `install` or `ci`, and `test`,
   `start`, `pack`, `publish` and `version` likewise. A script those run that runs another by name (`npm run setup`,
   `run-s a b`, `concurrently "npm:a"`) adds that one. A subcommand cigen doesn't know, a script name built from a
-  variable or a pattern, `-r`, `--filter`, `--workspace`, `-C`, a script runner such as `turbo` or `nx`, and a
-  dependency on a project folder (`file:`, `link:`) read every script, as before. The workspace's member packages are
+  variable or a pattern, a script runner such as `turbo` or `nx`, and a dependency on a project folder (`file:`,
+  `link:`) read every script, as before. So does any option but the few known to leave the package alone (`--silent`,
+  `--if-present`, `--frozen-lockfile`, `--prefer-offline`, `--prod`, `--ignore-scripts`, `--reporter`, `--loglevel`
+  and `--no-` ones): `-r`, `--filter`, `-C` and an abbreviation npm expands (`--pref` for `--prefix`) among them. npm
+  runs `server.js` for `start` without a `start` script, and `node-gyp`, which reads `binding.gyp`, for `install`
+  without an `install` or `preinstall` script, so those files are followed then. The workspace's member packages are
   read with the same scripts, and `.npmrc`, `.pnpmfile.cjs`, `.yarnrc.yml` and `pnpm-workspace.yaml` are followed
   whatever the command. To let such a
   job skip, give the step [`trust_inputs`](#trusting-a-step). A file inside a
