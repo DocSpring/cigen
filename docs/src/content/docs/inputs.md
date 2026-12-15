@@ -1171,8 +1171,12 @@ app.tar.gz`). Any other artifact (from another run or repository, by a pattern, 
   generate makes the job's hash a value used once when it hashes, so it runs. A link the job creates itself isn't
   seen.
 - Image tags (`rust:latest`) are resolved to the digest their registry gives when the job is hashed (see
-  [moving image tags](/docs/skipping/#moving-image-tags)). A private image runs its job every time, unless it's pinned
-  by digest.
+  [moving image tags](/docs/skipping/#moving-image-tags)), the job's own images and (unreleased, on main)
+  the image of each container a step starts with `docker run` or `docker create`. A private image runs its job every
+  time, unless it's pinned by digest.
+- A tag a step's container runs from isn't resolved when cigen doesn't read the run: a Dockerfile's `FROM` in a build a
+  step runs, a compose file's `image:` entries, and a container a script the step runs starts. A tag there can move to
+  a new image with no change to the hash. Pin those images by digest.
 - Floating Rust channels and the `node` module's loose Node versions are resolved (see
   [floating toolchains](/docs/skipping/#floating-toolchains)).
 - Only the `rust` module's toolchain is resolved. A toolchain a step installs itself (`dtolnay/rust-toolchain@stable`,

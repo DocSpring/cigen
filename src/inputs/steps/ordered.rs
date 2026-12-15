@@ -125,11 +125,18 @@ impl Walk<'_> {
             body.remove("steps");
         }
         self.as_origin(origin.clone(), |walk| walk.value(&rest, starts))?;
+        // A step inside may not run: a build there doesn't count (`docker::runs`).
+        self.conditional += 1;
+        let mut read = Ok(());
         for (index, inner) in steps.iter().enumerate() {
             let inner_origin = crate::inputs::trust::branch_origin(origin, name, index, inner);
-            self.branch(inner, &inner_origin, starts)?;
+            read = self.branch(inner, &inner_origin, starts);
+            if read.is_err() {
+                break;
+            }
         }
-        Ok(())
+        self.conditional -= 1;
+        read
     }
 
     /// The steps of the command `name`, with the values its parameters may take.

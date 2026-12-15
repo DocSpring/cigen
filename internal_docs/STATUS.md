@@ -650,7 +650,16 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
   checkout (`/`, a home folder, a `work` or `_work` folder, a Windows drive, and on CircleCI a folder holding the
   working directory or any other home or absolute folder: `mounts/place.rs`) makes the job unhashable; `$( )` and
   backticks are read with their quotes and backslashes, in `paths/shell.rs` too:
-  `src/inputs/steps/docker/mounts.rs`, #619), the same for a compose command's services (`docker compose
+  `src/inputs/steps/docker/mounts.rs`, #619); the image of each container a step starts (`docker run|create`,
+  `container run|create`, `podman`, `nerdctl`, in `$( )` and `sh -c` too) is hashed by the digest its registry gives
+  now, through the job images' `images::pin` (`src/inputs/steps/docker/runs.rs`, `Walk::images`, #807): the image is the
+  first word after options cigen knows (`RUN_FLAGS`, `RUN_VALUES`, `SHORT_FLAGS`, `SHORT_VALUES`), and an option it
+  doesn't know, or a reference with an expansion, makes the job unhashable (refused under strict); pull, tag and push
+  alone aren't hashed, and an image a `docker build` earlier in the same job tags (`-t`, `--tag`, compared through
+  `ImageRef`, in script order: `Walk::built_images`) isn't looked up, as the build's inputs cover it, when the build
+  surely ran first (`runs::Order`: top level, first in its list, ending it under errexit or straight before the run
+  with `&&`, in a step with no `if:`, `continue-on-error` or `when:`, counted in `Walk::conditional`)
+  (`tests/step_image_digests.rs`), the same for a compose command's services (`docker compose
   run|up|create|watch|build`, `docker-compose`, `podman compose`, `podman-compose`, `nerdctl compose`, inside `sh -c`
   and `$( )` too: the compose file and its override, which become inputs, and every bind-mount source (short syntax
   split as `-v` is, so a drive's colon stays in the source), build context, Dockerfile, `env_file`, `configs` or
@@ -3627,6 +3636,10 @@ create-vite@5.5.2` and `uvx ruff@0.6.9` read as pinned (#715), but the runner re
     changed an image's settings after a pass was recorded, the plan would still find that pass and skip the job without
     starting it, so the change goes unseen until an input changes: the same as any other change to a hosted runner
     image, which cigen doesn't hash.
+72. **An image a step builds on or starts without `docker run` isn't resolved.** The `FROM` of a Dockerfile a step
+    builds is hashed as its text, so `FROM ci:latest` can move with no change to the hash; so can a compose file's
+    `image:` entries, and the image of a container that a script the step runs starts (#807 reads `docker run` and
+    `docker create` in the step's own text only). Pinning by digest closes it. #808 has the shape.
 
 ## Next
 

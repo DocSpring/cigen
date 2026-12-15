@@ -230,6 +230,10 @@ pub fn derive(config: &CigenConfig, job_id: &str, project_root: &Path) -> Result
     derived
         .floating
         .extend(named.images.into_iter().map(FloatingPin::image));
+    // The images the steps start containers from, as the job's own image is (#807).
+    derived
+        .floating
+        .extend((walk.images.iter()).map(|reference| images::pin(job_id, reference)));
     let mut files = named.files;
     files.extend(walk.files);
     let step_dirs = walk.dirs;

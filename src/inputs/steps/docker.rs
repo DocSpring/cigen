@@ -21,6 +21,7 @@ mod globals;
 mod mounts;
 mod parse;
 mod routes;
+mod runs;
 mod substitutions;
 pub(super) use compose::ComposeEnv;
 pub(super) use parse::{Build, builds};
@@ -35,7 +36,7 @@ impl Walk<'_> {
                 Build::Unreadable(why) => {
                     self.unplaced.insert(why);
                 }
-                Build::Context { context, file } => {
+                Build::Context { context, file, .. } => {
                     self.docker_context(&context, file.as_deref(), dirs, dirs)
                 }
             }

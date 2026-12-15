@@ -216,6 +216,7 @@ impl Walk<'_> {
             if script {
                 self.docker_builds(&tokens, &dirs);
                 self.docker_mounts(&tokens, &dirs);
+                self.docker_runs(&tokens, errexit);
                 self.docker_composes(&tokens, &dirs);
             }
             return;
@@ -250,6 +251,7 @@ impl Walk<'_> {
             self.dirs.extend(dirs.iter().cloned());
             self.docker_builds(&tokens, &dirs);
             self.docker_mounts(&tokens, &dirs);
+            self.docker_runs(&tokens, errexit);
             self.docker_composes(&tokens, &dirs);
         }
         if let Some(why) = self.node_packages(root, &starts.start, &here, &dirs, &packages.borrow())

@@ -127,6 +127,14 @@ impl Walk<'_> {
     /// The keys of the step (or mapping) `map` besides those that decide where it runs, read
     /// from `starts`.
     fn rest(&mut self, map: &serde_json::Map<String, Value>, starts: &Starts) -> Result<()> {
+        let conditional = may_not_run(map);
+        self.conditional += usize::from(conditional);
+        let read = self.rest_keys(map, starts);
+        self.conditional -= usize::from(conditional);
+        read
+    }
+
+    fn rest_keys(&mut self, map: &serde_json::Map<String, Value>, starts: &Starts) -> Result<()> {
         self.dirs.insert(starts.start.clone());
         self.dirs.extend(starts.dirs.iter().cloned());
         // A step's name is a label, not a command, and its `trust_inputs` a reason.
@@ -144,4 +152,15 @@ impl Walk<'_> {
         }
         Ok(())
     }
+}
+
+/// Whether the step (or a CircleCI step's body) `map` may not run, or may fail with the job going
+/// on: an `if:`, `continue-on-error`, or a `when:` other than CircleCI's default `on_success`.
+fn may_not_run(map: &serde_json::Map<String, Value>) -> bool {
+    let set = |key: &str| map.get(key).is_some_and(|value| !value.is_null());
+    set("if")
+        || set("continue-on-error")
+        || map
+            .get("when")
+            .is_some_and(|when| !when.is_null() && when.as_str() != Some("on_success"))
 }

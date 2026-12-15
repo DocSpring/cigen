@@ -1,14 +1,43 @@
 use super::{Build, builds};
 use crate::inputs::paths::shell_tokens;
 
+/// The builds in `script`, without their tags (`a_build_names_its_tags` reads those).
 fn read(script: &str) -> Vec<Build> {
-    builds(&shell_tokens(script, false))
+    let mut found = builds(&shell_tokens(script, false));
+    for build in &mut found {
+        if let Build::Context { tags, .. } = build {
+            tags.clear();
+        }
+    }
+    found
+}
+
+#[test]
+fn a_build_names_its_tags() {
+    let tags = |script: &str| match builds(&shell_tokens(script, false)).as_slice() {
+        [Build::Context { tags, .. }] => tags.clone(),
+        other => panic!("{script}: {other:?}"),
+    };
+    assert_eq!(tags("docker build ."), Vec::<String>::new());
+    assert_eq!(
+        tags("docker build -t app -t app:v1 --tag=b/c:2 --tag d -te . "),
+        ["app", "app:v1", "b/c:2", "d", "e"]
+    );
+    assert_eq!(
+        tags("docker buildx build --push -t ghcr.io/a/b:1 ."),
+        ["ghcr.io/a/b:1"]
+    );
+    assert_eq!(
+        tags("docker build --target test -f ci/Dockerfile ."),
+        Vec::<String>::new()
+    );
 }
 
 fn context(context: &str, file: Option<&str>) -> Build {
     Build::Context {
         context: context.to_string(),
         file: file.map(str::to_string),
+        tags: Vec::new(),
     }
 }
 

@@ -67,7 +67,7 @@ fn image_of(mapping: &Mapping) -> Option<String> {
 /// The pin for one reference: resolved as written, with `<< pipeline.<name> >>` filled in from
 /// the job's pipeline values and `${{ matrix.<key> }}` from its GitHub matrix entry, or a value
 /// used once when it names something cigen can't see.
-fn pin(job_id: &str, reference: &str) -> FloatingPin {
+pub(crate) fn pin(job_id: &str, reference: &str) -> FloatingPin {
     let context = image_context();
     let filled = fill_in_pipeline(reference, &context.pipeline)
         .and_then(|filled| fill_in_matrix(&filled, context.github_entry.as_ref()));
