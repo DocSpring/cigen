@@ -38,13 +38,15 @@ impl Scan<'_> {
     /// part is a name in the project's paths (`cache::names`). The second list holds the task
     /// runners' files, apart. The flag says it may write one cigen can't follow (when `nested`,
     /// a script by an unseen directory): the files it names literally are listed all the same,
-    /// since a task runner's file may name a writer beside such a script (#683).
+    /// since a task runner's file may name a writer beside such a script (#683). `file` is the
+    /// text's path (`None`: the step's own text), which says how its comment lines look (#816).
     pub(super) fn links(
         &self,
         dir: &str,
         text: &str,
         nested: bool,
         code: bool,
+        file: Option<&str>,
     ) -> (Vec<String>, Vec<String>, Vec<String>, bool) {
         let words: HashSet<&str> = words_of(text).collect();
         let computed = nested
@@ -130,10 +132,13 @@ impl Scan<'_> {
                 .into_iter()
                 .filter(|path| crate::tree::is_dir(self.root, Path::new(path)).unwrap_or(false)),
         );
+        // The scripts the text's package-manager commands run (#816).
+        let syntax = super::super::npm::syntax(file, text);
+        let selection = super::super::npm::select_in(text, syntax);
         let mut runner_next = Vec::new();
         for dir in &dirs {
             for runner in &runners {
-                runner_next.extend(self.runner_files(dir, runner));
+                runner_next.extend(self.runner_files(dir, runner, &selection));
             }
         }
         (next, run, runner_next, computed)

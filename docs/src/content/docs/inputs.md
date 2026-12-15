@@ -721,7 +721,15 @@ are covered by the job's inputs, or set `strict_inputs: false` to set it aside w
   Ruby backquote or a pipe open (`open("|" + cmd)`) gets the comment-line rule. A file a `package.json` names only under
   a key tools read as data (`sideEffects`, `files`, `browserslist`, `repository`, the dependency maps, `overrides`,
   `resolutions` and `pnpm.overrides`) is searched by its own text and not followed either; one it also names under any
-  other key, such as `scripts`, `main`, `bin` or a tool's settings, is followed (unreleased, on main). To let such a
+  other key, such as `scripts`, `main`, `bin` or a tool's settings, is followed (unreleased, on main). A package
+  manager's command reads only the scripts it runs (unreleased, on main): none for `pnpm exec`, `npx` and `dlx`, `build`
+  with `prebuild` and `postbuild` for `pnpm run build`, the lifecycle scripts for `install` or `ci`, and `test`,
+  `start`, `pack`, `publish` and `version` likewise. A script those run that runs another by name (`npm run setup`,
+  `run-s a b`, `concurrently "npm:a"`) adds that one. A subcommand cigen doesn't know, a script name built from a
+  variable or a pattern, `-r`, `--filter`, `--workspace`, `-C`, a script runner such as `turbo` or `nx`, and a
+  dependency on a project folder (`file:`, `link:`) read every script, as before. The workspace's member packages are
+  read with the same scripts, and `.npmrc`, `.pnpmfile.cjs`, `.yarnrc.yml` and `pnpm-workspace.yaml` are followed
+  whatever the command. To let such a
   job skip, give the step [`trust_inputs`](#trusting-a-step). A file inside a
   submodule, named directly or through a tracked link to one, counts as one that writes: cigen doesn't read inside one.
   Every file is read as UTF-8 (or byte for byte as Latin-1) and, when it holds a NUL, also as UTF-16 of either byte
@@ -734,8 +742,7 @@ are covered by the job's inputs, or set `strict_inputs: false` to set it aside w
   in another letter case (Windows reads `github_path`), runners it doesn't read (mise, tox, nox, `deno task`, composer,
   `cargo make`, invoke, poe, `uv run`, gradlew, turbo, nx, lerna, ninja, meson, `cmake --build`, `cmake -S` and
   `cmake -C`'s initial-cache script), and a runner's own ways to more files: make's `$(MAKE) -C sub` and an `include` by
-  a glob, a `Rakefile`'s own `Dir[...]`, just's `mod`, and a run across workspaces (`pnpm -r run`,
-  `npm run --workspaces`, `yarn workspaces foreach`). A variable that makes a program run another one or load files
+  a glob, a `Rakefile`'s own `Dir[...]`, and just's `mod`. A variable that makes a program run another one or load files
   (`RUSTC_WRAPPER`, `RUSTC`, `CC`, `CC_<target>`, `TARGET_CC`, `CARGO_TARGET_<triple>_RUNNER` or `_LINKER`,
   `RUSTUP_TOOLCHAIN`, `GOCACHEPROG`, `GIT_SSH`; directories and files such as `CARGO_HOME`, `RUSTUP_HOME`, `GOROOT`,
   `GOENV`, `GOWORK` (but a value the `go` module resolved in an `env:`), `MAKEFILES`, `LD_PRELOAD`, `PYTHONPATH` and

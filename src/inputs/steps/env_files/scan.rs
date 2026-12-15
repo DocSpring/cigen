@@ -181,8 +181,10 @@ impl<'r> Scan<'r> {
 
     /// What `relative` says itself (read once per snapshot and set of step directories): each
     /// way its bytes read as text (`views`) searched and its names gathered.
-    fn facts(&self, relative: &str) -> Arc<Facts> {
-        cache::facts(self.root, &self.context, relative, || {
+    fn facts(&self, file: &str) -> Arc<Facts> {
+        // A `package.json` read for the scripts a command runs (`npm.rs`, #816).
+        let (relative, selected) = super::npm::split(file);
+        cache::facts(self.root, &self.context, file, || {
             if self.in_submodule(relative) {
                 return Facts {
                     writes: true,
@@ -206,7 +208,14 @@ impl<'r> Scan<'r> {
             // or in Latin-1 isn't one.
             let binary = not_utf8 && bytes.contains(&0);
             let npm = relative == "package.json" || relative.ends_with("/package.json");
-            let views = views(&bytes);
+            let mut views = views(&bytes);
+            if npm && let Some(selected) = &selected {
+                for view in &mut views {
+                    if let Some(narrowed) = super::npm::narrowed(view, selected) {
+                        *view = narrowed;
+                    }
+                }
+            }
             let refused = Facts {
                 not_utf8,
                 writes: true,
@@ -229,7 +238,8 @@ impl<'r> Scan<'r> {
                 let code = mentions::code(relative, text);
                 // A script by a computed path, or a move to a computed directory: where it leads
                 // isn't known. What the text names literally is followed all the same.
-                let (files, runs, runners, computed_link) = self.links(dir, text, true, code);
+                let (files, runs, runners, computed_link) =
+                    self.links(dir, text, true, code, Some(relative));
                 // A Markdown file it names but doesn't run is mentioned (#780).
                 (followed).extend(
                     files
@@ -239,8 +249,8 @@ impl<'r> Scan<'r> {
                 );
                 // A `package.json`'s data: what only its data keys name is mentioned (#793).
                 if npm && let Some((data, rest)) = mentions::npm_data(text) {
-                    let (in_rest, ..) = self.links(dir, &rest, true, false);
-                    let (in_data, ..) = self.links(dir, &data, true, false);
+                    let (in_rest, ..) = self.links(dir, &rest, true, false, Some(relative));
+                    let (in_data, ..) = self.links(dir, &data, true, false, Some(relative));
                     followed.retain(|file| !in_data.contains(file) || in_rest.contains(file));
                 }
                 next.extend(files);
@@ -282,7 +292,7 @@ impl<'r> Scan<'r> {
         }
         self.moved.extend(moves);
         self.until_settled(|scan| {
-            let (mut next, run, runners, computed) = scan.links(dir, text, nested, false);
+            let (mut next, run, runners, computed) = scan.links(dir, text, nested, false, None);
             if !nested {
                 next.retain(|file| !scan.only_read.contains(file));
             }

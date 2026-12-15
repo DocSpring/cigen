@@ -1,18 +1,41 @@
 //! The files a task runner reads in the directory it runs in without being told (`Makefile`,
 //! `package.json`, `rakelib/*.rake`), which the environment-file search follows (`scan.rs`).
 
+use super::npm::{self, Selection};
 use super::scan::Scan;
 use crate::inputs::paths::resolve;
 use std::path::Path;
 
 /// Programs that read files of their own in the directory they run in.
 pub(super) const RUNNERS: &[&str] = &[
-    "make", "gmake", "rake", "rails", "just", "task", "npm", "pnpm", "yarn", "bun",
+    "make", "gmake", "rake", "rails", "just", "task", "npm", "pnpm", "yarn", "bun", "npx", "pnpx",
+    "bunx",
 ];
 
 impl Scan<'_> {
-    /// The files `runner` reads in `dir` without being told.
-    pub(super) fn runner_files(&self, dir: &str, runner: &str) -> Vec<String> {
+    /// The files `runner` reads in `dir` without being told. A package manager's `package.json`
+    /// files carry the scripts the text runs (`selection`, `npm.rs`), and its settings in `dir`
+    /// and each directory above are read whole.
+    pub(super) fn runner_files(
+        &self,
+        dir: &str,
+        runner: &str,
+        selection: &Selection,
+    ) -> Vec<String> {
+        if npm::MANAGERS.contains(&runner) || npm::EXECUTORS.contains(&runner) {
+            let mut files: Vec<String> = Vec::new();
+            let mut here = Some(dir.trim_matches('/').to_string());
+            while let Some(at) = here {
+                files.extend(npm::CONFIG.iter().filter_map(|name| resolve(&at, name)));
+                here = (!at.is_empty())
+                    .then(|| at.rsplit_once('/').map_or("", |(up, _)| up).to_string());
+            }
+            let manifests = resolve(dir, "package.json")
+                .into_iter()
+                .chain(npm::members(self.root, dir));
+            files.extend(manifests.map(|path| npm::with_selection(path, selection)));
+            return files;
+        }
         let names: &[&str] = match runner {
             "make" | "gmake" => &["Makefile", "makefile", "GNUmakefile"],
             "rake" | "rails" => &["Rakefile", "rakefile", "Rakefile.rb"],
