@@ -26,7 +26,7 @@ impl Rust {
         let mut command = self.install_command();
         // The job's channel over the toolchain file, for the job's later steps too: rustup reads
         // `RUSTUP_TOOLCHAIN` before any file.
-        if let (Some(_), Toolchain::Channel(channel)) = (&self.overrides, &self.toolchain) {
+        if let (Some(_), Some(channel)) = (&self.overrides, self.channel()) {
             command.push_str(&match provider {
                 "circleci" => {
                     format!("echo 'export RUSTUP_TOOLCHAIN={channel}' >> \"$BASH_ENV\"\n")
@@ -37,7 +37,7 @@ impl Rust {
         Step::Run(RunStep {
             run: RunCommand::Command(command),
             name: Some("Install Rust toolchain".to_string()),
-            env: BTreeMap::new(),
+            env: self.msrv_env(),
             condition: None,
             trust_inputs: None,
             extra: BTreeMap::new(),
@@ -72,7 +72,8 @@ impl Rust {
                     "the toolchain file's Rust".to_string(),
                 )
             }
-            Toolchain::Channel(channel) => {
+            Toolchain::Channel(_) | Toolchain::Msrv(_) => {
+                let channel = self.channel().unwrap_or_default();
                 let mut install = format!("rustup toolchain install {channel} --profile minimal");
                 if !self.components.is_empty() {
                     install.push_str(&format!(" --component {}", self.components.join(",")));
@@ -124,7 +125,7 @@ impl Rust {
             name = name,
             toolchain = toolchain,
         ));
-        if let Toolchain::Channel(channel) = &self.toolchain {
+        if let Some(channel) = self.channel() {
             lines.push(format!("rustup default {channel}"));
         }
         lines.join("\n") + "\n"

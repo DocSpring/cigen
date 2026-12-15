@@ -14,6 +14,7 @@ mod cache;
 mod circleci_prune;
 mod floating;
 mod install;
+mod msrv;
 mod toolchain_file;
 mod tools;
 
@@ -32,7 +33,7 @@ pub const SPEC: ModuleSpec = ModuleSpec {
         Parameter {
             name: "toolchain",
             default: "what `rust-toolchain.toml` or `rust-toolchain` names, else `stable`",
-            meaning: "a channel or version; with a toolchain file, this job uses it instead (`RUSTUP_TOOLCHAIN`)",
+            meaning: "a channel or version, or `msrv` for `rust-version` in `Cargo.toml` (GitHub); with a toolchain file, this job uses it instead (`RUSTUP_TOOLCHAIN`)",
         },
         Parameter {
             name: "components",
@@ -103,6 +104,8 @@ enum Toolchain {
     /// A toolchain file, relative to the project root.
     File(String),
     Channel(String),
+    /// `toolchain: msrv`: the `rust-version` in `Cargo.toml`, as read when loading.
+    Msrv(msrv::Msrv),
 }
 
 struct Rust {
@@ -153,6 +156,7 @@ fn load(params: &Mapping, context: &Context) -> Result<Box<dyn Module>> {
             }
             Toolchain::File(file)
         }
+        (None, Some(channel)) if channel == "msrv" => Toolchain::Msrv(msrv::read(&path, root)?),
         (None, channel) => {
             let channel = channel.unwrap_or_else(|| "stable".to_string());
             check_token("toolchain", &channel, "")?;
@@ -211,6 +215,8 @@ impl Module for Rust {
         let toolchain = match &self.toolchain {
             Toolchain::File(file) => serde_json::json!({ "file": file }),
             Toolchain::Channel(channel) => serde_json::json!({ "channel": channel }),
+            // The version is in the job's hash as a pin, read from the commit being hashed.
+            Toolchain::Msrv(msrv) => serde_json::json!({ "msrv": msrv.file }),
         };
         let mut resolved = serde_json::json!({
             "path": self.path,
@@ -264,7 +270,7 @@ impl Module for Rust {
         root: &Path,
         _providers: &[String],
     ) -> Result<Vec<crate::hashing::floating::FloatingPin>> {
-        let mut pins = floating::pins(&self.toolchain, root)?;
+        let mut pins = floating::pins(&self.toolchain, &self.path, root)?;
         pins.extend(self.tools.iter().map(|tool| {
             crate::hashing::floating::FloatingPin::cargo_tool(tool.clone(), &self.path)
         }));
@@ -272,6 +278,7 @@ impl Module for Rust {
     }
 
     fn expand(&self, provider: &str) -> Result<Expansion> {
+        self.check_msrv_provider(provider)?;
         let mut expansion = Expansion {
             before: vec![self.install_step(provider)],
             ..Default::default()

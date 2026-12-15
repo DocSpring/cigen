@@ -20,6 +20,7 @@ mod go;
 mod image;
 mod index;
 mod java;
+mod msrv;
 mod node;
 mod planned;
 mod pypy;
@@ -44,6 +45,7 @@ pub use go::{GO, check as check_go_version, parse as go_spec};
 pub use image::{ImageRef, docker_hub_last_pushed};
 pub use index::{ManifestIndex, utc_date};
 pub use java::TEMURIN;
+pub use msrv::{RUST_MSRV, rust_msrv_output};
 pub use node::{NodeIndex, NodeSpec, parse_spec as node_spec};
 pub use planned::{
     is_checksum, resolved_a_rust_channel_itself, take_resolved_rust_channels,
@@ -263,6 +265,9 @@ pub fn resolve(pin: &FloatingPin) -> Resolution {
     }
     if toolchain == PYTHON || toolchain == UV {
         return python::resolve(toolchain, channel, &source);
+    }
+    if toolchain == RUST_MSRV {
+        return msrv::resolve(channel);
     }
     if toolchain == CARGO_TOOL {
         return cargo_tool::resolve(channel, &source);

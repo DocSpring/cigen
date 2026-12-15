@@ -990,7 +990,7 @@
                   "description": "targets to add, such as `[x86_64-unknown-linux-musl]` (default: `[]`)"
                 },
                 "toolchain": {
-                  "description": "a channel or version; with a toolchain file, this job uses it instead (`RUSTUP_TOOLCHAIN`) (default: what `rust-toolchain.toml` or `rust-toolchain` names, else `stable`)"
+                  "description": "a channel or version, or `msrv` for `rust-version` in `Cargo.toml` (GitHub); with a toolchain file, this job uses it instead (`RUSTUP_TOOLCHAIN`) (default: what `rust-toolchain.toml` or `rust-toolchain` names, else `stable`)"
                 },
                 "tools": {
                   "description": "GitHub: cargo tools to install with `taiki-e/install-action`, such as `[cargo-hack, cargo-deny@0.18]`; one without an exact version gets the newest release it takes in, which the job's hash covers (default: `[]`)"

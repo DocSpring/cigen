@@ -757,6 +757,16 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
   step writes it as `cargo_tool_release_<digest of path and tool name>`, and the install-action step's `tool:` reads
   it, the tool as written when it's empty. A tool neither list has, or a failed fetch, warns and runs. CircleCI refuses
   `tools:`; replay hashes tools by name (no release dates). A job without `tools:` hashes as before.
+  The `rust` module's `toolchain: msrv` (#805, `src/modules/rust/msrv.rs`, `src/hashing/floating/msrv.rs`): `rust-version`
+  from `[package]` in `path`'s `Cargo.toml`, or `[workspace.package]` of the nearest `Cargo.toml` above with a
+  `[workspace]` for `rust-version.workspace = true` (a virtual manifest's own). It's read at load and again by
+  `floating`, from the tree being hashed, as a `rust_msrv` pin that resolves to itself (plus the channel pin for a
+  `1.75`), written as `rust_msrv_<digest of path>`. With a hash step the install step's script names only
+  `"$CIGEN_RUST_MSRV"`, set in its `env:` from that output, so the modules digest doesn't change with `rust-version`
+  and no regenerate is needed; without one it installs the version read at generate time, and the job never skips.
+  Only `1.75` or `1.75.0` is accepted (the text is a pull request's). A missing value fails the load naming the file.
+  CircleCI refuses it: with no hash-step output, it would install the generated version while the hash covered the
+  commit's (#805).
   Command inputs (#242, unreleased, on main; `src/schema/inputs/command.rs`, `src/hashing/command/`): an `inputs` or
   input group entry `{ command, name?, timeout?, reads? }` (1 to 60 s, default 5) runs as
   `bash --noprofile --norc -eo pipefail -c` from the project root, stdin closed, once per process per command text and
