@@ -99,6 +99,44 @@ fn harmless_env_file_writes_are_read() {
     read("cd a; echo 'export PATH=\"$HOME/.cargo/bin:$PATH\"' >> \"$BASH_ENV\"");
 }
 
+/// #801: a fixed `unset` of plain names, sourced before later steps, runs nothing and names no
+/// file. A guarded name, an option other than `-v`, an expansion, or the line in `$GITHUB_ENV`
+/// (which takes only `NAME=value`) stays refused.
+#[test]
+fn a_fixed_unset_line_in_bash_env_is_read() {
+    read("cd a; echo \"unset NODE_ENV APP_ENV DATABASE_URL\" >> \"${BASH_ENV}\"");
+    read("cd a; echo 'unset -v NODE_ENV' >> \"$BASH_ENV\"");
+    read("cd a; echo unset X >> $BASH_ENV");
+    for text in [
+        "echo 'unset PATH' >> \"$BASH_ENV\"",
+        "echo 'unset X BASH_ENV' >> \"$BASH_ENV\"",
+        "echo 'unset ENV' >> \"$BASH_ENV\"",
+        "echo 'unset IFS' >> \"$BASH_ENV\"",
+        "echo 'unset GLOBIGNORE' >> \"$BASH_ENV\"",
+        "echo 'unset SHELLOPTS' >> \"$BASH_ENV\"",
+        "echo 'unset BASHOPTS' >> \"$BASH_ENV\"",
+        "echo 'unset PS4' >> \"$BASH_ENV\"",
+        "echo 'unset LD_PRELOAD' >> \"$BASH_ENV\"",
+        "echo 'unset LD_LIBRARY_PATH' >> \"$BASH_ENV\"",
+        "echo 'unset HOME' >> \"$BASH_ENV\"",
+        "echo 'unset RUSTC_WRAPPER' >> \"$BASH_ENV\"",
+        "echo 'unset -f deploy' >> \"$BASH_ENV\"",
+        "echo 'unset -n X' >> \"$BASH_ENV\"",
+        "echo 'unset' >> \"$BASH_ENV\"",
+        "echo 'unset $X' >> \"$BASH_ENV\"",
+        "echo \"unset $X\" >> \"$BASH_ENV\"",
+        "echo 'unset X; cd ..' >> \"$BASH_ENV\"",
+        "echo 'unset X' >> \"$GITHUB_ENV\"",
+    ] {
+        refused_because(text, "`$GITHUB_PATH` or `$BASH_ENV`");
+    }
+    // Any text naming `CDPATH` is refused before the env file is read.
+    refused_because(
+        "echo 'unset CDPATH' >> \"$BASH_ENV\"",
+        "a variable `cd` reads",
+    );
+}
+
 #[test]
 fn any_other_env_file_write_is_refused() {
     for text in [

@@ -2,8 +2,10 @@
 //! `$BASH_ENV` holds a script bash sources before each of them (on CircleCI, before each step).
 //! The grammar accepts one shape only: `echo LINE >> "$GITHUB_ENV"` (or `$BASH_ENV`), where
 //! LINE sets a variable that can't change how a later script runs or where it goes, to a value
-//! whose only expansions are directories the runner sets. Any other mention of either file is
-//! refused, so a write cigen can't read never leaves a later step's moves unseen.
+//! whose only expansions are directories the runner sets. In `$BASH_ENV`, LINE may also be a
+//! fixed `unset NAME...` (or `unset -v NAME...`) of plain names none of those checks guard
+//! (#801): it runs nothing and names no file. Any other mention of either file is refused, so
+//! a write cigen can't read never leaves a later step's moves unseen.
 
 use super::Refusal;
 use super::checks::{DIRECTORY_VARIABLES, STARTUP_VARIABLES};
@@ -63,6 +65,12 @@ pub(super) fn check(
     }
     // Only a script bash sources needs `export`, and reads quotes.
     let sourced = *file == "BASH_ENV";
+    if let Some(names) = line.strip_prefix("unset ").filter(|_| sourced) {
+        return match unset_safe(names) {
+            true => Ok(()),
+            false => Err((REFUSED, at)),
+        };
+    }
     let assignment = match line.strip_prefix("export ") {
         Some(rest) if sourced => rest,
         _ => line.as_str(),
@@ -79,16 +87,36 @@ pub(super) fn check(
     if path { Ok(()) } else { Err((REFUSED, at)) }
 }
 
+/// The words after `unset` in a sourced line: `-v` at most, then plain names, each one no check
+/// guards. Unsetting `PATH`, a startup or directory variable, a runner's file or directory, a
+/// program another runs (`RUSTC_WRAPPER`) or the loader's (`LD_*`) changes what later steps run
+/// or where they look, so it's refused (fails closed).
+fn unset_safe(names: &str) -> bool {
+    let names = names.strip_prefix("-v ").unwrap_or(names);
+    let names: Vec<&str> = names.split(' ').filter(|name| !name.is_empty()).collect();
+    !names.is_empty()
+        && names.iter().all(|name| {
+            plain_name(name)
+                && !name.starts_with("LD_")
+                && *name != super::UNSECURE_COMMANDS
+                && !super::variable_changes_commands(name)
+        })
+}
+
+/// A shell variable's name: letters, digits and `_`, not starting with a digit.
+fn plain_name(name: &str) -> bool {
+    !name.is_empty()
+        && !name.starts_with(|c: char| c.is_ascii_digit())
+        && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+}
+
 /// `NAME=VALUE`, where NAME is neither a startup nor a directory variable and VALUE is plain
 /// text and runner directories (in double quotes, when `quotes`).
 fn safe_assignment(text: &str, quotes: bool) -> bool {
     let Some((name, value)) = text.split_once('=') else {
         return false;
     };
-    let named = !name.is_empty()
-        && !name.starts_with(|c: char| c.is_ascii_digit())
-        && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
-    if !named
+    if !plain_name(name)
         || STARTUP_VARIABLES.contains(&name)
         || DIRECTORY_VARIABLES.contains(&name)
         || name == super::UNSECURE_COMMANDS
@@ -146,7 +174,45 @@ fn plain_value(value: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::safe_assignment;
+    use super::{safe_assignment, unset_safe};
+
+    #[test]
+    fn only_plain_unguarded_names_are_unset() {
+        for safe in ["NODE_ENV APP_ENV DATABASE_URL", "-v NODE_ENV", "X", "A  B"] {
+            assert!(unset_safe(safe), "{safe}");
+        }
+        for refused in [
+            "",
+            "-v",
+            "-f deploy",
+            "-fv X",
+            "-n X",
+            "X PATH",
+            "BASH_ENV",
+            "ENV",
+            "CDPATH",
+            "IFS",
+            "GLOBIGNORE",
+            "SHELLOPTS",
+            "BASHOPTS",
+            "PS4",
+            "HOME",
+            "LD_PRELOAD",
+            "LD_LIBRARY_PATH",
+            "RUNNER_TEMP",
+            "GITHUB_ENV",
+            "ACTIONS_ALLOW_UNSECURE_COMMANDS",
+            "RUSTC_WRAPPER",
+            "$X",
+            "${X}",
+            "X$(id)",
+            "X;cd",
+            "1X",
+            "X=1",
+        ] {
+            assert!(!unset_safe(refused), "{refused}");
+        }
+    }
 
     #[test]
     fn only_plain_values_of_harmless_variables_are_safe() {
