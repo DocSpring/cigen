@@ -25,7 +25,10 @@ pub(crate) fn convert_job(
     }
 
     let mut map = job_settings(job, context)?;
-    let mut steps = vec![build_checkout_invocation(&context.checkout)];
+    let mut steps = vec![build_checkout_invocation(&job_checkout(
+        job,
+        &context.checkout,
+    )?)];
     steps.extend(crate::outputs::receive_steps(job, context)?);
     let planned = records_itself(job, context)?;
     let saves_outputs = crate::outputs::saves_outputs(job, context)?;
@@ -157,6 +160,37 @@ pub(crate) fn job_settings(job: &JobDefinition, context: &CircleciContext) -> Re
     crate::job_keys::add_job_keys(job, &mut map)?;
 
     Ok(map)
+}
+
+/// The checkout a job runs: the project's, or the depth the job's own `checkout: { fetch-depth }`
+/// asks for, as on GitHub (#790). `0` is CircleCI's full `checkout`, whatever the project's
+/// checkout. A positive number is the shallow command with that depth for its clone and its
+/// fetch. The setup job and the recorders, which only hash, check out the project's way.
+pub(crate) fn job_checkout(
+    job: &JobDefinition,
+    project: &CheckoutConfig,
+) -> Result<CheckoutConfig> {
+    let Some(text) = job.checkout.get("fetch-depth") else {
+        return Ok(project.clone());
+    };
+    match serde_yaml::from_str::<Value>(text)
+        .ok()
+        .as_ref()
+        .and_then(Value::as_u64)
+    {
+        Some(0) => Ok(CheckoutConfig::default()),
+        Some(depth) => Ok(CheckoutConfig {
+            shallow: true,
+            clone_options: Some(format!("--depth {depth}")),
+            fetch_options: Some(format!("--depth {depth}")),
+            ..project.clone()
+        }),
+        None => bail!(
+            "job `{}`: `checkout: {{ fetch-depth: {} }}` must be a whole number on CircleCI: `0` for a full checkout, or the number of commits to fetch",
+            job.id,
+            text.trim()
+        ),
+    }
 }
 
 pub(crate) fn build_checkout_invocation(config: &CheckoutConfig) -> Value {

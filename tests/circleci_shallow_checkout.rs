@@ -92,3 +92,93 @@ fn a_tag_moved_since_the_pipeline_started_fails() {
     );
     assert!(!checkout.log.contains("Checked out to:"), "{report}");
 }
+
+/// A job's `checkout: { fetch-depth }` sets its own depth under a shallow project checkout, the
+/// way GitHub's `fetch-depth` does (#790): `0` is CircleCI's full `checkout`, and a positive
+/// number clones and fetches that many commits. The other jobs stay shallow.
+#[test]
+fn a_jobs_fetch_depth_sets_its_own_checkout() {
+    let repo = fixture();
+    let job = |depth: &str| {
+        format!(
+            "image: cimg/base:current\ncheckout:\n  fetch-depth: {depth}\nsteps:\n  - run:\n      \
+             name: Count\n      command: echo \"shallow=$(git rev-parse --is-shallow-repository) \
+             commits=$(git rev-list --count HEAD)\"\n"
+        )
+    };
+    repo.write(".cigen/workflows/ci/jobs/history.yml", &job("0"))
+        .write(".cigen/workflows/ci/jobs/recent.yml", &job("2"))
+        .generate();
+    let mut sim = simulator(&repo);
+    // More than the shallow command's default fetch depth (10), so a full history shows.
+    for n in 1..=12 {
+        repo.write("README.md", &format!("# {n}\n"));
+        repo.commit(&format!("commit {n}"));
+    }
+    let sha = repo.commit("last");
+    let report = sim.run_circleci(&push(&sha)).expect("run the pipeline");
+    assert_eq!(
+        report.job("cigen_gate").result,
+        Outcome::Success,
+        "{report}"
+    );
+    let log = |name: &str| {
+        (report.job(name).steps.iter())
+            .map(|step| step.log.as_str())
+            .collect::<String>()
+    };
+    let history = log("history");
+    assert!(history.contains("shallow=false commits=13"), "{history}");
+    assert!(
+        !log("recent").contains("shallow=false") && log("recent").contains("commits=2"),
+        "{}",
+        log("recent")
+    );
+    assert!(
+        log("test").contains(&format!("Checked out to: {sha}")),
+        "{report}"
+    );
+}
+
+/// A `fetch-depth` CircleCI can't use is an error, not a shallow checkout the job didn't ask
+/// for.
+#[test]
+fn a_fetch_depth_that_isnt_a_number_is_an_error() {
+    let repo = fixture();
+    repo.write(
+        ".cigen/workflows/ci/jobs/history.yml",
+        "image: cimg/base:current\ncheckout:\n  fetch-depth: all\nsteps:\n  - run: git log\n",
+    );
+    let output = support::cigen()
+        .current_dir(repo.path())
+        .arg("generate")
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success(), "{stderr}");
+    assert!(stderr.contains("fetch-depth"), "{stderr}");
+}
+
+/// A job's `fetch-depth` is one of its settings, so changing it changes the job's hash and runs
+/// the job once, as any other setting does. The files the hash reads are the same at any depth.
+#[test]
+fn changing_a_jobs_fetch_depth_changes_its_hash() {
+    let repo = fixture();
+    let hash = |depth: &str| {
+        repo.write(
+            ".cigen/workflows/ci/jobs/test.yml",
+            &format!(
+                "image: cimg/base:current\ninputs: \"src/**/*\"\ncheckout:\n  fetch-depth: {depth}\n\
+                 steps:\n  - run: sh src/test.sh\n"
+            ),
+        );
+        let output = support::cigen()
+            .current_dir(repo.path())
+            .args(["hash", "--job", "test"])
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        String::from_utf8(output.stdout).unwrap()
+    };
+    assert_ne!(hash("0"), hash("2"));
+}
