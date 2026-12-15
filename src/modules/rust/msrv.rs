@@ -30,7 +30,14 @@ pub(super) fn read(path: &str, root: &Path) -> Result<Msrv> {
         == Some(true);
     let (value, file) = match own {
         Some(_) if inherits => {
-            let file = workspace_root(path, root)?.with_context(|| {
+            // Cargo's search starts at the crate's own manifest: one with a `[workspace]` is
+            // its own workspace's root (`[package]` beside `[workspace.package]`).
+            let own_root = table.contains_key("workspace").then(|| manifest.clone());
+            let above = match own_root {
+                Some(file) => Some(file),
+                None => workspace_root(path, root)?,
+            };
+            let file = above.with_context(|| {
                 format!(
                     "`{manifest}` takes `rust-version` from its workspace, but no `Cargo.toml` above it has a `[workspace]`"
                 )
@@ -85,7 +92,8 @@ fn parse(file: &str, root: &Path) -> Result<toml::Table> {
         .with_context(|| format!("parsing `{file}`"))
 }
 
-/// The nearest `Cargo.toml` above `path` with a `[workspace]`, as Cargo finds it.
+/// The nearest `Cargo.toml` above `path` with a `[workspace]`, as Cargo finds it past the
+/// crate's own.
 fn workspace_root(path: &str, root: &Path) -> Result<Option<String>> {
     let mut dir = path.to_string();
     loop {

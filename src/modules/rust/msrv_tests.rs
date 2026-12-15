@@ -125,3 +125,21 @@ fn only_a_plain_version_is_taken() {
         assert!(error.contains("isn't a Rust version"), "{version}: {error}");
     }
 }
+
+#[test]
+fn a_root_package_reads_its_own_workspace_package() {
+    // One `Cargo.toml` that's both the workspace and its root package, as loco-rs writes it.
+    let manifest = "[workspace]\nmembers = [\"xtask\"]\n\n[workspace.package]\nrust-version = \"1.94\"\n\n[package]\nname = \"app\"\nversion = \"0.1.0\"\nrust-version.workspace = true\n";
+    let found = msrv(".", &[("Cargo.toml", manifest)]).unwrap();
+    assert_eq!(found.version, "1.94");
+    assert_eq!(found.file, "Cargo.toml");
+    // A member below it still finds the root, above its own manifest.
+    let member =
+        "[package]\nname = \"xtask\"\nversion = \"0.1.0\"\nrust-version.workspace = true\n";
+    let found = msrv(
+        "xtask",
+        &[("Cargo.toml", manifest), ("xtask/Cargo.toml", member)],
+    )
+    .unwrap();
+    assert_eq!(found.version, "1.94");
+}
