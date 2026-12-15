@@ -1576,7 +1576,12 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
       bytes and not at 512,001) and warns `workflow_size` at 90% (`src/workflow_size.rs`, `tests/workflow_size.rs`;
       `tests/github_record_script.rs` checks the record script writes the job's marker and makes the pass): inlined in
       every job, the scripts once took a real
-      repository's workflow past the limit.
+      repository's workflow past the limit. pydantic's CI, ported for `cigen replay`, was over it on main at e420b3ff
+      (14 December 2026, #755): one workflow of 97 jobs came to 756,127 bytes, and a split mixed-OS matrix job costs
+      about 8 to 10 KB a job. In three workflows, the wheel group (55 jobs, held together by `needs`) came to 544,082.
+      With #774 and #781 the wheel group is 476,751 bytes, and the other two are 154,622 and 70,293
+      (the port with its triggers fixed and no `persist-credentials` blocks, 15 December 2026). Keycloak's 72-job
+      workflow went from 666,974 to 452,542 over the same changes.
     - A job that checks its own pass in the job (not planned; a planned GitHub matrix's entries aside) and whose
       checkout holds the shared files (`cigen::skip_actions::shared_files`, the same rule as the scripts) runs the
       flow through two local composite actions `cigen generate` writes (`src/skip_actions.rs`,
